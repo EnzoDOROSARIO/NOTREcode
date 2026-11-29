@@ -8,6 +8,7 @@ import { Effect, Layer, Queue, Schema } from 'effect'
 import type { Html as HtmlNode, HtmlBuilder } from 'foldkit/html'
 import { IslandEvents, IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import type { IslandEntry } from '../src/web/effect-ui/islands.ts'
+import { islands } from '../src/web/effect-ui/islands.ts'
 import { registerIslandKinds, registry } from '../src/web/layout.ts'
 import { App, threadsApplication } from '../src/web/main.ts'
 import { islandActions } from '../src/web/shell-actions.ts'
@@ -94,6 +95,20 @@ describe('islands registry', () => {
     assert.deepStrictEqual(settingsRow.run({ m: App.Message, model: withThread('t1'), correlationId: '', input: {} }), [
       App.Message.OpenedSettings(),
       App.Message.GotSettingsSectionsMessage({ message: { _tag: 'Opened', value: 'island:fake-settings', push: false } }),
+    ])
+  })
+
+  it('offers the approval mode panel for the focused thread', () => {
+    const approval = islandActions(islands).find(each => each.name === 'island.approval-mode')
+    assert.isDefined(approval, 'the registry lists the approval mode action')
+    if (approval === undefined) return
+    assert.deepStrictEqual(
+      approval.palette(everything).map(row => row.label),
+      ['Open Approval mode'],
+    )
+    // The panel's `threadId` param is the thread tab in focus, so two threads' panels never share one mode control.
+    assert.deepStrictEqual(approval.run({ m: App.Message, model: withThread('t1'), correlationId: '', input: {} }), [
+      App.Message.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'approval-mode', params: { threadId: 't1' } }) }),
     ])
   })
 

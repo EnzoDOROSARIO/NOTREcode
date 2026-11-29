@@ -1,0 +1,293 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { ApprovalMode as ModeSchema, approvalsGetMode, approvalsSetMode } from '@maocode/tools-core/contracts'
+import { Effect, Schema } from 'effect'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
+import { css } from '../../design/css.ts'
+import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
+import { describeError } from '../../errors.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { buttonClasses } from '../../ui/button-classes.ts'
+
+/**
+ * The Approval mode panel (`plans/channel-parity.md`, rank 2): one thread's tool policy — `approvals.getMode` for the
+ * mode in effect and where it came from, and `approvals.setMode` to set it here or clear it back to the inherited one.
+ * The write is a person's own decision, so every control is human: choosing does nothing, Apply states the change, and
+ * `full-access` (nothing asks, anywhere) needs a second, explicit confirmation. An Effect UI island whose `threadId` is
+ * a panel param (`IslandParams`), so two threads' panels never share one control.
+ */
+
+/** The mode a thread runs its tools under: the operation's own Schema is the source, the older `full-auto` included. */
+type Mode = typeof ModeSchema.Type
+
+/** The modes this panel offers: `full-auto` is the older name of `full-access` and is never written. */
+const choices = [
+  { mode: 'ask', label: 'Ask', hint: 'Every file change and command asks first.' },
+  { mode: 'auto-edit', label: 'Auto-edit', hint: 'File changes run; commands still ask.' },
+  { mode: 'full-access', label: 'Full access', hint: 'Nothing asks: file tools, processes, code mode and MCP callers’ writes run unasked.' },
+] as const satisfies ReadonlyArray<{ readonly mode: Mode; readonly label: string; readonly hint: string }>
+
+const ModeSource = Schema.Literals(['thread', 'project', 'default'])
+type ModeSource = typeof ModeSource.Type
+
+export const ApprovalModeMessage = UiSchema.TaggedEnum({
+  Loaded: { threadId: Schema.String, mode: Schema.NullOr(ModeSchema), source: Schema.NullOr(ModeSource) },
+  ClickedMode: { mode: ModeSchema },
+  ClickedApply: {},
+  ClickedReset: {},
+  Confirmed: {},
+  Cancelled: {},
+  Applied: { level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ModeSchema) },
+  Failed: { message: Schema.String },
+})
+
+/**
+ * `approvals.getMode` for the panel's thread. Without a thread there is nothing to read, so it answers at once and the
+ * view says which thread to open: no call, and no default claimed.
+ */
+export class LoadMode extends Command.Service<LoadMode>()('approval-mode-island/LoadMode', {
+  args: {},
+  success: ApprovalModeMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const params = yield* IslandParams
+      const threadId = params['threadId'] ?? ''
+      return () =>
+        threadId === ''
+          ? Effect.succeed(ApprovalModeMessage.Loaded({ threadId: '', mode: null, source: null }))
+          : client.invoke(approvalsGetMode, { thread: threadId }).pipe(
+              Effect.match({
+                onSuccess: read => ApprovalModeMessage.Loaded({ threadId, mode: read.mode, source: read.source }),
+                onFailure: error => ApprovalModeMessage.Failed({ message: describeError(error) }),
+              }),
+            )
+    }),
+  )
+}
+
+/** `approvals.setMode` on one thread; `mode: null` clears this thread's own setting and inherits again. */
+export class SetMode extends Command.Service<SetMode>()('approval-mode-island/SetMode', {
+  args: { level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ModeSchema) },
+  success: ApprovalModeMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ level, id, mode }: { readonly level: 'thread' | 'project'; readonly id: string; readonly mode: Mode | null }) =>
+        client.invoke(approvalsSetMode, { level, id, mode }).pipe(
+          Effect.match({
+            onSuccess: result => ApprovalModeMessage.Applied({ level: result.level, id: result.id, mode: result.mode }),
+            onFailure: error => ApprovalModeMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+const styles = {
+  effective: css.class({ margin: 0, fontSize: 'md', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
+  choices: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  choice: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 0.25,
+    minHeight: '44px',
+    height: 'auto',
+    paddingBlock: 1.25,
+    paddingInline: 1.5,
+    textAlign: 'start',
+    whiteSpace: 'normal',
+  }),
+  /** The pressed choice: the fill and the stronger edge, next to `aria-pressed` for the reader. */
+  chosen: css.class({ borderColor: 'border-strong', backgroundColor: 'bg-hover' }),
+  choiceLabel: css.class({ fontWeight: 'medium', fontSize: 'sm' }),
+  choiceHint: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  confirm: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    paddingBlock: 1.25,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'danger',
+    borderRadius: 'md',
+  }),
+}
+
+const ApprovalModeModel = Schema.Struct({
+  threadId: Schema.String,
+  /** The mode the last read answered; `null` until a read for a thread succeeded. */
+  mode: Schema.NullOr(ModeSchema),
+  /** Where that mode came from: the thread's own setting, its project's, or the installation default. */
+  source: Schema.NullOr(ModeSource),
+  /** What the controls show: the choice under the pointer, never a write. */
+  choice: Schema.NullOr(ModeSchema),
+  /** A read for a real thread came back: nothing can be applied before it does. */
+  loaded: Schema.Boolean,
+  /** The full-access confirmation is open: the second, explicit human step before asking for nothing. */
+  confirming: Schema.Boolean,
+  notice: Schema.String,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type ApprovalModeModel = typeof ApprovalModeModel.Type
+
+const ApprovalModeDef = Html.component({ name: 'ApprovalMode', model: ApprovalModeModel, message: ApprovalModeMessage, events: IslandEvents })
+
+/** The mode in the user's words, with the older name of `full-access` named as such rather than silently renamed. */
+const modeName = (mode: Mode): string => (mode === 'full-auto' ? 'full-access (older name `full-auto`)' : mode)
+
+const sourceText = (source: ModeSource): string =>
+  source === 'thread' ? 'set for this thread' : source === 'project' ? 'from this project’s setting' : 'the installation default'
+
+/** The read the controls start from: the mode in effect, with the older `full-auto` shown as the mode it means. */
+const choiceOf = (mode: Mode): Mode => (mode === 'full-auto' ? 'full-access' : mode)
+
+const choiceFor = (mode: Mode) => choices.find(choice => choice.mode === mode)
+
+/** The full-access step: it is the only mode that removes every question, so it is confirmed, not applied. */
+const confirmView = ApprovalModeDef.fragment(h =>
+  h.div
+    .attr('data-confirm-full-access', '')
+    .attr('role', 'alertdialog')
+    .attr('aria-label', 'Turn on full access')
+    .class(styles.confirm)
+    .children(
+      h.p
+        .class(settingsNote)
+        .children(
+          'Full access asks nothing: file changes, commands, processes, code mode and MCP callers’ writes run without a question. Turn it on for this thread?',
+        ),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: ApprovalModeMessage.Confirmed() })
+          .attr('data-action', 'confirm-full-access')
+          .class(buttonClasses.danger)
+          .children('Turn on full access'),
+        Button(h, { props: { type: 'button' }, onPress: ApprovalModeMessage.Cancelled() })
+          .attr('data-action', 'cancel-full-access')
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+      ),
+    ),
+)
+
+export const ApprovalModeNoDeps = ApprovalModeDef.make({
+  init: $ =>
+    $.set({ threadId: '', mode: null, source: null, choice: null, loaded: false, confirming: false, notice: '', error: '', busy: false }).run(LoadMode.make()),
+  update: {
+    Loaded: ($, { threadId, mode, source }) =>
+      $.evolve({
+        threadId,
+        mode,
+        source,
+        choice: mode === null ? null : choiceOf(mode),
+        loaded: threadId !== '' && mode !== null,
+        confirming: false,
+        busy: false,
+        error: '',
+      }),
+    // A choice is not a write: the panel states what Apply would set, and nothing runs.
+    ClickedMode: ($, { mode }) => ($.model.loaded && !$.model.busy ? $.evolve({ choice: mode, confirming: false, notice: '', error: '' }) : $.evolve({})),
+    ClickedApply: $ => {
+      const { choice, loaded, busy, confirming } = $.model
+      if (!loaded || busy || choice === null) return $.evolve({})
+      if (choice === 'full-access' && !confirming) return $.evolve({ confirming: true, error: '' })
+      return $.evolve({ confirming: false, busy: true, notice: '', error: '' }).run(SetMode.make({ level: 'thread', id: $.model.threadId, mode: choice }))
+    },
+    // Clearing this thread's own setting: the project's setting, then the default, applies again.
+    ClickedReset: $ => {
+      const { loaded, busy, threadId } = $.model
+      if (!loaded || busy) return $.evolve({})
+      return $.evolve({ confirming: false, busy: true, notice: '', error: '' }).run(SetMode.make({ level: 'thread', id: threadId, mode: null }))
+    },
+    Confirmed: $ => {
+      const { choice, loaded, busy, confirming, threadId } = $.model
+      if (!loaded || busy || !confirming || choice !== 'full-access') return $.evolve({})
+      return $.evolve({ confirming: false, busy: true, notice: '', error: '' }).run(SetMode.make({ level: 'thread', id: threadId, mode: choice }))
+    },
+    Cancelled: $ => $.evolve({ confirming: false }),
+    // The write answered: re-read the same thread, so the panel never shows the change it asked for as the change made.
+    Applied: ($, { id }) => $.evolve({ busy: false, notice: `Saved the approval mode of thread ${id}.`, error: '' }).run(LoadMode.make()),
+    Failed: ($, { message }) => $.evolve({ busy: false, confirming: false, error: message }),
+  },
+  view: (h, model) => {
+    const panel = { 'data-approval-mode-panel': '' }
+    // No thread: the panel says which one to open and offers no control, so nothing can be written for the wrong thread.
+    if (model.threadId === '' && model.error === '')
+      return h.section
+        .attrs(panel)
+        .class(settingsPanel)
+        .children(
+          h.p
+            .attrs({ 'data-approval-mode-empty': '' })
+            .class(settingsNote)
+            .children('Open a thread first: its approval mode says whether a tool change asks before it runs.'),
+        )
+    return h.section
+      .attrs(panel)
+      .attr('aria-busy', String(model.busy))
+      .class(settingsPanel)
+      .class(phoneTargets)
+      .children(
+        model.error === ''
+          ? h.p.attrs({ 'data-approval-mode-error': '' })
+          : h.p.attrs({ 'data-approval-mode-error': '' }).attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice === '' ? [] : h.p.attrs({ 'data-approval-mode-notice': '' }).attr('role', 'status').class(settingsNote).children(model.notice),
+        model.mode === null || model.source === null
+          ? []
+          : h.p
+              .attrs({ 'data-approval-mode-effective': model.mode, 'data-approval-mode-source': model.source })
+              .class(styles.effective)
+              .children(`Now: ${modeName(model.mode)} — ${sourceText(model.source)}.`),
+        model.loaded
+          ? h.div
+              .attr('role', 'group')
+              .attr('aria-label', 'Approval mode for this thread')
+              .attr('data-approval-mode-choices', '')
+              .class(styles.choices)
+              .children(
+                ...choices.map(choice =>
+                  // A segmented choice, not a write: the pressed state is the panel's choice, and Apply states it.
+                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ApprovalModeMessage.ClickedMode({ mode: choice.mode }) })
+                    .attr('data-approval-mode-choice', choice.mode)
+                    .attr('aria-pressed', String(model.choice === choice.mode))
+                    .class(classes(buttonClasses.secondarySm, styles.choice, model.choice === choice.mode ? styles.chosen : false))
+                    .children(
+                      h.span.class(styles.choiceLabel).children(choice.label),
+                      h.span.class(styles.choiceHint).children(choiceFor(choice.mode)?.hint ?? ''),
+                    ),
+                ),
+              )
+          : [],
+        model.loaded
+          ? h.div.class(styles.actions).children(
+              Button(h, { props: { type: 'button', disabled: model.busy || model.choice === null }, onPress: ApprovalModeMessage.ClickedApply() })
+                .attr('data-action', 'apply-approval-mode')
+                .class(buttonClasses.primarySm)
+                .children('Apply'),
+              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ApprovalModeMessage.ClickedReset() })
+                .attr('data-action', 'reset-approval-mode')
+                .class(buttonClasses.secondarySm)
+                .children('Reset to the inherited mode'),
+            )
+          : [],
+        model.confirming ? confirmView(h) : [],
+      )
+  },
+})
+
+/**
+ * The island module (`effect-ui/islands.ts` `load`): the component with its Commands, and the one upward event every
+ * island has — nothing to report yet, since the mode is the panel's own data and no write navigates.
+ */
+export const component = ApprovalModeNoDeps.pipe(Component.provide([LoadMode.layer, SetMode.layer]))
+
+export const events = IslandEvents

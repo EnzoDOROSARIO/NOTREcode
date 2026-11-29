@@ -55,7 +55,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     id: 'side-chat',
     label: 'Side chat',
     paletteLabel: 'Ask in a side chat',
-    icon: h => icon('chat', h, 'sm'),
+    icon: sm('chat'),
     place: 'panel',
     // One side chat per thread, in the right dock: the thread's own panel stays visible next to it.
     params: ['threadId'],
@@ -103,6 +103,15 @@ export const islands: ReadonlyArray<IslandEntry> = [
     // One checkpoint list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
     load: () => import('../views/islands/checkpoints-component.ts').then(module => ({ component: module.Checkpoints, events: module.CheckpointsEvents })),
+  },
+  {
+    id: 'approval-mode',
+    label: 'Approval mode',
+    icon: sm('check'),
+    place: 'panel',
+    // One mode control per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
+    params: ['threadId'],
+    load: () => import('../views/islands/approval-mode-component.ts'),
   },
   {
     id: 'review',
@@ -176,7 +185,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'discover',
     label: 'Discover',
-    icon: h => icon('search', h, 'sm'),
+    icon: sm('search'),
     place: 'panel',
     // The catalog is one per installation, so the panel needs no param; two panels still keep their own selected plugin.
     load: () => import('../views/discover-component.ts').then(module => ({ component: module.Discover, events: module.DiscoverEvents })),
