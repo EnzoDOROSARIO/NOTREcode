@@ -19,6 +19,18 @@ import { type ViewportState, TranscriptViewport } from './transcript-viewport.ts
 
 export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
 
+/**
+ * Find in this thread: `searching` while the bar owns the keys, the query it holds, the match the reader landed on
+ * (`-1` before the query matched anything), and the reading place and focus Esc puts back. It is presentation state, not
+ * an operation: nothing leaves the process.
+ */
+interface FindState {
+  readonly searching: boolean
+  readonly query: Field
+  readonly index: number
+  readonly restore: { readonly view: ViewportState; readonly focus: Focus } | null
+}
+
 export type SteerMode = 'next-step' | 'now'
 
 /** A cell on the frame's grid (0-based), the unit of a mouse drag selection. */
@@ -204,6 +216,8 @@ export interface Model {
     readonly error: string
   }
   readonly timeline: { readonly view: ViewportState; readonly selected: number | null; readonly expanded: ReadonlyArray<string> }
+  /** Find in this thread (`transcript-find.ts`): the query, which match the reader is on, and how to get back. */
+  readonly find: FindState
   /** The transcript text selection (a mouse drag), or null. */
   readonly selection: Selection | null
   /** Long bracketed pastes, kept as a marker in the composer until expanded or sent. */
@@ -262,6 +276,7 @@ const initialModel = (options: {
   slash: { index: 0, dismissed: false },
   mentions: { index: 0, dismissed: false, query: null, files: [], error: '' },
   timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
+  find: { searching: false, query: emptyField, index: -1, restore: null },
   selection: null,
   pastes: [],
   agents: [],

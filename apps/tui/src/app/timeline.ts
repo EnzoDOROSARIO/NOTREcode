@@ -6,6 +6,7 @@ import { Text } from '../render/text.ts'
 import { markdownLines, type Line, type Span } from './markdown.ts'
 import type { Model } from './model.ts'
 import type { Theme } from './theme.ts'
+import type { FindRow } from './transcript-find.ts'
 import type { DrawnRow, ViewportBlock } from './transcript-viewport.ts'
 
 /** Where a tool call stands, from its result part or the live `agent.events` of the running turn. */
@@ -409,4 +410,17 @@ export class Timeline {
 
   /** Whether the card (a waiting approval, question or review) falls inside the window. */
   static readonly drawn = cardDrawn
+
+  /**
+   * The rows a query searches, in the order the frame draws them: each drawn line's own text, with the key and offset the
+   * viewport anchors on, so a match is a place in the transcript and not a cell on one frame.
+   */
+  static readonly findable = (rows: ReadonlyArray<TimelineRow>, blocks: ReadonlyArray<ViewportBlock>): ReadonlyArray<FindRow> => {
+    const drawn = blocks.flatMap(block => block.rows)
+    return rows.map((line, index) => ({
+      itemKey: drawn[index]?.itemKey ?? 'card',
+      sourceOffset: drawn[index]?.sourceOffset ?? index,
+      text: line.spans.map(span => span.text).join(''),
+    }))
+  }
 }

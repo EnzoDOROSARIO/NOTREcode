@@ -245,13 +245,17 @@ const hintsOf = (model: Model, context: KeyContext = contextOf(model)): Readonly
     case 'composer':
       return withInbox(model, composerHints(model))
     case 'timeline':
-      return withInbox(model, [
-        hint(keys.escape, 'composer'),
-        hint(keys.enter, 'expand'),
-        hint(keys.upDown, 'select'),
-        hint(keys.tab, 'focus'),
-        hint(keys.pageUp, 'scroll'),
-      ])
+      // While the find bar holds the keys, Esc closes it and the arrows walk the matches: nothing else is dispatched.
+      return model.find.searching
+        ? [hint(keys.escape, 'close find'), hint(keys.enter, 'next match'), hint(keys.upDown, 'prev/next')]
+        : withInbox(model, [
+            hint(keys.escape, 'composer'),
+            hint(keys.enter, 'expand'),
+            ...(model.selected === null ? [] : [hint('/', 'find')]),
+            hint(keys.upDown, 'select'),
+            hint(keys.tab, 'focus'),
+            hint(keys.pageUp, 'scroll'),
+          ])
     case 'sidebar':
       return withInbox(model, sidebarHints(model))
   }
@@ -313,7 +317,7 @@ const contextHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.tab, what: 'move focus; except: commands list (next row), screen with sections (next section), question card (type)' },
   { keys: keys.escape, what: 'close what is on top, then the search or the command list; in the composer with nothing open, nothing' },
   { keys: `${keys.upDown} j k`, what: 'a list row, a thread, a timeline row; in the composer they are not keys' },
-  { keys: '/', what: 'composer: commands; sidebar: thread search' },
+  { keys: '/', what: 'composer: commands; sidebar: thread search; transcript: find in this thread' },
   { keys: '?', what: 'the keys, with an empty composer (a draft keeps the ?)' },
   { keys: 'a r c x', what: 'the approval card (a r) and the review card (a c x); a screen uses its own keys' },
   { keys: 'r a u v', what: 'a sidebar row: rename, archive, restore, and the filter that lists the archived threads' },
@@ -326,6 +330,7 @@ const timelineHelp: ReadonlyArray<HelpRow> = [
   { keys: 'g G', what: 'first row, back to the newest' },
   { keys: 'enter / space', what: 'expand or fold a tool row' },
   { keys: `${keys.pageUp} ${keys.pageDown} wheel`, what: 'scroll the timeline from any focus' },
+  { keys: '/', what: 'find in this thread: enter and the arrows walk the matches, esc gives the reading place back' },
   { keys: 'mouse', what: 'click, wheel; shift+drag selects text' },
 ]
 

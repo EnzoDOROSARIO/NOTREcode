@@ -4,6 +4,7 @@
 │ │ › New thread                  ctrl+n                                     │ │
 │ │   Choose agent or model       ctrl+o                                     │ │
 │ │   Search threads              ctrl+f                                     │ │
+│ │   Find in this thread         /                                          │ │
 │ │   Toggle sidebar              ctrl+b                                     │ │
 │ │   Interrupt run               ctrl+c                                     │ │
 │ │   Revoke the terminal pairing an agent loses access                      │ │
@@ -15,7 +16,6 @@
 │ │   Open Processes              /processes · processes.list                │ │
 │ │   Open Usage                  /usage · usage.report                      │ │
 │ │   Open Plugins                /plugins · plugins.list                    │ │
-│ │   Open Portals                /portals · portals.list                    │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐

@@ -183,7 +183,21 @@ C/E geometry, viewport, and help already landed before O34 resumed (`f0585e67`, 
 | 5. Narrow Threads | DECIDED | Full width below 80 columns, no drawer. At 60 columns the old Ctrl+B did nothing from Transcript; use it to swap full-width panes and open the picked thread back into Transcript. |
 | 6. Pairing reach | OPEN | Current channel is explicitly paired and admin-gated, not local-only when exposed on an authenticated server. Keep that contract; owner to choose whether to restrict remote callers. Send and approval stay human-only. |
 
-Resume here: C/E close the typed-command gaps and verify existing behavior; G and H add local state without new kernel operations.
+### Chunk progress
+
+| Chunk | State | Evidence |
+| --- | --- | --- |
+| A — read-only Portals screen | Landed | `screen-portals.test.ts`, `/portals` in the palette |
+| B — transcript viewport engine | Landed | `transcript-viewport.test.ts`, `c559212fa` |
+| C — responsive pane policy | Landed | `pane-policy.test.ts` (55 cases: 40×10 to 140×40, resize round trip, every width), `tui.panes.set` as the typed command, `ctrl+b` from every focus; `f0585e67`, `961dac97` |
+| D — contextual help and key hints | Landed | `key-help.test.ts` (45 cases: footer priority at 40/60/80/140, help pages, press-the-hint); `6e6d606e` |
+| E — integrate viewport, layout, help; screen state | Landed | `tui-navigation.test.ts` (12 cases through the real decoder, `step` and the view: append while detached, resize with the hidden sidebar focused, End latest, the parked-approval chip, stable row keys); `6e6d606e`, `961dac97` |
+| F — inspect and copy tools, patches and logs | Landed | `result-inspector.test.ts`, `result-content.ts`, `diff-content.ts` |
+| **G — find inside this thread** | **Landed by O34** | `transcript-find.test.ts` (9 cases: literal count without filtering, Enter/arrow walk with wrap, a match above the window revealed, badge vs warning highlight, a folded payload only once open, live→posted keeps its match, no cross-thread answer, Esc restores place/focus/draft, palette row); `transcript-find.ts`, `Timeline.findable`, `TranscriptViewport.at` |
+| H — safe prompt continuity, then editor ergonomics | Not started | H1 per-thread drafts, H2 `@` scoped to the workspace, H3 local editor |
+| I, J, K | Not started | theme/links, run feedback, TUI MCP page surface |
+
+Resume here: H1 gives the composer one draft per thread (plus the new-thread slot) with history and boundary-aware Up/Down; G's remaining gap is only that a folded tool payload is not a match until the fold is open, which needs `Timeline.findable` to read the folded rows (chunk F's inspector) rather than the drawn ones.
 
 ## Original questions
 

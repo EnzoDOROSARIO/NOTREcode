@@ -33,6 +33,7 @@ import { Slash, type SlashRow } from './slash.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs, type ScreenSpec } from './screens/spec.ts'
 import { type PaneIntent, PanePolicy } from './pane-policy.ts'
+import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { darkTheme } from './theme.ts'
 import { emptyLive, Timeline } from './timeline.ts'
@@ -139,6 +140,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     pending: null,
     review: null,
     timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
+    find: { searching: false, query: emptyField, index: -1, restore: null },
     selection: null,
     pastes: [],
     overlay: { _tag: 'None' },
@@ -326,6 +328,59 @@ const startSearch = (model: Model): Model => ({
   overlay: { _tag: 'None' },
 })
 
+/**
+ * Find in this thread: the query reads the rows the frame draws, one literal match at a time, and the reader keeps the
+ * place they came from. The palette row and `/` in the transcript open the same bar; neither touches the draft.
+ */
+const findMatches = (model: Model): ReadonlyArray<FindMatch> => {
+  if (model.find.query.text === '') return TranscriptFind.none
+  const { transcript } = transcriptOfModel(model)
+  return TranscriptFind.matches(Timeline.findable(transcript.rows, transcript.blocks), model.find.query.text)
+}
+
+/** Puts the window on one match and nothing else: a query marks rows, it never hides one. */
+const revealFind = (model: Model, index: number): Model => {
+  const { transcript, room } = transcriptOfModel(model)
+  const matches = TranscriptFind.matches(Timeline.findable(transcript.rows, transcript.blocks), model.find.query.text)
+  const match = TranscriptFind.current(matches, index)
+  if (match === undefined) return { ...model, find: { ...model.find, index: -1 } }
+  return {
+    ...model,
+    find: { ...model.find, index },
+    timeline: { ...model.timeline, view: TranscriptViewport.at(model.timeline.view, room, transcript.blocks, match) },
+  }
+}
+
+const openFind = (model: Model): Next =>
+  stay({
+    ...model,
+    focus: 'timeline',
+    find: { searching: true, query: emptyField, index: -1, restore: { view: model.timeline.view, focus: model.focus } },
+    overlay: { _tag: 'None' },
+  })
+
+/** Esc leaves find the way it found the reader: same rows, same focus, same draft, no query left behind. */
+const closeFind = (model: Model): Next => {
+  const restore = model.find.restore
+  return stay({
+    ...model,
+    focus: restore?.focus ?? model.focus,
+    find: { searching: false, query: emptyField, index: -1, restore: null },
+    timeline: restore === null ? model.timeline : { ...model.timeline, view: restore.view },
+  })
+}
+
+/** While the bar is open it owns the keys: Enter and the arrows walk the matches, Esc gives the reader their place back. */
+const updateFind = (model: Model, key: KeyPress): Next => {
+  if (key.id === 'escape') return closeFind(model)
+  if (key.id === 'return' || key.id === 'down') return stay(revealFind(model, TranscriptFind.advance(findMatches(model), model.find.index, 1)))
+  if (key.id === 'up') return stay(revealFind(model, TranscriptFind.advance(findMatches(model), model.find.index, -1)))
+  const query = editField(model.find.query, key, { multiline: false })
+  if (query === undefined) return stay(model)
+  // Each character re-reads the drawn rows: the reader lands on the first match of what they have typed so far.
+  return stay(revealFind({ ...model, find: { ...model.find, query, index: -1 } }, 0))
+}
+
 const runPalette = (model: Model, action: PaletteAction): Next => {
   const closed: Model = { ...model, overlay: { _tag: 'None' } }
   switch (action._tag) {
@@ -337,6 +392,8 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return setPanes(closed, 'toggle')
     case 'Search':
       return stay(startSearch(closed))
+    case 'Find':
+      return openFind(closed)
     case 'Inbox':
       return openInbox(closed)
     case 'Approve':
@@ -826,6 +883,7 @@ const updateTimeline = (model: Model, key: KeyPress): Next => {
     const expanded = timeline.expanded.includes(item.callId) ? timeline.expanded.filter(id => id !== item.callId) : [...timeline.expanded, item.callId]
     return stay({ ...model, timeline: { ...timeline, expanded } })
   }
+  if (key.id === 'char' && key.text === '/') return openFind(model)
   if (key.id === 'escape') return stay({ ...model, focus: 'composer', timeline: { ...timeline, selected: null } })
   return stay(model)
 }
@@ -980,6 +1038,7 @@ const updateKey = (model: Model, key: KeyPress): Next => {
   if (slash !== undefined) return slash
   const mention = MentionsMenu.isOpen(cleared) ? updateMention(cleared, key) : undefined
   if (mention !== undefined) return mention
+  if (cleared.find.searching) return updateFind(cleared, key)
   const global = globalKey(cleared, key)
   if (global !== undefined) return global
   switch (Layout.of(cleared).focus) {

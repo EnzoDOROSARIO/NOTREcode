@@ -17,6 +17,7 @@ import { MentionsMenu } from './mentions.ts'
 import { Slash } from './slash.ts'
 import type { Theme, ThemeRole } from './theme.ts'
 import { Timeline, type TimelineRow } from './timeline.ts'
+import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { Update } from './update.ts'
 
@@ -51,6 +52,25 @@ const cardButtons = (text: string): ReadonlyArray<{ readonly key: string; readon
     width: Text.width(match[0]),
   }))
 
+/** Marks the matches of one drawn line: the current one takes the badge, the rest the warning color, no row hidden. */
+const highlightMatches = (
+  screen: Screen,
+  inner: Rect,
+  y: number,
+  line: TimelineRow,
+  matches: ReadonlyArray<FindMatch>,
+  current: FindMatch | undefined,
+  theme: Theme,
+) => {
+  const text = line.spans.map(span => span.text).join('')
+  for (const match of matches) {
+    const { from, width } = TranscriptFind.columns(text, match)
+    if (width === 0) continue
+    const style = match === current ? theme.badge : theme.warn
+    Canvas.restyle(screen, { x: inner.x + from, y, width, height: 1 }, () => style)
+  }
+}
+
 const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   hits.push({ rect, target: { _tag: 'Region', focus: 'timeline' } })
   const focused = model.focus === 'timeline' || model.focus === 'card'
@@ -73,11 +93,25 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   const first = window[0]
   const start = first === undefined ? 0 : Timeline.rowIndex(transcript.blocks, first)
   const selected = model.timeline.selected
+  const finding = model.find.query.text !== ''
+  const matches = finding ? TranscriptFind.matches(Timeline.findable(transcript.rows, transcript.blocks), model.find.query.text) : TranscriptFind.none
+  const currentMatch = TranscriptFind.current(matches, model.find.index)
   banner.forEach((line, row) => drawSpans(screen, inner.x, inner.y + row, line.spans, inner.x + inner.width))
   lines.slice(start, start + room).forEach((line, row) => {
     const y = inner.y + banner.length + row
     if (line.fill !== undefined) Canvas.fill(screen, { x: inner.x, y, width: inner.width, height: 1 }, line.fill)
     drawSpans(screen, inner.x, y, line.spans, inner.x + inner.width)
+    const drawn = window[row]
+    if (drawn !== undefined && matches.length > 0)
+      highlightMatches(
+        screen,
+        inner,
+        y,
+        line,
+        matches.filter(match => match.itemKey === drawn.itemKey && match.sourceOffset === drawn.sourceOffset),
+        currentMatch,
+        theme,
+      )
     const lineRect = { x: inner.x, y, width: inner.width, height: 1 }
     if (line.item !== undefined) hits.push({ rect: lineRect, target: { _tag: 'Item', index: line.item } })
     if (line.card !== undefined) hits.push({ rect: lineRect, target: { _tag: 'Region', focus: 'card' } })
@@ -102,6 +136,20 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   const below = Math.max(0, lines.length - room - start)
   if (below > 0) Canvas.put(screen, rect.x + rect.width - 12, rect.y + rect.height - 1, ` ↓ ${below} `, theme.muted, rect.x + rect.width - 1)
   if (start > 0 && rect.width > 30) Canvas.put(screen, rect.x + rect.width - 12, rect.y, ` ↑ ${start} `, theme.muted, rect.x + rect.width - 1)
+  // The find bar takes the bottom border row: the query, how many rows of the loaded thread hold it, and no way out but
+  // Esc, which the status line already names.
+  if (model.find.searching || finding) {
+    const y = rect.y + rect.height - 1
+    const end = rect.x + rect.width - 13
+    // The bar replaces the border line it sits on, so the query never reads as part of the box.
+    Canvas.fill(screen, { x: rect.x + 1, y, width: Math.max(0, rect.width - 2), height: 1 }, theme.faint)
+    const slash = Canvas.put(screen, rect.x + 1, y, '/', theme.faint, end)
+    if (model.find.query.text === '') Canvas.put(screen, slash, y, ' find in this thread', theme.faint, end)
+    else {
+      const typed = Canvas.put(screen, slash, y, ` ${model.find.query.text}`, theme.text, end)
+      Canvas.put(screen, typed + 1, y, ` ${TranscriptFind.label(matches, model.find.index)} `, theme.muted, end)
+    }
+  }
   // A parked approval the reader scrolled away from says where it is and how to get there; it never decides for them.
   if (model.pending !== null && !Timeline.drawn(window)) {
     const chip = ' ⏸ approval · end latest '

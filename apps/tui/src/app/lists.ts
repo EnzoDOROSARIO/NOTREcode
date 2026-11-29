@@ -11,6 +11,7 @@ export type PaletteAction =
   | { readonly _tag: 'Picker' }
   | { readonly _tag: 'ToggleSidebar' }
   | { readonly _tag: 'Search' }
+  | { readonly _tag: 'Find' }
   | { readonly _tag: 'Inbox' }
   | { readonly _tag: 'Approve' }
   | { readonly _tag: 'Reject' }
@@ -46,6 +47,8 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     { key: 'new', label: 'New thread', detail: 'ctrl+n', action: { _tag: 'NewThread' } },
     { key: 'picker', label: 'Choose agent or model', detail: 'ctrl+o', action: { _tag: 'Picker' } },
     { key: 'search', label: 'Search threads', detail: 'ctrl+f', action: { _tag: 'Search' } },
+    // Find marks the rows of the open thread and hides none of them; thread search (above) filters the sidebar.
+    ...(model.selected === null ? [] : [{ key: 'find', label: 'Find in this thread', detail: '/', action: { _tag: 'Find' as const } }]),
     { key: 'sidebar', label: 'Toggle sidebar', detail: 'ctrl+b', action: { _tag: 'ToggleSidebar' } },
   ]
   if (!model.unavailable.includes('inbox')) actions.push({ key: 'inbox', label: 'Open inbox', detail: 'ctrl+t', action: { _tag: 'Inbox' } })

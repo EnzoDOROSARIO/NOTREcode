@@ -4,6 +4,7 @@
 │ │   New thread            ctrl+n                                           │ │
 │ │ › Choose agent or model ctrl+o                                           │ │
 │ │   Search threads        ctrl+f                                           │'│
+│ │   Find in this thread   /                                                │ │
 │ │   Toggle sidebar        ctrl+b                                           │ │
 │ │   Open inbox            ctrl+t                                           │ │
 │ │   Approve pending call  a                                                │ │
@@ -15,7 +16,6 @@
 │ │   Open Checkpoints      /checkpoints · checkpoints.list                  │ │
 │ │   Open Workspaces       /workspaces · workspaces.list                    │ │
 │ │   Open Processes        /processes · processes.list                      │ │
-│ │   Open Usage            /usage · usage.report                            │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

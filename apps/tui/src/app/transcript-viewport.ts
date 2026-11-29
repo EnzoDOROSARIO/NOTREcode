@@ -118,11 +118,20 @@ export class TranscriptViewport {
    * and one below the window becomes its top row, as following a selection does.
    */
   static readonly show = (state: ViewportState, height: number, blocks: ReadonlyArray<ViewportBlock>, itemKey: string): ViewportState => {
+    const same = (row: DrawnRow) => row.itemKey === itemKey || row.aliases.includes(itemKey)
+    const target = geometry(state, height, blocks).rows.find(row => same(row))
+    return target === undefined ? state : TranscriptViewport.at(state, height, blocks, target)
+  }
+
+  /**
+   * Anchors the window so `row` is its top row; a row already drawn leaves the window where the reader put it, and a row
+   * inside the last window-full stays at the tail, as jumping to the newest rows does.
+   */
+  static readonly at = (state: ViewportState, height: number, blocks: ReadonlyArray<ViewportBlock>, row: ViewportRow): ViewportState => {
     const window = geometry(state, height, blocks)
     if (window.room === 0) return tailState(state.selected)
-    const same = (row: DrawnRow) => row.itemKey === itemKey || row.aliases.includes(itemKey)
-    const target = window.rows.findIndex(same)
-    if (target === -1) return state
+    if (!window.rows.some(entry => sameItem(entry, row))) return state
+    const target = locate(window.rows, row)
     if (target >= window.start && target < window.start + window.room) return state
     const end = window.rows.length - window.room
     if (target >= end) return tailState(state.selected)
