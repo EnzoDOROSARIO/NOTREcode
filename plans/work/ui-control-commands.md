@@ -109,4 +109,16 @@ wants, so a plugin that registers a kind needs no new command id.
 
 ## Resume here
 
-Chunk 2 is landed (`webUiSnapshot` + its test). Next: chunk 3 (`commands.ts`), then 4, 5, 6.
+Chunks 2-6 are landed, each with its test and its gates:
+
+| Chunk | What it landed                                                                                                              | Test                                                                     |
+| ----- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 2     | `WebCommands`' frame: `apps/web/src/web/ui-control/snapshot.ts`                                                              | `apps/web/test/ui-control-snapshot.test.ts`                              |
+| 3     | the catalogue and the binding table: `apps/web/src/web/ui-control/commands.ts`                                               | `apps/web/test/ui-control-commands.test.ts`                              |
+| 4     | the page's `UiController`: `apps/web/src/web/ui-control/controller.ts`                                                       | `apps/web/test/ui-control-controller.test.ts` (nine conformance checks)  |
+| 5     | `page.*` tools generated from the catalogue: `apps/web/src/web/page-actions.ts`                                              | the same commands test, `registers a page tool exactly…`                 |
+| 6     | the terminal's frame, catalogue and controller: `apps/tui/src/app/ui-control.ts`                                             | `apps/tui/test/ui-control.test.ts` (nine conformance checks, one each)   |
+
+What is left, recorded in [plans/31-deferred.md](../31-deferred.md#ui-control-adapters-chunks-2-7): the palette and the keys
+dispatching through `run` in `main.ts`, `tui.tools`/`tui.call` answered by `TuiControl.make` in `pairing.ts`, the
+file-backed replay driver, and island state in the frame.
