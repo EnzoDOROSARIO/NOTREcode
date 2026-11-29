@@ -50,6 +50,66 @@ export const SetupApply = Schema.Struct({ planId: Schema.String })
 const SetupExchange = Schema.Struct({ bootstrap: Schema.NonEmptyString })
 const ProfileName = Schema.Struct({ name: Schema.String })
 
+/**
+ * What the page learns about one official CLI login on this machine: which CLI it is, whether an account can use it, the
+ * account that already does, and the hint saying which command comes next. The directory the login lives in is a
+ * credential path and never crosses the bridge, so it is redacted out of the hint and out of every row.
+ */
+const SetupLogin = Schema.Struct({
+  kind: Schema.String,
+  adoptable: Schema.Boolean,
+  account: Schema.NullOr(Schema.String),
+  hint: Schema.String,
+})
+/** The account an adopted login became, as far as the page needs it: what it is called and what it runs. */
+const SetupAccount = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  displayName: Schema.String,
+  enabled: Schema.Boolean,
+  /** The last `accounts.status` reading, or null before the first one. */
+  auth: Schema.NullOr(Schema.String),
+})
+/** `GET accounts`: what `accounts.detect` and `accounts.list` say, minus every path and every secret reference. */
+const SetupAccounts = Schema.Struct({
+  logins: Schema.Array(SetupLogin),
+  /** Detected logins no account uses yet: the count the step appears from. */
+  pending: Schema.Int,
+  settled: Schema.Boolean,
+  accounts: Schema.Array(SetupAccount),
+})
+/** `POST accounts/adopt`: the id of one detected login, which is the CLI's kind (`claude`, `codex`, …). */
+const SetupAdopt = Schema.Struct({ id: Schema.NonEmptyString.check(Schema.isMaxLength(40)) })
+/** What adopting answered: the account ids created, and why a login was passed over. */
+const SetupAdopted = Schema.Struct({ adopted: Schema.Array(Schema.String), skipped: Schema.Array(Schema.String) })
+
+/** A detected login, as `accounts.detect` answers it: this is read by the bridge only, so it may carry the paths. */
+const DetectionAnswer = Schema.Struct({
+  logins: Schema.Array(
+    Schema.Struct({ kind: Schema.String, profileDir: Schema.String, adoptable: Schema.Boolean, account: Schema.NullOr(Schema.String), hint: Schema.String }),
+  ),
+  pending: Schema.Int,
+  settled: Schema.Boolean,
+})
+/** One `accounts.list` row: the account it names, with the fields the setup page shows and no path. */
+const AccountsAnswer = Schema.Array(
+  Schema.Struct({
+    account: Schema.Struct({ id: Schema.String, kind: Schema.String, displayName: Schema.String, enabled: Schema.Boolean }),
+    auth: Schema.NullOr(Schema.Struct({ state: Schema.String })),
+  }),
+)
+/** What `accounts.adopt` answers: the accounts it created, and the logins it passed over with its reason. */
+const AdoptAnswer = Schema.Struct({
+  adopted: Schema.Array(Schema.Struct({ id: Schema.String })),
+  skipped: Schema.Array(Schema.Struct({ profileDir: Schema.String, reason: Schema.String })),
+})
+
+/**
+ * A path in a hint, replaced: `/home/me/.claude`, `C:\\Users\\me\\.claude`. A detected login's hint names where its
+ * profile lives so the CLI's own docs make sense, and that directory is exactly what must not reach a page.
+ */
+const withoutPaths = (text: string) => text.replace(/(?:\/[A-Za-z0-9_.@+-]+){2,}|[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]+/gu, '<profile dir>')
+
 interface Plan {
   readonly review: SetupReview
   /** The preview as JSON when it was reviewed: applying refuses when a fresh preview differs (the config drifted). */
@@ -141,6 +201,62 @@ const setupApi = (options: {
           plan.review.target === 'profile' && plan.review.use === true && Option.isSome(name) ? yield* call('profiles.use', { name: name.value.name }) : null
         return json(200, { applied, used })
       })
+    if (request.method === 'GET' && route === 'accounts')
+      return Effect.gen(function* () {
+        const [detection, listed] = yield* Effect.all([
+          Effect.flatMap(call('accounts.detect', {}), Schema.decodeUnknownEffect(DetectionAnswer)),
+          Effect.flatMap(call('accounts.list', {}), Schema.decodeUnknownEffect(AccountsAnswer)),
+        ])
+        const answer: typeof SetupAccounts.Type = {
+          logins: detection.logins.map(login => ({
+            kind: login.kind,
+            adoptable: login.adoptable,
+            account: login.account,
+            hint: withoutPaths(login.hint),
+          })),
+          pending: detection.pending,
+          settled: detection.settled,
+          accounts: listed.map(row => ({
+            id: row.account.id,
+            kind: row.account.kind,
+            displayName: row.account.displayName,
+            enabled: row.account.enabled,
+            auth: row.auth === null ? null : row.auth.state,
+          })),
+        }
+        return json(200, yield* Schema.encodeUnknownEffect(SetupAccounts)(answer))
+      })
+    if (request.method === 'POST' && route === 'accounts/adopt')
+      return Effect.gen(function* () {
+        const input = yield* Effect.flatMap(request.json, Schema.decodeUnknownEffect(SetupAdopt))
+        const detection = yield* Effect.flatMap(call('accounts.detect', {}), Schema.decodeUnknownEffect(DetectionAnswer))
+        const login = detection.logins.find(each => each.kind === input.id)
+        // The row comes from a detection this page read: an id no detection named is a stale page, not a provider.
+        if (login === undefined)
+          return refused(
+            404,
+            `no ${input.id} login was detected on this machine`,
+            'Reload the setup page to see the logins detected now, or sign in to that CLI and run `mao accounts detect`.',
+          )
+        if (!login.adoptable) return refused(422, withoutPaths(login.hint), 'Install the official CLI and sign in once, then reload this page.')
+        if (login.account !== null) return refused(409, `${input.id} is already adopted as ${login.account}`, 'Nothing to do: reload the page and continue.')
+        const adopted = yield* Effect.flatMap(call('accounts.adopt', { kinds: [input.id] }), Schema.decodeUnknownEffect(AdoptAnswer))
+        const answer: typeof SetupAdopted.Type = {
+          adopted: adopted.adopted.map(each => each.id),
+          skipped: adopted.skipped.map(each => withoutPaths(each.reason)),
+        }
+        return json(200, yield* Schema.encodeUnknownEffect(SetupAdopted)(answer))
+      }).pipe(
+        // A malformed or oversized body is the page's mistake and gets a reload hint, never an internal error with a stack.
+        Effect.catchTag('CliFailure', error => Effect.succeed(refused(422, error.message, error.hint))),
+        Effect.catchCause(() =>
+          Effect.as(
+            Effect.logWarning('setup accounts adopt refused; the request body is not logged'),
+            refused(400, 'the login was not adopted', 'Reload the setup page and click Adopt again.'),
+          ),
+        ),
+      )
+
     if (request.method === 'POST' && route === 'secrets')
       return Effect.gen(function* () {
         const input = yield* Effect.flatMap(request.json, Schema.decodeUnknownEffect(SetupSecret))
@@ -162,7 +278,9 @@ const setupApi = (options: {
           ),
         ),
       )
-    return Effect.succeed(refused(404, `no ${request.method} /api/setup/${route}`, 'The page exchanges the fragment, reads state, reviews and applies.'))
+    return Effect.succeed(
+      refused(404, `no ${request.method} /api/setup/${route}`, 'The page exchanges the fragment, reads state, lists the CLI logins, reviews and applies.'),
+    )
   }
 }
 
