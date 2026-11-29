@@ -1,0 +1,168 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, expect, it } from '@effect/vitest'
+import { localConnection } from '@maocode/sdk'
+import { Effect, Fiber, type Scope } from 'effect'
+import * as Terminal from 'effect/Terminal'
+import { runTui } from '../src/runtime.ts'
+import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+import { frameMatching } from './screen-frames.ts'
+
+/**
+ * The Memory screen (VISION 3.24, the TUI half): the notes a future thread could not cheaply rediscover. `/memory` lists
+ * them newest first under the scope each one lives in, `/` searches them, `n` writes one and `x` forgets one after a
+ * second press. Nothing is mocked: the real memory plugin answers over SQLite, and the notes this test reads were written
+ * through the same `memory.note` the form calls.
+ */
+
+/**
+ * Note ids, write times and retrieval scores are minted per run: the snapshots keep the frame's shape, with those folded
+ * to `<id>`, `<time>` and `<score>`.
+ */
+const clean = (text: string) =>
+  text
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
+    .replace(/[0-9a-f]{6,}[0-9a-f-]*…/gu, '<id>…')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
+    .replace(/\b\d{13}\b/gu, '<time>')
+    .replace(/\d+\.\d{3}  n:/gu, '<score>  n:')
+
+const snapshot = (name: string, seen: Seen) =>
+  Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
+
+const settled = (seen: Seen) => seen.model.connection === 'ready'
+const inScreen = (seen: Seen) =>
+  seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'memory' && seen.model.overlay.rows.length >= 1 && settled(seen)
+const inForm = (seen: Seen, operation: string) => seen.model.overlay._tag === 'OpForm' && seen.model.overlay.tool.operation === operation && settled(seen)
+const shows = (seen: Seen, operation: string) => seen.model.overlay._tag === 'OpResult' && seen.model.overlay.operation === operation && settled(seen)
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+
+const kubernetes = 'Deploys go through the kubernetes overlay chart.'
+const sourdough = 'The sourdough starter needs a twelve hour proof.'
+const reminder = 'Pnpm 12 needs a frozen lockfile in a detached checkout.'
+
+describe('the memory screen', () => {
+  live(
+    'lists the notes by scope, searches them, writes one and forgets one after a second press',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome(config)
+        const connection = localConnection({ home, project: null, capabilities: ['memory'] })
+        yield* Effect.addFinalizer(() => connection.close)
+        // Two notes written through the operation the form calls; the project one is older, so it is the second row.
+        yield* connection.invokeEncoded('memory.note', { scope: 'project', kind: 'project', text: kubernetes })
+        yield* connection.invokeEncoded('memory.note', { scope: 'personal', kind: 'user', text: sourdough })
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+
+        yield* frameMatching(frames, settled, 'the ready runtime')
+        yield* term.type('/memory')
+        // The palette and the slash rows need the exposed operations, which arrive after the first frame.
+        yield* frameMatching(frames, seen => seen.text.includes('/memory') && seen.model.focus === 'composer', 'the slash row')
+        yield* term.press('return')
+        const shown = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.tools !== null, 'the memory screen')
+        assert.include(shown.text, 'Memory · personal · 2', 'the header names the first section and how many notes are listed')
+        assert.include(shown.text, `◇ ${sourdough.slice(0, 20)}`, 'the personal note opens the list')
+        assert.include(shown.text, `◇ ${kubernetes.slice(0, 20)}`, 'the project note follows it')
+        assert.include(shown.text, 'user · personal', 'each row says what the note is and where it lives')
+        assert.include(shown.text, 'project · project')
+        assert.include(shown.text, '[/] Search  [n] Add a note  [x] Forget twice  [esc] close', 'every key the screen answers is in the footer')
+        yield* snapshot('memory', shown)
+
+        // `n` opens the note form on the real operation; Enter runs it once and the note it wrote comes back.
+        yield* term.type('n')
+        const form = yield* frameMatching(frames, seen => inForm(seen, 'memory.note'), 'the note form')
+        assert.include(form.text, 'memory.note')
+        yield* snapshot('memory-note-form', form)
+        // The caret opens after the first brace; end then two lefts puts it between the quotes of the empty text.
+        yield* term.press('end', 'left', 'left')
+        yield* term.type(reminder)
+        yield* term.press('return')
+        const wrote = yield* frameMatching(frames, seen => shows(seen, 'memory.note'), 'the write result')
+        assert.include(wrote.text, reminder, 'the result is the note the kernel stored')
+        yield* snapshot('memory-note', wrote)
+
+        // The reload after the write lists three notes, the newest first.
+        yield* term.press('escape')
+        yield* term.type('/memory')
+        yield* frameMatching(frames, seen => seen.text.includes('/memory') && seen.model.focus === 'composer', 'the slash row again')
+        yield* term.press('return')
+        const listed = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.rows.length === 3,
+          'the three notes',
+        )
+        assert.include(listed.text, `◇ ${reminder.slice(0, 20)}`, 'the note just written is on the screen')
+        assert.include(listed.text, 'Memory · personal · 3', 'the written note joined the project section')
+
+        // `/` searches the notes: the form runs memory.search, and the answer narrows to the one note that matches.
+        yield* term.type('/')
+        const searching = yield* frameMatching(frames, seen => inForm(seen, 'memory.search'), 'the search form')
+        yield* snapshot('memory-search-form', searching)
+        yield* term.press('end', 'left', 'left')
+        yield* term.type('kubernetes')
+        yield* term.press('return')
+        const hits = yield* frameMatching(frames, seen => shows(seen, 'memory.search'), 'the search hits')
+        assert.include(hits.text, 'kubernetes', 'the note that matches is the answer')
+        assert.notInclude(hits.text, 'sourdough', 'a note that does not match is narrowed out')
+        yield* snapshot('memory-search', hits)
+
+        // `x` asks first, runs nothing on the first press, and forgets the note on the second: the row disappears.
+        yield* term.press('escape')
+        yield* term.type('/memory')
+        yield* frameMatching(frames, seen => seen.text.includes('/memory') && seen.model.focus === 'composer', 'the slash row after the search')
+        yield* term.press('return')
+        yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.rows.length === 3,
+          'the notes before the forget',
+        )
+        // The written note is the newest project row: one past the personal one.
+        yield* term.press('down')
+        yield* term.type('x')
+        const armed = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'x',
+          'the armed forget',
+        )
+        assert.include(armed.text, 'press x again to run it · any other key cancels')
+        // SAFETY: `memory.list` answers an array of notes; this test counts them and looks for one text.
+        const before = (yield* connection.invokeEncoded('memory.list', {})) as ReadonlyArray<{ readonly text: string }>
+        assert.strictEqual(before.length, 3, 'the first press forgot nothing')
+        yield* snapshot('memory-forget-armed', armed)
+
+        yield* term.type('x')
+        const forgotten = yield* frameMatching(
+          frames,
+          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('forgot ') && settled(seen),
+          'the forget result',
+        )
+        assert.include(forgotten.text, 'memory.forget', 'the result names the operation it ran')
+        yield* snapshot('memory-forgotten', forgotten)
+
+        // Esc goes back to the list, which reloads without the note the forget reported.
+        yield* term.press('escape')
+        const shortened = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.rows.length === 2,
+          'the list without the forgotten note',
+        )
+        assert.notInclude(shortened.text, reminder.slice(0, 20), 'the forgotten note left the screen')
+        // SAFETY: the same `memory.list` output, read once more: the note is gone from the store, not just the frame.
+        const after = (yield* connection.invokeEncoded('memory.list', {})) as ReadonlyArray<{ readonly text: string }>
+        assert.deepStrictEqual(after.map(note => note.text).toSorted(), [kubernetes, sourdough].toSorted(), 'the note is gone and the other two are untouched')
+
+        yield* term.press('escape', 'ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    60_000,
+  )
+})

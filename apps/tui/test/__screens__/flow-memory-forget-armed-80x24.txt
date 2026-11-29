@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Memory · personal · 3 ──────────────────────────────────────────────────┐ │
+│ │   ◇ The sourdough starter needs a twel… user · personal                  │ │
+│ │ › ◇ Pnpm 12 needs a frozen lockfile in… project · project                │ │
+│ │   ◇ Deploys go through the kubernetes … project · project                │ │
+│ │                                                                          │ │
+│ │ press x again to run it · any other key cancels                          │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>      any key cancels · x again to run it

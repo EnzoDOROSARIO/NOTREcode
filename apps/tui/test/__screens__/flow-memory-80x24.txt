@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Memory · personal · 2 ──────────────────────────────────────────────────┐ │
+│ │ › ◇ The sourdough starter needs a twel… user · personal                  │ │
+│ │   ◇ Deploys go through the kubernetes … project · project                │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [/] Search  [n] Add a note  [x] Forget twice  [esc] close                │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section

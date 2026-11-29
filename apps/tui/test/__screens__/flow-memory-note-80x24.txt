@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ memory.note ────────────────────────────────────────────────────────────┐ │
+│ │ {                                                                        │ │
+│ │   "id": "<id>",                          │ │
+│ │   "scope": "project",                                                    │ │
+│ │   "kind": "project",                                                     │ │
+│ │   "text": "Pnpm 12 needs a frozen lockfile in a detached checkout.",     │ │
+│ │   "tags": [],                                                            │ │
+│ │   "project": null,                                                       │ │
+│ │   "thread": null,                                                        │ │
+│ │   "redactions": 0,                                                       │ │
+│ │   "createdAt": <time>                                             │ │
+│ │ }                                                                        │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>   esc close · ↑↓ scroll · pgup pgdn page

@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│ ┌─ memory.note ────────────────────────────────────────────────────────────┐ │
+│ │ Save a durable note a future thread could not cheaply rediscover (a      │ │
+│ │ correction, a project decision, who the user is, an external reference). │ │
+│ │ Text is redacted before storage. Runs only when the user asked to        │ │
+│ │ remember it.                                                             │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ input › {"scope":"project","kind":"project","text":""}                   │ │
+│ │                                                                          │ │
+│ │ mutation · enter runs · esc closes                                       │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                    esc close · enter run
