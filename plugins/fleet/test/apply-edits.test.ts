@@ -75,4 +75,26 @@ describe('the files a run changed are applied to the workspace it was snapshotte
       ),
     10_000,
   )
+
+  it.live(
+    'a path through a symlink that leaves the workspace is refused instead of written',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* workspace
+          const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-edits-outside-' })
+          yield* fs.symlink(outside, path.join(root, 'link'))
+          const snapshot = yield* takeSnapshot(root)
+          const failure = yield* Effect.flip(
+            applyEdits({ root, manifest: snapshot.manifest, truncated: false, files: [{ path: 'link/x', content: text('escaped\n') }] }),
+          )
+          assert.instanceOf(failure, FleetFailure)
+          assert.include(failure.message, 'link/x')
+          assert.isFalse(yield* fs.exists(path.join(outside, 'x')))
+        }),
+      ),
+    10_000,
+  )
 })

@@ -46,6 +46,26 @@ export const applyEdits = Effect.fn('fleet apply-edits')(function* (input: {
     return back === '' || (!back.startsWith('..') && !path.isAbsolute(back)) ? joined : undefined
   }
 
+  /** Whether a component of the path, the target included, is a symlink: writing through one could land outside the root. */
+  const throughSymlink = (relative: string) =>
+    Effect.gen(function* () {
+      let current = root
+      for (const part of path.relative(root, path.join(root, relative)).split(path.sep)) {
+        current = path.join(current, part)
+        const info = yield* fs.lstat(current).pipe(
+          Effect.map(stat => stat.type),
+          Effect.catchIf(
+            error => error.reason._tag === 'NotFound',
+            () => Effect.succeed(undefined),
+          ),
+          Effect.mapError(error => new FleetFailure({ message: `${relative}: ${error.message}`, hint: applyHint })),
+        )
+        if (info === undefined) return false
+        if (info === 'SymbolicLink') return true
+      }
+      return false
+    })
+
   const hashOf = (content: Uint8Array) => digest.digestHex(Digest.sha256, content)
 
   /** This side's copy: `undefined` when the path is not there (it may be one the run created). */
@@ -71,7 +91,7 @@ export const applyEdits = Effect.fn('fleet apply-edits')(function* (input: {
         const kept: Outcome = { written: 0, conflict: undefined }
         const target = inside(file.path)
         // A path outside the root is a protocol violation, not a conflict: refuse the whole apply rather than write it.
-        if (target === undefined) return yield* outsideWorkspace(file.path)
+        if (target === undefined || (yield* throughSymlink(file.path))) return yield* outsideWorkspace(file.path)
         const local = yield* readLocal(file.path, target)
         const baseHash = base.get(file.path)
         const localHash = local === undefined ? undefined : yield* hashOf(local)
