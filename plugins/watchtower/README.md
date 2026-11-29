@@ -6,7 +6,7 @@ Watches the projects maocode competes with or learns from and keeps a feature ma
 | --------------------------- | ----------------------------------------------------------------------- |
 | Harnesses                   | t3code, OpenCode, DSH, dshfiles, pi, Claude Code, Codex, Goose          |
 | Orchestrators               | Paperclip, Gas City, Symphony, Multica, Vibe Kanban, Temporal Agent Kit |
-| Workbenches                 | Paseo, cmux, Emdash, Happier, Orca, Paradev                             |
+| Workbenches                 | Paseo, cmux, Emdash, Happier, Orca, Paradev, herdr, Clove, Kody         |
 | Closed products (docs only) | Conductor, Cursor, Zed agent, Amp, Delta (Zed), Factory, boat.dev       |
 | Agent systems (Joel Hooks)  | rat-stack, Mischief, peons, Rat King, joelclaw                          |
 | VCS tooling                 | jj-musubi                                                               |
@@ -69,7 +69,7 @@ mao watchtower diff --json      # since the last recorded report: commits and fe
 
 | Option             | Default                                                                         | Effect                                                                                                                                                                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sources`          | `defaultSources` (33 projects in 6 cohorts, local checkouts + git + docs pages) | `{ id, name, cohort?, repo?, localPath?, docs?, packageDirs?, changelog?, configSchemas?, docsUrls?, help?, helpFiles? }`; `cohort` picks the matrix section (the first cohort gets the full matrix with evidence, later ones a compact glyph table) |
+| `sources`          | `defaultSources` (36 projects in 6 cohorts, local checkouts + git + docs pages) | `{ id, name, cohort?, repo?, localPath?, docs?, packageDirs?, changelog?, configSchemas?, docsUrls?, help?, helpFiles? }`; `cohort` picks the matrix section (the first cohort gets the full matrix with evidence, later ones a compact glyph table) |
 | `home`             | `MAOCODE_HOME`, else `$HOME/.maocode`                                           | Git cache in `<home>/watchtower/sources`.                                                                                                                                                                                                            |
 | `maxCommits`       | 50                                                                              | Commits kept per source per scan.                                                                                                                                                                                                                    |
 | `commandTimeoutMs` | 60 000                                                                          | Kill a git or `--help` command after this.                                                                                                                                                                                                           |

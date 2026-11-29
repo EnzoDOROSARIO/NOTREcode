@@ -315,6 +315,39 @@ export const defaultSources: ReadonlyArray<Source> = [
     docsUrls: ['https://joelclaw.com/memory-that-watches-itself'],
   },
   {
+    id: 'herdr',
+    name: 'herdr',
+    cohort: workbenches,
+    // A terminal that keeps its sessions attachable across a daemon restart; watched for the attach/resume boundary
+    // (plans/15 item 21), never run here.
+    repo: 'https://github.com/herdrdev/herdr.git',
+    localPath: '~/.references/herdr',
+    docs: ['README.md'],
+    packageDirs: ['packages', 'crates'],
+  },
+  {
+    id: 'clove',
+    name: 'Clove',
+    cohort: workbenches,
+    // Copy-on-write workspace recipes; watched for the warm-create measurement (plans/15 item 22), never driving the
+    // worktrees this installation owns.
+    repo: 'https://github.com/pierre-borckmans/clove.git',
+    localPath: '~/.references/clove',
+    docs: ['README.md'],
+    packageDirs: ['packages', 'apps'],
+  },
+  {
+    id: 'kody',
+    name: 'Kody',
+    cohort: workbenches,
+    // An agent worker whose MCP search scoring is the comparison point for `tools.search` (plans/15 item 23); its
+    // hosted gateway is out of scope, so only the public source is read.
+    repo: 'https://github.com/kody-hq/kody.git',
+    localPath: '~/.references/kody',
+    docs: ['README.md'],
+    packageDirs: ['packages'],
+  },
+  {
     id: 'musubi',
     name: 'jj-musubi',
     cohort: vcsTooling,
@@ -379,9 +412,10 @@ export const defaultSummaryModel = 'deepseek/deepseek-chat'
 
 /** `watchtowerWeeklyPlugin` configuration. */
 export const WeeklyOptions = Schema.Struct({
-  /** The weekly run skips when the newest scan is younger than this. Default 7. */
+  /** The weekly run is due when any source was never scanned or was scanned longer ago than this. Default 7. */
   intervalDays: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))).annotate({
-    description: 'The weekly run skips when the newest scan is younger than this. Default 7.',
+    description:
+      'The weekly run is due when any watched source was never scanned or is older than this many days; every source inside it skips the run. Default 7.',
   }),
   /** Where the weekly run writes the report, for example `<repo>/COMPARISON.md`. Unset: the report is recorded, not written. */
   reportPath: Schema.optionalKey(Schema.String).annotate({
