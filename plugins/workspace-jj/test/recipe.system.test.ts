@@ -1,10 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Result } from 'effect'
 import { workspacesCreate, workspacesGet, workspacesList, workspacesRecipe, workspacesRemove } from '../src/contracts.ts'
-import { initRepo, services, workspaceKernel } from './harness.ts'
+import { initGitRepo, initRepo, services, workspaceKernel } from './harness.ts'
 
 const recipeFile = '.maocode/workspace.json'
 const ignoreEnv = '.env\n'
+
+/** The marker a bounded command output leads with once it printed more than its bound: a truncated list must not read as "untracked". */
+const listingMarker = '… ('
+
+/** 300 tracked paths of ~240 bytes each, so a tracked-file listing prints past the 64 KiB the plugin reads. */
+const longTrackedPaths = Array.from({ length: 300 }, (_, index) => `z-${String(index).padStart(3, '0')}-${'x'.repeat(230)}.txt`)
 
 /** A project with a recipe, an ignored `.env` and whatever extra files a test needs. */
 interface TestRecipe {
@@ -31,6 +37,36 @@ const recipeRepo = (recipe: string | TestRecipe, extra: Readonly<Record<string, 
     yield* Effect.forEach(Object.entries(extra), ([file, content]) => write(file, content), { discard: true })
     return { root, jj, fs, path }
   })
+
+/**
+ * A project whose tracked-file listing `jj` prints past the bound the recipe reads, with a tracked `README.md` the recipe
+ * names in `copy` and edits in a fresh change: the README is the path a truncated listing would call untracked.
+ */
+const truncatedRepo = Effect.gen(function* () {
+  const { root, jj, fs, path } = yield* recipeRepo({ setup: [], copy: ['README.md'] }, Object.fromEntries(longTrackedPaths.map(file => [file, `${file}\n`])))
+  // Everything above landed in the empty change `initRepo` left: move `main` onto it, then edit the tracked README in a
+  // fresh change, so the project root holds an untracked candidate and a tracked one the copy rule matches.
+  yield* jj.text(['describe', '-m', 'truncating fixture'], { cwd: root })
+  yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+  yield* jj.text(['new'], { cwd: root })
+  yield* fs.writeFileString(path.join(root, 'README.md'), 'edited in the project\n')
+  return { root, jj, fs, path }
+})
+
+/** The same truncation in a plain git project: `git ls-files` prints past the same bound. */
+const truncatedGitRepo = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-truncated-' })
+  const { git } = yield* initGitRepo(root)
+  yield* Effect.forEach(longTrackedPaths, file => fs.writeFileString(path.join(root, file), `${file}\n`), { concurrency: 8, discard: true })
+  yield* fs.makeDirectory(path.join(root, '.maocode'), { recursive: true })
+  yield* fs.writeFileString(path.join(root, recipeFile), JSON.stringify({ setup: [], copy: ['README.md'] }))
+  yield* git.text(['add', '-A'], { cwd: root })
+  yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'truncating fixture'], { cwd: root })
+  yield* fs.writeFileString(path.join(root, 'README.md'), 'edited in the project\n')
+  return { root, git, fs, path }
+})
 
 /**
  * These run real `jj` and real setup commands in a temporary repository: the claim is that a new workspace is actually
@@ -134,5 +170,56 @@ describe.concurrent('workspace recipes', () => {
         assert.isTrue(yield* fs.exists(path.join(again.path, '.env')))
       }).pipe(Effect.provide(services)),
     30_000,
+  )
+
+  it.live(
+    'refuses a truncated tracked-file listing instead of copying over a tracked path',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj, fs, path } = yield* truncatedRepo
+        // The listing is cut short: its marker leads the text, and the tracked README it names in `copy` sits in the
+        // dropped head. A truncated set would report that README as untracked and overwrite it from the project.
+        const listing = yield* jj.files('@', { cwd: root })
+        assert.isTrue(listing[0]?.startsWith(listingMarker) === true, 'expected `jj file list` to print past the bound the recipe reads')
+
+        const kernel = yield* workspaceKernel()
+        const preview = yield* Effect.result(kernel.invoke(workspacesRecipe, { thread: 'trunc', project: root }))
+        assert.isTrue(Result.isFailure(preview), 'a truncated tracked list must not read as "every path is untracked"')
+        if (Result.isFailure(preview)) {
+          assert.strictEqual(preview.failure._tag, 'WorkspaceIoFailure')
+          if (preview.failure._tag === 'WorkspaceIoFailure') assert.include(preview.failure.hint, 'copy')
+        }
+
+        const created = yield* Effect.result(kernel.invoke(workspacesCreate, { thread: 'trunc', project: root }))
+        assert.isTrue(Result.isFailure(created), 'create must refuse before it provisions a workspace')
+        assert.deepStrictEqual(yield* kernel.invoke(workspacesList, {}), [])
+        assert.isFalse(yield* fs.exists(path.join(path.dirname(root), `${path.basename(root)}-threads`, 'thread-trunc')))
+        assert.strictEqual(yield* fs.readFileString(path.join(root, 'README.md')), 'edited in the project\n')
+
+        // Without copy rules the recipe asks the VCS for nothing: the same project still previews and carries nothing.
+        yield* fs.writeFileString(path.join(root, recipeFile), JSON.stringify({ setup: [] }))
+        const plain = yield* kernel.invoke(workspacesRecipe, { thread: 'plain', project: root })
+        assert.strictEqual(plain.applied, false)
+        assert.deepStrictEqual(plain.files, [])
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'refuses a truncated tracked-file listing in a git project too',
+    () =>
+      Effect.gen(function* () {
+        const { root, git, fs, path } = yield* truncatedGitRepo
+        const listing = yield* git.text(['ls-files'], { cwd: root })
+        assert.isTrue(listing.split('\n')[0]?.startsWith(listingMarker) === true, 'expected `git ls-files` to print past the bound the recipe reads')
+
+        const kernel = yield* workspaceKernel()
+        const preview = yield* Effect.result(kernel.invoke(workspacesRecipe, { thread: 'truncgit', project: root }))
+        assert.isTrue(Result.isFailure(preview), 'a truncated tracked list must not read as "every path is untracked"')
+        if (Result.isFailure(preview)) assert.strictEqual(preview.failure._tag, 'WorkspaceIoFailure')
+        assert.deepStrictEqual(yield* kernel.invoke(workspacesList, {}), [])
+        assert.strictEqual(yield* fs.readFileString(path.join(root, 'README.md')), 'edited in the project\n')
+      }).pipe(Effect.provide(services)),
+    60_000,
   )
 })

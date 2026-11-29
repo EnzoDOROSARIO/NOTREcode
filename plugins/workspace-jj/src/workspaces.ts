@@ -107,6 +107,12 @@ const missingDirectory = (workspace: Workspace) =>
 /** A git repository that a thread workspace branches: its base is a branch, or a submodule's pinned commit. */
 const isGit = (repo: WorkspaceRepo) => repo.vcs === 'git'
 
+/**
+ * The line a bounded command output leads with once it printed more than its bound (`… (N bytes dropped)`). A tracked-file
+ * listing that carries it is not a list of every tracked path, so nothing may read it as "the rest are untracked".
+ */
+const truncatedListing = '… ('
+
 /** The name a repository's JJ workspace (or git branch) gets, so `remove` can find it again without another column. */
 const repoWorkspaceName = (workspace: Workspace, repo: WorkspaceRepo) => (workspace.repos.length === 0 ? workspace.name : `${workspace.name}-${repo.name}`)
 
@@ -216,24 +222,30 @@ export const workspaceContributions = ({
       ? error.hint
       : 'Inspect the repository with `jj workspace list` or `git worktree list`, then call workspaces.create for the thread.'
 
-  /** Tracked paths as one repository sees them, so a copy glob never overwrites a versioned file. */
+  /**
+   * Tracked paths as one repository sees them, so a copy glob never overwrites a versioned file. A listing the VCS output
+   * bound cut short is refused before the set is built: a path missing from the dropped head or tail would read as
+   * untracked, and the recipe would copy the project's version over it.
+   */
   const trackedFiles = (repo: ResolvedRepo) =>
     Effect.gen(function* () {
-      if (repo.vcs === 'jj') {
-        const root = yield* jj.root({ cwd: repo.project })
-        const files = yield* jj.files('@', { cwd: repo.project })
-        return { root, tracked: new Set(files) }
-      }
-      const files = yield* git.text(['ls-files'], { cwd: repo.project })
-      return {
-        root: repo.project,
-        tracked: new Set(
-          files
-            .split('\n')
-            .map(line => line.trim())
-            .filter(line => line.length > 0),
-        ),
-      }
+      const root = repo.vcs === 'jj' ? yield* jj.root({ cwd: repo.project }) : repo.project
+      const listed =
+        repo.vcs === 'jj'
+          ? yield* jj.files('@', { cwd: repo.project })
+          : (yield* git.text(['ls-files'], { cwd: repo.project }))
+              .split('\n')
+              .map(line => line.trim())
+              .filter(line => line.length > 0)
+      if (listed[0]?.startsWith(truncatedListing))
+        return yield* Effect.fail(
+          new WorkspaceIoFailure({
+            path: repo.project,
+            message: `\`${repo.vcs === 'jj' ? 'jj file list' : 'git ls-files'}\` prints more tracked paths than the plugin reads, so it cannot tell a tracked file from an untracked one`,
+            hint: `The recipe's copy rules cannot be checked in ${root} while the listing is cut short. Remove \`copy\` from the workspace recipe (or narrow it) and call workspaces.create again, or run \`${repo.vcs === 'jj' ? 'jj file list -r @' : 'git ls-files'}\` there to see the whole list.`,
+          }),
+        )
+      return { root, tracked: new Set(listed) }
     })
 
   interface RepoCopyPlan {
