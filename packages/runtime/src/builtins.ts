@@ -143,6 +143,10 @@ const RunsConfig = Schema.Struct({
   heartbeatMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))).annotate({
     description: 'How often a driving process extends its lease. Keep it well under `leaseMillis`. Default 5000.',
   }),
+  /** How many restarts may redrive one run before recovery fails it. Default 3. */
+  maxRedrives: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({
+    description: 'How many restarts may redrive one run before recovery fails it with the command that starts it again by hand. Default 3.',
+  }),
   /**
    * Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay` checks): the plugin set and each step's
    * inputs. Default true: measured +0.5 ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple M4,
@@ -194,15 +198,19 @@ const storageWarningOf = (warning: NonNullable<(typeof RunsConfig.Type)['storage
         ...(warning.warnEveryDays === undefined ? {} : { warnEvery: `${warning.warnEveryDays} days` as const }),
       }
 
-const runsOptionsOf = (config: typeof RunsConfig.Type) => ({
-  ...(config.pollIntervalMillis === undefined ? {} : { pollInterval: config.pollIntervalMillis }),
-  ...(config.timerPollIntervalMillis === undefined ? {} : { timerPollInterval: config.timerPollIntervalMillis }),
-  ...(config.leaseMillis === undefined ? {} : { lease: config.leaseMillis }),
-  ...(config.heartbeatMillis === undefined ? {} : { heartbeat: config.heartbeatMillis }),
-  ...(config.records === undefined ? {} : { records: config.records }),
-  ...(config.retention === undefined ? {} : { retention: config.retention }),
-  ...(config.storageWarning === undefined ? {} : { storageWarning: storageWarningOf(config.storageWarning) }),
-})
+const runsOptionsOf = (config: typeof RunsConfig.Type) => {
+  const options = {
+    ...(config.pollIntervalMillis === undefined ? {} : { pollInterval: config.pollIntervalMillis }),
+    ...(config.timerPollIntervalMillis === undefined ? {} : { timerPollInterval: config.timerPollIntervalMillis }),
+    ...(config.leaseMillis === undefined ? {} : { lease: config.leaseMillis }),
+    ...(config.heartbeatMillis === undefined ? {} : { heartbeat: config.heartbeatMillis }),
+    ...(config.records === undefined ? {} : { records: config.records }),
+    ...(config.retention === undefined ? {} : { retention: config.retention }),
+    ...(config.storageWarning === undefined ? {} : { storageWarning: storageWarningOf(config.storageWarning) }),
+  }
+  // The redrive cap: unset leaves the engine's default (3) in place, so an installation that never chose pays nothing.
+  return config.maxRedrives === undefined ? options : { ...options, maxRedrives: config.maxRedrives }
+}
 
 const BudgetsConfig = Schema.Struct({
   /** Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id. */

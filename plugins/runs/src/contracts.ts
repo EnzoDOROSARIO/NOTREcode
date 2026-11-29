@@ -133,6 +133,11 @@ export const RunDetail = Schema.Struct({
   output: Schema.NullOr(Schema.Json),
   pin: RunPin,
   activities: Schema.Array(Schema.Struct({ name: Schema.String, committedAt: Schema.Number })),
+  /**
+   * How many restart recoveries redrove this run: the count a redrive cap reads, held in the run's own row so it
+   * survives the restart that would otherwise re-drive it forever.
+   */
+  redrives: Schema.Number,
 })
 export type RunDetail = typeof RunDetail.Type
 
@@ -365,7 +370,7 @@ export const runsRecover = defineOperation({
   id: 'runs.recover',
   kind: 'mutation',
   description:
-    "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. In a runtime scoped to a project it resumes only that project's runs: a run from before runs recorded their project follows its thread's project, and one whose thread belongs elsewhere stays parked (reported, with the reason). Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.",
+    "Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Bounded: each restart counts against the run's `maxRedrives` (default 3), and a run past it is failed with `runs.get`'s reason naming `mao runs retry`, instead of being redriven forever. In a runtime scoped to a project it resumes only that project's runs: a run from before runs recorded their project follows its thread's project, and one whose thread belongs elsewhere stays parked (reported, with the reason). Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.",
   input: Schema.Struct({ concurrency: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))) }),
   output: RecoveryReport,
   error: RunError,

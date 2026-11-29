@@ -80,6 +80,7 @@ $ mao runs show
       "name": "step:3:review",
       "committedAt": <ms>
     }
-  ]
+  ],
+  "redrives": 0
 }
 

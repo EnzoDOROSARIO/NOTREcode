@@ -1,0 +1,103 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel, type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
+import { Deferred, Effect, Fiber, Layer } from 'effect'
+import { crashPoints, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
+import { recoverRuns, runsGet, runsPlugin, runsStart } from '../src/index.ts'
+
+/**
+ * One process lifetime for `db`: its own kernel and SQLite connection on the shared journal, like a runtime after a
+ * restart. Its crash point pauses the run before line `B`, so the drive can be interrupted there and leave it `running`.
+ */
+const lifetime = (options: { readonly db: string; readonly maxRedrives?: number }) =>
+  Effect.gen(function* () {
+    const paused = yield* Deferred.make<void>()
+    const crash = crashPoints({
+      emit: event => (event.type === 'paused' ? Effect.asVoid(Deferred.succeed(paused, undefined)) : Effect.void),
+      pauseBefore: 'B',
+    })
+    const context = yield* Layer.build(node({ filename: options.db }))
+    const runs = options.maxRedrives === undefined ? runsPlugin() : runsPlugin({ maxRedrives: options.maxRedrives })
+    const plugins: ReadonlyArray<Plugin<Services>> = [runs, linesPlugin(), crash]
+    const kernel = yield* makeKernel(plugins).pipe(Effect.provideContext(context))
+    return { kernel, paused: Deferred.await(paused) }
+  })
+
+/** Runs `effect` until its crash point pauses it, then interrupts it there: a crash, with the run left `running`. */
+const untilCrash = (effect: Effect.Effect<unknown, unknown>, paused: Effect.Effect<void>) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(effect)
+    yield* paused
+    yield* Fiber.interrupt(fiber)
+  })
+
+/** The runtime's boot recovery for this kernel, as the daemon calls it: the invocation runs in the run's process. */
+const recover = (kernel: KernelShape) => recoverRuns().pipe(Effect.provideService(Kernel, kernel))
+
+const start = (kernel: KernelShape, file: string) =>
+  kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A', 'B'] }, runId: 'run-1' })
+
+describe('bounded redrive of a stranded run', () => {
+  it.live(
+    'a run that fails at every restart stops being redriven at the cap and says how to resume it by hand',
+    () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+
+        // The start: the run reaches `B` and its process is lost there.
+        const first = yield* lifetime({ db, maxRedrives: 1 })
+        yield* untilCrash(start(first.kernel, file), first.paused)
+        assert.strictEqual((yield* first.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'running')
+
+        // Restart 1: the runtime redrives it, the journal replays `A`, and it is lost at `B` again.
+        const second = yield* lifetime({ db, maxRedrives: 1 })
+        yield* untilCrash(recover(second.kernel), second.paused)
+        const redriven = yield* second.kernel.invoke(runsGet, { runId: 'run-1' })
+        assert.strictEqual(redriven.state, 'running')
+
+        // Restart 2: one redrive too many. Recovery refuses it and the run is failed, not driven again.
+        const third = yield* lifetime({ db, maxRedrives: 1 })
+        const report = yield* recover(third.kernel)
+        assert.deepStrictEqual(report.resumed, [])
+        assert.strictEqual(report.failed.length, 1)
+        assert.include(report.failed[0]?.error ?? '', 'mao runs retry')
+        const exhausted = yield* third.kernel.invoke(runsGet, { runId: 'run-1' })
+        assert.strictEqual(exhausted.state, 'failed')
+        assert.include(exhausted.reason ?? '', 'mao runs retry')
+        assert.include(exhausted.reason ?? '', 'maxRedrives')
+        // The count is the record: one restart redrove it, the second one found it past the cap and failed it.
+        assert.strictEqual(redriven.redrives, 1)
+        assert.strictEqual(exhausted.redrives, 2)
+
+        // A further restart leaves it failed: the cap is durable, not a per-process counter.
+        const fourth = yield* lifetime({ db, maxRedrives: 1 })
+        assert.deepStrictEqual((yield* recover(fourth.kernel)).resumed, [])
+        assert.strictEqual((yield* fourth.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'failed')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Boots four kernels on one journal.
+    20_000,
+  )
+
+  it.live(
+    'the cap is three redrives unless the installation configures more',
+    () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        const first = yield* lifetime({ db })
+        yield* untilCrash(start(first.kernel, file), first.paused)
+        for (let restart = 1; restart <= 4; restart++) {
+          const next = yield* lifetime({ db })
+          if (restart <= 3) {
+            yield* untilCrash(recover(next.kernel), next.paused)
+            assert.strictEqual((yield* next.kernel.invoke(runsGet, { runId: 'run-1' })).redrives, restart)
+            continue
+          }
+          assert.deepStrictEqual((yield* recover(next.kernel)).resumed, [])
+          const exhausted = yield* next.kernel.invoke(runsGet, { runId: 'run-1' })
+          assert.strictEqual(exhausted.state, 'failed')
+          assert.strictEqual(exhausted.redrives, 4)
+        }
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    20_000,
+  )
+})

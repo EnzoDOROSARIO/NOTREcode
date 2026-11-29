@@ -121,6 +121,16 @@ const compensationResult = '{"value":null}'
 const timeoutReason = (millis: number | null) =>
   `timed out: the run exceeded its ${millis === null ? '?' : `${millis} ms`} timeout; start it again with a larger timeoutMillis (runs.start) or raise its kind's timeout`
 
+/** Redrives one run gets after a restart unless the installation configures more. */
+const defaultMaxRedrives = 3
+
+/**
+ * What a run past its redrive cap says. A restart recovery redrove it this many times and it did not get past the same
+ * point, so the harness stops driving it; a person starts it again deliberately, once it is worth another try.
+ */
+const redriveCapReason = (input: { readonly runId: string; readonly redrives: number; readonly maxRedrives: number }) =>
+  `stopped redriving: ${input.redrives} restarts did not get it past the same point (maxRedrives ${input.maxRedrives}); read it with \`mao runs show ${input.runId} --json\`, fix what stops it, then run it again with \`mao runs retry ${input.runId}\` — or raise \`plugins.builtin.runs.config.maxRedrives\``
+
 const lifecycleEvent = (view: LifecycleView) => ({
   _tag: 'Lifecycle' as const,
   state: view.state,
@@ -203,7 +213,11 @@ const driversOf = (sql: SqlClient.SqlClient) => {
 }
 
 /** What `advance` did: drove the run, or (recovery only) left it to the live driver of another process. */
-type Advanced = { readonly _tag: 'Advanced'; readonly run: RunSummary } | { readonly _tag: 'Leased'; readonly owner: string; readonly until: number }
+type Advanced =
+  | { readonly _tag: 'Advanced'; readonly run: RunSummary }
+  | { readonly _tag: 'Leased'; readonly owner: string; readonly until: number }
+  /** Recovery found it past its redrive cap: it failed the run instead of driving it a fourth time. */
+  | { readonly _tag: 'Capped'; readonly run: RunSummary }
 
 /** Who a wake from the timer fiber is recorded as. */
 const timerParticipant = { id: 'runs:timer', kind: 'service' } as const
@@ -220,6 +234,8 @@ const makeEngine = (options: {
   readonly drivers: ProcessDrivers
   readonly leaseMillis: number
   readonly heartbeatMillis: number
+  /** How many restarts may redrive one run before recovery fails it instead (`maxRedrives`, default 3). */
+  readonly maxRedrives: number
   /** Run records (`runs.record`): the plugin set at start and what each step recorded. */
   readonly records: boolean
   /**
@@ -228,7 +244,7 @@ const makeEngine = (options: {
    */
   readonly startRefusal: (kind: string) => Effect.Effect<StartRefusal | undefined, never, Kernel>
 }) => {
-  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis } = options
+  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis, maxRedrives } = options
   const { locks, owner } = options.drivers
   const releasePin = (runId: string) =>
     Effect.suspend(() => {
@@ -700,11 +716,18 @@ const makeEngine = (options: {
   /**
    * Claims the run, applies `event` and pending signals, then drives it if it is running. `steal: false` leaves a
    * `running` run alone: another driver (here or in another process) owns it and drains signals at its next boundary.
-   * `respectLease` (recovery) answers `Leased` while another process's lease on it is live.
+   * `respectLease` (recovery) answers `Leased` while another process's lease on it is live. `redrive` (recovery only)
+   * counts this drive against the run's cap first, so a run that keeps dying across restarts cannot loop forever.
    */
   const advanceOrLeased = (
     runId: string,
-    request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean; readonly respectLease?: boolean },
+    request: {
+      readonly event?: 'resume' | 'retry'
+      readonly rePin: boolean
+      readonly steal: boolean
+      readonly respectLease?: boolean
+      readonly redrive?: boolean
+    },
   ): Effect.Effect<Advanced, EngineError, Kernel> =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -732,6 +755,20 @@ const makeEngine = (options: {
       yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
       yield* Effect.forkScoped(heartbeat(runId, epoch))
       const cursor = makeCursor(row, epoch, kernel)
+      // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the
+      // reason `runs.get` shows and the command that starts it again, instead of being driven on every restart.
+      if (request.redrive === true) {
+        const redrives = yield* journal.countRedrive({ runId, epoch })
+        if (redrives > maxRedrives) {
+          // A stranded run is `queued` or `running`; from `queued` the machine needs `start` before it can `fail`.
+          if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
+          yield* cursor.transition({ type: 'fail', reason: redriveCapReason({ runId, redrives, maxRedrives }) })
+          const capped = yield* load(runId)
+          yield* afterSettled(capped, epoch, pinOf(row))
+          yield* settlePin(capped)
+          return { _tag: 'Capped', run: summary(capped) } satisfies Advanced
+        }
+      }
       if (request.event !== undefined) yield* cursor.transition({ type: request.event })
       // A retry restarts the clock: the deadline moves to now + the stored timeout instead of being overdue at once.
       if (request.event === 'retry') {
@@ -763,7 +800,7 @@ const makeEngine = (options: {
     request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean },
   ): Effect.Effect<RunSummary, EngineError, Kernel> =>
     Effect.flatMap(advanceOrLeased(runId, request), result =>
-      result._tag === 'Advanced' ? Effect.succeed(result.run) : Effect.die(`run ${runId} was leased although the lease was not respected`),
+      result._tag === 'Leased' ? Effect.die(`run ${runId} was leased although the lease was not respected`) : Effect.succeed(result.run),
     )
 
   /**
@@ -969,11 +1006,14 @@ const makeEngine = (options: {
           const row = yield* load(listed.run_id)
           const state = RunLifecycle.read(row.snapshot).state
           if (row.epoch !== listed.epoch || (state !== 'queued' && state !== 'running')) return Option.none<Advanced>()
-          return Option.some(yield* advanceOrLeased(listed.run_id, { event: 'resume', rePin: false, steal: true, respectLease: true }))
+          return Option.some(yield* advanceOrLeased(listed.run_id, { event: 'resume', rePin: false, steal: true, respectLease: true, redrive: true }))
         }),
       ),
       Option.flatten,
-    ).pipe(Effect.tap(result => (Option.isSome(result) && result.value._tag === 'Advanced' ? notifyParent(result.value.run) : Effect.void)))
+    ).pipe(
+      // A redriven or a capped run both reach their parent: one moves it on, the other settles it as failed.
+      Effect.tap(result => (Option.isSome(result) && result.value._tag !== 'Leased' ? notifyParent(result.value.run) : Effect.void)),
+    )
 
   /**
    * A run that settled but whose saga was never decided: it is `failed` or `cancelled`, has a committed compensable
@@ -1012,14 +1052,19 @@ const makeEngine = (options: {
       Effect.tap(result => (Option.isSome(result) && result.value._tag === 'Advanced' ? notifyParent(result.value.run) : Effect.void)),
     )
 
-  /** How one listed run's recovery went, as `runs.recover` reports it. */
+  /**
+   * How one listed run's recovery went, as `runs.recover` reports it. A run past its redrive cap is reported under
+   * `failed`, with the reason it now carries: recovery could not resume it, and only a person can start it again.
+   */
   const recoveredAs = (runId: string) => (listed: Option.Option<Advanced>) =>
     Option.match(listed, {
       onNone: () => ({ _tag: 'live' as const }),
       onSome: (result: Advanced) =>
         result._tag === 'Advanced'
           ? { _tag: 'resumed' as const, run: result.run }
-          : { _tag: 'leased' as const, lease: { runId, owner: result.owner, until: result.until } },
+          : result._tag === 'Capped'
+            ? { _tag: 'failed' as const, failure: { runId, error: result.run.reason ?? 'redrive cap reached' } }
+            : { _tag: 'leased' as const, lease: { runId, owner: result.owner, until: result.until } },
     })
 
   /** A recovery that failed: drift keeps its own tag (the caller can re-pin), anything else is a failure. */
@@ -1242,6 +1287,7 @@ const makeEngine = (options: {
         input: row.input,
         output: row.output,
         pin: pinOf(row),
+        redrives: row.redrives,
         activities: activities.map(entry => ({ name: entry.name, committedAt: entry.committed_at })),
       }
       return detail
@@ -1491,6 +1537,11 @@ export interface RunsOptions {
   /** How often a driving process extends its lease (milliseconds, default 5000). Keep it well under `lease`. */
   readonly heartbeat?: number
   /**
+   * How many restarts may redrive one run (default 3). The count lives in the run's row, so it survives the restart that
+   * would otherwise retry forever: past the cap recovery fails the run with the command that starts it again by hand.
+   */
+  readonly maxRedrives?: number
+  /**
    * Run records (default on): the plugin set when a run starts and what each step records (`StepRecords.record`), read
    * with `runs.record` and `runs.diffRecords` and checked by `runs.replay`. Measured +0.5 ms per step (337 → 836 µs,
    * `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call; off stores nothing.
@@ -1671,6 +1722,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         drivers,
         leaseMillis: options.lease ?? 15_000,
         heartbeatMillis: options.heartbeat ?? 5_000,
+        maxRedrives: options.maxRedrives ?? defaultMaxRedrives,
         records: options.records ?? true,
         startRefusal,
       })

@@ -113,6 +113,12 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '007-run-project',
     run: statements('ALTER TABLE runs ADD COLUMN project TEXT', 'CREATE INDEX runs_project ON runs (project, state, updated_at)'),
   },
+  {
+    // How many times recovery redrove this run after a restart. In the run's own row, so the count a cap needs survives
+    // every restart instead of resetting with the process that crashed.
+    id: '008-redrive-cap',
+    run: statements('ALTER TABLE runs ADD COLUMN redrives INTEGER NOT NULL DEFAULT 0'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -138,6 +144,8 @@ const RunRow = Schema.Struct({
   deadline_at: Schema.NullOr(Schema.Number),
   /** The project the run acts on; null for runs started before the column existed. */
   project: Schema.NullOr(Schema.String),
+  /** Restart recoveries that redrove this run; `runs.get` shows it and the redrive cap is read against it. */
+  redrives: Schema.Number,
 })
 export type RunRow = typeof RunRow.Type
 
@@ -175,6 +183,7 @@ const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
 const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow))
 const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.Number })))
+const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
 const encodePayload = Schema.encodeEffect(Schema.fromJsonString(SignalPayload))
@@ -360,6 +369,20 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
       /** The drive holding `epoch` ended (parked, finished or interrupted): any process may take the run at once. */
       releaseLease: (options: { readonly runId: string; readonly epoch: number }) =>
         query('releaseLease')(sql`UPDATE runs SET owner = NULL, lease_until = NULL WHERE run_id = ${options.runId} AND epoch = ${options.epoch}`),
+
+      /**
+       * Counts one restart recovery of this run and answers the new total, fenced on the claim epoch. The count is the
+       * run's own row, so the process that redrives it next reads the number the crashed one wrote.
+       */
+      countRedrive: (options: { readonly runId: string; readonly epoch: number }) =>
+        query('countRedrive')(
+          Effect.gen(function* () {
+            const rows = yield* sql`UPDATE runs SET redrives = redrives + 1 WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING redrives`
+            const counted = yield* decodeRedrives(rows)
+            yield* fenced(options.runId, options.epoch)(counted)
+            return counted[0].redrives
+          }),
+        ),
 
       /**
        * The runs `owner` drives at `at`: its lease still covers them, so a process that holds them is mid-drive. A parked
