@@ -127,7 +127,7 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.gen(function* () {
         const thread = yield* connection.invoke(threadsCreate, { title: command.title })
         yield* emit({ _tag: 'ThreadCreated', thread })
-        yield* sendAndRun(connection, emit, { thread: thread.id, text: command.text, agent: null, model: null })
+        yield* sendAndRun(connection, emit, { thread: thread.id, text: command.text, agent: command.agent, model: command.model })
       })
     case 'SendAndRun':
       return sendAndRun(connection, emit, command)

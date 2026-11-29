@@ -177,7 +177,11 @@ const submit = (model: Model, mode: SteerMode): Next => {
   const text = typed.startsWith('//') ? typed.slice(1) : typed
   if (model.question !== null) return answerQuestion(model, model.questionPick, text)
   const cleared: Model = { ...model, composer: emptyField, pastes: [], timeline: { ...model.timeline, view: TranscriptViewport.latest(model.timeline.view) } }
-  if (model.selected === null) return run({ ...cleared, notice: 'creating thread' }, { _tag: 'CreateThread', title: titleOf(text), text })
+  if (model.selected === null)
+    return run(
+      { ...cleared, notice: 'creating thread' },
+      { _tag: 'CreateThread', title: titleOf(text), text, agent: model.choice.agent, model: model.choice.model },
+    )
   if (model.run !== null && model.run.state !== 'waitingApproval')
     return run(
       { ...cleared, notice: mode === 'now' ? 'steering now' : 'steer queued for the next step' },

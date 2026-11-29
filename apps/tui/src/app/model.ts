@@ -367,7 +367,7 @@ export type Msg =
 export type Command =
   | { readonly _tag: 'Connect' }
   | { readonly _tag: 'SearchThreads'; readonly query: string }
-  | { readonly _tag: 'CreateThread'; readonly title: string; readonly text: string }
+  | { readonly _tag: 'CreateThread'; readonly title: string; readonly text: string; readonly agent: string | null; readonly model: string | null }
   | { readonly _tag: 'SendAndRun'; readonly thread: string; readonly text: string; readonly agent: string | null; readonly model: string | null }
   | { readonly _tag: 'Steer'; readonly runId: string; readonly text: string; readonly mode: SteerMode }
   | { readonly _tag: 'Interrupt'; readonly runId: string }
