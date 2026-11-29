@@ -3,7 +3,7 @@ readme: packages/runtime/README.md
 recordings: apps/cli/artifacts/doctor.txt
 ---
 
-Check the installation's health in one command: home, database, config, plugins, project trust, the last-known-good build, accounts, health signals and database size. Each finding is ok, warn, fail or skipped, and every warn or fail says what to do next.
+Check the installation's health in one command: home, database, config, plugins, project trust, the last-known-good build, accounts, health signals, database size, and the versions of the tools this build drives (node, pnpm, git, jj) against the oldest each one may be. Each finding is ok, warn, fail or skipped, and every warn or fail says what to do next.
 
 ## Use cases
 

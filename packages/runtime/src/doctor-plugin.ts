@@ -3,11 +3,13 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { healthList } from '@maocode/observability/health'
 import { pluginsHistory } from '@maocode/plugin-host/contracts'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { InvalidConfig, loadConfig, RuntimeConfig, RuntimeProfile } from './config.ts'
 import { type DoctorFinding, installationDoctor } from './doctor-contracts.ts'
 import { PluginControl } from './plugin-control.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
+import { Toolchain } from './toolchain.ts'
 import { trustStatus } from './trust.ts'
 
 const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024))
@@ -117,6 +119,8 @@ export const doctorPlugin = definePlugin({
     const path = yield* Path.Path
     const sql = yield* SqlClient.SqlClient
     const control = yield* PluginControl
+    // A host without a process service (a Worker, a browser) has no toolchain to read: the check answers `skipped`.
+    const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
     const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>()
     const runtimeOf = Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runtimeInfo, {}))
 
@@ -364,6 +368,12 @@ export const doctorPlugin = definePlugin({
       return ok('disk', `the database is ${used} MB of a ${limitMegabytes} MB warning size`)
     })
 
+    // The tools this build drives on the host, each against the floor the manifest declares: a machine can be broken in a
+    // way no config file explains.
+    const toolsCheck = Effect.fn('doctor tools')(function* () {
+      return yield* Toolchain.read({ spawner })
+    })
+
     const contributions = [
       contribute(installationDoctor).impl({
         name: 'runtime',
@@ -381,6 +391,7 @@ export const doctorPlugin = definePlugin({
               modelCheck(),
               healthCheck(),
               diskCheck(limit),
+              toolsCheck(),
             ])
             return { worst: worstOf(findings), findings }
           }).pipe(Effect.provideContext(services)),

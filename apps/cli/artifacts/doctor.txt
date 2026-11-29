@@ -11,6 +11,7 @@ warn    model     nothing answers but the offline demo
           → mao setup (adopt a login) or mao accounts adopt
 ok      health    no background failure recorded
 ok      disk      the database is 1 MB of a 1024 MB warning size
+ok      tools     node 24.21.0, pnpm 12.23.0, git 2.56.0 and jj 0.46.0 meet the minimums this build needs
 warn    secrets   keys are stored in plain text at <home>/secrets/store.json (plain text, 0600)
           → Enable a keyring backend for darwin so keys stop living in a plain file (`mao secrets backends` lists what is available).
 ok      inhibitor caffeinate holds a run in flight; no hold has failed here

@@ -80,7 +80,7 @@ const unknownAccountPlugin = definePlugin({
 })
 
 /** The built-in checks a plugin may only append to; `secrets` is what secret-stores appends, `inhibitor` keep-awake. */
-const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk', 'secrets', 'inhibitor'] as const
+const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk', 'tools', 'secrets', 'inhibitor'] as const
 
 /** `config.get` for `agent-loop.defaultAgent`, as the config plugin answers it, in a profile that leaves that plugin off. */
 const configGetFixture = defineOperation({
@@ -129,7 +129,7 @@ const session = <A, E>(options: {
 
 describe('installation.doctor', () => {
   it.live(
-    'is an operation: the ten built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
+    'is an operation: the eleven built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -155,6 +155,12 @@ describe('installation.doctor', () => {
             // A fresh home has no last known good build: a warning, and ai-accounts is opt-in in this profile.
             assert.strictEqual(report.findings.find(finding => finding.check === 'lkg')?.status, 'warn')
             assert.strictEqual(report.findings.find(finding => finding.check === 'accounts')?.status, 'skipped')
+            // `tools` reads this machine's own versions through the process service the runtime boots with, so it names a
+            // tool and the version that tool printed here rather than skipping. Which tool stands for this machine is the
+            // host's business: one below a floor is named with the floor it misses and the hint that raises it.
+            const tools = report.findings.find(finding => finding.check === 'tools')
+            assert.notStrictEqual(tools?.status, 'skipped')
+            assert.match(`${tools?.summary ?? ''}\n${tools?.hint ?? ''}`, /\b(?:node|pnpm|git|jj) \d+\.\d+\.\d+/u, 'tools names a version it read on this host')
           }),
         })
       }).pipe(Effect.provide(platform)),

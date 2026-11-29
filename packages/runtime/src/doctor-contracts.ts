@@ -9,7 +9,7 @@ const DoctorStatus = Schema.Literals(['ok', 'warn', 'fail', 'skipped'])
  * warning says what to change or do next, so a caller can always print a recovery path.
  */
 export const DoctorFinding = Schema.Struct({
-  /** `home`, `database`, `config`, `plugins`, `trust`, `lkg`, `accounts`, `health`, `disk`, or a plugin's own `<check>`. */
+  /** `home`, `database`, `config`, `plugins`, `trust`, `lkg`, `accounts`, `health`, `disk`, `tools`, or a plugin's own `<check>`. */
   check: Schema.NonEmptyString,
   status: DoctorStatus,
   summary: Schema.String,
@@ -33,7 +33,7 @@ export const installationDoctor = defineOperation({
   id: 'installation.doctor',
   kind: 'query',
   description:
-    'Checks the health of this installation and says how to fix each problem: home writable, database, config layers, plugins that failed or were reverted, project trust, the last-known-good build, AI accounts, background failures and database size. Plugins add their own findings. Reads only.',
+    'Checks the health of this installation and says how to fix each problem: home writable, database, config layers, plugins that failed or were reverted, project trust, the last-known-good build, AI accounts, background failures, database size, and each developer tool it drives (node, pnpm, git, jj) against the oldest version this build works with. Plugins add their own findings. Reads only.',
   input: Schema.Struct({
     /** Warn when the database file is larger than this many megabytes. Default 1024. */
     diskWarnMegabytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({

@@ -1,0 +1,219 @@
+import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { Duration, Effect, Option, type PlatformError } from 'effect'
+import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import type { DoctorFinding } from './doctor-contracts.ts'
+
+/**
+ * One tool the harness needs on the machine it runs on, and the oldest release that still works. `Toolchain.requirements`
+ * below is the one manifest: `mao doctor` reads it, and a fleet action will read the same rows instead of keeping a
+ * second copy. A version that only lives in a CI workflow (jj's) or in an `engines` field nothing reads cannot answer
+ * "is this machine good enough", which is what the floor is for.
+ */
+export interface ToolRequirement {
+  /** The executable name, resolved through `PATH` the way a shell resolves it. */
+  readonly tool: string
+  /** The oldest release whose behaviour this build relies on. */
+  readonly minimum: string
+  /** What breaks below the floor, in the user's terms: the reason a below-floor host is a problem, not a policy. */
+  readonly why: string
+  /** How to raise it through a package manager the machine may already have. Never a script piped into a shell. */
+  readonly upgrade: string
+  /** `true` for a tool this build cannot run without, `false` for one a machine may simply not use. */
+  readonly required: boolean
+  /** What makes the tool print its version. Default `--version`. */
+  readonly versionArgs?: ReadonlyArray<string> | undefined
+}
+
+/** One tool as this machine answered: what it printed, or why there is nothing to compare. */
+export interface ToolRow extends ToolRequirement {
+  /** `installed` when it answered with a version, `missing` when no executable was found, `unreadable` otherwise. */
+  readonly state: 'installed' | 'missing' | 'unreadable'
+  /** The version it printed, for example `2.56.0`; `null` when nothing was read. */
+  readonly version: string | null
+}
+
+/** `major.minor.patch` and nothing else: a banner's suffix (`2.43.0.windows.1`) and a leading `v` are not the floor. */
+const versionPattern = /(?:^|[^\d.])(\d+\.\d+\.\d+)/u
+
+const defaultVersionArgs: ReadonlyArray<string> = ['--version']
+
+/** `a`, `a and b`, `a, b and c`: how a person reads a list in a sentence. */
+const joinList = (items: ReadonlyArray<string>): string => (items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`)
+
+const partsOf = (version: string): ReadonlyArray<number> =>
+  version
+    .split('.')
+    .slice(0, 3)
+    .map(part => {
+      const digits = /^\d+/u.exec(part)?.[0]
+      return digits === undefined ? 0 : Number(digits)
+    })
+
+type RowStatus = 'met' | 'below' | 'missing' | 'unreadable'
+
+const statusOf = (row: ToolRow): RowStatus => {
+  if (row.state === 'missing') return 'missing'
+  if (row.state === 'unreadable' || row.version === null) return 'unreadable'
+  return Toolchain.compareVersions(row.version, row.minimum) < 0 ? 'below' : 'met'
+}
+
+const isProblem = (row: ToolRow): boolean => {
+  const status = statusOf(row)
+  if (status === 'met') return false
+  // A tool a machine may simply not use, absent, is not a problem: the summary says so and `worst` stays down.
+  return !(status === 'missing' && !row.required)
+}
+
+const describe = (row: ToolRow): string => {
+  const status = statusOf(row)
+  if (status === 'below') return `${row.tool} ${row.version ?? ''} is below ${row.minimum}`
+  if (status === 'missing') return `${row.tool} is not installed`
+  return `${row.tool} did not print a version`
+}
+
+const absentOptional = (row: ToolRow): boolean => statusOf(row) === 'missing' && !row.required
+
+/** A process that did not print a version within this long is not the tool's version: it hangs, and the check moves on. */
+const probeTimeout = Duration.seconds(5)
+
+/** One executable's output, bounded: a version banner is a line, and a tool that prints megabytes is not answering. */
+const maxBannerBytes = 4096
+
+/** Whether a spawn failed because nothing by that name is on `PATH`, which is a missing tool and not a broken one. */
+const isNotFound = (error: PlatformError.PlatformError): boolean => error.reason._tag === 'NotFound'
+
+/** The process service as `Effect.serviceOption` hands it out: the shape, not the class that names it. */
+type ProcessSpawner = ChildProcessSpawner.ChildProcessSpawner['Service']
+
+const probe = (spawner: ProcessSpawner, requirement: ToolRequirement): Effect.Effect<ToolRow> => {
+  const attempt = Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* spawner.spawn(
+        // Never a shell: the executable and its one argument go through as they are.
+        ChildProcess.make(requirement.tool, requirement.versionArgs ?? defaultVersionArgs, { stdin: 'ignore', forceKillAfter: '1 second' }),
+      )
+      const out = boundedOutput({ maxBytes: maxBannerBytes })
+      const [exitCode, stdout] = yield* Effect.all([handle.exitCode, out.capture(handle.stdout), out.capture(handle.stderr).pipe(Effect.ignore)], {
+        concurrency: 'unbounded',
+      })
+      return { exitCode: Number(exitCode), stdout }
+    }),
+  ).pipe(Effect.timeoutOption(probeTimeout))
+  return Effect.map(Effect.result(attempt), (outcome): ToolRow => {
+    if (outcome._tag === 'Failure') return { ...requirement, state: isNotFound(outcome.failure) ? 'missing' : 'unreadable', version: null }
+    const printed = outcome.success
+    if (Option.isNone(printed)) return { ...requirement, state: 'unreadable', version: null }
+    const version = printed.value.exitCode === 0 ? Option.getOrNull(Toolchain.parseVersion(printed.value.stdout)) : null
+    return { ...requirement, state: version === null ? 'unreadable' : 'installed', version }
+  })
+}
+
+/**
+ * The developer tools maocode drives on a host, and how it reads and judges them. `requirements` is the one manifest;
+ * `read` answers the `tools` finding every channel prints for `mao doctor` (golden rule 3).
+ */
+export class Toolchain {
+  /** The floors of the tools maocode drives: node and pnpm to build and start it, git and jj to do the work. */
+  static readonly requirements: ReadonlyArray<ToolRequirement> = [
+    {
+      tool: 'node',
+      minimum: '24.11.0',
+      required: true,
+      why: 'Node 24 runs a `.ts` file directly and answers `node --run`, which is how this repository builds and boots',
+      upgrade: 'Install Node 24 with fnm (`.node-version` pins it), or upgrade it through this machine’s package manager (`brew upgrade node`).',
+    },
+    {
+      tool: 'pnpm',
+      minimum: '12.23.0',
+      required: true,
+      why: '`packageManager` pins pnpm 12, and the workspace uses the `catalog:` protocol and `verifyDepsBeforeRun`, which pnpm 12 introduced',
+      upgrade: '`corepack install -g pnpm@12.23.0`, or upgrade pnpm through this machine’s package manager (`brew upgrade pnpm`).',
+    },
+    {
+      tool: 'git',
+      minimum: '2.45.0',
+      required: false,
+      why: 'agents run git in a user’s repository: `git cherry-pick --empty` and `git am --empty` are Git 2.45, and a fleet host on 2.43 stopped on the first',
+      upgrade: 'Upgrade git through this machine’s package manager (`brew upgrade git`, `apt-get install --only-upgrade git`, `nix profile upgrade git`).',
+    },
+    {
+      tool: 'jj',
+      minimum: '0.46.0',
+      required: false,
+      why: '`jj rebase -s/-d`, `jj workspace add` and `jj file list` as the workspace plugin runs them; 0.46 is the release its tests drive',
+      upgrade: 'Upgrade jj through this machine’s package manager (`brew upgrade jj`), `cargo install --locked jj-cli`, or the release tarball.',
+    },
+  ]
+
+  /**
+   * The version a tool printed, from the first `major.minor.patch` in its output: `git version 2.43.0.windows.1`,
+   * `v24.11.1` and `jj 0.46.0` all answer the same shape. None when the output holds no version, which is a tool that
+   * did not answer rather than a tool that is old.
+   */
+  static readonly parseVersion = (output: string): Option.Option<string> => Option.fromUndefinedOr(versionPattern.exec(output)?.[1])
+
+  /**
+   * Which of two versions is newer, numerically: `10.0.0` is newer than `9.9.9`, and `0.10.0` newer than `0.9.0`,
+   * because a minor is a number and not a digit. A negative number, zero or a positive number, like a comparator.
+   */
+  static readonly compareVersions = (left: string, right: string): number => {
+    const [leftParts, rightParts] = [partsOf(left), partsOf(right)]
+    for (const index of [0, 1, 2]) {
+      const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0)
+      if (difference !== 0) return difference
+    }
+    return 0
+  }
+
+  /**
+   * The `tools` finding of a report, from the rows a machine answered: `ok` when every tool that matters meets its
+   * floor, `fail` when one this build needs is missing or old, `warn` for an optional one. Each problem's hint names the
+   * reason the floor exists and the upgrade path, because a version warning with no next step is a dead end (AGENTS.md
+   * 4).
+   */
+  static readonly finding = (rows: ReadonlyArray<ToolRow>): DoctorFinding => {
+    const problems = rows.filter(isProblem)
+    if (problems.length === 0) {
+      const recent = rows.filter(row => statusOf(row) === 'met').map(row => `${row.tool} ${row.version ?? ''}`)
+      const absent = rows.filter(absentOptional).map(row => `${row.tool} is not installed`)
+      const said = `${joinList(recent)} meet the minimums this build needs`
+      return { check: 'tools', status: 'ok', summary: absent.length === 0 ? said : `${said} (${absent.join(', ')})`, hint: null }
+    }
+    return {
+      check: 'tools',
+      status: problems.some(row => row.required) ? 'fail' : 'warn',
+      summary: joinList(problems.map(describe)),
+      hint: problems
+        .map(row =>
+          statusOf(row) === 'unreadable'
+            ? `${row.tool}: run \`${row.tool} ${(row.versionArgs ?? defaultVersionArgs).join(' ')}\` by hand: it must exit 0 and print a version. ${row.why}`
+            : `${row.tool}: ${row.why} → ${row.upgrade}`,
+        )
+        .join('\n'),
+    }
+  }
+
+  /**
+   * The `tools` finding of this machine: each manifest row probed with its own `--version`, four at a time. A host with
+   * no process service (a Worker, a browser, the workerd deployment) answers `skipped` instead of calling every tool
+   * missing: the toolchain there is baked into the image or absent, and there is nothing to upgrade at runtime.
+   */
+  static readonly read = (deps: {
+    readonly spawner: Option.Option<ProcessSpawner>
+    readonly requirements?: ReadonlyArray<ToolRequirement> | undefined
+  }): Effect.Effect<DoctorFinding> =>
+    Option.match(deps.spawner, {
+      onNone: () =>
+        Effect.succeed({
+          check: 'tools',
+          status: 'skipped' as const,
+          summary: 'this host cannot spawn a process, so installed tool versions are not read',
+          hint: null,
+        }),
+      onSome: spawner =>
+        Effect.map(
+          Effect.forEach(deps.requirements ?? Toolchain.requirements, requirement => probe(spawner, requirement), { concurrency: 4 }),
+          Toolchain.finding,
+        ),
+    })
+}
