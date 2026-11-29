@@ -10,6 +10,7 @@ import {
   type SideChat,
   SideChatFailure,
   SideChatRefused,
+  sideChatAskExtension,
   sideChatLinkKind,
   sideChatNoteExtension,
   threadsSideAsk,
@@ -167,7 +168,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 thread: sideChat.threadId,
                 parts: [
                   { _tag: 'Text', text },
-                  { _tag: 'Extension', kind: 'side-chat.ask', data: { parentThreadId: parent.id, parentSeq } },
+                  { _tag: 'Extension', kind: sideChatAskExtension, data: { parentThreadId: parent.id, parentSeq } },
                 ],
               })
               .pipe(
@@ -253,6 +254,12 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 hint: 'Open the side chat about that thread first (`mao threads side open <id>`).',
               })
             const message = yield* sideChatMessage(kernel, record.sideThread, input.messageId)
+            // The question's stored text is the whole wrapped parent transcript: promoting it would paste that back.
+            if (message.author.kind === 'human' || message.parts.some(part => part._tag === 'Extension' && part.kind === sideChatAskExtension))
+              return yield* new SideChatRefused({
+                message: `${message.id} is the question asked in the side chat`,
+                hint: 'Promote an answer, not the question: pick a reply from the side chat.',
+              })
             const answer = SideChatText.textOf(message).trim()
             if (answer === '')
               return yield* new SideChatRefused({

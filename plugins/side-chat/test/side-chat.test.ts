@@ -102,7 +102,7 @@ describe('side chat', () => {
             const asked = yield* kernel.invoke(threadsSideAsk, { thread: parent.id, text: 'where should I look?', wait: true })
             yield* settled(kernel, asked.runId)
             const sideMessages = yield* messagesOf(kernel, asked.sideChat.threadId)
-            const answer = sideMessages.find(message => textOf(message).includes('Read line buffering'))
+            const answer = sideMessages.find(message => message.author.kind === 'agent' && textOf(message).includes('Read line buffering'))
             assert.isDefined(answer, 'the side chat answered')
 
             const before = yield* messagesOf(kernel, parent.id)
@@ -123,6 +123,13 @@ describe('side chat', () => {
             const refused = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageId: before[0]!.id }).pipe(Effect.flip)
             assert.strictEqual(refused._tag, 'SideChatRefused')
             assert.include(refused.hint, 'only that thread’s own side chat')
+
+            const question = sideMessages.find(message => textOf(message).includes('Question: where should I look?'))
+            assert.isDefined(question, 'the side chat holds the question it asked with')
+            const notTheQuestion = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageId: question!.id }).pipe(Effect.flip)
+            assert.strictEqual(notTheQuestion._tag, 'SideChatRefused')
+            assert.include(notTheQuestion.hint, 'Promote an answer, not the question')
+            assert.lengthOf(yield* messagesOf(kernel, parent.id), after.length, 'the wrapped transcript never reaches the parent')
 
             const noSideChat = yield* kernel.invoke(threadsSidePromote, { thread: other.id, messageId: answer!.id }).pipe(Effect.flip)
             assert.strictEqual(noSideChat._tag, 'SideChatRefused')

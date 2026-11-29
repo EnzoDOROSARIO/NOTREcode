@@ -23,6 +23,8 @@ import { buttonClasses } from '../../ui/button-classes.ts'
 const SideMessage = Schema.Struct({
   id: Schema.String,
   authorId: Schema.String,
+  /** A `human` message is the question, which the server never promotes. */
+  authorKind: Schema.String,
   /** Every `Text` part joined; empty for a tool call or a tool result. */
   text: Schema.String,
 })
@@ -30,7 +32,16 @@ type SideMessage = typeof SideMessage.Type
 
 const textOf = (message: Message): string => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
-const rowOf = (message: Message): SideMessage => ({ id: message.id, authorId: message.author.id, text: textOf(message) })
+const rowOf = (message: Message): SideMessage => ({ id: message.id, authorId: message.author.id, authorKind: message.author.kind, text: textOf(message) })
+
+const questionMarker = '\n\nQuestion: '
+
+/** A question is stored wrapped in the parent transcript: the panel shows only what the person typed. */
+const shownText = (message: SideMessage): string => {
+  if (message.authorKind !== 'human') return message.text
+  const at = message.text.lastIndexOf(questionMarker)
+  return at === -1 ? message.text : message.text.slice(at + questionMarker.length)
+}
 
 export const SideChatMessage = UiSchema.TaggedEnum({
   Loaded: { sideThreadId: Schema.String, messages: Schema.Array(SideMessage), threadId: Schema.String },
@@ -248,8 +259,8 @@ export const SideChatNoDeps = Definition.make({
                 .attr('data-side-message', message.id)
                 .children(
                   h.span.class(styles.author).children(message.authorId),
-                  h.p.class(styles.body).children(message.text === '' ? '(tool activity)' : message.text),
-                  message.text === ''
+                  h.p.class(styles.body).children(message.text === '' ? '(tool activity)' : shownText(message)),
+                  message.text === '' || message.authorKind === 'human'
                     ? []
                     : h.div.class(styles.actions).children(
                         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SideChatMessage.ChosePromote({ messageId: message.id }) })

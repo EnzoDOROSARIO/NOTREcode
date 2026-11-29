@@ -17,10 +17,18 @@ const composer = () => HtmlLocator.placeholder('Ask about this thread')
 
 const inMessage = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-side-message', id), locator)
 
-const loaded = (messages: ReadonlyArray<{ id: string; authorId: string; text: string }>) =>
+const loaded = (messages: ReadonlyArray<{ id: string; authorId: string; authorKind: string; text: string }>) =>
   SideChatMessage.Loaded({ sideThreadId: 'side-1', messages: [...messages], threadId: 't1' })
 
-const answer = { id: 'm2', authorId: 'agent:default', text: 'Read line buffering, not the parser.' }
+const answer = { id: 'm2', authorId: 'agent:default', authorKind: 'agent', text: 'Read line buffering, not the parser.' }
+
+/** The question as the side thread stores it: the parent transcript wrapped around what the person typed. */
+const question = {
+  id: 'm1',
+  authorId: 'alice',
+  authorKind: 'human',
+  text: '[side chat about “Parser” (t1). The transcript below is read-only context: answer from it, and never post into that thread.]\n\nalice: the parser drops the last line\n\nQuestion: where should I look?',
+}
 
 describe('Side chat on Effect UI', () => {
   it.effect('scene: a fresh side chat says what asking does and where the answer stays', () =>
@@ -34,18 +42,24 @@ describe('Side chat on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: an answer is drawn with its author and a Promote button, and nothing else is offered', () =>
+  it.effect('scene: an answer is drawn with its author and a Promote button, and the question shows only what was asked', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SideChatNoDeps, {})
-      s.resolve(LoadSideChat, loaded([{ id: 'm1', authorId: 'alice', text: 'where should I look?' }, answer]))
+      s.resolve(LoadSideChat, loaded([question, answer]))
         .expect(inMessage('m2', Locator.text('Read line buffering, not the parser.')))
         .toExist()
         .expect(inMessage('m2', Locator.text('agent:default')))
         .toExist()
         .expect(inMessage('m2', button('Promote')))
         .toExist()
+        .expect(Locator.attr('data-promote'))
+        .toHaveCount(1)
         .expect(inMessage('m1', button('Promote')))
+        .toBeAbsent()
+        .expect(inMessage('m1', Locator.text('where should I look?', { exact: true })))
         .toExist()
+        .expect(inMessage('m1', Locator.text('alice: the parser drops the last line')))
+        .toBeAbsent()
     }),
   )
 

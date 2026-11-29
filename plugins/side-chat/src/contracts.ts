@@ -8,6 +8,9 @@ export const sideChatLinkKind = 'side-chat'
 /** The part kind a promoted answer carries beside its text, so a client can tell a note from a message a person typed. */
 export const sideChatNoteExtension = 'side-chat.note'
 
+/** The part kind a side-chat question carries: its text wraps the parent transcript, so it is never promoted. */
+export const sideChatAskExtension = 'side-chat.ask'
+
 export class SideChatRefused extends Schema.TaggedError<SideChatRefused>()('SideChatRefused', {
   message: Schema.String,
   hint: Schema.String,
