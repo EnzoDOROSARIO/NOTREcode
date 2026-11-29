@@ -3,6 +3,8 @@ import { assert, afterEach, describe, it, vi } from '@effect/vitest'
 import { pageUrl } from './fixtures/url.ts'
 import { threadsApplication } from '../src/web/main.ts'
 import { body as backlogBody } from '../src/web/views/backlog-body.ts'
+import { body as settingsSectionsBody } from '../src/web/views/settings-sections-body.ts'
+import { Message as SettingsSectionsMessage } from '../src/web/views/settings-sections.ts'
 import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
@@ -278,6 +280,18 @@ describe('a view writes the choice it owns to the URL', () => {
       assert.strictEqual(reloaded.model.expanded, 'run:r1')
     }),
   )
+
+  it('the Settings list filter, the section it narrows to, and the same filter from the address bar', () => {
+    const open = { query: '', focused: '', pushed: false }
+    const filtered = settingsSectionsBody.update(open, SettingsSectionsMessage.Filtered({ value: 'usage' }), undefined)
+    assert.strictEqual(filtered.model.query, 'usage')
+    assert.include(search(), 'settingsQ=usage')
+    // Back: the address bar names the whole list again, and the list is that filter again.
+    globalThis.history.replaceState(null, '', '/')
+    const restored = settingsSectionsBody.update(filtered.model, SettingsSectionsMessage.UrlState({ value: '' }), undefined)
+    assert.strictEqual(restored.model.query, '')
+    assert.isFalse(search().includes('settingsQ='))
+  })
 
   it('the board being open, and its close', () => {
     backlogBody.update({ open: false }, BacklogMessage.Opened(), undefined)

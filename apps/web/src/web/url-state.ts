@@ -49,6 +49,8 @@ export interface PageUrlState {
   readonly thread: string
   readonly panel: string
   readonly settings: string
+  /** The Settings list's own filter: the sections it draws, not which one is open (`settings`). */
+  readonly settingsQ: string
   readonly discover: string
   readonly pluginsQ: string
   readonly plugin: string
@@ -76,6 +78,7 @@ const initial: PageUrlState = {
   thread: '',
   panel: '',
   settings: '',
+  settingsQ: '',
   discover: '',
   pluginsQ: '',
   plugin: '',
@@ -121,6 +124,7 @@ export class PageUrl {
       thread: raw(params, 'thread'),
       panel: raw(params, 'panel'),
       settings: decoded(SettingsSection, raw(params, 'settings'), ''),
+      settingsQ: raw(params, 'settingsQ'),
       discover: raw(params, 'discover'),
       pluginsQ: raw(params, 'pluginsQ'),
       plugin: raw(params, 'plugin'),

@@ -18,7 +18,7 @@ import { islands } from './effect-ui/islands.ts'
 import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { IslandHost } from './views/island-host.ts'
-import { loadSettingsSectionsAtBoot, SettingsSections } from './views/settings-sections.ts'
+import { loadSettingsSectionsAtBoot, Message as SettingsSectionsMessage, SettingsSections } from './views/settings-sections.ts'
 import { loadShellActions, loadedShellActions, PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolResult } from './views/palette-tools.ts'
 import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
@@ -610,10 +610,18 @@ const appliedUrl = (previous: Model, state: PageUrlState) => {
   }
   if (!settingsShowing(model)) {
     const opened = openSettings({ ...model, settingsTab: state.settings })
-    return { model: opened.model, commands: [...commands, ...opened.commands] }
+    return { model: opened.model, commands: [...commands, SettingsSectionsFiltered({ query: state.settingsQ }), ...opened.commands] }
   }
-  return { model: { ...model, settingsTab: state.settings }, commands }
+  return { model: { ...model, settingsTab: state.settings }, commands: [...commands, SettingsSectionsFiltered({ query: state.settingsQ })] }
 }
+
+/** The Settings list's filter, as the address bar names it: the shell hands it the child's own message. */
+const SettingsSectionsFiltered = Command.define('SettingsSectionsFiltered', {
+  args: { query: Schema.String },
+  messages: [Shell.Message.GotSettingsSectionsMessage],
+  execute: ({ query }: { readonly query: string }) =>
+    Effect.succeed(Shell.Message.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.UrlState({ value: query }) })),
+})
 
 const MoveFocus = Command.define('MoveFocus', {
   args: { selector: Schema.String },

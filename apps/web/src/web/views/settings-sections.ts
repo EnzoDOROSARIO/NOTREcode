@@ -4,6 +4,7 @@ import { defineView } from 'foldkit/submodel'
 import type { Html } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { Bundle, type AnyMessage } from 'foldkit-bundle'
+import { PageUrl } from '../url-state.ts'
 import { placeable } from './lazy-bundle.ts'
 
 /**
@@ -23,6 +24,8 @@ export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
   Filtered: { value: Schema.String },
+  /** The address bar moved (Back or Forward): this filter is the one it names now. */
+  UrlState: { value: Schema.String },
   Focused: { index: Schema.Number, value: Schema.String },
   Opened: { value: Schema.String, push: Schema.Boolean },
   Back: {},
@@ -52,7 +55,7 @@ const settingsSections = Bundle.lazy(
     name: 'SettingsSections',
     Model,
     Message,
-    init: () => ({ model: { query: '', focused: '', pushed: false }, commands: [] }),
+    init: () => ({ model: { query: PageUrl.read().settingsQ, focused: '', pushed: false }, commands: [] }),
     while: defineView<Model, Message, SettingsSectionsInputs>((_model, _inputs, _h) => {
       loadSettingsSections()
       return null

@@ -6,6 +6,7 @@ import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
 import { css } from '../design/css.ts'
+import { PageUrl } from '../url-state.ts'
 import { islands } from '../effect-ui/islands.ts'
 import { icon } from '../icons.ts'
 import { registry } from '../layout.ts'
@@ -71,7 +72,11 @@ const sections = (): ReadonlyArray<Section> => [
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, SettingsSectionsOut, never>>(message, {
-    Filtered: ({ value }) => ({ model: { ...model, query: value } }),
+    Filtered: ({ value }) => {
+      PageUrl.write({ settingsQ: value.trim() === '' ? null : value })
+      return { model: { ...model, query: value } }
+    },
+    UrlState: ({ value }) => ({ model: { ...model, query: value } }),
     Focused: ({ index, value }) => ({ model: { ...model, focused: value }, commands: [FocusSection({ index })] }),
     Opened: ({ value, push }) => {
       const step = {
