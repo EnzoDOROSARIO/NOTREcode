@@ -19,7 +19,6 @@ import { itemLine } from '@maocode/inbox/lines'
 import { Output } from './output.ts'
 import type { CliRequirements } from './runtime.ts'
 import { titleOf } from './thread-title.ts'
-import { pickerLimit, pickerPreview, threadPicker } from './thread-picker.ts'
 import { type ReplCalls, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
 import { emptyUsageLine, usageLine } from '@maocode/observability/usage-lines'
@@ -205,6 +204,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       /** `--resume` with no id on a terminal: this project's recent threads, each with its last message. */
       const pickThread = Effect.gen(function* () {
         if (keys === undefined) return yield* mostRecent
+        // The picker is a screen only `-r` with no id shows: imported here, not with the loop, so a plain REPL boot and
+        // its line editor never load it.
+        const { pickerLimit, pickerPreview, threadPicker } = yield* Effect.promise(() => import('./thread-picker.ts'))
         const page = yield* calls.invoke(threadsList, { project: options.project, limit: pickerLimit }).pipe(Effect.mapError(cliErrors.renderError))
         if (page.threads.length === 0)
           return yield* cliErrors.failure(`no thread in ${options.project} to resume`, 'Start one with a message, or `mao threads new "<title>"`.', 'not_found')
