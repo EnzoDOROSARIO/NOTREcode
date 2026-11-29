@@ -48,16 +48,18 @@ const order = (left: Schema.Schema.Type<typeof Note>, right: Schema.Schema.Type<
   right.createdAt - left.createdAt ||
   (left.text < right.text ? -1 : left.text > right.text ? 1 : 0)
 
-const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
-  ScreenSpecs.decode(Schema.Array(Note), output)
-    .toSorted(order)
-    .map(note => ({
-      key: note.id,
-      label: `◇ ${firstLine(note.text)}`,
-      detail: detailOf(note),
-      section: note.scope,
-      data: { id: note.id },
-    }))
+const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const notes = ScreenSpecs.decode(Schema.Array(Note), output).toSorted(order)
+  // No note at all: one row names the key that writes the first one, instead of an empty list whose own keys do nothing.
+  if (notes.length === 0) return [{ key: 'empty', label: 'No note yet', detail: 'press n to write one', section: '', data: {} }]
+  return notes.map(note => ({
+    key: note.id,
+    label: `◇ ${firstLine(note.text)}`,
+    detail: detailOf(note),
+    section: note.scope,
+    data: { id: note.id },
+  }))
+}
 
 const forgottenText = (output: Schema.Json): string => {
   const forgotten = ScreenSpecs.decode(Forgotten, output)
@@ -96,7 +98,10 @@ const memoryScreen: ScreenSpec = {
       key: 'x',
       label: 'Forget',
       operation: 'memory.forget',
-      input: row => ({ id: keyOf(row), confirm: true }),
+      input: row => {
+        if (row.key === 'empty') throw new Error('there is no note to forget yet: press n to write one')
+        return { id: keyOf(row), confirm: true }
+      },
       confirm: true,
       after: 'result',
       format: forgottenText,

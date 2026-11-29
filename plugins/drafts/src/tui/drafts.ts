@@ -36,10 +36,12 @@ const order = (left: Schema.Schema.Type<typeof Draft>, right: Schema.Schema.Type
 const detailOf = (draft: Schema.Schema.Type<typeof Draft>) =>
   [`${draft.characters} characters`, `seq ${draft.seq}`, ...(draft.thread === null ? [] : [`thread ${draft.thread}`])].join(' · ')
 
-const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
-  ScreenSpecs.decode(DraftList, output)
-    .drafts.toSorted(order)
-    .map(draft => ({ key: draft.id, label: `▤ ${draft.title}`, detail: detailOf(draft), data: { draftId: draft.id } }))
+const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const drafts = ScreenSpecs.decode(DraftList, output).drafts.toSorted(order)
+  // No draft at all: one row names the key that creates the first one, instead of an empty list whose own keys do nothing.
+  if (drafts.length === 0) return [{ key: 'empty', label: 'No draft yet', detail: 'press n to create one', data: {} }]
+  return drafts.map(draft => ({ key: draft.id, label: `▤ ${draft.title}`, detail: detailOf(draft), data: { draftId: draft.id } }))
+}
 
 /** A draft is text: the result view shows the whole body under the line that says where it was read. */
 const documentText = (output: Schema.Json): string => {
@@ -65,7 +67,10 @@ const draftsScreen: ScreenSpec = {
       key: 'return',
       label: 'Read',
       operation: 'drafts.get',
-      input: row => ({ draftId: keyOf(row) }),
+      input: row => {
+        if (row.key === 'empty') throw new Error('there is no draft to read yet: press n to create one')
+        return { draftId: keyOf(row) }
+      },
       confirm: false,
       after: 'result',
       format: documentText,
@@ -82,7 +87,10 @@ const draftsScreen: ScreenSpec = {
       key: 'x',
       label: 'Remove',
       operation: 'drafts.remove',
-      input: row => ({ draftId: keyOf(row), confirm: true }),
+      input: row => {
+        if (row.key === 'empty') throw new Error('there is no draft to remove yet: press n to create one')
+        return { draftId: keyOf(row), confirm: true }
+      },
       confirm: true,
       after: 'result',
       format: removedText,
