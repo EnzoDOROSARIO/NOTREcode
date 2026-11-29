@@ -4,7 +4,7 @@ import { ConfigProvider, Deferred, Effect, Fiber, Layer } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { TestClock } from 'effect/testing'
 import { anthropicProvider } from '../src/anthropic.ts'
-import type { ModelsSettings, ScriptedTurn } from '../src/contracts.ts'
+import type { ModelsSettings, ScriptedTurn } from '../src/settings.ts'
 import { scriptedModels } from '../src/scripted.ts'
 import { ask, collect, modelsKernel, modelsKernelWith, textOf } from './harness.ts'
 

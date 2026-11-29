@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema } from 'effect'
-import { ScriptFile, SerializedTurn, toTurn } from '../src/contracts.ts'
+import { ScriptFile, SerializedTurn, toTurn } from '../src/settings.ts'
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(ScriptFile))
 

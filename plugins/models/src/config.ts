@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, Schema } from 'effect'
-import { ModelsSettings } from './contracts.ts'
+import { ModelsSettings } from './settings.ts'
 
 /** `models.*` settings, provided once at the entry point and shared by every generation. */
 export class ModelsConfig extends Context.Service<ModelsConfig, ModelsSettings>()('maocode/models/ModelsConfig') {}

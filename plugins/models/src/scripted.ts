@@ -1,6 +1,7 @@
 import { Duration, Effect, Stream } from 'effect'
 import { AiError, LanguageModel, type Prompt, type Response } from 'effect/ai'
-import type { ModelRequest, Price, ScriptedFailure, ScriptedStep, ScriptedTurn } from './contracts.ts'
+import type { ModelRequest, Price } from './contracts.ts'
+import type { ScriptedFailure, ScriptedStep, ScriptedTurn } from './settings.ts'
 import { defineProvider } from './provider.ts'
 
 export interface ScriptedOptions {
