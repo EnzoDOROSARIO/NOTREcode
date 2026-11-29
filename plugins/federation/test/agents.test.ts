@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { runsApprove, runsGet } from '@maocode/runs'
+import { runsApprove, runsGet, runsList } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { CurrentInvocation } from '@maocode/kernel'
+import { builtin } from '@maocode/runtime'
 import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
+import { budgetsPlugin } from '../../budgets/src/plugin.ts'
 import { agentsRemoteDescribe, agentsRemoteEvents, agentsRemoteRun, agentsShare, peersDiscover, sharesAudit } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
@@ -109,6 +111,46 @@ describe('federation: sharing an agent with another installation', () => {
           'B paths are redacted or absent',
         )
         assert.strictEqual(yield* fs.readFileString(path.join(b.workspace, 'from-peer.txt')), 'written on B')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    15_000,
+  )
+
+  it.live(
+    "the owner budget: B's zero-token budget refuses a shared agent's run started by A, naming the budget, and B writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const b = yield* startAgentInstallation({
+          name: 'b',
+          turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'from-peer.txt', content: 'written on B' } }] }, { text: ['wrote it'] }],
+          builtins: [
+            builtin({
+              id: 'budgets',
+              description: 'Budgets, with a zero-token installation budget.',
+              enabledByDefault: true,
+              config: Schema.Struct({}),
+              plugins: () => [budgetsPlugin({ budgets: [{ id: 'no-tokens', scope: 'installation', metric: 'tokens', window: 'day', limit: 0 }] })],
+            }),
+          ],
+        })
+        const a = yield* startCaller
+        const alice = yield* a.participant('alice')
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const shared = yield* b.kernel.invoke(agentsShare, { agent: 'default', with: alice.id, scope: 'invoke' })
+        yield* a.kernel.invoke(peersDiscover, { url: b.url, accept: true }).pipe(as(alice))
+
+        const refused = yield* Effect.flip(a.kernel.invoke(agentsRemoteRun, { agent: shared.resource, text: 'create from-peer.txt' }).pipe(as(alice)))
+        assert.strictEqual(refused._tag, 'OperationDenied')
+        assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'budget no-tokens', 'the reason names the budget, not a generic denial')
+
+        assert.isFalse(yield* fs.exists(path.join(b.workspace, 'from-peer.txt')), "the budget held the run's write")
+        assert.deepStrictEqual(yield* b.kernel.invoke(runsList, {}), [], 'B started no run')
+        // The request text is all B stores: a refused turn adds no run, no tool call and no answer.
+        assert.deepStrictEqual(
+          (yield* messageRows(b.databasePath)).map(row => row.seq),
+          [1],
+          'B holds the refused request and nothing the run would have written',
+        )
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     15_000,
   )
