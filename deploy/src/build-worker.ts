@@ -75,7 +75,9 @@ const scan = Effect.fn('worker scan')(function* (file: string) {
   // end at the same identity: the digest of one digest per chunk read.
   const scanned =
     size <= chunkBytes
-      ? yield* Effect.map(fs.readFile(file), bytes => ({ bytes: bytes.byteLength, chunkDigests: [bytes] }))
+      ? yield* Effect.flatMap(fs.readFile(file), bytes =>
+          Effect.map(digest.digest(Digest.sha256, bytes), hashed => ({ bytes: bytes.byteLength, chunkDigests: [hashed] })),
+        )
       : yield* fs.stream(file, { chunkSize: chunkBytes }).pipe(
           Stream.runFoldEffect(emptyReading, (accumulated, chunk) =>
             Effect.map(digest.digest(Digest.sha256, chunk), hashed => ({
@@ -85,7 +87,7 @@ const scan = Effect.fn('worker scan')(function* (file: string) {
           ),
         )
   const joined = new Uint8Array(scanned.chunkDigests.length * width)
-  for (const [index, chunk] of scanned.chunkDigests.entries()) joined.set(yield* digest.digest(Digest.sha256, chunk), index * width)
+  for (const [index, hashed] of scanned.chunkDigests.entries()) joined.set(hashed, index * width)
   return { fingerprint: [file, yield* digest.digestHex(Digest.sha256, joined)], bytes: scanned.bytes } satisfies Scanned
 })
 

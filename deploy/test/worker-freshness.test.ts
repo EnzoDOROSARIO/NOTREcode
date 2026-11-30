@@ -104,5 +104,28 @@ describe('worker freshness', () => {
       // Justified: four rolldown builds of a two-module graph, each a native binary start plus the bundle write.
       20_000,
     )
+
+    it.effect(
+      'reuses a module larger than one read chunk until an edit past its first chunk, then rebuilds',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-freshness-' })
+          const scratch = yield* fixture(directory)
+          const where = { ...scratch, minify: false }
+          // Past 256 KiB the module is identified chunk by chunk: the edit lands in the second chunk, the length stays.
+          const padding = `// ${'x'.repeat(300 * 1024)}\n`
+          yield* fs.writeFileString(scratch.entry, `import { label } from './label.ts'\nexport const name = label\n`)
+          yield* fs.writeFileString(scratch.label, `${padding}${label(primed)}`)
+
+          assert.isFalse((yield* ensureWorker(where)).reused, 'the first ensure builds the bundle')
+          assert.isTrue((yield* ensureWorker(where)).reused, 'an unchanged chunked module reuses it')
+          yield* fs.writeFileString(scratch.label, `${padding}${label(edited)}`)
+          assert.isFalse((yield* ensureWorker(where)).reused, 'an edit in a later chunk rebuilds')
+          assert.include(yield* fs.readFileString(scratch.file), edited)
+        }),
+      // Justified: two rolldown builds of a two-module graph whose second module is 300 KiB.
+      20_000,
+    )
   })
 })
