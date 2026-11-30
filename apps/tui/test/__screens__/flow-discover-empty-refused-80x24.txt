@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Discover · 1 ───────────────────────────────────────────────────────────┐ │
+│ │ / filter                                                                 │ │
+│ │ › ○ nothing published nothing is published by this installation yet: al… │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │  ! nothing is published by this installation yet: allow a kind with `ma… │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                      esc close · ↑↓ move

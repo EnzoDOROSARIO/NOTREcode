@@ -7,6 +7,7 @@
 │ │   Search threads                 ctrl+f                                  │ │
 │ │   Find in this thread            /                                       │ │
 │ │   Open Review                    /review · reviews.threadDiff            │ │
+│ │   Open Holds                     /holds · threads.archiveHolds           │ │
 │ │   Fix the flaky watcher test     thread                                  │ │
 │ │   team.feed                      The threads of every teammate this ins… │ │
 │ │   Budget alerts for nightly runs thread                                  │ │
@@ -15,7 +16,6 @@
 │ │   Why is startup slow on Linux?  thread                                  │ │
 │ │   Open Federation                /federation · shares.list               │ │
 │ │   Open Watchtower                /watchtower · watchtower.featuremap     │ │
-│ │   Port the inbox to the TUI      thread                                  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

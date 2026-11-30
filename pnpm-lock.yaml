@@ -661,6 +661,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/discovery':
+        specifier: workspace:*
+        version: link:../../plugins/discovery
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout
@@ -3403,6 +3406,9 @@ importers:
 
   plugins/discovery:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation

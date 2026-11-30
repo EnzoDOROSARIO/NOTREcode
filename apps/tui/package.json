@@ -27,6 +27,7 @@
     "@maocode/compute": "workspace:*",
     "@maocode/config": "workspace:*",
     "@maocode/design": "workspace:*",
+    "@maocode/discovery": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",
     "@maocode/drop": "workspace:*",
