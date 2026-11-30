@@ -321,4 +321,63 @@ describe('a plugin frame on the Effect UI registry', () => {
       })
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
+
+  // plans/17 WB8: a frame cannot read the page's stylesheet, so the page tells it the scheme it painted. The page
+  // repaints by setting `data-scheme` on `<html>`; a frame left on its first answer draws light while the page is dark.
+  it.effect('repaints a frame when the page switches its scheme, which the frame cannot read itself', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(root, 'ui', 'boards'), { recursive: true })
+      yield* fs.writeFileString(path.join(root, 'ui', 'boards', 'main.html'), '<!doctype html><p>board</p>')
+      const graph = definePlugin({
+        id: 'graph',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'graph',
+            entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.board', title: 'Board', source: { _tag: 'Frame', path: 'ui/boards/main.html' } }],
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const registry = createRegistry<IslandParams>()
+      PluginUi.registerContributions({
+        registry,
+        entries: yield* kernel.invoke(uiContributions, {}),
+        builtins: {},
+        invoke: (operation, input) => kernel.invoke(operation, input),
+      })
+      const layout = openEach([{ kind: 'graph.board' }])
+      const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+      const frame = yield* appeared(element, 'iframe[data-wb-frame="Board"]')
+      frame.setAttribute('srcdoc', '<p>board</p>')
+      const frameWindow = frame instanceof HTMLIFrameElement ? frame.contentWindow : null
+      expect(frameWindow).not.toBeNull()
+      if (frameWindow === null) return
+
+      const hear = (type: string, tell: () => void) =>
+        Effect.callback<unknown>(resume => {
+          const onAnswer = (event: MessageEvent) => {
+            if (typeof event.data !== 'object' || event.data === null || event.data.type !== type) return
+            frameWindow.removeEventListener('message', onAnswer)
+            resume(Effect.succeed(event.data))
+          }
+          frameWindow.addEventListener('message', onAnswer)
+          tell()
+          return Effect.sync(() => frameWindow.removeEventListener('message', onAnswer))
+        })
+
+      const asked = hear('mao.init', () => window.dispatchEvent(new MessageEvent('message', { data: { type: 'mao.ready' }, source: frameWindow })))
+      expect(yield* asked).toMatchObject({ type: 'mao.init', theme: { scheme: 'light', name: 'default' } })
+
+      // The shell repaints by setting the attribute; the page keeps the page's own `<html>` clean for the next case.
+      yield* Effect.addFinalizer(() => Effect.sync(() => delete document.documentElement.dataset['scheme']))
+      const repainted = hear('mao.theme', () => {
+        document.documentElement.dataset['scheme'] = 'dark'
+      })
+      expect(yield* repainted).toMatchObject({ type: 'mao.theme', theme: { scheme: 'dark' } })
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
 })
