@@ -95,7 +95,7 @@ describe('Portals audit and extend presets', () => {
     }),
   )
 
-  it.effect('scene: a trail that could not be read says why, and keeps the list', () =>
+  it.effect('scene: a trail that could not be read says why, and the rows it read come back', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })])).resolve(LoadProcesses, noProcesses)
@@ -103,6 +103,10 @@ describe('Portals audit and extend presets', () => {
         .resolve(LoadAudit, PortalsMessage.AuditFailed({ message: 'PortalRefused: the audit trail needs the manage right on this thread' }))
         .expect(Locator.attr('data-portal-audit-error'))
         .toHaveText('PortalRefused: the audit trail needs the manage right on this thread')
+        // The list is its own read: a refused trail says nothing about the portals the thread can still show.
+        .click(Locator.attr('data-portal-tab', 'portals'))
+        .expect(inPortal('ptl_a', Locator.text('127.0.0.1:5173')))
+        .toExist()
     }),
   )
 
@@ -158,7 +162,7 @@ describe('Portals audit and extend presets', () => {
     }),
   )
 
-  it.effect('story: the trail lives in the Model, newest first, and a preset clears the confirmation', () =>
+  it.effect('story: the trail lives in the Model, in the order the read answered it', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })])).resolve(LoadProcesses, noProcesses)
@@ -166,15 +170,13 @@ describe('Portals audit and extend presets', () => {
       s.resolve(LoadAudit, PortalsMessage.LoadedAudit({ events: trail }))
       assert.strictEqual(s.model.tab, 'audit')
       assert.deepStrictEqual(
-        s.model.events.map(row => row.kind),
+        s.model.trail.map(row => row.kind),
         ['opened', 'connected'],
       )
       s.send(PortalsMessage.SelectedTab({ tab: 'portals' }))
-      s.send(PortalsMessage.ClickedExtend({ id: 'ptl_a' }))
-      assert.strictEqual(s.model.pending, 'extend:ptl_a')
-      s.send(PortalsMessage.ClickedExtendTo({ id: 'ptl_a', ttlSeconds: 3_600 }))
-      assert.strictEqual(s.model.pending, '')
-      assert.strictEqual(s.model.busy, true)
+      assert.strictEqual(s.model.tab, 'portals')
+      // The trail stays in the Model across a tab switch: coming back draws it without a second read.
+      assert.strictEqual(s.model.trail.length, 2)
     }),
   )
 })

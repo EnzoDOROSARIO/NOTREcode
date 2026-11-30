@@ -1,7 +1,18 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Portal, PortalListed, portalsClose, portalsExtend, portalsLink, portalsList, portalsOpen, portalsTicket } from '@maocode/portals/contracts'
+import {
+  Portal,
+  PortalEvent,
+  PortalListed,
+  portalsAudit,
+  portalsClose,
+  portalsExtend,
+  portalsLink,
+  portalsList,
+  portalsOpen,
+  portalsTicket,
+} from '@maocode/portals/contracts'
 import { Process, processesList } from '@maocode/processes/contracts'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { copyText } from '../../clipboard.ts'
@@ -16,10 +27,14 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * The Portals panel (`plans/portals.md` §2.9): one thread's local ports, each reachable by everyone who may read the
  * thread until it expires. Open one on a port or on a process this installation runs (`processes.list`), extend it,
  * close it behind a confirmation, open it in a browser tab through `portals.ticket`, or copy the `mao-portal:` link a
- * teammate attaches. An Effect UI island (`effect-ui/island.ts`) whose `threadId` is a panel param (`IslandParams`):
+ * teammate attaches. Its Audit tab reads the trail behind `portals.audit`: who opened, connected to, extended and closed
+ * each portal, and when. An Effect UI island (`effect-ui/island.ts`) whose `threadId` is a panel param (`IslandParams`):
  * two panels of two threads read their own portals. A subscription re-reads `portals.list` while the panel is open, so
  * the time each portal has left stays true and an expiry shows up without a reload.
  */
+
+/** The panel's two tabs: this thread's portals, and the trail behind `portals.audit`. */
+const PortalsTab = Schema.Literals(['portals', 'audit'])
 
 /** How often the panel re-reads its list: the time left is rounded to minutes, so half a minute is close enough. */
 const refreshMillis = 30_000
@@ -55,6 +70,10 @@ export const PortalsMessage = UiSchema.TaggedEnum({
   Ticked: { id: Schema.String, url: Schema.String, openedTab: Schema.Boolean },
   ClickedLink: { id: Schema.String },
   Linked: { id: Schema.String, link: Schema.String, copied: Schema.Boolean },
+  /** A tab press: the audit trail is read when its tab is opened, never on every portal tick. */
+  SelectedTab: { tab: PortalsTab },
+  LoadedAudit: { events: Schema.Array(PortalEvent) },
+  AuditFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -103,7 +122,32 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('portals-isl
   )
 }
 
+/** `portals.audit`: who opened, connected to, extended and closed this thread's portals, and when. Needs `manage`. */
+export class LoadAudit extends Command.Service<LoadAudit>()('portals-island/LoadAudit', {
+  args: {},
+  success: PortalsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const params = yield* IslandParams
+      const threadId = params['threadId'] ?? ''
+      return () =>
+        threadId === ''
+          ? Effect.succeed(PortalsMessage.LoadedAudit({ events: [] }))
+          : client.invoke(portalsAudit, { thread: threadId }).pipe(
+              Effect.match({
+                onSuccess: events => PortalsMessage.LoadedAudit({ events }),
+                onFailure: error => PortalsMessage.AuditFailed({ message: describeError(error) }),
+              }),
+            )
+    }),
+  )
+}
+
 /** `portals.open`: a local port of this machine, probed first, which the thread's readers may reach until it expires. */
+
 export class OpenPortal extends Command.Service<OpenPortal>()('portals-island/OpenPortal', {
   args: {
     thread: Schema.String,
@@ -216,6 +260,21 @@ export class CopyLink extends Command.Service<CopyLink>()('portals-island/CopyLi
 }
 
 const styles = {
+  tabs: css.class({ display: 'flex', gap: 0.5, paddingBottom: 0.5, borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border' }),
+  tab: css.class({
+    minHeight: '32px',
+    paddingInline: 1.5,
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    phone: { minHeight: '44px', fontSize: 'base' },
+  }),
   form: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -252,6 +311,7 @@ const styles = {
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
   title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  auditLine: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   link: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
   confirm: css.class({
@@ -274,6 +334,11 @@ const PortalsModel = Schema.Struct({
   processes: Schema.Array(Process),
   processesError: Schema.String,
   now: Schema.Number,
+  /** Which of the two tabs is drawn: the list and the form, or the trail behind them. */
+  tab: PortalsTab,
+  /** The trail `portals.audit` answered: newest first, a participant and the carrier they came in on, never a ticket. */
+  trail: Schema.Array(PortalEvent),
+  auditError: Schema.String,
   port: Schema.String,
   process: Schema.String,
   title: Schema.String,
@@ -331,6 +396,77 @@ const confirmation = (model: PortalsModel): { readonly kind: 'close' | 'extend';
 }
 
 const asks = (model: PortalsModel, kind: 'close' | 'extend', id: string) => model.pending === `${kind}:${id}`
+
+/** The two tabs: the list and the form a thread's manager works in, and the trail of what happened to them. */
+const tabs = [
+  { value: 'portals', label: 'Portals' },
+  { value: 'audit', label: 'Audit' },
+] as const
+
+const tabBarView = PortalsDef.fragment((h, model: PortalsModel) =>
+  h.div
+    .attr('role', 'tablist')
+    .attr('aria-label', 'Portals and the audit trail')
+    .class(styles.tabs)
+    .children(
+      ...tabs.map(tab =>
+        h.button
+          .key(tab.value)
+          .attr('type', 'button')
+          .attr('role', 'tab')
+          .attr('aria-selected', String(model.tab === tab.value))
+          .attr('data-portal-tab', tab.value)
+          .class(styles.tab)
+          .on('click', () => PortalsMessage.SelectedTab({ tab: tab.value }))
+          .children(tab.label),
+      ),
+    ),
+)
+
+/**
+ * One row of the trail. It names a participant and the carrier they came in on — the address a viewer reached the
+ * owner through — and never a ticket: a gateway ticket is single-use, secret, and expires in a minute.
+ */
+const auditRowView = PortalsDef.fragment((h, row: PortalEvent) =>
+  h.li
+    .key(String(row.id))
+    .attr('data-portal-event', row.kind)
+    .class(styles.row)
+    .children(h.p.class(styles.auditLine).children(`${row.kind} · ${row.participant ?? 'unknown'} · ${row.carrier ?? 'this machine'} · ${moment(row.at)}`)),
+)
+
+/** The trail, or why it could not be read: `portals.audit` needs the `manage` right, which a reader does not hold. */
+const auditView = PortalsDef.fragment((h, model: PortalsModel) =>
+  model.auditError !== ''
+    ? h.p.attrs({ 'data-portal-audit-error': '' }).attr('role', 'alert').class(inlineError).children(model.auditError)
+    : model.trail.length === 0
+      ? h.p
+          .attrs({ 'data-portal-audit-empty': '' })
+          .class(settingsNote)
+          .children('No portal event on this thread yet: opening, extending, closing or reaching one writes a row here.')
+      : h.ul
+          .attrs({ 'data-portal-audit-list': '' })
+          .class(styles.list)
+          .children(...model.trail.map(row => auditRowView(h, row))),
+)
+
+/** The Portals tab: this thread's rows, or the state that says there is none yet, and the form that opens one. */
+const listView = PortalsDef.fragment((h, model: PortalsModel) =>
+  h.div.attr('data-portal-tab-panel', 'portals').children(
+    model.portals.length === 0
+      ? model.error === ''
+        ? h.p
+            .attrs({ 'data-portals-empty': '' })
+            .class(settingsNote)
+            .children('No portal on this thread yet: open a port below, or run `mao portals open <thread> --port 5173`.')
+        : []
+      : h.ul
+          .attrs({ 'data-portal-list': '' })
+          .class(styles.list)
+          .children(...model.portals.map(row => rowView(h, model, row))),
+    formView(h, model),
+  ),
+)
 
 /** One portal: what it is, how long it has, and what the manage holders may do with it. */
 const rowView = PortalsDef.fragment((h, model: PortalsModel, row: PortalRow) =>
@@ -489,6 +625,9 @@ export const PortalsNoDeps = PortalsDef.make({
       processes: [],
       processesError: '',
       now: 0,
+      tab: 'portals',
+      trail: [],
+      auditError: '',
       port: '',
       process: '',
       title: '',
@@ -502,6 +641,9 @@ export const PortalsNoDeps = PortalsDef.make({
   update: {
     Loaded: ($, { threadId, portals, now }) => $.evolve({ threadId, portals, now, busy: false, error: '' }),
     LoadedProcesses: ($, { processes, error }) => $.evolve({ processes, processesError: error }),
+    SelectedTab: ($, { tab }) => (tab === 'audit' ? $.evolve({ tab, auditError: '' }).run(LoadAudit.make()) : $.evolve({ tab })),
+    LoadedAudit: ($, { events }) => $.evolve({ trail: events, auditError: '' }),
+    AuditFailed: ($, { message }) => $.evolve({ auditError: message }),
     TypedPort: ($, { value }) => $.evolve({ port: value }),
     TypedTitle: ($, { value }) => $.evolve({ title: value }),
     SelectedProcess: ($, { value }) => $.evolve({ process: value }),
@@ -578,23 +720,13 @@ export const PortalsNoDeps = PortalsDef.make({
       .attr('aria-busy', String(model.busy))
       .class(settingsPanel)
       .children(
+        tabBarView(h, model),
         model.error === ''
           ? h.p.attrs({ 'data-portals-error': '' })
           : h.p.attrs({ 'data-portals-error': '' }).attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attrs({ 'data-portals-notice': '' }).attr('role', 'status').class(settingsNote).children(model.notice),
         model.link === '' ? [] : h.code.attrs({ 'data-portals-link': '' }).class(styles.link).children(model.link),
-        model.portals.length === 0
-          ? model.error === ''
-            ? h.p
-                .attrs({ 'data-portals-empty': '' })
-                .class(settingsNote)
-                .children('No portal on this thread yet: open a port below, or run `mao portals open <thread> --port 5173`.')
-            : []
-          : h.ul
-              .attrs({ 'data-portal-list': '' })
-              .class(styles.list)
-              .children(...model.portals.map(row => rowView(h, model, row))),
-        formView(h, model),
+        model.tab === 'audit' ? auditView(h, model) : listView(h, model),
       )
   },
 })
@@ -604,5 +736,14 @@ export const PortalsEvents = IslandEvents
 
 /** Portals on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Portals = PortalsNoDeps.pipe(
-  Component.provide([LoadPortals.layer, LoadProcesses.layer, OpenPortal.layer, ExtendPortal.layer, ClosePortal.layer, MintTicket.layer, CopyLink.layer]),
+  Component.provide([
+    LoadPortals.layer,
+    LoadProcesses.layer,
+    LoadAudit.layer,
+    OpenPortal.layer,
+    ExtendPortal.layer,
+    ClosePortal.layer,
+    MintTicket.layer,
+    CopyLink.layer,
+  ]),
 )
