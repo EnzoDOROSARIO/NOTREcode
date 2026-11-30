@@ -36,11 +36,23 @@ const Page = Schema.Struct({
   ),
 })
 
+/**
+ * The two settings a run can move under an installation: the port `mao serve` binds, and the address its host record
+ * names. `freePort` releases the port it hands out, so another process on a busy machine can take it before the bind
+ * lands; a serving attempt that loses it picks the next free one, and `writeConfig` writes the values as they stand.
+ */
+interface Settings {
+  port: number
+  publicUrl: string
+}
+
 interface Installation {
   readonly home: string
   readonly project: string
   readonly env: Record<string, string>
-  readonly port: number
+  readonly relayUrl: string
+  readonly participant: { readonly id: string; readonly kind: string }
+  readonly settings: Settings
 }
 
 interface Spawned {
@@ -72,6 +84,24 @@ const configOf = (options: {
   plugins: { builtin: { relay: { enabled: true, config: { url: options.relayUrl } } } },
 })
 
+/** The settings file the next `mao` process on this installation reads, written from the values as they stand. */
+const writeConfig = (installation: Installation) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(
+      path.join(installation.home, 'config.json'),
+      JSON.stringify(
+        configOf({
+          port: installation.settings.port,
+          publicUrl: installation.settings.publicUrl,
+          relayUrl: installation.relayUrl,
+          participant: installation.participant,
+        }),
+      ),
+    )
+  })
+
 /** One `mao` command as a user runs it: a real process on an installation's home, its whole output captured. */
 const mao = (options: { readonly installation: Installation; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
@@ -98,30 +128,54 @@ const mao = (options: { readonly installation: Installation; readonly args: Read
     )
   })
 
-/** `mao serve` on one home: answers the address it printed and stays up until the test's scope closes. */
+/** How many fresh ports one `mao serve` may lose before the failure is the test's own: each loss is another process's bind. */
+const serveAttempts = 3
+
+/**
+ * `mao serve` on one home: answers the address it printed and stays up until the test's scope closes.
+ *
+ * A child that exits before it announces is what a busy machine causes: `freePort` released the port it handed out, and
+ * the bind that follows finds another process there, so `mao serve` dies on `EADDRINUSE` with no address line. Each
+ * attempt writes the next free port into the settings and starts over; an attempt still dead on the last try fails the
+ * test with the child's own stderr, at once, rather than waiting out the budget on an answer that never comes.
+ */
 const serve = (installation: Installation) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const path = yield* Path.Path
     const main = yield* path.fromFileUrl(entry)
-    const child = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, [main, 'serve'], {
-        cwd: installation.project,
-        env: installation.env,
-        extendEnv: true,
-        stdin: 'ignore',
-        killSignal: 'SIGKILL',
-      }),
-    )
-    const addresses = yield* Queue.unbounded<string>()
-    yield* Effect.forkScoped(
-      child.stdout.pipe(
-        Stream.decodeText,
-        Stream.splitLines,
-        Stream.runForEach(line => (line.startsWith('http://') ? Queue.offer(addresses, line) : Effect.void)),
-      ),
-    )
-    return yield* Queue.take(addresses)
+    let lastStderr = ''
+    for (let remaining = serveAttempts; remaining > 0; remaining -= 1) {
+      const child = yield* spawner.spawn(
+        ChildProcess.make(process.execPath, [main, 'serve'], {
+          cwd: installation.project,
+          env: installation.env,
+          extendEnv: true,
+          stdin: 'ignore',
+          killSignal: 'SIGKILL',
+        }),
+      )
+      const addresses = yield* Queue.unbounded<string>()
+      yield* Effect.forkScoped(
+        child.stdout.pipe(
+          Stream.decodeText,
+          Stream.splitLines,
+          Stream.runForEach(line => (line.startsWith('http://') ? Queue.offer(addresses, line) : Effect.void)),
+        ),
+      )
+      const answer = yield* Effect.race(
+        Queue.take(addresses).pipe(Effect.map(line => ({ _tag: 'announced' as const, line }))),
+        child.exitCode.pipe(Effect.map(() => ({ _tag: 'exited' as const }))),
+      )
+      if (answer._tag === 'announced') return answer.line
+      // The child is gone: what it wrote on stderr is the whole reason, and it has closed by now.
+      lastStderr = (yield* Stream.mkString(Stream.decodeText(child.stderr))).trim()
+      if (remaining > 1) {
+        installation.settings.port = yield* freePort
+        yield* writeConfig(installation)
+      }
+    }
+    return yield* Effect.die(`mao serve on ${installation.home} announced no address: ${lastStderr}`)
   })
 
 /**
@@ -146,18 +200,17 @@ const session = (options: {
         const port = yield* freePort
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.makeDirectory(project, { recursive: true })
-        const installation: Installation = { home, project, port, env: { MAOCODE_HOME: home, MAOCODE_PROJECT: project } }
-        yield* writeConfig(installation, { publicUrl: `http://127.0.0.1:${yield* freePort}`, participant })
+        const installation: Installation = {
+          home,
+          project,
+          env: { MAOCODE_HOME: home, MAOCODE_PROJECT: project },
+          relayUrl: options.relayUrl,
+          participant,
+          settings: { port, publicUrl: `http://127.0.0.1:${yield* freePort}` },
+        }
+        yield* writeConfig(installation)
         return installation
       })
-    const writeConfig = (
-      installation: Installation,
-      settings: { readonly publicUrl: string; readonly participant: { readonly id: string; readonly kind: string } },
-    ) =>
-      fs.writeFileString(
-        path.join(installation.home, 'config.json'),
-        JSON.stringify(configOf({ port: installation.port, publicUrl: settings.publicUrl, relayUrl: options.relayUrl, participant: settings.participant })),
-      )
     /** One command on one installation, rendered into the transcript when the caller keeps one. */
     const run = (who: 'A' | 'B', installation: Installation, args: ReadonlyArray<string>, record = true) =>
       Effect.gen(function* () {
@@ -179,7 +232,8 @@ const session = (options: {
     const peerUrl = /"peerUrl":\s*"([^"]+)"/.exec(status.stdout)?.[1] ?? assert.fail(status.stdout)
     assert.match(peerUrl, /^relay:\/\/127\.0\.0\.1:\d+\/v1\/rendezvous\/[A-Za-z0-9_-]+\/did:key:z/)
     const publishedUrl = options.publish === 'relay' ? peerUrl : `http://127.0.0.1:${yield* freePort}`
-    yield* writeConfig(b, { publicUrl: publishedUrl, participant: { id: ownerOfB, kind: 'human' } })
+    b.settings.publicUrl = publishedUrl
+    yield* writeConfig(b)
 
     const bAddress = yield* serve(b)
     assert.match(bAddress, /^http:\/\/127\.0\.0\.1:\d+$/, 'B serves its transport on the loopback address it printed')
@@ -311,8 +365,9 @@ describe('two real mao serve processes federate through one relay', () => {
         })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Two `mao serve` processes from source and fifteen CLI processes, each booting a runtime on its own home: ~50 s
-    // idle, and three times that when the machine is shared with other checkouts' suites (measured at load 33).
-    180_000,
+    // idle, and 112 s when the machine is shared with other checkouts' suites (measured alone at load 30, 16 cores,
+    // 2026-11-30). The gates run it beside five other process-spawning files, so the budget carries that whole slack.
+    300_000,
   )
 
   it.live(
@@ -343,8 +398,8 @@ describe('two real mao serve processes federate through one relay', () => {
           assert.include(status.stdout, relay.wsUrl, `${who} is still configured for the relay`)
         }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Its own two `mao serve` processes, the same pairing, and twelve CLI processes on their own homes: ~40 s idle, up
-    // to three times that on a loaded machine.
-    180_000,
+    // Its own two `mao serve` processes, the same pairing, and twelve CLI processes on their own homes: ~40 s idle, and
+    // 83 s measured alone at load 30 on 16 cores (2026-11-30), beside the same five files in a gate run.
+    300_000,
   )
 })
