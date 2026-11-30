@@ -22,8 +22,12 @@ export interface DiscoveryOptions {
   readonly workspaceMarkers: ReadonlyArray<string>
   /** Import hops allowed below a discovered document. */
   readonly maxImportDepth: number
-  /** Whether a project or directory document may import a file outside the workspace and the global roots. */
-  readonly externalImports: 'deny' | 'allow'
+  /**
+   * Whether a project or directory document may import a file outside the workspace and the global roots. `'trusted'`
+   * asks the runtime's project-trust floor (`trust.status`) through the `projectTrust` hook, once per discovery and only
+   * when an import actually leaves the workspace; a global document is the user's own and imports anything either way.
+   */
+  readonly externalImports: 'deny' | 'allow' | 'trusted'
   readonly maxBytes: number
   readonly cacheCapacity: number
   readonly racyWindowMillis: number
@@ -37,7 +41,31 @@ interface DiscoveredEntry {
   readonly content?: string
 }
 
-type DiscoveryFor<I> = (input: I) => Effect.Effect<DiscoveryView, InstructionsError>
+/** One discovery, with the trust floor `externalImports: 'trusted'` asks; without it, nothing outside loads. */
+type DiscoveryFor = (input: ResolveInput, projectTrust?: ProjectTrust) => Effect.Effect<DiscoveryView, InstructionsError>
+
+/**
+ * Whether the runtime trusts the project it runs in, for `externalImports: 'trusted'`. Discovery has no kernel: the
+ * plugin closes over its own and passes the thunk in, and it is called at most once per discovery, only when an import
+ * actually leaves the workspace, so a resolve with no imports pays nothing.
+ */
+export type ProjectTrust = () => Effect.Effect<boolean>
+
+/** How a discovery resolves an import that leaves the workspace: loaded, refused, or refused for want of trust. */
+type OutsideImports = 'allow' | 'deny' | 'untrusted'
+
+/** What an import that leaves the workspace is skipped with, by the policy that refused it. */
+const refusals = {
+  deny: {
+    problem: 'imports a file outside the workspace and the global roots',
+    recovery: "move the file into the workspace, or set the plugin option externalImports: 'allow'",
+  },
+  untrusted: {
+    problem: 'imports a file outside the workspace, in a project the runtime does not trust',
+    recovery:
+      "run `mao trust` in the project, then `mao trust grant`; or move the file into the workspace, or set the plugin option externalImports: 'allow' to lose the trust check",
+  },
+} as const
 
 /** The answer to one discovery: what loaded and why, which the operations turn into their contracts. */
 export interface DiscoveryView {
@@ -134,7 +162,7 @@ export const makeDiscovery = (options: DiscoveryOptions) => {
       }))
     })
 
-  const discoverInner = Effect.fn('instructions discover')(function* (input: ResolveInput) {
+  const discoverInner = Effect.fn('instructions discover')(function* (input: ResolveInput, projectTrust: ProjectTrust) {
     const [maybeFs, maybePath] = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
     if (Option.isNone(maybeFs) || Option.isNone(maybePath)) return noFilesystem(input)
     const fs = maybeFs.value
@@ -194,6 +222,24 @@ export const makeDiscovery = (options: DiscoveryOptions) => {
     const entries: Array<DiscoveredEntry> = []
     const diagnostics: Array<string> = []
     const seen = new Set<string>()
+
+    /**
+     * Decided once per discovery and only when an import first leaves the workspace: `deny` and `allow` as configured,
+     * `trusted` by asking the runtime's trust floor. Nothing outside the workspace loads before that answer lands, so a
+     * verdict that never arrives is a refusal, not an opening.
+     */
+    let outsideImports: OutsideImports | undefined
+    const outsideImportPolicy = (): Effect.Effect<OutsideImports> => {
+      if (outsideImports !== undefined) return Effect.succeed(outsideImports)
+      if (options.externalImports !== 'trusted') {
+        outsideImports = options.externalImports
+        return Effect.succeed(outsideImports)
+      }
+      return Effect.map(projectTrust(), trusted => {
+        outsideImports = trusted ? 'allow' : 'untrusted'
+        return outsideImports
+      })
+    }
 
     const applicability = (frontmatter: Frontmatter, base: string): InstructionMatch | 'always' | 'none' => {
       if (frontmatter.applyTo.length === 0 || frontmatter.alwaysApply) return 'always'
@@ -270,18 +316,12 @@ export const makeDiscovery = (options: DiscoveryOptions) => {
             continue
           }
           const resolvedTarget = yield* realOrSelf(fs, target)
-          if (
-            candidate.scope !== 'global' &&
-            options.externalImports === 'deny' &&
-            !seen.has(resolvedTarget) &&
-            !trustedRoots.some(root => isWithin(root, resolvedTarget, path))
-          ) {
-            skip(
-              imported,
-              'imports a file outside the workspace and the global roots',
-              "move the file into the workspace, or set the plugin option externalImports: 'allow'",
-            )
-            continue
+          if (candidate.scope !== 'global' && !seen.has(resolvedTarget) && !trustedRoots.some(root => isWithin(root, resolvedTarget, path))) {
+            const policy = yield* outsideImportPolicy()
+            if (policy !== 'allow') {
+              skip(imported, refusals[policy].problem, refusals[policy].recovery)
+              continue
+            }
           }
           yield* visit(imported, [...stack, read.realPath])
         }
@@ -296,6 +336,7 @@ export const makeDiscovery = (options: DiscoveryOptions) => {
   // `serviceOption` reports the resolved pair as a requirement of its own, and this wrapper keeps it out of the type.
   // SAFETY: discovery reads both services through `serviceOption` and hands every read the FileSystem it resolved, so
   // the interpreter can never miss a service it would otherwise provide.
-  const discover: DiscoveryFor<ResolveInput> = input => discoverInner(input) as Effect.Effect<DiscoveryView, InstructionsError>
+  const discover: DiscoveryFor = (input, projectTrust = () => Effect.succeed(false)) =>
+    discoverInner(input, projectTrust) as Effect.Effect<DiscoveryView, InstructionsError>
   return { discover }
 }
