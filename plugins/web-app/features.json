@@ -266,6 +266,30 @@
           "recording": "apps/cli/artifacts/web-extend.txt"
         }
       ]
+    },
+    {
+      "id": "triggers-settings",
+      "title": "Switch any trigger from Settings, and read why it fired",
+      "summary": "Settings › Triggers lists every trigger this installation has — one created by `mao wake`, a project trigger file or another thread, not only this thread’s wakes — opens one’s fires with their outcome and why, and switches one off behind a confirmation that says it keeps its history. Firing, creating and removing stay on the agent and the CLI.",
+      "surfaces": ["web"],
+      "operations": ["triggers.list", "triggers.history", "triggers.enable", "triggers.disable"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/triggers-settings.system.test.ts",
+          "test": "two triggers are listed, the fired one opens its history, and one is disabled through its confirm at 1280 and 390 px"
+        },
+        {
+          "kind": "scene",
+          "file": "apps/web/test/triggers.effect.test.ts",
+          "test": "scene: a row opens that trigger’s history, and a fire names its outcome and why it fired"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/triggers-settings-desktop-01-list.png",
+          "phone": "apps/web/artifacts/triggers-settings-phone-01-list.png"
+        }
+      ]
     }
   ]
 }
