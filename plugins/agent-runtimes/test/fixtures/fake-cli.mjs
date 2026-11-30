@@ -9,6 +9,11 @@ const flag = name => {
 }
 const write = line => process.stdout.write(`${JSON.stringify(line)}\n`)
 
+// A test may ask it to name what the CLI received: the argv after this script, so a runtime's own args show against the
+// protocol's flags, and the profile variable that selects its home.
+const echo = argv.includes('--fake-echo-argv')
+const echoes = () => (echo ? ` argv:[${argv.join(' ')}] codexHome:${process.env.CODEX_HOME ?? 'unset'}` : '')
+
 // The account's profile, as ai-accounts selects it. A profile named `exhausted` answers like Claude Code at its usage
 // limit, before any assistant output.
 const profile = process.env.CLAUDE_CONFIG_DIR ?? 'default'
@@ -64,7 +69,7 @@ const claude = prompt => {
       content: [
         {
           type: 'text',
-          text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'} cwd:${process.cwd()} pwd:${process.env.PWD ?? 'none'} profile:${profile}`,
+          text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'} cwd:${process.cwd()} pwd:${process.env.PWD ?? 'none'} profile:${profile}${echoes()}`,
         },
         { type: 'tool_use', id: 'toolu-1', name: 'Read', input: { path: 'README.md' } },
       ],
@@ -97,7 +102,7 @@ const codex = () => {
     type: 'item.completed',
     item: { id: 'item-1', type: 'command_execution', command: 'ls', aggregated_output: 'README.md', exit_code: 0, status: 'completed' },
   })
-  write({ type: 'item.completed', item: { id: 'item-2', type: 'agent_message', text: `prompt:${prompt} resume:${flag('resume') ?? 'none'}` } })
+  write({ type: 'item.completed', item: { id: 'item-2', type: 'agent_message', text: `prompt:${prompt} resume:${flag('resume') ?? 'none'}${echoes()}` } })
   write({ type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 10, output_tokens: 25, reasoning_output_tokens: 5 } })
 }
 
