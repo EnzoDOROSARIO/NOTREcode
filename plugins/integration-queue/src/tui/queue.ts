@@ -126,12 +126,13 @@ const cancelledText = (output: Schema.Json) => {
 
 /**
  * What `t` sends, or why this row cannot be cancelled from here: a settled entry is refused with its own state and the
- * command that queues the thread again, so nothing reaches `integrations.cancel` with an entry it can only turn down. That
- * operation keeps its guard — an entry settles between the two presses, and the screen loaded its rows before that.
+ * command that queues its thread again, the row's own id in it rather than a placeholder, so nothing reaches
+ * `integrations.cancel` with an entry it can only turn down. That operation keeps its guard — an entry settles between
+ * the two presses, and the screen loaded its rows before that.
  */
 const cancelInput = (row: ScreenRow): Schema.Json => {
   const key = ScreenSpecs.decode(RowKey, row.data)
-  if (!cancellable(key.status)) throw new Error(`already ${key.status}: mao integrations enqueue <thread> queues it again`)
+  if (!cancellable(key.status)) throw new Error(`already ${key.status}: mao integrations enqueue ${key.thread}`)
   return { id: key.id }
 }
 

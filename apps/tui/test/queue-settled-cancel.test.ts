@@ -255,11 +255,7 @@ describe('the landing queue screen’s cancel key', () => {
         // placeholder they would have to fill in from another screen.
         yield* term.resize(120, 40)
         const wide = yield* frameMatching(frames, seen => seen.model.width === 120 && seen.text.includes('already landed'), 'the wide refusal')
-        assert.include(
-          wide.text,
-          `mao integrations enqueue ${landed.thread}`,
-          'the refusal names the row’s own thread, so queueing it again is one paste',
-        )
+        assert.include(wide.text, `mao integrations enqueue ${landed.thread}`, 'the refusal names the row’s own thread, so queueing it again is one paste')
         yield* capture('queue-settled-cancel-wide', wide)
         yield* term.resize(80, 24)
         yield* frameMatching(frames, seen => seen.model.width === 80 && onRow(0)(seen), 'the narrow screen again')
