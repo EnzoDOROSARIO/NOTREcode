@@ -65,7 +65,7 @@ const publish = (kernel: KernelShape, who: Invocation, id: string) => {
     .pipe(withInvocation(who), withApproval(approvalIssuer.issue({ operationId: portalsPublish.id, input, by: who.participant.id })))
 }
 
-/** Every process whose command line names the fixture: the tunnel, seen from the operating system. */
+/** Every process whose command line names the fixture: the tunnel, seen from the operating system. A non-exec `sh -c` wrapper (dash on Linux) is not a second tunnel. */
 const tunnelProcesses = (script: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -78,7 +78,7 @@ const tunnelProcesses = (script: string) =>
       ),
     )
     yield* ps.exitCode
-    return output.split('\n').filter(line => line.includes(script))
+    return output.split('\n').filter(line => line.includes(script) && !/\bsh -c /.test(line))
   })
 
 const assertRefused = (error: PortalsError | InvokeError, reason: PortalRefusedReason) => {
