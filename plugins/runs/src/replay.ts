@@ -83,6 +83,7 @@ export const journalOrder = (events: ReadonlyArray<EventRow>): ReadonlyArray<str
   )
 
 interface ReplayState {
+  /** Journaled steps answered so far. */
   position: number
   readonly replayed: Array<string>
   divergence: ReplayDivergence | undefined
@@ -90,9 +91,9 @@ interface ReplayState {
 }
 
 /**
- * `runs.replay`: drives the run's body on the current plugins with a scope that answers every step from the journal in
- * its committed order and writes nothing. Steps never run their effects (a missing step ends the replay), so model
- * calls, tool calls, approvals, waits and child runs are never repeated.
+ * `runs.replay`: drives the run's body on the current plugins with a scope that answers every step from the journal by
+ * its key and writes nothing. Steps never run their effects (a missing step ends the replay), so model calls, tool
+ * calls, approvals, waits and child runs are never repeated.
  */
 export const replayRun = (deps: { readonly journal: Journal; readonly load: (runId: string) => Effect.Effect<RunRow, RunNotFound | JournalError> }) =>
   Effect.fn('runs replay')(function* (input: { readonly runId: string; readonly until?: number | undefined }) {
@@ -117,6 +118,8 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
     })
     const planDrift = yield* planDriftOf(row, record.plugins)
     const state: ReplayState = { position: 0, replayed: [], divergence: undefined, stop: undefined }
+    /** One flag per journaled step: a replay answers each of them exactly once. */
+    const answered = order.map(() => false)
     const halt = Effect.fail(new RunSuspended())
     const diverge = (divergence: Omit<ReplayDivergence, 'fields'> & { readonly fields?: ReadonlyArray<RecordDifference> }) =>
       Effect.suspend(() => {
@@ -124,7 +127,7 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
         return halt
       })
 
-    /** The journaled result of `name` when it is the next committed step; otherwise the replay ends here. */
+    /** The journaled result of `name` when the journal still has that step; otherwise the replay ends here. */
     const consume = (name: string): Effect.Effect<string, RunSuspended> =>
       Effect.suspend(() => {
         if (state.divergence !== undefined || state.stop !== undefined) return halt
@@ -132,34 +135,39 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
           state.stop = 'stopped'
           return halt
         }
-        const position = state.position
-        const expected = order[position]
-        if (expected === name) {
+        // Steps are matched by the key each one names (`approval:alpha`, `step:beta`), not by the order the body asks
+        // for them: two steps in one `Effect.all` commit in whatever order they finish, so commit order says nothing
+        // about which step ran. Where the journal holds a key more than once, the repeats are answered oldest first.
+        const at = order.findIndex((entry, index) => entry === name && !answered[index])
+        if (at !== -1) {
+          answered[at] = true
           state.position++
           state.replayed.push(name)
           return Effect.succeed(results.get(name) ?? '{}')
         }
-        if (expected === undefined) {
+        const next = order.findIndex((entry, index) => !answered[index])
+        if (next === -1) {
           if (view.state !== 'completed') {
             state.stop = 'live-edge'
             return halt
           }
           return diverge({
             kind: 'past-end',
-            position,
+            position: state.position,
             activity: name,
             expected: null,
             message: `the replay asked for ${name} after the last journaled step (${order.length}), but the run completed there: the body now does more than it did`,
           })
         }
+        const expected = order[next] ?? null
         return diverge({
           kind: 'activity',
-          position,
+          position: state.position,
           activity: name,
           expected,
           message: results.has(name)
-            ? `step ${position + 1}: the replay asked for ${name}, but the journal committed ${expected} there and ${name} later: the body runs its steps in a different order`
-            : `step ${position + 1}: the replay asked for ${name}, which the run never committed; the journal has ${expected} there: the body took a different path (a different tool call or decision)`,
+            ? `step ${state.position + 1}: the replay asked for ${name} again, but the run committed it once: the body now repeats a step it ran`
+            : `step ${state.position + 1}: the replay asked for ${name}, which the run never committed; the journal has ${expected} unanswered: the body took a different path (a different tool call or decision)`,
         })
       })
 
