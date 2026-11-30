@@ -671,46 +671,6 @@ const setup = Command.make(
         ),
 ).pipe(described('setup'))
 
-/** `MAO_THREAD_ID` comes from an agent turn's shell, so a nested call targets the turn without a flag. */
-const threadArgument = Argument.String('thread').pipe(
-  Argument.withDescription('Thread id (default: $MAO_THREAD_ID).'),
-  Argument.withFallbackConfig(Config.String('MAO_THREAD_ID')),
-)
-
-const workspaces = (generated: Generated) =>
-  Command.make('workspaces').pipe(
-    described('workspaces'),
-    generatedCommands.withGenerated(generated, 'workspaces', [
-      Command.make(
-        'recipe',
-        {
-          thread: Argument.optional(Argument.String('thread')).pipe(
-            Argument.withDescription('Thread id (default: $MAO_THREAD_ID; none previews a new workspace of this project).'),
-          ),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/workspaces.ts'),
-            module => module.workspaces.recipe(targetOf(config), Option.getOrUndefined(config.thread)),
-          ),
-      ).pipe(described('workspaces recipe')),
-      Command.make(
-        'create',
-        {
-          thread: threadArgument,
-          base: Flag.optional(Flag.String('base')).pipe(Flag.withDescription('Revision to branch from (default: the configured base, main).')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/workspaces.ts'),
-            module => module.workspaces.create(targetOf(config), { thread: config.thread, base: Option.getOrUndefined(config.base) }),
-          ),
-      ).pipe(described('workspaces create')),
-    ]),
-  )
-
 const yesTrustFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Trust without asking (scripts, CI).'))
 
 const trust = (generated: Generated) =>
@@ -1553,7 +1513,6 @@ const builders = [
   ['plugins', (generated: Generated) => plugins(generated)],
   ['packs', (generated: Generated) => packs(generated)],
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
-  ['workspaces', (generated: Generated) => workspaces(generated)],
   ['trust', (generated: Generated) => trust(generated)],
   ['secrets', (generated: Generated) => secrets(generated)],
   ['checkpoints', (generated: Generated) => checkpoints(generated)],

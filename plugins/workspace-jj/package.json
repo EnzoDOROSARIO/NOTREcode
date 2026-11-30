@@ -8,12 +8,14 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/pull-request": "./src/ui/pull-request.ts"
+    "./ui/pull-request": "./src/ui/pull-request.ts",
+    "./cli/workspaces": "./src/cli/workspaces.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
@@ -26,5 +28,49 @@
   },
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*"
+  },
+  "maocode": {
+    "id": "workspace-jj",
+    "cli": [
+      {
+        "path": [
+          "workspaces",
+          "recipe"
+        ],
+        "summary": "A thread workspace's recipe: slot, ports, environment and copied files; without a thread, a preview for this project.",
+        "module": "./cli/workspaces",
+        "export": "workspacesRecipeCommand",
+        "operations": [
+          "workspaces.recipe"
+        ],
+        "capabilities": [
+          "tools",
+          "workspace"
+        ],
+        "json": "WorkspaceRecipeView {thread, project, workspace, slot, source, setup, copy, ports, environment, files, withheld, allowSecrets, applied}",
+        "complete": "thread"
+      },
+      {
+        "path": [
+          "workspaces",
+          "create"
+        ],
+        "summary": "Create the thread's JJ workspace beside the project, branched from --base (default: main).",
+        "module": "./cli/workspaces",
+        "export": "workspacesCreateCommand",
+        "operations": [
+          "workspaces.create"
+        ],
+        "capabilities": [
+          "tools",
+          "workspace"
+        ],
+        "json": "Workspace {thread, project, name, path, base, createdAt}",
+        "complete": "thread",
+        "env": {
+          "thread": "MAO_THREAD_ID"
+        }
+      }
+    ]
   }
 }

@@ -541,22 +541,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: "writes this machine's home" },
   },
   {
-    path: 'workspaces create',
-    summary: "Create the thread's JJ workspace beside the project, branched from --base (default: main).",
-    target: ops('workspaces.create'),
-    json: 'Workspace {thread, project, name, path, base, createdAt}',
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'workspaces recipe',
-    summary: "A thread workspace's recipe: slot, ports, environment and copied files; without a thread, a preview for this project.",
-    target: ops('workspaces.recipe'),
-    json: 'WorkspaceRecipeView {thread, project, workspace, slot, source, setup, copy, ports, environment, files, withheld, allowSecrets, applied}',
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'trust',
     summary: 'Trust this project so its .maocode/ config, plugins and hooks load: shows what would load and asks once (--yes skips).',
     target: ops('trust.status', 'trust.grant'),
