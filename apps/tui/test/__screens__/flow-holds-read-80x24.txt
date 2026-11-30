@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ the parser drops the last line ─────────────────────┐
+│/┌─ threads.archiveHolds ───────────────────────────────────────────────────┐ │
+│●│ agent-loop: the last turn (<id>) failed: │ │
+│ │ ModelError: scripted rejected the credentials (InvalidKey) — Check the   │ │
+│ │ secret the scripted account references in models.accounts.               │ │
+│ │ → Read it with mao runs inspect, then send the thread a message to       │ │
+│ │ retry, or archive it by hand.                                            │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✗ failed  default  pair <lease>  esc back · ↑↓ scroll · pgup pgdn page
