@@ -1,0 +1,40 @@
+┌─ threads 2 ──────────────────┐┌─ split the counting between subagents ───────────────────────────────────────────────┐
+│/ search                      ││ you                                                                                  │
+│  split the counting between …││  split the counting between subagents                                                │
+│  apples                      ││  ── Model scripted/default ──                                                        │
+│                              ││                                                                                      │
+│                              ││ default                                                                              │
+│                              ││  Ready.                                                                              │
+│                              ││                                                                                      │
+│                              ││ you                                                                                  │
+│                              ││  Subagent result (1 reported):                                                       │
+│              ┌─ Subagents · children · 1 ─────────────────────────────────────────────────────────────┐              │
+│              │ › ✓ apples   completed · no agent named · reported · ↩ apples: 3                       │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │ [r] Read the children again  [esc] close                                               │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││  Both answered.                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>  esc close · ↑↓ move · enter open · r Read the children again
