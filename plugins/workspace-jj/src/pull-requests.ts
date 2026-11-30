@@ -168,7 +168,6 @@ export interface PullRequestDependencies extends ForgeInspectionDependencies {
  * fetches.
  */
 export const pullRequestContributions = (deps: PullRequestDependencies): ReadonlyArray<Contribution> => {
-  const inspect = makeForgeInspection(deps)
   const configured = deps.secret !== undefined && deps.secret.length > 0 && deps.http !== undefined
   const http = deps.http
 
@@ -186,16 +185,16 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
         : refused('The workspace could not be read.', 'Run `mao workspaces status` in the thread to see why, then retry.')
 
   /** The workspace inspection, with its own errors turned into refusals that name one next step. */
-  const inspectOf = (thread: string) => inspect(thread).pipe(Effect.mapError(refusalOf(thread)))
+  const inspectOf = (thread: string, workspace: Workspace) =>
+    makeForgeInspection({ ...deps, load: () => Effect.succeed(workspace) })(thread).pipe(Effect.mapError(refusalOf(thread)))
 
   /**
    * The workspace own `origin`, the one read the forge selection needs and the only place a host is learned from: a
    * remote URL stays inside this module and never reaches an operation output. A multi-repository workspace has one
-   * origin per member, so it reports none and is refused by `prepare` before this matters.
+   * origin per member; `prepare` selects the member before calling this.
    */
-  const remoteOf = (thread: string) =>
+  const remoteOf = (thread: string, workspace: Workspace) =>
     Effect.gen(function* () {
-      const workspace = yield* deps.load(thread)
       yield* deps.requireDirectory(workspace)
       if (workspace.vcs === 'multi' || workspace.repos.length > 0) return undefined
       const cwd = workspace.path
@@ -212,18 +211,26 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
     }).pipe(Effect.mapError(refusalOf(thread)))
 
   /** The workspace as the forge sees it: configured, single-repository, with a forge origin and a branch. */
-  const prepare = (thread: string) =>
+  const prepare = (thread: string, repository?: string, title?: string) =>
     Effect.gen(function* () {
       if (!configured || http === undefined) return yield* Effect.fail(off)
-      const inspection = yield* inspectOf(thread)
-      if (!inspection.supported)
+      const workspace = yield* deps.load(thread).pipe(Effect.mapError(refusalOf(thread)))
+      const multi = workspace.vcs === 'multi' || workspace.repos.length > 0
+      const member = repository === undefined ? undefined : workspace.repos.find(repo => repo.name === repository)
+      if ((multi && member === undefined) || (!multi && repository !== undefined)) {
+        const members = workspace.repos.map(repo => repo.name).join(', ')
+        const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
+        const retry = `mao workspaces pr open ${quote(thread)} --repository ${quote(workspace.repos[0]?.name ?? '<member>')} --title ${quote(title ?? '<title>')} --confirm`
         return yield* Effect.fail(
           refused(
-            'This thread workspace spans several repositories, so there is no single branch to publish.',
-            'Publish from a single-repository thread workspace; multi-repository publishing is not supported yet.',
+            multi ? `This thread workspace spans several repositories: ${members}.` : 'This workspace has no member repositories.',
+            multi ? `Retry with a member: ${retry}` : 'Retry without --repository.',
           ),
         )
-      const target = yield* ForgeSelection.of({ remote: yield* remoteOf(thread), apiBase: deps.apiBase })
+      }
+      const selected = member === undefined ? workspace : { ...workspace, path: member.path, vcs: member.vcs, base: member.base, repos: [] }
+      const inspection = yield* inspectOf(thread, selected)
+      const target = yield* ForgeSelection.of({ remote: yield* remoteOf(thread, selected), apiBase: deps.apiBase })
       const forge: Forge =
         target.forge === 'github'
           ? makeGitHubForge({
@@ -254,7 +261,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const { inspection, forge } = yield* prepare(input.thread)
+          const { inspection, forge } = yield* prepare(input.thread, input.repository, input.title)
           if (!inspection.clean)
             return yield* Effect.fail(
               refused(
