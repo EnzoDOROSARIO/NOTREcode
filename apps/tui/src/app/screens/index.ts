@@ -11,6 +11,16 @@ import { teamScreen } from './team.ts'
 import { usageScreen } from './usage.ts'
 import { workspacesScreen } from './workspaces.ts'
 
+/**
+ * What a screen's `when` reads: the contract's availability plus the model's `place`. `channel` is the transport — a thin
+ * client reaching its own daemon is a `remote` channel — and `place` is whose server it is: `local` for this
+ * installation's own (in process or its own daemon), `remote` only for a server the user chose with `--url`.
+ */
+export type ScreenPlace = ScreenAvailability & { readonly place?: 'local' | 'remote' | undefined }
+
+/** Where the connection stands: the model always sets `place`; a caller naming only the channel is judged by it. */
+const placeOf = (model: ScreenPlace): 'local' | 'remote' => model.place ?? model.channel
+
 /** One palette and `/slash` row for a screen, read from declaration data only: no plugin screen code is imported. */
 interface ScreenEntry {
   readonly id: string
@@ -18,17 +28,18 @@ interface ScreenEntry {
   readonly slash: string
   /** The operation the screen loads first, printed beside its title. */
   readonly operation: string
-  readonly when?: ((model: ScreenAvailability) => boolean) | undefined
+  readonly when?: ((model: ScreenPlace) => boolean) | undefined
 }
 
 /**
- * A remote connection offers what it exposes: a plugin screen shows once every operation it works on is in `tools.list`.
- * A local install always lists it, so an off plugin still has a discoverable screen that says how to turn it on.
+ * A server someone else runs offers what it exposes: a plugin screen shows once every operation it works on is in
+ * `tools.list`. This installation's own server always lists it, so an off plugin still has a discoverable screen that
+ * says how to turn it on.
  */
 const availableOn =
   (operations: ReadonlyArray<string>) =>
-  (model: ScreenAvailability): boolean =>
-    model.channel === 'local' || operations.every(operation => (model.tools ?? []).some(tool => tool.operation === operation))
+  (model: ScreenPlace): boolean =>
+    placeOf(model) === 'local' || operations.every(operation => (model.tools ?? []).some(tool => tool.operation === operation))
 
 /**
  * The screens the TUI offers: the ones core still hand-writes, and every plugin's `maocode.tui` row. A plugin's
@@ -67,7 +78,7 @@ export class ScreenRegistry {
   static readonly loader = (id: string): (() => Promise<ScreenSpec>) | undefined => contributedScreens.find(screen => screen.screen === id)?.load
 
   /** Every screen row, core first then each plugin's declared screens, filtered to what the connection offers. */
-  static readonly entries = (model: ScreenAvailability): ReadonlyArray<ScreenEntry> =>
+  static readonly entries = (model: ScreenPlace): ReadonlyArray<ScreenEntry> =>
     [
       ...ScreenRegistry.core.map(screen => ({
         id: screen.id,
