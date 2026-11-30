@@ -206,9 +206,10 @@ export class ChatBudget {
 
   /**
    * The row for one budget id, and for a subject when the budget has no subject of its own (each speaker counts alone).
-   * A subject given is the only subject read: a row counting another thread is not this binding's spend.
+   * A subject given is the only subject read: a row counting another thread, or every thread at once, is not this
+   * binding's spend.
    */
   private static row(statuses: ReadonlyArray<SpentRow>, id: string, subject?: string): SpentRow | undefined {
-    return statuses.find(row => row.id === id && (subject === undefined || row.subject === subject || row.subject === null))
+    return statuses.find(row => row.id === id && (subject === undefined || row.subject === subject))
   }
 }
