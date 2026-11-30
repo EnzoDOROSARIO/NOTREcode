@@ -139,10 +139,6 @@ const designRows = {
   'drafts.cursor': { raw: 'protocol', why: 'A cursor announcement carries Yjs relative positions, a frame between editing clients and never a human report.' },
   'drafts.update': { raw: 'protocol', why: 'One CRDT update is an opaque base64 frame another editing client applies; nothing about it reads as text.' },
   'events.publish': { raw: 'protocol', why: 'It answers the retained event (id, seq, payload) that `events.watch` subscribers receive, in the same shape.' },
-  'mcp.servers.config': {
-    raw: 'document',
-    why: 'The stored MCP server configuration (transport, command or URL, arguments, environment): what a person reviews or hands over.',
-  },
   'operations.contracts': {
     raw: 'catalog',
     why: 'The JSON Schema of every operation in this generation, the cross-language contract agents and SDKs compile against.',
@@ -216,9 +212,7 @@ const pendingRows = {
   'improve.dismiss': { shows: 'the proposal dismissed, and that its key returns only with new evidence' },
   'improve.record': { shows: 'the friction event recorded, its id, and that `mao improve review` ranks it' },
   'inbox.archive': { shows: 'how many items left the inbox, and the count still needing the caller' },
-  'inbox.counts': { shows: 'the badge counts as a sentence: unread, needing the caller, and mentions' },
   'inbox.get': { shows: 'one item as a report: its kind, what it is about, when it arrived, and the one command it takes' },
-  'inbox.list': { shows: 'one row per item, needing-the-caller items first, with the command that answers each' },
   'inbox.markSeen': { shows: 'how many items were marked seen, and the count that still needs the caller' },
   'inbox.markUnread': { shows: 'how many items went back to unread, and the resulting badge count' },
   'inbox.snooze': { shows: 'how many items are snoozed or woken, and when each comes back' },
@@ -271,7 +265,7 @@ export const pendingReports: ReadonlyMap<string, PendingReport> = new Map(Object
  * report deletes its row and lowers this number in the same change; a new verb that needs one pushes the ledger over and
  * fails, so the gap cannot grow by adding a command that prints JSON.
  */
-export const pendingCeiling = 75
+export const pendingCeiling = 72
 
 /** One hand-written command that prints JSON on purpose, with the recording that proves what it prints. */
 export interface HandWrittenRaw {
