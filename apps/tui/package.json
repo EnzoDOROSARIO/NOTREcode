@@ -35,6 +35,7 @@
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/integration-queue": "workspace:*",
+    "@maocode/keep-awake": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
     "@maocode/mcp": "workspace:*",

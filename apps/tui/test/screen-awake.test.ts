@@ -1,0 +1,164 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, expect, it } from '@effect/vitest'
+import { localConnection } from '@maocode/sdk'
+import { Deferred, Effect, Fiber, Schema, type Scope } from 'effect'
+import * as Terminal from 'effect/Terminal'
+import { runTui } from '../src/runtime.ts'
+import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+import { frameMatching } from './screen-frames.ts'
+
+/**
+ * The Awake screen (`plans/ui-parity.md`, the TUI half of the keep-awake plugin): `/awake` reads `keepAwake.status` and
+ * draws one header line — whether this machine is held awake, and by which tool — then one row per piece of work holding
+ * it, with how long it has held. Read-only: nothing in the terminal takes a hold back, so the footer offers only `esc`.
+ * Nothing is mocked: the real keep-awake built-in answers, holding the machine's own sleep inhibitor, and the run in
+ * flight is a real scripted turn parked in a tool the harness's demo plugin keeps open.
+ */
+
+/**
+ * Thread and run ids are minted per run, and the inhibitor is the machine's own: the snapshots keep the frame's shape
+ * with both folded, so the same file holds on a Mac (`caffeinate`) and on a Linux box (`systemd-inhibit`). A folded id
+ * keeps its width, since the row's own truncation is part of what the frame shows.
+ */
+const clean = (text: string) =>
+  text
+    .replace(/●/gu, ' ')
+    .replace(/caffeinate|systemd-inhibit|powershell/gu, '<inhibitor>')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, match => '<id>'.padEnd(match.length))
+    .replace(/[0-9a-f]{6,}[0-9a-f-]*…/gu, match => '<id>'.padEnd(match.length))
+
+const snapshot = (name: string, seen: Seen) =>
+  Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
+
+const settled = (seen: Seen) => seen.model.connection === 'ready'
+const inScreen = (seen: Seen, id: string, rows: number) =>
+  seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === id && seen.model.overlay.rows.length >= rows && settled(seen)
+const shows = (seen: Seen) => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'awake' && settled(seen)
+const rowsOf = (seen: Seen) => (seen.model.overlay._tag === 'Screen' ? seen.model.overlay.rows : [])
+/** What the rows say, joined: the screen's own words, without the frame's chrome around them. */
+const said = (seen: Seen) =>
+  rowsOf(seen)
+    .map(row => `${row.label} ${row.detail}`)
+    .join('\n')
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+/** Every built-in the TUI boots but the one this session never needs: a fresh installation holds nothing. */
+const idleConfig = { plugins: { builtin: { inbox: { enabled: false } } } }
+
+/** The same, with the scripted agent allowed to call the tool the harness keeps open. */
+const heldConfig = {
+  plugins: { builtin: { inbox: { enabled: false }, 'agent-loop': { config: { agents: [{ id: 'default', tools: ['demo.wait'] }] } } } },
+}
+
+describe('the awake screen', () => {
+  live(
+    'on an idle machine says nothing holds it, names the inhibitor, and offers no action',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome(idleConfig)
+        const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+        yield* Effect.addFinalizer(() => connection.close)
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+        yield* frameMatching(frames, seen => settled(seen) && seen.model.selected === null, 'the ready runtime')
+
+        // `/awake` is the plugin's own screen, listed from its manifest row: the palette names it and its first read.
+        yield* term.type('/awake')
+        const listed = yield* frameMatching(frames, seen => seen.text.includes('/awake') && seen.model.focus === 'composer', 'the slash row')
+        assert.include(listed.text, 'Awake · keepAwake.status', 'the slash list carries the plugin screen and the operation it loads')
+
+        yield* term.press('return')
+        const opened = yield* frameMatching(frames, seen => inScreen(seen, 'awake', 1), 'the awake screen')
+        assert.include(opened.text, 'Awake · 1', 'one row: the header line')
+        assert.include(opened.text, 'nothing holds this machine awake')
+        assert.include(opened.text, '[esc] close', 'read-only: esc is the only key the footer offers')
+        assert.notMatch(opened.text, /\[(?!esc\])[^\]]+\]/u, 'no action key is offered')
+        yield* snapshot('awake', opened)
+
+        // A wide terminal keeps the same two lines: the screen grows its box, not its content.
+        yield* term.resize(120, 40)
+        const wide = yield* frameMatching(frames, seen => shows(seen) && seen.model.width === 120, 'the wide frame')
+        yield* snapshot('awake', wide)
+
+        yield* term.press('escape', 'ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    // Boots a runtime with SQLite and the keep-awake built-in and runs the TUI's real loop: about 2 s here, more when loaded.
+    30_000,
+  )
+
+  live(
+    'lists the run in flight holding this machine awake, with what it is and since when',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome(heldConfig)
+        const gate = yield* Deferred.make<void>()
+        const connection = localConnection({
+          home,
+          project: null,
+          capabilities: ['models', 'agent-loop'],
+          plugins: [demoPlugin(gate)],
+          // The turn parks inside `demo.wait`, so the run is in flight for as long as this test needs it.
+          scripted: [{ toolCalls: [{ name: 'demo_wait', params: {} }] }, { text: ['Done.'] }],
+        })
+        yield* Effect.addFinalizer(() => connection.close)
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+        yield* frameMatching(frames, seen => settled(seen) && seen.model.selected === null, 'the ready runtime')
+
+        yield* term.type('Do the thing')
+        yield* term.press('return')
+        yield* frameMatching(frames, seen => seen.model.run?.state === 'running' && seen.text.includes('demo.wait'), 'the parked turn')
+
+        // The frame below says the machine is held: this machine's inhibitor must start for it, and `keepAwake.status`
+        // names the fix when it cannot (`unavailable` is what `mao doctor` reports as its `inhibitor` finding).
+        const held = Schema.decodeUnknownSync(
+          Schema.Struct({ inhibited: Schema.Boolean, inhibitor: Schema.String, holders: Schema.Array(Schema.Struct({ label: Schema.String })) }),
+        )(yield* connection.invokeEncoded('keepAwake.status', {}))
+        assert.strictEqual(held.inhibited, true, 'the sleep inhibitor must start for the held frame; keepAwake.status.unavailable says why it did not')
+        assert.deepStrictEqual(
+          held.holders.map(holder => holder.label),
+          ['a run in flight'],
+          'the run in flight is the one holder',
+        )
+
+        yield* term.type('/awake')
+        yield* frameMatching(frames, seen => seen.text.includes('/awake') && seen.model.focus === 'composer', 'the slash row')
+        yield* term.press('return')
+        const opened = yield* frameMatching(frames, seen => inScreen(seen, 'awake', 2), 'the awake screen with its holder')
+        assert.include(opened.text, `held by ${held.inhibitor}`, 'the header line names the tool holding the machine')
+        assert.include(opened.text, 'a run in flight', 'one row per holder, in the words the status uses')
+        assert.include(opened.text, 'runs.drive', 'the row says which operation the work is')
+        assert.include(opened.text, 'since just now', 'the row says since when, and the run just started')
+        // The rule the status itself keeps: a run's subject and operation, never a command line or a path.
+        assert.notInclude(said(opened), 'Do the thing', 'no row carries the run’s input')
+        yield* snapshot('awake-held', opened)
+
+        yield* term.resize(120, 40)
+        const wide = yield* frameMatching(frames, seen => shows(seen) && seen.model.width === 120, 'the wide frame')
+        yield* snapshot('awake-held', wide)
+
+        // Esc closes the screen; the gate opens the tool, the run finishes, and the machine lets go.
+        yield* term.press('escape')
+        yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None' && settled(seen), 'the closed screen')
+        yield* Deferred.succeed(gate, undefined)
+        yield* frameMatching(frames, seen => seen.model.run === null && seen.text.includes('✓ done'), 'the finished turn')
+        yield* term.press('ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    // Two scripted turns, a parked tool and the TUI's real loop: the same budget as the side-chat screen's flow.
+    30_000,
+  )
+})

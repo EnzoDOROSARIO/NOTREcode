@@ -9,10 +9,12 @@
     "./exposures": "./src/exposures.ts",
     "./worker-hold": "./src/worker-hold.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/chip": "./src/ui/chip.ts"
+    "./ui/chip": "./src/ui/chip.ts",
+    "./tui/awake": "./src/tui/awake.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
@@ -20,5 +22,19 @@
     "@maocode/runs": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "keep-awake",
+    "tui": [
+      {
+        "screen": "awake",
+        "title": "Awake",
+        "slash": "awake",
+        "module": "./tui/awake",
+        "operations": [
+          "keepAwake.status"
+        ]
+      }
+    ]
   }
 }
