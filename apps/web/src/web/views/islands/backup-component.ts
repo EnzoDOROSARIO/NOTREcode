@@ -137,7 +137,12 @@ const BackupModel = Schema.Struct({
   /** The archive the restore field names; the last backup fills it, so a restore of it is one click away. */
   archive: Schema.String,
   result: Schema.NullOr(BackupResult),
-  /** What the preview found; `null` until one ran, and cleared when the field names another archive. */
+  /**
+   * The archive the shown plan was requested for, exactly as the field held it: the server may answer with a canonical
+   * path, so the plan is tied to the request, not to what the answer named. `null` when no preview is in flight.
+   */
+  requested: Schema.NullOr(Schema.String),
+  /** What the preview found for `requested`; `null` until one ran, and cleared when the field names another archive. */
   plan: Schema.NullOr(RestorePlan),
   /** The archive whose restore waits for its confirmation; `null` when none does. */
   pending: Schema.NullOr(Schema.String),
@@ -181,6 +186,7 @@ const planView = BackupDef.fragment((h, plan: RestorePlanValue) =>
     .attr('data-restore-plan', '')
     .class(styles.plan)
     .children(
+      h.p.attr('data-restore-archive', '').class(styles.path).children(plan.archive),
       h.p
         .class(styles.facts)
         .children(
@@ -218,7 +224,8 @@ const confirmView = BackupDef.fragment((h, archive: string) =>
     .children(
       h.p
         .class(settingsNote)
-        .children(`Restore ${archive}? The files the archive lists are overwritten and its database replaces this one. Files it does not hold stay.`),
+        .children('Restore this archive? The files it lists are overwritten and its database replaces this one. Files it does not hold stay.'),
+      h.p.attr('data-confirm-archive', '').class(styles.path).children(archive),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button' }, onPress: BackupMessage.Confirmed() })
           .attr('data-action', 'confirm')
@@ -252,7 +259,7 @@ const resultView = BackupDef.fragment((h, result: BackupResultValue) =>
 )
 
 export const BackupNoDeps = BackupDef.make({
-  init: $ => $.set({ archive: '', result: null, plan: null, pending: null, notice: '', error: '', busy: false }),
+  init: $ => $.set({ archive: '', result: null, requested: null, plan: null, pending: null, notice: '', error: '', busy: false }),
   update: {
     ClickedBackup: $ => $.evolve({ busy: true, notice: '', error: '' }).run(BackUp.make({})),
     // The new archive becomes the restore field's value: restoring the backup just written is the common next step.
@@ -261,14 +268,31 @@ export const BackupNoDeps = BackupDef.make({
         busy: false,
         result,
         archive: result.archive,
+        // The field now names another archive: its plan and any armed confirmation no longer apply.
+        requested: null,
         plan: null,
+        pending: null,
         notice: `Backed up to ${result.archive}.`,
       }),
-    TypedArchive: ($, { value }) =>
-      // The plan described the archive the field held: another one drops it rather than restore the wrong backup.
-      $.evolve({ archive: value, plan: value === $.model.plan?.archive ? $.model.plan : null }),
-    ClickedPreview: $ => $.evolve({ busy: true, notice: '', error: '' }).run(PreviewRestore.make({ archive: $.model.archive.trim() })),
-    Previewed: ($, { plan }) => $.evolve({ busy: false, plan, error: '' }),
+    TypedArchive: ($, { value }) => {
+      // The plan described the archive this preview asked for: another one drops it, and the confirmation armed from it,
+      // rather than restore a backup the reader replaced. Both are the requested input, never the server's canonical path.
+      const stillRequested = value.trim() === $.model.requested
+      return $.evolve({
+        archive: value,
+        plan: stillRequested ? $.model.plan : null,
+        pending: stillRequested ? $.model.pending : null,
+      })
+    },
+    ClickedPreview: $ => {
+      const archive = $.model.archive.trim()
+      return $.evolve({ requested: archive, plan: null, pending: null, busy: true, notice: '', error: '' }).run(PreviewRestore.make({ archive }))
+    },
+    Previewed: ($, { plan }) =>
+      // A previewed plan answers one request: when the reader replaced that archive meanwhile, it is not this field's.
+      $.model.requested === null || $.model.requested === $.model.archive.trim()
+        ? $.evolve({ busy: false, plan, error: '' })
+        : $.evolve({ busy: false, plan: null }),
     ClickedRestore: ($, { archive }) => $.evolve({ pending: archive, notice: '' }),
     Cancelled: $ => $.evolve({ pending: null }),
     Confirmed: $ => {
