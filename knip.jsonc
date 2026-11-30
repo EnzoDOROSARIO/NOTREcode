@@ -30,6 +30,8 @@
         // `node tooling/ci-provider/explain.ts --explain` prints each lane's allowance and the page that makes an
         // unreadable one readable; nothing imports it.
         "tooling/ci-provider/explain.ts",
+        // `node tooling/toolchain-pin/main.ts` holds CI's jj pin to the jj floor (`pnpm run lint`).
+        "tooling/toolchain-pin/main.ts",
         // `node tooling/cli-exposed-snapshot/main.ts` regenerates the exposed operations `mao --help` lists before a boot.
         "tooling/cli-exposed-snapshot/main.ts",
         // `node tooling/composition/inventory.ts` prints the CLI's @maocode imports by kind, and its bundle's graph.
