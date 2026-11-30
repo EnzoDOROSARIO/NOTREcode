@@ -14,8 +14,8 @@ import { bundleWorker } from '../src/build-worker.ts'
  * recorder that reads the object back (bounded) and stores those exact bytes through the `artifacts.put` operation.
  *
  * What is asserted is therefore the catalog's own answer, not the route's echo: `artifacts.get` returns the uploaded
- * bytes and the metadata the entry keeps, and `artifacts.list` counts one entry, while an upload that was never PUT and
- * one the recorder refused leave none.
+ * bytes and the metadata the entry keeps, `artifacts.list` counts one entry, an upload that was never PUT and one the
+ * recorder refused leave none, and a restart of the isolated instance opens the same entry from its database.
  *
  * Not proved here: HTTP multipart on live Cloudflare, and any live R2. The signed PUT is served by the Worker itself
  * (`endpoint` unset), the credentials are look-alikes, and the kernel, the bucket and the database are all local workerd.
@@ -131,7 +131,7 @@ const idOf = (upload: typeof Begin.Type) => upload.key.slice(upload.key.lastInde
 describe('upload catalog: a completed Upload resolves in the real artifact catalog', () => {
   it.layer(Layer.mergeAll(NodeServices.layer, crypto), { excludeTestServices: true })(it => {
     it.effect(
-      'records the bytes through artifacts.put and reads them back from the catalog',
+      'records the bytes through artifacts.put, reads them back from the catalog, and keeps the entry across a restart',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -178,7 +178,7 @@ describe('upload catalog: a completed Upload resolves in the real artifact catal
               return yield* decodeListed(listed.body)
             })
 
-          yield* withWorkerd({ config, persist }, worker =>
+          const stored = yield* withWorkerd({ config, persist }, worker =>
             Effect.gen(function* () {
               const begun = yield* call(worker, '/uploads', {
                 method: 'POST',
@@ -264,10 +264,20 @@ describe('upload catalog: a completed Upload resolves in the real artifact catal
               return read.artifact
             }),
           )
+
+          const reopened = yield* withWorkerd({ config, persist }, worker =>
+            Effect.gen(function* () {
+              const got = yield* invoke(worker, 'artifacts.get', { id, include: 'base64' }, token)
+              assert.strictEqual(got.status, 200, `the catalog still holds the entry after a restart: ${got.body}`)
+              return yield* decodeGot(got.body)
+            }),
+          )
+          assert.deepStrictEqual(reopened.artifact, stored, 'the Durable Object SQLite keeps the metadata across a workerd restart')
+          assert.strictEqual(reopened.base64, Base64.encode(bytes), 'and the bytes with it')
         }),
-      // Justified: a fresh bundle of the artifacts plugin, one workerd boot, and the first request initialising the
-      // Durable Object and running its migrations.
-      20_000,
+      // Justified: two workerd boots (the restart is the durability claim), a fresh bundle of the artifacts plugin, and
+      // the first request of each boot initialising the Durable Object and running its migrations.
+      30_000,
     )
   })
 })
