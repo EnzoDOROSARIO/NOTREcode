@@ -170,4 +170,4 @@ export const runExternalProcess = <E>(
         events: yield* Ref.get(seen),
       }
     }),
-  ).pipe(Effect.withSpan('agent.external process', { attributes: { binary: request.binary } }))
+  ).pipe(Effect.withSpan('agent external process', { attributes: { binary: request.binary } }))

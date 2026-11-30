@@ -54,7 +54,7 @@ const replyFor = (operationId: string, error: WireError, encoded: Json): CallRep
 
 /** The input a grant covers: the decoded input, as the kernel's guard sees it; an undecodable one never matches. */
 const grantInputOf = (operation: AnyOperation, input: Json) =>
-  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.orElseSucceed((): unknown => input))
+  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.orElseSucceed((): Json => input))
 
 /**
  * Runs `code.run`: resolves the caller's API, replays a paused run of the same program, runs the program in the

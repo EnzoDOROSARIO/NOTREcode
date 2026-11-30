@@ -28,7 +28,7 @@ export const keyBindings: ReadonlyArray<{ readonly command: KeyCommand; readonly
   { command: 'zen', keys: 'Ctrl+Alt+Z', title: 'Zen mode: the focused panel alone' },
 ]
 
-const plain: Readonly<Record<string, KeyCommand>> = {
+const plain = {
   BracketRight: 'focusNext',
   BracketLeft: 'focusPrevious',
   PageDown: 'nextTab',
@@ -41,15 +41,18 @@ const plain: Readonly<Record<string, KeyCommand>> = {
   KeyF: 'float',
   KeyB: 'toggleLeft',
   KeyZ: 'zen',
-}
+} satisfies Readonly<Record<string, KeyCommand>>
 
-const shifted: Readonly<Record<string, KeyCommand>> = {
+const shifted = {
   ArrowLeft: 'moveLeft',
   ArrowRight: 'moveRight',
   ArrowUp: 'moveUp',
   ArrowDown: 'moveDown',
   KeyB: 'toggleRight',
-}
+} satisfies Readonly<Record<string, KeyCommand>>
+
+/** A key map read by physical key code: a code the map does not bind is simply not a command. */
+const commandIn = (map: Readonly<Record<string, KeyCommand>>, code: string): KeyCommand | undefined => map[code]
 
 /**
  * The command a key press runs, if any. It reads the physical key (`code`): with Alt held, macOS reports a typed
@@ -57,5 +60,5 @@ const shifted: Readonly<Record<string, KeyCommand>> = {
  */
 export const commandFor = (code: string, modifiers: Modifiers): KeyCommand | undefined => {
   if (!modifiers.ctrlKey || !modifiers.altKey || modifiers.metaKey) return undefined
-  return (modifiers.shiftKey ? shifted : plain)[code]
+  return commandIn(modifiers.shiftKey ? shifted : plain, code)
 }

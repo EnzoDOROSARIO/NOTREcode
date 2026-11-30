@@ -7,7 +7,12 @@ import type { MountedRoute } from './server.ts'
 /** The token is the credential: whoever holds a fresh read handle may read that one artifact, nothing else. */
 const handleInvocation = { participant: { id: 'artifact-handle', kind: 'service' as const }, scope: {}, correlationId: 'artifact-handle' }
 
-const refusals: Readonly<Record<string, { readonly status: number; readonly error: string }>> = {
+/** The refusal each failure the route knows answers with, by error tag; any other tag is an internal error. */
+interface Refusals {
+  readonly [tag: string]: { readonly status: number; readonly error: string }
+}
+
+const refusals: Refusals = {
   ArtifactHandleInvalid: { status: 403, error: 'the read handle expired or is for another artifact; call artifacts.get for a fresh one' },
   ArtifactNotFound: { status: 404, error: 'no such artifact; it was removed or pruned (artifacts.list shows what is stored)' },
   ResolutionError: { status: 404, error: 'the artifacts plugin is not loaded; enable plugins.builtin.artifacts' },

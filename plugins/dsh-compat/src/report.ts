@@ -6,7 +6,11 @@ import type { DshPackage } from './package.ts'
 import { Schemastery } from './schemastery.ts'
 
 /** Where a Cordis service maocode does not provide lives in maocode, for the recovery hint. */
-const serviceEquivalents: Readonly<Record<string, string>> = {
+interface ServiceEquivalents {
+  readonly [service: string]: string
+}
+
+const serviceEquivalents: ServiceEquivalents = {
   fs: 'tools-core fs.* operations',
   workingDirectory: 'the thread workspace (workspace-jj)',
   sessions: 'threads and agent-loop operations',
@@ -195,19 +199,21 @@ export const buildReport = (input: ReportInput): DshReport => {
   ]
   const importable = runner.state === 'active' && (runner.tools.length > 0 || (runner.guards > 0 && guardTargets.length > 0))
   const state: DshState = runner.state
-  const hint =
-    state === 'waiting' && runner.missing.length > 0
-      ? `${pkg.name} needs Cordis services maocode does not provide (${runner.missing.join(', ')}); port it with the migrate-dsh-plugin skill onto ${
-          runner.missing
-            .map(name => serviceEquivalents[name])
-            .filter(each => each !== undefined)
-            .join(', ') || 'maocode operations'
-        }.`
-      : state === 'failed' || state === 'waiting'
-        ? `${pkg.name} did not activate (${runner.error ?? state}); fix it in its workspace or port it with the migrate-dsh-plugin skill.`
-        : importable
-          ? `Import it: mao dsh import ${pkg.root}${profile === undefined ? '' : ` --profile ${profile.source}`}`
-          : `${pkg.name} loads, but registers nothing maocode serves (no tools or guards); nothing to import.`
+  /** What to do about this package, in the order the reasons above it are worded. */
+  const hintOf = (): string => {
+    if (state === 'waiting' && runner.missing.length > 0)
+      return `${pkg.name} needs Cordis services maocode does not provide (${runner.missing.join(', ')}); port it with the migrate-dsh-plugin skill onto ${
+        runner.missing
+          .map(name => serviceEquivalents[name])
+          .filter(each => each !== undefined)
+          .join(', ') || 'maocode operations'
+      }.`
+    if (state === 'failed' || state === 'waiting')
+      return `${pkg.name} did not activate (${runner.error ?? state}); fix it in its workspace or port it with the migrate-dsh-plugin skill.`
+    if (importable) return `Import it: mao dsh import ${pkg.root}${profile === undefined ? '' : ` --profile ${profile.source}`}`
+    return `${pkg.name} loads, but registers nothing maocode serves (no tools or guards); nothing to import.`
+  }
+  const hint = hintOf()
   return {
     ...base,
     state,

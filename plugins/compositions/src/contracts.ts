@@ -42,9 +42,9 @@ export type PlanSummary = typeof PlanSummary.Type
 export const OperationPreview = Schema.Struct({ operation: Schema.String, before: PlanSummary, after: PlanSummary })
 export type OperationPreview = typeof OperationPreview.Type
 
-export const DiffEntry = Schema.Struct({ path: Schema.String, before: Schema.Json, after: Schema.Json })
+const DiffEntry = Schema.Struct({ path: Schema.String, before: Schema.Json, after: Schema.Json })
 
-export const Provenanced = Schema.Struct({ value: Schema.Json, source: Schema.String })
+const Provenanced = Schema.Struct({ value: Schema.Json, source: Schema.String })
 
 const configureDescription =
   'Configures how operations compose, as data: enable or disable a contribution, move it (band, before, after), change an implementation’s strength, overrides or scope, or set an operation’s options. Every change is validated against the live registry, saved as a new composition version and applied as one make-before-break generation (a rejected one keeps the previous composition and fails with why). Returns each touched operation’s plan before and after. `dryRun: true` only previews. An agent’s call asks a person first; to suggest a change for later review use compositions.propose. Runs only when the user asked.'
@@ -77,7 +77,7 @@ export const operationsOptions = defineOperation({
   output: Schema.Struct({ operation: Schema.String, options: Schema.Record(Schema.String, Provenanced) }),
 })
 
-export const CompositionSourceSchema = Schema.Struct({
+const CompositionSourceSchema = Schema.Struct({
   label: Schema.String,
   kind: Schema.Literals(['store', 'file']),
   scope: Schema.Literals(['installation', 'project']),
@@ -150,7 +150,7 @@ export const compositionsRollback = defineOperation({
   error: Errors,
 })
 
-export const ProposalStatus = Schema.Literals(['pending', 'approved', 'rejected'])
+const ProposalStatus = Schema.Literals(['pending', 'approved', 'rejected'])
 
 export const Proposal = Schema.Struct({
   id: Schema.String,

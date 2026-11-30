@@ -149,6 +149,25 @@ export interface TrustPolicy {
 
 const StoredGrant = Schema.Struct({ fingerprint: Schema.String, grantedAt: Schema.Number, grantedBy: Schema.String })
 
+/**
+ * Trust of one project and where it comes from, in the order the report explains it: the `MAOCODE_TRUST_ALL` override, the
+ * installation's default, a project that loads nothing, no grant at all, then a grant whose fingerprint no longer matches.
+ */
+const trustOf = (state: {
+  readonly trustAll: boolean
+  readonly policy: TrustPolicy
+  readonly empty: boolean
+  readonly stored: Option.Option<typeof StoredGrant.Type>
+  readonly fingerprint: string
+}): Pick<TrustInfo, 'status' | 'source'> => {
+  if (state.trustAll) return { status: 'trusted', source: 'environment' }
+  if (state.policy.default === 'trusted') return { status: 'trusted', source: 'default' }
+  if (state.empty) return { status: 'trusted', source: 'nothing-to-load' }
+  if (Option.isNone(state.stored)) return { status: 'untrusted', source: 'none' }
+  if (state.policy.reaskOnChange && state.stored.value.fingerprint !== state.fingerprint) return { status: 'changed', source: 'store' }
+  return { status: 'trusted', source: 'store' }
+}
+
 const TrustFile = Schema.fromJsonString(Schema.Struct({ version: Schema.Literal(1), projects: Schema.Record(Schema.String, StoredGrant) }))
 
 const JsonObject = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
@@ -470,26 +489,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const stored = Option.fromNullishOr(projects[project])
       const trustedFingerprint = Option.match(stored, { onNone: () => null, onSome: grant => grant.fingerprint })
       const empty = inspected.loads.files.length === 0 && inspected.loads.plugins.length === 0 && inspected.loads.hooks.length === 0
-      const status: TrustLevel = trustAll
-        ? 'trusted'
-        : current.default === 'trusted'
-          ? 'trusted'
-          : empty
-            ? 'trusted'
-            : Option.isNone(stored)
-              ? 'untrusted'
-              : current.reaskOnChange && stored.value.fingerprint !== inspected.fingerprint
-                ? 'changed'
-                : 'trusted'
-      const source: TrustSource = trustAll
-        ? 'environment'
-        : current.default === 'trusted'
-          ? 'default'
-          : empty
-            ? 'nothing-to-load'
-            : status === 'untrusted'
-              ? 'none'
-              : 'store'
+      const { status, source } = trustOf({ trustAll, policy: current, empty, stored, fingerprint: inspected.fingerprint })
       const hint =
         status === 'untrusted'
           ? 'Run `mao trust` to load .maocode/ from this project.'

@@ -36,12 +36,19 @@ export const boundedOutput = (options: { readonly maxBytes: number }): BoundedOu
     return bytes
   }
 
+  /** The kept tail of a stream: its chunks, their total size, and how many bytes left the window. */
+  interface OutputWindow {
+    readonly chunks: ReadonlyArray<Uint8Array>
+    readonly size: number
+    readonly dropped: number
+  }
+
   return {
     decode: chunks => report(concatenate(chunks), 0),
     capture: stream =>
       Stream.runFold(
         stream,
-        (): { readonly chunks: ReadonlyArray<Uint8Array>; readonly size: number; readonly dropped: number } => ({ chunks: [], size: 0, dropped: 0 }),
+        (): OutputWindow => ({ chunks: [], size: 0, dropped: 0 }),
         (state, chunk) => {
           const chunks = [...state.chunks, chunk]
           let size = state.size + chunk.length

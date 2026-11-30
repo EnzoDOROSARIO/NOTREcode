@@ -53,7 +53,7 @@ export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: H
         Bind.fault(plugin, `the Extism runtime could not load: ${String(error)}`, 'Reinstall maocode: @extism/extism ships with @maocode/language-host.'),
     })
     let current: Callbacks | undefined
-    const reply = (request: unknown) =>
+    const reply = (request: Schema.Json) =>
       Effect.gen(function* () {
         const decoded = yield* Schema.decodeUnknownEffect(Schema.Struct({ operation: Schema.String, input: Schema.Json }))(request)
         if (current === undefined) return { error: { _tag: 'Defect', message: 'a kernel call outside a contribution call' } } satisfies CallbackReply

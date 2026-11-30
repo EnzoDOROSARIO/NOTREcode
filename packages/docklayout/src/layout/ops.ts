@@ -378,7 +378,7 @@ const floatGroup = (layout: Layout, options: { readonly group: GroupId; readonly
 
 /** Docks a floating group back into the tree, at another group's edge or the layout edge (default: right). */
 /** Where a floating group docks: next to a docked group, or at the layout edge when `group` is omitted. */
-export interface DockTarget {
+interface DockTarget {
   readonly group?: GroupId
   readonly edge: Edge
 }

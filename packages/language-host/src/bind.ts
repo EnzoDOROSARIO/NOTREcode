@@ -217,7 +217,7 @@ const bindHello = (options: {
     )
   }
 
-  const encode = (schema: Schema.Top, value: unknown) =>
+  const encode = <A>(schema: Schema.Top, value: A) =>
     Codec.encodeValue(schema, value).pipe(Effect.catch(issue => Effect.die(faultOf(plugin, `a value could not be encoded for it: ${issue.message}`))))
 
   const proxy = (spec: ContributionSpec): Contribution => {
@@ -234,7 +234,7 @@ const bindHello = (options: {
         return bind({
           ...meta,
           phase: 'admit',
-          guard: (input: unknown) =>
+          guard: input =>
             Effect.gen(function* () {
               const operation = yield* definitionOf(spec.operation)
               const exit = yield* call(spec, yield* encode(operation.input, input))
@@ -247,7 +247,7 @@ const bindHello = (options: {
         return bind({
           ...ordered,
           phase: 'prepare',
-          map: (input: unknown) =>
+          map: input =>
             Effect.gen(function* () {
               const operation = yield* definitionOf(spec.operation)
               return yield* settle(yield* call(spec, yield* encode(operation.input, input)), operation, operation.input)
@@ -259,7 +259,7 @@ const bindHello = (options: {
           phase: 'impl',
           ...(spec.strength === undefined ? {} : { strength: spec.strength }),
           ...(spec.overrides === undefined ? {} : { overrides: spec.overrides }),
-          run: (input: unknown) =>
+          run: input =>
             Effect.gen(function* () {
               const operation = yield* definitionOf(spec.operation)
               return yield* settle(yield* call(spec, yield* encode(operation.input, input)), operation, operation.output)
@@ -269,7 +269,7 @@ const bindHello = (options: {
         return bind({
           ...ordered,
           phase: 'finalize',
-          map: (output: unknown, input: unknown) =>
+          map: (output, input) =>
             Effect.gen(function* () {
               const operation = yield* definitionOf(spec.operation)
               const payload = { input: yield* encode(operation.input, input), output: yield* encode(operation.output, output) }

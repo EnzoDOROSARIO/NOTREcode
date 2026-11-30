@@ -38,11 +38,11 @@ const setup = (fixture: Fixture = {}) =>
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
     yield* fs.makeDirectory(path.join(project, '.maocode', 'profiles'), { recursive: true })
-    const json = (value: unknown) => JSON.stringify(value, null, 2)
-    if (fixture.installation !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), json(fixture.installation))
-    if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), json(fixture.project))
-    for (const each of fixture.homeProfiles ?? []) yield* fs.writeFileString(path.join(home, 'profiles', `${each.name}.json`), json(each))
-    for (const each of fixture.projectProfiles ?? []) yield* fs.writeFileString(path.join(project, '.maocode', 'profiles', `${each.name}.json`), json(each))
+    if (fixture.installation !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(fixture.installation, null, 2))
+    if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), JSON.stringify(fixture.project, null, 2))
+    for (const each of fixture.homeProfiles ?? []) yield* fs.writeFileString(path.join(home, 'profiles', `${each.name}.json`), JSON.stringify(each, null, 2))
+    for (const each of fixture.projectProfiles ?? [])
+      yield* fs.writeFileString(path.join(project, '.maocode', 'profiles', `${each.name}.json`), JSON.stringify(each, null, 2))
     const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
     const options = {
       registry,

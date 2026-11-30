@@ -6,6 +6,7 @@ import {
   backlogTrackerFetch,
   backlogTrackerPush,
   type Comment,
+  type ExternalRef,
   type Item,
   type Principal,
   type ReconcileFlag,
@@ -34,6 +35,13 @@ const tagsOf = (labels: ReadonlyArray<string>) =>
     .map(label => label.trim().replace(/\s+/gu, '-'))
     .filter(label => tagPattern.test(label))
     .slice(0, 20)
+
+/** The state the tracker lacks and the board has, so the sync pushes it; `null` when the two agree. */
+const disagreedState = (closedHere: boolean, trackerState: ExternalRef['state']): 'closed' | 'open' | null => {
+  if (closedHere && trackerState === 'open') return 'closed'
+  if (!closedHere && trackerState === 'closed') return 'open'
+  return null
+}
 
 /**
  * Two-way sync with one tracker (Symphony SY2/SY3, dshfiles' sync engine reduced to what a board needs). The tracker is
@@ -82,14 +90,7 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
               { discard: true },
             )
             // A flagged disagreement waits for a person; once they move the item, its column is what the tracker gets.
-            const wanted =
-              item.attention === 'tracker'
-                ? null
-                : closedHere && external.state === 'open'
-                  ? 'closed'
-                  : !closedHere && external.state === 'closed'
-                    ? 'open'
-                    : null
+            const wanted = item.attention === 'tracker' ? null : disagreedState(closedHere, external.state)
             if (wanted !== null)
               yield* push(
                 item,

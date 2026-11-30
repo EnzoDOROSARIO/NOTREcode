@@ -115,6 +115,10 @@ export interface Match {
   readonly rank: number
 }
 
+/** No rows, typed: a query with nothing to look up returns one of these. */
+const noSummaries: ReadonlyArray<SessionSummary> = []
+const noMatches: ReadonlyArray<Match> = []
+
 /** SQL for the archive. Every failure is the contract's `SessionsStorageFailure`. */
 export const makeStore = (sql: SqlClient.SqlClient) => {
   const run = <A, E extends { readonly message: string }>(effect: Effect.Effect<A, E>) => Effect.mapError(effect, storageFailure)
@@ -219,7 +223,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
 
     summaries: (keys: ReadonlyArray<string>) =>
       keys.length === 0
-        ? Effect.succeed([] as ReadonlyArray<SessionSummary>)
+        ? Effect.succeed(noSummaries)
         : run(
             Effect.map(Effect.flatMap(sql`SELECT ${sql.literal(summaryColumns)} FROM sessions_index WHERE ${sql.in('key', keys)}`, decodeSummaries), rows =>
               rows.map(toSummary),
@@ -230,7 +234,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     match: (input: { readonly words: ReadonlyArray<string>; readonly source: SessionSource | undefined; readonly fts: boolean }) =>
       run(
         Effect.gen(function* () {
-          if (input.words.length === 0) return [] as ReadonlyArray<Match>
+          if (input.words.length === 0) return noMatches
           const bySource = input.source === undefined ? sql`1 = 1` : sql`i.source = ${input.source}`
           if (input.fts) {
             const expression = input.words.map(word => `"${word.replaceAll('"', '""')}"`).join(' OR ')

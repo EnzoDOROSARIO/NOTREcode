@@ -94,7 +94,8 @@ interface Entry {
 interface TopicLog {
   readonly name: string
   readonly decode: (payload: string) => Effect.Effect<unknown, Schema.SchemaError>
-  readonly encode: (value: unknown) => Effect.Effect<string, Schema.SchemaError>
+  /** The topic's own codec, written for whatever value a typed publish handed it: the log is erased per topic. */
+  readonly encode: <Value>(value: Value) => Effect.Effect<string, Schema.SchemaError>
   readonly entries: Array<Entry>
   /** Offset of the newest entry evicted for capacity; a cursor below it lagged. */
   evictedThrough: number

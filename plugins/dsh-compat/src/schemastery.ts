@@ -27,7 +27,10 @@ type SchemasteryNode = typeof SchemasteryNode.Type
 const SchemasteryGraph = Schema.Struct({ uid: Schema.Number, refs: Schema.Record(Schema.String, SchemasteryNode) })
 type SchemasteryGraph = typeof SchemasteryGraph.Type
 
-type JsonSchema = { readonly [key: string]: Schema.Json }
+/** A JSON Schema 2020-12 document: each node type contributes different keywords, so the document stays open. */
+interface JsonSchema {
+  readonly [key: string]: Schema.Json
+}
 
 const scalar = (value: Schema.Json) => value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
 

@@ -20,23 +20,28 @@ const jsTag = {
   resolve: (text: string): Expression => ({ $js: text }),
 }
 
+/** A row field as YAML writes it: plain data, or a `!!js` expression (`{$js: text}`) the tag above yields. */
+const RowValue = Schema.Json
+
 const isExpression = (value: unknown): value is Expression => typeof value === 'object' && value !== null && '$js' in value
 
 const Row = Schema.Struct({
   id: Schema.optionalKey(Schema.String),
   name: Schema.optionalKey(Schema.String),
-  disabled: Schema.optionalKey(Schema.Unknown),
-  config: Schema.optionalKey(Schema.Unknown),
-  insert: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  disabled: Schema.optionalKey(RowValue),
+  config: Schema.optionalKey(RowValue),
+  insert: Schema.optionalKey(Schema.Array(RowValue)),
 })
 type Row = typeof Row.Type
+/** One composed row's config: YAML plain data, so the secret and key walks read a `RowValue`. */
+type RowValue = typeof RowValue.Type
 
 interface LoaderRow {
   readonly id: string
   readonly name: string
   /** `true`/`false`, or `dynamic` when a `!!js` expression decides at DSH boot (maocode treats it as enabled). */
   readonly disabled: boolean | 'dynamic'
-  readonly config: unknown
+  readonly config: RowValue
 }
 
 const decodeRow = Schema.decodeUnknownOption(Row)
@@ -46,7 +51,7 @@ const parseRows = (text: string): ReadonlyArray<Row> => {
   return Array.isArray(document) ? document.flatMap(item => Option.toArray(decodeRow(item))) : []
 }
 
-const disabledOf = (value: unknown): boolean | 'dynamic' => (isExpression(value) ? 'dynamic' : value === true)
+const disabledOf = (value: RowValue | undefined): boolean | 'dynamic' => (isExpression(value) ? 'dynamic' : value === true)
 
 /**
  * Applies patch rows to a row list: `insert` adds rows, an id-targeted row overrides `disabled` and replaces the whole
@@ -83,7 +88,7 @@ const applyPatch = (rows: ReadonlyArray<LoaderRow>, patch: ReadonlyArray<Row>) =
 }
 
 /** Every key of a config value at any depth, as dotted paths; values are never returned. */
-const keysOf = (value: unknown, prefix = ''): ReadonlyArray<string> => {
+const keysOf = (value: RowValue | undefined, prefix = ''): ReadonlyArray<string> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value) || isExpression(value)) return []
   return Object.entries(value).flatMap(([key, child]) => {
     const path = prefix === '' ? key : `${prefix}.${key}`
@@ -93,7 +98,7 @@ const keysOf = (value: unknown, prefix = ''): ReadonlyArray<string> => {
 }
 
 /** The config without secret-looking keys or `!!js` values, as JSON; what an import may pass to the plugin. */
-const safeConfig = (value: unknown): Schema.Json => {
+const safeConfig = (value: RowValue | undefined): Schema.Json => {
   if (isExpression(value)) return null
   if (Array.isArray(value)) return value.map(safeConfig)
   if (typeof value === 'object' && value !== null)
@@ -104,9 +109,9 @@ const safeConfig = (value: unknown): Schema.Json => {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null ? value : String(value)
 }
 
-const secretKeysOf = (value: unknown) => keysOf(value).filter(key => key.split('.').some(DshNaming.isSecretKey))
+const secretKeysOf = (value: RowValue) => keysOf(value).filter(key => key.split('.').some(DshNaming.isSecretKey))
 
-const dynamicKeysOf = (value: unknown, prefix = ''): ReadonlyArray<string> => {
+const dynamicKeysOf = (value: RowValue | undefined, prefix = ''): ReadonlyArray<string> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return []
   return Object.entries(value).flatMap(([key, child]) => {
     const path = prefix === '' ? key : `${prefix}.${key}`
@@ -118,7 +123,11 @@ const dynamicKeysOf = (value: unknown, prefix = ''): ReadonlyArray<string> => {
  * Native DSH packages whose behavior a maocode built-in already owns: a profile row loading one maps onto that built-in
  * instead of an import (unknown natives are skipped with a hint to port them).
  */
-const nativeEquivalents: Readonly<Record<string, string>> = {
+interface NativeEquivalents {
+  readonly [packageName: string]: string
+}
+
+const nativeEquivalents: NativeEquivalents = {
   '@deepseek-ai/dsh-tool-bash': 'tools-core (shell.run)',
   '@deepseek-ai/dsh-tool-fs': 'tools-core (fs.read, fs.write, fs.edit, fs.glob, fs.grep)',
   '@deepseek-ai/dsh-tool-subagent': 'delegation (agent.delegate)',

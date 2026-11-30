@@ -10,7 +10,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { Authenticate, type Authenticated } from '@maocode/transport'
-import { Cause, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
+import { Cause, Context, Effect, Layer, Option, Predicate, Schema, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
@@ -77,10 +77,10 @@ const granted = <A, E, R>(caller: { readonly granted: ReadonlySet<string> | unde
 
 const text = (value: string) => McpSchema.TextContent.make({ type: 'text', text: value })
 
-const toolResult = (output: unknown) =>
+const toolResult = (output: Schema.Json) =>
   new McpSchema.CallToolResult({
     content: [text(JSON.stringify(output, null, 2))],
-    ...(typeof output === 'object' && output !== null && !Array.isArray(output) ? { structuredContent: output } : {}),
+    ...(Predicate.isObject(output) ? { structuredContent: output } : {}),
   })
 
 /** The fields every recovery-carrying error has: a message or a tag, and the next step. */
@@ -139,22 +139,29 @@ const closestIds = (wanted: string, ids: Iterable<string>): ReadonlyArray<string
 
 const FALLBACK_NEXT = 'Read the tool again with tools.describe, or check the harness with `mao status`.'
 
+/** What went wrong, in the words each wire error's tag asks for; `failed` is the operation's own failure detail. */
+const whatOf = (error: WireError, failed: typeof Schema.Json.Type | undefined): string => {
+  switch (error._tag) {
+    case 'ApprovalRequired':
+      return `${error.operationId} needs a human's approval (${error.reason}).`
+    case 'OperationDenied':
+      return `${error.operationId} was denied by ${error.by}: ${error.reason}`
+    case 'InvalidInput':
+      return `invalid input for ${error.operationId}: ${error.message}`
+    case 'OperationFailed':
+      return `${error.operationId} failed: ${failed === undefined ? 'the failure carries no JSON detail' : failureText(failed)}`
+    case 'PlanDrift':
+      return 'the harness changed while this call was pinned; call the tool again'
+    case 'ResolutionError':
+      return `${error.operationId}: ${error.message}`
+  }
+}
+
 /** What a failed call tells the model and the user: the cause, then the one next step the error names. */
 const errorResult = (error: WireError) => {
   const failed = error._tag === 'OperationFailed' ? Option.getOrUndefined(jsonOf(error.error)) : undefined
   const detail = failed === undefined ? undefined : detailOf(failed)
-  const what =
-    error._tag === 'ApprovalRequired'
-      ? `${error.operationId} needs a human's approval (${error.reason}).`
-      : error._tag === 'OperationDenied'
-        ? `${error.operationId} was denied by ${error.by}: ${error.reason}`
-        : error._tag === 'InvalidInput'
-          ? `invalid input for ${error.operationId}: ${error.message}`
-          : error._tag === 'OperationFailed'
-            ? `${error.operationId} failed: ${failed === undefined ? 'the failure carries no JSON detail' : failureText(failed)}`
-            : error._tag === 'PlanDrift'
-              ? 'the harness changed while this call was pinned; call the tool again'
-              : `${error.operationId}: ${error.message}`
+  const what = whatOf(error, failed)
   const hint =
     error._tag === 'OperationFailed'
       ? (detail?.hint ?? error.hint ?? FALLBACK_NEXT)
@@ -172,13 +179,13 @@ const Approval = Schema.Struct({ approve: Schema.Boolean })
 const supportsElicitation = Effect.map(McpSchema.McpRequestContext, context => context.clientCapabilities.elicitation !== undefined)
 
 /** Calls the operation as the MCP caller; an `Ask` verdict becomes an elicitation the client's user answers. */
-const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: unknown) =>
+const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schema.Json | undefined) =>
   Effect.gen(function* () {
     const caller = yield* invocationOf(options)
     const invocation = caller.invocation
     const call = granted(caller, options.kernel.invokeEncoded(tool.operation, payload ?? {})).pipe(withInvocation(invocation))
     const first = yield* Effect.result(call)
-    if (first._tag === 'Success') return toolResult(first.success)
+    if (first._tag === 'Success') return toolResult(Option.getOrElse(jsonOf(first.success), () => null))
     const error = first.failure
     const issuer = options.approvalIssuer ?? approvalIssuerFor(options.kernel)
     if (error._tag !== 'ApprovalRequired' || options.approvals === 'deny' || issuer === undefined || !(yield* supportsElicitation)) return errorResult(error)
@@ -193,7 +200,7 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: unkno
     const decoded = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(payload ?? {}).pipe(Effect.orDie)
     const by = invocation.participant.onBehalfOf?.id ?? invocation.participant.id
     const approved = yield* Effect.result(call.pipe(withApproval(issuer.issue({ operationId: tool.operation, input: decoded, by }))))
-    return approved._tag === 'Success' ? toolResult(approved.success) : errorResult(approved.failure)
+    return approved._tag === 'Success' ? toolResult(Option.getOrElse(jsonOf(approved.success), () => null)) : errorResult(approved.failure)
   }).pipe(Effect.withSpan('mcp tool serve', { attributes: { operation: tool.operation } }))
 
 const readResource = (options: McpServeOptions, resource: ResourceDescriptor) =>
@@ -218,7 +225,7 @@ const decodeMetaCall = Schema.decodeUnknownOption(MetaCall)
  * `tools.call` on MCP runs the named tool exactly as a direct `tools/call` would (same caller, elicited approval for that
  * tool and input), so a tool the progressive surface does not list behaves like one it does.
  */
-const metaCall = (options: McpServeOptions, tools: ReadonlyMap<string, ToolDescriptor>, payload: unknown) =>
+const metaCall = (options: McpServeOptions, tools: ReadonlyMap<string, ToolDescriptor>, payload: Schema.Json | undefined) =>
   Option.match(decodeMetaCall(payload), {
     onNone: () =>
       Effect.succeed(
@@ -263,6 +270,13 @@ const mcpInputSchema = (kernel: KernelShape, tool: ToolDescriptor) =>
         Effect.orElseSucceed(() => Option.none<Schema.Json>()),
       )
 
+/** The progressive surface `tools.surface` sets: every tool, an explicit set of ids, or all but a few clients. */
+interface ListedSurface {
+  readonly all: boolean
+  readonly ids: ReadonlySet<string>
+  readonly flatClients: ReadonlyArray<string>
+}
+
 /**
  * Registers the exposed operations as MCP tools and the exposed resources, and keeps both in step with kernel
  * generations: a new, changed or removed tool sends `notifications/tools/list_changed` (additions through `addTool`,
@@ -285,7 +299,7 @@ export const registrations = (options: McpServeOptions) =>
 
       const visible = (live: Map<string, unknown>, key: string) => Context.make(McpSchema.EnabledWhen, () => live.has(key))
       /** The progressive surface (`tools.surface`): what clients outside `flatClients` see in `tools/list`. */
-      let listed: { readonly all: boolean; readonly ids: ReadonlySet<string>; readonly flatClients: ReadonlyArray<string> } = {
+      let listed: ListedSurface = {
         all: true,
         ids: new Set(),
         flatClients: [],

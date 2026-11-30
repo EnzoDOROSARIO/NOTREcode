@@ -1,6 +1,6 @@
 import type { Column, ColumnCategory, Item, Link, LinkRelation, LinkType, Priority, ReadinessReason } from './contracts.ts'
 
-const priorityRank: Readonly<Record<Priority, number>> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
+const priorityRank = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 } satisfies Readonly<Record<Priority, number>>
 
 /** Highest priority first, then most recently updated. */
 const byPriority = (left: Item, right: Item) => priorityRank[left.priority] - priorityRank[right.priority] || right.updatedAt - left.updatedAt

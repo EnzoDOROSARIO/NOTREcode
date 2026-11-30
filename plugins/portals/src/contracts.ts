@@ -11,11 +11,11 @@ const Millis = Schema.Int
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** A local, unprivileged TCP port. Never a caller-chosen host, never a privileged port. */
-export const Port = Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65_535 }))
-export type Port = typeof Port.Type
+const Port = Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65_535 }))
+type Port = typeof Port.Type
 
 /** One minute to one year: every TTL the operations accept; `portals.maxTtlSeconds` bounds the useful ones. */
-export const TtlSeconds = Schema.Int.check(Schema.isBetween({ minimum: 60, maximum: 31_536_000 }))
+const TtlSeconds = Schema.Int.check(Schema.isBetween({ minimum: 60, maximum: 31_536_000 }))
 
 /** `expired` is derived on read (`expiresAt <= now`), so no sweeper has to run. */
 export const PortalStatus = Schema.Literals(['open', 'closed', 'expired'])

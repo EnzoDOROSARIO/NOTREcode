@@ -23,6 +23,16 @@ import { problemsPanel } from './ui-metadata.ts'
 /** Its panel (N6): the diagnostics of the files a thread changed, and a Refresh that reads them again. */
 const problemsUi = contributeUi({ plugin: 'code-intel', entries: [problemsPanel] })
 
+/** The settings the caller passed are not `CodeIntelSettings`, so every operation would run half configured. */
+class CodeIntelOptionsInvalid extends Schema.TaggedError<CodeIntelOptionsInvalid>()('CodeIntelOptionsInvalid', {
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Fix the code-intel settings under plugins.builtin.code-intel.config in `mao config edit`, or drop code-intel from the generation.'),
+    ),
+  ),
+}) {}
+
 /**
  * Format-on-write (`finalize` on the tools-core file mutations), LSP diagnostics (`code.diagnostics`, `code.symbols`),
  * preview-first refactors (`code.renamePreview`, `code.rename`, `code.actions`, `code.applyAction`) and the Problems panel
@@ -41,7 +51,7 @@ export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const settings = yield* Schema.decodeUnknownEffect(CodeIntelSettings)(options).pipe(
-        Effect.mapError(error => new Error(`code-intel options do not decode: ${error.message}`)),
+        Effect.mapError(error => new CodeIntelOptionsInvalid({ message: `code-intel options do not decode: ${error.message}` })),
       )
       const scope = yield* Effect.scope
       const pool = makeServerPool({ fs, path, spawner, settings, scope })

@@ -7,10 +7,10 @@ import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { builtinPlugins, type BuiltinPlugin } from '@maocode/runtime'
 
 /** The tools the dev agent may call: the demo plugin's (`demo.write` has an `ask` guard) and its goal tools. */
-export const demoAgentTools: ReadonlyArray<string> = ['demo.write', 'demo.notify', 'goals.get', 'goals.create', 'goals.complete', 'goals.block', 'goals.extend']
+const demoAgentTools: ReadonlyArray<string> = ['demo.write', 'demo.notify', 'goals.get', 'goals.create', 'goals.complete', 'goals.block', 'goals.extend']
 
 /** Read-only file tools, offered by `--core-tools` so a real model can inspect the project without a guard. */
-export const coreReadTools: ReadonlyArray<string> = ['fs.read', 'fs.glob', 'fs.grep']
+const coreReadTools: ReadonlyArray<string> = ['fs.read', 'fs.glob', 'fs.grep']
 
 export interface WebProfileOptions {
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined

@@ -24,14 +24,19 @@ export interface FieldSpec {
   readonly confirm: boolean
 }
 
-const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
 type JsonObject = typeof JsonObject.Type
+/** A record a caller decoded itself (`jsonSchemaOf`): its values are read one by one through `asObject`/`asList`. */
+const AnyJsonObject = Schema.Record(Schema.String, Schema.Unknown)
+type AnyJsonObject = typeof AnyJsonObject.Type
+/** A member of a JSON Schema node: a JSON value, or `undefined` where the key is not there. */
+type JsonMember = Schema.Json | undefined
 const asObject = (value: unknown): JsonObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(JsonObject)(value))
 const StringList = Schema.Array(Schema.String)
-const UnknownList = Schema.Array(Schema.Unknown)
+const JsonList = Schema.Array(Schema.Json)
 const asStrings = (value: unknown): ReadonlyArray<string> => Option.getOrElse(Schema.decodeUnknownOption(StringList)(value), () => [])
-const asList = (value: unknown): ReadonlyArray<unknown> => Option.getOrElse(Schema.decodeUnknownOption(UnknownList)(value), () => [])
-const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
+const asList = (value: unknown): ReadonlyArray<Schema.Json> => Option.getOrElse(Schema.decodeUnknownOption(JsonList)(value), () => [])
+const text = (value: JsonMember): string | undefined => (typeof value === 'string' ? value : undefined)
 
 /** `#/$defs/Name` against the document root; other references stay opaque (their flag takes JSON). */
 const resolve = (root: JsonObject, node: JsonObject): JsonObject => {
@@ -49,7 +54,10 @@ const withoutNull = (root: JsonObject, node: JsonObject): JsonObject => {
       return object === undefined ? [] : [resolve(root, object)]
     })
     .filter(branch => branch['type'] !== 'null')
-  if (branches.length === 1 && branches[0] !== undefined) return { ...branches[0], description: node['description'] ?? branches[0]['description'] }
+  if (branches.length === 1 && branches[0] !== undefined) {
+    const description = node['description'] ?? branches[0]['description']
+    return description === undefined ? branches[0] : { ...branches[0], description }
+  }
   return node
 }
 
@@ -79,7 +87,7 @@ const scalarOf = (root: JsonObject, raw: JsonObject): Scalar | undefined => {
 const bounds = (node: JsonObject): string => {
   const minimum = node['minimum']
   const maximum = node['maximum']
-  const small = (value: unknown) => typeof value === 'number' && Math.abs(value) < 1e9
+  const small = (value: JsonMember) => typeof value === 'number' && Math.abs(value) < 1e9
   if (small(minimum) && small(maximum)) return ` (${String(minimum)}–${String(maximum)})`
   if (small(minimum)) return ` (≥ ${String(minimum)})`
   return ''
@@ -143,8 +151,12 @@ const fieldsAt = (options: {
   return [{ ...base, type: 'json', repeated: false, choices: [], description: `${describe(node)} JSON value.`.trim() }]
 }
 
-/** Every field an operation's input schema yields, in property order. A non-object input yields none (use `--input`). */
-export const fieldsOf = (inputSchema: unknown, kind: 'flag' | 'argument' = 'flag'): ReadonlyArray<FieldSpec> => {
+/**
+ * Every field an operation's input schema yields, in property order. A non-object input yields none (use `--input`).
+ * The document arrives either typed as JSON by a contract or as a record a caller decoded itself (`jsonSchemaOf`), and
+ * `asObject` below is the one place that turns it into the node tree this module reads.
+ */
+export const fieldsOf = (inputSchema: Schema.Json | AnyJsonObject, kind: 'flag' | 'argument' = 'flag'): ReadonlyArray<FieldSpec> => {
   const root = asObject(inputSchema)
   if (root === undefined) return []
   const node = resolve(root, root)

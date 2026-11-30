@@ -86,8 +86,14 @@ const clauseFailure = (clause: WhereClause, event: Json): string | null => {
   return failed === null ? `${clause.path}: not (${conditionText(clause)}) failed` : null
 }
 
+/** Whether every clause held, and the first one that did not. */
+interface ClauseCheck {
+  readonly ok: boolean
+  readonly failed: string | null
+}
+
 /** Every entry must hold; the first failure says why. A broken regular expression fails its condition, not the trigger. */
-const matchesAll = (clauses: ReadonlyArray<WhereClause>, event: Json): { readonly ok: boolean; readonly failed: string | null } => {
+const matchesAll = (clauses: ReadonlyArray<WhereClause>, event: Json): ClauseCheck => {
   for (const clause of clauses) {
     const failed = clauseFailure(clause, event)
     if (failed !== null) return { ok: false, failed }

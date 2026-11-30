@@ -14,19 +14,13 @@ export interface RelativeLink {
   readonly anchor: string | undefined
 }
 
-export interface DeadLink {
+interface DeadLink {
   /** Repository-relative, `/`-separated. */
   readonly file: string
   /** The target as written, `#anchor` included. */
   readonly target: string
   /** `ignored-file`: the target exists here but is gitignored, so it is machine-local and absent in a clean checkout. */
   readonly reason: 'missing-file' | 'missing-anchor' | 'ignored-file'
-}
-
-export interface LinkCheck {
-  readonly files: number
-  readonly links: number
-  readonly dead: ReadonlyArray<DeadLink>
 }
 
 const fenceOpen = /^ {0,3}(`{3,}|~{3,})/

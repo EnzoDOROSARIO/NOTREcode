@@ -10,7 +10,7 @@ const Limit = Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1,
  * after `slowMs`. `approval-rejected`: a human rejected a run's approval. `run-retried`: a failed run was retried.
  * `correction`: a human pushed back on an agent's message. `reported`: another plugin or the user recorded it.
  */
-export const signalKinds = ['failure', 'slow', 'approval-rejected', 'run-retried', 'correction', 'reported'] as const
+const signalKinds = ['failure', 'slow', 'approval-rejected', 'run-retried', 'correction', 'reported'] as const
 export const SignalKind = Schema.Literals(signalKinds)
 export type SignalKind = typeof SignalKind.Type
 
@@ -98,12 +98,12 @@ const SessionPattern = Schema.Struct({
 export type SessionPattern = typeof SessionPattern.Type
 
 /** Where a proposal would land. Each target names the file or surface a human reviews before applying. */
-export const proposalTargets = ['agents-md', 'skill', 'config', 'test', 'plugin-fix', 'docs'] as const
+const proposalTargets = ['agents-md', 'skill', 'config', 'test', 'plugin-fix', 'docs'] as const
 export const ProposalTarget = Schema.Literals(proposalTargets)
 export type ProposalTarget = typeof ProposalTarget.Type
 
 /** `open` until a human acts: `applied` (its patch was written), `accepted` (no patch; tracked work), `dismissed`. */
-export const proposalStatuses = ['open', 'applied', 'accepted', 'dismissed'] as const
+const proposalStatuses = ['open', 'applied', 'accepted', 'dismissed'] as const
 export const ProposalStatus = Schema.Literals(proposalStatuses)
 export type ProposalStatus = typeof ProposalStatus.Type
 

@@ -13,8 +13,8 @@ export const GroupId = Schema.NonEmptyString
 export type GroupId = typeof GroupId.Type
 
 /** A registered panel kind's id (`thread`, `backlog`, `notes`, `my-plugin.graph`). */
-export const KindId = Schema.NonEmptyString
-export type KindId = typeof KindId.Type
+const KindId = Schema.NonEmptyString
+type KindId = typeof KindId.Type
 
 /** One panel instance: its kind and the params that make it this instance (a thread id…). */
 export const Panel = Schema.Struct({
@@ -37,7 +37,7 @@ export type Group = typeof Group.Type
 export const Orientation = Schema.Literals(['row', 'column'])
 export type Orientation = typeof Orientation.Type
 
-export interface Leaf {
+interface Leaf {
   readonly _tag: 'Leaf'
   readonly group: GroupId
 }
@@ -56,7 +56,7 @@ export interface Child {
 
 export type SplitNode = Leaf | Branch
 
-export const Leaf: Schema.Codec<Leaf> = Schema.TaggedStruct('Leaf', { group: GroupId })
+const Leaf: Schema.Codec<Leaf> = Schema.TaggedStruct('Leaf', { group: GroupId })
 
 const Fraction = Schema.Number.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(1))
 
@@ -81,8 +81,8 @@ export const Rect = Schema.Struct({
 })
 export type Rect = typeof Rect.Type
 
-export const Floating = Schema.Struct({ group: GroupId, rect: Rect })
-export type Floating = typeof Floating.Type
+const Floating = Schema.Struct({ group: GroupId, rect: Rect })
+type Floating = typeof Floating.Type
 
 export const Edge = Schema.Literals(['left', 'right', 'top', 'bottom'])
 export type Edge = typeof Edge.Type

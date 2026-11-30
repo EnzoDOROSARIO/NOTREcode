@@ -29,7 +29,7 @@ export type AvatarMediaType = typeof AvatarMediaType.Type
 export const ProfileSource = Schema.Literals(['nickname', 'custom', 'peer', 'default'])
 export type ProfileSource = typeof ProfileSource.Type
 
-export const Name = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(60))
+const Name = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(60))
 
 const ParticipantId = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 
@@ -45,8 +45,8 @@ export const AvatarInput = Schema.Struct({
 })
 export type AvatarInput = typeof AvatarInput.Type
 
-export const ProfileAvatar = Schema.Struct({ hash: Schema.String, mediaType: AvatarMediaType })
-export type ProfileAvatar = typeof ProfileAvatar.Type
+const ProfileAvatar = Schema.Struct({ hash: Schema.String, mediaType: AvatarMediaType })
+type ProfileAvatar = typeof ProfileAvatar.Type
 
 /** The resolved view of one participant: what every renderer shows. */
 export const Profile = Schema.Struct({

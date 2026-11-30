@@ -37,7 +37,12 @@ import { rankSessions, snippetOf } from './rank.ts'
 import { type Candidate, defaultRoots, type FileSource, makeDiscovery, profileRoots } from './sources.ts'
 import { type IndexedSession, makeStore, migrations, queryWords } from './store.ts'
 
-const labels: Readonly<Record<SessionSource, string>> = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode', pi: 'pi', maocode: 'maocode threads' }
+const labels = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode', pi: 'pi', maocode: 'maocode threads' } satisfies Readonly<
+  Record<SessionSource, string>
+>
+
+/** No candidates: what the thread source contributes when the threads contract is absent. */
+const noCandidates: ReadonlyArray<Candidate> = []
 
 /** Only maocode's own threads are indexed until the user enables another tool's source. */
 const enabledByDefault = (source: SessionSource) => source === 'maocode'
@@ -182,7 +187,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
       /** maocode threads, newest first, through the threads contract (never its tables). */
       const threadCandidates = Effect.gen(function* () {
         const kernel = yield* Kernel
-        if (Option.isNone(yield* Effect.option(kernel.operation(threadsList.id)))) return [] as ReadonlyArray<Candidate>
+        if (Option.isNone(yield* Effect.option(kernel.operation(threadsList.id)))) return noCandidates
         const candidates: Array<Candidate> = []
         let cursor: string | undefined
         while (true) {
@@ -282,7 +287,8 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         lanes.bulk(
           Effect.gen(function* () {
             const enabled = yield* enabledOf
-            const report = { scanned: 0, indexed: 0, unchanged: 0, removed: 0, unsupported: 0, failed: [] as Array<IndexReport['failed'][number]> }
+            const failed: Array<IndexReport['failed'][number]> = []
+            const report = { scanned: 0, indexed: 0, unchanged: 0, removed: 0, unsupported: 0, failed }
             const chosen = input.source === undefined ? sessionSources : [input.source]
             for (const source of sessionSources) {
               // A disabled source keeps nothing in the index.

@@ -23,7 +23,7 @@ export const withApproval =
     Effect.provideService(effect, CurrentApproval, grant)
 
 /** What a grant is compared against: `JSON.stringify` of the decoded input, as the guard saw it. */
-const approvalKey = (input: unknown): string => JSON.stringify(input)
+const approvalKey = (input: ApprovedCall['input']): string => JSON.stringify(input)
 
 export interface ApprovedCall {
   readonly operationId: string

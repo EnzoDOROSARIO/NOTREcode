@@ -4,7 +4,7 @@ import { Hash, Option, Schema } from 'effect'
  * Claude Code / Codex hook files (`hooks.json`, the `hooks` key of `.claude/settings.json`): events → matcher groups →
  * handlers. Decoded leniently (other settings keys are ignored) so a settings file that also holds permissions still reads.
  */
-export const HookHandler = Schema.Struct({
+const HookHandler = Schema.Struct({
   type: Schema.String,
   command: Schema.optionalKey(Schema.String),
   /** Seconds, as Claude Code reads it. */
@@ -12,21 +12,25 @@ export const HookHandler = Schema.Struct({
   /** Claude Code's fire-and-forget flag: a `PostToolUse` hook with it runs as an observer instead of a finalizer. */
   async: Schema.optionalKey(Schema.Boolean),
 })
-export type HookHandler = typeof HookHandler.Type
+type HookHandler = typeof HookHandler.Type
 
 export const HookGroup = Schema.Struct({ matcher: Schema.optionalKey(Schema.String), hooks: Schema.Array(HookHandler) })
 
 export const HooksFile = Schema.Struct({ hooks: Schema.Record(Schema.String, Schema.Array(HookGroup)) })
 export type HooksFile = typeof HooksFile.Type
 
-export const hookEvents = ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'Stop'] as const
+const hookEvents = ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'Stop'] as const
 export type HookEvent = (typeof hookEvents)[number]
 export const HookEventSchema = Schema.Literals(hookEvents)
 
 const isEvent = Schema.is(HookEventSchema)
 
-/** Why an event Claude Code knows has no maocode seam, so `hooks.list` says it instead of dropping it. */
-export const unsupportedEvents: Readonly<Record<string, string>> = {
+/** Why an event Claude Code knows has no maocode seam, by event name, so `hooks.list` says it instead of dropping it. */
+interface EventReasons {
+  readonly [event: string]: string
+}
+
+export const unsupportedEvents: EventReasons = {
   PermissionRequest: 'maocode approvals are guards; write an admit rule (operations.configure) or a PreToolUse hook instead',
   Notification: 'maocode notifications go to the inbox; a trigger on inbox events replaces it',
   SubagentStop: 'subagent turns are agent.run calls too: use a Stop hook',
@@ -36,7 +40,7 @@ export const unsupportedEvents: Readonly<Record<string, string>> = {
 }
 
 /** Claude Code tool names and the maocode operations that do the same. Absent: no equivalent. */
-export const toolEquivalents: Readonly<Record<string, string>> = {
+const toolEquivalents = {
   Read: 'fs.read',
   Write: 'fs.write',
   Edit: 'fs.edit',
@@ -49,7 +53,7 @@ export const toolEquivalents: Readonly<Record<string, string>> = {
   KillBash: 'shell.kill',
   KillShell: 'shell.kill',
   Task: 'agent.delegate',
-}
+} satisfies Readonly<Record<string, string>>
 
 /** The Claude Code name a hook sees for an operation: the first tool in the table, `mcp__<server>__<tool>`, else the id. */
 const toolNameOf = (operationId: string): string => {
@@ -93,7 +97,8 @@ const toClaudeInput = (operationId: string, encoded: Schema.Json): Schema.Json =
   const path = stringField(record, 'path') ?? ''
   switch (operationId) {
     case 'shell.run': {
-      const fields: Record<string, Schema.Json> = { command: stringField(record, 'command') ?? '' }
+      const fields: Record<string, Schema.Json> = {}
+      fields['command'] = stringField(record, 'command') ?? ''
       const timeout = record['timeoutMs']
       if (typeof timeout === 'number') fields['timeout'] = timeout
       if (record['background'] === true) fields['run_in_background'] = true
@@ -115,8 +120,13 @@ const toClaudeInput = (operationId: string, encoded: Schema.Json): Schema.Json =
   }
 }
 
+/** Encoded operation input fields, named as a Claude Code hook names them. */
+interface HookInputFields {
+  readonly [field: string]: Schema.Json
+}
+
 /** The fields of the operation's encoded input a hook's `updatedInput` (Claude Code field names) replaces. */
-const changedFields = (operationId: string, updated: Readonly<Record<string, Schema.Json>>): Readonly<Record<string, Schema.Json>> => {
+const changedFields = (operationId: string, updated: Readonly<Record<string, Schema.Json>>): HookInputFields => {
   const fields: Record<string, Schema.Json> = {}
   const set = (target: string, source: string) => {
     const value = stringField(updated, source)

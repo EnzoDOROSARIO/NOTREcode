@@ -144,7 +144,9 @@ describe('encoded boundary', () => {
         'a subscription is not callable as unary',
       )
       const watched = yield* Stream.runCollect(Stream.take(kernel.streamEncoded('threads.watch', { project: 'p1' }), 1))
-      assert.lengthOf(Array.from(watched)[0] as ReadonlyArray<unknown>, 2)
+      const first = Array.from(watched)[0]
+      assert.ok(Array.isArray(first), 'a subscription call is a stream of events')
+      assert.lengthOf(first, 2)
     }),
   )
 

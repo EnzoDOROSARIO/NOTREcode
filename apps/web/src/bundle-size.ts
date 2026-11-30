@@ -118,7 +118,7 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 export const webBudgets = { entryGzipBytes: 48_700, initialGzipBytes: 331_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
-export const gzipBytes = (text: string) =>
+const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
     Effect.map(buffer => buffer.byteLength),
   )
@@ -178,7 +178,12 @@ const packageOf = (id: string) =>
   /node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/u.exec(id)?.[1] ?? /(?:apps|packages|plugins)\/[^/]+/u.exec(id)?.[0] ?? id
 
 const report = (measured: Effect.Success<ReturnType<typeof measureWeb>>) => {
-  const kind = (chunk: ChunkSize) => (chunk.isEntry ? 'entry' : chunk.initial ? 'initial' : chunk.isDynamicEntry ? 'lazy' : 'shared')
+  const kind = (chunk: ChunkSize) => {
+    if (chunk.isEntry) return 'entry'
+    if (chunk.initial) return 'initial'
+    if (chunk.isDynamicEntry) return 'lazy'
+    return 'shared'
+  }
   const rows = measured.chunks
     .toSorted((left, right) => right.gzipBytes - left.gzipBytes)
     .map(chunk => `${kind(chunk).padEnd(8)}${String(chunk.bytes).padStart(9)} B ${String(chunk.gzipBytes).padStart(8)} B gz  ${chunk.fileName}`)

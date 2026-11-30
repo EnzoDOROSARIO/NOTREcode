@@ -20,7 +20,7 @@ export type ShareEntry = typeof ShareEntry.Type
 /** A snapshot keeps exactly this, so decoding a stored snapshot is one Schema, not hand-checked fields. */
 export const ShareEntries = Schema.Array(ShareEntry)
 
-export type ShareInclude = 'text' | 'text-and-tool-names'
+type ShareInclude = 'text' | 'text-and-tool-names'
 
 /** The two part kinds a page may read; every other kind is matched by `_tag` alone and dropped. */
 type ProjectablePart = MessagePart

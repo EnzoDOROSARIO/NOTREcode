@@ -528,16 +528,14 @@ const pageOf = (model: Model, page: HelpPage, height: number, scroll: number): H
   const place = screenPlaceOf(page)
   const context = model.overlay._tag === 'Help' ? contextOf({ ...model, overlay: { _tag: 'None' } }) : contextOf(model)
   const under = model.overlay._tag === 'Help' ? hintsOf({ ...model, overlay: { _tag: 'None' } }) : hintsOf(model)
-  const rows: ReadonlyArray<HelpRow> =
-    place !== null
-      ? screenHelpRows(place.id)
-      : page === 'current'
-        ? under.length === 0
-          ? [{ keys: '', what: `nothing to act on in the ${contextTitle(context)}` }]
-          : under.map(toRow)
-        : page === 'context'
-          ? contextHelp
-          : [...editorHelp, ...timelineHelp, ...globalHelp]
+  const currentRows = (): ReadonlyArray<HelpRow> =>
+    under.length === 0 ? [{ keys: '', what: `nothing to act on in the ${contextTitle(context)}` }] : under.map(toRow)
+  const pageRows = (): ReadonlyArray<HelpRow> => {
+    if (place !== null) return screenHelpRows(place.id)
+    if (page === 'current') return currentRows()
+    return page === 'context' ? contextHelp : [...editorHelp, ...timelineHelp, ...globalHelp]
+  }
+  const rows = pageRows()
   const perPage = Math.max(1, height)
   const pages = Math.max(0, Math.ceil(rows.length / perPage) - 1)
   const shown = Math.min(Math.max(0, scroll), pages)

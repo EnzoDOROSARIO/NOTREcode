@@ -39,12 +39,6 @@ export interface ResolvedInvitesOptions {
   readonly auditEvents: number
 }
 
-export const defaultsOf = {
-  ttlSeconds: defaultTtlSeconds,
-  maxUses: defaultMaxUses,
-  auditEvents: defaultAuditEvents,
-} as const
-
 export const resolveInvitesOptions = (options: InvitesOptions): ResolvedInvitesOptions => ({
   ttlSeconds: options.ttlSeconds ?? defaultTtlSeconds,
   maxUses: options.maxUses ?? defaultMaxUses,

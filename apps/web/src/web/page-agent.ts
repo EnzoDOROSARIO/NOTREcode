@@ -81,9 +81,12 @@ const diagnosticContext = Effect.gen(function* () {
   return WebMcpBridge.findModelContext()
 })
 
+/** `PageTool` with its optional fields writable, so the summary is filled in a step at a time. */
+type MutablePageTool = { -readonly [K in keyof PageTool]: PageTool[K] }
+
 const json = Schema.is(Schema.Json)
 const summarize = (tool: ReturnType<typeof WebMcpBridge.stateTool>): PageTool => {
-  const summary: { -readonly [K in keyof PageTool]: PageTool[K] } = {
+  const summary: MutablePageTool = {
     name: tool.name,
     description: tool.description,
     readOnly: tool.annotations?.readOnlyHint === true,

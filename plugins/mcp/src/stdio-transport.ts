@@ -6,6 +6,10 @@ type JsonRpcResponse = McpSchema.JsonRpcResponse
 type JsonRpcNotification = McpSchema.JsonRpcNotification
 type RequestId = string | number
 
+/** A raw request's params: the JSON object a caller builds (`{ uri }` for `resources/subscribe`). */
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+type JsonObject = typeof JsonObject.Type
+
 const transportTypeId = '~effect/ai/McpClient/Transport'
 
 const decodeMessage = Schema.decodeUnknownEffect(Schema.fromJsonString(McpSchema.JsonRpcMessage))
@@ -19,7 +23,7 @@ interface StdioTransport {
   /** Server-to-client notifications (`notifications/tools/list_changed`, `notifications/resources/updated`, …), in arrival order. */
   readonly notifications: Queue.Dequeue<JsonRpcNotification>
   /** A raw request outside the typed client (`resources/subscribe`). */
-  readonly request: (method: string, params: Readonly<Record<string, unknown>>) => Effect.Effect<JsonRpcResponse, McpClientError.McpClientError>
+  readonly request: (method: string, params: JsonObject) => Effect.Effect<JsonRpcResponse, McpClientError.McpClientError>
 }
 
 /**

@@ -11,7 +11,7 @@ import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 const Args = Schema.Record(Schema.String, Schema.Unknown)
 const textResult = (text: string) => new McpSchema.CallToolResult({ content: [McpSchema.TextContent.make({ type: 'text', text })] })
 const objectSchema = (properties: Record<string, { readonly type: string }>) => ({ type: 'object' as const, properties, required: Object.keys(properties) })
-const stringArg = (payload: unknown, key: string) => {
+const stringArg = (payload: Schema.Json, key: string) => {
   const args = Schema.decodeUnknownOption(Args)(payload)
   const value = args._tag === 'Some' ? args.value[key] : undefined
   return typeof value === 'string' ? value : ''
@@ -26,7 +26,7 @@ const registrations = Layer.effectDiscard(
       readonly description: string
       readonly properties: Record<string, { readonly type: string }>
       readonly readOnly?: boolean
-      readonly handle: (payload: unknown) => Effect.Effect<McpSchema.CallToolResult>
+      readonly handle: (payload: Schema.Json) => Effect.Effect<McpSchema.CallToolResult>
     }) =>
       server.addTool({
         tool: new McpSchema.Tool({

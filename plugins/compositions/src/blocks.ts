@@ -33,7 +33,7 @@ export interface CompositionBlock<R = never> {
   ) => Effect.Effect<(operation: AnyOperation) => BlockSpec, BlockParamsInvalid, R>
 }
 
-export class BlockParamsInvalid extends Schema.TaggedError<BlockParamsInvalid>()('BlockParamsInvalid', {
+class BlockParamsInvalid extends Schema.TaggedError<BlockParamsInvalid>()('BlockParamsInvalid', {
   block: Schema.String,
   message: Schema.String,
   hint: Schema.String,
@@ -70,7 +70,7 @@ export const defineBlock = <P, R = never>(options: {
 const Reason = Schema.Struct({ reason: Schema.NonEmptyString })
 
 /** `compositions/deny`: refuse the operation (a policy written as data). */
-export const denyBlock = defineBlock({
+const denyBlock = defineBlock({
   id: 'compositions/deny',
   description: 'Refuses the operation with a reason (admit).',
   phases: ['admit'],
@@ -79,7 +79,7 @@ export const denyBlock = defineBlock({
 })
 
 /** `compositions/ask`: ask a person before the operation runs. */
-export const askBlock = defineBlock({
+const askBlock = defineBlock({
   id: 'compositions/ask',
   description: 'Asks a person to approve each call (admit); the approval path is the caller’s (agent turn, runs.approve, MCP elicitation).',
   phases: ['admit'],

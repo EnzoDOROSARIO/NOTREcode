@@ -22,7 +22,7 @@ export const StewardConfig = Schema.Struct({
 })
 export type StewardConfig = typeof StewardConfig.Type
 
-export const ChecksState = Schema.Literals(['none', 'pending', 'passing', 'failing'])
+const ChecksState = Schema.Literals(['none', 'pending', 'passing', 'failing'])
 
 /** The PR as the steward last saw it. */
 export const PrState = Schema.Struct({
@@ -38,7 +38,7 @@ export const PrState = Schema.Struct({
 })
 export type PrState = typeof PrState.Type
 
-export const StewardActionKind = Schema.Literals(['watched', 'woke-agent', 'updated-branch', 'stopped', 'merged', 'merge-refused', 'error'])
+const StewardActionKind = Schema.Literals(['watched', 'woke-agent', 'updated-branch', 'stopped', 'merged', 'merge-refused', 'error'])
 
 export const StewardAction = Schema.Struct({ at: Schema.Number, kind: StewardActionKind, detail: Schema.String })
 export type StewardAction = typeof StewardAction.Type
@@ -53,14 +53,14 @@ export const PrTarget = Schema.Struct({
 export type PrTarget = typeof PrTarget.Type
 
 /** A steward started by the same call, summarized: the one action's other repositories. */
-export const StewardSummary = Schema.Struct({
+const StewardSummary = Schema.Struct({
   id: Schema.String,
   repo: Schema.String,
   number: Schema.Int,
   phase: StewardPhase,
   summary: Schema.String,
 })
-export type StewardSummary = typeof StewardSummary.Type
+type StewardSummary = typeof StewardSummary.Type
 
 export const StewardStatus = Schema.Struct({
   id: Schema.String,

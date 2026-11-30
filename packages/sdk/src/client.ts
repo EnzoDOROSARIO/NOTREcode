@@ -40,12 +40,12 @@ export interface MaocodeClient extends Namespaces {
   readonly call: {
     <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, ...input: InputArgs<I>): Promise<O>
     <K extends RegisteredId>(operationId: K, ...input: InputArgs<Registered<K>['input']>): Promise<Registered<K>['output']>
-    <K extends string>(operationId: K extends RegisteredId ? never : K, input?: unknown): Promise<Schema.Json>
+    <K extends string, A>(operationId: K extends RegisteredId ? never : K, input?: A): Promise<Schema.Json>
   }
   /** A stream or subscription as an `AsyncIterable`; `break` (or `return()`) cancels it on the server. */
   readonly stream: {
     <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, ...input: InputArgs<I>): AsyncIterable<O>
-    (operationId: string, input?: unknown): AsyncIterable<Schema.Json>
+    <A>(operationId: string, input?: A): AsyncIterable<Schema.Json>
   }
   /** Posts `text` (to a thread id or `'new'`), runs the agent and resolves with the final reply; progress goes to `onEvent`. */
   readonly chat: (target: string | 'new', text: string, options?: ChatOptions & { readonly signal?: AbortSignal }) => Promise<ChatResult>
@@ -67,7 +67,7 @@ const emptyInput = (input: ReadonlyArray<unknown>) => (input.length === 0 || inp
 
 /** Builds the Promise client over either channel; `connect` and `connectLocal` call it. */
 export const makeClient = (connection: Connection): MaocodeClient => {
-  const callOperation = (operation: AnyOperation, input: unknown) => {
+  const callOperation = <I>(operation: AnyOperation, input: I) => {
     if (isUnaryOperation(operation)) return runPromise(connection.invoke(operation, input))
     if (isStreamingOperation(operation)) return Stream.toAsyncIterable(connection.stream(operation, input))
     return Promise.reject(new TypeError(`${operation.id} has no known kind`))
@@ -83,7 +83,11 @@ export const makeClient = (connection: Connection): MaocodeClient => {
       ? Stream.toAsyncIterable(Stream.unwrap(Effect.map(decodeJsonInput(target, emptyInput(input)), json => connection.streamEncoded(target, json))))
       : Stream.toAsyncIterable(connection.stream(target, emptyInput(input)))
 
-  const namespaces: Record<string, Record<string, (...input: ReadonlyArray<unknown>) => unknown>> = Object.fromEntries(
+  /**
+   * The operation objects carry no output type once erased, so the methods build here with the erased output they
+   * dispatch to: the `Bound` overloads in `Namespaces` are their typed view (see the SAFETY note at the return).
+   */
+  const namespaces = Object.fromEntries(
     Object.entries(surfaces).map(([name, methods]) => [
       name,
       Object.fromEntries(

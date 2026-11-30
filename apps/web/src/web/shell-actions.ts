@@ -645,7 +645,7 @@ export const pageActions: ReadonlyArray<ShellAction> = [...shellActions, panelOp
  * The actions the palette does not list, and why: each is the palette itself, the drop or × the user does in place, or
  * the thread rows' own action. `test/shell-actions.test.ts` fails when an action is neither listed nor named here.
  */
-export const paletteless: Readonly<Record<string, string>> = {
+export const paletteless = {
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
   'budget.resumerun':
     'a held run’s Resume or Retry button in Settings › Budgets asks first, then continues that run: the palette has no row that would spend without that confirm',

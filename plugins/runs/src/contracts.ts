@@ -2,7 +2,7 @@ import { defineOperation, PlanDrift } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, RunStateFilter } from './run-schemas.ts'
 
-export { CompensationState, PendingApproval, PendingWait, RunState, RunStateFilter }
+export { CompensationState, PendingApproval, PendingWait, RunState }
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', {
   runId: Schema.String,

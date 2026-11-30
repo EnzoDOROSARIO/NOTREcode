@@ -241,13 +241,15 @@ const main = Effect.gen(function* () {
 
   const definitionOf = (operationId: string) => definitions.get(operationId)
 
-  const remoteNext = (run: number, operationId: string) => (input: unknown) => {
-    const operation = definitionOf(operationId)
-    return Effect.gen(function* () {
-      const encoded = yield* Effect.orDie(Codec.encodeValue(operation?.input, input))
-      return yield* settle(yield* ask(run, { _tag: 'Next', input: encoded }), operation?.output, operation?.error)
-    })
-  }
+  const remoteNext =
+    (run: number, operationId: string) =>
+    <A>(input: A) => {
+      const operation = definitionOf(operationId)
+      return Effect.gen(function* () {
+        const encoded = yield* Effect.orDie(Codec.encodeValue(operation?.input, input))
+        return yield* settle(yield* ask(run, { _tag: 'Next', input: encoded }), operation?.output, operation?.error)
+      })
+    }
 
   const observed = (operation: AnyOperation | undefined, json: Json) =>
     Effect.gen(function* () {
@@ -280,7 +282,7 @@ const main = Effect.gen(function* () {
       if (spec === undefined) return yield* Effect.die(new BridgeFault({ reason: `no contribution ${index}` }))
       const operation = definitionOf(operationId)
       const decodeInput = (json: Json) => Effect.orDie(Codec.decodeValue(operation?.input, json))
-      const output = (value: unknown) => Effect.orDie(Codec.encodeValue(operation?.output, value))
+      const output = <A>(value: A) => Effect.orDie(Codec.encodeValue(operation?.output, value))
       switch (call._tag) {
         case 'Guard':
           if (spec.phase !== 'admit') break

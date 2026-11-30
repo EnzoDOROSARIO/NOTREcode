@@ -41,8 +41,8 @@ export const ShareLink = Schema.Struct({
 export type ShareLink = typeof ShareLink.Type
 
 /** Why a share-links call failed; the page itself answers 404 for every unavailable link. */
-export const ShareLinksReason = Schema.Literals(['not-found', 'forbidden', 'invalid', 'storage'])
-export type ShareLinksReason = typeof ShareLinksReason.Type
+const ShareLinksReason = Schema.Literals(['not-found', 'forbidden', 'invalid', 'storage'])
+type ShareLinksReason = typeof ShareLinksReason.Type
 
 export class ShareLinksFailure extends Schema.TaggedError<ShareLinksFailure>()('ShareLinksFailure', {
   reason: ShareLinksReason,
@@ -92,8 +92,8 @@ export const shareLinksRevoke = defineOperation({
 })
 
 /** The HTTP status a viewer sees; 303 is the passphrase grant redirect, 429 a rate limit. */
-export const ShareOpenStatus = Schema.Literals([200, 303, 401, 404, 429])
-export type ShareOpenStatus = typeof ShareOpenStatus.Type
+const ShareOpenStatus = Schema.Literals([200, 303, 401, 404, 429])
+type ShareOpenStatus = typeof ShareOpenStatus.Type
 
 export const ShareOpenResult = Schema.Struct({
   status: ShareOpenStatus,
@@ -154,7 +154,7 @@ export const ShareLinksOptions = Schema.Struct({
 })
 export type ShareLinksOptions = typeof ShareLinksOptions.Type
 
-export const shareLinksDefaults = {
+const shareLinksDefaults = {
   passphraseIterations: 600_000,
   maxMessages: 200,
   maxChars: 8_000,

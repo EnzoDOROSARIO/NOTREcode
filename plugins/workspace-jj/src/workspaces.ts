@@ -1,7 +1,7 @@
 import { contribute, CurrentInvocation, type Contribution, type EachContribution, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Clock, Effect, type FileSystem, Option, type Path } from 'effect'
+import { Clock, Effect, type FileSystem, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -53,6 +53,20 @@ import { runSetupCommands } from './provision.ts'
 import { makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
+
+/** `jj log -r @` printed no revision for a workspace whose folder is there, so nothing can record the change id. */
+class WorkspaceRevisionMissing extends Schema.TaggedError<WorkspaceRevisionMissing>()('WorkspaceRevisionMissing', {
+  message: Schema.String,
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Run `jj st` in that workspace and fix the revision its `@` names.'))),
+}) {}
+
+/** A thread has no workspace and the installation has no default one: both ways to find a root are gone. */
+class WorkspaceRootMissing extends Schema.TaggedError<WorkspaceRootMissing>()('WorkspaceRootMissing', {
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Create a workspace for this thread (`workspace.create`), or register an installation default workspace.')),
+  ),
+}) {}
 
 export interface AutoWorkspace {
   /** Absolute path of the project new threads get a workspace in (a repository, a folder of repositories, or a .code-workspace file). */
@@ -775,7 +789,8 @@ export const workspaceContributions = ({
               continue
             }
             const [current] = yield* jj.log('@', { cwd: repo.path })
-            if (current === undefined) return yield* Effect.die(new Error('jj log -r @ returned no revision for an existing workspace'))
+            if (current === undefined)
+              return yield* Effect.die(new WorkspaceRevisionMissing({ message: 'jj log -r @ returned no revision for an existing workspace' }))
             // The change id survives the describe, so the described revision is exactly what was just recorded.
             yield* jj.text(['describe', '-m', message], { cwd: repo.path })
             yield* jj.text(['new'], { cwd: repo.path })
@@ -1263,7 +1278,9 @@ export const workspaceContributions = ({
             if (Option.isSome(workspace)) return { root: workspace.value.path }
           }
           if (Option.isNone(previous))
-            return yield* Effect.die(new Error('workspace.root: no workspace for this thread and no installation default is registered'))
+            return yield* Effect.die(
+              new WorkspaceRootMissing({ message: 'workspace.root: no workspace for this thread and no installation default is registered' }),
+            )
           return yield* previous.value(input)
         }),
     }),

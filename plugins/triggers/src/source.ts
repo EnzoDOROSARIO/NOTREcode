@@ -3,14 +3,14 @@ import { Effect, Schema, Stream } from 'effect'
 import { InvalidTrigger, type SourceEvent, type SourceFailed, triggersCheck, triggersSource, triggersSources } from './contracts.ts'
 import type { Json } from './template.ts'
 
-export interface SourceContext {
+interface SourceContext {
   readonly triggerId: string
   /** Where the previous run of this source stopped (the last handled event's `cursor`), or null on first start. */
   readonly cursor: Json | null
   readonly createdAt: number
 }
 
-export interface SourceDescription {
+interface SourceDescription {
   /** One line a human reads in `triggers.list` (`every 30 minutes`, `PR astahmer/maocode#12`). */
   readonly summary: string
   /** One-shot sources disable their trigger after the first fire unless the trigger says otherwise. */
@@ -19,7 +19,7 @@ export interface SourceDescription {
   readonly operations?: ReadonlyArray<string>
 }
 
-export interface SourceDefinition<C> {
+interface SourceDefinition<C> {
   readonly type: string
   readonly description: string
   readonly config: Schema.Codec<C, unknown>
@@ -29,11 +29,12 @@ export interface SourceDefinition<C> {
   readonly events: (config: C, context: SourceContext) => Stream.Stream<SourceEvent, SourceFailed, Kernel>
 }
 
-const toJson = Schema.decodeUnknownSync(Schema.Json)
+const decodeJsonText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
+/** A JSON Schema document as plain JSON: the round trip drops what `toJsonSchemaDocument` attaches but JSON cannot carry. */
 const configDocument = (schema: Schema.Codec<unknown, unknown>): Json => {
   try {
-    return toJson(JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema))))
+    return decodeJsonText(JSON.stringify(Schema.toJsonSchemaDocument(schema)))
   } catch {
     return null
   }

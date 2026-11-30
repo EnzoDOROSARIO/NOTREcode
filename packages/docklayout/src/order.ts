@@ -13,9 +13,12 @@ export interface Orderable {
 
 const compare = (left: Orderable, right: Orderable) => (left.rank ?? 0) - (right.rank ?? 0) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
 
-export const orderContributions = <A extends Orderable>(
-  items: ReadonlyArray<A>,
-): { readonly ordered: ReadonlyArray<A>; readonly cycle: ReadonlyArray<string> } => {
+export interface OrderedContributions<A> {
+  readonly ordered: ReadonlyArray<A>
+  readonly cycle: ReadonlyArray<string>
+}
+
+export const orderContributions = <A extends Orderable>(items: ReadonlyArray<A>): OrderedContributions<A> => {
   const byId = new Map(items.map(item => [item.id, item]))
   const incoming = new Map(items.map(item => [item.id, new Set<string>()]))
   for (const item of items) {

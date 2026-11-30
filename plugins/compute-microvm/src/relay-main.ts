@@ -27,7 +27,7 @@ const pump = (from: Socket.Socket, to: Socket.Socket) =>
  * private network namespace (TCP on the tap address → a unix socket), one outside (that unix socket → the
  * coordinator), so the guest reaches the coordinator and nothing else.
  */
-export const relay = (input: { readonly listen: Address; readonly connect: Address }) =>
+const relay = (input: { readonly listen: Address; readonly connect: Address }) =>
   Effect.gen(function* () {
     const server = yield* NodeSocketServer.make(options(input.listen))
     yield* Effect.logInfo(`relay ${input.listen._tag} → ${input.connect._tag} listening`)

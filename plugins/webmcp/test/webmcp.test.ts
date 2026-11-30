@@ -601,7 +601,7 @@ describe('devtools', () => {
       page({ id: 'blank', title: 'New tab', url: 'about:blank' }),
       page({ id: 'app', url: 'http://127.0.0.1:5173/' }),
       page({ id: 'docs', title: 'Catalog', url: 'http://127.0.0.1:5174/catalog/webmcp/' }),
-      { id: 'waiting', title: '', url: 'http://127.0.0.1:5175/', type: 'page' } as Listed,
+      { id: 'waiting', title: '', url: 'http://127.0.0.1:5175/', type: 'page' },
     ]
     assert.strictEqual(Devtools.chooseTarget(targets, undefined)?.id, 'app', 'the first page with an http URL')
     assert.strictEqual(

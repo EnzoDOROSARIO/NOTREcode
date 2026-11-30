@@ -8,7 +8,7 @@ import { Schema } from 'effect'
  * card reads `todos.get`.
  */
 
-export const maxSteps = 50
+const maxSteps = 50
 
 export const PlanStatus = Schema.Literals(['pending', 'in_progress', 'completed'])
 export type PlanStatus = typeof PlanStatus.Type
@@ -22,7 +22,7 @@ export type PlanItem = typeof PlanItem.Type
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Millis = Schema.NullOr(Count)
 
-export const PlanStep = Schema.Struct({
+const PlanStep = Schema.Struct({
   content: Schema.String,
   status: PlanStatus,
   /** First write that showed the step in progress; for a step that jumped straight to done, the write before that. */
@@ -32,7 +32,6 @@ export const PlanStep = Schema.Struct({
   /** How long it took, or has been running at read time; null when it never started. */
   elapsedMs: Millis,
 })
-export type PlanStep = typeof PlanStep.Type
 
 export const PlanView = Schema.Struct({
   threadId: Schema.String,

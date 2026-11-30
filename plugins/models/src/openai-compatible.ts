@@ -34,6 +34,7 @@ const DeepSeekUsage = Schema.Struct({
 })
 
 const decodeJsonObject = Schema.decodeUnknownOption(JsonObject)
+const decodeJsonObjectText = Schema.decodeUnknownOption(Schema.fromJsonString(JsonObject))
 const decodeDeepSeekUsage = Schema.decodeUnknownOption(DeepSeekUsage)
 
 /**
@@ -51,17 +52,9 @@ const usageWithCacheRead = (usage: JsonObject): JsonObject => {
   return { ...usage, prompt_tokens_details: { ...details, cached_tokens: hits } }
 }
 
-const parseJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return undefined
-  }
-}
-
 /** One chat-completion payload with that rewrite, or `undefined` when it carries no usage to rewrite. */
 const payloadWithCacheRead = (payload: string): JsonObject | undefined => {
-  const completion = Option.getOrUndefined(decodeJsonObject(parseJson(payload)))
+  const completion = Option.getOrUndefined(decodeJsonObjectText(payload))
   const usage = completion?.usage === undefined ? undefined : Option.getOrUndefined(decodeJsonObject(completion.usage))
   if (completion === undefined || usage === undefined) return undefined
   return { ...completion, usage: usageWithCacheRead(usage) }

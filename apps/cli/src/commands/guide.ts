@@ -7,7 +7,11 @@ import { exposedPlan } from '../exposed/plan.ts'
 import { Output, render } from '../output.ts'
 
 /** Concept chapters (BB's `guide`): what the pieces are and how they fit, not a flag reference. */
-export const chapters: Readonly<Record<string, string>> = {
+interface ChapterTexts {
+  readonly [chapter: string]: string
+}
+
+export const chapters: ChapterTexts = {
   start: `Getting started, five minutes, no account needed: with no model connected the offline demo answers.
 
   mao setup                          trust, a login or API key, the default model, approvals (--yes unattended)

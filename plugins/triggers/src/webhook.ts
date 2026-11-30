@@ -2,7 +2,7 @@ import { Effect, Layer, Option, Schema } from 'effect'
 import { Mac, SecureRandom } from 'effect/crypto'
 import { type Json, Template } from './template.ts'
 
-export const webhookPresets = ['github', 'linear', 'generic'] as const
+const webhookPresets = ['github', 'linear', 'generic'] as const
 
 export const WebhookConfig = Schema.Struct({
   preset: Schema.Literals(webhookPresets).annotate({

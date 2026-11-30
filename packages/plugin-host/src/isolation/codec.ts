@@ -12,7 +12,7 @@ const isTagged = (value: unknown): value is { readonly _tag: string } =>
 const asJson = (value: unknown): Json => Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)(value), () => String(value))
 
 /** Encodes a value with `schema`'s JSON codec; without one the value must already be JSON. */
-const encodeValue = (schema: Schema.Top | undefined, value: unknown): Effect.Effect<Json, Schema.SchemaError> =>
+const encodeValue = <A>(schema: Schema.Top | undefined, value: A): Effect.Effect<Json, Schema.SchemaError> =>
   schema === undefined
     ? Schema.decodeUnknownEffect(Schema.Json)(value)
     : Effect.flatMap(Schema.encodeUnknownEffect(Schema.toCodecJson(Schema.make<Schema.Codec<unknown, unknown>>(schema.ast)))(value), encoded =>

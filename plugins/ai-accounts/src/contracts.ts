@@ -15,10 +15,10 @@ export type AccountId = typeof AccountId.Type
 
 /** `local`, or the id of a fleet worker the account's CLI profile lives on. */
 export const localHost = 'local'
-export const AccountHost = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/))
+const AccountHost = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/))
 
-export const SecretReference = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/))
-export const Label = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/))
+const SecretReference = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/))
+const Label = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/))
 
 export const Account = Schema.Struct({
   id: AccountId,
@@ -147,7 +147,6 @@ export class NoAccountAvailable extends Schema.TaggedError<NoAccountAvailable>()
 }) {}
 
 export const AccountsError = Schema.Union([AccountNotFound, AccountExists, InvalidAccount, AccountCliFailure, AccountStoreFailure, NoAccountAvailable])
-export type AccountsError = typeof AccountsError.Type
 
 const AccountRef = Schema.Struct({ account: AccountId })
 
@@ -265,7 +264,6 @@ export const accountsRemove = defineOperation({
 })
 
 export const Refusal = Schema.Literals(['quota', 'auth'])
-export type Refusal = typeof Refusal.Type
 
 export const accountsMarkRefused = defineOperation({
   id: 'accounts.markRefused',
@@ -328,7 +326,6 @@ export const RankInput = Schema.Struct({
   thread: Schema.NullOr(Schema.String),
   candidates: Schema.Array(Candidate),
 })
-export type RankInput = typeof RankInput.Type
 
 export const accountsRank = defineOperation({
   id: 'accounts.rank',
@@ -396,7 +393,6 @@ export const Detection = Schema.Struct({
   /** No login is waiting to be adopted. */
   settled: Schema.Boolean,
 })
-export type Detection = typeof Detection.Type
 
 export const accountsDetect = defineOperation({
   id: 'accounts.detect',

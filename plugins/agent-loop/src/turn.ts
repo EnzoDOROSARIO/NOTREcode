@@ -191,7 +191,7 @@ export const hasPending = (input: { readonly threadId: string; readonly seenThro
  * falls back to its raw form, so the grant never matches and the kernel reports `InvalidInput` as usual.
  */
 const grantInputOf = (operation: AnyOperation, input: typeof Schema.Json.Type) =>
-  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.orElseSucceed((): unknown => input))
+  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.orElseSucceed((): typeof Schema.Json.Type => input))
 
 /**
  * Runs one tool call as an operation. Approval asks come back as `NeedsApproval`; every other refusal or failure is an

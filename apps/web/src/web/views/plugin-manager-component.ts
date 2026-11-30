@@ -642,13 +642,13 @@ const styles = {
   }),
 }
 
-const statusWords: Readonly<Record<PluginSummary['status'], string>> = {
+const statusWords = {
   enabled: 'On',
   'settings-only': 'Settings only',
   disabled: 'Off',
   failed: 'Failed',
   pending: 'Pending',
-}
+} satisfies Readonly<Record<PluginSummary['status'], string>>
 
 /** Hot plugins are files, and the manager cannot turn itself off: their switch is read-only. */
 const canToggle = (plugin: PluginSummary) => plugin.kind !== 'hot' && plugin.id !== 'plugin-manager'
@@ -678,7 +678,7 @@ const contentsLine = (pack: PackSummary) =>
     .map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`)
     .join(' · ')
 
-const planMarks: Readonly<Record<PackPlan['items'][number]['action'], string>> = { add: '+', change: '~', unchanged: '=', remove: '−', skip: '!' }
+const planMarks = { add: '+', change: '~', unchanged: '=', remove: '−', skip: '!' } satisfies Readonly<Record<PackPlan['items'][number]['action'], string>>
 
 const pluginFieldId = (path: ReadonlyArray<string>) => `plugin-config-${path.join('--').replace(/[^A-Za-z0-9_-]/g, '-')}`
 

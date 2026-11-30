@@ -15,7 +15,7 @@ import type { Evaluates } from './driver.ts'
  */
 
 /** One open page as `/json/list` reports it. */
-export interface DevtoolsTarget extends PageTarget {
+interface DevtoolsTarget extends PageTarget {
   readonly webSocketDebuggerUrl: string
 }
 
@@ -78,7 +78,7 @@ const Frame = Schema.Struct({
   result: Schema.optionalKey(Schema.Json),
   error: Schema.optionalKey(Schema.Struct({ code: Schema.optionalKey(Schema.Number), message: Schema.optionalKey(Schema.String) })),
 })
-const decodeFrame = Schema.decodeUnknownOption(Frame)
+const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(Frame))
 
 const EvaluateAnswer = Schema.Struct({
   result: Schema.Struct({ value: Schema.optionalKey(Schema.Json), description: Schema.optionalKey(Schema.String) }),
@@ -123,7 +123,7 @@ const makeSession = (webSocketDebuggerUrl: string) =>
               )
               for (const frame of frames) {
                 const text = typeof frame === 'string' ? frame : decoder.decode(frame)
-                const sender = Option.getOrUndefined(decodeFrame(JSON.parse(text)))
+                const sender = Option.getOrUndefined(decodeFrame(text))
                 if (sender === undefined || sender.id !== id) continue
                 if (sender.error !== undefined)
                   return yield* unreachable(
@@ -178,13 +178,20 @@ const withPage = <A>(
           // The page is an untrusted boundary reached through a JSON frame: decode once, then mirror `page.evaluate`'s
           // generic (Playwright types it the same way; the caller names what the page's own function returns).
           const answer = Schema.decodeUnknownSync(EvaluateAnswer)(raw)
-          if (answer.exceptionDetails !== undefined) throw new Error(exceptionText(answer.exceptionDetails))
+          if (answer.exceptionDetails !== undefined)
+            throw unreachable(`${action}: ${exceptionText(answer.exceptionDetails)}`, 'Fix the page function and run the tool again.')
+          // SAFETY: the page function whose source was just evaluated declared this return type, and `Runtime.evaluate`
+          // with `returnByValue` hands back that same value as JSON; the decoded `Schema.Json` is that value.
           return answer.result.value as R
         })
       const location = yield* Effect.tryPromise({
         try: () => evaluate(() => ({ url: globalThis.location.href, title: globalThis.document.title }), {}),
-        catch: error => (error instanceof Error ? error : new Error(String(error))),
-      }).pipe(Effect.mapError(error => unreachable(`${action}: could not read the page's address: ${error.message}`, timeoutHint)))
+        catch: cause =>
+          unreachable(
+            `${action}: could not read the page's address: ${cause instanceof PageUnavailable ? cause.message : cause instanceof Error ? cause.message : String(cause)}`,
+            timeoutHint,
+          ),
+      })
       const known = Option.getOrUndefined(listed)
       return yield* use({
         evaluate,

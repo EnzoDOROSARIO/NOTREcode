@@ -18,7 +18,7 @@ export interface LayoutAction {
   readonly input: Schema.Top
   readonly readOnly?: boolean
   readonly destructive?: boolean
-  readonly messages: (input: unknown) => ReadonlyArray<Message> | string
+  readonly messages: (input: Schema.Json) => ReadonlyArray<Message> | string
 }
 
 const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(options: {

@@ -141,7 +141,7 @@ const base64Url = (bytes: Uint8Array) => {
  * `<prefix><base64url(gzip(json))>`: the encoding `mao config export --share` (`mao1.`) and `mao profiles export`
  * (`maoprofile1.`) print, done in the browser.
  */
-const shareString = async (prefix: 'mao1.' | 'maoprofile1.', document: unknown) => {
+const shareString = async <A>(prefix: 'mao1.' | 'maoprofile1.', document: A) => {
   const compressed = new Blob([JSON.stringify(document)]).stream().pipeThrough(new CompressionStream('gzip'))
   return `${prefix}${base64Url(new Uint8Array(await new Response(compressed).arrayBuffer()))}`
 }

@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit, Option, Schema, Stream } from 'effect'
-import { erase } from './erase.ts'
+import { erase, type ErasedValue } from './erase.ts'
 import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, type Verdict } from './contribution.ts'
 import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError, resolutionError } from './errors.ts'
 import { type ApprovalIssuerShape, CurrentApproval } from './approval.ts'
@@ -23,9 +23,12 @@ export interface Registered<S extends AnySpec = AnySpec> {
   readonly arrangedBy?: string
 }
 
+/** A compiled pipeline's result: an Effect for a unary operation, a Stream for a streaming one, both type-erased. */
+type PlanOutput = Effect.Effect<unknown, unknown, Kernel> | Stream.Stream<unknown, unknown, Kernel>
+
 /** One compiled pipeline. `run` returns an Effect for unary operations and a Stream for streaming ones. */
 export interface CompiledPlan {
-  readonly run: (input: unknown) => unknown
+  readonly run: (input: ErasedValue) => PlanOutput
   readonly explanation: PlanExplanation
 }
 
@@ -170,10 +173,10 @@ const selectImpl = (operationId: string, candidates: ReadonlyArray<Impl>, scopes
   }
 }
 
-const verdictRank: Record<Verdict['_tag'], number> = { Allow: 0, Defer: 1, Ask: 2, Deny: 3 }
+const verdictRank = { Allow: 0, Defer: 1, Ask: 2, Deny: 3 } satisfies Record<Verdict['_tag'], number>
 
 // oxlint-disable-next-line typescript/no-explicit-any -- plans are type-erased; see erase.ts
-type Run = (input: any) => Effect.Effect<unknown, unknown, Kernel> | Stream.Stream<unknown, unknown, Kernel>
+type Run = (input: any) => PlanOutput
 
 const implRun = (selection: ImplSelection): Run => {
   const previous = Option.map(selection.previous, implRun)
@@ -291,7 +294,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
   const notify = (event: ObserveEvent<unknown, unknown, unknown>) =>
     observers.length === 0 ? Effect.void : Effect.forkDetach(Effect.forEach(observers, item => tapSafely(item, event), { discard: true }))
 
-  const admit = (input: unknown): Effect.Effect<void, OperationDenied | ApprovalRequired, Kernel> =>
+  const admit = (input: ErasedValue): Effect.Effect<void, OperationDenied | ApprovalRequired, Kernel> =>
     admits.length === 0
       ? Effect.void
       : Effect.gen(function* () {
@@ -338,7 +341,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
           }
         })
 
-  const prepare = (input: unknown) =>
+  const prepare = (input: ErasedValue) =>
     Effect.gen(function* () {
       yield* admit(input)
       let current = input
@@ -356,7 +359,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
       return current
     })
 
-  const finalizeOutput = (output: unknown, input: unknown) =>
+  const finalizeOutput = (output: ErasedValue, input: ErasedValue) =>
     finalizers.length === 0
       ? Effect.succeed(output)
       : Effect.reduce(
@@ -395,12 +398,12 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
   }
 
   // Compose only the stages this plan has, once, so a plan pays for the phases it uses and nothing else.
-  const execute = (prepared: unknown): Effect.Effect<unknown, unknown, Kernel> => erase(chain(prepared))
-  const finalized = finalizers.length === 0 ? execute : (prepared: unknown) => Effect.flatMap(execute(prepared), output => finalizeOutput(output, prepared))
+  const execute = (prepared: ErasedValue): Effect.Effect<unknown, unknown, Kernel> => erase(chain(prepared))
+  const finalized = finalizers.length === 0 ? execute : (prepared: ErasedValue) => Effect.flatMap(execute(prepared), output => finalizeOutput(output, prepared))
   const observed =
     observers.length === 0
       ? finalized
-      : (prepared: unknown) =>
+      : (prepared: ErasedValue) =>
           notify({ _tag: 'Started', input: prepared }).pipe(
             Effect.andThen(finalized(prepared)),
             Effect.tap(output => notify({ _tag: 'Succeeded', input: prepared, output })),

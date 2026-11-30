@@ -22,7 +22,7 @@ import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy
 import type { MembersStore } from './store.ts'
 
 /** Published after every membership or sharing change, so guards in every process re-read and live subscriptions re-check. */
-export const changesTopic = EventTopic.make({ name: 'members.changes', schema: Schema.Struct({ at: Schema.Number }) })
+const changesTopic = EventTopic.make({ name: 'members.changes', schema: Schema.Struct({ at: Schema.Number }) })
 
 /**
  * The guards' own lookups (`threads.get`, `runs.get`) run as this participant, recognized by identity: a guard that

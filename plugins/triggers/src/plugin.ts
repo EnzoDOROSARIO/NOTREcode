@@ -6,6 +6,7 @@ import { Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schem
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type Fire,
+  type FireOutcome,
   InvalidTrigger,
   operations,
   type SourceEvent,
@@ -90,6 +91,19 @@ const testsTally = (output: Json) => {
 }
 
 const notFound = (id: string) => new TriggerNotFound({ id, hint: 'List triggers with triggers.list (mao triggers list).' })
+
+/** The HTTP status a webhook answers a settled fire with: accepted, deduped, rate limited, failed, and accepted for the rest. */
+const webhookStatus = {
+  firing: 200,
+  fired: 202,
+  failed: 500,
+  deduped: 200,
+  rateLimited: 429,
+  loop: 200,
+  rejected: 200,
+  dryRun: 200,
+  skipped: 200,
+} satisfies Readonly<Record<FireOutcome, number>>
 
 /**
  * Project directories whose untrusted notice was already raised in this process. A runtime boots several generations
@@ -519,20 +533,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           })
           return Option.match(fired, {
             onNone: () => respond(202, 'filtered: the event did not match the trigger’s where conditions'),
-            onSome: fire =>
-              respond(
-                fire.outcome === 'fired'
-                  ? 202
-                  : fire.outcome === 'deduped'
-                    ? 200
-                    : fire.outcome === 'rateLimited'
-                      ? 429
-                      : fire.outcome === 'failed'
-                        ? 500
-                        : 200,
-                `${fire.outcome}: ${fire.reason}`,
-                fire,
-              ),
+            onSome: fire => respond(webhookStatus[fire.outcome], `${fire.outcome}: ${fire.reason}`, fire),
           })
         })
 

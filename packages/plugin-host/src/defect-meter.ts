@@ -35,16 +35,16 @@ export const makeDefectMeter = Effect.gen(function* () {
   const meter = (owner: string | undefined, run: any): any => (Effect.isEffect(run) ? Effect.onError(run, claim(owner)) : Stream.onError(run, claim(owner)))
 
   // oxlint-disable-next-line typescript/no-explicit-any -- same erased `next` signature as the kernel's contribution spec
-  const foreign = (next: (input: any) => any) => (input: unknown) => meter(undefined, next(input))
+  const foreign = (next: (input: any) => any) => (input: Parameters<typeof next>[0]) => meter(undefined, next(input))
 
   const instrumentSpec = (owner: string, spec: Spec): Spec => {
     switch (spec.phase) {
       case 'admit':
         return { ...spec, guard: input => meter(owner, spec.guard(input)) }
       case 'prepare':
-        return { ...spec, map: (input: unknown) => meter(owner, spec.map(input)) }
+        return { ...spec, map: (input: Parameters<typeof spec.map>[0]) => meter(owner, spec.map(input)) }
       case 'around':
-        return { ...spec, wrap: next => (input: unknown) => meter(owner, spec.wrap(foreign(next))(input)) }
+        return { ...spec, wrap: next => (input: Parameters<typeof next>[0]) => meter(owner, spec.wrap(foreign(next))(input)) }
       case 'impl':
         return { ...spec, run: (input, previous) => meter(owner, spec.run(input, Option.map(previous, foreign))) }
       case 'finalize':

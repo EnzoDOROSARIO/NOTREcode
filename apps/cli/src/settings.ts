@@ -20,9 +20,13 @@ const valueOf = (args: ReadonlyArray<string>, name: string): string | undefined 
  * `--profile` is read only before the command, so a command's own `--profile` (`mao dsh import --profile`, a DSH
  * profile) keeps its meaning; `--safe` is also declared as a global flag, so `mao serve --safe` parses.
  */
-export const leadingOptions = (
-  args: ReadonlyArray<string>,
-): { readonly profile: string | undefined; readonly safe: boolean; readonly args: ReadonlyArray<string> } => {
+export interface LeadingOptions {
+  readonly profile: string | undefined
+  readonly safe: boolean
+  readonly args: ReadonlyArray<string>
+}
+
+export const leadingOptions = (args: ReadonlyArray<string>): LeadingOptions => {
   const safe = beforeOperands(args).includes('--safe')
   let rest = args
   while (rest[0] === '--safe') rest = rest.slice(1)

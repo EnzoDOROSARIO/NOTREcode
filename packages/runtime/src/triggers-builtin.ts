@@ -81,6 +81,13 @@ const DelegationConfig = Schema.Struct({
   }),
 })
 
+/** The kernel services the triggers plugin reaches: each generation's setup fills them in. */
+interface TriggerServices {
+  secrets?: SecretsShape
+  trust?: TrustStoreShape
+  project?: string | null
+}
+
 /**
  * The wake primitive (`triggers.*`, `wake.me`) and subagent delegation (`agent.delegate`). Both load lazily; nothing runs
  * until a trigger exists and a long-lived entry (`mao serve`, `mao triggers run`) opens `triggers.run`. A function, so
@@ -97,7 +104,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     load: async config => {
       const { triggersPlugin } = await loadPlugin('@maocode/triggers')
       // Filled by each generation's setup; the inner plugin is built once so its supervisor is shared across generations.
-      const services: { secrets?: SecretsShape; trust?: TrustStoreShape; project?: string | null } = {}
+      const services: TriggerServices = {}
       const inner = triggersPlugin({
         ...(config.maxDepth === undefined ? {} : { maxDepth: config.maxDepth }),
         ...(config.reconcileIntervalMillis === undefined ? {} : { reconcileInterval: config.reconcileIntervalMillis }),

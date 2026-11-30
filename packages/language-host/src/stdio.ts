@@ -13,6 +13,14 @@ const keepTail = (limit: number) => {
   }
 }
 
+/** The Effect logger a plugin's own log level maps to, so a plugin's `log` frames keep its severity. */
+const loggers = {
+  debug: Effect.logDebug,
+  info: Effect.logInfo,
+  warning: Effect.logWarning,
+  error: Effect.logError,
+} satisfies Readonly<Record<'debug' | 'info' | 'warning' | 'error', (message: string) => Effect.Effect<void>>>
+
 export interface StdioStart {
   readonly plugin: string
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -97,13 +105,7 @@ export const startStdio = (
         }
         case 'log': {
           const message = `plugin ${plugin}: ${frame.message}`
-          return frame.level === 'error'
-            ? Effect.logError(message)
-            : frame.level === 'warning'
-              ? Effect.logWarning(message)
-              : frame.level === 'info'
-                ? Effect.logInfo(message)
-                : Effect.logDebug(message)
+          return loggers[frame.level](message)
         }
       }
     }

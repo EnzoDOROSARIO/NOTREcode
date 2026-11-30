@@ -14,12 +14,12 @@ import type { MockLlm } from './mock-llm.ts'
 import { Samples, type TreeSample } from './sample.ts'
 
 /** The command line of one runtime build: the shipped bundle, or the Bun binary when the build has one. */
-export interface RuntimeVariant {
+interface RuntimeVariant {
   readonly name: string
   readonly command: ReadonlyArray<string>
 }
 
-export type BenchServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | HttpClient.HttpClient
+type BenchServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | HttpClient.HttpClient
 
 export interface ScenarioContext {
   readonly runtime: RuntimeVariant

@@ -82,6 +82,12 @@ export const opensBrowser = Effect.gen(function* () {
 /** The installation's local identity: boot recovery and any in-process call stamp this participant. */
 const devParticipant = { id: 'web-dev', kind: 'human' } as const
 
+/** One builtin plugin's settings in the dev config file: switched on, and its own config where a flag sets it. */
+interface DevBuiltinSettings {
+  readonly enabled?: boolean
+  readonly config?: typeof Schema.Json.Type
+}
+
 const devConfig = (options: {
   readonly serverPort: number
   readonly reviewMode: string | undefined
@@ -97,7 +103,7 @@ const devConfig = (options: {
   /** `MAOCODE_WEB_ALLOW_UNENFORCED_NETWORK=1`: isolated plugins keep the network, for tests on a host whose sandbox cannot run. */
   readonly allowUnenforcedNetwork?: boolean | undefined
 }) => {
-  const builtin: Record<string, unknown> = Object.fromEntries(options.enable.map(id => [id, { enabled: true }]))
+  const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(options.enable.map(id => [id, { enabled: true }]))
   if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { config: { heartbeatMillis: options.presenceHeartbeatMillis } }
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }

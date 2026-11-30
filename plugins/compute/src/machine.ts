@@ -84,6 +84,15 @@ export type LifecycleEvent = Parameters<ReturnType<typeof createActor<typeof com
 const PersistedView = Schema.Struct({ value: MachineState, context: LifecycleContext })
 const decodeView = Schema.decodeUnknownSync(PersistedView)
 
+/**
+ * A snapshot as the store keeps it: `restoreActor` validates the rest of the shape itself and reports a snapshot it
+ * cannot restore as an error snapshot, so only the fields this file reads are checked here.
+ */
+const PersistedSnapshot = Schema.declare(
+  (input: unknown): input is Snapshot<unknown> => typeof input === 'object' && input !== null && 'status' in input && 'value' in input && 'context' in input,
+)
+const decodeSnapshot = Schema.decodeUnknownSync(Schema.fromJsonString(PersistedSnapshot))
+
 export interface LifecycleView {
   readonly state: MachineState
   readonly handle: string | null
@@ -112,7 +121,7 @@ export const MachineLifecycle = {
     return { persisted: JSON.stringify(persisted), view: view(persisted), accepted: true }
   },
   apply: (stored: string, event: LifecycleEvent): LifecycleStep => {
-    const actor = restoreActor(computeMachine, JSON.parse(stored)).start()
+    const actor = restoreActor(computeMachine, decodeSnapshot(stored)).start()
     const before = actor.getSnapshot()
     actor.send(event)
     const after = actor.getSnapshot()

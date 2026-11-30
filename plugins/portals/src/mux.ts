@@ -21,16 +21,16 @@ export interface PortalDuplex<E = never> {
 }
 
 /** Streams one channel carries at once: a browser opens a few connections and 32 leaves room without unbounded state. */
-export const maxStreams = 32
+const maxStreams = 32
 
 /** Bytes a viewer grants before the owner must wait: the viewer consumed them, so its queue stays near one window. */
-export const streamWindowBytes = 1024 * 1024
+const streamWindowBytes = 1024 * 1024
 
 /** Credit is returned in quarter-megabyte steps: one record each way per 256 KiB, not one per chunk. */
 const windowStepBytes = 256 * 1024
 
 /** The owner reset one stream: the local app refused, or the exchange failed midway. */
-export class PortalStreamRefused extends Schema.TaggedError<PortalStreamRefused>()('PortalStreamRefused', {
+class PortalStreamRefused extends Schema.TaggedError<PortalStreamRefused>()('PortalStreamRefused', {
   reason: Schema.String,
   /** The same reason as a sentence, which is what a browser page or a CLI prints. */
   message: Schema.String,
@@ -38,7 +38,7 @@ export class PortalStreamRefused extends Schema.TaggedError<PortalStreamRefused>
 }) {}
 
 /** The whole portal channel ended: the portal closed, the carrier dropped, or the viewer disconnected. */
-export class PortalChannelClosed extends Schema.TaggedError<PortalChannelClosed>()('PortalChannelClosed', {
+class PortalChannelClosed extends Schema.TaggedError<PortalChannelClosed>()('PortalChannelClosed', {
   reason: Schema.String,
   /** The same reason as a sentence, which is what a browser page or a CLI prints. */
   message: Schema.String,
@@ -67,14 +67,14 @@ const unexpectedRecord = (record: PortalWireRecord, where: 'owner' | 'viewer') =
   })
 
 /** One HTTP request as it travels a portal stream: the head, and a body the mux sends as `Body` records. */
-export interface PortalHttpRequest {
+interface PortalHttpRequest {
   readonly method: string
   readonly path: string
   readonly headers?: Readonly<Record<string, string>> | undefined
   readonly body?: Stream.Stream<Uint8Array, unknown> | undefined
 }
 
-export interface PortalUpgradeRequest {
+interface PortalUpgradeRequest {
   readonly path: string
   readonly headers?: Readonly<Record<string, string>> | undefined
   readonly protocols?: ReadonlyArray<string> | undefined
@@ -378,7 +378,7 @@ export type PortalUpgrade<E = never> =
       readonly body: Stream.Stream<Uint8Array, PortalStreamRefused | PortalChannelClosed | PortalWireInvalid | E>
     }
 
-export type PortalMuxError<E = never> = PortalStreamRefused | PortalChannelClosed | PortalWireInvalid | E
+type PortalMuxError<E = never> = PortalStreamRefused | PortalChannelClosed | PortalWireInvalid | E
 
 export interface PortalClient<E = never> {
   readonly request: (request: PortalHttpRequest) => Effect.Effect<PortalConversation<E>, PortalMuxError<E>>

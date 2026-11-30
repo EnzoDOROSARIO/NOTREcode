@@ -1,6 +1,6 @@
 import { type AnyOperation, type Contribution, contribute, defineOperation, KernelHandle, type KernelHandleShape } from '@maocode/kernel'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
-import { Cause, type Duration, Effect, Exit, Option, Queue, Redacted, Schema, Scope, Semaphore } from 'effect'
+import { Cause, type Duration, Effect, Exit, Option, Predicate, Queue, Redacted, Schema, Scope, Semaphore } from 'effect'
 import { McpClient, McpClientError, McpProtocol, type McpSchema } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -179,7 +179,7 @@ const targetOf = (config: ServerConfig) =>
 
 const transportName = (config: ServerConfig) => (config.transport._tag === 'Stdio' ? 'stdio' : 'http')
 
-const messageOf = (cause: unknown) => (typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) : String(cause))
+const messageOf = (cause: unknown) => (Predicate.hasProperty(cause, 'message') ? String(cause.message) : String(cause))
 
 export interface PoolOptions {
   readonly events: EventHub
@@ -196,13 +196,14 @@ export const makeConnectionPool = (options: PoolOptions) => {
   const entries = new Map<string, Entry>()
   const failures = new Map<string, string>()
 
-  const publish = (server: string, type: string, params: Readonly<Record<string, unknown>> | undefined) => {
-    const uri = params?.['uri']
+  /** One notification as an event: its method is the type, its decoded params the data, and a `uri` in them the subject. */
+  const publish = (server: string, notification: McpSchema.JsonRpcNotification) => {
+    const uri = notification.params?.['uri']
     return options.events.publish({
       source: `mcp:${server}`,
-      type,
+      type: notification.method,
       subject: typeof uri === 'string' ? uri : undefined,
-      data: params === undefined ? undefined : Option.getOrUndefined(toJson(params)),
+      data: notification.params === undefined ? undefined : Option.getOrUndefined(toJson(notification.params)),
     })
   }
 
@@ -214,7 +215,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
           if (notification.method === 'notifications/tools/list_changed') {
             const tools = yield* live.client.listTools().pipe(Effect.option)
             if (Option.isSome(tools)) live.tools = tools.value
-            yield* publish(name, notification.method, notification.params)
+            yield* publish(name, notification)
             const kernel = yield* handle.ready
             yield* kernel
               .refresh()
@@ -228,7 +229,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
               )
             return
           }
-          yield* publish(name, notification.method, notification.params)
+          yield* publish(name, notification)
         }),
       ),
       Effect.forever,

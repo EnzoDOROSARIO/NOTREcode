@@ -26,7 +26,7 @@ const scalar = (raw: string): YamlValue => {
  * The YAML subset instruction files use: `key: scalar`, `key: [a, b]`, and `key:` followed by `- item` lines. Anything
  * else is ignored rather than rejected, so an unusual header never hides the instructions under it.
  */
-const parseYamlSubset = (text: string): Record<string, YamlValue> => {
+const parseYamlSubset = (text: string) => {
   const result: Record<string, YamlValue> = {}
   let listKey: string | undefined
   for (const line of text.split('\n')) {

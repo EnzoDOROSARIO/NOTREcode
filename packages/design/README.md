@@ -6,12 +6,12 @@ this package holds the values.
 
 ## Entry points
 
-| Import                   | What                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `@maocode/design`        | `css` (the one `createCss` instance, `tokenVariableNames: 'authored'`), `classes` (joins class strings), `maocodePreset` |
-| `@maocode/design/css`    | `css` alone, for a view module                                                                                           |
-| `@maocode/design/preset` | `maocodePreset`, and `semanticColors` (each semantic color as `light` / `dark` hex) for checks and the gallery           |
-| `@maocode/design/tokens` | the raw values and the semantic color table as plain data, with no YumCSS import: what another renderer (the TUI) reads  |
+| Import                   | What                                                                                                                    |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/design`        | `css` (the one `createCss` instance, `tokenVariableNames: 'authored'`)                                                  |
+| `@maocode/design/css`    | `css` alone, for a view module                                                                                          |
+| `@maocode/design/preset` | `maocodePreset`, and `semanticColors` (each semantic color as `light` / `dark` hex) for checks and the gallery          |
+| `@maocode/design/tokens` | the raw values and the semantic color table as plain data, with no YumCSS import: what another renderer (the TUI) reads |
 
 ## Contract
 

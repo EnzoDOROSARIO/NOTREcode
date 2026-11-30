@@ -1,4 +1,9 @@
-const units: Readonly<Record<string, number>> = {
+/** The time units a duration may name, in milliseconds; an unknown word has no entry. */
+interface DurationUnits {
+  readonly [unit: string]: number
+}
+
+const units: DurationUnits = {
   ms: 1,
   millisecond: 1,
   milli: 1,

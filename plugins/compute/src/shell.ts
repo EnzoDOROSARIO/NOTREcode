@@ -58,7 +58,7 @@ const containerRun = (input: {
   ...input.flags,
 ]
 
-export interface CliOutcome {
+interface CliOutcome {
   readonly exitCode: number
   readonly stdout: string
   readonly stderr: string

@@ -95,13 +95,17 @@ interface Rendered {
 
 const hoistMinimumLength = 48
 
+/** The JSON value type an open object's entries are, declared in the generated module only when one uses it. */
+const jsonAlias = 'type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }'
+
 const makeRenderer = () => {
   const counts = new Map<string, number>()
   const hoisted = new Map<string, { readonly name: string; readonly text: string }>()
-  const usedNames = new Set<string>(['ExposedOperations', 'OperationRegistry'])
+  const usedNames = new Set<string>(['ExposedOperations', 'OperationRegistry', 'Json'])
   let hoisting = false
   let defs: Readonly<Record<string, JsonSchemaNode>> = {}
   const resolving = new Set<string>()
+  let openObject = false
 
   const nameFor = (hint: string) => {
     const base = pascal(hint)
@@ -115,7 +119,11 @@ const makeRenderer = () => {
     const properties = Object.entries(node.properties ?? {})
     const required = new Set(node.required ?? [])
     const rest = Predicate.isObject(node.additionalProperties) && properties.length === 0 ? render(node.additionalProperties, `${hint}Value`) : undefined
-    if (properties.length === 0 && rest === undefined) return { inline: '{ readonly [key: string]: unknown }', text: '{ readonly [key: string]: unknown }' }
+    // An object with no declared property is a JSON object: what the SDK carries, so its entries are JSON too.
+    if (properties.length === 0 && rest === undefined) {
+      openObject = true
+      return { inline: '{ readonly [key: string]: Json }', text: '{ readonly [key: string]: Json }' }
+    }
     if (rest !== undefined) return { inline: `{ readonly [key: string]: ${rest.inline} }`, text: `{ readonly [key: string]: ${rest.text} }` }
     const fields = properties.map(([key, value]) => ({ key: `readonly ${propertyKey(key)}${required.has(key) ? '' : '?'}: `, value: render(value, key) }))
     const inline = `{ ${fields.map(field => field.key + field.value.inline).join('; ')} }`
@@ -201,6 +209,8 @@ const makeRenderer = () => {
       return render(node, hint).text
     },
     hoisted: () => [...hoisted.values()],
+    /** The `Json` declaration an open object needs, or nothing when no rendered type holds one. */
+    json: () => (openObject ? [jsonAlias] : []),
   }
 }
 
@@ -236,7 +246,7 @@ export const generateOperations = (options: GenerateOptions): string => {
     const output = renderer.render(entry.output, `${entry.tool.operation} output`, { hoisting: true })
     return `  readonly ${JSON.stringify(entry.tool.operation)}: { readonly kind: ${JSON.stringify(entry.tool.kind)}; readonly input: ${input}; readonly output: ${output} }`
   })
-  const aliases = renderer.hoisted().map(alias => `export type ${alias.name} = ${alias.text}`)
+  const aliases = [...renderer.json(), ...renderer.hoisted().map(alias => `export type ${alias.name} = ${alias.text}`)]
   const body = entries.join('\n')
   if (options.mode === 'augment')
     return [

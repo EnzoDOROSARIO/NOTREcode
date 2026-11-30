@@ -140,7 +140,7 @@ export const ArtifactsOptions = Schema.Struct({
 })
 export type ArtifactsOptions = typeof ArtifactsOptions.Type
 
-export const defaults = {
+const defaults = {
   maxBytes: 20 * MiB,
   maxTotalBytes: 2048 * MiB,
   retentionDays: 30,

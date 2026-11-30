@@ -46,11 +46,11 @@ export const WorkspaceRepo = Schema.Struct({
 export type WorkspaceRepo = typeof WorkspaceRepo.Type
 
 /** The workspace as a whole: one vcs for a single-repo project, `multi` when it branches several repositories. */
-export const WorkspaceVcs = Schema.Literals(['jj', 'git', 'multi'])
-export type WorkspaceVcs = typeof WorkspaceVcs.Type
+const WorkspaceVcs = Schema.Literals(['jj', 'git', 'multi'])
+type WorkspaceVcs = typeof WorkspaceVcs.Type
 
 /** One repository of a project: a jj or git repository a thread workspace will branch. */
-export const ProjectRepo = Schema.Struct({
+const ProjectRepo = Schema.Struct({
   name: Schema.String,
   /** Absolute path of the repository root (or, for a project path inside a repository, the path given). */
   project: Schema.String,
@@ -59,7 +59,7 @@ export const ProjectRepo = Schema.Struct({
   /** The revision a workspace starts from when it is not the project's base (a submodule's pinned commit). */
   base: Schema.NullOr(Schema.String),
 })
-export type ProjectRepo = typeof ProjectRepo.Type
+type ProjectRepo = typeof ProjectRepo.Type
 
 /**
  * A project and the repositories a thread workspace branches. A single-repo project is one entry, exactly as before; a
@@ -583,7 +583,7 @@ export const workspacesRemove = defineOperation({
 })
 
 /** What a workspace recipe allocates and exports. `applied` says whether a workspace was provisioned with it. */
-export const WorkspaceRecipeView = Schema.Struct({
+const WorkspaceRecipeView = Schema.Struct({
   thread: Schema.String,
   project: Schema.String,
   /** The workspace directory, when the thread already has one. */
@@ -611,7 +611,7 @@ export const WorkspaceRecipeView = Schema.Struct({
   /** `true` when the workspace was created with this recipe (so `files` are what was copied). */
   applied: Schema.Boolean,
 })
-export type WorkspaceRecipeView = typeof WorkspaceRecipeView.Type
+type WorkspaceRecipeView = typeof WorkspaceRecipeView.Type
 
 const RecipeError = Schema.Union([
   WorkspaceNotFound,

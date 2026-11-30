@@ -29,10 +29,10 @@ const skippedKeys = new Set(['annotations', 'checks', 'context', 'encodingChecks
  * schema reads `{}` and encoding a real value fails at the transport with "Expected JSON value". Classes encode through
  * their struct (`encoding`), built-ins (`Date`, `Uint8Array`, `URL`) carry a `toCodecJson` annotation.
  */
-const opaqueDeclarations = (root: unknown): ReadonlyArray<string> => {
+const opaqueDeclarations = <A>(root: A): ReadonlyArray<string> => {
   const seen = new WeakSet<object>()
   const found: Array<string> = []
-  const visit = (value: unknown, depth: number): void => {
+  const visit = <A>(value: A, depth: number): void => {
     if (depth > 40 || typeof value !== 'object' || value === null || seen.has(value)) return
     seen.add(value)
     if (Array.isArray(value)) {

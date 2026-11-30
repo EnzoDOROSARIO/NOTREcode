@@ -297,5 +297,3 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
 
   return { insert, byId, list, close, extend, publish, route, moveRoute, recordEvent, events }
 }
-
-export type PortalsStore = ReturnType<typeof makePortalsStore>

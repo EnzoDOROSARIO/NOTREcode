@@ -23,6 +23,9 @@ export type FileSource = Exclude<SessionSource, 'maocode'>
 /** A file larger than this is skipped with a reason instead of being read whole into memory. */
 const maxSessionFileBytes = 64 * 1024 * 1024
 
+/** No candidates, typed: a source that reads nothing contributes none. */
+const noCandidates: ReadonlyArray<Candidate> = []
+
 /**
  * Claude Code keeps a subagent's side chain under `<project>/<session>/subagents/agent-*.jsonl`, and every one repeats
  * its parent's `sessionId`: indexed like a session, each would fight the parent for the one `claude:<sessionId>` row and
@@ -35,16 +38,13 @@ const isSubagentSidechain = (path: Path.Path) => (file: string) => file.split(pa
  * The directories each source reads under a user home (or an AI-account profile home), as the tools lay them out:
  * Claude Code `projects/`, Codex `sessions/` and `archived_sessions/`, opencode `storage/` (XDG data), pi `sessions/`.
  */
-export const defaultRoots = (input: {
-  readonly home: string
-  readonly dataHome: string | undefined
-  readonly path: Path.Path
-}): Readonly<Record<FileSource, ReadonlyArray<string>>> => ({
-  claude: [input.path.join(input.home, '.claude', 'projects')],
-  codex: [input.path.join(input.home, '.codex', 'sessions'), input.path.join(input.home, '.codex', 'archived_sessions')],
-  opencode: [input.path.join(input.dataHome ?? input.path.join(input.home, '.local', 'share'), 'opencode', 'storage')],
-  pi: [input.path.join(input.home, '.pi', 'agent', 'sessions')],
-})
+export const defaultRoots = (input: { readonly home: string; readonly dataHome: string | undefined; readonly path: Path.Path }) =>
+  ({
+    claude: [input.path.join(input.home, '.claude', 'projects')],
+    codex: [input.path.join(input.home, '.codex', 'sessions'), input.path.join(input.home, '.codex', 'archived_sessions')],
+    opencode: [input.path.join(input.dataHome ?? input.path.join(input.home, '.local', 'share'), 'opencode', 'storage')],
+    pi: [input.path.join(input.home, '.pi', 'agent', 'sessions')],
+  }) satisfies Readonly<Record<FileSource, ReadonlyArray<string>>>
 
 /** Where an AI account's own profile keeps the sessions of its CLI (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, XDG dirs). */
 export const profileRoots = (input: {
@@ -121,7 +121,7 @@ export const makeDiscovery = Effect.gen(function* () {
   const opencodeSession = (root: string, file: string) =>
     Effect.gen(function* () {
       const info = yield* statOf(file)
-      if (Option.isNone(info) || info.value.directory) return [] as ReadonlyArray<Candidate>
+      if (Option.isNone(info) || info.value.directory) return noCandidates
       const id = path.basename(file, '.json')
       const messagesDir = path.join(root, 'message', id)
       const messageFiles = (yield* walk(messagesDir)).filter(entry => entry.endsWith('.json')).sort()

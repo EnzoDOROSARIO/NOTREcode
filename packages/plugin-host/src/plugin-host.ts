@@ -186,7 +186,9 @@ export const makePluginHost = (options: PluginHostOptions) =>
     const path = yield* Path.Path
     const names = new Set(options.sources.map(source => source.name))
     if (names.size !== options.sources.length || [...names].some(name => name === '' || name.includes('/')))
-      return yield* Effect.die(new Error('plugin sources need unique names without "/"'))
+      return yield* Effect.die(
+        new PluginLoadFailed({ reason: 'plugin sources need unique names without "/"', hint: 'Give every plugin source its own name, without a "/".' }),
+      )
     /** The sources the caller offers; the trusted subset is what loads and is watched. */
     const candidates = yield* Ref.make<ReadonlyArray<PluginSource>>(options.sources)
     const trustOf = options.sourceTrust ?? (() => Effect.succeed(true))

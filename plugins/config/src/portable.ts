@@ -16,7 +16,7 @@ const gzip = (bytes: Uint8Array) => bytesOf(sourceOf(bytes).pipeThrough(new Comp
 const gunzip = (bytes: Uint8Array) =>
   Effect.tryPromise({
     try: () => new Response(sourceOf(bytes).pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
-    catch: () => importInvalid('the share string is not a gzip document'),
+    catch: cause => importInvalid(`the share string is not a gzip document: ${cause instanceof Error ? cause.message : String(cause)}`),
   }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
 
 const importInvalid = (problem: string) =>
@@ -26,7 +26,7 @@ const importInvalid = (problem: string) =>
   })
 
 /** `<prefix><base64url(gzip(json))>`: one line to paste into a chat or an issue. */
-const pack = (prefix: string, document: unknown) =>
+const pack = (prefix: string, document: Schema.Json) =>
   Effect.map(gzip(new TextEncoder().encode(JSON.stringify(document))), compressed => `${prefix}${Base64Url.encode(compressed)}`)
 
 /** The JSON inside a `pack` string, before any Schema: the caller decodes it against its own format. */

@@ -10,12 +10,12 @@ import { Schema } from 'effect'
  * rules, read-only through operations) and the rules a person saves with `policies.save` (SQLite).
  */
 
-export const RuleName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)).annotate({
+const RuleName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)).annotate({
   description: 'Short name shown in the refusal, such as “no force push”; saving a rule with the same name replaces it.',
 })
 
 /** The fields of one rule, as the DSH settings schema described them. */
-export const PolicyRuleFields = {
+const PolicyRuleFields = {
   tool: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
     description: 'Operation id or agent tool name the rule covers; `*` matches any run of characters (`shell.run`, `shell_*`, `mcp.*`, `*`).',
   }),
@@ -30,8 +30,8 @@ export const PolicyRule = Schema.Struct({ name: RuleName, ...PolicyRuleFields })
 export type PolicyRule = typeof PolicyRule.Type
 
 /** Where a rule comes from: the plugin configuration (change it there) or `policies.save`. */
-export const RuleSource = Schema.Literals(['config', 'saved'])
-export type RuleSource = typeof RuleSource.Type
+const RuleSource = Schema.Literals(['config', 'saved'])
+type RuleSource = typeof RuleSource.Type
 
 export const ListedRule = Schema.Struct({ ...PolicyRule.fields, source: RuleSource })
 export type ListedRule = typeof ListedRule.Type

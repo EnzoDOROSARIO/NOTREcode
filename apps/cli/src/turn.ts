@@ -44,7 +44,7 @@ export type TurnEvent =
   | { readonly type: 'step_start'; readonly step: number }
   | { readonly type: 'delta'; readonly text: string }
   | { readonly type: 'reasoning_delta'; readonly text: string }
-  | { readonly type: 'tool_call'; readonly callId: string; readonly operationId: string; readonly input: unknown }
+  | { readonly type: 'tool_call'; readonly callId: string; readonly operationId: string; readonly input: Schema.Json | undefined }
   | { readonly type: 'tool_result'; readonly callId: string; readonly isError: boolean }
   | { readonly type: 'approval'; readonly callId: string | null; readonly reason: string }
   | { readonly type: 'compacted'; readonly pruned: number; readonly summarizedThrough: number | null }
@@ -68,6 +68,9 @@ export type Decide<R = never> = (pending: PendingApproval, run: RunSummary) => E
 const restingStates: ReadonlyArray<RunState> = ['waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled']
 const terminalStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
 
+/** A tool call's input as the stream line carries it: the JSON it is, and nothing when it is not JSON at all. */
+const parseToolInput = (value: unknown): Schema.Json | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Json)(value))
+
 const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined => {
   switch (event._tag) {
     case 'StepStarted':
@@ -77,7 +80,7 @@ const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined => {
     case 'ReasoningDelta':
       return { type: 'reasoning_delta', text: event.delta }
     case 'ToolCalled':
-      return { type: 'tool_call', callId: event.callId, operationId: event.operationId, input: event.input }
+      return { type: 'tool_call', callId: event.callId, operationId: event.operationId, input: parseToolInput(event.input) }
     case 'ToolFinished':
       return { type: 'tool_result', callId: event.callId, isError: event.isError }
     case 'ApprovalNeeded':

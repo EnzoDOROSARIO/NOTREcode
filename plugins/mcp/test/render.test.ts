@@ -4,7 +4,7 @@ import { ToolExposure } from '../src/contracts.ts'
 import { harnessExposures } from '../src/harness-exposures.ts'
 import { type RenderSpec, renderOutput, TableLayout } from '@maocode/runtime-contracts/render'
 
-const text = (spec: RenderSpec, output: unknown, input?: unknown) =>
+const text = (spec: RenderSpec, output: Schema.Json, input?: Schema.Json) =>
   (renderOutput({ spec, output, input })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)
 
 /** Terminal columns a line takes: the wide (CJK) characters below are two columns each, everything else one. */

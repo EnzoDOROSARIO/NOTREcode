@@ -127,8 +127,7 @@ const setupHeaders = {
 
 const answer = (response: HttpServerResponse.HttpServerResponse) => HttpServerResponse.setHeaders(response, setupHeaders)
 
-const json = (status: number, body: unknown) =>
-  answer(HttpServerResponse.text(JSON.stringify(body), { status, contentType: 'application/json; charset=utf-8' }))
+const json = <A>(status: number, body: A) => answer(HttpServerResponse.text(JSON.stringify(body), { status, contentType: 'application/json; charset=utf-8' }))
 
 const refused = (status: number, error: string, hint: string) => json(status, { error, hint })
 
@@ -142,7 +141,7 @@ const setupApi = (options: {
   readonly plans: Map<string, Plan>
   readonly finish: Deferred.Deferred<void>
 }) => {
-  const call = (operation: string, input: unknown) => options.kernel.invokeEncoded(operation, input).pipe(Effect.mapError(cliErrors.renderError))
+  const call = (operation: string, input: Schema.Json) => options.kernel.invokeEncoded(operation, input).pipe(Effect.mapError(cliErrors.renderError))
   const preview = (review: SetupReview) =>
     review.target === 'installation'
       ? call('config.import', { document: review.document, mode: 'merge' })

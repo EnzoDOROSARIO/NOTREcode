@@ -2,7 +2,7 @@ import { defineBlock } from '@maocode/compositions/blocks'
 import { Effect, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { HookEventSchema } from './format.ts'
-import { HookContributions } from './hooks.ts'
+import { type ActiveHook, HookContributions } from './hooks.ts'
 import { runHook } from './runner.ts'
 
 const CommandParams = Schema.Struct({
@@ -40,7 +40,7 @@ export const commandHookBlock = (options: { readonly cwd: string }) =>
           cwd: options.cwd,
           participants: 'all' as const,
           rewrites: HookContributions.rewriteCache(),
-          run: (_: unknown, payload: Schema.Json) =>
+          run: (_: ActiveHook, payload: Schema.Json) =>
             runHook({ spawner, command: hook.command, cwd: options.cwd, payload, timeoutMs: hook.timeoutMs }).pipe(
               Effect.withSpan('external hook run', { attributes: { hook: hook.id, event: hook.event } }),
             ),

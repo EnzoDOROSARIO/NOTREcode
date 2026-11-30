@@ -265,7 +265,7 @@ export interface PageAction<Message> {
   readonly input: Schema.Top
   readonly readOnly?: boolean
   readonly destructive?: boolean
-  readonly messages: (input: unknown) => ReadonlyArray<Message> | string
+  readonly messages: (input: Schema.Json) => ReadonlyArray<Message> | string
 }
 
 /** Declares a page action: `messages` receives the decoded input, so it sees the Schema's type. */

@@ -125,18 +125,23 @@ const checkPending = (check: typeof Check.Type) =>
 const checkFailing = (check: typeof Check.Type) =>
   check.conclusion === 'FAILURE' || check.conclusion === 'TIMED_OUT' || check.conclusion === 'CANCELLED' || check.state === 'FAILURE' || check.state === 'ERROR'
 
+/** One word for a PR's checks: none, pending while any runs, then failing or passing. */
+const checksWord = (checks: ReadonlyArray<typeof Check.Type>): string => {
+  if (checks.length === 0) return 'none'
+  if (checks.some(checkPending)) return 'pending'
+  return checks.some(checkFailing) ? 'failing' : 'passing'
+}
+
 /** The fields of a PR whose changes are events; small, so it is the cursor itself. */
 const prSnapshot = (view: typeof PrView.Type): Json => {
   const checks = view.statusCheckRollup ?? []
-  const pending = checks.some(checkPending)
-  const failing = checks.some(checkFailing)
   return {
     state: view.state,
     mergedAt: view.mergedAt ?? null,
     review: view.reviewDecision ?? null,
     head: view.headRefOid ?? null,
     comments: view.comments?.length ?? 0,
-    checks: checks.length === 0 ? 'none' : pending ? 'pending' : failing ? 'failing' : 'passing',
+    checks: checksWord(checks),
     url: view.url ?? null,
     title: view.title ?? null,
   }

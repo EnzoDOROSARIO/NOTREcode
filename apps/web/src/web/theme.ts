@@ -13,7 +13,7 @@ export const themeNames = ['default', 'warm', 'contrast'] as const
 export const WebTheme = Schema.Struct({ mode: Schema.Literals(themeModes), name: Schema.Literals(themeNames) })
 export type WebTheme = typeof WebTheme.Type
 
-export const modeLabels: Readonly<Record<WebTheme['mode'], string>> = { system: 'System', light: 'Light', dark: 'Dark' }
+export const modeLabels = { system: 'System', light: 'Light', dark: 'Dark' } satisfies Readonly<Record<WebTheme['mode'], string>>
 
 const storageKey = 'maocode.theme'
 const darkQuery = '(prefers-color-scheme: dark)'
@@ -68,17 +68,25 @@ const onSystemScheme = (listener: () => void): (() => void) => {
   return () => query.removeEventListener('change', listener)
 }
 
+/** The theme a profile's words ask for: a mode, a colour name, or nothing when they name neither. */
+interface ThemeWords {
+  readonly mode?: WebTheme['mode']
+  readonly name?: WebTheme['name']
+}
+
+/** The words that name a theme, in the order their precedence reads: `contrast` wins over `warm`, `warm` over the rest. */
+const themeWords = [
+  ['contrast', 'contrast'],
+  ['warm', 'warm'],
+  ['graphite', 'default'],
+  ['default', 'default'],
+] as const satisfies ReadonlyArray<readonly [string, WebTheme['name']]>
+
 /** Theme words a profile may carry (`"dark"`, `"warm"`, `"light high-contrast"`, `"graphite"`): what they ask, if anything. */
-const fromWords = (text: string): { readonly mode?: WebTheme['mode']; readonly name?: WebTheme['name'] } => {
+const fromWords = (text: string): ThemeWords => {
   const words = text.toLowerCase().split(/[^a-z]+/u)
   const mode = themeModes.find(candidate => words.includes(candidate))
-  const name = words.includes('contrast')
-    ? 'contrast'
-    : words.includes('warm')
-      ? 'warm'
-      : words.includes('graphite') || words.includes('default')
-        ? 'default'
-        : undefined
+  const name = themeWords.find(([word]) => words.includes(word))?.[1]
   return { ...(mode === undefined ? {} : { mode }), ...(name === undefined ? {} : { name }) }
 }
 

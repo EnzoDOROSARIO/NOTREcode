@@ -58,8 +58,13 @@ const recall = (state: EditorState, index: number): EditorState => {
   return { ...state, browsing, buffer, cursor: buffer.length, draft: state.browsing === state.history.length ? state.buffer : state.draft }
 }
 
-/** One key press: the next state and what the REPL must do (redraw, submit the line, leave, complete). */
-const editorStep = (state: EditorState, key: EditorKey): { readonly state: EditorState; readonly action: EditorAction } => {
+/** What one key press produced: the next state and what the REPL must do (redraw, submit the line, leave, complete). */
+interface EditorStep {
+  readonly state: EditorState
+  readonly action: EditorAction
+}
+
+const editorStep = (state: EditorState, key: EditorKey): EditorStep => {
   const before = state.buffer.slice(0, state.cursor)
   const after = state.buffer.slice(state.cursor)
   if (key.ctrl && key.name === 'c') {

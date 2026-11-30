@@ -69,6 +69,17 @@ const asStartError = (error: { readonly _tag: string }) =>
         hint: hintOf(error) ?? 'fix the cause, then run backlog.start again; the claim was released',
       })
 
+/** A child item to create in the same commit as its parent: the parent's own values fill in what the child omits. */
+interface ChildItemSpec {
+  title: string
+  status: string
+  priority: Item['priority']
+  tags: ReadonlyArray<string>
+  parent: string
+  body?: string
+  budgetMicros?: number
+}
+
 export interface BacklogOptions {
   readonly store: Store
   readonly settings: BacklogSettings
@@ -416,15 +427,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           // NOTE: sequential by construction: each child's link points at the child created before it.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- children are minted one by one, ids depend on the previous
           for (const child of input.children) {
-            const spec: {
-              title: string
-              status: string
-              priority: Item['priority']
-              tags: ReadonlyArray<string>
-              parent: string
-              body?: string
-              budgetMicros?: number
-            } = {
+            const spec: ChildItemSpec = {
               title: child.title,
               status: board.columnFor('todo'),
               priority: child.priority ?? parent.priority,

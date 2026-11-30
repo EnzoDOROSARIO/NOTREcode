@@ -9,7 +9,7 @@ import { Schema } from 'effect'
  * `mao references …` command.
  */
 
-export const ReferenceName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,47}$/u)).annotate({
+const ReferenceName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,47}$/u)).annotate({
   description: 'Lower-case name: letters, digits, `.`, `_` and `-`, up to 48 characters.',
 })
 

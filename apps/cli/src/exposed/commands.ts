@@ -1,5 +1,5 @@
 import { Argument, Command, CommandSpec, Flag } from 'effect/cli'
-import { Effect, Option } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { commandGroupAlias, commandGroups } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { remoteFlags, targetOf } from '../remote-flags.ts'
@@ -25,17 +25,23 @@ const noGenerated: Generated = { commands: [] }
 /** Help lists generated commands under their own heading, so a reader sees which commands came from exposure. */
 const generatedHeading = 'GENERATED (exposed operations)'
 
-const scalarFlag = (field: FieldSpec): Flag.Flag<unknown> => {
+/**
+ * What a generated flag carries when it is present: a JSON value (a scalar or a choice's literal), or the whole list a
+ * repeated field collects. `undefined` is the flag the caller left out.
+ */
+type FlagValue = Schema.Json | ReadonlyArray<Schema.Json>
+
+const scalarFlag = (field: FieldSpec): Flag.Flag<Schema.Json> => {
   switch (field.type) {
     case 'integer':
-      return Flag.map(Flag.Int(field.flag), (value): unknown => value)
+      return Flag.map(Flag.Int(field.flag), (value): number => value)
     case 'number':
-      return Flag.map(Flag.Finite(field.flag), (value): unknown => value)
+      return Flag.map(Flag.Finite(field.flag), (value): number => value)
     case 'boolean':
-      return Flag.map(Flag.Boolean(field.flag), (value): unknown => value)
+      return Flag.map(Flag.Boolean(field.flag), (value): boolean => value)
     case 'choice': {
       const [first, ...rest] = field.choices
-      return first === undefined ? Flag.String(field.flag) : Flag.map(Flag.Literals(field.flag, [first, ...rest]), (value): unknown => value)
+      return first === undefined ? Flag.String(field.flag) : Flag.map(Flag.Literals(field.flag, [first, ...rest]), (value): string => value)
     }
     case 'string':
     case 'json':
@@ -44,18 +50,20 @@ const scalarFlag = (field: FieldSpec): Flag.Flag<unknown> => {
 }
 
 /** Every flag is optional on the command line: `--input` may carry the value; the handler checks what is required. */
-export const flagOf = (field: FieldSpec, aliases: ReadonlyArray<string>, allowMissing = true): Flag.Flag<unknown> => {
-  const described = (flag: Flag.Flag<unknown>) =>
+export const flagOf = (field: FieldSpec, aliases: ReadonlyArray<string>, allowMissing = true): Flag.Flag<FlagValue | undefined> => {
+  const described = (flag: Flag.Flag<FlagValue | undefined>) =>
     aliases.reduce(
       (named, alias) => Flag.withAlias(named, alias),
       Flag.withDescription(flag, `${field.required ? '(required) ' : ''}${field.description}`.trim()),
     )
   if (field.repeated)
     return described(
-      Flag.map(Flag.atLeast(scalarFlag(field), field.required && !allowMissing ? 1 : 0), (values): unknown => (values.length === 0 ? undefined : values)),
+      Flag.map(Flag.atLeast(scalarFlag(field), field.required && !allowMissing ? 1 : 0), (values): ReadonlyArray<Schema.Json> | undefined =>
+        values.length === 0 ? undefined : values,
+      ),
     )
   if (field.required && !allowMissing) return described(scalarFlag(field))
-  return described(Flag.map(Flag.optional(scalarFlag(field)), (value): unknown => Option.getOrUndefined(value)))
+  return described(Flag.map(Flag.optional(scalarFlag(field)), (value): FlagValue | undefined => Option.getOrUndefined(value)))
 }
 
 const fieldKey = (index: number) => `field${index}`
@@ -63,7 +71,7 @@ const fieldKey = (index: number) => `field${index}`
 const argumentKey = (index: number) => `argument${index}`
 
 interface LeafValues {
-  readonly fields: Readonly<Record<string, unknown>>
+  readonly fields: Readonly<Record<string, FlagValue | undefined>>
   /** Positional values by `argumentKey`: a string, an array (variadic) or nothing. */
   readonly arguments: Readonly<Record<string, Option.Option<string> | ReadonlyArray<string>>>
   readonly input: Option.Option<string>

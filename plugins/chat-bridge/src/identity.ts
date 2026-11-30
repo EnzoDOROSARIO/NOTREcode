@@ -129,8 +129,11 @@ const linkRefused = (reason: LinkRefusalReason): LinkRefused => {
 /** The link rows, as pure decisions: what a code still does, who an actor is, and who a code would link. */
 export class ChatLinks {
   /** `live` can still be claimed; only a used, unrevoked row links afterwards. */
-  static readonly state = (link: ChatLink, now: number): LinkState =>
-    link.revokedAt !== null ? 'revoked' : link.usedAt !== null ? 'used' : now >= link.expiresAt ? 'expired' : 'live'
+  static readonly state = (link: ChatLink, now: number): LinkState => {
+    if (link.revokedAt !== null) return 'revoked'
+    if (link.usedAt !== null) return 'used'
+    return now >= link.expiresAt ? 'expired' : 'live'
+  }
 
   /**
    * Claim a code from the DM it arrived in. The actor must match the link's own actor exactly, so a code pasted into

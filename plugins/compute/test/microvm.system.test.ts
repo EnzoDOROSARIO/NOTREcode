@@ -302,7 +302,7 @@ const hostOptions = (dir: Scratch, host: Effect.Success<ReturnType<typeof fakeHo
 })
 
 /** What a channel prints for one call: the exposure's render spec over the real output. */
-const printed = (operation: string, output: unknown, input: unknown) => {
+const printed = (operation: string, output: Schema.Json | undefined, input: Schema.Json | undefined) => {
   const spec = operation === microvmProbe.id ? (microvmExposures[0]?._tag === 'Tool' ? microvmExposures[0].render : undefined) : computeRender(operation)
   const rendered = spec === undefined ? undefined : renderOutput({ spec, output, input })
   return (rendered?.lines ?? []).map(line => (line.status ? `! ${line.text}` : line.text)).join('\n')
@@ -586,7 +586,7 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
           for (const token of issued) assert.notInclude(log, token)
           yield* record(
             'compute-microvm-fork.txt',
-            `$ mao compute microvm probe\n${printed(microvmProbe.id, [probed], {})}\n\n$ mao compute fork base --count 2\n${printed(computeFork.id, copies, { machineId: 'base', count: 2 })}\n`,
+            `$ mao compute microvm probe\n${printed(microvmProbe.id, probed === undefined ? [] : [probed], {})}\n\n$ mao compute fork base --count 2\n${printed(computeFork.id, copies, { machineId: 'base', count: 2 })}\n`,
           )
         }),
       ),

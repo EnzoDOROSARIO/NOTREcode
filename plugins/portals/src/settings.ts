@@ -43,7 +43,7 @@ export interface PortalsSettings {
   readonly publishCommand: string | undefined
 }
 
-export const portalsDefaults = {
+const portalsDefaults = {
   defaultTtlSeconds: 8 * 60 * 60,
   maxTtlSeconds: 7 * 24 * 60 * 60,
   panel: true,

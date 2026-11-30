@@ -15,7 +15,7 @@ export interface OutputShape {
 export class Output extends Context.Service<Output, OutputShape>()('maocode/cli/Output') {}
 
 /** Pretty JSON for unary results; operation outputs are already JSON-encodable (the kernel encoded them). */
-const prettyJson = (value: unknown) => JSON.stringify(value, null, 2)
+const prettyJson = <A>(value: A) => JSON.stringify(value, null, 2)
 
 /**
  * Which presentation this invocation asked for, decided once for every result: JSON wins over quiet (a script asked for
@@ -30,7 +30,7 @@ const outputMode = (settings: CliSettingsShape): OutputMode => (settings.json ? 
  * Prints a unary result: with `--json` the bare value (what `jq` sees is the operation's contract, no wrapper);
  * otherwise the command's human rendering, which `--quiet` suppresses.
  */
-export const render = <E, R>(value: unknown, human: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Output> =>
+export const render = <E, R, A>(value: A, human: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Output> =>
   Effect.gen(function* () {
     const mode = outputMode(yield* CliSettings)
     const out = yield* Output
@@ -40,7 +40,7 @@ export const render = <E, R>(value: unknown, human: Effect.Effect<void, E, R>): 
   })
 
 /** One stream element: a compact JSON line with `--json` (JSONL), the human rendering otherwise, and nothing when quiet. */
-export const renderElement = <E, R>(value: unknown, human: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Output> =>
+export const renderElement = <E, R, A>(value: A, human: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Output> =>
   Effect.gen(function* () {
     const mode = outputMode(yield* CliSettings)
     const out = yield* Output

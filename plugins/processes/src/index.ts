@@ -1,1 +1,1 @@
-export { processesPlugin, type ProcessesOptions } from './plugin.ts'
+export { processesPlugin } from './plugin.ts'

@@ -16,6 +16,18 @@ import { stripTypeScriptTypes } from 'node:module'
 // oxlint-disable-next-line no-restricted-imports -- sandbox child only: V8 contexts have no Effect equivalent
 import { createContext, Script } from 'node:vm'
 
+/** A JSON value: the only payload the bridge carries, in both directions. */
+type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }
+
+/** One call's failure, as the host encodes it for `OperationError`. */
+interface CallFailure {
+  readonly tag: string
+  readonly operationId: string
+  readonly message: string
+  readonly data: Json
+}
+
+/** The first line the host writes: the program's source, and what its `api` exposes. */
 interface StartMessage {
   readonly t: 'start'
   readonly code: string
@@ -23,9 +35,14 @@ interface StartMessage {
   readonly limits: { readonly maxLogBytes: number; readonly maxResultBytes: number }
 }
 
+/** Every line after it: the settled reply for one call, so the program's promise resolves or rejects. */
+type ReplyMessage =
+  | { readonly t: 'reply'; readonly id: number; readonly ok: true; readonly value: Json }
+  | { readonly t: 'reply'; readonly id: number; readonly ok: false; readonly error: CallFailure }
+
 interface Bridge {
   readonly receive: (text: string) => void
-  readonly start: (program: () => Promise<unknown>) => void
+  readonly start: (program: () => Promise<Json | undefined>) => void
 }
 
 const host = globalThis.process
@@ -48,8 +65,11 @@ for (const name of ['process', 'Buffer', 'fetch', 'WebSocket', 'EventSource', 'R
  */
 const prelude = (send: (text: string) => void, setupText: string): Bridge => {
   'use strict'
+  // This prelude is compiled into the V8 context: it closes over nothing and the child may read only this file, so it
+  // cannot import a Schema. JSON.parse is the whole decoder here.
+  // oxlint-disable-next-line maocode/no-direct-json-parse -- no imports exist inside the V8 context.
   const setup: { operations: Array<string>; limits: { maxLogBytes: number; maxResultBytes: number } } = JSON.parse(setupText)
-  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>()
+  const pending = new Map<number, { resolve: (value: Json) => void; reject: (error: OperationError) => void }>()
   const logs: Array<string> = []
   let logBytes = 0
   let truncated = false
@@ -59,8 +79,8 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
   class OperationError extends Error {
     readonly tag: string
     readonly operationId: string
-    readonly data: unknown
-    constructor(error: { tag: string; operationId: string; message: string; data: unknown }) {
+    readonly data: Json
+    constructor(error: CallFailure) {
       super(error.message)
       this.name = 'OperationError'
       this.tag = error.tag
@@ -69,21 +89,28 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
     }
   }
 
-  const show = (value: unknown): string => {
-    if (typeof value === 'string') return value
-    if (value instanceof Error) return `${value.name}: ${value.message}`
-    try {
-      return JSON.stringify(value) ?? String(value)
-    } catch {
-      return String(value)
-    }
-  }
+  /**
+   * The arguments of one console call as text: JSON where a value is JSON, a thrown value's own text otherwise, and
+   * never a throw of its own.
+   */
+  const shown = (values: ReadonlyArray<unknown>): string =>
+    values
+      .map(value => {
+        if (typeof value === 'string') return value
+        if (value instanceof Error) return `${value.name}: ${value.message}`
+        try {
+          return JSON.stringify(value) ?? String(value)
+        } catch {
+          return String(value)
+        }
+      })
+      .join(' ')
 
   const log =
     (level: string) =>
     (...values: Array<unknown>) => {
       if (truncated) return
-      const line = (level === 'log' ? '' : `${level}: `) + values.map(show).join(' ')
+      const line = (level === 'log' ? '' : `${level}: `) + shown(values)
       const room = setup.limits.maxLogBytes - logBytes
       if (line.length + 1 > room) {
         truncated = true
@@ -95,27 +122,27 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
       logs.push(line)
     }
 
-  const call = (operationId: string, input: unknown) =>
-    new Promise((resolve, reject) => {
+  const call = (operationId: string, input: Json | undefined) =>
+    new Promise<Json>((resolve, reject) => {
       const id = ++nextId
       let text: string
       try {
         text = JSON.stringify({ t: 'call', id, operationId, input: input === undefined ? {} : input })
       } catch (error) {
-        reject(new TypeError(`the input of ${operationId} is not JSON: ${show(error)}`))
+        reject(new TypeError(`the input of ${operationId} is not JSON: ${shown([error])}`))
         return
       }
       pending.set(id, { resolve, reject })
       send(text)
     })
 
-  const api: Record<string, Record<string, (input?: unknown) => Promise<unknown>>> = {}
+  const api: Record<string, Record<string, (input?: Json) => Promise<Json>>> = {}
   for (const operationId of setup.operations) {
     const dot = operationId.indexOf('.')
     const namespace = dot < 0 ? operationId : operationId.slice(0, dot)
     const method = dot < 0 ? 'call' : operationId.slice(dot + 1)
     const methods = api[namespace] ?? {}
-    methods[method] = (input?: unknown) => call(operationId, input)
+    methods[method] = (input?: Json) => call(operationId, input)
     api[namespace] = methods
   }
   for (const methods of Object.values(api)) Object.freeze(methods)
@@ -140,7 +167,7 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
       try {
         text = JSON.stringify(outcome.value)
       } catch (error) {
-        text = JSON.stringify(`[the returned value is not JSON: ${show(error)}]`)
+        text = JSON.stringify(`[the returned value is not JSON: ${shown([error])}]`)
       }
       if (text === undefined) text = 'null'
       if (text.length > setup.limits.maxResultBytes) {
@@ -155,7 +182,7 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
     const isObject = typeof error === 'object' && error !== null
     const failure = {
       name: isObject && 'name' in error && typeof error.name === 'string' ? error.name : 'Error',
-      message: isObject && 'message' in error && typeof error.message === 'string' ? error.message : show(error),
+      message: isObject && 'message' in error && typeof error.message === 'string' ? error.message : shown([error]),
       line: lineOf(error),
       tag: error instanceof OperationError ? error.tag : null,
     }
@@ -164,7 +191,8 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
 
   return {
     receive: text => {
-      const reply: { id: number; ok: boolean; value?: unknown; error?: { tag: string; operationId: string; message: string; data: unknown } } = JSON.parse(text)
+      // oxlint-disable-next-line maocode/no-direct-json-parse -- inside the V8 context, which holds no imports (see setupText above).
+      const reply: ReplyMessage = JSON.parse(text)
       const entry = pending.get(reply.id)
       if (entry === undefined) return
       pending.delete(reply.id)
@@ -204,7 +232,7 @@ const begin = (message: StartMessage): Bridge | undefined => {
     fail('SyntaxError', error instanceof Error ? error.message : String(error))
     return undefined
   }
-  let program: () => Promise<unknown>
+  let program: () => Promise<Json | undefined>
   try {
     program = new Script(source, { filename: 'program.ts' }).runInContext(context)
   } catch (error) {
@@ -227,6 +255,7 @@ stdin.on('data', (chunk: string) => {
       bridge.receive(line)
       continue
     }
+    // oxlint-disable-next-line maocode/no-direct-json-parse -- the child is spawned with --allow-fs-read of this file only, so it cannot import a Schema.
     const message: StartMessage = JSON.parse(line)
     bridge = begin(message)
   }

@@ -23,7 +23,11 @@ const reconnect: RuntimeSetting = { apply: 'reconnect' }
  * Every runtime key and how a running process applies it. Few are `restart`, each with its reason: the storage they
  * name is open for the life of the process, or entry points captured them before the first generation.
  */
-export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
+interface RuntimeSettingTable {
+  readonly [key: string]: RuntimeSetting
+}
+
+export const runtimeSettings: RuntimeSettingTable = {
   'plugins.load': {
     apply: 'restart',
     restart: {

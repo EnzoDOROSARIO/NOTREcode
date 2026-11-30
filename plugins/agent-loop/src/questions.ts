@@ -206,12 +206,12 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
     const outcomeOf = (question: Question): AskOutcome => {
       const selected = question.answer?.selected ?? []
       const custom = question.answer?.custom ?? null
-      const notes: Record<Question['status'], string> = {
+      const notes = {
         answered: `The user answered${selected.length === 0 ? '' : `: ${selected.join(', ')}`}${custom === null ? '' : ` (“${custom}”)`}.`,
         skipped: 'The user skipped the question: continue without it and do not ask it again.',
         expired: 'No answer before the question expired: continue with what the answer does not block, and say what still needs the user’s decision.',
         pending: 'Still waiting for the answer.',
-      }
+      } satisfies Record<Question['status'], string>
       const note = notes[question.status]
       return { questionId: question.id, status: question.status, selected, custom, note }
     }

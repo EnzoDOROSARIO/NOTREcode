@@ -52,7 +52,7 @@ const Created = Schema.Struct({ id: Schema.String, title: Schema.String })
  * What an action changed, in a few words (dogfooding F12: `✓ Adopt logins` said neither which logins nor, for `✓ Use
  * this model`, which model): the answers it ran with, and the accounts or thread its output names.
  */
-const describeRun = (label: string, answers: Readonly<Record<string, string>>, output: unknown) => {
+const describeRun = (label: string, answers: Readonly<Record<string, string>>, output: Schema.Json) => {
   const chosen = Object.values(answers).filter(answer => answer !== '')
   const adopted = Schema.decodeUnknownOption(Adopted)(output)
   const created = Schema.decodeUnknownOption(Created)(output)

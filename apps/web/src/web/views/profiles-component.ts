@@ -208,8 +208,15 @@ const styles = {
   ),
 }
 
-/** How a person reads `selectedBy` (the runtime's `ProfileSelectedBy`). */
-const selectedByText: Readonly<Record<string, string>> = {
+/**
+ * How a person reads `selectedBy` (the runtime's `ProfileSelectedBy`), keyed by any tag: a value this build does not
+ * know shows its own tag.
+ */
+interface SelectedByWords {
+  readonly [selectedBy: string]: string
+}
+
+const selectedByText: SelectedByWords = {
   invocation: 'chosen with --profile or MAOCODE_PROFILE',
   installation: 'the installation default',
   'installation-project': 'the installation default for this project',

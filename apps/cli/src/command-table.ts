@@ -74,7 +74,11 @@ const ops = (...operations: ReadonlyArray<string>): CommandTarget => ({ kind: 'o
 const local = (action: string): CommandTarget => ({ kind: 'local', action })
 
 /** Group nodes have no handler of their own (except `ops`, whose bare form lists the registry). */
-export const commandGroups: Readonly<Record<string, string>> = {
+interface CommandGroupDescriptions {
+  readonly [group: string]: string
+}
+
+export const commandGroups: CommandGroupDescriptions = {
   threads: 'Threads and their messages.',
   'threads remote': 'Threads another installation shared with a participant whose key lives here.',
   agents: 'Agents: the configured presets with their model, approval mode and tools.',

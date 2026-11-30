@@ -107,7 +107,7 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
   return { _tag: 'Spec', spec }
 }
 
-const examples: Readonly<Record<WakeInput['on'], string>> = {
+const examples = {
   timer: '30m',
   cron: '"0 9 * * 1-5"',
   run: 'a run id from runs.list',
@@ -119,4 +119,4 @@ const examples: Readonly<Record<WakeInput['on'], string>> = {
   script: './check.sh',
   pr: 'astahmer/maocode#12',
   webhook: 'github',
-}
+} satisfies Readonly<Record<WakeInput['on'], string>>

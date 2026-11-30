@@ -287,17 +287,18 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
   }))
   const aliasCount = new Map<string, number>()
   for (const each of ownAliases) for (const alias of each.aliases) aliasCount.set(alias.join(' '), (aliasCount.get(alias.join(' ')) ?? 0) + 1)
+  /** Why an alias cannot be exposed, checked in the order the refusal is worded for the user. */
+  const aliasRefusal = (spelled: string): string | undefined => {
+    if (written.paths.has(spelled)) return `\`mao ${spelled}\` is a hand-written command`
+    if (primaries.has(spelled)) return `\`mao ${spelled}\` is another command's path`
+    if ((aliasCount.get(spelled) ?? 0) > 1) return `\`mao ${spelled}\` is an alias of more than one command`
+    return undefined
+  }
   const placed = ownAliases.map(each => ({
     ...each,
     aliases: each.aliases.filter(alias => {
       const spelled = alias.join(' ')
-      const reason = written.paths.has(spelled)
-        ? `\`mao ${spelled}\` is a hand-written command`
-        : primaries.has(spelled)
-          ? `\`mao ${spelled}\` is another command's path`
-          : (aliasCount.get(spelled) ?? 0) > 1
-            ? `\`mao ${spelled}\` is an alias of more than one command`
-            : undefined
+      const reason = aliasRefusal(spelled)
       if (reason !== undefined) drop(each.operation, alias, reason, `mao ${each.path.join(' ')}`)
       return reason === undefined
     }),

@@ -11,7 +11,7 @@ export interface Evaluates {
 }
 
 /** One tool as the page registered it, without its `execute` function: what `page.tools` reports. */
-export const ToolSummary = Schema.Struct({
+const ToolSummary = Schema.Struct({
   name: Schema.String,
   title: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
@@ -19,7 +19,7 @@ export const ToolSummary = Schema.Struct({
   readOnly: Schema.Boolean,
   consequential: Schema.Boolean,
 })
-export type ToolSummary = typeof ToolSummary.Type
+type ToolSummary = typeof ToolSummary.Type
 
 /** What a tool answered: MCP's `CallToolResult`, as the bridge returns it. */
 export const ToolAnswer = Schema.Struct({
@@ -51,12 +51,15 @@ interface RegisteredTool {
   readonly name: string
   readonly title?: string
   readonly description?: string
-  readonly inputSchema?: unknown
+  readonly inputSchema?: typeof Schema.Json.Type
   readonly annotations?: { readonly readOnlyHint?: boolean; readonly consequentialHint?: boolean }
 }
 
-/** Runs in the page (Playwright serializes it alone, so it closes over nothing). */
-const inPage = async (request: Request): Promise<unknown> => {
+/**
+ * Runs in the page (Playwright serializes it alone, so it closes over nothing). It answers with registered names, with
+ * the tools as summaries, or with the called tool's own answer: JSON either way, which the caller decodes.
+ */
+const inPage = async (request: Request): Promise<typeof Schema.Json.Type> => {
   const context: unknown = 'modelContext' in document ? document.modelContext : 'modelContext' in navigator ? navigator.modelContext : undefined
   if (!(context instanceof EventTarget) || !('getTools' in context) || typeof context.getTools !== 'function' || !('executeTool' in context))
     throw new Error('this page has no document.modelContext: launch Chromium with --enable-blink-features=WebMCP, or opt into the MCP-B polyfill')

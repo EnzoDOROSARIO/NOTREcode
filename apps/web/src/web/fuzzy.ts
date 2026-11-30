@@ -18,9 +18,6 @@ const scoreOf = (query: string, text: string): number | null => {
   return score
 }
 
-/** Whether every character of `query` appears in `text`, in order. */
-export const fuzzyMatch = (query: string, text: string): boolean => scoreOf(query, text) !== null
-
 /** The items whose text fuzzy-matches `query`, best match first; the input order holds for an empty query. */
 export const fuzzyRank = <Item>(items: ReadonlyArray<Item>, query: string, textOf: (item: Item) => string): ReadonlyArray<Item> => {
   if (query.trim() === '') return items

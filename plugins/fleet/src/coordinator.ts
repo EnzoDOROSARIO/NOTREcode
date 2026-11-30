@@ -149,6 +149,21 @@ export const streamsUnsupported = (workerId: string, capabilities: WorkerCapabil
 
 const nodeListen = (input: ListenInput) => NodeSocketServer.makeWebSocket({ port: input.port, host: input.host, maxPayload: input.maxPayloadBytes })
 
+/** Why an enrollment is refused, if it is: an unknown or expired token, a token bound to another worker, a live worker id. */
+const enrollmentRefusal = (options: {
+  readonly issued: IssuedToken | undefined
+  readonly existing: WorkerSession | undefined
+  readonly workerId: string
+  readonly now: number
+}): string | undefined => {
+  if (options.issued === undefined || options.issued.expiresAt < options.now)
+    return 'enrollment token unknown or expired; ask the coordinator for a fresh one (fleet.enroll) and rejoin'
+  if (options.issued.workerId !== undefined && options.issued.workerId !== options.workerId)
+    return `this enrollment token is bound to worker ${options.issued.workerId}; start the worker with that id or ask for a fresh token`
+  if (options.existing?.status === 'live') return `worker id ${options.workerId} is already connected; start the worker with a unique id`
+  return undefined
+}
+
 const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
   address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
 
@@ -182,14 +197,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     Effect.suspend(() => {
       const issued = tokens.get(message.token)
       const existing = sessions.get(message.workerId)
-      const reason =
-        issued === undefined || issued.expiresAt < Date.now()
-          ? 'enrollment token unknown or expired; ask the coordinator for a fresh one (fleet.enroll) and rejoin'
-          : issued.workerId !== undefined && issued.workerId !== message.workerId
-            ? `this enrollment token is bound to worker ${issued.workerId}; start the worker with that id or ask for a fresh token`
-            : existing?.status === 'live'
-              ? `worker id ${message.workerId} is already connected; start the worker with a unique id`
-              : undefined
+      const reason = enrollmentRefusal({ issued, existing, workerId: message.workerId, now: Date.now() })
       if (reason !== undefined) {
         publish({ _tag: 'EnrollmentDenied', workerId: message.workerId, reason })
         return Effect.as(Effect.andThen(connection.send({ _tag: 'Denied', reason }), connection.close(1008, 'enrollment denied')), undefined)

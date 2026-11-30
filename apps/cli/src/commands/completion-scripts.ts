@@ -9,7 +9,7 @@ type Shell = (typeof shells)[number]
  * `mao __complete` answers. Nothing is generated ahead of time, so a plugin's operation or a new thread id is
  * completable as soon as it exists.
  */
-const scripts: Readonly<Record<Shell, string>> = {
+const scripts = {
   bash: `# mao completion for bash. Install: mao completions bash > ~/.local/share/bash-completion/completions/mao
 _mao_complete() {
   local IFS=$'\\n'
@@ -43,6 +43,6 @@ function __mao_complete
 end
 complete -c mao -f -a '(__mao_complete)'
 `,
-}
+} satisfies Readonly<Record<Shell, string>>
 
 export const printScript = (shell: Shell) => Effect.flatMap(Output, out => out.write(scripts[shell]))

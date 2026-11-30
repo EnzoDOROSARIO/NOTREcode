@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { Codecs } from './codecs.ts'
 import { InvalidInput, type InvokeError, OperationFailed, type WireError } from './errors.ts'
 import { errorHints } from './hints.ts'
@@ -11,16 +11,19 @@ const decodeInput = (operation: AnyOperation, input: unknown) =>
     ),
   )
 
-const encodeOutput = (operation: AnyOperation, output: unknown) => Schema.encodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.orDie)
+/** The encoded form of an operation's output: canonical JSON, which is what every transport reads. */
+const encodeOutput = <O>(operation: { readonly output: Schema.Codec<O, unknown> }, output: O) =>
+  Schema.encodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.orDie)
 
 const kernelErrorTags = new Set(['OperationDenied', 'ApprovalRequired', 'ResolutionError', 'InvalidInput', 'PlanDrift'])
 
 const isKernelError = (error: unknown): error is InvokeError =>
   typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' && kernelErrorTags.has(error._tag)
 
+const ErrorHint = Schema.Struct({ hint: Schema.optionalKey(Schema.String) })
+
 /** An operation's own error usually names its recovery path; the wire envelope repeats it so every reader sees one. */
-const hintOf = (encoded: unknown): string | undefined =>
-  typeof encoded === 'object' && encoded !== null && 'hint' in encoded && typeof encoded.hint === 'string' ? encoded.hint : undefined
+const hintOf = (encoded: Schema.Json): string | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(ErrorHint)(encoded))?.hint
 
 /** Kernel errors cross as themselves; an operation's own failure is encoded with its error Schema. */
 const toWire = (operation: AnyOperation, error: unknown): Effect.Effect<WireError> => {

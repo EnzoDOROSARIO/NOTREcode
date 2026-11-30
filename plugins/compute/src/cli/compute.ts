@@ -32,7 +32,7 @@ const urlFlag = Schema.optionalKey(
 const targetOf = (flags: { readonly url?: string | undefined }): ServerTarget => (flags.url === undefined ? {} : { url: flags.url })
 
 /** Prints an output with the operation's exposure rendering, the same text the TUI and the web palette show. */
-const printed = (operation: string, output: unknown, input: unknown) =>
+const printed = <O, I>(operation: string, output: O, input: I) =>
   Effect.gen(function* () {
     const out = yield* Output
     const spec = computeRender(operation)

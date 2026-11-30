@@ -5,7 +5,7 @@ import { HookGroup } from './format.ts'
 export class HooksFailure extends Schema.TaggedError<HooksFailure>()('HooksFailure', { message: Schema.String, hint: Schema.String }) {}
 
 /** Where hooks are read from: maocode's own files, a project's Claude Code settings, a project's Codex hooks. */
-export const HookSourceKind = Schema.Literals(['maocode', 'claude', 'codex'])
+const HookSourceKind = Schema.Literals(['maocode', 'claude', 'codex'])
 
 export const ExternalHooksSettings = Schema.Struct({
   /** Which files to read. Default `["maocode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.maocode/hooks.json`. */
@@ -31,9 +31,9 @@ export const ExternalHooksSettings = Schema.Struct({
 })
 export type ExternalHooksSettings = typeof ExternalHooksSettings.Type
 
-export const HookStatus = Schema.Literals(['active', 'pending', 'unsupported', 'untrusted'])
+const HookStatus = Schema.Literals(['active', 'pending', 'unsupported', 'untrusted'])
 
-export const HookRow = Schema.Struct({
+const HookRow = Schema.Struct({
   id: Schema.String,
   event: Schema.String,
   matcher: Schema.String,

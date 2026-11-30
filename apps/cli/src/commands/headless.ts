@@ -284,7 +284,7 @@ export const runHeadless = (options: HeadlessOptions) => {
             )
           if (expanded.attached.length > 0 && format === 'text') yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
 
-          const result = (outcome: TurnOutcome | undefined, failure: CliFailure | undefined, structured: unknown, answer: string) =>
+          const result = <S>(outcome: TurnOutcome | undefined, failure: CliFailure | undefined, structured: S, answer: string) =>
             Effect.gen(function* () {
               const usage = yield* usageOf(kernel, thread.id, startedAt)
               const state = outcome?.run.state ?? 'failed'
@@ -397,8 +397,8 @@ const stateFailure = (outcome: TurnOutcome) => {
   )
 }
 
-/** The event's own fields for a stream-json line (its `type` is already on the line). */
-const payloadOf = (emitted: Emitted): Record<string, unknown> => {
+/** The event's own fields for a stream-json line (its `type` is already on the line); every event names its own. */
+const payloadOf = (emitted: Emitted) => {
   const event = emitted.event
   switch (event.type) {
     case 'step_start':

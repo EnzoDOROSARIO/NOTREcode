@@ -12,7 +12,7 @@ import { keepSideEffects } from './src/bundle.ts'
  *
  * Nothing here runs against a real account without credentials. See README.md for the exact commands.
  */
-export const ThreadsWorker = Cloudflare.Worker('MaocodeThreads', {
+const ThreadsWorker = Cloudflare.Worker('MaocodeThreads', {
   main: './src/worker.ts',
   compatibility: { date: '2026-11-01' },
   build: { input: { treeshake: { moduleSideEffects: keepSideEffects } } },

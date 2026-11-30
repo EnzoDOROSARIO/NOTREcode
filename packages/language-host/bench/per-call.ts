@@ -32,7 +32,7 @@ const native = definePlugin({
   ]),
 })
 
-const measure = (calls: number, kernel: KernelShape, operation: string, input: unknown) =>
+const measure = <I>(calls: number, kernel: KernelShape, operation: string, input: I) =>
   Effect.gen(function* () {
     for (let index = 0; index < warmup; index++) yield* kernel.invokeEncoded(operation, input)
     const start = yield* Clock.currentTimeNanos

@@ -231,10 +231,10 @@ const renderedFailure = (error: WireError | CliFailure): CliFailure => (Schema.i
  * names what failed, not the operation it called (`ThreadNotFound (thread nope)`), and the local call paths render the
  * same way, so one command reads the same whether it ran here or on the server.
  */
-export const invokeServer = <O>(
+export const invokeServer = <O, I>(
   target: ServerTarget,
   operation: Pick<AnyOperation, 'id'> & { readonly output: Schema.Codec<O, unknown> },
-  input: unknown,
+  input: I,
   /**
    * How a wire failure renders. A generated command or a caller-less handler names what failed without the operation id
    * (`ThreadNotFound (thread nope)`); `ops run` and `mao tool` keep the id they were told to call (`renderWireError`),

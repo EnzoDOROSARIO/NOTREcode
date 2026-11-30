@@ -7,7 +7,7 @@ const mutates = 'Mutates running processes: runs only when the user asked for th
 export const processStatuses = ['running', 'exited', 'failed', 'stopped', 'orphaned'] as const
 
 /** What the supervisor does when the process exits: nothing, only on a nonzero exit, or always. */
-export const restartPolicies = ['never', 'on-failure', 'always'] as const
+const restartPolicies = ['never', 'on-failure', 'always'] as const
 
 export const ProcessName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 /** Named ports are exported to the process as `MAOCODE_PORT_<NAME>`; `workspaces.recipe` allocates them per workspace. */

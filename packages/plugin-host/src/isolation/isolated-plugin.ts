@@ -83,8 +83,11 @@ const keepTail = (limit: number) => {
   }
 }
 
-/** `around`'s `next` / `impl`'s `previous` as the kernel hands them over: unary here, since streaming ones are refused at load. */
-type NextRun = (input: unknown) => Effect.Effect<unknown, unknown, Kernel> | Stream.Stream<unknown, unknown, Kernel>
+/**
+ * `around`'s `next` / `impl`'s `previous` as the kernel hands them over: the next an erased `wrap` receives and returns,
+ * unary here, since streaming ones are refused at load.
+ */
+type NextRun = ReturnType<Extract<Contribution['spec'], { readonly phase: 'around' }>['wrap']>
 
 const isStreamingKind = (kind: string) => kind === 'stream' || kind === 'subscription'
 
@@ -449,7 +452,7 @@ export const makeIsolatedPlugin = (options: {
             return bind({
               ...base,
               phase: 'admit',
-              guard: (input: unknown) =>
+              guard: input =>
                 unary(meta, operation =>
                   Effect.gen(function* () {
                     const exit = yield* call(index, { _tag: 'Guard', input: yield* Effect.orDie(Codec.encodeValue(operation.input, input)) }, Option.none())
@@ -465,7 +468,7 @@ export const makeIsolatedPlugin = (options: {
             return bind({
               ...ordered,
               phase: 'prepare',
-              map: (input: unknown) =>
+              map: input =>
                 unary(meta, operation =>
                   Effect.flatMap(Effect.orDie(Codec.encodeValue(operation.input, input)), json =>
                     Effect.flatMap(call(index, { _tag: 'Prepare', input: json }, Option.none()), exit => settle(exit, operation.input, operation.error)),
@@ -476,7 +479,7 @@ export const makeIsolatedPlugin = (options: {
             return bind({
               ...ordered,
               phase: 'around',
-              wrap: (next: NextRun) => (input: unknown) =>
+              wrap: (next: NextRun) => input =>
                 unary(meta, operation =>
                   Effect.gen(function* () {
                     const json = yield* Effect.orDie(Codec.encodeValue(operation.input, input))
@@ -490,7 +493,7 @@ export const makeIsolatedPlugin = (options: {
               phase: 'impl',
               ...(meta.strength === undefined ? {} : { strength: meta.strength }),
               ...(meta.overrides === undefined ? {} : { overrides: meta.overrides }),
-              run: (input: unknown, previous: Option.Option<NextRun>) =>
+              run: (input, previous: Option.Option<NextRun>) =>
                 unary(meta, operation =>
                   Effect.gen(function* () {
                     const json = yield* Effect.orDie(Codec.encodeValue(operation.input, input))
@@ -507,7 +510,7 @@ export const makeIsolatedPlugin = (options: {
             return bind({
               ...ordered,
               phase: 'finalize',
-              map: (output: unknown, input: unknown) =>
+              map: (output, input) =>
                 unary(meta, operation =>
                   Effect.gen(function* () {
                     const encoded = {

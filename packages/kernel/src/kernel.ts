@@ -3,7 +3,7 @@ import { type ApprovalIssuerShape, makeApprovalIssuer } from './approval.ts'
 import { IssuerClaimRef, makeIssuerClaim } from './approval-claim.ts'
 import { ArrangementSlotRef, type ArrangementSpec, rearrangeSpec } from './arrangement.ts'
 import { EncodedBoundary } from './boundary.ts'
-import { erase } from './erase.ts'
+import { erase, type ErasedValue } from './erase.ts'
 import type { Contribution, EachContribution } from './contribution.ts'
 import { GenerationRejected, generationRejectedMessage, type InvokeError, PlanDrift, ResolutionError, resolutionError } from './errors.ts'
 import { errorHints } from './hints.ts'
@@ -596,7 +596,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
      * The plan `operation` would get if `arrangement` replaced every arrangement of the current generation, compiled from
      * what the plugins registered and validated like a generation build, without swapping or caching anything.
      */
-    const previewArranged = (operation: AnyOperation, invocation: Invocation, input: unknown, arrangement: ArrangementSpec) => {
+    const previewArranged = (operation: AnyOperation, invocation: Invocation, input: ErasedValue, arrangement: ArrangementSpec) => {
       const raw = new Map([[operation.id, current.raw.get(operation.id) ?? emptyList]])
       const arranged = applyArrangements(raw, [arrangement])
       const errors = validate(current.operations, arranged.contributions, scopes)

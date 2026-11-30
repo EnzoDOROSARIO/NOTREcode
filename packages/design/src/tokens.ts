@@ -176,7 +176,7 @@ type SemanticColorName = keyof typeof defaultColors
 type SchemePair = readonly [light: string, dark: string]
 
 /** Warm: stone neutrals and a terracotta accent, after the dshfiles "paper" look; status colors stay the default's. */
-const warmColors: Readonly<Record<SemanticColorName, SchemePair>> = {
+const warmColors = {
   ...defaultColors,
   bg: ['colors.$stone-25', 'colors.$umber-900'],
   'bg-sidebar': ['colors.$stone-50', 'colors.$umber-950'],
@@ -199,10 +199,10 @@ const warmColors: Readonly<Record<SemanticColorName, SchemePair>> = {
   'accent-subtle': ['colors.$clay-50', 'colors.$clay-950'],
   'accent-ink': ['colors.$clay-700', 'colors.$clay-300'],
   focus: ['colors.$clay-600', 'colors.$clay-300'],
-}
+} satisfies Readonly<Record<SemanticColorName, SchemePair>>
 
 /** High contrast: pure black and white surfaces, solid borders, 7:1 text and a deeper accent. */
-const contrastColors: Readonly<Record<SemanticColorName, SchemePair>> = {
+const contrastColors = {
   ...defaultColors,
   bg: ['colors.$gray-0', 'colors.$ink-1000'],
   'bg-sidebar': ['colors.$gray-0', 'colors.$ink-1000'],
@@ -228,14 +228,14 @@ const contrastColors: Readonly<Record<SemanticColorName, SchemePair>> = {
   'warning-ink': ['colors.$amber-800', 'colors.$amber-300'],
   'danger-ink': ['colors.$red-800', 'colors.$red-300'],
   focus: ['colors.$cobalt-700', 'colors.$cobalt-200'],
-}
+} satisfies Readonly<Record<SemanticColorName, SchemePair>>
 
 /** Each semantic color as `[light, dark]` token references, for every built-in theme. */
-export const themeColorPairs: Readonly<Record<ThemeName, Readonly<Record<SemanticColorName, SchemePair>>>> = {
+export const themeColorPairs = {
   default: defaultColors,
   warm: warmColors,
   contrast: contrastColors,
-}
+} satisfies Readonly<Record<ThemeName, Readonly<Record<SemanticColorName, SchemePair>>>>
 
 /**
  * A semantic color that paints an opaque `#rrggbb`: every one a terminal cell can carry. The translucent hover and

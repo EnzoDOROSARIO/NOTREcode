@@ -40,10 +40,14 @@ function __maocode_dispatch(name, payload, ctx)
 end
 `
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** A table Lua handed over as an object: the hello, before `decodeHello` checks its shape. */
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+type JsonObject = typeof JsonObject.Type
+
+const isRecord = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Lua has one table type: an empty `{}` reaches JavaScript as an object, so the hello's empty lists are read as lists. */
-const helloOf = (value: unknown) =>
+const helloOf = <A>(value: A) =>
   isRecord(value)
     ? {
         ...value,
@@ -111,7 +115,7 @@ export const startLua = (options: LuaStart): Effect.Effect<{ readonly hello: Hel
         Effect.gen(function* () {
           const ctx = {
             invocation: request.invocation,
-            __invoke: (operation: string, input: unknown): Promise<CallbackReply> =>
+            __invoke: (operation: string, input: Schema.Json): Promise<CallbackReply> =>
               Effect.runPromise(
                 Effect.flatMap(asJson(input ?? null), json => request.callbacks({ operation, input: json })).pipe(
                   Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'the input is not JSON' } })),

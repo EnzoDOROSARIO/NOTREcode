@@ -17,7 +17,7 @@ export type Shape =
   | { readonly kind: 'union'; readonly tag: string | undefined; readonly variants: ReadonlyArray<Variant> }
   | { readonly kind: 'json' }
 
-export interface ObjectField {
+interface ObjectField {
   readonly name: string
   readonly shape: Shape
   readonly required: boolean
@@ -28,6 +28,12 @@ export interface ObjectField {
 interface Variant {
   readonly label: string
   readonly shape: Shape
+}
+
+/** A union shape's variants and the tag that names them, if the variants carry one. */
+interface ShapeVariants {
+  readonly tag: string | undefined
+  readonly variants: ReadonlyArray<Variant>
 }
 
 /** What is wrong with a value, and the leaf path it is wrong at. */
@@ -107,7 +113,7 @@ const tagOf = (shapes: ReadonlyArray<Shape>): string | undefined => {
   return undefined
 }
 
-const variantsOf = (shapes: ReadonlyArray<Shape>): { readonly tag: string | undefined; readonly variants: ReadonlyArray<Variant> } => {
+const variantsOf = (shapes: ReadonlyArray<Shape>): ShapeVariants => {
   const tag = tagOf(shapes)
   return {
     tag,
@@ -123,15 +129,18 @@ const unionShape = (branches: ReadonlyArray<JsonObject>, secret: boolean): Shape
   const withoutNull = kept.filter(branch => branch['type'] !== 'null')
   if (withoutNull.length === 0) return { kind: 'json' }
   const shapes = withoutNull.map(branch => shapeOf(branch, { secret }))
-  const inner: Shape =
-    withoutNull.length === 1 && shapes[0] !== undefined
-      ? shapes[0]
-      : withoutNull.every(branch => Array.isArray(branch['enum']) || 'const' in branch)
-        ? { kind: 'enum', options: withoutNull.flatMap(branch => ('const' in branch ? [branch['const'] ?? null] : asArray(branch['enum']))) }
-        : shapes.some(shape => shape.kind === 'json')
-          ? { kind: 'json' }
-          : { kind: 'union', ...variantsOf(shapes) }
+  const inner = innerUnionShape(withoutNull, shapes)
   return withoutNull.length < kept.length && inner.kind !== 'json' ? { kind: 'nullable', inner } : inner
+}
+
+/** What a union's non-null branches collapse to: the single branch, an enum of literals, JSON when any branch is, else the variants. */
+const innerUnionShape = (withoutNull: ReadonlyArray<JsonObject>, shapes: ReadonlyArray<Shape>): Shape => {
+  const only = shapes[0]
+  if (withoutNull.length === 1 && only !== undefined) return only
+  if (withoutNull.every(branch => Array.isArray(branch['enum']) || 'const' in branch))
+    return { kind: 'enum', options: withoutNull.flatMap(branch => ('const' in branch ? [branch['const'] ?? null] : asArray(branch['enum']))) }
+  if (shapes.some(shape => shape.kind === 'json')) return { kind: 'json' }
+  return { kind: 'union', ...variantsOf(shapes) }
 }
 
 const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { secret: false }): Shape => {
@@ -321,14 +330,12 @@ const display = (value: Schema.Json): string => (typeof value === 'string' ? val
 
 const label = (path: ReadonlyArray<string>) => (path.length === 0 ? 'The value' : path.join('.'))
 
-const bounds = (shape: Extract<Shape, { readonly kind: 'number' }>) =>
-  shape.minimum !== undefined && shape.maximum !== undefined
-    ? `from ${shape.minimum} to ${shape.maximum}`
-    : shape.minimum !== undefined
-      ? `of at least ${shape.minimum}`
-      : shape.maximum !== undefined
-        ? `of at most ${shape.maximum}`
-        : ''
+const bounds = (shape: Extract<Shape, { readonly kind: 'number' }>) => {
+  if (shape.minimum !== undefined && shape.maximum !== undefined) return `from ${shape.minimum} to ${shape.maximum}`
+  if (shape.minimum !== undefined) return `of at least ${shape.minimum}`
+  if (shape.maximum !== undefined) return `of at most ${shape.maximum}`
+  return ''
+}
 
 /**
  * What is wrong with a value before it is sent, and the leaf path it is wrong at; the runtime's own refusal (with its hint)

@@ -12,7 +12,7 @@ import { ops } from './ops.ts'
 const JsonRecord = Schema.Record(Schema.String, Schema.Unknown)
 const UnknownList = Schema.Array(Schema.Unknown)
 const Listed = Schema.Struct({ id: Schema.optionalKey(Schema.String), name: Schema.optionalKey(Schema.String) })
-const listedId = (element: unknown, singular: string): ReadonlyArray<string> => {
+const listedId = <A>(element: A, singular: string): ReadonlyArray<string> => {
   const fields = Option.getOrUndefined(Schema.decodeUnknownOption(JsonRecord)(element))
   const own = fields?.[`${singular}Id`]
   if (typeof own === 'string') return [own]

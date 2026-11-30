@@ -46,10 +46,11 @@ export interface LiveConfigShape {
 
 export class LiveConfig extends Context.Service<LiveConfig, LiveConfigShape>()('maocode/runtime/LiveConfig') {}
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isRecord = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const getAt = (root: unknown, path: ReadonlyArray<string>): unknown =>
-  path.reduce<unknown>((current, segment) => (isRecord(current) ? current[segment] : undefined), root)
+/** One value inside a config document, or `undefined` where the path meets no value of that shape. */
+const getAt = <A>(root: A, path: ReadonlyArray<string>): Schema.Json | undefined =>
+  path.reduce<Schema.Json | undefined>((current, segment) => (isRecord(current) ? current[segment] : undefined), isRecord(root) ? root : undefined)
 
 const asJson = (value: unknown): Schema.Json | undefined =>
   value === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Json)(value))
@@ -61,7 +62,8 @@ interface KeyInfo {
   readonly path: ReadonlyArray<string>
   readonly apply: SettingApply
   readonly thread: boolean
-  readonly effective: (config: MaocodeConfig) => unknown
+  /** The value the running configuration holds for this key, as the JSON a caller can see. */
+  readonly effective: (config: MaocodeConfig) => Schema.Json | undefined
 }
 
 /**
@@ -92,11 +94,11 @@ const keyInfoOf = (key: string, catalog: ReadonlyArray<BuiltinPlugin>): KeyInfo 
 }
 
 /** Which layer a resolved value came from, strongest first: the thread, the project, the profile, the installation, the default. */
-const liveSource = (options: { readonly info: KeyInfo; readonly effective: unknown; readonly state: LiveState }): ResolvedSource => {
+const liveSource = (options: { readonly info: KeyInfo; readonly effective: Schema.Json | undefined; readonly state: LiveState }): ResolvedSource => {
   const projectValue = options.state.project === null ? undefined : getAt(options.state.project, options.info.path)
   const profileValue = options.state.profile === null ? undefined : getAt(options.state.profile, options.info.path)
   const installationValue = getAt(options.state.installation, options.info.path)
-  const sets = (value: unknown) => value !== undefined && sameJson(value, options.effective)
+  const sets = <A>(value: A) => value !== undefined && sameJson(value, options.effective)
   if (sets(projectValue)) return 'project'
   if (sets(profileValue)) return 'profile'
   if (installationValue !== undefined) return 'installation'
@@ -117,7 +119,7 @@ const makeResolver =
           message: `no setting is named ${input.key}`,
           hint: '`mao config search <words>` finds a setting; built-in keys are `<plugin>.<field>` and `<plugin>.enabled`.',
         })
-      const result = (value: unknown, source: ResolvedSource): ResolvedSetting => ({
+      const result = <A>(value: A, source: ResolvedSource): ResolvedSetting => ({
         key: input.key,
         value: asJson(value) ?? null,
         source,

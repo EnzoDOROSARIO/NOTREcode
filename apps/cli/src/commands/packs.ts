@@ -46,7 +46,7 @@ const decodePack = Schema.decodeUnknownEffect(Schema.fromJsonString(AnyPack))
 
 const pastTense = { add: 'added', change: 'changed', remove: 'removed', skip: 'skipped' } as const
 
-const marks: Readonly<Record<PlanItem['action'], string>> = { add: '+', change: '~', unchanged: '=', remove: '-', skip: '!' }
+const marks = { add: '+', change: '~', unchanged: '=', remove: '-', skip: '!' } satisfies Readonly<Record<PlanItem['action'], string>>
 
 /**
  * What a pack argument names: `-` or a `.json` file is a document (a `marketplace.json` is a source), an existing

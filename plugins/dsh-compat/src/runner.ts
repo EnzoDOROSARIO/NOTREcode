@@ -15,7 +15,10 @@
 import { DshNaming } from './naming.ts'
 
 type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }
-type JsonObject = { readonly [key: string]: Json }
+/** A JSON object a DSH plugin hands over or receives; its keys come from the plugin, so it stays open. */
+interface JsonObject {
+  readonly [key: string]: Json
+}
 
 interface RunnerSpec {
   readonly plugin: { readonly id: string; readonly version: string }
@@ -29,21 +32,45 @@ interface RunnerSpec {
   readonly typert: string | null
 }
 
+/** What DSH hands a tool as its execution context: the call's identity, its abort signal and DSH's own turn hooks. */
+interface DshToolExecution {
+  readonly id: string
+  readonly name: string
+  readonly arguments: Json
+  readonly signal: AbortSignal
+  readonly deferContext: () => void
+  readonly concludeTurn: () => void
+}
+
+/** A registration a DSH plugin makes on a Cordis service (`commands.register`, `systemPrompt.section`): DSH reads its `name`. */
+interface NamedRegistration {
+  readonly name?: string
+}
+
+/** What a DSH tool's `execute` answers with: a JSON value, or nothing when the tool answers nothing. */
+type DshToolResult = Json | undefined
+
 interface DshTool {
   readonly name: string
   readonly description?: string
   readonly parameters?: JsonObject
   readonly output?: { readonly schema?: JsonObject }
-  readonly execute: (args: unknown, exec: unknown) => Promise<unknown>
+  readonly execute: (args: Json, exec: DshToolExecution) => Promise<DshToolResult>
 }
 
-type DshGuard = (execution: { readonly name: string; readonly arguments: unknown; readonly id: string }) => unknown
+/** A guard's answer: a reason, alone or as `{ reason }`, denies the call; `undefined` admits it. */
+type DshDenial = string | { readonly reason?: string } | null | undefined
 
-const provided = ['tools', 'settings', 'connection', 'commands', 'systemPrompt'] as const
+type DshGuard = (execution: { readonly name: string; readonly arguments: unknown; readonly id: string }) => DshDenial
+
+const provided: ReadonlyArray<string> = ['tools', 'settings', 'connection', 'commands', 'systemPrompt']
+
+/** What a plugin hands the runner is untyped: one JSON-ish object, read per field where it is used. */
+const isRecord = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** What the runner writes: protocol 1 frames (`@maocode/language-host` `PluginFrame`) and the `--describe` report. */
 type Frame =
-  | { readonly t: 'hello' | 'report'; readonly [key: string]: unknown }
+  | { readonly t: 'hello' | 'report'; readonly [key: string]: Json }
   | { readonly t: 'result'; readonly id: number; readonly value: unknown }
   | { readonly t: 'error'; readonly id: number; readonly error: unknown }
   | { readonly t: 'fault'; readonly id: number; readonly message: string; readonly hint: string }
@@ -66,6 +93,7 @@ const toJson = (value: unknown): Json => {
   if (value === undefined) return null
   try {
     const text = JSON.stringify(value)
+    // oxlint-disable-next-line maocode/no-direct-json-parse -- a round trip, not a decode: this child imports no modules (it starts before any runtime).
     return text === undefined ? null : JSON.parse(text)
   } catch {
     return String(value)
@@ -79,18 +107,23 @@ const describing = args.includes('--describe')
 const specPath = args.find(arg => !arg.startsWith('--')) ?? 'dsh.json'
 const spec: RunnerSpec = (await import(fileUrl(specPath.startsWith('/') ? specPath : `${process.cwd()}/${specPath}`), { with: { type: 'json' } })).default
 
-/** Cordis `inject`: a list of names, or `{ required, optional }`, or `{ name: { required } }`. */
-const injectOf = (inject: unknown): { readonly required: ReadonlyArray<string>; readonly optional: ReadonlyArray<string> } => {
+/** The services a DSH plugin asks Cordis to inject, split by whether it needs them. */
+type InjectedServices = {
+  readonly required: ReadonlyArray<string>
+  readonly optional: ReadonlyArray<string>
+}
+
+/** Parses Cordis `inject`: a list of names, or `{ required, optional }`, or `{ name: { required } }`. */
+const parseInject = (inject: Json): InjectedServices => {
   if (Array.isArray(inject)) return { required: inject.map(String), optional: [] }
-  if (typeof inject !== 'object' || inject === null) return { required: [], optional: [] }
-  const record = inject as Record<string, unknown>
-  if (Array.isArray(record.required) || Array.isArray(record.optional))
+  if (!isRecord(inject)) return { required: [], optional: [] }
+  if (Array.isArray(inject.required) || Array.isArray(inject.optional))
     return {
-      required: (Array.isArray(record.required) ? record.required : []).map(String),
-      optional: (Array.isArray(record.optional) ? record.optional : []).map(String),
+      required: (Array.isArray(inject.required) ? inject.required : []).map(String),
+      optional: (Array.isArray(inject.optional) ? inject.optional : []).map(String),
     }
-  const entries = Object.entries(record)
-  const optional = (value: unknown) => typeof value === 'object' && value !== null && (value as { required?: unknown }).required === false
+  const entries = Object.entries(inject)
+  const optional = (value: Json) => isRecord(value) && value['required'] === false
   return {
     required: entries.filter(([, value]) => !optional(value)).map(([name]) => name),
     optional: entries.filter(([, value]) => optional(value)).map(([name]) => name),
@@ -119,8 +152,7 @@ const forwardEvent = (name: string, payload: ReadonlyArray<unknown>) => {
   write({ t: 'call', id: nextCallId, run, operation: 'events.publish', input: { source: `dsh/${spec.package.name}`, type: name, data: toJson(payload) } })
 }
 
-const nameOf = (value: unknown, fallback: string) =>
-  typeof value === 'object' && value !== null && typeof (value as { name?: unknown }).name === 'string' ? String((value as { name: string }).name) : fallback
+const nameOf = (value: NamedRegistration, fallback: string) => (typeof value.name === 'string' ? value.name : fallback)
 
 const loaded = await (async () => {
   const cordis = await import(fileUrl(spec.cordis))
@@ -182,24 +214,24 @@ const loaded = await (async () => {
     ),
   )
   root.provide('commands', {
-    register: (command: unknown) => {
+    register: (command: NamedRegistration) => {
       commands.push(nameOf(command, 'command'))
       return () => {}
     },
   })
   root.provide('systemPrompt', {
-    section: (section: unknown) => {
+    section: (section: NamedRegistration) => {
       prompts.push(nameOf(section, 'section'))
       return () => {}
     },
-    context: (context: unknown) => {
+    context: (context: NamedRegistration) => {
       prompts.push(nameOf(context, 'context'))
       return () => {}
     },
   })
   const events = root.events
   const emit = events.emit
-  events.emit = function (this: unknown, ...values: Array<unknown>) {
+  events.emit = function (this: typeof events, ...values: Array<unknown>) {
     const [first, second, ...rest] = values
     const named = typeof first === 'string' ? { name: first, payload: [second, ...rest] } : { name: String(second), payload: rest }
     if (!named.name.startsWith('internal/')) {
@@ -209,18 +241,18 @@ const loaded = await (async () => {
     return emit.apply(this, values)
   }
   const on = events.on
-  events.on = function (this: unknown, ...values: Array<unknown>) {
+  events.on = function (this: typeof events, ...values: Array<unknown>) {
     if (typeof values[0] === 'string' && !values[0].startsWith('internal/')) listened.add(values[0])
     return on.apply(this, values)
   }
   const reflect = root.reflect
   const get = reflect.get
-  reflect.get = function (this: unknown, name: unknown, ...rest: Array<unknown>) {
-    if (typeof name === 'string' && !(provided as ReadonlyArray<string>).includes(name)) asked.add(name)
+  reflect.get = function (this: typeof reflect, name: Json, ...rest: Array<unknown>) {
+    if (typeof name === 'string' && !provided.includes(name)) asked.add(name)
     return get.call(this, name, ...rest)
   }
-  const inject = injectOf(module.inject)
-  const missing = inject.required.filter(name => !(provided as ReadonlyArray<string>).includes(name))
+  const inject = parseInject(module.inject)
+  const missing = inject.required.filter(name => !provided.includes(name))
   if (missing.length > 0) return { module, root, state: 'waiting' as const, missing, error: undefined }
   try {
     const fiber = root.plugin(module, spec.config)
@@ -286,7 +318,7 @@ if (describing) {
     t: 'report',
     state: loaded.state,
     ...(loaded.error === undefined ? {} : { error: loaded.error }),
-    inject: injectOf(loaded.module.inject),
+    inject: parseInject(loaded.module.inject),
     missing: 'missing' in loaded ? loaded.missing : [],
     asked: [...asked].filter(name => !name.startsWith('$') && name !== 'loader').sort(),
     tools: ownTools.map(tool => ({
@@ -341,18 +373,18 @@ const settle = (id: number, frame: Settled) => {
   write({ ...frame, id })
 }
 
-const verdictOf = (operation: string, payload: unknown, id: number) => {
+const verdictOf = (operation: string, payload: Json, id: number) => {
   const name = guardTool.get(operation) ?? DshNaming.toolNameOf(operation)
   for (const guard of guards) {
     const denial = guard({ name, arguments: payload, id: `admit-${id}` })
     if (typeof denial === 'string') return { _tag: 'Deny', reason: denial }
-    if (typeof denial === 'object' && denial !== null && typeof (denial as { reason?: unknown }).reason === 'string')
-      return { _tag: 'Deny', reason: (denial as { reason: string }).reason }
+    const reason = isRecord(denial) && typeof denial['reason'] === 'string' ? denial['reason'] : undefined
+    if (reason !== undefined) return { _tag: 'Deny', reason }
   }
   return { _tag: 'Allow' }
 }
 
-const onInvoke = async (frame: { readonly id: number; readonly contribution: string; readonly payload: unknown }) => {
+const onInvoke = async (frame: { readonly id: number; readonly contribution: string; readonly payload: Json }) => {
   if (frame.contribution.startsWith('guard:')) {
     try {
       settle(frame.id, { t: 'result', value: verdictOf(frame.contribution.slice('guard:'.length), frame.payload, frame.id) })
@@ -404,6 +436,7 @@ process.stdin.on('data', (chunk: string) => {
     buffered = buffered.slice(newline + 1)
     newline = buffered.indexOf('\n')
     if (line.trim() === '') continue
+    // oxlint-disable-next-line maocode/no-direct-json-parse -- this child imports no modules (it starts before any runtime), so no Schema exists here.
     const frame = JSON.parse(line)
     if (frame.t === 'invoke') void onInvoke(frame)
     else if (frame.t === 'cancel') controllers.get(frame.id)?.abort()

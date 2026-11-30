@@ -100,10 +100,8 @@ const lowContrast = (page: Page) =>
       const background = (element: Element | null): [number, number, number] => {
         if (element === null) return [255, 255, 255]
         const color = rgba(getComputedStyle(element).backgroundColor)
-        const below =
-          color[3] >= 1
-            ? ([0, 0, 0] as [number, number, number])
-            : background(element.parentElement ?? (element === document.documentElement ? null : document.documentElement))
+        const below: [number, number, number] =
+          color[3] >= 1 ? [0, 0, 0] : background(element.parentElement ?? (element === document.documentElement ? null : document.documentElement))
         if (element === document.documentElement && color[3] === 0) return getComputedStyle(document.body).colorScheme === 'dark' ? [0, 0, 0] : [255, 255, 255]
         return color[3] === 0 ? below : over(color, below)
       }

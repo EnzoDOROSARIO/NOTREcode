@@ -5,7 +5,7 @@ import { Effect, Schema, Stream } from 'effect'
  * install prompt, which the shell offers as a button once the browser says the app can be installed.
  */
 interface InstallPrompt extends Event {
-  readonly prompt: () => Promise<unknown>
+  readonly prompt: () => Promise<void>
   readonly userChoice: Promise<{ readonly outcome: string }>
 }
 
@@ -13,7 +13,7 @@ const isInstallPrompt = (event: Event): event is InstallPrompt => 'prompt' in ev
 
 let deferred: InstallPrompt | undefined
 
-export const InstallEvent = Schema.Literals(['available', 'installed'])
+const InstallEvent = Schema.Literals(['available', 'installed'])
 
 /** `available` when the browser offers installation (the event is kept for `promptInstall`), `installed` once done. */
 export const installEvents: Stream.Stream<typeof InstallEvent.Type> =
@@ -49,6 +49,6 @@ export const promptInstall = Effect.promise(async () => {
 
 /** Registers the service worker; a page served over plain HTTP from a LAN address is not a secure context and has none. */
 export const registerServiceWorker = () => {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !globalThis.isSecureContext) return
+  if (!('navigator' in globalThis) || !('serviceWorker' in navigator) || !globalThis.isSecureContext) return
   navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((error: unknown) => console.warn('maocode: the offline shell is unavailable', error))
 }

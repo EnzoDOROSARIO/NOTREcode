@@ -63,6 +63,9 @@ interface Candidate {
   readonly layer: FileLayer
 }
 
+/** The value a merge rule settled on and the layer it names; the fallback is the definition's default. */
+type Chosen = Pick<EffectiveSetting, 'value' | 'source'>
+
 const fileLayers = (definition: SettingDefinition, layers: Layers): ReadonlyArray<Candidate> => {
   const scopes = new Set<ConfigScope>(definition.info.scopes)
   return [
@@ -75,9 +78,14 @@ const fileLayers = (definition: SettingDefinition, layers: Layers): ReadonlyArra
 }
 
 /** Strictest first. `full-auto` is the old name of `full-access`: the same rank. */
-const approvalRank: Readonly<Record<string, number>> = { ask: 0, 'auto-edit': 1, 'full-access': 2, 'full-auto': 2 }
+const approvalRank = new Map<string, number>([
+  ['ask', 0],
+  ['auto-edit', 1],
+  ['full-access', 2],
+  ['full-auto', 2],
+])
 
-const strictness = (value: Schema.Json | undefined) => (typeof value === 'string' ? (approvalRank[value] ?? -1) : -1)
+const strictness = (value: Schema.Json | undefined) => (typeof value === 'string' ? (approvalRank.get(value) ?? -1) : -1)
 
 /**
  * The effective value of one setting and where it came from, by the same rules `mergeConfig` applies at boot (see
@@ -91,7 +99,7 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
     return value === undefined ? [] : [{ source: candidate.source, active: candidate.layer.active, value, location: candidate.layer.location }]
   })
   const active = setting.filter(layer => layer.active)
-  const fallback = { value: info.default, source: 'default' as ValueSource }
+  const fallback: Chosen = { value: info.default, source: 'default' }
   let note: string | null = null
   let effective = fallback
 
@@ -105,7 +113,7 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
       // A profile the person chose replaces the installation's mode; one a repository suggested may only tighten it.
       const chosen = layers.profile !== null && !layers.profile.suggested
       const owners = active.filter(layer => layer.source === 'installation' || (chosen && layer.source === 'profile'))
-      const base = owners.at(-1) ?? { value: info.default, source: 'default' as ValueSource }
+      const base = owners.at(-1) ?? fallback
       const contenders = [base, ...active.filter(layer => !owners.includes(layer))]
       // Ties go to the strongest layer that sets the value, so the source names who asked for it.
       const winner = contenders.reduce((best, next) => (strictness(next.value) <= strictness(best.value) ? next : best))

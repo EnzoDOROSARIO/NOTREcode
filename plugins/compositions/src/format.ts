@@ -8,10 +8,10 @@ import { Effect, Schema } from 'effect'
  * JSON or YAML; the same Schema decodes both, so a file, an `operations.configure` call and an agent proposal are one shape.
  */
 
-export const compositionFormat = 'maocode.composition'
+const compositionFormat = 'maocode.composition'
 
-export const Band = Schema.Literals(bands)
-export const Strength = Schema.Literals(strengths)
+const Band = Schema.Literals(bands)
+const Strength = Schema.Literals(strengths)
 export const ScopeRefSchema = Schema.Struct({ level: Schema.Literals(scopeLevels), id: Schema.NonEmptyString })
 
 const ContributionId = Schema.String.check(
@@ -36,11 +36,10 @@ export const ContributionRule = Schema.Struct({
 })
 export type ContributionRule = typeof ContributionRule.Type
 
-export const OperationSettings = Schema.Struct({
+const OperationSettings = Schema.Struct({
   /** Options the operation's contributions read with `operations.options`. */
   options: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
 })
-export type OperationSettings = typeof OperationSettings.Type
 
 export const BlockPhase = Schema.Literals(['admit', 'prepare', 'finalize', 'observe'])
 export type BlockPhase = typeof BlockPhase.Type
@@ -84,14 +83,20 @@ export class CompositionFormatError extends Schema.TaggedError<CompositionFormat
 
 const decodeDocument = Schema.decodeUnknownEffect(CompositionDocument)
 
+const decodeJsonText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
+
+/** The YAML parser's value, checked for JSON shape before `decodeDocument` sees it (a YAML-only value such as a date is refused here). */
+const decodeJsonValue = Schema.decodeUnknownSync(Schema.Json)
+
 /** Decodes a composition from JSON or YAML text (`.json`, `.yaml`, `.yml`); the file name only picks the parser. */
 export const parseComposition = (options: { readonly text: string; readonly file: string }) =>
   Effect.gen(function* () {
     const yaml = /\.ya?ml$/iu.test(options.file)
     // The YAML parser loads only for a `.yaml` composition, never at boot (plans/03-harness.md "Performance budgets").
     const parseYaml = yaml ? (yield* Effect.promise(() => import('yaml'))).parse : undefined
+    // The parser's value is JSON-shaped; `decodeDocument` is what turns it into a `CompositionDocument`, or says why not.
     const raw = yield* Effect.try({
-      try: (): unknown => (parseYaml === undefined ? JSON.parse(options.text) : parseYaml(options.text)),
+      try: (): typeof Schema.Json.Type => (parseYaml === undefined ? decodeJsonText(options.text) : decodeJsonValue(parseYaml(options.text))),
       catch: error =>
         new CompositionFormatError({
           message: `${options.file} is not valid ${yaml ? 'YAML' : 'JSON'}: ${error instanceof Error ? error.message : String(error)}`,

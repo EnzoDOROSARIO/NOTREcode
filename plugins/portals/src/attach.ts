@@ -131,7 +131,7 @@ const openPortalChannel = (options: {
     return { send: channel.send, receive: channel.next, path: channel.path }
   })
 
-export interface PortalAttachResult {
+interface PortalAttachResult {
   /** The distinct origin a browser opens: `http://<id>.portal.localhost:<port>`. */
   readonly url: string
   /** The same listener on loopback, for curl and for Safari builds that do not resolve `*.localhost`. */

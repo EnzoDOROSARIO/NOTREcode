@@ -13,11 +13,16 @@ import { maskLease } from '../src/replay/frames.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 
+/** The text a key with one of these names delivers (a name outside the table delivers nothing). */
+interface KeyTexts {
+  readonly [name: string]: string
+}
+
 /** One key as Node's keypress parser delivers it (`press` ids: `escape`, `ctrl+k`, `return`, …). */
 export const keyInput = (id: string): Terminal.UserInput => {
   const parts = id.split('+')
   const name = parts.at(-1) ?? ''
-  const raw: Record<string, string> = { return: '\r', enter: '\n', tab: '\t', escape: '\u001b', backspace: '\u007f', space: ' ' }
+  const raw: KeyTexts = { return: '\r', enter: '\n', tab: '\t', escape: '\u001b', backspace: '\u007f', space: ' ' }
   return {
     input: Option.fromUndefinedOr(raw[name]),
     // Node's keypress parser sets meta on a lone Esc (it cannot tell it from the start of an Alt sequence until its timeout).

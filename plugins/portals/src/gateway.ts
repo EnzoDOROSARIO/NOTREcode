@@ -24,7 +24,7 @@ import type { PortalWsFrame } from './wire.ts'
  */
 
 /** How long a ticket stays redeemable: long enough for a click, short enough that a copied URL is not a way in. */
-export const ticketTtlMillis = 60_000
+const ticketTtlMillis = 60_000
 
 const codeFor = (error: PortalRefused): number => {
   switch (error.reason) {
@@ -57,7 +57,7 @@ const betweenPorts = (epoch: string) =>
 const epochHeader = 'x-mao-portal-epoch'
 
 /** The cookie one portal's own origin sets: `mao_portal_<id>`, so two gateways on one host never read each other's. */
-export const cookieNameOf = (portal: string) => `mao_portal_${portal}`
+const cookieNameOf = (portal: string) => `mao_portal_${portal}`
 
 interface Session {
   readonly portal: string

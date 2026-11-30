@@ -1,4 +1,4 @@
-import type { Schema } from 'effect'
+import { Option, Schema } from 'effect'
 import { Text } from '../render/text.ts'
 import { type PatchLine, Patch } from './diff-content.ts'
 import type { Model, Overlay } from './model.ts'
@@ -141,6 +141,7 @@ const jsonLines = (value: Schema.Json, depth: number, width: number): ReadonlyAr
 
 /** What a payload was read as: its rows, or `null` when it is not a JSON object or array. */
 const parsed = new Map<string, ReadonlyArray<ResultRow> | null>()
+const decodeJsonText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
 /**
  * The rows of a tool result that is JSON (`plans/work/dogfood-x26.md`), or `null` when the text is not one: a log, a
@@ -153,15 +154,9 @@ const jsonRows = (text: string, width: number): ReadonlyArray<ResultRow> | null 
   const keptRows = parsed.get(key)
   if (keptRows !== undefined) return keptRows
   let rows: ReadonlyArray<ResultRow> | null = null
-  try {
-    const value: unknown = JSON.parse(text)
-    if (isTree(value)) {
-      rows = [`json · ${sizeOf(text)}`, ...jsonLines(value, 1, width)]
-        .flatMap(line => Text.wrap(line, width))
-        .map(row => ({ text: row, kind: 'text' as const }))
-    }
-  } catch {
-    rows = null
+  const value = Option.getOrUndefined(decodeJsonText(text))
+  if (value !== undefined && isTree(value)) {
+    rows = [`json · ${sizeOf(text)}`, ...jsonLines(value, 1, width)].flatMap(line => Text.wrap(line, width)).map(row => ({ text: row, kind: 'text' as const }))
   }
   if (parsed.size >= kept) {
     const oldest = parsed.keys().next()

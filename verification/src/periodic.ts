@@ -10,7 +10,7 @@ Every check is described in verification/README.md and closes a row of plans/17-
 not evidence: it stays in the ledger until a machine with the requirement runs it.`
 
 /** A command line the runner cannot act on: exit code 2, like any CLI usage error. */
-export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
+class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 2
   override readonly [Runtime.errorReported] = false
 }
@@ -19,7 +19,7 @@ export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', {
  * A run with neither `--only` nor `--all`: some checks spend tokens, a subscription or a cloud bill, so a bare
  * `pnpm run verify:periodic` lists them and starts nothing (dshfiles' `check:e2e` guard, plans/14 X-13).
  */
-export class UnfilteredRun extends Schema.TaggedError<UnfilteredRun>()('UnfilteredRun', { message: Schema.String, hint: Schema.String }) {
+class UnfilteredRun extends Schema.TaggedError<UnfilteredRun>()('UnfilteredRun', { message: Schema.String, hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 2
   override readonly [Runtime.errorReported] = false
 }

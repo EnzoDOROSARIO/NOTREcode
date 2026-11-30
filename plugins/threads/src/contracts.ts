@@ -273,7 +273,7 @@ export const threadsFork = defineOperation({
  * Why a thread exists relative to another one. `fork` and `import` come from the thread's own `forkedFrom` /
  * `importedFrom`; every other kind is a link a plugin recorded with `threads.link` (`delegation`, `handoff`, …).
  */
-export const LinkKind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
+const LinkKind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
 
 export const ThreadParent = Schema.Struct({
   threadId: Schema.String,
@@ -421,11 +421,11 @@ export const threadsUnarchive = defineOperation({
 })
 
 /** One archived thread old enough to purge, with the messages a purge would delete with it. */
-export const PurgeableThread = Schema.Struct({
+const PurgeableThread = Schema.Struct({
   thread: Thread,
   messages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
-export type PurgeableThread = typeof PurgeableThread.Type
+type PurgeableThread = typeof PurgeableThread.Type
 
 export const threadsPurgeable = defineOperation({
   id: 'threads.purgeable',
@@ -442,11 +442,11 @@ export const threadsPurgeable = defineOperation({
 })
 
 /** Why `threads.purge` left a requested thread alone; the thread and everything it holds stay. */
-export const PurgeSkip = Schema.Struct({
+const PurgeSkip = Schema.Struct({
   thread: Schema.String,
   reason: Schema.Literals(['not-found', 'not-archived']),
 })
-export type PurgeSkip = typeof PurgeSkip.Type
+type PurgeSkip = typeof PurgeSkip.Type
 
 export const threadsPurge = defineOperation({
   id: 'threads.purge',
@@ -527,7 +527,7 @@ export const AttachmentInput = Schema.Struct({
 })
 export type AttachmentInput = typeof AttachmentInput.Type
 
-export const maxAttachmentsPerMessage = 16
+const maxAttachmentsPerMessage = 16
 
 export const messagesSend = defineOperation({
   id: 'messages.send',

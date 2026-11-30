@@ -67,13 +67,8 @@ const monthMinutes = 30 * 24 * 60
 
 const clamp = (value: number) => Math.min(100, Math.max(0, value))
 
-const parseJson = (line: string): Option.Option<unknown> => {
-  try {
-    return Option.some(JSON.parse(line))
-  } catch {
-    return Option.none()
-  }
-}
+/** One line of a CLI's output as JSON, when it is JSON at all. */
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
 const isoMillis = (value: string | null | undefined): number | null => {
   if (value === null || value === undefined) return null

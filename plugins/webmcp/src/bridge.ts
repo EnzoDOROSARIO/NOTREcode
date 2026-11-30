@@ -20,12 +20,12 @@ export interface ModelContextTool {
     readonly untrustedContentHint?: boolean
     readonly consequentialHint?: boolean
   }
-  readonly execute: (input: unknown, options?: { readonly signal?: AbortSignal }) => Promise<ToolAnswer>
+  readonly execute: (input: Schema.Json, options?: { readonly signal?: AbortSignal }) => Promise<ToolAnswer>
 }
 
 /** The part of `ModelContext` the bridge uses: registration, and unregistration through the options' `signal`. */
-export interface ModelContext {
-  readonly registerTool: (tool: ModelContextTool, options?: { readonly signal?: AbortSignal }) => unknown
+interface ModelContext {
+  readonly registerTool: (tool: ModelContextTool, options?: { readonly signal?: AbortSignal }) => void
 }
 
 const hasRegisterTool = (value: unknown): value is ModelContext =>
@@ -37,7 +37,7 @@ const hasRegisterTool = (value: unknown): value is ModelContext =>
  */
 const findModelContext = (): ModelContext | undefined => {
   const fromDocument = typeof document !== 'undefined' && 'modelContext' in document ? document.modelContext : undefined
-  const fromNavigator = typeof navigator !== 'undefined' && 'modelContext' in navigator ? navigator.modelContext : undefined
+  const fromNavigator = 'navigator' in globalThis && 'modelContext' in navigator ? navigator.modelContext : undefined
   return [fromDocument, fromNavigator].find(hasRegisterTool)
 }
 
@@ -52,7 +52,11 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
 const isJsonObject = Schema.is(JsonObject)
 const toJson = Schema.decodeUnknownOption(Schema.Json)
 
-export const answer = (value: unknown): ToolAnswer => ({
+/**
+ * What an answer carries: whatever the page or the kernel produced (a JSON value, `page.state`, a snapshot, the visible
+ * errors). The bridge serializes it, and `structuredContent` carries it only when it is a JSON object.
+ */
+export const answer = <Payload>(value: Payload): ToolAnswer => ({
   content: [{ type: 'text', text: JSON.stringify(value ?? null, null, 2) }],
   ...(isJsonObject(value) ? { structuredContent: value } : {}),
 })
@@ -80,7 +84,7 @@ const describeFailure = (error: unknown): string =>
 /** WebMCP names are 1–128 of `[A-Za-z0-9_.-]`; operation ids already are, anything else is refused rather than renamed. */
 const validName = (name: string) => /^[A-Za-z0-9_.-]{1,128}$/u.test(name)
 
-export interface KernelCall {
+interface KernelCall {
   /** The operation by id with JSON input, as the palette calls it: the server decodes, checks exposure and guards. */
   readonly invoke: (options: { readonly operation: string; readonly input: Schema.Json; readonly correlationId: string }) => Effect.Effect<unknown, unknown>
 }
@@ -124,7 +128,7 @@ const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel
             return typeof call === 'string'
               ? Effect.succeed(refusal(call))
               : options.kernel.invoke({ ...call, correlationId: nextCorrelation(call.operation) }).pipe(
-                  Effect.map(answer),
+                  Effect.map(value => answer(Option.getOrElse(toJson(value), () => null))),
                   Effect.catch(error => Effect.succeed(refusal(describeFailure(error)))),
                 )
           },
@@ -133,11 +137,11 @@ const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel
   }
 }
 
-export interface PageCall<Message> {
+export interface PageCall<Message, State = Schema.Json> {
   /** Sends the Messages as if the user had acted, and settles once the page has applied them. */
   readonly dispatch: (messages: ReadonlyArray<Message>) => Effect.Effect<void>
-  /** What the page shows now: `page.state`, and the answer of every page action. */
-  readonly state: () => unknown
+  /** What the page shows now: `page.state`, and the answer of every page action. The page owns this shape. */
+  readonly state: () => State
   /**
    * Runs a typed command through the page's controller -- decoded input, authority, the frame's precondition, one
    * revision -- and fails with the refusal's message and hint. Absent when the page has no controller: the action's own
@@ -181,7 +185,7 @@ const pageTool = <Message>(options: {
           const messages = action.messages(input)
           if (typeof messages === 'string') return refusal(`${name}: ${oneLine(messages)}`)
           yield* options.page.dispatch(messages)
-          return answer(options.page.state())
+          return answer(Option.getOrElse(toJson(options.page.state()), () => null))
         }),
       ),
   }
@@ -190,14 +194,14 @@ const pageTool = <Message>(options: {
 const toJsonObject = Schema.decodeUnknownOption(JsonObject)
 
 /** `page.state`: what the page shows, read-only. */
-const stateTool = (state: () => unknown): ModelContextTool => ({
+const stateTool = <State>(state: () => State): ModelContextTool => ({
   name: `${pageToolPrefix}state`,
   title: 'What the page shows',
   description:
     'The web UI as the user sees it now: connection, the panels of the layout (groups, tabs, the focused one), the thread the chrome acts on, and which overlays are open. Read-only; every page.* action answers with it too.',
   inputSchema: { type: 'object', properties: {} },
   annotations: { readOnlyHint: true },
-  execute: () => Promise.resolve(answer(state())),
+  execute: () => Promise.resolve(answer(Option.getOrElse(toJson(state()), () => null))),
 })
 
 /**

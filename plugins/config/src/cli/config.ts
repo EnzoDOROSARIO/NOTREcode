@@ -188,14 +188,13 @@ const showSettings = (options: { readonly key?: string | undefined; readonly plu
  * and where a failure shows instead of claiming the change is live: a bundled plugin that failed to load made "applies
  * now" a lie while the previous plugin set kept serving.
  */
-const restartLine = (result: SetResult) =>
-  result.scope === 'thread'
-    ? ' Applies to this thread from its next call.'
-    : result.restartRequired
-      ? ' A running `mao serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.'
-      : result.apply === 'reconnect'
-        ? ' A running `mao serve` rebinds to it now; connected clients reconnect.'
-        : ' A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.'
+const restartLine = (result: SetResult) => {
+  if (result.scope === 'thread') return ' Applies to this thread from its next call.'
+  if (result.restartRequired)
+    return ' A running `mao serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.'
+  if (result.apply === 'reconnect') return ' A running `mao serve` rebinds to it now; connected clients reconnect.'
+  return ' A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.'
+}
 
 const writeSetting = (options: Where & { readonly key: string; readonly value: string }) =>
   Effect.gen(function* () {

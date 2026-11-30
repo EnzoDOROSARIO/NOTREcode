@@ -25,7 +25,7 @@ export const recordKind = {
   window: 12,
 } as const
 
-export type RecordKind = keyof typeof recordKind
+type RecordKind = keyof typeof recordKind
 
 const kindOf = (code: number): RecordKind | undefined => {
   for (const [name, each] of Object.entries(recordKind)) {
@@ -63,11 +63,11 @@ export const PortalHead = Schema.Struct({
 })
 export type PortalHead = typeof PortalHead.Type
 
-export const PortalWsClose = Schema.Struct({
+const PortalWsClose = Schema.Struct({
   code: CloseCode,
   reason: Schema.String.check(Schema.isMaxLength(123)),
 })
-export type PortalWsClose = typeof PortalWsClose.Type
+type PortalWsClose = typeof PortalWsClose.Type
 
 const OpenJson = Schema.fromJsonString(PortalOpenRequest)
 const HeadJson = Schema.fromJsonString(PortalHead)

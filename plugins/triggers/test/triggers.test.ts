@@ -107,7 +107,7 @@ describe('triggers', () => {
           action: recordAction('{{event.summary}}'),
         }),
       )
-      const deliver = (event: string, payload: unknown, delivery: string) =>
+      const deliver = (event: string, payload: Schema.Json, delivery: string) =>
         Effect.gen(function* () {
           const body = JSON.stringify(payload)
           const signature = yield* Effect.provide(hmacHex(secretValue, body), macLayer)

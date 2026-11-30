@@ -670,18 +670,14 @@ type SkeletonValue = string | number | boolean | ReadonlyArray<never> | Record<s
  * already shows.
  */
 const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
-  const empty = (field: FieldSpec): SkeletonValue =>
-    field.confirm
-      ? true
-      : field.repeated
-        ? []
-        : field.type === 'integer' || field.type === 'number'
-          ? 0
-          : field.type === 'boolean'
-            ? false
-            : field.type === 'json'
-              ? {}
-              : ''
+  const empty = (field: FieldSpec): SkeletonValue => {
+    if (field.confirm) return true
+    if (field.repeated) return []
+    if (field.type === 'integer' || field.type === 'number') return 0
+    if (field.type === 'boolean') return false
+    if (field.type === 'json') return {}
+    return ''
+  }
   const threads = (key: string | undefined) => key === 'thread' || key === 'threadId'
   const skeleton = fieldsOf(tool.inputSchema)
     .filter(field => field.required && field.key.length === 1)

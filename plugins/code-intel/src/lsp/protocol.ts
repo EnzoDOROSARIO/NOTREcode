@@ -15,7 +15,8 @@ export interface FrameParser {
 const crlfcrlf = new Uint8Array([13, 10, 13, 10])
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
-const decodeJson = Schema.decodeUnknownOption(Schema.Json)
+/** One body as JSON, or none: a frame the server wrote badly is dropped rather than killing the session. */
+const decodeFrameText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
 const headerEndIn = (buffer: Uint8Array): number => {
   for (let index = 0; index + crlfcrlf.length <= buffer.length; index++) {
@@ -222,14 +223,8 @@ export class LspProtocol {
           const body = buffer.subarray(bodyStart, bodyStart + length)
           buffer = buffer.subarray(bodyStart + length)
           const text = decoder.decode(body)
-          let parsed: unknown
-          try {
-            parsed = JSON.parse(text)
-          } catch {
-            // A malformed body is one lost frame, not a reason to kill the session.
-            continue
-          }
-          const decoded = decodeJson(parsed)
+          // A malformed body is one lost frame, not a reason to kill the session.
+          const decoded = decodeFrameText(text)
           if (Option.isSome(decoded)) messages.push(decoded.value)
         }
         return messages

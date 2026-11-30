@@ -69,7 +69,7 @@ const makeRewriteCache = (capacity = 256): RewriteCache => {
 const toJson = Schema.decodeUnknownOption(Schema.Json)
 
 /** An operation's value in its JSON form (dates as ISO strings…), as a hook reading stdin expects. */
-const encodedOf = (schema: Schema.Codec<unknown, unknown>, value: unknown): Effect.Effect<Schema.Json> =>
+const encodedOf = <Value>(schema: Schema.Codec<Value, unknown>, value: Value): Effect.Effect<Schema.Json> =>
   Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(value).pipe(
     Effect.map(encoded => Option.getOrElse(toJson(encoded), (): Schema.Json => null)),
     Effect.orElseSucceed((): Schema.Json => null),
@@ -86,11 +86,15 @@ const basePayload = (invocation: Invocation, cwd: string, event: HookEvent) => (
 
 const reasonOf = (run: HookRun, fallback: string) => run.stderr.trim().slice(0, 2_000) || fallback
 
+/** What a `PreToolUse` hook decided, the history outcome it records, and why. */
+interface PreToolUseVerdict {
+  readonly verdict: Verdict
+  readonly outcome: HistoryEntry['outcome']
+  readonly reason?: string
+}
+
 /** Claude Code's `PreToolUse` contract → a verdict, and the rewritten input when the hook returns `updatedInput`. */
-const preToolUseVerdict = (
-  hook: ActiveHook,
-  run: HookRun,
-): { readonly verdict: Verdict; readonly outcome: HistoryEntry['outcome']; readonly reason?: string } => {
+const preToolUseVerdict = (hook: ActiveHook, run: HookRun): PreToolUseVerdict => {
   if (run.exitCode === 2) {
     const reason = reasonOf(run, `blocked by hook ${hook.id}`)
     return { verdict: Verdict.deny(reason), outcome: 'deny', reason }
@@ -112,7 +116,7 @@ const keyOf = (hook: ActiveHook, invocation: Invocation, encoded: Schema.Json) =
 /** `PreToolUse` → an `admit` that runs the hook and a `prepare` that applies its `updatedInput` (without running it twice). */
 const preToolUse = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContribution> => {
   const participant = runtime.participants === 'agents' ? { match: { participant: 'agent' as const } } : {}
-  const guard = (operation: AnyOperation) => (input: unknown) =>
+  const guard = (operation: AnyOperation) => (input: (typeof operation)['input']['Type']) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const encoded = yield* encodedOf(operation.input, input)
@@ -140,7 +144,7 @@ const preToolUse = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachC
       if (decided.outcome === 'error') yield* Effect.logWarning(`hook ${hook.id} (${hook.source}) failed and did not block: ${decided.reason ?? ''}`)
       return decided.verdict
     })
-  const rewrite = (operation: AnyOperation) => (input: unknown) =>
+  const rewrite = (operation: AnyOperation) => (input: (typeof operation)['input']['Type']) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const encoded = yield* encodedOf(operation.input, input)
@@ -171,7 +175,7 @@ const preToolUse = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachC
 /** `PostToolUse` → a `finalize` that waits for the hook (or an `observe` when the handler is `async`); the result is never changed. */
 const postToolUse = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContribution> => {
   const participant = runtime.participants === 'agents' ? { match: { participant: 'agent' as const } } : {}
-  const runAfter = (operation: AnyOperation, input: unknown, output: unknown) =>
+  const runAfter = (operation: AnyOperation, input: (typeof operation)['input']['Type'], output: (typeof operation)['output']['Type']) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const encodedInput = yield* encodedOf(operation.input, input)

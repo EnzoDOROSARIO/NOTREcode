@@ -42,7 +42,7 @@ const failed = (message: string) => (error: { readonly message: string }) =>
   new SkillsStorageFailure({ message: `${message}: ${error.message}`, hint: 'Check the skill folder and the permissions of its directory, then retry.' })
 
 /** The reads and writes behind `skills.*`, on the platform `FileSystem`. */
-export const makeSkills = (options: SkillsOptions) =>
+const makeSkills = (options: SkillsOptions) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path

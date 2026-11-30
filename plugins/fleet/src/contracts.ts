@@ -185,7 +185,7 @@ export const testsPlan = defineOperation({
   error: PlacementFailed,
 })
 
-export const SyncStats = Schema.Struct({ workerId: Schema.String, blobs: Schema.Number, bytes: Schema.Number })
+const SyncStats = Schema.Struct({ workerId: Schema.String, blobs: Schema.Number, bytes: Schema.Number })
 
 export const TestsRunOutput = Schema.Struct({
   placement: Placement,
