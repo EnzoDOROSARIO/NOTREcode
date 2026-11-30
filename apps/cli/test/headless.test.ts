@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, type Scratch, scratch, withScript } from './harness.ts'
 
@@ -58,6 +58,28 @@ export default codexRuntime({ binary: process.execPath, args: [${JSON.stringify(
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
+/**
+ * The first in-process CLI boot in a worker loads the whole plugin graph through Vite: measured 5.8 and 6.6 s of the
+ * first test's own 15 s budget on this loaded box, against 0.3–1.5 s for every boot after it, so a test's budget was
+ * paying the graph before it drove anything (Q1: five timeouts with no assertion failing). Pay it once here, the way
+ * chat.test.ts does; the 60 s hook timeout is for this shared boot alone.
+ */
+beforeAll(
+  () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.provide(
+          Effect.gen(function* () {
+            const dirs = yield* scratch
+            yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })
+          }),
+          NodeServices.layer,
+        ),
+      ),
+    ),
+  60_000,
+)
+
 /** Read, then answer: no approval needed (reads are allowed in `ask` mode). */
 const readScript = [
   { text: ['Reading.'], toolCalls: [{ name: 'fs_read', params: { path: 'notes.txt' } }], usage: { inputTokens: 10, outputTokens: 3 } },
@@ -95,7 +117,8 @@ const decodeLine = Schema.decodeUnknownSync(Schema.fromJsonString(Line))
 /**
  * Serial on purpose: every test here boots the real CLI in this process, and eight of them at once on a loaded runner
  * starved each other past their own budgets (Q1: five timeouts with no assertion failing, 3 of 10 loaded runs). Each
- * test still takes a fresh scratch, so nothing is shared but the time.
+ * test still takes a fresh scratch, so nothing is shared but the time, and the shared boot above keeps the plugin graph
+ * out of the first test's budget (0.5–0.9 s for that test here, against 5.8–6.6 s paying it inside the run).
  */
 describe('mao -p', () => {
   live(
