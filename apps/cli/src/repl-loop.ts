@@ -77,6 +77,11 @@ export interface ReplLoopOptions {
   readonly onProjectSwitch?: ((path: string | undefined) => Effect.Effect<Option.Option<string>, never, CliRequirements>) | undefined
   /** `/detach`: keep this terminal's runs after it leaves. `false` when this REPL owns them (in-process). */
   readonly onDetach?: Effect.Effect<boolean, never, CliRequirements> | undefined
+  /**
+   * Runs once, inside `readLine`, right after the first prompt is written: a caller that boots behind the prompt (the
+   * in-process `commands/repl.ts`) starts its boot there, so nothing expensive is parsed before a person can type.
+   */
+  readonly onPromptShown?: Effect.Effect<void> | undefined
 }
 
 const historyLimit = 1_000
@@ -287,6 +292,15 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
 
       const editor = yield* Ref.make<EditorState>(lineEditor.empty(history))
       const prompt = Effect.map(Ref.get(session), current => (current.threadId === null ? 'mao › ' : `mao ${current.threadId.slice(0, 8)} › `))
+      /**
+       * The first prompt a person can type at: a caller boots behind it (`onPromptShown`), so it runs once, whichever mode
+       * wrote the line — a session that resumed, drew its history and then prompts is still the first prompt.
+       */
+      const promptAnnounced = yield* Ref.make(false)
+      const announcePrompt = Effect.gen(function* () {
+        if (yield* Ref.getAndSet(promptAnnounced, true)) return
+        yield* options.onPromptShown ?? Effect.void
+      })
 
       /**
        * What one Tab offers for the mention being typed: the paths `fs.mentions` ranks for it, this project's threads
@@ -327,6 +341,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         const shown = yield* prompt
         if (keys === undefined) {
           yield* out.diagnostic(shown)
+          yield* announcePrompt
           const terminal = yield* Terminal.Terminal
           return yield* terminal.readLine.pipe(
             Effect.map(Option.some),
@@ -334,6 +349,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           )
         }
         yield* out.diagnostic(lineEditor.render(shown, yield* Ref.get(editor)))
+        yield* announcePrompt
         while (true) {
           const key = yield* Queue.take(keys).pipe(Effect.option)
           if (Option.isNone(key)) return Option.none<string>()

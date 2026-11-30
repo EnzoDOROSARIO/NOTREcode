@@ -1,3 +1,4 @@
+/* oxlint-disable antislop/no-export-bag -- the settings seam a pre-boot surface reads: `commands/repl.ts` resolves the installation home before the runtime exists, and the mode beside it is read by the same entry points; one rule for the home, no class to nest through. */
 import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
 import { Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 
@@ -12,8 +13,11 @@ const modeFrom = (value: string | undefined): SharedServerMode | undefined => (v
 export const sharedServerMode = (options: { readonly env?: string | undefined; readonly file?: string | undefined }): SharedServerMode =>
   modeFrom(options.env) ?? modeFrom(options.file) ?? 'auto'
 
-/** The installation home, resolved without importing the runtime: `MAOCODE_HOME`, else `$HOME/.maocode`. */
-const installationHome = (env: Readonly<Record<string, string | undefined>>, path: Path.Path): string | undefined => {
+/**
+ * The installation home, resolved without importing the runtime: `MAOCODE_HOME`, else `$HOME/.maocode`. Exported for the
+ * surfaces that read it before a boot (`commands/repl.ts` draws its prompt first), so both agree on one rule.
+ */
+export const installationHome = (env: Readonly<Record<string, string | undefined>>, path: Path.Path): string | undefined => {
   const explicit = env['MAOCODE_HOME']
   if (explicit !== undefined && explicit !== '') return path.resolve(explicit)
   const home = env['HOME']

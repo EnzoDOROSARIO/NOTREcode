@@ -18,16 +18,23 @@ export interface ReplCalls {
 }
 
 /**
- * The calls a REPL makes while its runtime is still booting: every one of them waits for the runtime, so the loop that
- * owns them can draw its prompt first and take a keystroke (`commands/repl.ts`). A boot that fails fails the call with
- * the reason the boot gave, so the terminal says what went wrong instead of waiting for a runtime that is not coming.
+ * The calls a REPL makes while its runtime is still booting: every one of them starts the boot (`start`, cached, so it
+ * runs once) and then waits for the runtime, so the loop that owns them can draw its prompt first and take a keystroke
+ * (`commands/repl.ts`). A boot that fails fails the call with the reason the boot gave, so the terminal says what went
+ * wrong instead of waiting for a runtime that is not coming.
+ *
+ * `start` first is what keeps a session that calls before its prompt (`mao "<prompt>"`, `-c`, `--resume <id>`, the picker)
+ * off a boot only a prompt would have started: the call would wait on a `Deferred` nothing fills.
  */
-export const pendingCalls = (booted: Deferred.Deferred<ReplCalls, CliFailure>): ReplCalls => ({
-  invoke: (operation, input) => Effect.flatMap(Deferred.await(booted), calls => calls.invoke(operation, input)),
-  stream: (operation, input) => Stream.flatMap(Stream.fromEffect(Deferred.await(booted)), calls => calls.stream(operation, input)),
-  invokeEncoded: (operationId, input) => Effect.flatMap(Deferred.await(booted), calls => calls.invokeEncoded(operationId, input)),
-  streamEncoded: (operationId, input) => Stream.flatMap(Stream.fromEffect(Deferred.await(booted)), calls => calls.streamEncoded(operationId, input)),
-})
+export const pendingCalls = (booted: Deferred.Deferred<ReplCalls, CliFailure>, start: Effect.Effect<void>): ReplCalls => {
+  const ready = Effect.andThen(start, Deferred.await(booted))
+  return {
+    invoke: (operation, input) => Effect.flatMap(ready, calls => calls.invoke(operation, input)),
+    stream: (operation, input) => Stream.flatMap(Stream.fromEffect(ready), calls => calls.stream(operation, input)),
+    invokeEncoded: (operationId, input) => Effect.flatMap(ready, calls => calls.invokeEncoded(operationId, input)),
+    streamEncoded: (operationId, input) => Stream.flatMap(Stream.fromEffect(ready), calls => calls.streamEncoded(operationId, input)),
+  }
+}
 
 /**
  * One event of a turn as the CLI renders it. This is the `stream-json` vocabulary: the wire encoding of `agent.events`

@@ -100,7 +100,7 @@ const environment = (lines: ReadonlyArray<string>) =>
   )
 
 /** A loop on a fresh installation home: the REPL writes its `history` file there, never beside this test. */
-const live = (name: string, test: (dirs: Scratch) => Effect.Effect<void>, timeout: number) =>
+const live = (name: string, test: (dirs: Scratch) => Effect.Effect<void, CliFailure>, timeout: number) =>
   it.live(
     name,
     () =>
@@ -118,12 +118,12 @@ describe('the REPL prompt does not wait for the runtime', () => {
         const modules = yield* staticModules(`${import.meta.dirname}/../src/commands/repl.ts`)
         assert.isAbove(modules.length, 0, 'the REPL bundled no module')
         assert.deepStrictEqual(
-          modules.filter(id => /packages\/runtime\/src\/index\.ts$/u.test(id)),
+          modules.filter(id => id.endsWith('/packages/runtime/src/index.ts')),
           [],
           'commands/repl.ts pulls the runtime barrel: import the runtime inside the boot, so the prompt is drawn before any of it is parsed',
         )
         assert.deepStrictEqual(
-          modules.filter(id => /apps\/cli\/src\/runtime\.ts$/u.test(id)),
+          modules.filter(id => id.endsWith('/apps/cli/src/runtime.ts')),
           [],
           'commands/repl.ts pulls ../runtime.ts: it is the boot’s import, not the loop’s',
         )
