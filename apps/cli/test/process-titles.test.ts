@@ -39,17 +39,17 @@ describe('a process that is not an entry point keeps its own name', () => {
         const before = globalThis.process.title
         const tui = yield* Effect.promise(() => import('../src/shared-server/thin-tui.ts'))
         assert.strictEqual(globalThis.process.title, before, 'importing the module names nothing')
-        // No shared server: the start reaches the same first line every TUI start crosses, then answers false.
+        // A depth the TUI does not draw: the start reaches the same first line every TUI start crosses, then answers false.
         yield* withEnv({ HOME: dirs.home, MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SHARED_SERVER: 'off' })
-        const attached = yield* tui.runThinTui({ url: undefined, tokenEnv: undefined, color: undefined, mouse: false })
-        assert.isFalse(attached, 'no shared server: this terminal runs the in-process TUI')
+        const drawn = yield* tui.runLocalTui({ tokenEnv: undefined, color: 'not-a-depth', mouse: false, onLoop: Effect.void, inProcess: () => Effect.never })
+        assert.isFalse(drawn, 'an invalid --color draws no TUI: the in-process command reports it')
         assert.strictEqual(globalThis.process.title, before, 'the TUI leaves a borrowed process named as it was')
       }).pipe(
         Effect.scoped,
         Effect.provide(Effect.map(bufferedOutput, buffered => Layer.merge(buffered.layer, NodeServices.layer)).pipe(Layer.unwrap)),
         Effect.orDie,
       ),
-    // One in-process TUI start: a temp home's settings, then no target to attach to.
+    // One in-process TUI start: a temp home's settings, then flags that draw nothing.
     30_000,
   )
 })

@@ -2,6 +2,7 @@ import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { titleProcess } from '@maocode/host'
 import { loadInstallation, localInvocation, runtimePaths, Secrets } from '@maocode/runtime'
 import { hotSource, kernelConnection, mouseEnabled, parseArguments, processInput, runTui, usage, type HotCandidate } from '@maocode/tui'
+import type { Connection } from '@maocode/sdk/client'
 import { Config, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { cliErrors } from '../errors.ts'
@@ -108,6 +109,17 @@ const connectFailure = (url: string) => (error: unknown) => {
   const reason = reasonOf(error)
   return cliErrors.failure(`${url} ${reason.message}`, reason.hint.replace('<url>', url), 'server_unreachable')
 }
+
+/**
+ * Boots this installation's runtime for a TUI that is already drawing (`runLocalTui`): hands `ready` the kernel's
+ * connection once it is up, then holds the runtime open until the caller's fiber is interrupted, which is when the loop
+ * leaves.
+ */
+export const inProcessConnection = (options: { readonly ready: (connection: Connection) => Effect.Effect<unknown> }) =>
+  withCliRuntime(({ kernel, runtime, project }) => {
+    const participant = runtime.config.participant
+    return Effect.andThen(options.ready(kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })), Effect.never)
+  }, longLived)
 
 /**
  * `mao tui`: the full-screen terminal UI. Locally it reuses this command's booted kernel (no second runtime); with

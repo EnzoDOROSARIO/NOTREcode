@@ -1,11 +1,11 @@
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { Host, titleProcess } from '@maocode/host'
-import { connect } from '@maocode/sdk/client'
-import { mouseEnabled, parseArguments, processInput, runTui } from '@maocode/tui'
-import { Config, Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { connect, type Connection } from '@maocode/sdk/client'
+import { lazyConnection, mouseEnabled, parseArguments, processInput, rememberFrames, runTui } from '@maocode/tui'
+import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Path, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { cliErrors, type CliFailure } from '../errors.ts'
-import { Output } from '../output.ts'
+import { bufferedOutput, Output } from '../output.ts'
 import { projectPath } from '../project.ts'
 import type { CliRequirements } from '../runtime.ts'
 import { buildKey } from './build-id.ts'
@@ -16,9 +16,9 @@ import { readSharedServerSetting } from './setting.ts'
 /**
  * `mao tui` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", §2.11, chunk D3): connect to the
  * shared server for this project's runtime, hold a session for the terminal's environment, and drive the full-screen UI
- * over that connection. No `@maocode/runtime` and no `../runtime.ts` import: a thin client never boots a kernel. `false`
- * means a shared server is out of the question (`off`, no daemon under `attach`, `--url` pointing at a plain
- * `mao serve`), and the caller runs the in-process TUI exactly as before.
+ * over that connection. No `@maocode/runtime` and no `../runtime.ts` import, not even a dynamic one: the in-process
+ * fallback is the caller's (`runLocalTui`'s `inProcess`), because a dynamic import here would put the modules it shares
+ * with this file into chunks this file loads eagerly.
  */
 
 export interface ThinTuiOptions {
@@ -70,16 +70,58 @@ interface TuiTarget {
 }
 
 /**
- * Drives the TUI over a shared server. Answers `false` when there is none, which is the caller's cue to boot the
- * in-process one; anything that means "attached but broken" fails with a hint instead of pretending it ran.
+ * Opens the session `chosen` names and waits until the server attaches this terminal: the connection the TUI drives, or
+ * `none` when the server did not attach within 10 seconds (the caller then runs in-process). The connection, its session
+ * stream and their finalizers live in the caller's scope, as long as the TUI.
  */
-export const runThinTui = (options: ThinTuiOptions): Effect.Effect<boolean, CliFailure, CliRequirements> =>
+const attach = (options: {
+  readonly chosen: TuiTarget
+  readonly env: Readonly<Record<string, string | undefined>>
+  /** What a server that starts draining tells this terminal; it keeps its session until it ends. */
+  readonly onDraining: Effect.Effect<void>
+}) =>
   Effect.gen(function* () {
-    // Attached or in-process, the full-screen client is `mao tui` in a process list.
-    titleProcess('mao tui')
     const out = yield* Output
     const host = yield* Host
-    const env = yield* host.env
+    const chosen = options.chosen
+    const env = options.env
+    const connection = `${chosen.url.replace(/\/$/u, '')}?project=${encodeURIComponent(chosen.project)}`
+    const attached = yield* Deferred.make<void>()
+    const client = yield* Effect.tryPromise({
+      try: () => connect(connection, { token: chosen.token, client: { kind: 'tui', name: 'mao tui' } }),
+      catch: error =>
+        cliErrors.failure(
+          `could not open the shared server connection: ${String(error)}`,
+          `Read ${chosen.url} in \`mao server status\`, or set cli.sharedServer off to run in-process.`,
+          'server_unreachable',
+        ),
+    })
+    const close = Effect.promise(() => client.close()).pipe(Effect.ignore)
+    yield* Effect.addFinalizer(() => close)
+    const project = chosen.project
+    yield* client.effect
+      .stream(serverSession, {
+        cwd: project,
+        project,
+        env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+        client: { pid: host.pid, build: yield* buildKey.pipe(Effect.mapError(cliErrors.renderError)) },
+      })
+      .pipe(
+        Stream.tap(event => (event._tag === 'Attached' ? Effect.asVoid(Deferred.succeed(attached, undefined)) : options.onDraining)),
+        Stream.runDrain,
+        Effect.forkScoped,
+      )
+    const joined = yield* Deferred.await(attached).pipe(Effect.timeoutOption('10 seconds'))
+    if (Option.isSome(joined)) return Option.some(client.effect)
+    yield* close
+    yield* out.status('warning: the shared server did not attach this terminal; running in-process.')
+    yield* out.status(`hint: read the slot log, or set cli.sharedServer off.`)
+    return Option.none<Connection>()
+  })
+
+/** The TUI's own argv for these flags, its parse, and the mouse reporting they and `tui.mouse` ask for. */
+const tuiSettings = (options: ThinTuiOptions) =>
+  Effect.gen(function* () {
     const argv = [
       ...(options.url === undefined ? [] : ['--url', options.url]),
       ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
@@ -88,58 +130,108 @@ export const runThinTui = (options: ThinTuiOptions): Effect.Effect<boolean, CliF
     ]
     const settings = yield* environment(options.tokenEnv ?? 'MAOCODE_TOKEN')
     const parsed = parseArguments(argv, settings)
-    if (parsed._tag !== 'Run') return false
-    const color = parsed.options.color
-    const mouse = mouseEnabled({ flag: parsed.options.mouse, setting: yield* mouseSetting, env: settings })
+    if (parsed._tag !== 'Run') return Option.none()
+    return Option.some({ options: parsed.options, mouse: mouseEnabled({ flag: parsed.options.mouse, setting: yield* mouseSetting, env: settings }) })
+  })
 
-    const target = yield* options.url === undefined ? slotTarget(env) : explicitTarget({ url: options.url, token: parsed.options.token })
+/**
+ * `mao tui --url <server>` against a shared server. Answers `false` when that address is a plain `mao serve` (or the flags
+ * draw no TUI), which is the caller's cue to run the `--url` client; anything that means "attached but broken" fails
+ * with a hint instead of pretending it ran.
+ */
+export const runThinTui = (options: ThinTuiOptions & { readonly url: string }): Effect.Effect<boolean, CliFailure, CliRequirements> =>
+  Effect.gen(function* () {
+    titleProcess('mao tui')
+    const settings = yield* tuiSettings(options)
+    if (Option.isNone(settings)) return false
+    const target = yield* explicitTarget({ url: options.url, token: settings.value.options.token })
     if (Option.isNone(target)) return false
-    const chosen = target.value
-    const connection = `${chosen.url.replace(/\/$/u, '')}?project=${encodeURIComponent(chosen.project)}`
-    const attached = yield* Deferred.make<void>()
-
     return yield* Effect.scoped(
       Effect.gen(function* () {
-        const client = yield* Effect.tryPromise({
-          try: () => connect(connection, { token: chosen.token, client: { kind: 'tui', name: 'mao tui' } }),
-          catch: error =>
-            cliErrors.failure(
-              `could not open the shared server connection: ${String(error)}`,
-              `Read ${chosen.url} in \`mao server status\`, or set cli.sharedServer off to run in-process.`,
-              'server_unreachable',
-            ),
+        const out = yield* Output
+        const connection = yield* attach({
+          chosen: target.value,
+          env: yield* (yield* Host).env,
+          onDraining: out.status('the shared server is draining; this terminal keeps its session until it ends'),
         })
-        yield* Effect.addFinalizer(() => Effect.promise(() => client.close()).pipe(Effect.ignore))
-        const project = chosen.project
-        yield* client.effect
-          .stream(serverSession, {
-            cwd: project,
-            project,
-            env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
-            client: { pid: host.pid, build: yield* buildKey.pipe(Effect.mapError(cliErrors.renderError)) },
-          })
-          .pipe(
-            Stream.tap(event =>
-              event._tag === 'Attached'
-                ? Effect.asVoid(Deferred.succeed(attached, undefined))
-                : out.status('the shared server is draining; this terminal keeps its session until it ends'),
-            ),
-            Stream.runDrain,
-            Effect.forkScoped,
-          )
-        const joined = yield* Deferred.await(attached).pipe(Effect.timeoutOption('10 seconds'))
-        if (Option.isNone(joined)) {
-          yield* out.status('warning: the shared server did not attach this terminal; running in-process.')
-          yield* out.status(`hint: read the slot log, or set cli.sharedServer off.`)
-          return false
-        }
-        // This installation's own daemon is still local to the person at the terminal; only an explicit --url is remote.
-        const place = options.url === undefined ? 'local' : 'remote'
-        yield* runTui({ connection: client.effect, place, color, mouse, input: processInput }).pipe(Effect.provide(terminalLayer))
+        if (Option.isNone(connection)) return false
+        const tui = runTui({
+          connection: connection.value,
+          place: 'remote',
+          color: settings.value.options.color,
+          mouse: settings.value.mouse,
+          input: processInput,
+        })
+        yield* tui.pipe(Effect.provide(terminalLayer))
         return true
       }),
     )
   })
+
+/**
+ * `mao tui` on this installation: the loop starts at once, on a connection that resolves later, so the terminal draws and
+ * takes keys while the shared server starts or the kernel boots in this process. Behind it, the slot this project may
+ * attach to (`cli.sharedServer`), else an in-process runtime — both in this command's scope, so leaving the loop stops
+ * them. A boot that fails leaves the loop and fails the command with its own hint. What either path prints or logs while
+ * the loop owns the screen would tear it, so it is held and printed after the loop leaves the alternate screen.
+ * `onLoop` runs once the loop owns the screen: from then on the loop, not the caller, gives the shell its screen back.
+ * `inProcess` boots this installation's runtime when no shared server serves it, hands `ready` the kernel's connection and
+ * holds the runtime until interrupted (`commands/tui.ts` `inProcessConnection`).
+ *
+ * `false` means these flags draw no TUI (an invalid value): the caller's in-process command reports it.
+ */
+export const runLocalTui = (
+  options: Omit<ThinTuiOptions, 'url'> & {
+    readonly onLoop: Effect.Effect<void>
+    readonly inProcess: (options: { readonly ready: (connection: Connection) => Effect.Effect<unknown> }) => Effect.Effect<never, CliFailure, CliRequirements>
+  },
+): Effect.Effect<boolean, CliFailure, CliRequirements> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      titleProcess('mao tui')
+      const settings = yield* tuiSettings({ ...options, url: undefined })
+      if (Option.isNone(settings)) return false
+      const out = yield* Output
+      const env = yield* (yield* Host).env
+      const held = yield* bufferedOutput
+      const logged: Array<string> = []
+      const heldLogger = Logger.make(entry => {
+        logged.push(Logger.formatSimple.log(entry))
+      })
+      const booted = yield* Deferred.make<Connection, CliFailure>()
+      yield* Effect.gen(function* () {
+        const target = yield* slotTarget(env)
+        // A draining notice printed after the loop left would describe a session that is already over.
+        const attached = Option.isNone(target) ? Option.none<Connection>() : yield* attach({ chosen: target.value, env, onDraining: Effect.void })
+        if (Option.isSome(attached)) return yield* Deferred.succeed(booted, attached.value)
+        return yield* options.inProcess({ ready: connection => Deferred.succeed(booted, connection) })
+      }).pipe(
+        Effect.catchDefect(defect => Effect.fail(cliErrors.renderError(defect))),
+        Effect.onError(cause => (Cause.hasInterruptsOnly(cause) ? Effect.void : Deferred.failCause(booted, cause))),
+        Effect.withSpan('tui boot'),
+        Effect.provide(Layer.merge(held.layer, Logger.layer([heldLogger]))),
+        Effect.forkScoped,
+      )
+      const connection = lazyConnection({ channel: 'local', load: Deferred.await(booted).pipe(Effect.catchCause(() => Effect.never)) })
+      const loop = runTui({
+        connection,
+        place: 'local',
+        color: settings.value.options.color,
+        mouse: settings.value.mouse,
+        input: processInput,
+        onFrame: yield* rememberFrames({ home: settings.value.options.home, env }),
+      }).pipe(Effect.provide(terminalLayer))
+      const bootFailed = Effect.andThen(Deferred.await(booted), Effect.never)
+      const release = Effect.gen(function* () {
+        yield* out.write(yield* held.stdout)
+        yield* out.diagnostic(yield* held.stderr)
+        yield* out.diagnostic(logged.map(line => `${line}\n`).join(''))
+      })
+      yield* options.onLoop
+      yield* Effect.raceFirst(loop, bootFailed).pipe(Effect.ensuring(release))
+      return true
+    }),
+  )
 
 /** The slot this project may attach to: `auto` starts one, `attach` only joins, `off` means the in-process TUI. */
 const slotTarget = (env: Readonly<Record<string, string | undefined>>) =>

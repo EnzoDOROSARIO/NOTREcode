@@ -1,5 +1,5 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
-import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio, Terminal } from 'effect'
+import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, Ref, References, Stdio, Terminal } from 'effect'
 import { CliVersion } from '@maocode/cli-plugin'
 import { Host } from '@maocode/host'
 import { type AliasTable, type CommandAlias, commandAliases, type ShortcutConfig } from './command-aliases.ts'
@@ -1176,8 +1176,9 @@ const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
 
 /**
  * `mao tui`, thin when a shared server may serve this project and in-process otherwise: the same fallback the REPL has.
- * `runThinTui` answers `false` for `cli.sharedServer off`, a missing daemon under `attach`, or a `--url` that is a plain
- * `mao serve`; every other failure is a hint, never a silent boot of a second runtime.
+ * Without `--url`, `runLocalTui` starts the loop at once and attaches or boots behind it; with `--url`, `runThinTui`
+ * answers `false` for a plain `mao serve` and the `--url` client runs. Every other failure is a hint, never a silent
+ * boot of a second runtime.
  *
  * The frame a previous session left is painted first (`@maocode/tui/first-paint`: one file read, one paint, none of the
  * TUI's 229 KB index), so a person reads the app while the attach or the boot runs. A refused `--url`, a thin client that
@@ -1211,14 +1212,29 @@ const tuiCommand = (options: {
           Effect.map(frame => (frame === false ? false : { mouse: frame.mouse, exit: module.Paint.exit })),
         ),
     )
+    // Once the loop runs it leaves the alternate screen itself; leaving it twice would move the cursor back over the hint.
+    const loopOwnsScreen = yield* Ref.make(false)
     const rest = Effect.gen(function* () {
-      // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process.
+      // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process. Without
+      // `--url` the loop starts before the shared server or the kernel answers (`runLocalTui`).
+      const url = options.url
       const thin =
         options.hot === true
           ? false
           : yield* Effect.flatMap(
               Effect.promise(() => import('./shared-server/thin-tui.ts')),
-              module => module.runThinTui(options),
+              module =>
+                url === undefined
+                  ? module.runLocalTui({
+                      ...options,
+                      onLoop: Ref.set(loopOwnsScreen, true),
+                      inProcess: boot =>
+                        Effect.flatMap(
+                          Effect.promise(() => import('./commands/tui.ts')),
+                          module => module.inProcessConnection(boot),
+                        ),
+                    })
+                  : module.runThinTui({ ...options, url }),
             ).pipe(Effect.mapError(cliErrors.renderError))
       if (thin) return
       return yield* run(
@@ -1231,6 +1247,7 @@ const tuiCommand = (options: {
     return yield* rest.pipe(
       Effect.onError(() =>
         Effect.gen(function* () {
+          if (yield* Ref.get(loopOwnsScreen)) return
           const terminal = yield* Terminal.Terminal
           yield* terminal.display(exit)
         }).pipe(Effect.provide(terminalLayer), Effect.ignore),
