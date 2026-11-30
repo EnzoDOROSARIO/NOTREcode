@@ -1,6 +1,6 @@
 import { RelayOptions } from '@maocode/relay/config'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { exposureOf } from './exposure.ts'
+import { adminOperations, exposureOf } from './exposure.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
@@ -23,7 +23,7 @@ export const relayBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['devices.*', 'relay.*', 'pairing.*'], permissions: ['net'] },
     },
     load: async config => [
-      (await loadPlugin('@maocode/relay')).relayPlugin({ ...config, expandExposure: exposureOf }),
+      (await loadPlugin('@maocode/relay')).relayPlugin({ ...config, expandExposure: exposureOf, adminExposure: adminOperations }),
       (await loadPlugin('@maocode/pairing')).pairingPlugin(),
     ],
   })
