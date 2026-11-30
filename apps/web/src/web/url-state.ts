@@ -70,6 +70,8 @@ export interface PageUrlState {
   /** Settings › Past sessions: the search over the archive, and the session it opened. */
   readonly sessionQ: string
   readonly session: string
+  /** Settings › Skills: the skill whose instructions the panel shows, by name (`skills.get`). */
+  readonly skill: string
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
@@ -102,6 +104,7 @@ const initial: PageUrlState = {
   trigger: '',
   sessionQ: '',
   session: '',
+  skill: '',
   q: '',
   sort: 'recent',
   filter: 'all',
@@ -153,6 +156,7 @@ export class PageUrl {
       trigger: raw(params, 'trigger'),
       sessionQ: raw(params, 'sessionQ'),
       session: raw(params, 'session'),
+      skill: raw(params, 'skill'),
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),

@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import {
@@ -12,12 +12,13 @@ import {
   skillsList,
   skillsRemove,
 } from '@maocode/skills/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { PageUrl } from '../../url-state.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
@@ -34,6 +35,8 @@ export const SkillsMessage = UiSchema.TaggedEnum({
   Imported: { skills: Schema.Array(SkillSummary) },
   Removed: { name: Schema.String, removed: Schema.Boolean },
   ClickedShow: { name: Schema.String },
+  /** The address bar moved (Back or Forward): this skill's instructions are the ones it names now. */
+  OpenedByUrl: { name: Schema.String },
   ClickedRemove: { name: Schema.String },
   ClickedFindImportable: {},
   ClickedImport: { source: HarnessSkillSource, name: Schema.String, replace: Schema.Boolean },
@@ -339,7 +342,14 @@ const confirmView = SkillsDef.fragment((h, name: string) =>
 )
 
 export const SkillsNoDeps = SkillsDef.make({
-  init: $ => $.set({ skills: [], detail: null, importable: null, pending: null, notice: '', error: '', busy: false }).run(LoadSkills.make()),
+  init: $ => {
+    // A link may carry the skill whose instructions it shows: `skills.get` loads with the list, as a click would.
+    const name = PageUrl.read().skill
+    return $.set({ skills: [], detail: null, importable: null, pending: null, notice: '', error: '', busy: false }).run(
+      LoadSkills.make(),
+      ...(name === '' ? [] : [LoadDetail.make({ name })]),
+    )
+  },
   update: {
     Loaded: ($, { skills }) => $.evolve({ skills, busy: false, error: '' }),
     LoadedDetail: ($, { detail }) => $.evolve({ detail, error: '' }),
@@ -349,15 +359,24 @@ export const SkillsNoDeps = SkillsDef.make({
         .run(LoadSkills.make())
         // The imported skill's row is `installed` now, so the importable list is read again too.
         .run(LoadImportable.make()),
-    Removed: ($, { name, removed }) =>
-      $.evolve({
+    Removed: ($, { name, removed }) => {
+      const wasOpen = $.model.detail?.name === name
+      // The skill whose instructions were open is gone: its name leaves the address bar with it.
+      if (wasOpen) PageUrl.write({ skill: null })
+      return $.evolve({
         busy: false,
         notice: removed ? `Removed ${name}.` : `${name} was not there anymore.`,
         pending: null,
-        detail: $.model.detail?.name === name ? null : $.model.detail,
+        detail: wasOpen ? null : $.model.detail,
         error: '',
-      }).run(LoadSkills.make()),
-    ClickedShow: ($, { name }) => $.run(LoadDetail.make({ name })),
+      }).run(LoadSkills.make())
+    },
+    ClickedShow: ($, { name }) => {
+      // The open skill is what a link carries, so it is the address bar's before `skills.get` is asked.
+      PageUrl.write({ skill: name }, 'push')
+      return $.run(LoadDetail.make({ name }))
+    },
+    OpenedByUrl: ($, { name }) => (name === '' ? $.evolve({ detail: null }) : $.run(LoadDetail.make({ name }))),
     ClickedRemove: ($, { name }) => $.evolve({ pending: name, notice: '' }),
     ClickedFindImportable: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadImportable.make()),
     ClickedImport: ($, { source, name, replace }) => $.evolve({ busy: true, notice: '', error: '' }).run(ImportSkill.make({ source, name, replace })),
@@ -369,6 +388,15 @@ export const SkillsNoDeps = SkillsDef.make({
     },
     Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
   },
+  subscriptions: () => [
+    // The open skill is what a link carries, so Back and Forward are that skill's instructions again.
+    Subscription.make(
+      'skillsUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => SkillsMessage.OpenedByUrl({ name: PageUrl.read().skill }))),
+    ),
+  ],
   view: (h, model) =>
     h.section
       .attr('id', 'skills-panel')
