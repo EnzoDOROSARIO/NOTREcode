@@ -34,11 +34,10 @@ const sheetCommands = (keys: string): ReadonlySet<string> =>
 const shellCommands = (keys: string): ReadonlySet<string> => new Set(WebCommands.keys.filter(binding => binding.keys === keys).map(binding => binding.command))
 
 /**
- * The rows whose key no entry of `WebCommands.keys` binds: the sheet's own `?` is answered by its host
- * (`shell/chrome-parts.ts`, `event.key === '?'`), so its command is reached there and not through the key table above.
- * Written out on purpose: a row that newly bypasses the key table fails here, and so does an entry that stops being one.
+ * The rows whose key no entry of `WebCommands.keys` binds: none, since the sheet's own `?` joined the key table
+ * (`ui-control/commands.ts`). Written out on purpose: a row that newly bypasses the key table fails here.
  */
-const outsideTheKeyTable = ['?']
+const outsideTheKeyTable: ReadonlyArray<string> = []
 
 /** The sheet's own list with one row's commands replaced: a misspelt id, or a key that lost the command it ran. */
 const withCommands = (keys: string, commands: ReadonlyArray<string>): ReadonlyArray<ShortcutGroup> =>
