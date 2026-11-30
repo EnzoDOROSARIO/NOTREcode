@@ -16,7 +16,7 @@ import { type Finish, ReasoningEffort } from '@maocode/models/contracts'
 import { modelsLimits } from '@maocode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@maocode/threads/contracts'
 import { Deferred, Effect, Ref, Schema } from 'effect'
-import { toolsSearch } from '@maocode/mcp/contracts'
+import { type Exposure, toolsExposed, toolsSearch } from '@maocode/mcp/contracts'
 import { assemblePrompt } from './context.ts'
 import { StoredContextInjection } from './context-injection.ts'
 import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact } from './contracts.ts'
@@ -267,6 +267,36 @@ const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mod
     return withFeedback(outcome, yield* Ref.get(notes))
   })
 
+/** A title set after `wants to`: `Write to the demo journal` reads as `write to the demo journal`. */
+const midSentence = (title: string) => title.charAt(0).toLowerCase() + title.slice(1)
+
+/**
+ * The title the plugin gave its tool (`ToolExposure.title`): the words the palette, the CLI and the tool row already
+ * call the call by, or `undefined` when it gave none. Read from `tools.exposed`, the one exposure list, so the sentence
+ * never invents a name of its own.
+ */
+const toolTitle = (operationId: string) =>
+  Effect.gen(function* () {
+    if (!(yield* registered(toolsExposed.id))) return undefined
+    const kernel = yield* Kernel
+    const exposed = yield* kernel.invoke(toolsExposed, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<Exposure> => []))
+    for (const entry of exposed) if (entry._tag === 'Tool' && entry.operation === operationId) return entry.title
+    return undefined
+  })
+
+/**
+ * The sentence a person reads before approving, and the only one: the web card and the TUI both print the run's parked
+ * reason. So it stands alone: who asks by name, what the call would do in the words its plugin gave it (the operation
+ * id only when no plugin titled it, since the card's details carry the call either way), then the guard's own reason.
+ */
+const approvalSentence = (options: { readonly agent: ResolvedAgent; readonly operation: AnyOperation; readonly reason: string }) =>
+  Effect.gen(function* () {
+    const title = yield* toolTitle(options.operation.id)
+    const what = title === undefined ? `run ${options.operation.id}` : midSentence(title)
+    const who = options.agent.isDefault ? 'The agent' : `The ${options.agent.id} agent`
+    return `${who} wants to ${what} — ${options.reason}`
+  })
+
 /** The body of an `agent.turn` run: model call, tool calls, repeat, each step journaled so a resume skips what committed. */
 export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
   Effect.gen(function* () {
@@ -473,9 +503,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             output: { error: `unknown tool ${call.toolName}; call one of the offered tools` },
             isError: true,
           } satisfies ToolOutcome
-        // A guard that already names the call (tools-core: "shell.run runs: …") is quoted as is; any other reason says which
-        // operation the agent wants to run, so the person approving always knows what they approve.
-        const sentence = first.reason.includes(operation.id) ? `${agent.id} — ${first.reason}` : `${agent.id} wants to run ${operation.id}: ${first.reason}`
+        const sentence = yield* approvalSentence({ agent, operation, reason: first.reason })
         const approval = yield* awaitApproval(sentence, { key: name, onReject: 'return' })
         if (approval._tag === 'Rejected') {
           // The rejection is an answer to the model, not the end of the turn: an error result it can read and react to.
