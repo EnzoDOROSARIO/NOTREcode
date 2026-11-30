@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Runs · 3 ───────────────────────────────────────────────────────────────┐ │
+│ │ › ◐ fixture.gated · paused run-gate · no thread · since <at> │ │
+│ │   ✗ fixture.ship · failed  Error: exit status 3: the compiler rejected … │ │
+│ │   ◐ fixture.hold · waiting Waiting for event ship.approved · run-held ·… │ │
+│ │                                                                          │ │
+│ │ [⏎] Timeline  [p] Pause  [u] Resume  [x] Cancel twice  [esc] close       │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>         esc close · ↑↓ move · ⏎ Timeline
