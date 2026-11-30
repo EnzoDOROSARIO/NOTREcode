@@ -366,6 +366,14 @@ const describePlugin = (id: string, builtins: ReadonlyArray<BuiltinPlugin>) =>
     ? 'The runtime: plugins, approvals, identity, trust, server, fleet, federation, storage and secret names.'
     : (builtins.find(entry => entry.id === id)?.description ?? id)
 
+/** A group's heading: the name the plugin's own manifest gives, else its id in prose (`agent-loop` → `Agent loop`). */
+const titlePlugin = (id: string, builtins: ReadonlyArray<BuiltinPlugin>): string => {
+  const named = builtins.find(entry => entry.id === id)?.manifest?.name
+  if (named !== undefined) return named
+  const prose = id.replace(/[._-]+/gu, ' ')
+  return `${prose.charAt(0).toUpperCase()}${prose.slice(1)}`
+}
+
 /**
  * The settings registry: the runtime's settings plus every built-in's switch and config fields. A key is registered
  * once; a second plugin claiming the same key is dropped (the first in list order keeps it), so one bad entry cannot
@@ -382,6 +390,7 @@ const makeRegistry = (options: { readonly builtins: ReadonlyArray<BuiltinPlugin>
     byKey,
     plugins: pluginIds.map(id => ({
       id,
+      title: titlePlugin(id, options.builtins),
       description: describePlugin(id, options.builtins),
       settings: settings.filter(definition => definition.info.plugin === id).map(definition => definition.info),
     })),

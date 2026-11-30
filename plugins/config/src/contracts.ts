@@ -63,6 +63,8 @@ export type SettingInfo = typeof SettingInfo.Type
 
 export const PluginSettings = Schema.Struct({
   id: Schema.String,
+  /** What a person reads as the group's heading: the plugin's own name (`Agent presets`), never its id. Absent when one key's answer carries no plugin row to title. */
+  title: Schema.optionalKey(Schema.String),
   description: Schema.String,
   settings: Schema.Array(SettingInfo),
 })
