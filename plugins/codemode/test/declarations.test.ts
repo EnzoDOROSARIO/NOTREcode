@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { defineOperation, Kernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { codeApi, declarationsFor } from '../src/index.ts'
+import { codeApi } from '../src/contracts.ts'
+import { declarationsFor } from '../src/declarations.ts'
 import { kernelLayer, makeLedger, mathAdd, notesGet, ticker } from './harness.ts'
 
 const Tree = Schema.Struct({

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ApprovalRequired, Kernel, withApproval, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { Effect, Ref } from 'effect'
-import { codeRun, type CodeRunOutput } from '../src/index.ts'
+import { codeRun, type CodeRunOutput } from '../src/contracts.ts'
 import { approvals, kernelLayer, type Ledger, makeLedger } from './harness.ts'
 
 /** Each program is a fresh `node --permission` process: ~150 ms on an M-series laptop, more on a loaded CI worker. */

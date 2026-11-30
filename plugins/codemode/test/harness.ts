@@ -9,7 +9,8 @@ import type { Kernel } from '@maocode/kernel'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { codemodePlugin, codemodeToolModePlugin, type CodemodeSettings } from '../src/index.ts'
+import type { CodemodeSettings } from '../src/contracts.ts'
+import { codemodePlugin, codemodeToolModePlugin } from '../src/plugin.ts'
 
 /** Provides a plugin's setup with services the runtime does not offer (a spawner, a workspace, the shell job table). */
 const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A>): Plugin<Rest> =>

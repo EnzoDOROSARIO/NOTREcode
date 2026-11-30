@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
-import { codeRun, type CodeRunOutput } from '../src/index.ts'
+import { codeRun, type CodeRunOutput } from '../src/contracts.ts'
 import { kernelLayer, makeLedger } from './harness.ts'
 
 /**

@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { toolOperations } from '@maocode/tools-core/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { codeRun, declarationsFor } from '../src/index.ts'
+import { codeRun } from '../src/contracts.ts'
+import { declarationsFor } from '../src/declarations.ts'
 import { ledgerBump, mathAdd, notesGet } from './harness.ts'
 
 /** tsrs starts a native compiler per check: well under a second locally, slower on a loaded worker. */

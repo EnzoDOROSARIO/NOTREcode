@@ -4,7 +4,7 @@ import { Kernel, layer } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
 import { budgetsPlugin } from '../../budgets/src/index.ts'
-import { codeRun } from '../src/index.ts'
+import { codeRun } from '../src/contracts.ts'
 import { approvals, codemode, fixtures, makeLedger, type Ledger } from './harness.ts'
 
 /**

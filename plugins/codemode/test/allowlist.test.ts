@@ -5,7 +5,7 @@ import { contribute, definePlugin, Kernel, layer, withInvocation } from '@maocod
 import { agent } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, Layer } from 'effect'
-import { codeApi } from '../src/index.ts'
+import { codeApi } from '../src/contracts.ts'
 import { approvals, codemode, fixtures, makeLedger } from './harness.ts'
 
 /**
