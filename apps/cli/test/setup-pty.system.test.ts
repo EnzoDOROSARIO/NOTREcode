@@ -32,6 +32,7 @@ const skipped = [
   'config/own-profile',
   'harness/model-account',
   'harness/serve-web',
+  'ai-accounts/adopt-logins',
 ].flatMap(step => ['--skip', step])
 
 /**
