@@ -43,6 +43,16 @@ describe('naming one binding', () => {
     expect(ChatBudget.bindingId(long)).not.toBe(ChatBudget.bindingId(longSibling))
   })
 
+  it('gives a binding spelled like another’s hashed id an id of its own', () => {
+    // A binding may be written as the full budget id it read somewhere (a log line, `mao budgets status`). That spelling
+    // is one binding's id, never every binding's: reading `chat.<slug>-<digest>` back as a binding cannot name the
+    // binding whose digest it is, or the copy would spend the original's cap.
+    const hashed = ChatBudget.bindingId('Discord:Guild 7 / General')
+    const spelled = hashed.slice('chat.'.length)
+    expect(ChatBudget.bindingId(spelled)).not.toBe(hashed)
+    expect(ChatBudget.speakerBudgetId(spelled)).not.toBe(ChatBudget.speakerBudgetId('Discord:Guild 7 / General'))
+  })
+
   it('is still a budget id budgets.set accepts, for every binding shape', () => {
     const bindings = [canonical, 'Discord:Guild 7 / General', long, longSibling, 'all punctuation: !!! ///']
     const documents = bindings.flatMap(binding => ChatBudget.documents({ binding, thread, owner }))
@@ -67,6 +77,16 @@ describe('reading a binding’s own spend', () => {
     // The row carries this binding's id but counts a different thread: judging this mention by it would admit it on
     // spend the thread never made.
     const decision = ChatBudget.admission({ statuses: rows(elsewhere), binding, speaker, thread: here })
+    expect(refusal(decision).reason).toBe('not-served')
+  })
+
+  it('refuses rather than reads a row with no subject', () => {
+    // A binding row with no subject counts every thread at once: the thread-scoped admission must not be judged on it.
+    const statuses = [
+      { id: ChatBudget.bindingId(binding), subject: null, spent: 0, limit: 10 },
+      { id: ChatBudget.speakerBudgetId(binding), subject: speaker, spent: 0, limit: 50_000 },
+    ]
+    const decision = ChatBudget.admission({ statuses, binding, speaker, thread: here })
     expect(refusal(decision).reason).toBe('not-served')
   })
 
