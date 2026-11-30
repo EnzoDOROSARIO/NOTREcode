@@ -382,9 +382,52 @@ export const teamFeed = defineOperation({
   id: 'team.feed',
   kind: 'query',
   description:
-    'Lists the threads of every teammate’s that this installation may see (team or steerable), newest first, with the run going on in each, plus one entry per teammate that did not answer and the invitations it accepted on the way. Private threads never appear and no transcript is included. Poll it for live updates; open a row with `messages.watch` on its thread id.',
+    'Lists the threads of every teammate’s that this installation may see (team or steerable), newest first, with the run going on in each, plus one entry per teammate that did not answer and the invitations it accepted on the way. Private threads never appear and no transcript is included. It refreshes the teams first (`team.sync`), so poll it for live updates; open a row with `messages.watch` on its thread id, and read the last answer with no network through `team.recent`.',
   input: Schema.Struct({ team: Schema.optionalKey(team).annotate({ description: 'Only this team; every team of this installation when omitted.' }) }),
   output: TeamFeed,
+  error: TeamFailure,
+})
+
+/** One row the last feed listed, as the federation cache holds it: the thread, its title and owner, and the run reported. */
+export const TeamRecentRow = Schema.Struct({
+  team: Schema.String,
+  thread: ResourceId,
+  title: Schema.String,
+  owner: Did,
+  run: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
+  /** When the feed last listed the row here. */
+  fetchedAt: Schema.Int,
+})
+
+/** What the last feed recorded: its rows, newest fetch first, and how old the oldest of them is. */
+export const TeamRecent = Schema.Struct({
+  rows: Schema.Array(TeamRecentRow),
+  /** The oldest fetch behind these rows: a reader knows how stale the stalest row is. Null when nothing was fetched yet. */
+  fetchedAt: Schema.NullOr(Schema.Int),
+})
+export type TeamRecent = typeof TeamRecent.Type
+
+/**
+ * The network half of `team.feed`, named: it re-reads a joined team's roster from its owner, asks every teammate for the
+ * rows this installation may see, accepts what they share, and records the rows in the federation cache.
+ */
+export const teamSync = defineOperation({
+  id: 'team.sync',
+  kind: 'mutation',
+  description:
+    'Refreshes this installation’s teams from their members: re-reads the roster of a team it joined from its owner, asks every teammate for the rows it may see (four at a time, `team.feedTimeoutMs` each), accepts what they share and records the rows in the federation cache. A member that does not answer is a problem, never a slower feed. Runs only when the user asked; `team.feed` runs it before reading.',
+  input: Schema.Struct({ team: Schema.optionalKey(team).annotate({ description: 'Only this team; every team of this installation when omitted.' }) }),
+  output: TeamFeed,
+  error: TeamFailure,
+})
+
+export const teamRecent = defineOperation({
+  id: 'team.recent',
+  kind: 'query',
+  description:
+    'The team feed as the last sync recorded it in the federation cache: each row’s thread, title, owner and run, and when it was fetched — read from this installation’s database with no network call, so it answers offline and on a wedged network. Refresh it with `team.sync` (or `team.feed`).',
+  input: Schema.Struct({ team: Schema.optionalKey(team).annotate({ description: 'Only this team; every team of this installation when omitted.' }) }),
+  output: TeamRecent,
   error: TeamFailure,
 })
 
@@ -527,6 +570,8 @@ export const operations = [
   teamPolicy,
   teamVisibility,
   teamFeed,
+  teamSync,
+  teamRecent,
   teamComment,
   teamComments,
   teamPeerJoin,

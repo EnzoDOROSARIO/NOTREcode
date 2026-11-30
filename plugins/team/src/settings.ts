@@ -26,6 +26,13 @@ export const TeamOptions = Schema.Struct({
       default: true,
     }),
   ),
+  feedTimeoutMs: Schema.optionalKey(
+    Schema.Number.check(Schema.isBetween({ minimum: 100, maximum: 60_000 })).annotate({
+      description:
+        'How long one teammate may take to answer `team.feed` / `team.sync`, in milliseconds. A teammate that takes longer is listed as a problem instead of holding up the feed; four are asked at once.',
+      default: 3_000,
+    }),
+  ),
 })
 export type TeamOptions = typeof TeamOptions.Type
 

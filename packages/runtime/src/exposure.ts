@@ -523,6 +523,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'team.repos',
   'team.policy',
   'team.feed',
+  // The two halves `team.feed` is made of, named: polling a team asks `team.sync` (network, writes) and then reads
+  // `team.recent` (this installation's own database, no network) as often as it likes.
+  'team.sync',
+  'team.recent',
   'team.comment',
   'team.comments',
   'team.resolve',

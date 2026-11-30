@@ -7,9 +7,11 @@ import {
   peersAsk,
   peersCall,
   peersDiscover,
+  remoteThreadsCached,
   remoteThreadsRecord,
 } from '@maocode/federation/contracts'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
+import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Thread, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
@@ -42,6 +44,8 @@ import {
   teamComment,
   teamComments,
   teamFeed,
+  teamRecent,
+  teamSync,
   teamVisibility,
   operations,
 } from './contracts.ts'
@@ -55,7 +59,7 @@ import {
   teamNotificationAudienceExposure,
 } from './notification-audience.ts'
 import { Comments } from './comments.ts'
-import { Feed, type FeedRow, type FeedRun } from './feed.ts'
+import { Feed, type FeedRow, type FeedRun, defaultFeedTimeoutMs, feedTimeoutSetting } from './feed.ts'
 import { Presence } from './presence.ts'
 import { type IssuedShareRow, issuedShares, reconcile } from './grants.ts'
 import { Resolve } from './resolve.ts'
@@ -753,21 +757,27 @@ export const teamPlugin = definePlugin({
         }))
       })
 
-    /** The run going on for one thread right now, when the runs plugin is loaded: its id and state, never more. */
+    /** The states where a run still occupies its machine: a feed shows work going on, never a finished run's history. */
+    const occupiedRunStates = ['queued', 'running', 'waiting', 'waitingApproval', 'paused'] as const
+
+    /**
+     * The runs going on in these threads, when the runs plugin is loaded: one `runs.list` for the whole feed, filtered to
+     * the states that occupy a machine and grouped by thread here. A run's id and state, never its input or output.
+     */
     const runsOf = (threads: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const found = new Map<string, FeedRun>()
-        if (Option.isNone(yield* Effect.option(kernel.operation('runs.list')))) return found
-        const RunRow = Schema.Struct({ runId: Schema.String, state: Schema.String })
-        // One question per thread, answered in order: a thread's run state is tiny and the map stays deterministic.
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-        for (const thread of threads) {
-          const answer = yield* Effect.option(kernel.invokeEncoded('runs.list', { threadId: thread, limit: 1 }))
-          if (Option.isNone(answer)) continue
-          const rows = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Array(RunRow))(answer.value))
-          const latest = rows?.[0]
-          if (latest !== undefined) found.set(thread, { id: latest.runId, status: latest.state })
+        if (threads.length === 0 || Option.isNone(yield* Effect.option(kernel.operation('runs.list')))) return found
+        const RunRow = Schema.Struct({ runId: Schema.String, threadId: Schema.NullOr(Schema.String), state: Schema.String })
+        const answer = yield* Effect.option(kernel.invokeEncoded('runs.list', { states: [...occupiedRunStates], limit: 1_000 }))
+        if (Option.isNone(answer)) return found
+        const rows = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Array(RunRow))(answer.value)) ?? []
+        const wanted = new Set(threads)
+        // `runs.list` answers most recently updated first: the first row of a thread is the run to show for it.
+        for (const row of rows) {
+          if (row.threadId === null || !wanted.has(row.threadId) || found.has(row.threadId)) continue
+          found.set(row.threadId, { id: row.runId, status: row.state })
         }
         return found
       })
@@ -954,10 +964,144 @@ export const teamPlugin = definePlugin({
         )
       })
 
-    const feed = (input: typeof teamFeed.input.Type) =>
+    /** How long one teammate may take to answer: `team.feedTimeoutMs` (default 3 s), kept inside 100 ms – 60 s. */
+    const feedTimeoutMs = Effect.gen(function* () {
+      const asked = yield* resolveSetting({ key: feedTimeoutSetting, schema: Schema.Number })
+      const chosen = Option.getOrElse(asked, () => defaultFeedTimeoutMs)
+      return Math.round(Math.min(60_000, Math.max(100, chosen)))
+    })
+
+    /**
+     * One teammate's rows, after accepting what it shares with this participant: discovering its offers is what makes the
+     * team's threads readable here, and a refused discovery is kept as a problem next to the rows instead of a silent gap.
+     */
+    const peerFeedOf = (member: TeamMember, team: string) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const offered = yield* Effect.result(
+          kernel.invoke(peersDiscover, { url: member.url, kind: 'thread', accept: true }).pipe(Effect.mapError(asTeamFailure(peersDiscover.id))),
+        )
+        const answer = yield* kernel
+          .invoke(peersAsk, { url: member.url, operation: teamPeerFeed.id, input: { team } })
+          .pipe(Effect.mapError(asTeamFailure(teamPeerFeed.id)))
+        // A teammate never hands out an invitation here: it signs its own shares, and this installation accepted them
+        // above. The field stays in the contract so an older installation still decodes the answer.
+        const decoded = yield* decodeAnswer(
+          Schema.Struct({ rows: Schema.Array(TeamFeedRow), invitations: Schema.Array(Schema.Unknown) }),
+          teamPeerFeed.id,
+        )(answer)
+        return {
+          rows: decoded.rows,
+          accepted: Result.isSuccess(offered) ? offered.success.accepted : 0,
+          refused: Result.isFailure(offered) ? offered.failure : undefined,
+        }
+      })
+
+    /**
+     * The network half of one team: re-read the roster of a team this installation joined, ask every teammate at once,
+     * accept the grants their invitations carry. A member that does not answer is a problem naming it — nothing here
+     * throws the team away, and the rows of the members that did answer are kept.
+     */
+    const syncTeam = (row: TeamRow) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const rows: Array<FeedRow> = []
+        const problems: Array<TeamFeedProblem> = []
+        const stop = () => ({ rows, problems, accepted: 0 })
+        let roster = yield* currentRoster(row)
+        if (!row.own) {
+          // A removal or a new member shows up on the owner first: refresh before asking anyone, and say so when refused.
+          const ownerMember = roster.members.find(member => member.installation === row.owner)
+          if (ownerMember === undefined) {
+            problems.push({
+              member: row.owner,
+              url: null,
+              problem: `the roster of ${row.team} does not list the installation that owns it`,
+              hint: 'Ask the owner for a fresh roster, or recreate the team.',
+            })
+            return stop()
+          }
+          const refreshed = yield* Effect.result(
+            kernel
+              .invoke(peersAsk, { url: ownerMember.url, operation: teamPeerRoster.id, input: { team: row.team } })
+              .pipe(Effect.mapError(asTeamFailure(teamPeerRoster.id))),
+          )
+          if (Result.isFailure(refreshed)) {
+            problems.push({ member: row.owner, url: ownerMember.url, problem: refreshed.failure.message, hint: refreshed.failure.hint })
+            return stop()
+          }
+          const signed = yield* Effect.result(decodeRoster(refreshed.success))
+          if (Result.isFailure(signed)) {
+            problems.push({ member: row.owner, url: ownerMember.url, problem: signed.failure.message, hint: signed.failure.hint })
+            return stop()
+          }
+          if (yield* Roster.verify({ identities, signed: signed.success })) {
+            if (signed.success.roster.version > row.version)
+              yield* write(
+                store.saveRoster({
+                  row: {
+                    ...row,
+                    name: signed.success.roster.name,
+                    repoKey: signed.success.roster.repoKey,
+                    repos: signed.success.roster.repos ?? null,
+                    joinPolicy: signed.success.roster.joinPolicy ?? null,
+                    version: signed.success.roster.version,
+                    signature: signed.success.signature,
+                    issuedAt: signed.success.roster.issuedAt,
+                  },
+                  members: signed.success.roster.members,
+                }),
+              )
+            roster = signed.success.roster
+          }
+        }
+        // Serving a feed is when this installation's own shares are brought up to date: a raise, a renewal or a
+        // revocation of the threads it hosts is seen here, before any teammate is asked about them.
+        if (row.own) yield* write(reconcileTeam(row))
+        rows.push(...(yield* myFeedRows(row, roster.members)))
+        const urls = new Map(roster.members.map(member => [member.installation, member.url] as const))
+        const timeoutMs = yield* feedTimeoutMs
+        // Every teammate at once, bounded: a wedged machine costs one timeout and one slot, never the whole feed.
+        const gathered = yield* Feed.gather({
+          timeoutMs,
+          asks: roster.members.flatMap(member =>
+            member.installation === local.identity.did
+              ? []
+              : [
+                  {
+                    member: member.installation,
+                    ask: Effect.map(peerFeedOf(member, row.team), answer => ({ member, answer })).pipe(
+                      // A member that answered with a refusal is the same kind of entry as one that ran out of time.
+                      Effect.mapError(error => ({ member: member.installation, url: member.url, problem: error.message, hint: error.hint })),
+                    ),
+                  },
+                ],
+          ),
+          onTimeout: member => ({
+            member,
+            url: urls.get(member) ?? null,
+            problem: `${member} did not answer within ${timeoutMs} ms`,
+            hint: 'Check that the machine is running and reachable (`mao status` there), or give it more time with `mao config set team.feedTimeoutMs <ms>`.',
+          }),
+        })
+        let accepted = 0
+        for (const { member, answer } of gathered.answered) {
+          if (answer.refused !== undefined)
+            problems.push({ member: member.installation, url: member.url, problem: answer.refused.message, hint: answer.refused.hint })
+          accepted += answer.accepted
+          rows.push(...answer.rows)
+        }
+        problems.push(...gathered.problems)
+        return { rows, problems, accepted }
+      })
+
+    /**
+     * Refreshes every selected team and stores what each member said, then answers the merged rows: the write half of
+     * `team.feed`, named so a poller can run it on its own schedule.
+     */
+    const sync = (input: typeof teamSync.input.Type) =>
       Effect.gen(function* () {
         yield* requireLocal
-        const kernel = yield* Kernel
         const teams = (yield* store.teams()).filter(row => input.team === undefined || row.team === input.team)
         if (teams.length === 0)
           return yield* failure(
@@ -968,96 +1112,41 @@ export const teamPlugin = definePlugin({
         const rows: Array<FeedRow> = []
         const problems: Array<TeamFeedProblem> = []
         let accepted = 0
-        // One team at a time: each pass refreshes a roster, then asks every teammate once, and a failure names its member
-        // in the order it happened instead of racing the others.
+        // One team at a time: a team that cannot be read is that team's problem, never a reason to answer short.
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
         for (const row of teams) {
-          let roster = yield* currentRoster(row)
-          if (!row.own) {
-            // A removal or a new member shows up on the owner first: refresh before asking anyone, and say so when refused.
-            const ownerMember = roster.members.find(member => member.installation === row.owner)
-            if (ownerMember === undefined) {
-              problems.push({
-                member: row.owner,
-                url: null,
-                problem: `the roster of ${row.team} does not list the installation that owns it`,
-                hint: 'Ask the owner for a fresh roster, or recreate the team.',
-              })
-              continue
-            }
-            const refreshed = yield* Effect.result(
-              kernel
-                .invoke(peersAsk, { url: ownerMember.url, operation: teamPeerRoster.id, input: { team: row.team } })
-                .pipe(Effect.mapError(asTeamFailure(teamPeerRoster.id))),
-            )
-            if (Result.isFailure(refreshed)) {
-              problems.push({ member: row.owner, url: ownerMember.url, problem: refreshed.failure.message, hint: refreshed.failure.hint })
-              continue
-            }
-            const signed = yield* Effect.result(decodeRoster(refreshed.success))
-            if (Result.isFailure(signed)) {
-              problems.push({ member: row.owner, url: ownerMember.url, problem: signed.failure.message, hint: signed.failure.hint })
-              continue
-            }
-            if (yield* Roster.verify({ identities, signed: signed.success })) {
-              if (signed.success.roster.version > row.version)
-                yield* write(
-                  store.saveRoster({
-                    row: {
-                      ...row,
-                      name: signed.success.roster.name,
-                      repoKey: signed.success.roster.repoKey,
-                      repos: signed.success.roster.repos ?? null,
-                      joinPolicy: signed.success.roster.joinPolicy ?? null,
-                      version: signed.success.roster.version,
-                      signature: signed.success.signature,
-                      issuedAt: signed.success.roster.issuedAt,
-                    },
-                    members: signed.success.roster.members,
-                  }),
-                )
-              roster = signed.success.roster
-            }
-          }
-          // Serving a feed is when this installation's own shares are brought up to date: a raise, a renewal or a
-          // revocation of the threads it hosts is seen here, before any teammate is asked about them.
-          if (row.own) yield* write(reconcileTeam(row))
-          rows.push(...(yield* myFeedRows(row, roster.members)))
-          // One signed call per teammate, in roster order: a slow member must not reorder the problems a person reads.
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-          for (const member of roster.members.filter(each => each.installation !== local.identity.did)) {
-            // What that teammate shares with this participant is signed by it: discovering its offers is what makes the
-            // team's threads readable here, and refusing one keeps the refusal as a problem instead of a silent gap.
-            const offered = yield* Effect.result(
-              kernel.invoke(peersDiscover, { url: member.url, kind: 'thread', accept: true }).pipe(Effect.mapError(asTeamFailure(peersDiscover.id))),
-            )
-            if (Result.isFailure(offered))
-              problems.push({ member: member.installation, url: member.url, problem: offered.failure.message, hint: offered.failure.hint })
-            else accepted += offered.success.accepted
-            const answered = yield* Effect.result(
-              kernel
-                .invoke(peersAsk, { url: member.url, operation: teamPeerFeed.id, input: { team: row.team } })
-                .pipe(Effect.mapError(asTeamFailure(teamPeerFeed.id))),
-            )
-            if (Result.isFailure(answered)) {
-              problems.push({ member: member.installation, url: member.url, problem: answered.failure.message, hint: answered.failure.hint })
-              continue
-            }
-            // A teammate never hands out an invitation here: it signs its own shares, and this installation accepted
-            // them above. The field stays in the contract so an older installation still decodes the answer.
-            const answer = yield* Effect.result(
-              decodeAnswer(Schema.Struct({ rows: Schema.Array(TeamFeedRow), invitations: Schema.Array(Schema.Unknown) }), teamPeerFeed.id)(answered.success),
-            )
-            if (Result.isFailure(answer)) {
-              problems.push({ member: member.installation, url: member.url, problem: answer.failure.message, hint: answer.failure.hint })
-              continue
-            }
-            rows.push(...answer.success.rows)
-          }
+          const team = yield* syncTeam(row)
+          rows.push(...team.rows)
+          problems.push(...team.problems)
+          accepted += team.accepted
         }
         const merged = Feed.merge(rows)
         yield* recordFeed(merged)
         return { rows: merged, problems, accepted }
+      })
+
+    /**
+     * The feed: refresh the teams, then answer what that found. Rows come from the members that answered now — a member
+     * that did not is a problem, never a stale row a person would read as current — and the stored copy that outlives
+     * them, with the age of its oldest fetch, is what `team.recent` reads.
+     */
+    const feed = (input: typeof teamFeed.input.Type) => sync(input)
+
+    /**
+     * The rows the last feed showed, read from the federation cache it recorded them in: no network call, so it answers
+     * offline and on a wedged link. Only rows a team feed listed, never a thread shared outside a team.
+     */
+    const recent = (input: typeof teamRecent.input.Type) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const cached = yield* kernel
+          .invoke(remoteThreadsCached, input.team === undefined ? {} : { team: input.team })
+          .pipe(Effect.mapError(error => failure('storage', `the team feed cache could not be read: ${error.message}`, 'Run `mao team feed` to refresh it.')))
+        const rows = cached.flatMap(row =>
+          row.team === null ? [] : [{ team: row.team, thread: row.resource, title: row.title, owner: row.owner, run: row.run, fetchedAt: row.fetchedAt }],
+        )
+        rows.sort((left, right) => right.fetchedAt - left.fetchedAt || left.thread.localeCompare(right.thread))
+        return { rows, fetchedAt: rows.length === 0 ? null : Math.min(...rows.map(row => row.fetchedAt)) }
       })
 
     return [
@@ -1076,6 +1165,8 @@ export const teamPlugin = definePlugin({
       contribute(teamPeerRoster).impl({ name: 'roster', strength: 'default', run: peerRoster }),
       contribute(teamVisibility).impl({ name: 'visibility', strength: 'default', run: setVisibility }),
       contribute(teamFeed).impl({ name: 'feed', strength: 'default', run: feed }),
+      contribute(teamSync).impl({ name: 'feed', strength: 'default', run: sync }),
+      contribute(teamRecent).impl({ name: 'feed', strength: 'default', run: recent }),
       contribute(teamComment).impl({ name: 'comment', strength: 'default', run: comment }),
       contribute(teamComments).impl({ name: 'comment', strength: 'default', run: comments }),
       contribute(teamPeerFeed).impl({ name: 'feed', strength: 'default', run: peerFeed }),
@@ -1195,6 +1286,8 @@ export const teamPlugin = definePlugin({
             { _tag: 'Tool', operation: teamDemote.id, cli: { path: ['team', 'demote'], positional: ['team', 'member'] } },
             { _tag: 'Tool', operation: teamVisibility.id, cli: { path: ['team', 'visibility'], positional: ['team', 'level'] } },
             { _tag: 'Tool', operation: teamFeed.id, cli: { path: ['team', 'feed'] } },
+            { _tag: 'Tool', operation: teamSync.id, cli: { path: ['team', 'sync'] } },
+            { _tag: 'Tool', operation: teamRecent.id, cli: { path: ['team', 'recent'] } },
             { _tag: 'Tool', operation: teamComment.id, cli: { path: ['team', 'comment'], positional: ['thread', 'text'] } },
             { _tag: 'Tool', operation: teamComments.id, cli: { path: ['team', 'comments'], positional: ['thread'] } },
             {

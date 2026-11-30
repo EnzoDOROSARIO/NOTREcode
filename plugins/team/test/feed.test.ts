@@ -6,7 +6,18 @@ import { type Participant, withInvocation } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { teamComment, teamComments, teamCreate, teamFeed, teamInvite, teamJoin, teamPeerFeed, teamRemove, teamVisibility } from '../src/contracts.ts'
+import {
+  teamComment,
+  teamComments,
+  teamCreate,
+  teamFeed,
+  teamInvite,
+  teamJoin,
+  teamPeerFeed,
+  teamRecent,
+  teamRemove,
+  teamVisibility,
+} from '../src/contracts.ts'
 import { makeMembersPlugin } from '@maocode/members'
 import { teamPlugin } from '../src/plugin.ts'
 
@@ -273,6 +284,15 @@ describe('team space over federation', () => {
         )
         assert.isString(stopped.problems[0]?.hint)
         assert.isAtLeast((stopped.problems[0]?.hint ?? '').length, 1)
+
+        // What the last teammate that answered said is still readable with nobody left to ask: no network, no error.
+        const recent = yield* b.kernel.invoke(teamRecent, {}).pipe(as(bob))
+        assert.deepStrictEqual(
+          recent.rows.map(row => row.title),
+          ['Team plan'],
+          'team.recent answers the rows the last feed recorded, not an empty list',
+        )
+        assert.isNotNull(recent.fetchedAt)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

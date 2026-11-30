@@ -1,7 +1,7 @@
 import { makeRedactor, type Redactor } from '@maocode/federation/redaction'
 import type { Thread } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
-import type { TeamVisibilityLevel } from './contracts.ts'
+import type { TeamFeedProblem, TeamVisibilityLevel } from './contracts.ts'
 import { type FeedAttendance, nobodyWatching } from './presence.ts'
 import { Visibility, type VisibilityRow } from './visibility.ts'
 
@@ -29,6 +29,27 @@ const redactTitle: Redact = text => {
   // oxlint-disable-next-line effect-antislop/no-domain-effect-run
   peerRedactor ??= Effect.runSync(makeRedactor(undefined))
   return peerRedactor.text(text).text
+}
+
+/** How many teammates one feed asks at once: a wedged member costs one slot, never the whole feed. */
+export const feedConcurrency = 4
+
+/** How long one member's answer may take (ms). The setting is `team.feedTimeoutMs`; this is the default. */
+export const defaultFeedTimeoutMs = 3_000
+
+/** The setting that bounds one teammate's answer, per installation, project or thread. */
+export const feedTimeoutSetting = 'team.feedTimeoutMs'
+
+/** One question to one member: the installation it is sent to, and the call to make. */
+export interface FeedAsk<A, R = never> {
+  readonly member: string
+  readonly ask: Effect.Effect<A, TeamFeedProblem, R>
+}
+
+/** What a bounded fan-out came back with: the answers that arrived, and one problem per member that did not. */
+export interface FeedAnswers<A> {
+  readonly answered: ReadonlyArray<A>
+  readonly problems: ReadonlyArray<TeamFeedProblem>
 }
 
 /** One visible thread with the level it resolved to and the owner-keyed id a teammate refers to it by. */
@@ -125,4 +146,38 @@ export class Feed {
       (left, right) => right.updatedAt - left.updatedAt || (left.thread < right.thread ? -1 : left.thread > right.thread ? 1 : 0),
     )
   }
+
+  /**
+   * Asks every member at once, `feedConcurrency` at a time, and gives each of them `timeoutMs` to answer: a member that
+   * hangs costs one timeout, never the sum of the members' timeouts. Answers and problems keep the roster's order, so a
+   * person reads the same list whatever order the machines answered in.
+   */
+  static readonly gather = <A, R = never>(options: {
+    readonly asks: ReadonlyArray<FeedAsk<A, R>>
+    readonly timeoutMs: number
+    readonly onTimeout: (member: string) => TeamFeedProblem
+    readonly concurrency?: number | undefined
+  }): Effect.Effect<FeedAnswers<A>, never, R> =>
+    Effect.map(
+      Effect.forEach(
+        options.asks,
+        entry =>
+          Effect.result(
+            Effect.timeoutOrElse({
+              duration: options.timeoutMs,
+              orElse: () => Effect.fail(options.onTimeout(entry.member)),
+            })(entry.ask),
+          ),
+        { concurrency: options.concurrency ?? feedConcurrency },
+      ),
+      results => {
+        const answered: Array<A> = []
+        const problems: Array<TeamFeedProblem> = []
+        for (const result of results) {
+          if (result._tag === 'Success') answered.push(result.success)
+          else problems.push(result.failure)
+        }
+        return { answered, problems }
+      },
+    )
 }
