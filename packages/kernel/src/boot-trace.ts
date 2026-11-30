@@ -44,6 +44,16 @@ export class BootTrace {
     return on()
   }
 
+  /**
+   * Disarms the trace and drops the rows, for the one caller a one-shot boot cannot serve: a test that must observe a
+   * boot without the trace. Test files share one module graph (`isolate: false`), so an earlier file in the same worker
+   * may already have armed this module.
+   */
+  static forget(): void {
+    tracing = false
+    rows = undefined
+  }
+
   /** Times `effect` as one row. `detail` is a value the caller already holds (a plugin id): passing it costs no work. */
   static phase<A, E, R>(phase: string, effect: Effect.Effect<A, E, R>, detail?: string): Effect.Effect<A, E, R> {
     return on()
