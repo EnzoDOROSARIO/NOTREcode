@@ -7,6 +7,7 @@ export const pluginIslands = {
   '@maocode/delegation/ui/children': () => import('@maocode/delegation/ui/children'),
   '@maocode/drop/ui/drop': () => import('@maocode/drop/ui/drop'),
   '@maocode/goals/ui/goals': () => import('@maocode/goals/ui/goals'),
+  '@maocode/inbox/ui/push': () => import('@maocode/inbox/ui/push'),
   '@maocode/integration-queue/ui/queue': () => import('@maocode/integration-queue/ui/queue'),
   '@maocode/keep-awake/ui/chip': () => import('@maocode/keep-awake/ui/chip'),
   '@maocode/plugin-manager/ui/packs': () => import('@maocode/plugin-manager/ui/packs'),
@@ -19,5 +20,6 @@ export const pluginIslands = {
   '@maocode/spaces/ui/spaces': () => import('@maocode/spaces/ui/spaces'),
   '@maocode/watchtower/ui/chip': () => import('@maocode/watchtower/ui/chip'),
   '@maocode/watchtower/ui/watchtower': () => import('@maocode/watchtower/ui/watchtower'),
+  '@maocode/webmcp/ui/settings': () => import('@maocode/webmcp/ui/settings'),
   '@maocode/workspace-jj/ui/pull-request': () => import('@maocode/workspace-jj/ui/pull-request'),
 }
