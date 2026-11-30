@@ -118,6 +118,8 @@ describe('the web command catalog', () => {
         )
     }
     for (const binding of WebCommands.keys) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
+    // The sheet's own row, bound where the shell can answer it before the sheet's chunk has loaded (QA web #2).
+    assert.strictEqual(WebCommands.keys.find(binding => binding.keys === '?')?.command, WebCommands.id('shortcuts.open'))
     // Every command is reachable: a palette row, a key, or a named reason it is reached another way.
     const boundIds = new Set([
       ...commands.map(action => WebCommands.binding(action.name, {}, islands)).flatMap(bound => (typeof bound === 'string' ? [] : [bound.id])),

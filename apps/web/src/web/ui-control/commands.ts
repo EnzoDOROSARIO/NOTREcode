@@ -159,12 +159,14 @@ export class WebCommands {
   static readonly islandBinding = islandOf
 
   /**
-   * The keys the shell answers, bound to commands: ⌘K opens the palette, Escape closes what is open (or the phone drawer,
-   * which Escape reaches from the button that opened it). Everything else the page does is a click or a palette row, and
-   * each of those carries its command already.
+   * The keys the shell answers, bound to commands: ⌘K opens the palette, `?` the shortcut sheet, Escape closes what is
+   * open (or the phone drawer, which Escape reaches from the button that opened it). Everything else the page does is a
+   * click or a palette row, and each of those carries its command already.
    */
   static readonly keys: ReadonlyArray<WebKeyBinding> = [
     { keys: 'Mod+K', command: WebCommands.id('palette.open') },
+    // `?` is the sheet's own row (`views/shortcuts-list.ts`), answered by the shell (`shell/chrome-parts.ts`).
+    { keys: '?', command: WebCommands.id('shortcuts.open') },
     { keys: 'Escape', when: snapshot => snapshot.overlays.length > 0, command: WebCommands.id('overlays.dismiss') },
     { keys: 'Escape', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.drawer), command: WebCommands.id('menu.toggle') },
   ]
