@@ -11,7 +11,7 @@ const describe = (bytes: Option.Option<Uint8Array>) =>
   Option.match(bytes, { onNone: () => null, onSome: value => ({ length: value.length, sum: value.reduce((total, byte) => total + byte, 0) }) })
 
 /** What `ArtifactStore` promises (plugins/artifacts/src/blob-store.ts): bytes by content key, idempotent writes. */
-export const artifactStoreCases: ReadonlyArray<AdapterCase<Store>> = [
+const artifactStoreCases: ReadonlyArray<AdapterCase<Store>> = [
   {
     name: 'a key never written reads as none',
     run: store => Effect.map(store.read(keyOf('a')), Option.isNone),

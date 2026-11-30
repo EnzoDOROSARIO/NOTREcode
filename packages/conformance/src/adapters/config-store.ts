@@ -7,7 +7,7 @@ const installation: ConfigTarget = { scope: 'installation' }
 const document: JsonObject = { approvals: { mode: 'ask' }, list: [1, 'two', null, true, { nested: 3.5 }], unicode: 'héllo ✓' }
 
 /** What `ConfigStore` promises (packages/runtime/src/config-store.ts): raw JSON objects per target, nothing more. */
-export const configStoreCases = (options: { readonly project: string }): ReadonlyArray<AdapterCase<ConfigStoreShape>> => [
+const configStoreCases = (options: { readonly project: string }): ReadonlyArray<AdapterCase<ConfigStoreShape>> => [
   {
     name: 'a target never written reads as none',
     run: store => Effect.map(store.read(installation), Option.isNone),

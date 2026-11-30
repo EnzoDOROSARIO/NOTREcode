@@ -15,13 +15,13 @@ export interface AdapterImplementation<S, R> {
   readonly make: Effect.Effect<S, unknown, R | Scope.Scope>
 }
 
-export const CaseOutcome = Schema.Struct({
+const CaseOutcome = Schema.Struct({
   implementation: Schema.String,
   ok: Schema.Boolean,
   observation: Schema.optionalKey(Schema.Json),
   error: Schema.optionalKey(Schema.String),
 })
-export type CaseOutcome = typeof CaseOutcome.Type
+type CaseOutcome = typeof CaseOutcome.Type
 
 export const AdapterReport = Schema.Struct({
   suite: Schema.String,

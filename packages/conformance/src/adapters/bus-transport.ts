@@ -7,7 +7,7 @@ import { type AdapterCase, type AdapterImplementation, runAdapterSuite } from '.
  * One shared log as several processes see it: each `forBus` is the handle one process's bus holds (the memory
  * transport's `forBus`, or `sqliteTransport()` over the same database file).
  */
-export interface SharedTransport {
+interface SharedTransport {
   readonly forBus: Effect.Effect<BusTransport, unknown, Scope.Scope>
 }
 
@@ -18,7 +18,7 @@ const records = [
 ]
 
 /** What `BusTransport` promises (plugins/events-bus/src/bus.ts): one offset order every process sees. */
-export const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
+const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
   {
     name: 'a fresh transport has head 0 and nothing to read',
     run: shared =>
