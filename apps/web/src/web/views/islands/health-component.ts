@@ -4,7 +4,8 @@ import { Button } from '@effect/ui-kit'
 import { HealthEntry, healthDismiss, healthList } from '@maocode/observability/health'
 import { DoctorReport, installationDoctor } from '@maocode/runtime/doctor-contracts'
 import { Effect, Schema } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { copyText } from '../../clipboard.ts'
+import { classes, inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
@@ -16,6 +17,10 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * failed usage records, inbox observers and deliveries, trace exports — each with its recovery hint and a Dismiss
  * (`health.dismiss`), plus "Run doctor" (`installation.doctor`) and what every check found. A failure that only reached
  * a log now reaches the person who can fix it. An Effect UI island (`effect-ui/island.ts`) opened as a Settings tab.
+ *
+ * Golden rule 11 makes the hint the next step: a hint that names a command in backticks draws that command as a copy
+ * button, so the fix is one tap away instead of retyped from the screen, and every finding — one row or the whole
+ * report — can be read again once its cause is fixed. A hint that names no command stays plain text.
  */
 
 export const HealthMessage = UiSchema.TaggedEnum({
@@ -24,8 +29,15 @@ export const HealthMessage = UiSchema.TaggedEnum({
   ClickedDismiss: { key: Schema.String },
   Dismissed: { key: Schema.String, removed: Schema.Boolean },
   ClickedDoctor: {},
+  /** A hint's command, onto the clipboard. */
+  ClickedCopyHint: { text: Schema.String },
+  CopiedHint: { text: Schema.String },
+  /** The list read again: `key` is the finding the person was looking at, `null` for the whole list. */
+  ClickedRecheck: { key: Schema.NullOr(Schema.String) },
   Failed: { message: Schema.String },
 })
+
+type HealthMessage = typeof HealthMessage.Type
 
 /** The background failures this installation recorded, newest first, recovered ones included. */
 export class LoadHealth extends Command.Service<LoadHealth>()('health-island/LoadHealth', {
@@ -85,6 +97,24 @@ export class RunDoctor extends Command.Service<RunDoctor>()('health-island/RunDo
   )
 }
 
+/** A hint's command onto the clipboard: the same text the hint shows, so what is pasted is what was read. */
+export class CopyHint extends Command.Service<CopyHint>()('health-island/CopyHint', {
+  args: { text: Schema.String },
+  success: HealthMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ text }: { readonly text: string }): Effect.Effect<HealthMessage> =>
+      copyText(text).pipe(
+        Effect.flatMap(copied =>
+          Effect.succeed<HealthMessage>(
+            copied ? HealthMessage.CopiedHint({ text }) : HealthMessage.Failed({ message: `Could not copy ${text} — select it and copy it by hand.` }),
+          ),
+        ),
+      ),
+    ),
+  )
+}
+
 const styles = {
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
@@ -111,6 +141,8 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  /** A copy button is tapped with a thumb on a phone: 44 px at every width, not only under the phone breakpoint. */
+  tap: css.class({ minWidth: '44px', minHeight: '44px' }),
   loading: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'sm' }),
   loadingText: css.class({ overflowWrap: 'anywhere' }),
   // Loading is the shape of what is coming (the shell's `Loading` primitive), never a spinner.
@@ -147,6 +179,7 @@ const HealthModel = Schema.Struct({
 
 type HealthModel = typeof HealthModel.Type
 type HealthRow = typeof HealthEntry.Type
+type H = Html.Tags<HealthMessage>
 
 const HealthDef = Html.component({ name: 'Health', model: HealthModel, message: HealthMessage, events: IslandEvents })
 
@@ -155,7 +188,26 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 
 const countText = (count: number): string => (count === 1 ? '1 failure(s)' : `${count} failure(s)`)
 
-/** One failure: what broke, how often, what to do next, and the last error it carried. */
+/** The command a hint names in backticks — the one line a person pastes — or `null` when the hint is all prose. */
+const commandOf = (hint: string): string | null => {
+  const named = /`([^`]+)`/.exec(hint)?.[1]?.trim() ?? ''
+  return named === '' ? null : named
+}
+
+/** The hint's command as a copy button, or nothing at all: a hint with no command gets no empty button. */
+const copyHint = (h: H, hint: string) => {
+  const command = commandOf(hint)
+  if (command === null) return []
+  return [
+    Button(h, { props: { type: 'button' }, onPress: HealthMessage.ClickedCopyHint({ text: command }) })
+      .attr('data-copy-hint', command)
+      .attr('title', 'Copy this command')
+      .class(classes(buttonClasses.secondarySm, styles.tap))
+      .children(command),
+  ]
+}
+
+/** One failure: what broke, how often, what to do next, the last error it carried, and what to do about it. */
 const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) =>
   h.li
     .key(row.key)
@@ -173,6 +225,12 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) =>
       h.p.class(styles.hint).children(row.hint),
       row.lastError === null ? [] : h.pre.class(styles.lastError).children(row.lastError),
       h.div.class(styles.actions).children(
+        copyHint(h, row.hint),
+        // The read is per installation, so this reads the whole list again: the row a person just fixed answers first.
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedRecheck({ key: row.key }) })
+          .attr('data-health-action', 'recheck')
+          .class(buttonClasses.secondarySm)
+          .children('Re-check'),
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDismiss({ key: row.key }) })
           .attr('data-health-action', 'dismiss')
           .class(buttonClasses.secondarySm)
@@ -181,7 +239,7 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) =>
     ),
 )
 
-/** What Run doctor found: the worst finding, then each check with its status and its hint. */
+/** What Run doctor found: the worst finding, then each check with its status, its hint and its command. */
 const doctorView = HealthDef.fragment((h, report: DoctorReport) =>
   h.div
     .attr('data-doctor', '')
@@ -209,6 +267,7 @@ const doctorView = HealthDef.fragment((h, report: DoctorReport) =>
                   ),
                 h.p.class(styles.problem).children(finding.summary),
                 finding.hint === null ? [] : h.p.class(styles.hint).children(finding.hint),
+                finding.hint === null ? [] : h.div.class(styles.actions).children(copyHint(h, finding.hint)),
               ),
           ),
         ),
@@ -223,6 +282,10 @@ export const HealthNoDeps = HealthDef.make({
     ClickedDismiss: ($, { key }) => $.evolve({ busy: true, notice: '', error: '' }).run(Dismiss.make({ key })),
     Dismissed: ($, { key, removed }) => $.evolve({ busy: false, notice: removed ? `Dismissed ${key}.` : `${key} was already gone.` }).run(LoadHealth.make()),
     ClickedDoctor: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RunDoctor.make({})),
+    // Copying never leaves the page, so it is not busy: the list stays usable while a read is in flight.
+    ClickedCopyHint: ($, { text }) => $.run(CopyHint.make({ text })),
+    CopiedHint: ($, { text }) => $.evolve({ notice: `Copied ${text}.`, error: '' }),
+    ClickedRecheck: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadHealth.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, error: message }),
   },
   view: (h, model) =>
@@ -256,10 +319,19 @@ export const HealthNoDeps = HealthDef.make({
                   .class(settingsNote)
                   .children('No background failure reported: failed usage records, inbox observers and trace exports land here with what to do next.')
               : []
-          : h.ul
-              .attr('id', 'health-list')
-              .class(styles.list)
-              .children(...model.entries.map(row => entryRow(h, model, row))),
+          : [
+              // One read for the whole list: a person who fixed several causes at once does not tap each row.
+              h.div.class(styles.actions).children(
+                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedRecheck({ key: null }) })
+                  .attr('data-action', 'recheck-all')
+                  .class(buttonClasses.secondarySm)
+                  .children('Re-check all'),
+              ),
+              h.ul
+                .attr('id', 'health-list')
+                .class(styles.list)
+                .children(...model.entries.map(row => entryRow(h, model, row))),
+            ],
         h.div.class(styles.actions).children(
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDoctor() })
             .attr('data-action', 'doctor')
@@ -273,5 +345,5 @@ export const HealthNoDeps = HealthDef.make({
 /** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const HealthEvents = IslandEvents
 
-/** Health on Effect UI: its Commands read and dismiss through the page's connection. */
-export const Health = HealthNoDeps.pipe(Component.provide([LoadHealth.layer, Dismiss.layer, RunDoctor.layer]))
+/** Health on Effect UI: its Commands read, dismiss and copy through the page's connection and the clipboard. */
+export const Health = HealthNoDeps.pipe(Component.provide([LoadHealth.layer, Dismiss.layer, RunDoctor.layer, CopyHint.layer]))
