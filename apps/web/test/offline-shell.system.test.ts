@@ -9,12 +9,12 @@ import { openSession, platform, type Viewport } from './dev-session.ts'
  * One online load, then Chromium is put offline and the page reloaded. What this proves, at 1280 and 390 px, light and
  * dark:
  * - the page still draws: the cached shell with the offline notice, and the one next step (`mao serve`, then a reload);
- * - the cache holds exactly the shell, the manifest and the icons the page declares — a request the server answers with
+ * - the cache holds exactly the shell, the manifest and the icons the page declares — a response the server answers with
  *   HTML is never stored, and its single-page fallback answers a missing `/assets/*` chunk with `index.html`, token meta
  *   and all, which is the leak this pins;
  * - no cached body carries the transport token, under any name;
  * - the offline page never claims to be connected;
- * - activating a new worker drops the caches and the entries the rules no longer allow.
+ * - a new worker's activate drops the other generations and the entries the rules no longer allow.
  *
  * The connection strip is the web design port's (W6); this test reads its text and never writes it.
  *
@@ -97,7 +97,7 @@ describe('offline shell', () => {
             yield* shellCached(page, cacheName)
 
             // The manifest, and every icon the page and the manifest declare: what an installed app draws before any
-            // network answer, on a phone whose home screen icon is the only maocode the user sees.
+            // network answer — on a phone, the home screen icon is the only maocode a user sees.
             const declaredIcons = yield* Effect.promise(() =>
               page.evaluate(async () => {
                 const links = [...document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')].map(link => link.getAttribute('href') ?? '')
@@ -157,39 +157,42 @@ describe('offline shell', () => {
             yield* Effect.promise(() => page.context().setOffline(false))
             yield* Effect.promise(() => page.reload())
             yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
-            const strip = yield* Effect.promise(() => page.locator('#connection').innerText())
+            const strip = yield* Effect.promise(() => page.locator('#connection').textContent())
             assert.strictEqual(strip.trim(), 'connected', 'the connection strip reads the state it is in')
 
-            // Activate sweeps: an entry the rules no longer allow, and a cache of another generation, both go.
-            yield* Effect.promise(() =>
+            // Activate sweeps: an entry the rules no longer allow, and a cache of another generation, both go. A shipped
+            // worker is a changed script, so the new generation registers under its own URL; the worker's `activated`
+            // state is the signal — it flips once the activate event's own work, the sweep, is done.
+            const activated = yield* Effect.promise(() =>
               page.evaluate(async ({ cacheName, chunk }) => {
                 const cache = await caches.open(cacheName)
                 await cache.put(chunk, new Response('<meta name="maocode-token" content="leaked">', { headers: { 'Content-Type': 'text/html' } }))
                 await caches.open('maocode-shell-v0').then(old => old.put('/stale', new Response('stale')))
-                const registration = await navigator.serviceWorker.getRegistration()
-                await registration?.unregister()
-                await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+                const registration = await navigator.serviceWorker.register('/sw.js?generation=2', { scope: '/' })
+                const worker = registration.installing ?? registration.waiting ?? registration.active
+                if (worker === null) return false
+                if (worker.state === 'activated') return true
+                return new Promise<boolean>(resolve => {
+                  worker.addEventListener('statechange', () => {
+                    if (worker.state === 'activated') resolve(true)
+                  })
+                })
               }, { cacheName, chunk: missingChunk }),
             )
-            yield* Effect.promise(() =>
-              page.waitForFunction(
-                async ({ cacheName, chunk }) => {
-                  if ((await caches.keys()).includes('maocode-shell-v0')) return false
-                  return (await caches.open(cacheName)).match(chunk).then(found => found === undefined)
-                },
-                { cacheName, chunk: missingChunk },
-                { timeout: 0 },
-              ),
-            )
+            assert.isTrue(activated, 'the new worker activated')
             const swept = yield* cachedEntries(page, cacheName)
+            const sweptPaths = swept.map(entry => new URL(entry.url).pathname)
             assert.deepStrictEqual(
-              swept.map(entry => new URL(entry.url).pathname).filter(pathname => pathname === missingChunk),
+              sweptPaths.filter(pathname => pathname === missingChunk),
               [],
               'activating the worker kept an entry the cache rules no longer allow',
             )
-            assert.isDefined(
-              swept.find(entry => new URL(entry.url).pathname === '/'),
-              'activating the worker kept the shell',
+            assert.include(sweptPaths, '/', 'activating the worker kept the shell')
+            const generations = yield* Effect.promise(() => page.evaluate(() => caches.keys()))
+            assert.deepStrictEqual(
+              generations.filter(name => name !== cacheName),
+              [],
+              'activating the worker kept a cache of another generation',
             )
             yield* Effect.promise(() => page.close())
           }

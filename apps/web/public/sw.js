@@ -3,12 +3,29 @@
 // 1. Navigations are network-first. The copy kept for offline start has the `maocode-token` meta tag removed (the dev
 //    server injects the transport token into the page) and an offline notice inside #app, which the app replaces as
 //    soon as it boots.
-// 2. Content-hashed build assets (/assets/*), the icons and the manifest are cache-first: they never change in place.
-// 3. Everything else (the kernel's WebSocket, Vite's dev modules, any request with credentials) goes straight to the
-//    network and is never stored.
+// 2. The manifest, the icons the page declares and build assets named by their content hash (`/assets/index-3f2a9c1b.js`)
+//    are cache-first: they never change in place.
+// 3. A response is stored only when it is not a page. The server answers an unknown path with its single-page fallback,
+//    the page itself, token meta tag included: caching by path alone keeps a page's secret.
+// 4. Everything else (the kernel's WebSocket, Vite's dev modules, any request with credentials, every operation) goes
+//    straight to the network and is never stored.
+// 5. Activating a new worker drops every other generation, and every entry these rules no longer allow.
 const version = 'maocode-shell-v1'
 const shellUrl = '/'
-const staticAssets = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png', '/icons/icon.svg']
+const icons = [
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/icon.svg',
+  // The page's `apple-touch-icon`: on a phone this is the only maocode the home screen draws.
+  '/icons/apple-touch-icon.png',
+]
+const staticAssets = ['/manifest.webmanifest', ...icons]
+/** A built asset named by its content hash: `/assets/index-3f2a9c1b.js`, `/assets/base-9f8e7d6c.css`. */
+const hashedAsset = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/
+
+/** A copy the cache may hold: whole, answered, and not a page. */
+const storable = response => response.ok && !(response.headers.get('content-type') ?? '').includes('text/html')
 
 const offlineNotice =
   '<div data-offline-shell style="font:15px/1.6 system-ui,sans-serif;max-width:28rem;margin:20vh auto;padding:0 24px;color:#48484f">' +
@@ -34,16 +51,40 @@ self.addEventListener('install', event => {
   )
 })
 
+/** The paths a copy may be kept for: the manifest, the icons, a hashed build asset. The shell has its own path. */
+const cacheable = url => staticAssets.includes(url.pathname) || hashedAsset.test(url.pathname)
+
+/**
+ * Whether a stored copy still follows these rules: an entry that an earlier worker kept by path prefix — the fallback
+ * page under an `/assets/` name, say — goes on activate instead of being served offline forever.
+ */
+const kept = async (request, cache) => {
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin) return false
+  const response = await cache.match(request)
+  if (response === undefined) return false
+  // The shell is a page by design, and the only one: it says so, in the header `cacheShell` writes it with.
+  if (url.pathname === shellUrl) return response.headers.get('X-Maocode-Shell') === 'sanitized'
+  return cacheable(url) && storable(response)
+}
+
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches
       .keys()
-      .then(keys => Promise.all(keys.filter(key => key !== version).map(key => caches.delete(key))))
+      .then(keys =>
+        Promise.all(
+          keys.map(async key => {
+            if (key !== version) return caches.delete(key)
+            const cache = await caches.open(key)
+            const requests = await cache.keys()
+            await Promise.all(requests.map(async request => ((await kept(request, cache)) ? undefined : cache.delete(request))))
+          }),
+        ),
+      )
       .then(() => self.clients.claim()),
   )
 })
-
-const cacheable = url => url.pathname.startsWith('/assets/') || staticAssets.includes(url.pathname)
 
 self.addEventListener('fetch', event => {
   const request = event.request
@@ -73,7 +114,7 @@ self.addEventListener('fetch', event => {
         cached =>
           cached ??
           fetch(request).then(response => {
-            if (response.ok) event.waitUntil(cache.put(request, response.clone()))
+            if (storable(response)) event.waitUntil(cache.put(request, response.clone()))
             return response
           }),
       ),
