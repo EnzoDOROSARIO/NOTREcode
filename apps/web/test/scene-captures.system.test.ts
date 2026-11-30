@@ -3,6 +3,7 @@ import { chromium, type Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
+import { sceneIsland } from '../sandbox/islands.ts'
 import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
 import { captureFile, captureLink, capturing, capturePicture, captureViewport, captureScheme, sceneReady } from './scene-captures.ts'
 import { writeScreenshot } from './screenshot-write.ts'
@@ -122,7 +123,9 @@ describe('the scene captures', () => {
           const written: Array<{ readonly file: string; readonly report: string }> = []
           // The phone captures of this run: a phone page is its scene's island, so no two of them may be the same picture.
           const phone: Array<{ readonly scene: string; readonly file: string; readonly bytes: Uint8Array }> = []
-          for (const found of index.flatMap(entry => entry.scenes.scenes)) {
+          // A plugin with no web island (the TUI Config screen) declares terminal scenes: the web viewer cannot mount them.
+          const drawn = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined).flatMap(entry => entry.scenes.scenes)
+          for (const found of drawn) {
             const viewport = found.viewport === 'phone' ? '390' : '1280'
             const page = yield* Effect.acquireRelease(
               Effect.promise(async () => {
@@ -148,7 +151,7 @@ describe('the scene captures', () => {
             if (capturing) written.push({ file, report: yield* writeScreenshot({ file, bytes }) })
             else written.push({ file, report: 'not written' })
           }
-          assert.lengthOf(written, index.flatMap(entry => entry.scenes.scenes).length)
+          assert.lengthOf(written, drawn.length)
           if (capturing) for (const capture of written) assert.isTrue(yield* fs.exists(capture.file), `${capture.file} exists after writing it`)
           assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene to compare')
           // Every phone capture is its own picture, in this run and in the committed file: nine identical list screenshots
