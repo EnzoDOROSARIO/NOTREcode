@@ -73,15 +73,14 @@ describe('pools across installations', () => {
           0,
         )
 
-        // Bob reads the ledger and receipts from B; the coordinator answers.
+        // Bob reads the ledger and receipts from B; the coordinator answers. Read by member, never by row order: the
+        // coordinator sorts its rows in code-point order, and `localeCompare` collates the mixed-case base58 dids
+        // differently ('S' before 'r', but 'r' before 's'), which flipped this assertion twice in a hundred and fifty runs.
         const ledger = yield* b.kernel.invoke(poolsLedger, { pool: resource }).pipe(as(bob))
-        assert.deepStrictEqual(
-          ledger.rows.map(row => [row.member, row.given, row.taken]),
-          [
-            [alice.id, 0, 15],
-            [bob.id, 15, 0],
-          ].sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
-        )
+        assert.deepStrictEqual(Object.fromEntries(ledger.rows.map(row => [row.member, { given: row.given, taken: row.taken }] as const)), {
+          [alice.id]: { given: 0, taken: 15 },
+          [bob.id]: { given: 15, taken: 0 },
+        })
         assert.lengthOf(yield* b.kernel.invoke(poolsReceipts, { pool: resource }).pipe(as(bob)), 1)
         assert.isTrue((yield* b.kernel.invoke(poolsList, {}).pipe(as(bob))).some(entry => entry.remote && entry.pool.resource === resource))
 
