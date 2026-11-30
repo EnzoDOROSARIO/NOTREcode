@@ -104,3 +104,35 @@ There is already a REPL (`mao repl`, or bare `mao` on a terminal), an optional T
 ## Profiling follow-up
 
 A source-mode `node --cpu-prof` run of `threads list` showed time in file reads, module compilation and SQLite initialization; the CPU profile also contains idle time, so sample counts are not wall-time attribution. Nearest application frames in sampled stacks were `plugins/mcp/src/catalog.ts:84` (216 samples), `packages/runtime/src/builtin.ts:27` (31), and `apps/cli/src/command-aliases.ts:167` (30). These are inclusive stack attributions, not proof of exclusive cost or of the slowest TUI path. Work order: profile the TUI and a shipped bundle with symbolized stacks and a Playwright trace, then compare a safe change on the same workload. A separate TUI `--measure` CPU profile without a PTY ended at input EOF before connection; a repeat under a PTY exited successfully but still produced only a handful of application-frame samples. Neither can rank startup costs. One separate development-server Playwright trace recorded `goto` at 951 ms and `fill` at 422 ms; these are action durations, not independent render or source-level costs. No optimization is claimed here.
+
+## Who builds the tool catalog on a cold `threads list` (2026-11-30)
+
+The `catalog.ts:84` frame in the source-mode profile above is `jsonSchemaOf`, and the question it left open is who calls
+it during a one-shot command that serves no MCP. Instrumenting that function on a scratch home answers it: 826 calls,
+413 exposed operations twice (input and output), all of them inside one `tools.list`. The caller is not the MCP plugin's
+setup — booting a kernel with it and invoking another operation describes no tool, and `tools.ids` selects without
+describing (`plugins/mcp/test/catalog-lazy.test.ts` holds both) — but `apps/cli/src/exposed/manifest.ts` (`write`): the
+command table the CLI caches per project is a `tools.list` with an `inputSchema` per operation, so the first run against
+a home, or any run after the CLI build's signature changes, pays for the whole catalog before the command it was asked
+for starts.
+
+Two homes, the shipped bundle (`node apps/cli/build.ts --out-dir /tmp/mao-u11-build --no-binaries`, source commit
+`b135b59e`), same command, `hyperfine` 20 runs each, warm OS caches; Apple M4, macOS arm64, Node 24.21.0, this machine,
+one session, load average 9–17. Reproduce with
+`hyperfine --warmup 1 --runs 20 --prepare 'rm -rf /tmp/mao-u11-cold' "sh -c 'MAOCODE_HOME=/tmp/mao-u11-cold node /tmp/mao-u11-build/mao.mjs threads list'"`,
+and the same command against one home prepared once for the cached row:
+
+| `mao threads list`, bundle | Median |     Min–max |
+| -------------------------- | -----: | ----------: |
+| fresh home (826 documents) |  327 ms | 299–346 ms |
+| home with a current cache  |  300 ms | 291–323 ms |
+
+So the catalog costs about 27 ms of a 300 ms one-shot, and a `threads list` pays it once per home, not per run. The
+sample counts are the other half of the picture: on the source entry the same cold run spent 109 of 1073 samples inside
+stacks containing `jsonSchemaOf` (about 100 ms of CPU in a 1350 ms run), while `threads list` on a warm home spent none.
+The earlier 216-sample figure is that inclusive attribution, not exclusive cost, and it is the CLI's manifest, not the
+plugin: `plugins/mcp` already builds the catalog on the first `tools.list` or `tools.surface` call only, and `tools.ids`
+(what a boot needs) selects without describing.
+
+The remaining win is in `apps/cli/src/exposed/manifest.ts`, not here: the manifest is the only caller that needs every
+schema at boot, and it needs only `inputSchema`, never `outputSchema`. Nothing in this change moved the numbers above.
