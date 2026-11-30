@@ -709,6 +709,36 @@ const versionsOf = (entries: ReadonlyArray<HistoryEntry>, file: string): Readonl
   return [...byContent.values()].sort((a, b) => b.id - a.id)
 }
 
+/**
+ * The plugin files a revert writes besides this plugin's own: `pluginsRevert({ restoreFiles: true })` restores the
+ * entry's whole recorded file set, so another plugin's later edit is overwritten (`restored`) and a plugin added since
+ * loses its file on disk (`removed`) (`packages/plugin-host/src/plugin-host.ts`, `revertNow`). Empty when the entry and
+ * what serves now differ on this plugin's file alone. The serving set is the entry the history marks `active`: that is
+ * what the last load wrote to disk, and the page reads no other view of the directory.
+ */
+const revertScope = (entries: ReadonlyArray<HistoryEntry>, own: string, entry: HistoryEntry) => {
+  const serving = entries.find(other => other.status === 'active')
+  if (serving === undefined) return { restored: [], removed: [] }
+  return {
+    restored: Object.entries(entry.files)
+      .filter(([file, hash]) => file !== own && serving.files[file] !== hash)
+      .map(([file]) => fileName(file)),
+    removed: Object.keys(serving.files)
+      .filter(file => file !== own && entry.files[file] === undefined)
+      .map(file => fileName(file)),
+  }
+}
+
+/** `a`, `b` and `c`. */
+const namesList = (files: ReadonlyArray<string>): string => (files.length < 2 ? (files[0] ?? '') : `${files.slice(0, -1).join(', ')} and ${files.at(-1) ?? ''}`)
+
+/** The sentence the revert confirm adds when it also changes another plugin: ` That also restores a and removes b.` */
+const revertScopeText = (entries: ReadonlyArray<HistoryEntry>, own: string, entry: HistoryEntry): string => {
+  const { restored, removed } = revertScope(entries, own, entry)
+  const parts = [...(restored.length === 0 ? [] : [`also restores ${namesList(restored)}`]), ...(removed.length === 0 ? [] : [`removes ${namesList(removed)}`])]
+  return parts.length === 0 ? '' : ` That ${parts.join(' and ')}.`
+}
+
 /** When a version was tried, in the minute it loaded: `2026-11-29 08:04`. */
 const whenText = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
@@ -1077,14 +1107,16 @@ const configView = PluginManagerDef.fragment((h, model: PluginManagerModel, deta
 })
 
 /** The serving version has nothing to go back to; any other offers the revert, or its second click. */
-const versionActions = PluginManagerDef.fragment((h, model: PluginManagerModel, entry: HistoryEntry) =>
+const versionActions = PluginManagerDef.fragment((h, model: PluginManagerModel, file: string, entry: HistoryEntry) =>
   entry.status === 'active'
     ? h.span.class(styles.meta).children('Serving')
     : model.confirming === `revert:${entry.id}`
       ? h.div.class(styles.confirm).children(
           h.p
             .class(styles.confirmText)
-            .children(`Revert to version ${entry.id}? Its files are written back to disk, and the reverted version serves every caller.`),
+            .children(
+              `Revert to version ${entry.id}? Its files are written back to disk, and the reverted version serves every caller.${revertScopeText(model.versions, file, entry)}`,
+            ),
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.Revert({ to: entry.id }) })
             .attr('id', `plugin-revert-confirm-${entry.id}`)
             .class(buttonClasses.primarySm)
@@ -1123,7 +1155,7 @@ const versionRow = PluginManagerDef.fragment((h, model: PluginManagerModel, file
             .class(classes(styles.meta, truncate))
             .children([content.slice(0, 7), whenText(entry.at), entry.reason ?? ''].filter(part => part !== '').join(' · ')),
         ),
-      versionActions(h, model, entry),
+      versionActions(h, model, file, entry),
     )
 })
 
