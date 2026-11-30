@@ -35,9 +35,11 @@ export const SkillsMessage = UiSchema.TaggedEnum({
   Imported: { skills: Schema.Array(SkillSummary) },
   Removed: { name: Schema.String, removed: Schema.Boolean },
   ClickedShow: { name: Schema.String },
-  /** The address bar moved (Back or Forward): this skill's instructions are the ones it names now. */
-  OpenedByUrl: { name: Schema.String },
   ClickedRemove: { name: Schema.String },
+  /** A keystroke in the search: the list narrows, and the address bar carries the search a reload opens. */
+  TypedSearch: { value: Schema.String },
+  /** The address bar moved (Back or Forward): this search and this skill's instructions are what it names now. */
+  OpenedByUrl: { query: Schema.String, name: Schema.String },
   ClickedFindImportable: {},
   ClickedImport: { source: HarnessSkillSource, name: Schema.String, replace: Schema.Boolean },
   Cancelled: {},
@@ -162,6 +164,25 @@ const importPills = {
 } satisfies Readonly<Record<ImportableSkill['status'], string>>
 
 const styles = {
+  search: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }),
+  searchField: css.class({
+    boxSizing: 'border-box',
+    flex: '1 1 200px',
+    minWidth: 0,
+    minHeight: '32px',
+    paddingBlock: 0.5,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    _focusVisible: { borderColor: 'accent' },
+    phone: { minHeight: '44px' },
+  }),
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
@@ -217,6 +238,8 @@ const styles = {
 
 const SkillsModel = Schema.Struct({
   skills: Schema.Array(SkillSummary),
+  /** The search over the rows: the list it narrows, never the list itself. */
+  query: Schema.String,
   detail: Schema.NullOr(SkillDetail),
   /** `null` until "Find skills to import" ran; the rows are that read's answer, kept until it runs again. */
   importable: Schema.NullOr(Schema.Array(ImportableSkill)),
@@ -242,6 +265,13 @@ const statusText = (row: ImportableRow): string => {
   if (row.status === 'new') return 'new'
   if (row.status === 'differs') return 'differs'
   return 'installed'
+}
+
+/** Whether a row survives the search: its name, its description, where it lives or the pack that put it there. */
+const matches = (query: string, skill: SkillRow): boolean => {
+  const needle = query.trim().toLowerCase()
+  if (needle === '') return true
+  return [skill.name, skill.description, skill.path, skill.pack ?? ''].some(field => field.toLowerCase().includes(needle))
 }
 
 const skillRowView = SkillsDef.fragment((h, model: SkillsModel, skill: SkillRow) =>
@@ -343,9 +373,9 @@ const confirmView = SkillsDef.fragment((h, name: string) =>
 
 export const SkillsNoDeps = SkillsDef.make({
   init: $ => {
-    // A link may carry the skill whose instructions it shows: `skills.get` loads with the list, as a click would.
+    // A link may carry the search it narrows and the skill whose instructions it shows: `skills.get` loads with the list.
     const name = PageUrl.read().skill
-    return $.set({ skills: [], detail: null, importable: null, pending: null, notice: '', error: '', busy: false }).run(
+    return $.set({ skills: [], query: PageUrl.read().skillsQ, detail: null, importable: null, pending: null, notice: '', error: '', busy: false }).run(
       LoadSkills.make(),
       ...(name === '' ? [] : [LoadDetail.make({ name })]),
     )
@@ -376,7 +406,16 @@ export const SkillsNoDeps = SkillsDef.make({
       PageUrl.write({ skill: name }, 'push')
       return $.run(LoadDetail.make({ name }))
     },
-    OpenedByUrl: ($, { name }) => (name === '' ? $.evolve({ detail: null }) : $.run(LoadDetail.make({ name }))),
+    /** A keystroke in the search refines the current history entry: a long search does not fill the history. */
+    TypedSearch: ($, { value }) => {
+      PageUrl.write({ skillsQ: value.trim() === '' ? null : value })
+      return $.evolve({ query: value })
+    },
+    /** The address bar moved (Back or Forward): the search and the open skill are the ones it names now. */
+    OpenedByUrl: ($, { query, name }) => {
+      const next = $.evolve({ query, detail: null })
+      return name === '' ? next : next.run(LoadDetail.make({ name }))
+    },
     ClickedRemove: ($, { name }) => $.evolve({ pending: name, notice: '' }),
     ClickedFindImportable: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadImportable.make()),
     ClickedImport: ($, { source, name, replace }) => $.evolve({ busy: true, notice: '', error: '' }).run(ImportSkill.make({ source, name, replace })),
@@ -388,17 +427,10 @@ export const SkillsNoDeps = SkillsDef.make({
     },
     Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
   },
-  subscriptions: () => [
-    // The open skill is what a link carries, so Back and Forward are that skill's instructions again.
-    Subscription.make(
-      'skillsUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => SkillsMessage.OpenedByUrl({ name: PageUrl.read().skill }))),
-    ),
-  ],
-  view: (h, model) =>
-    h.section
+  view: (h, model) => {
+    /** The rows the search keeps: `skills` stays the list `skills.list` answered, and the search only narrows it. */
+    const listed = model.skills.filter(skill => matches(model.query, skill))
+    return h.section
       .attr('id', 'skills-panel')
       .attr('aria-busy', String(model.busy))
       .class(classes(settingsPanel, phoneTargets))
@@ -424,17 +456,44 @@ export const SkillsNoDeps = SkillsDef.make({
                     .class(styles.list)
                     .children(...model.importable.map(row => importRowView(h, model, row))),
           ),
+        h.div
+          .attr('data-skills-search', '')
+          .class(styles.search)
+          .children(
+            h.input
+              .attr('id', 'skills-search')
+              .attr('type', 'search')
+              .attr('aria-label', 'Search skills')
+              .attr('placeholder', 'Search skills')
+              .class(styles.searchField)
+              .value(model.query)
+              .on('input', ({ value }) => SkillsMessage.TypedSearch({ value })),
+          ),
         model.skills.length === 0
           ? model.error === ''
             ? h.p.attr('data-skills-empty', '').class(settingsNote).children('No skill installed or in the project.')
             : []
-          : h.ul
-              .attr('data-skill-list', '')
-              .class(styles.list)
-              .children(...model.skills.map(skill => skillRowView(h, model, skill))),
+          : listed.length === 0
+            ? h.p.attr('data-skills-no-match', '').class(settingsNote).children(`No skill matches ${model.query.trim()}.`)
+            : h.ul
+                .attr('data-skill-list', '')
+                .class(styles.list)
+                .children(...listed.map(skill => skillRowView(h, model, skill))),
         model.detail === null ? [] : detailView(h, model.detail),
         model.pending === null ? [] : confirmView(h, model.pending),
-      ),
+      )
+  },
+  subscriptions: () => [
+    // The search and the open skill are what a link carries, so Back and Forward are that search and that skill again.
+    Subscription.make(
+      'skillsUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
+            Stream.map(() => SkillsMessage.OpenedByUrl({ query: PageUrl.read().skillsQ, name: PageUrl.read().skill })),
+          ),
+    ),
+  ],
 })
 
 /** What the section tells the shell: nothing, an island's one event is its panels' (`effect-ui/island.ts`). */

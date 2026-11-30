@@ -86,12 +86,12 @@ describe('Memory and Skills keep their search and their open item in the address
 
       // Back: the address bar names no skill, and the instructions go with it.
       at('')
-      panel.send(SkillsMessage.OpenedByUrl({ name: '' }))
+      panel.send(SkillsMessage.OpenedByUrl({ query: '', name: '' }))
       assert.strictEqual(panel.model.detail, null)
 
       // Forward: the skill again, read again from `skills.get`.
       at('?skill=tdd')
-      panel.send(SkillsMessage.OpenedByUrl({ name: 'tdd' })).expectExact(LoadDetail.make({ name: 'tdd' }))
+      panel.send(SkillsMessage.OpenedByUrl({ query: '', name: 'tdd' })).expectExact(LoadDetail.make({ name: 'tdd' }))
       panel.resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
       assert.strictEqual(panel.model.detail?.name, 'tdd')
     }),

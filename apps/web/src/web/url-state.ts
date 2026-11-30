@@ -53,6 +53,8 @@ export interface PageUrlState {
   readonly discover: string
   readonly pluginsQ: string
   readonly plugin: string
+  /** Settings › Skills: the search over the list; the skill whose instructions are open is `skill`. */
+  readonly skillsQ: string
   readonly configQ: string
   readonly configOnly: boolean
   readonly trace: string
@@ -91,6 +93,7 @@ const initial: PageUrlState = {
   discover: '',
   pluginsQ: '',
   plugin: '',
+  skillsQ: '',
   configQ: '',
   configOnly: false,
   trace: '',
@@ -143,6 +146,7 @@ export class PageUrl {
       discover: raw(params, 'discover'),
       pluginsQ: raw(params, 'pluginsQ'),
       plugin: raw(params, 'plugin'),
+      skillsQ: raw(params, 'skillsQ'),
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',
       trace: raw(params, 'trace'),

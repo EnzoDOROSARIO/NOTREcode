@@ -15,6 +15,7 @@ import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/v
 import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
 import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '../src/web/views/islands/memory-component.ts'
 import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
+import { LoadSkills, SkillsMessage, SkillsNoDeps } from '../src/web/views/islands/skills-component.ts'
 
 /**
  * Golden rule 8 of "writing plugins": a shareable filter, sort or search is the URL's, so a link carries it and a reload,
@@ -373,6 +374,43 @@ const memory = (): Surface => {
   }
 }
 
+/** Settings › Skills: the search over the installed and project skills. */
+const skills = (): Surface => {
+  let choose = () => {}
+  let readUrl = () => {}
+  let chosen = () => ''
+  /** One installed skill: the search only narrows the list, so one row is enough to tell the two apart. */
+  const row = {
+    name: 'alpha-writer',
+    description: 'How to write the alpha notes.',
+    origin: 'installed' as const,
+    path: '/home/me/.maocode/skills/alpha-writer',
+    files: ['SKILL.md'],
+    pack: null,
+  }
+  return {
+    surface: 'Settings › Skills',
+    key: 'skillsQ',
+    pick: 'alpha',
+    placement: { _tag: 'section', value: 'island:skills' },
+    open: () =>
+      Effect.gen(function* () {
+        let panel = yield* Story.make(SkillsNoDeps, {})
+        panel = panel.resolve(LoadSkills, SkillsMessage.Loaded({ skills: [row] }))
+        choose = () => {
+          panel = panel.send(SkillsMessage.TypedSearch({ value: 'alpha' }))
+        }
+        readUrl = () => {
+          panel = panel.send(SkillsMessage.OpenedByUrl({ query: PageUrl.read().skillsQ, name: PageUrl.read().skill }))
+        }
+        chosen = () => panel.model.query
+      }),
+    choose: () => Effect.sync(choose),
+    readUrl: () => Effect.sync(readUrl),
+    chosen: () => chosen(),
+  }
+}
+
 /** Settings › Activity: the window its chips name. */
 const activity = (): Surface => {
   let choose = () => {}
@@ -411,7 +449,7 @@ const activity = (): Surface => {
 }
 
 /** One case per surface of the web app: its own control, its reload, and Back and Forward over the searches it writes. */
-const surfaces: ReadonlyArray<() => Surface> = [threadList, board, usage, settingsSections, config, plugins, discover, traces, team, memory, activity]
+const surfaces: ReadonlyArray<() => Surface> = [threadList, board, usage, settingsSections, config, plugins, discover, traces, team, memory, skills, activity]
 
 /** Whether a link naming this surface lands on it: the shell's boot state, as a reload of that link reads it. */
 const lands = (placement: Placement): boolean => {
