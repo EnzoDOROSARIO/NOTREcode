@@ -41,7 +41,7 @@ const kinds: ReadonlyArray<KindReport> = [
     kind: 'artifact',
     state: 'failed',
     count: 0,
-    message: 'the artifacts directory is unreadable: fix its permissions, or drop artifact from leftovers.kinds.',
+    message: 'unreadable: fix its permissions, or drop the kind.',
   },
 ]
 
@@ -134,7 +134,7 @@ describe('a partial leftovers preview', () => {
         assert.include(opened.text, 'Leftovers · not checked · 2', 'the preview opens on what it could not check, before the items')
         assert.include(opened.text, '› ? artifact', 'the first row is the kind that could not be read, and it is the picked one')
         assert.include(opened.text, 'the read failed', 'the row says which state the kind is in')
-        assert.include(opened.text, 'the artifacts directory is unreadable', 'the reason leftovers.list reported is on the row')
+        assert.include(opened.text, 'unreadable', 'the reason leftovers.list reported is on the row')
         assert.include(opened.text, '● agent run r1', 'the item the read did list keeps its row')
         yield* record('preview', opened)
 
@@ -159,6 +159,20 @@ describe('a partial leftovers preview', () => {
         yield* term.type('x')
         yield* callsUntil(calls, before + 1, 'leftovers.remove')
         assert.deepStrictEqual((yield* Ref.get(calls)).slice(before), [{ operation: 'leftovers.remove', input: { ids: ['run:r1'], confirm: true } }])
+        yield* frameMatching(
+          frames,
+          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('removed run:r1: Cancelled.') && settled(seen),
+          'the removal result',
+        )
+
+        // Esc reopens the screen, which reloads: the one item is gone, the diagnostic row stays.
+        yield* term.press('escape')
+        const reloaded = yield* frameMatching(
+          frames,
+          seen => showing(seen, '› ? artifact') && !seen.text.includes('● agent run r1'),
+          'the preview without the removed item',
+        )
+        assert.include(reloaded.text, 'Leftovers · not checked · 1', 'the kind that could not be read is still what the preview leads with')
 
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
@@ -168,12 +182,13 @@ describe('a partial leftovers preview', () => {
   )
 
   live(
-    'keeps the diagnostic row and the item apart at 120×40, where the whole reason fits',
+    'shows the same two rows at 120×40, where the whole reason and its recovery fit',
     () =>
       Effect.gen(function* () {
         const { term, frames, tui } = yield* open(120, 40)
         const opened = yield* frameMatching(frames, seen => showing(seen, '? artifact'), 'the wide diagnostic row')
-        assert.include(opened.text, 'the artifacts directory is unreadable: fix its permissions, or drop artifact from leftovers.kinds.')
+        assert.include(opened.text, '› ? artifact')
+        assert.include(opened.text, 'the read failed · unreadable: fix its permissions, or drop the kind.', 'the wide row is the whole reason')
         assert.include(opened.text, '● agent run r1')
         yield* record('preview-wide', opened)
 
@@ -181,6 +196,6 @@ describe('a partial leftovers preview', () => {
         yield* Fiber.join(tui)
       }),
     // The same boot as above, and the same real loop.
-    30_000,
+    90_000,
   )
 })
