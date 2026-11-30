@@ -31,6 +31,8 @@ const notify = (dirs: Scratch) =>
     JSON.stringify({ participant: { id: 'me', kind: 'human', installation: null }, title: 'Build done', body: 'All green' }),
   ])
 
+const PendingReviews = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String })))
+
 interface Seeded {
   readonly dirs: Scratch
   readonly thread: string
@@ -64,7 +66,9 @@ const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.FileSyst
     yield* fs.writeFileString(gated, gatedTurn)
     const parked = yield* mao(dirs, ['-p', 'add a greeting file', '--output-format', 'json'], { MAOCODE_SCRIPTED_MODEL: gated })
     assert.include(parked.stdout, 'error_waiting_review', parked.output)
-    const review = /^(\S+-r1)\tpending/mu.exec((yield* mao(dirs, ['review', 'list'])).stdout)?.[1] ?? '<none>'
+    // `--json` reads the same array the block list renders, without parsing an aligned block whose padding moves.
+    const reviews = Schema.decodeUnknownSync(PendingReviews)((yield* mao(dirs, ['review', 'list', '--json'])).stdout)
+    const review = reviews.find(each => each.status === 'pending')?.id ?? '<none>'
     const created = yield* mao(dirs, ['threads', 'new', 'wake the deploy'])
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.split('\n')[0] ?? ''
