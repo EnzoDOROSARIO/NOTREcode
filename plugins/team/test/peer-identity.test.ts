@@ -8,7 +8,7 @@ import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { nodeFederationLayer } from '../../federation/src/platform.ts'
-import { type RequestPayload, encodeRequestPayload } from '../../federation/src/wire.ts'
+import { type RequestPayload, RequestWire } from '../../federation/src/wire.ts'
 import { teamCreate, teamFeed, teamInvite, teamJoin, teamList, teamPeerFeed, teamPeerJoin, teamPeerRoster, teamVisibility } from '../src/contracts.ts'
 import { teamPlugin } from '../src/plugin.ts'
 
@@ -74,7 +74,7 @@ const rosterOf = (installation: Installation, owner: Participant) =>
 const strangerCall = (options: {
   readonly url: string
   readonly operation: string
-  readonly input: unknown
+  readonly input: Schema.Json
   readonly identity: KeyIdentity
   readonly installation: string
   readonly audience: string
@@ -90,7 +90,7 @@ const strangerCall = (options: {
       nonce: crypto.randomUUID(),
       issuedAt: Date.now(),
     }
-    const encoded = encodeRequestPayload(payload)
+    const encoded = RequestWire.encode(payload)
     const signature = yield* options.identity.sign(encoded)
     const response = yield* client.execute(
       HttpClientRequest.post(`${options.url}/federation/call`).pipe(HttpClientRequest.bodyJsonUnsafe({ payload: encoded, signature })),
