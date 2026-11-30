@@ -95,8 +95,9 @@ export interface Rendered {
 }
 
 const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
+const UnknownList = Schema.Array(Schema.Unknown)
 const asObject = (value: unknown) => Option.getOrUndefined(Schema.decodeUnknownOption(JsonObject)(value))
-const asArray = (value: unknown): ReadonlyArray<unknown> | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(value))
+const asArray = (value: unknown): ReadonlyArray<unknown> | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(UnknownList)(value))
 
 /** The rows a template sees, innermost first, and the list it belongs to. */
 interface Scope {

@@ -9,9 +9,11 @@ import { type CliRuntimeOptions, withCliRuntime } from '../runtime.ts'
 import { chapterNames } from './guide.ts'
 import { ops } from './ops.ts'
 
+const JsonRecord = Schema.Record(Schema.String, Schema.Unknown)
+const UnknownList = Schema.Array(Schema.Unknown)
 const Listed = Schema.Struct({ id: Schema.optionalKey(Schema.String), name: Schema.optionalKey(Schema.String) })
 const listedId = (element: unknown, singular: string): ReadonlyArray<string> => {
-  const fields = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))(element))
+  const fields = Option.getOrUndefined(Schema.decodeUnknownOption(JsonRecord)(element))
   const own = fields?.[`${singular}Id`]
   if (typeof own === 'string') return [own]
   const listed = Option.getOrUndefined(Schema.decodeUnknownOption(Listed)(element))
@@ -26,8 +28,8 @@ const listedId = (element: unknown, singular: string): ReadonlyArray<string> => 
  */
 const idsOf = (options: { readonly operationId: string; readonly output: unknown; readonly rowsPath?: string | undefined }) => {
   const singular = (options.operationId.split('.')[0] ?? '').replace(/s$/u, '')
-  const asArray = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
-  const asRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))
+  const asArray = Schema.decodeUnknownOption(UnknownList)
+  const asRecord = Schema.decodeUnknownOption(JsonRecord)
   const output = (options.rowsPath ?? '')
     .split('.')
     .filter(segment => segment !== '')

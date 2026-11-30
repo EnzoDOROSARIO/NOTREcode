@@ -28,8 +28,9 @@ const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
 type JsonObject = typeof JsonObject.Type
 const asObject = (value: unknown): JsonObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(JsonObject)(value))
 const StringList = Schema.Array(Schema.String)
+const UnknownList = Schema.Array(Schema.Unknown)
 const asStrings = (value: unknown): ReadonlyArray<string> => Option.getOrElse(Schema.decodeUnknownOption(StringList)(value), () => [])
-const asList = (value: unknown): ReadonlyArray<unknown> => Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(value), () => [])
+const asList = (value: unknown): ReadonlyArray<unknown> => Option.getOrElse(Schema.decodeUnknownOption(UnknownList)(value), () => [])
 const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 
 /** `#/$defs/Name` against the document root; other references stay opaque (their flag takes JSON). */
