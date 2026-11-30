@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ tasks.verify ───────────────────────────────────────────────────────────┐ │
+│ │ verification 1 of b:<id>: failed                                         │ │
+│ │ exit 1                                                                   │ │
+│ │ the changelog entry is missing                                           │ │
+│ │                                                                          │ │
+│ │ receipt signed and verified                                              │ │
+│ │ the task stayed open, for more contributions                             │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │─┘
+│ │                                                                          │─┐
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

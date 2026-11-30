@@ -3,7 +3,7 @@
 │ │ verification 1 of b:<id>: passed                                         │ │
 │ │ The parser and its tests are both there. VERDICT: PASS                   │ │
 │ │ receipt signed and verified                                              │ │
-│ │ the item moved to review: a person still accepts it as done              │ │
+│ │ the task is completed: ⏎ on its row reads its state and receipts         │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
