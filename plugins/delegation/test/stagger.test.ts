@@ -1,0 +1,282 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
+import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
+import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { triggersPlugin } from '@maocode/triggers'
+import { human } from '@maocode/kernel-test/invocation'
+import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Ref, Schema, type Scope, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
+import { agentDelegate, agentChildren } from '../src/index.ts'
+import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
+
+const NoConfig = Schema.Struct({})
+
+/** Every call answers at once: these tests measure when a child is *started*, never what it answers. */
+const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 60 }, () => (_request: ModelRequest) => ({ text: ['done'] }))
+
+/** A provider that takes `delay` to answer: its first response is what releases the next sibling. */
+const slowFirstResponse = (delay: '500 millis' | '10 seconds') =>
+  definePlugin({
+    id: 'fixture-slow-provider',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(modelsInvoke).around({
+        name: 'slow',
+        wrap: next => input => Stream.unwrap(Effect.as(Effect.sleep(delay), next(input))),
+      }),
+    ]),
+  })
+
+/** Records the instant of each `agent.run` start, on the clock the test provides. */
+const startRecorder = (starts: Ref.Ref<ReadonlyArray<number>>) =>
+  definePlugin({
+    id: 'fixture-start-recorder',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentRun).observe({
+        name: 'starts',
+        tap: event =>
+          event._tag === 'Started' && event.input.runId !== undefined
+            ? Effect.flatMap(
+                Effect.clockWith(clock => clock.currentTimeMillis),
+                now => Ref.update(starts, times => [...times, now]),
+              )
+            : Effect.void,
+      }),
+    ]),
+  })
+
+interface SessionOptions {
+  readonly home: string
+  readonly delegation?: DelegationOptions
+  readonly plugins?: ReadonlyArray<Plugin<never>>
+}
+
+/** A runtime on a virtual clock: the stagger is asserted exactly, never within a tolerance. */
+const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
+  const extra = [
+    builtin({
+      id: 'models',
+      description: 'Scripted models.',
+      enabledByDefault: true,
+      config: NoConfig,
+      plugins: () => [modelsPlugin(), scriptedModels({ turns })],
+    }),
+    builtin({
+      id: 'agent-loop',
+      description: 'Native agent loop.',
+      enabledByDefault: true,
+      config: NoConfig,
+      plugins: () => [
+        agentLoopPlugin({
+          defaultModel: 'scripted/default',
+          defaultAgent: 'worker',
+          agents: [{ id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] }],
+        }),
+      ],
+    }),
+  ]
+  const runtime = local({
+    project: null,
+    pluginLoad: 'off',
+    builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(options.delegation), ...(options.plugins ?? [])],
+  })
+  const base = Layer.mergeAll(TestClock.layer(), NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(base))))
+}
+
+const alice = human('alice', { correlationId: 'test' })
+
+const scratchHome = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-stagger-' })
+})
+
+/** Every test's outer scope: a temp home, and the notice a test waiting on the scheduler needs. */
+const virtualEffect = <A, E>(effect: Effect.Effect<A, E, Scope.Scope | FileSystem.FileSystem>) => effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+const startedThread = (title: string, text = 'Count the apples.') =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+    return thread.id
+  }).pipe(Effect.provideService(CurrentInvocation, alice))
+
+interface DelegateTask {
+  readonly task: string
+  readonly title?: string
+}
+
+/** `agent.delegate` takes at least one task, so a batch is a non-empty tuple. */
+type Batch = readonly [DelegateTask, ...ReadonlyArray<DelegateTask>]
+
+const tasks: Batch = [
+  { task: 'Task: apples', title: 'apples' },
+  { task: 'Task: pears', title: 'pears' },
+  { task: 'Task: plums', title: 'plums' },
+]
+
+const oneTask: Batch = [{ task: 'Task: apples', title: 'apples' }]
+
+/** One `agent.delegate` call made as the human, the way a coordinator turn would after its model asked for it. */
+const delegate = (threadId: string, batch: Batch = tasks) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(agentDelegate, { threadId, tasks: batch })).pipe(
+    Effect.provideService(CurrentInvocation, alice),
+  )
+
+/**
+ * Steps the virtual clock until `done` holds. A batch reaches its wait a few scheduler steps after its previous start,
+ * so one big jump can land before the sleep is registered; small steps never skip it, and each start's instant is read
+ * from the clock, so the spacing is still asserted exactly.
+ */
+const stepUntil = <A>(read: Effect.Effect<A>, done: (value: A) => boolean, step: Duration.Duration = Duration.millis(100), steps = 60) =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt <= steps; attempt++) {
+      // A resumed sleep wakes the batch a scheduler hop later, so each step is settled before the clock moves on.
+      for (let settle = 0; settle < 50; settle++) {
+        if (done(yield* read)) return
+        yield* Effect.yieldNow
+      }
+      yield* TestClock.adjust(step)
+    }
+    assert.fail('the condition never held; the effect under test made no progress')
+  })
+
+/** Waits (on the fiber scheduler, not on the clock) until `read` satisfies `done`. */
+const eventually = <A>(read: Effect.Effect<A>, done: (value: A) => boolean) =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < 2_000; attempt++) {
+      if (done(yield* read)) return
+      yield* Effect.yieldNow
+    }
+    assert.fail('the condition never held; the effect under test made no progress')
+  })
+
+describe('a batch of children is staggered on their model responses', () => {
+  it.effect(
+    'three children start at 0, 500 ms and 1 000 ms: each waits for the previous one to answer',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        yield* session(
+          { home, plugins: [startRecorder(starts), slowFirstResponse('500 millis')] },
+          Effect.gen(function* () {
+            const parent = yield* startedThread('parent')
+            const fiber = yield* Effect.forkChild(delegate(parent).pipe(Effect.asVoid))
+            // The first child needs no company to start: it goes at once, so the provider caches its prefix.
+            yield* eventually(Ref.get(starts), times => times.length === 1)
+            const [first] = yield* Ref.get(starts)
+            assert.isDefined(first)
+            // Stepping in tenths of a second, the second child becomes due only once the first one's 500 ms answer is in.
+            yield* stepUntil(Ref.get(starts), times => times.length === 2)
+            const [second] = (yield* Ref.get(starts)).slice(1)
+            assert.strictEqual((second ?? 0) - (first ?? 0), 500, 'the second child waits for the first one to answer')
+            yield* stepUntil(Ref.get(starts), times => times.length === 3)
+            yield* Fiber.join(fiber)
+            const times = yield* Ref.get(starts)
+            assert.deepStrictEqual(
+              times.map(at => at - (first ?? 0)),
+              [0, 500, 1_000],
+              'each child starts once the previous one answered, never all at once',
+            )
+          }),
+        )
+      }).pipe(virtualEffect),
+    20_000,
+  )
+
+  it.effect(
+    'a slow provider releases the next sibling at `stagger.maxWaitMs`, not later',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        yield* session(
+          { home, plugins: [startRecorder(starts), slowFirstResponse('10 seconds')] },
+          Effect.gen(function* () {
+            const parent = yield* startedThread('parent')
+            const fiber = yield* Effect.forkChild(delegate(parent).pipe(Effect.asVoid))
+            yield* eventually(Ref.get(starts), times => times.length === 1)
+            const [first] = yield* Ref.get(starts)
+            yield* stepUntil(Ref.get(starts), times => times.length === 2)
+            const times = yield* Ref.get(starts)
+            assert.strictEqual((times[1] ?? 0) - (first ?? 0), 3_000, 'the window caps the wait at three seconds')
+            yield* stepUntil(Ref.get(starts), times => times.length === 3)
+            yield* Fiber.join(fiber)
+          }),
+        )
+      }).pipe(virtualEffect),
+    20_000,
+  )
+
+  it.effect(
+    'a stagger turned off starts every child at once',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        yield* session(
+          { home, delegation: { stagger: { enabled: false } }, plugins: [startRecorder(starts), slowFirstResponse('10 seconds')] },
+          Effect.gen(function* () {
+            const parent = yield* startedThread('parent')
+            yield* delegate(parent)
+            const times = yield* Ref.get(starts)
+            assert.lengthOf(times, 3, 'every child started without waiting for a response')
+            assert.deepStrictEqual(times, [0, 0, 0], 'all three at the instant the batch began')
+          }),
+        )
+      }).pipe(virtualEffect),
+    20_000,
+  )
+
+  it.effect(
+    'a singleton never waits, even with a long window',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        yield* session(
+          { home, delegation: { stagger: { maxWaitMs: 60_000 } }, plugins: [startRecorder(starts), slowFirstResponse('10 seconds')] },
+          Effect.gen(function* () {
+            const parent = yield* startedThread('parent')
+            const delegated = yield* delegate(parent, oneTask)
+            assert.lengthOf(delegated.children, 1)
+            yield* eventually(Ref.get(starts), times => times.length === 1)
+            assert.deepStrictEqual(yield* Ref.get(starts), [0], 'one child, one start, no wait')
+          }),
+        )
+      }).pipe(virtualEffect),
+    20_000,
+  )
+
+  it.effect(
+    'a cancelled parent cuts the wait: the sibling it was waiting to start never starts',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        yield* session(
+          { home, plugins: [startRecorder(starts), slowFirstResponse('10 seconds')] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* startedThread('parent')
+            const fiber = yield* Effect.forkChild(delegate(parent).pipe(Effect.asVoid))
+            yield* eventually(Ref.get(starts), times => times.length === 1)
+            // The batch is inside the wait for the first child's response: the interrupt ends it there.
+            yield* Fiber.interrupt(fiber)
+            assert.lengthOf(yield* Ref.get(starts), 1, 'no sibling started after the cancel')
+            const children = yield* kernel.invoke(agentChildren, { threadId: parent }).pipe(Effect.provideService(CurrentInvocation, alice))
+            assert.lengthOf(children, 1, 'only the started child is still recorded against the coordinator')
+          }),
+        )
+      }).pipe(virtualEffect),
+    20_000,
+  )
+})
