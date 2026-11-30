@@ -50,6 +50,30 @@ redirects are not followed. `confirm: true` has no default: opening a pull reque
 repository access. GitLab and multi-repository publishing are follow-ups; [plans/work/thread-pull-requests.md](../../plans/work/thread-pull-requests.md)
 lists the seam, every refusal with its next step, and the tests.
 
+## Commit trailers in a shell
+
+`plugins/team` stamps `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a `workspaces.snapshot` or
+`workspaces.integrate` writes, by passing it as a `trailers` input; this plugin applies it with `trailers.ts`. A commit an
+agent makes itself — `shell.run "jj commit -m …"` in its thread workspace — passes through neither, so the trailer would be
+missing and `mao thread-of` could not resolve it.
+
+So a shell in a thread workspace starts with an environment that makes jj stamp the same trailer itself: `JJ_CONFIG` gains
+one file holding `templates.commit_trailers = '"Maocode-Thread: mao://…/thread/<id>"'`, which jj 0.46 appends on every
+`jj commit`/`jj describe`. The seam is `shell.environment`, not `shell.run`'s `prepare` (prepare rewrites a call's input,
+which carries the command and not the environment), so no command text changes: a pipeline, a wrapper script or a `sudo`
+inside one keep working. The decoration is inert — the environment comes back unchanged — unless the caller is a thread
+with a jj workspace.
+
+- The user's own jj config still applies: `JJ_CONFIG` is a `:`-separated path list on this jj version, and the paths
+  `jj config path --user` reports come first, with this plugin's file last. Only `templates.commit_trailers` is added (it
+  wins over a user who sets that key); every other setting of theirs, including the author, is untouched.
+- `team.commitTrailers` decides, read through `config.resolve` for the calling thread, and `MAOCODE_NO_TRAILERS=1` in the
+  shell's environment turns it off for that shell whatever the setting says. Same rule, same two switches as a snapshot.
+- The installation key comes from `installation.info` by operation id, so this plugin needs no dependency on
+  `plugins/federation`; without that operation (federation not loaded) the trailer stays off.
+- The files live in one temporary directory per plugin generation, outside every workspace so no commit snapshots them,
+  and are removed with the generation.
+
 ## Multi-repo projects
 
 `workspaces.project` resolves a project into the repositories a thread workspace branches. Resolution is explicit and
@@ -304,6 +328,10 @@ program.pipe(
   next slot; `allowSecrets: true` carries them and `withheld` records what stayed behind; a failing setup command
   discards folder, JJ workspace and record; preview before create, a broken recipe failing before JJ runs,
   `.worktreeinclude` patterns copied, and removal freeing the slot for reuse.
+- `test/shell-trailers.system.test.ts` (real `jj` through `shell.run`, a stand-in for `installation.info` and
+  `config.resolve`): a `jj commit` run in a thread workspace's shell carries the `Maocode-Thread` trailer and the user's
+  own `JJ_CONFIG` settings stay loaded beside the plugin's file; `MAOCODE_NO_TRAILERS=1` and `team.commitTrailers` off for
+  the thread each leave it untagged; a git workspace's shell environment is untouched.
 - `test/workspaces.system.test.ts` (real `jj` in a temporary repository, `JJ_USER`/`JJ_EMAIL` set for the children):
   create beside the project, snapshot, status, `workspace.root`; a clean integrate that advances `main` and then
   reports "up to date"; a conflicting rebase that reports conflicts, leaves `main` alone, blocks unforced removal and
@@ -359,3 +387,7 @@ program.pipe(
     progress for the user to finish, like a conflicted JJ revision.
 17. A submodule whose `.gitmodules` URL cannot be fetched makes `workspaces.create` fail and discards the workspace; the
     pinned commit is read from the superproject's `HEAD`, so an uncommitted gitlink falls back to the project base.
+18. A commit made in the shell of a git workspace carries no trailer. git 2.50 has no environment-only route: the
+    `trailer.<token>.*` keys `GIT_CONFIG_COUNT` can carry only shape the trailers `git interpret-trailers` is handed, and
+    `git commit -m` adds none; the alternative is a `commit-msg` hook, which this plugin does not install. jj workspaces
+    are covered (`templates.commit_trailers`).
