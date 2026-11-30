@@ -1,0 +1,8 @@
+diff --git a/apps/tui/src/app/view.ts b/apps/tui/src/app/view.ts
+--- a/apps/tui/src/app/view.ts
++++ b/apps/tui/src/app/view.ts
+@@ -9,3 +9,3 @@
+ const before = 1
+-const answer = 41
++const answer = 42
+ const after = 2
