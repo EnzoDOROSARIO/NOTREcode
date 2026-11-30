@@ -4,6 +4,7 @@ import { SecureRandom } from 'effect/crypto'
 import { Socket, SocketServer } from 'effect/socket'
 import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerCapabilities, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
 import type { Snapshot } from './snapshot.ts'
+import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
 
 export class LeaseExpired extends Schema.TaggedError<LeaseExpired>()('LeaseExpired', {
   workerId: Schema.String,
@@ -31,6 +32,17 @@ export type CoordinatorEvent =
   | { readonly _tag: 'WorkerLost'; readonly workerId: string; readonly reason: string }
   | { readonly _tag: 'ShardRescheduled'; readonly fromWorkerId: string; readonly shard: number; readonly attempt: number }
   | { readonly _tag: 'StaleReplyRejected'; readonly workerId: string; readonly requestId: string }
+  | {
+      readonly _tag: 'WorkspaceStaged'
+      readonly workerId: string
+      readonly workspaceId: string
+      readonly epoch: number
+      readonly files: number
+      readonly bytes: number
+      /** The first chunk this upload had to send: above zero, the worker already held the rest. */
+      readonly resumedFrom: number
+    }
+  | { readonly _tag: 'WorkspaceActivated'; readonly workerId: string; readonly workspaceId: string; readonly epoch: number; readonly root: string }
   | { readonly _tag: 'RequestSettled'; readonly workerId: string; readonly requestId: string }
 
 /** A live worker as callers see it, read at one instant. */
@@ -418,6 +430,171 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       }),
     )
 
+  /** A refusal a worker sent instead of running a workspace frame: what it refused, and the step that recovers from it. */
+  const workspaceRefused = (session: WorkerSession, workspaceId: string, reply: WorkerMessage) =>
+    reply._tag === 'WorkspaceRefused'
+      ? new WorkspaceRefusal({
+          workspaceId,
+          reason: reply.reason,
+          message: `worker ${session.id} refused ${reply.reason}`,
+          hint: reply.hint,
+        })
+      : undefined
+
+  /** A draining worker starts nothing new, so a placement must pick a live target instead of queueing on this one. */
+  const refuseDraining = (session: WorkerSession, workspaceId: string) =>
+    session.draining
+      ? Option.some(
+          new WorkspaceRefusal({
+            workspaceId,
+            reason: 'worker-draining',
+            message: `worker ${session.id} is draining`,
+            hint: 'Pick a worker that is not draining (fleet.drainPlan lists who is eligible), then move the workspace there.',
+          }),
+        )
+      : Option.none<WorkspaceRefusal>()
+
+  /**
+   * Uploads a workspace to a worker at one epoch, resuming wherever the worker already holds files: a transfer that
+   * broke halfway re-sends the file it stopped in, never the whole workspace. The root it stages is inert until
+   * `activateWorkspace` makes it the workspace's active root.
+   */
+  const stageWorkspace = Effect.fn('worker stage-workspace')(function* (input: {
+    readonly workerId: string
+    readonly workspaceId: string
+    readonly epoch: number
+    readonly snapshot: Snapshot
+  }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, workspaceId: input.workspaceId, epoch: input.epoch, files: input.snapshot.manifest.length })
+    const session = yield* liveSession(input.workerId)
+    const draining = refuseDraining(session, input.workspaceId)
+    if (Option.isSome(draining)) return yield* draining.value
+    const chunks = WorkspaceTransfer.chunkPlan(input.snapshot.manifest)
+
+    const state = yield* request(session, requestId => ({
+      _tag: 'StageWorkspace',
+      requestId,
+      workspaceId: input.workspaceId,
+      epoch: input.epoch,
+      manifest: input.snapshot.manifest,
+    }))
+    if (state._tag !== 'StageState') {
+      const denial = workspaceRefused(session, input.workspaceId, state)
+      if (denial !== undefined) return yield* denial
+      return yield* unexpectedReply(session, state)
+    }
+
+    let bytes = 0
+    for (let index = state.nextChunk; index < chunks.length; index += 1) {
+      const planned = chunks[index]
+      if (planned === undefined) break
+      const files = yield* Effect.forEach(
+        planned,
+        entry => Effect.map(input.snapshot.readBlob(entry.hash), content => ({ path: entry.path, hash: entry.hash, content })),
+        { concurrency: 4 },
+      )
+      const accepted = yield* request(session, requestId => ({
+        _tag: 'StageChunk',
+        requestId,
+        workspaceId: input.workspaceId,
+        epoch: input.epoch,
+        index,
+        files,
+      }))
+      if (accepted._tag !== 'ChunkAccepted') {
+        const denial = workspaceRefused(session, input.workspaceId, accepted)
+        if (denial !== undefined) return yield* denial
+        return yield* unexpectedReply(session, accepted)
+      }
+      bytes += planned.reduce((total, entry) => total + entry.size, 0)
+    }
+
+    const committed = yield* request(session, requestId => ({ _tag: 'StageCommit', requestId, workspaceId: input.workspaceId, epoch: input.epoch }))
+    if (committed._tag !== 'Staged') {
+      const denial = workspaceRefused(session, input.workspaceId, committed)
+      if (denial !== undefined) return yield* denial
+      return yield* unexpectedReply(session, committed)
+    }
+    publish({
+      _tag: 'WorkspaceStaged',
+      workerId: input.workerId,
+      workspaceId: input.workspaceId,
+      epoch: input.epoch,
+      files: committed.files,
+      bytes: committed.bytes,
+      resumedFrom: state.nextChunk,
+    })
+    return {
+      workspaceId: input.workspaceId,
+      epoch: input.epoch,
+      chunks: chunks.length,
+      resumedFrom: state.nextChunk,
+      files: committed.files,
+      bytes: committed.bytes,
+    }
+  })
+
+  /** Makes a committed staging root the workspace's active root, fencing the epoch that held it. Nothing runs before it. */
+  const activateWorkspace = Effect.fn('worker activate-workspace')(function* (input: {
+    readonly workerId: string
+    readonly workspaceId: string
+    readonly epoch: number
+  }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, workspaceId: input.workspaceId, epoch: input.epoch })
+    const session = yield* liveSession(input.workerId)
+    const activated = yield* request(session, requestId => ({
+      _tag: 'ActivateWorkspace',
+      requestId,
+      workspaceId: input.workspaceId,
+      epoch: input.epoch,
+    }))
+    if (activated._tag !== 'Activated') {
+      const denial = workspaceRefused(session, input.workspaceId, activated)
+      if (denial !== undefined) return yield* denial
+      return yield* unexpectedReply(session, activated)
+    }
+    publish({ _tag: 'WorkspaceActivated', workerId: input.workerId, workspaceId: input.workspaceId, epoch: input.epoch, root: activated.root })
+    return { root: activated.root, previousEpoch: activated.previousEpoch }
+  })
+
+  /**
+   * One allowlisted operation against the active root, by id and JSON input: the worker runs the same implementation
+   * with its own root. A refused frame (a stale epoch, an unlisted operation) fails with `WorkspaceRefusal` and changes
+   * nothing; the operation's own failure comes back encoded, for the caller to decode into its typed error.
+   */
+  const runWorkspaceOperation = Effect.fn('worker run-workspace-operation')(function* (input: {
+    readonly workerId: string
+    readonly workspaceId: string
+    readonly epoch: number
+    readonly operation: string
+    readonly input: unknown
+  }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, workspaceId: input.workspaceId, epoch: input.epoch, operation: input.operation })
+    const session = yield* liveSession(input.workerId)
+    const draining = refuseDraining(session, input.workspaceId)
+    if (Option.isSome(draining)) return yield* draining.value
+    const reply = yield* request(session, requestId => ({
+      _tag: 'WorkspaceOp',
+      requestId,
+      workspaceId: input.workspaceId,
+      epoch: input.epoch,
+      operation: input.operation,
+      input: input.input,
+    }))
+    if (reply._tag === 'WorkspaceOutput') return { _tag: 'Output', output: reply.output } satisfies WorkspaceOperationResult
+    if (reply._tag === 'WorkspaceFailed') return { _tag: 'Failed', error: reply.error } satisfies WorkspaceOperationResult
+    const denial = workspaceRefused(session, input.workspaceId, reply)
+    if (denial !== undefined) return yield* denial
+    return yield* unexpectedReply(session, reply)
+  })
+
+  /** Drops a workspace's staged and active roots on a worker; fire-and-forget, because a lost worker holds nothing. */
+  const releaseWorkspace = (workerId: string, workspaceId: string) =>
+    Effect.suspend(() => {
+      const session = sessions.get(workerId)
+      return session?.status === 'live' ? session.connection.send({ _tag: 'WorkspaceRelease', workspaceId }) : Effect.void
+    })
+
   const address = server.address
   const liveSessions = () => [...sessions.values()].filter(session => session.status === 'live')
   const liveCount = () => liveSessions().length
@@ -517,6 +694,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     runShard,
     runCommand,
     runStream,
+    stageWorkspace,
+    activateWorkspace,
+    runWorkspaceOperation,
+    releaseWorkspace,
   }
 })
 

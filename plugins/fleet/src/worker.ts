@@ -9,6 +9,8 @@ import { type ChangedFile, type CoordinatorMessage, CoordinatorMessageJson, type
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
 import { defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
+import { WorkspaceRefusal } from './workspace-transport.ts'
+import { makeWorkspaceWorker } from './workspace-worker.ts'
 
 export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError', {
   message: Schema.String,
@@ -314,7 +316,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       return outcome
     })
 
-  const handleFrame = (message: CoordinatorMessage): Effect.Effect<void, WorkerError, ChildProcessSpawner.ChildProcessSpawner> => {
+  const workspaces = yield* makeWorkspaceWorker({ homeDirectory: options.homeDirectory })
+
+  const handleFrame = (message: CoordinatorMessage): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner> => {
     switch (message._tag) {
       case 'Prepare':
         return Effect.suspend(() => {
@@ -410,19 +414,56 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             yield* send({ _tag: 'StreamDone', requestId, exitCode: exit.exitCode, signal: null, timedOut: exit.timedOut })
           }),
         )
+      case 'StageWorkspace':
+        return workspaces
+          .stageState({ workspaceId: message.workspaceId, epoch: message.epoch, manifest: message.manifest })
+          .pipe(Effect.flatMap(state => send({ _tag: 'StageState', requestId: message.requestId, nextChunk: state.nextChunk, files: state.files })))
+      case 'StageChunk':
+        return workspaces
+          .stageChunk({ workspaceId: message.workspaceId, epoch: message.epoch, index: message.index, files: message.files })
+          .pipe(Effect.flatMap(accepted => send({ _tag: 'ChunkAccepted', requestId: message.requestId, index: accepted.index })))
+      case 'StageCommit':
+        return workspaces
+          .commit({ workspaceId: message.workspaceId, epoch: message.epoch })
+          .pipe(Effect.flatMap(staged => send({ _tag: 'Staged', requestId: message.requestId, files: staged.files, bytes: staged.bytes })))
+      case 'ActivateWorkspace':
+        return workspaces
+          .activate({ workspaceId: message.workspaceId, epoch: message.epoch })
+          .pipe(
+            Effect.flatMap(activated =>
+              send({ _tag: 'Activated', requestId: message.requestId, root: activated.root, previousEpoch: activated.previousEpoch }),
+            ),
+          )
+      case 'WorkspaceOp':
+        return workspaces
+          .run({
+            workspaceId: message.workspaceId,
+            epoch: message.epoch,
+            operation: message.operation,
+            input: message.input,
+          })
+          .pipe(
+            Effect.flatMap(result =>
+              result._tag === 'Output'
+                ? send({ _tag: 'WorkspaceOutput', requestId: message.requestId, output: result.output })
+                : send({ _tag: 'WorkspaceFailed', requestId: message.requestId, error: result.error }),
+            ),
+          )
       case 'Welcome':
       case 'Denied':
       case 'Cancel':
         return Effect.void
       case 'Release':
         return requestCleanup(message.snapshotId)
+      case 'WorkspaceRelease':
+        return workspaces.release(message.workspaceId)
     }
   }
 
   /** One keep-awake reference for this daemon: the machine stays awake while a shard, a command or a turn runs here. */
   const keepAwake = yield* WorkerHold.make()
   /** Every frame first reaches the observer (a progress line, a test's signal), then the worker's own handling. */
-  const handle = (message: CoordinatorMessage): Effect.Effect<void, WorkerError, ChildProcessSpawner.ChildProcessSpawner> =>
+  const handle = (message: CoordinatorMessage): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner> =>
     WorkerHold.hold(
       keepAwake,
       WorkerHold.workOf(options.workerId, message._tag),
@@ -435,6 +476,13 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
 
   const replyFailure = (message: CoordinatorMessage) => (error: WorkerError) =>
     'requestId' in message ? send({ _tag: 'Failed', requestId: message.requestId, message: error.message }) : Effect.void
+
+  /**
+   * A refusal is an answer, not a broken worker: it names what was not run and how to recover, and leaves the session,
+   * the staged files and the active root exactly as they were.
+   */
+  const replyRefusal = (message: CoordinatorMessage) => (error: WorkspaceRefusal) =>
+    'requestId' in message ? send({ _tag: 'WorkspaceRefused', requestId: message.requestId, reason: error.reason, hint: error.hint }) : Effect.void
 
   /** Programs a `RunStream` request started, so a `Cancel` can interrupt one: closing its scope kills the process group. */
   const running = new Map<string, Fiber.Fiber<void, unknown>>()
@@ -454,6 +502,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             const requestId = 'requestId' in message ? message.requestId : undefined
             const fiber = yield* Effect.forkScoped(
               handle(message).pipe(
+                Effect.catchTag('WorkspaceRefusal', replyRefusal(message)),
                 Effect.catch(replyFailure(message)),
                 Effect.ensuring(requestId === undefined ? Effect.void : Effect.sync(() => running.delete(requestId))),
               ),
