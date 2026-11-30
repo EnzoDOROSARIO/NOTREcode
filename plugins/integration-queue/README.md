@@ -63,7 +63,12 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
    entry's workspace, which holds the whole stack. On a pass, `workspaces.stackLand` moves the base to the stack tip with
    `expectedBaseCommit` — a base that moved under it requeues the entries while their attempts last. Each gate run leaves
    one span (`integration queue gate`, with `batch` and `depth`), and `workspaces.stackDrop` deletes the bookmark as the
-   run ends, success or failure.
+   run ends, success or failure. Before running anything the gate asks the shared result cache (`cache.get`) whether a
+   pass covers **every** check it would run for that tree (`workspaces.stack`'s `topCommit`, the only content id the queue
+   is given): a pass signed by a key the project enrols in `tooling/cache/trusted-keys.json` skips the run, and the landed
+   entry's note says `cached from <machine>`. A pass for another tree, one signed by a key the project does not enrol, a
+   tree the stack did not report (`topCommit: ''`), a cache that cannot answer and a queue without a cache plugin all run
+   the checks; a partial hit does too, because a receipt of a subset is not a landing's proof.
 4. **Bisection finds the culprit in O(log N) gate runs.** A red batch is probed by prefix: gate the first half; pass, and
    that half lands and the search moves right; fail, and it moves left. Three probes name one bad entry in a batch of
    four, and its verdict carries the failing gate, the batch size and the first line the check printed. The entries after
@@ -79,7 +84,7 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 
 ## Tests
 
-`pnpm exec vitest run plugins/integration-queue` (23): the exposure test pins all four tool ids; the system tests drive a
+`pnpm exec vitest run plugins/integration-queue` (41): the exposure test pins all four tool ids; the system tests drive a
 real `jj` repository and the real runs engine — two threads land in order with `batchSize: 1` (the second's check sees the
 first's file, and `startedAt` of the second follows `settledAt` of the first), a conflicted thread parks with
 `mao integrations enqueue` in its thread while a clean sibling lands, a failing check refuses the landing with a `failed`
@@ -87,7 +92,10 @@ receipt and an unchanged base, a queued entry survives a restart and lands on th
 cancelled once. The batch suite (`test/batch.system.test.ts`) gates with a real check command that is red when one
 entry's file is in the stack: a green batch of four lands in one gate run on a stack that leaves no bookmark behind, a
 failed batch is bisected to its culprit in three gate runs with the other three landed, a conflicting entry is taken out
-and landed alone afterwards, and `batchSize: 1` behaves exactly like the old queue.
+and landed alone afterwards, and `batchSize: 1` behaves exactly like the old queue. The gate's cache suite
+(`test/gate-consults-cache.test.ts`) counts `checks.run` through a contribution: a pass a trusted key signed for the
+stacked tree skips the run and the entry lands with `cached from m1`, while a pass for another tree, a stranger's key or
+a stack that reports no tree still run the checks.
 
 The guards were broken once each to prove the tests bite: dropping the unique index and the `NOT EXISTS` makes the second
 thread refuse (two claims of one target), skipping the rebase makes its check find no `a.txt` (refused), and returning
