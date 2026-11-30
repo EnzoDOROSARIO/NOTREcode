@@ -65,7 +65,8 @@ const codeOf = (frame: Element): string => frame.querySelector('pre code')?.text
 /**
  * Every code block's copy button, answered by one listener delegated from the document: the timeline redraws on each
  * token that arrives, so a handler bound to a button leaves with the render that drew it, while a click always lands on
- * the block the page shows now. Refused copies get their recovery in the same live region.
+ * the block the page shows now. Only the button copies — a click on the code itself is how a person selects part of it.
+ * Refused copies get their recovery in the same live region.
  */
 let copying = false
 const listenForCopies = (document: Document) => {
@@ -74,8 +75,9 @@ const listenForCopies = (document: Document) => {
   document.addEventListener('click', event => {
     const clicked = event.target
     if (!(clicked instanceof Element)) return
-    const frame = clicked.closest('[data-markdown-code]')
-    if (frame === null) return
+    const button = clicked.closest('[data-copy-code]')
+    const frame = button?.closest('[data-markdown-code]')
+    if (frame === null || frame === undefined) return
     Effect.runFork(
       copyText(codeOf(frame)).pipe(
         Effect.tap(copied => Effect.sync(() => said(frame, copied ? 'Copied' : 'Copy', copied ? 'Copied' : 'Select the code and copy it by hand.'))),
