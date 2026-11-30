@@ -190,11 +190,30 @@ const numberedKeyName = (number: number): string | undefined => {
   }
 }
 
+/**
+ * SGR 1006 annexes the wheel to the button, in its low two bits: `64` up, `65` down, `66` left, `67` right, with shift,
+ * alt and ctrl in the bits above. The vertical terminal has nothing to scroll sideways, so only the vertical directions
+ * become an action; a side report is consumed and dropped rather than read as a notch up or down.
+ */
+const wheelDirection = (button: number): 'wheel-up' | 'wheel-down' | undefined => {
+  switch (button & 3) {
+    case 0:
+      return 'wheel-up'
+    case 1:
+      return 'wheel-down'
+    default:
+      return undefined
+  }
+}
+
 const mouseEvent = (body: string, final: string): InputEvent | undefined => {
   const [b, x, y] = body.split(';').map(part => Number.parseInt(part, 10))
   if (b === undefined || x === undefined || y === undefined || [b, x, y].some(Number.isNaN)) return undefined
   const position = { x: x - 1, y: y - 1 }
-  if ((b & 64) !== 0) return { _tag: 'Mouse', action: (b & 1) === 0 ? 'wheel-up' : 'wheel-down', ...position }
+  if ((b & 64) !== 0) {
+    const action = wheelDirection(b)
+    return action === undefined ? undefined : { _tag: 'Mouse', action, ...position }
+  }
   if ((b & 32) !== 0) return { _tag: 'Mouse', action: 'drag', ...position }
   return { _tag: 'Mouse', action: final === 'M' ? 'press' : 'release', ...position }
 }
