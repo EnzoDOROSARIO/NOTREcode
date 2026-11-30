@@ -248,6 +248,11 @@ const csiKey = (body: string, final: string): InputEvent | undefined => {
     return name === undefined ? undefined : { _tag: 'Key', key: named(name, modifiers) }
   }
   if (final === 'Z') return { _tag: 'Key', key: named('tab', { ...noModifiers, shift: true }) }
+  // rxvt sends lowercase CSI arrows for Shift and lowercase SS3 arrows for Ctrl.
+  if (body === '' && /^[a-d]$/u.test(final)) {
+    const name = legacyKeyName(final.toUpperCase())
+    if (name !== undefined) return { _tag: 'Key', key: named(name, { ...noModifiers, shift: true }) }
+  }
   const legacy = legacyKeyName(final)
   if (legacy !== undefined) {
     const [, modifier] = body.split(';')
@@ -263,8 +268,9 @@ const csiKey = (body: string, final: string): InputEvent | undefined => {
 }
 
 const ss3Key = (final: string): InputEvent | undefined => {
-  const name = legacyKeyName(final)
-  if (name !== undefined) return { _tag: 'Key', key: named(name, noModifiers) }
+  const ctrl = /^[a-d]$/u.test(final)
+  const name = legacyKeyName(ctrl ? final.toUpperCase() : final)
+  if (name !== undefined) return { _tag: 'Key', key: named(name, { ...noModifiers, ctrl }) }
   const fKey = functionKey(final)
   return fKey === undefined ? undefined : { _tag: 'Key', key: named(fKey, noModifiers) }
 }

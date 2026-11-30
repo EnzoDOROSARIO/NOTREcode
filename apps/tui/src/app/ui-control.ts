@@ -14,7 +14,8 @@ import {
 } from '@maocode/ui-control'
 import { Deferred, Effect, Option, Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
-import { type TuiAction, TuiActions } from './actions.ts'
+import { composerEdit, type TuiAction, TuiActions } from './actions.ts'
+import { fieldShortcut } from './field.ts'
 import { KeyHelp, type KeyBinding } from './key-help.ts'
 import { Lists } from './lists.ts'
 import type { Model, Msg } from './model.ts'
@@ -98,7 +99,7 @@ const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
     ...(model.overlay._tag === 'Screen' ? screenRows(model.overlay) : []),
   ],
   composerLength: model.composer.text.length,
-  islands: {},
+  islands: { 'tui.composer': { caret: model.composer.caret, anchor: model.composer.anchor ?? null } },
 })
 
 /** A terminal action no command could honor: a name `actions.ts` no longer declares. */
@@ -156,6 +157,7 @@ const specs = {
   'tui.thread.restore': { affects: [threads] },
   'tui.sidebar.archived': { affects: [threads] },
   'tui.composer.type': { affects: ['composer.length'], when: opened },
+  'tui.composer.edit': { affects: ['composer.length', 'islands.tui.composer'], when: opened },
   'tui.composer.history.previous': { affects: ['composer.length'], when: opened },
   'tui.composer.history.next': { affects: ['composer.length'], when: opened },
   'tui.composer.history.search': { affects: ['composer.length'], when: opened },
@@ -534,6 +536,11 @@ export class TuiControl {
    * refuses the action's own precondition -- then the update's key layer answers it, exactly as before.
    */
   static readonly keyPress = (model: Model, key: KeyPress): TuiKeyPress | undefined => {
+    const edit = fieldShortcut(key)
+    if (edit !== undefined) {
+      const messages = composerEdit.messages(edit, model)
+      if (typeof messages !== 'string') return { id: composerEdit.name, input: edit, messages }
+    }
     const found = keyBindings.find(entry => answers(entry.binding, key))
     if (found === undefined) return undefined
     if (found.binding._tag === 'action' && !found.command.command.allows(snapshotOf(model, 0))) return undefined

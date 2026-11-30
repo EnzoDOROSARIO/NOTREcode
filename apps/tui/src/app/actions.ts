@@ -1,6 +1,8 @@
 import type { Thread } from '@maocode/threads/contracts'
 import { Option, Result, Schema } from 'effect'
 import { Canvas } from '../render/screen.ts'
+import { FieldEdit } from './field.ts'
+import { Layout } from './layout.ts'
 import { Lists } from './lists.ts'
 import type { Model, Msg } from './model.ts'
 import { PromptHistory } from './prompt-history.ts'
@@ -88,7 +90,7 @@ const dispatchAction = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>
   readonly input: S
   readonly readOnly?: boolean
   readonly messages: (input: S['Type'], model: Model) => ReadonlyArray<Msg> | string
-}): TuiAction => {
+}): TuiDispatchAction => {
   const decode = Schema.decodeUnknownResult(options.input)
   const readOnly = options.readOnly ?? false
   return {
@@ -266,6 +268,17 @@ const typeInComposer = dispatchAction({
   messages: input => [{ _tag: 'ComposerType', text: input.text }],
 })
 
+export const composerEdit = dispatchAction({
+  name: 'tui.composer.edit',
+  title: 'Edit the draft selection',
+  description: 'Moves or extends the draft selection, selects all, or deletes text. Never sends the draft. Runs only when the user asked.',
+  input: FieldEdit,
+  messages: (edit, model) =>
+    model.overlay._tag === 'None' && !model.find.searching && !PromptHistory.searching(model) && Layout.of(model).focus === 'composer'
+      ? [{ _tag: 'ComposerEdit', edit }]
+      : 'Focus the composer and close overlays or searches before editing the draft.',
+})
+
 /**
  * The prompt history, as the three commands the composer's keys run: walking back and forward through the prompts this
  * thread sent, and searching them. Each sends the key press that already does it (`up`, `down`, `Ctrl+R`), so a command and
@@ -355,6 +368,7 @@ const tuiActions: ReadonlyArray<TuiAction> = [
   setArchivedFilter,
   readFrame,
   typeInComposer,
+  composerEdit,
   historyPreviousCommand,
   historyNextCommand,
   historySearchCommand,

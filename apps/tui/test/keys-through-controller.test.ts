@@ -41,6 +41,9 @@ const press = (spelling: string): KeyPress => (spelling.length === 1 ? { id: 'ch
 
 const keyOf = (key: KeyPress): Msg => ({ _tag: 'Input', event: { _tag: 'Key', key } })
 
+// Ctrl+K belongs to the field when the composer holds the keys, and opens the palette elsewhere.
+const placing = (spelling: string): Model => (spelling === 'ctrl+k' ? { ...boot(), focus: 'timeline' } : boot())
+
 describe('the terminal keys are commands', () => {
   it('resolves every key the keys page advertises to a command id', () => {
     const bound = TuiControl.keys.flatMap(entry => entry.binding.help.map(row => row.spelling))
@@ -50,12 +53,11 @@ describe('the terminal keys are commands', () => {
   })
 
   it('binds each press to exactly one command, and each binding to a command this terminal registers', () => {
-    const model = boot()
     const registered = [...TuiControl.commands().map(binding => binding.command.id), ...TuiControl.keys.map(entry => entry.command.command.id)]
     for (const entry of TuiControl.keys) {
       assert.include(registered, entry.command.command.id, `\`${entry.command.command.id}\` is bound to a key but not registered`)
       for (const spelling of entry.binding.keys) {
-        const routed = TuiControl.keyPress(model, press(spelling))
+        const routed = TuiControl.keyPress(placing(spelling), press(spelling))
         assert.equal(routed?.id, entry.command.command.id, `${spelling} does not resolve to ${entry.command.command.id}`)
       }
     }
@@ -73,11 +75,12 @@ describe('the terminal keys are commands', () => {
       for (const entry of TuiControl.keys) {
         for (const spelling of entry.binding.keys) {
           const key = press(spelling)
-          const pressed = step(boot(), keyOf(key), []).model
-          const routed = TuiControl.keyPress(boot(), key)
+          const start = placing(spelling)
+          const pressed = step(start, keyOf(key), []).model
+          const routed = TuiControl.keyPress(start, key)
           assert.isDefined(routed, `${spelling} is advertised and resolves to no command`)
           if (routed === undefined) continue
-          let model = boot()
+          let model = start
           const terminal = yield* TuiControl.make({
             model: () => model,
             commands: TuiControl.commands,
@@ -90,6 +93,30 @@ describe('the terminal keys are commands', () => {
           assert.deepEqual(called.snapshot, TuiControl.snapshot(pressed, called.snapshot.revision), `${spelling} and \`${routed.id}\` draw different frames`)
         }
       }
+    }),
+  )
+
+  it.effect('routes a composer selection shortcut and the semantic command to the same range', () =>
+    Effect.gen(function* () {
+      const start = { ...boot(), composer: { text: 'alpha beta', caret: 10 } }
+      const key = press('ctrl+shift+left')
+      const routed = TuiControl.keyPress(start, key)
+      assert.equal(routed?.id, 'tui.composer.edit')
+      assert.deepEqual(routed?.input, { _tag: 'Move', to: 'word-left', extend: true })
+      const pressed = step(start, keyOf(key), []).model
+      let model = start
+      const terminal = yield* TuiControl.make({
+        model: () => model,
+        commands: TuiControl.commands,
+        dispatch: messages =>
+          Effect.sync(() => {
+            for (const message of messages) model = step(model, message, []).model
+          }),
+      })
+      const called = yield* terminal.run('tui.composer.edit', { _tag: 'Move', to: 'word-left', extend: true }, human)
+      assert.deepEqual(model.composer, { text: 'alpha beta', caret: 6, anchor: 10 })
+      assert.deepEqual(model.composer, pressed.composer)
+      assert.deepEqual(called.snapshot.islands['tui.composer'], { caret: 6, anchor: 10 })
     }),
   )
 

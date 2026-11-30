@@ -11,6 +11,7 @@ import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } fr
 import type { Schema } from 'effect'
 import type { InputEvent } from '../input/keys.ts'
 import type { Drafts } from './draft-history.ts'
+import type { FieldEdit } from './field.ts'
 import type { HelpPage } from './key-help.ts'
 import type { PaneIntent } from './pane-policy.ts'
 import type { ScreenRow } from './screens/spec.ts'
@@ -405,6 +406,7 @@ export type Msg =
   | { readonly _tag: 'ThreadSelect'; readonly id: string | null }
   /** A paired agent typed into the composer, appended at the caret; never sent. */
   | { readonly _tag: 'ComposerType'; readonly text: string }
+  | { readonly _tag: 'ComposerEdit'; readonly edit: FieldEdit }
   /** A paired agent ran one palette row by its key, the same as choosing it. */
   | { readonly _tag: 'PaletteRun'; readonly key: string }
   /** A sidebar row's own command, on the row the cursor is on rather than the thread the transcript holds. */

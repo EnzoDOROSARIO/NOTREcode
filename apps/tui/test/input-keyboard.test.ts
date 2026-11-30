@@ -99,6 +99,23 @@ describe('raw terminal input', () => {
     assert.strictEqual(tui.model.composer.caret, 16, 'cmd+right ends the line')
   })
 
+  it('moves by word on terminals that send Esc b/f, and deletes forward with Alt+D', () => {
+    const tui = makeRawDriver(withComposer('alpha beta gamma'))
+    tui.bytes('\u001bb\u001bb')
+    assert.strictEqual(tui.model.composer.caret, 6)
+    tui.bytes('\u001bf')
+    assert.strictEqual(tui.model.composer.caret, 10)
+    tui.bytes('\u001bd')
+    assert.strictEqual(tui.model.composer.text, 'alpha beta')
+  })
+
+  it('edits across lines with Ctrl+J and Shift+Up, and recognizes legacy rxvt arrows', () => {
+    assert.deepStrictEqual(ids('\u001bOd\u001b[d'), ['ctrl+left', 'shift+left'])
+    const tui = makeRawDriver(withComposer('one'))
+    tui.bytes('\u000atwo\u001b[1;2A')
+    assert.deepStrictEqual(tui.model.composer, { text: 'one\ntwo', caret: 3, anchor: 7 })
+  })
+
   it('deletes a word with ctrl/alt+backspace and ctrl+w', () => {
     for (const bytes of ['\u001b[127;5u', '\u001b\u007f', '\u0017']) {
       const tui = makeRawDriver(withComposer('alpha beta'))

@@ -5,7 +5,7 @@ import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fiel
 import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
-import { editField, insert } from './field.ts'
+import { applyFieldEdit, editField, insert } from './field.ts'
 import { type GoalAction, GoalActions, minEvidenceLength } from './goals.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
@@ -1134,33 +1134,6 @@ const pickStarter = (model: Model, index: number): Next => {
   return task === undefined ? stay(model) : stay({ ...model, composer: { text: task.prompt, caret: task.prompt.length } })
 }
 
-/** The line the caret is on, as its index and the offset its first cell sits at. */
-const lineAt = (text: string, caret: number) => {
-  const lines = text.split('\n')
-  let start = 0
-  for (const [index, line] of lines.entries()) {
-    const end = start + line.length
-    if (caret <= end) return { index, start }
-    start = end + 1
-  }
-  const last = lines.at(-1) ?? ''
-  return { index: lines.length - 1, start: text.length - last.length }
-}
-
-/**
- * Up and Down inside a multi-line draft: the caret on the line above or below, at the column it held, clamped to that
- * line. `undefined` on a single-line draft or at the edge, where the key belongs to the prompt history instead.
- */
-const caretLine = (field: Field, delta: number): Field | undefined => {
-  const lines = field.text.split('\n')
-  const at = lineAt(field.text, field.caret)
-  const target = at.index + delta
-  if (lines.length < 2 || target < 0 || target >= lines.length) return undefined
-  let start = 0
-  for (let index = 0; index < target; index++) start += (lines[index] ?? '').length + 1
-  return { text: field.text, caret: start + Math.min(field.caret - at.start, (lines[target] ?? '').length) }
-}
-
 const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'return') {
     const paste = collapsedPasteAt(model)
@@ -1177,8 +1150,8 @@ const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'up' || key.id === 'down') {
     const walked = key.id === 'up' ? PromptHistory.previous(model) : PromptHistory.next(model)
     if (walked !== undefined) return stay(walked)
-    const moved = caretLine(model.composer, key.id === 'up' ? -1 : 1)
-    return moved === undefined ? stay(model) : stay({ ...model, composer: moved })
+    const moved = applyFieldEdit(model.composer, { _tag: 'Move', to: key.id, extend: false })
+    return stay({ ...model, composer: moved })
   }
   const composer = editField(model.composer, key, { multiline: true })
   return composer === undefined ? stay(model) : editComposer(model, composer)
@@ -1199,7 +1172,7 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
       return model.composer.text === '' ? stay({ ...model, quit: true }) : undefined
     // Ctrl+K edits the composer (delete to the line end, as in readline); the palette keeps Ctrl+P there.
     case 'ctrl+k':
-      if (model.focus === 'composer') return undefined
+      if (Layout.of(model).focus === 'composer') return undefined
       return openPalette(model)
     case 'ctrl+p':
       return openPalette(model)
@@ -1510,6 +1483,8 @@ const update = (model: Model, msg: Msg): Next => {
       return setPanes(model, msg.mode)
     case 'ComposerType':
       return editComposer({ ...model, focus: 'composer' }, insert(model.composer, msg.text))
+    case 'ComposerEdit':
+      return editComposer({ ...model, notice: '' }, applyFieldEdit(model.composer, msg.edit))
     case 'PaletteRun': {
       const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
       return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)

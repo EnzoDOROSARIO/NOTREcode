@@ -462,8 +462,9 @@ const editorHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.newline, what: 'newline in the composer' },
   { keys: keys.upDown, what: 'a prompt this thread sent: up on the first line, down on the last, the unsent draft after the newest one' },
   { keys: 'ctrl+r', what: 'search the prompts this thread sent: enter puts the match in the composer, esc keeps the draft' },
-  { keys: keys.word, what: 'word, or line start/end with cmd; shift selects' },
-  { keys: 'home/end ctrl+a/e', what: 'line start/end; ctrl+u/k/w delete' },
+  { keys: keys.word, what: 'by word; cmd+←/→ moves to the start/end of the line; shift+arrows select' },
+  { keys: 'home/end, ctrl+e', what: 'line start/end; ctrl+a or cmd+a selects the whole draft' },
+  { keys: 'alt+backspace, ctrl+w, alt+d', what: 'delete a word before or after the caret; ctrl+u/k delete to line start/end' },
   { keys: 'paste', what: '4+ lines collapse; click or enter expands' },
 ]
 
