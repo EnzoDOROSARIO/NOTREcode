@@ -30,6 +30,12 @@ import { runRemoteExternalProcess } from './remote-process.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
+/**
+ * The agent loop's step stamp, `{ runId, step, promptThrough, model }`: the metadata every message a turn posts names its
+ * model in, next to the loop's own messages, so `threads.model` reads a thread's model from any page of it.
+ */
+const stepPartKind = 'agent.step'
+
 /** The account a usage row was paid by, left out when no account did: it then groups under "no account". */
 const accountOf = (account: string | null) => (account === null ? {} : { account })
 
@@ -132,13 +138,19 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
     /** The model the thread last recorded; undefined until the first answer of this turn reads it. */
     const recorded = yield* Ref.make<ModelRef | null | undefined>(undefined)
+    /** Which message of this turn the next one is, for the step stamp that names its model. */
+    const step = yield* Ref.make(0)
+    /** What the CLI last reported on this turn's stream, else the model this runtime's profile configures. */
+    const reportedModel = () => Effect.map(Ref.get(model), reported => reported ?? deps.model ?? null)
+    /** The model a message answers on: the reported or configured one, else the protocol's default. */
+    const modelRefOf = (reported: string | null): ModelRef => ({ model: reported ?? deps.protocol.defaultModel, provider: input.agent, effort: null })
     /**
      * The change the CLI's model makes against the thread's, carried by the first message that answers on it: the model
      * the CLI reported, else the one this runtime was configured with, else its default (said so in `detail`).
      */
     const modelChange = Effect.gen(function* () {
-      const reported = (yield* Ref.get(model)) ?? deps.model ?? null
-      const to: ModelRef = { model: reported ?? deps.protocol.defaultModel, provider: input.agent, effort: null }
+      const reported = yield* reportedModel()
+      const to = modelRefOf(reported)
       const known = yield* Ref.get(recorded)
       const from =
         known !== undefined
@@ -262,7 +274,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (parts.length > 0) {
           yield* Ref.update(produced, count => count + 1)
           const change = yield* modelChange
-          if (change !== undefined) parts.unshift({ _tag: 'Extension', kind: modelChangePartKind, data: change })
+          // Every message names the model it answers on, as the agent loop's steps do: a long thread read from its last
+          // page, without the change part far above it, still says which model wrote it.
+          const stamp: MessagePart = {
+            _tag: 'Extension',
+            kind: stepPartKind,
+            data: { runId, step: yield* Ref.updateAndGet(step, count => count + 1), promptThrough: input.through, model: modelRefOf(yield* reportedModel()) },
+          }
+          parts.unshift(...(change === undefined ? [stamp] : [stamp, { _tag: 'Extension' as const, kind: modelChangePartKind, data: change }]))
         }
         yield* post(parts)
       })
