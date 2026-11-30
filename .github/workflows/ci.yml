@@ -410,7 +410,7 @@ jobs:
     name: sandbox (bubblewrap, user namespaces)
     needs: changes
     if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true'))
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
     # One package install plus seven cases, each spawning one or two shells: ten minutes ends a hung case instead of
     # holding a runner for the system job's 35.
     timeout-minutes: 10
