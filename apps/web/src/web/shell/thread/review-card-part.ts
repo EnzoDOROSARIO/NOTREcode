@@ -12,7 +12,7 @@ import {
   reviewsRequestChanges,
 } from '@maocode/reviews/contracts'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { describeError } from '../../errors.ts'
+import { explainError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { makeKeptStreams } from '../../kept-streams.ts'
@@ -37,7 +37,10 @@ export const ReviewCardModel = Schema.Struct({
   changes: Schema.String,
   /** A decision or comment is on its way: the actions wait for it. */
   busy: Schema.Boolean,
+  /** What a failed decision or comment said, in the page's words (`explainError`). */
   error: Schema.String,
+  /** The wire tag behind `error`, drawn as `data-error-tag`; empty when nothing failed. */
+  errorTag: Schema.String,
 })
 export type ReviewCardModel = typeof ReviewCardModel.Type
 
@@ -53,11 +56,17 @@ export const ReviewCardMessage = UiSchema.TaggedEnum({
   /** `correlationId`: the WebMCP call that pressed the button (`webmcp:page.review.<verb>:<n>`), carried by the kernel call. */
   Decided: { decision: Decision, correlationId: Schema.optionalKey(Schema.String) },
   Answered: { review: Review },
-  Failed: { message: Schema.String },
+  Failed: { message: Schema.String, tag: Schema.String },
 })
 export type ReviewCardMessage = typeof ReviewCardMessage.Type
 
-const failed = (error: unknown) => Effect.succeed(ReviewCardMessage.Failed({ message: describeError(error) }))
+/** The card draws the words and carries the wire tag as data (`errors.ts`): the tag is not part of the sentence. */
+const explained = (error: unknown): ReviewCardMessage => {
+  const said = explainError(error)
+  return ReviewCardMessage.Failed({ message: said.text, tag: said.tag })
+}
+
+const failed = (error: unknown) => Effect.succeed(explained(error))
 
 class LoadReview extends Command.Service<LoadReview>()('LoadReview', { args: { threadId: Schema.String }, success: ReviewCardMessage }) {
   static readonly layer = this.toLayer(
@@ -128,7 +137,15 @@ interface ReviewCardStep {
   readonly commands: ReadonlyArray<ReviewCardCommand>
 }
 
-const init = (threadId: string): ReviewCardModel => ({ threadId, review: null, draft: null, changes: '', busy: false, error: '' })
+const init = (threadId: string): ReviewCardModel => ({
+  threadId,
+  review: null,
+  draft: null,
+  changes: '',
+  busy: false,
+  error: '',
+  errorTag: '',
+})
 
 /** Keeps the card when the thread did not change (a new run on the same thread). */
 const forThread = (model: ReviewCardModel, threadId: string): ReviewCardModel => (model.threadId === threadId ? model : init(threadId))
@@ -142,7 +159,7 @@ const update = (model: ReviewCardModel, message: ReviewCardMessage): ReviewCardS
     case 'SawCard':
       return model.threadId === '' ? only(model) : { model, commands: [LoadReview.make({ threadId: model.threadId })] }
     case 'Loaded':
-      return only({ ...model, review: message.review, error: '', draft: message.review?.id === model.review?.id ? model.draft : null })
+      return only({ ...model, review: message.review, error: '', errorTag: '', draft: message.review?.id === model.review?.id ? model.draft : null })
     case 'OpenedLine':
       return isOpen(model.review) ? only({ ...model, draft: { file: message.file, line: message.line, side: message.side, text: '' } }) : only(model)
     case 'TypedComment':
@@ -154,7 +171,7 @@ const update = (model: ReviewCardModel, message: ReviewCardMessage): ReviewCardS
         ? only(model)
         : { model: { ...model, busy: true }, commands: [AddReviewComment.make({ reviewId: model.review.id, draft: model.draft })] }
     case 'Commented':
-      return only({ ...model, review: message.review, draft: null, busy: false, error: '' })
+      return only({ ...model, review: message.review, draft: null, busy: false, error: '', errorTag: '' })
     case 'TypedChanges':
       return only({ ...model, changes: message.text })
     case 'Decided':
@@ -167,9 +184,9 @@ const update = (model: ReviewCardModel, message: ReviewCardMessage): ReviewCardS
             ],
           }
     case 'Answered':
-      return only({ ...model, review: message.review, busy: false, changes: '', draft: null, error: '' })
+      return only({ ...model, review: message.review, busy: false, changes: '', draft: null, error: '', errorTag: '' })
     case 'Failed':
-      return only({ ...model, busy: false, error: message.message })
+      return only({ ...model, busy: false, error: message.message, errorTag: message.tag })
   }
 }
 
@@ -187,7 +204,7 @@ const watchCards = (threadId: string): Stream.Stream<ReviewCardMessage, never, K
         ),
       ),
       Stream.map(() => ReviewCardMessage.SawCard()),
-      Stream.catch(error => Stream.make(ReviewCardMessage.Failed({ message: describeError(error) }))),
+      Stream.catch(error => Stream.make(explained(error))),
     ),
   )
 
@@ -235,6 +252,7 @@ const view = <M>(h: Html.H<M>, model: ReviewCardModel, inputs: ReviewCardInputs<
   return h.div
     .key(`review-card:${inputs.panel}`)
     .attr('data-review-card-island', '')
+    .attr('data-error-tag', model.errorTag)
     .children(ReviewCard(h, { key: `review-card:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromEvent(event)) }))
 }
 

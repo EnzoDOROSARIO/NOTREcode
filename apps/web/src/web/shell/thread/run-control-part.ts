@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { PendingApproval, RunEvent, runsApprove, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { Effect, Schema, Stream } from 'effect'
-import { describeError } from '../../errors.ts'
+import { explainError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { makeKeptStreams } from '../../kept-streams.ts'
@@ -23,7 +23,10 @@ export const RunControlModel = Schema.Struct({
   pendingApproval: Schema.NullOr(PendingApproval),
   /** An answer is on its way: both buttons wait for it. */
   answering: Schema.Boolean,
+  /** What a failed answer said, in the page's words (`explainError`). */
   error: Schema.String,
+  /** The wire tag behind `error`, drawn as `data-error-tag`; empty when nothing failed. */
+  errorTag: Schema.String,
 })
 export type RunControlModel = typeof RunControlModel.Type
 
@@ -32,9 +35,15 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   Approve: {},
   Reject: {},
   Answered: { state: Schema.String },
-  Failed: { message: Schema.String },
+  Failed: { message: Schema.String, tag: Schema.String },
 })
 export type RunControlMessage = typeof RunControlMessage.Type
+
+/** The card draws the words and carries the wire tag as data (`errors.ts`): the tag is not part of the sentence. */
+const failed = (error: unknown): RunControlMessage => {
+  const said = explainError(error)
+  return RunControlMessage.Failed({ message: said.text, tag: said.tag })
+}
 
 class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval', {
   args: { runId: Schema.String, approval: Schema.String, approve: Schema.Boolean },
@@ -46,7 +55,7 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
       return ({ runId, approval, approve }) =>
         (approve ? client.invoke(runsApprove, { runId, approval }) : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI' })).pipe(
           Effect.map(result => RunControlMessage.Answered({ state: result.run.state })),
-          Effect.catch(error => Effect.succeed(RunControlMessage.Failed({ message: describeError(error) }))),
+          Effect.catch(error => Effect.succeed(failed(error))),
         )
     }),
   )
@@ -57,7 +66,15 @@ interface RunControlStep {
   readonly commands: ReadonlyArray<Command.Command<RunControlMessage, AnswerApproval>>
 }
 
-const init = (runId: string): RunControlModel => ({ runId, state: '', reason: '', pendingApproval: null, answering: false, error: '' })
+const init = (runId: string): RunControlModel => ({
+  runId,
+  state: '',
+  reason: '',
+  pendingApproval: null,
+  answering: false,
+  error: '',
+  errorTag: '',
+})
 
 const answer = (model: RunControlModel, approve: boolean): RunControlStep =>
   model.pendingApproval === null || model.answering
@@ -83,9 +100,9 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
     case 'Reject':
       return answer(model, false)
     case 'Answered':
-      return { model: { ...model, state: message.state, pendingApproval: null, answering: false, error: '' }, commands: [] }
+      return { model: { ...model, state: message.state, pendingApproval: null, answering: false, error: '', errorTag: '' }, commands: [] }
     case 'Failed':
-      return { model: { ...model, answering: false, error: message.message }, commands: [] }
+      return { model: { ...model, answering: false, error: message.message, errorTag: message.tag }, commands: [] }
   }
 }
 
@@ -97,7 +114,7 @@ const watchRun = (runId: string): Stream.Stream<RunControlMessage, never, Kernel
     `run:${runId}`,
     Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
       Stream.map(event => RunControlMessage.ReceivedRunEvent({ event })),
-      Stream.catch(error => Stream.make(RunControlMessage.Failed({ message: describeError(error) }))),
+      Stream.catch(error => Stream.make(failed(error))),
     ),
   )
 
@@ -131,6 +148,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
   return h.div
     .key(`run-control:${inputs.panel}`)
     .attr('data-run-control-island', '')
+    .attr('data-error-tag', model.errorTag)
     .children(
       RunControl(h, {
         key: `run-control:${inputs.panel}`,
