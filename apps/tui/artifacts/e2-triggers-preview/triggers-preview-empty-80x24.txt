@@ -1,0 +1,26 @@
+$ p twice with no trigger: the shared guard answers, nothing is previewed
+
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Triggers · enabled · 1 ─────────────────────────────────────────────────┐ │
+│ │ › No trigger yet mao triggers create names one; a thread schedules a wa… │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │  ! there is no trigger here yet: `mao triggers create <name>` names one  │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>          esc close · ↑↓ move · ⏎ History

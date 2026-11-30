@@ -1,0 +1,26 @@
+$ ? on the triggers row: every key the screen binds, the preview among them
+
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ keys · Triggers · this screen ──────────────────────────────────────────┐ │
+│ │ esc                 close these keys, back to Triggers                   │ │
+│ │ ↑↓ j k              a row                                                │ │
+│ │ tab                 the next section, on a screen that groups its rows   │ │
+│ │ ⏎                   History                                              │ │
+│ │ e                   Enable twice                                         │ │
+│ │ d                   Disable twice                                        │ │
+│ │ f                   Fire twice                                           │ │
+│ │ p                   Preview twice                                        │ │
+│ │ x                   Remove twice                                         │ │
+│ │ ctrl+p              palette: actions and every exposed operation         │ │
+│ │ ctrl+k              the palette too, except in the composer (there it de │ │
+│ │ ctrl+o              choose agent or model                                │ │
+│ │ ctrl+n              new thread                                           │ │
+│ │ ctrl+1-3            a starter task, on an empty draft                    │ │
+│ │ ctrl+f              search threads                                       │ │
+│ │ ctrl+b              toggle sidebar                                       │ │
+│ │ ctrl+t              inbox: click the ✉ badge on the status line, or ctrl │ │
+│ │ f1                  these keys                                           │─┘
+│ │ ctrl+q              quit                                                 │─┐
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>  esc close · ←→ page · c a here, context
