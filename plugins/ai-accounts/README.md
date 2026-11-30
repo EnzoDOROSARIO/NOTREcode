@@ -193,8 +193,12 @@ worker through `fleet.exec` (by id, so neither plugin imports the other). Nothin
 the option off: a remote account is not leased, and with no local account the CLI keeps its own login.
 
 The worker must be connected (`fleet.workers`) and run a maocode with `fleet.exec`; without the fleet plugin, or with a
-worker disconnected, the turn fails with the way out. **The account's quota reading stays local:** `accounts.quota` runs
-the CLI with its stdin open, which `fleet.run` cannot do, so a remote account still reports `unknown` (Open items).
+worker disconnected, the turn fails with the way out.
+
+Status and quota read on the worker that holds the profile: status is one shell command through `fleet.run`, and a quota
+is the driver's exchange through `fleet.exec` (Claude's `get_usage`, Codex's app-server), so a remote account reports its
+real windows. A probe with no stdin lines starts with its stdin closed, here and on a worker, so a one-reply command that
+prints once it sees end-of-file answers; `unknown` keeps a real failure's reason and the command to run by hand.
 
 ## Keeping quota fresh
 
@@ -346,33 +350,29 @@ MAOCODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
 
 ## Open
 
-1. **Remote quota reads.** Remote accounts get status and login instructions through `fleet.run`; quota reads keep the
-   CLI's stdin open, which `fleet.run` cannot, so they report `unknown`. External turns do run on the worker that holds
-   the profile (opt-in `remoteTurns`, through `fleet.exec`, which does stream and feed stdin); the quota exchange itself
-   still goes through `fleet.run` and stays `unknown` until the CLI runner moves onto `fleet.exec` too.
-2. **Copilot status and quota.** Status is the last recorded outcome (its CLI login, or a refused turn) because the
+1. **Copilot status and quota.** Status is the last recorded outcome (its CLI login, or a refused turn) because the
    Copilot CLI has no status command; quota stays `unknown` (it shows premium-request usage only interactively).
    Copilot stores its token in the system keychain, possibly shared across `COPILOT_HOME`s: two Copilot accounts on one
    machine may not be isolated (unverified), so only one is promised for now.
-3. **OpenCode Go quota needs opencode 2.2.0+.** The windows come from `opencode api GET /api/experimental/usage/limits
+2. **OpenCode Go quota needs opencode 2.2.0+.** The windows come from `opencode api GET /api/experimental/usage/limits
    --standalone`; an older CLI answers HTTP 404 and the reading stays `unknown` with a hint naming that minimum version.
    This machine's opencode is 2.0.20 (wrapped by Nix from `llm-agents.opencode2`), so the Nix input needs bumping before
    the Go windows light up here.
-4. **Device-code login in the background.** `accounts.login` returns the command or runs it on this terminal; capturing
+3. **Device-code login in the background.** `accounts.login` returns the command or runs it on this terminal; capturing
    `codex login --device-auth` / `copilot login --device-code` URLs for a phone UI needs a long-lived login job.
-5. **Codex readings are probe-only.** `codex exec --json` carries no rate limits (its `ThreadEvent`s have none); the
+4. **Codex readings are probe-only.** `codex exec --json` carries no rate limits (its `ThreadEvent`s have none); the
    app-server's `account/rateLimits/updated` notification would, if turns ran through `codex app-server`.
-6. **Codex quota against a real login is unverified here.** The app-server framing is verified against codex 0.159.2
+5. **Codex quota against a real login is unverified here.** The app-server framing is verified against codex 0.159.2
    on a fresh profile (it answers `authentication required`); on the signed-in `~/.codex` of the development machine the
    app-server failed to open its state database, independent of maocode.
-7. **No `accounts.update`.** Priority, labels, display name and `allowExtraUsage` are set at `accounts.add`; change them
+6. **No `accounts.update`.** Priority, labels, display name and `allowExtraUsage` are set at `accounts.add`; change them
    by removing and re-adding (the profile can be adopted back with `profileDir`).
-8. **Process-local leases and reads.** In-flight reads are shared per process only. Selection is a read-then-record per call; two processes on one database can pick the same
+7. **Process-local leases and reads.** In-flight reads are shared per process only. Selection is a read-then-record per call; two processes on one database can pick the same
    account concurrently (no semaphore yet, plans/06 capacity pools).
-9. **Refusal classification is textual.** agent-runtimes recognizes quota/sign-in refusals by message patterns
+8. **Refusal classification is textual.** agent-runtimes recognizes quota/sign-in refusals by message patterns
    (`usage limit`, `rate limit`, `not logged in`, …); a CLI that words them differently fails the turn instead of
    falling back.
-10. **Mistral billing stays separate.** Maocode cannot read quota from a Vibe sign-in; use its interactive footer or the
-    Mistral console. For a local `api` account with provider `mistral`, `accounts.quota` reads both buckets at Mistral's
-    billing endpoint with the account's own key. A missing bucket is reported as unavailable; only API credit affects
-    whether routing skips that API-key account. The Vibe account never uses that key.
+9. **Mistral billing stays separate.** Maocode cannot read quota from a Vibe sign-in; use its interactive footer or the
+   Mistral console. For a local `api` account with provider `mistral`, `accounts.quota` reads both buckets at Mistral's
+   billing endpoint with the account's own key. A missing bucket is reported as unavailable; only API credit affects
+   whether routing skips that API-key account. The Vibe account never uses that key.
