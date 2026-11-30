@@ -42,7 +42,9 @@ import {
  *    revision and waits for a second press; nothing rewinds on one click.
  * 4. **The panel never deletes bytes.** Media is a page's own Markdown (`![alt](artifact:sha256:…)`): Attach stores an
  *    artifact held by the page through `spaces.media.put`, Remove edits the line out of the body, and the artifact is
- *    released server-side when the page (or the space) goes. Nothing here calls a delete operation.
+ *    released server-side when the page (or the space) goes. Nothing here calls a delete operation. Media never costs the
+ *    author a sentence either: an Attach adds the one line it appended under the draft nobody saved, and a Remove takes
+ *    its line out of that same draft.
  * 5. **Bytes are drawn through the read handle.** `artifacts.get` gives a short-lived `/artifacts/<id>?token=…` path, and
  *    that is the one URL a thumbnail, a `<video>` (seeking over the HTTP Range route the plugin already serves) and the
  *    preview use, on the server's own origin: no bytes travel in the Model or in a message.
@@ -190,9 +192,23 @@ export class PageMediaText {
   }
 
   /** What an Attach refuses, naming the limit and the setting that raises it: never a dead end. */
-  static tooLarge(name: string, size: number): string {
-    return `${name} is ${PageMediaText.sizeLabel(size)}, over the ${PageMediaText.sizeLabel(maxMediaBytes)} one media may hold. Attach a smaller file, or raise plugins.builtin.artifacts.config.maxBytes.`
+  static tooLarge(name: string, size: number, limit: number): string {
+    return `${name} is ${PageMediaText.sizeLabel(size)}, over the ${PageMediaText.sizeLabel(limit)} one media may hold. Attach a smaller file, or raise plugins.builtin.artifacts.config.maxBytes.`
   }
+}
+
+/**
+ * The draft after an Attach: the server's whole new text when the box held what the last read returned, and otherwise the
+ * typing nobody saved with the one line the attach appended under it. A media landing on a page never costs its author a
+ * sentence (`draft === text ? next : draft`, plus that line).
+ */
+const draftAfterAttach = (draft: string, text: string, next: string): string => {
+  if (draft === text) return next
+  const before = PageMediaText.refs(text)
+  const added = PageMediaText.refs(next).find(ref => before.every(held => held.uri !== ref.uri))
+  if (added === undefined) return draft
+  const line = `![${added.alt}](${added.uri})\n`
+  return draft === '' ? line : `${draft.replace(/\n+$/u, '')}\n\n${line}`
 }
 
 /** The base64 body of a `data:` URL, as `spaces.media.put` takes it. */
@@ -934,13 +950,14 @@ export const SpacesNoDeps = SpacesDef.make({
       const file = files[0]
       // A dismissed picker sends no file; a file over the artifact store's limit never leaves the browser.
       if (page === undefined || file === undefined) return $.evolve({ error: '' })
-      if (file.size > maxMediaBytes) return $.evolve({ error: PageMediaText.tooLarge(file.name === '' ? 'that file' : file.name, file.size) })
+      if (file.size > maxMediaBytes) return $.evolve({ error: PageMediaText.tooLarge(file.name === '' ? 'that file' : file.name, file.size, maxMediaBytes) })
       return $.evolve({ busy: true, error: '', notice: '' }).run(PutMedia.make({ page: page.path, file }))
     },
     AttachedMedia: ($, { name, text, version, rev, media }) =>
       $.evolve({
         text,
-        draft: text,
+        // Unsaved typing stays, with the line this attach appended: the media landing never overwrites the draft.
+        draft: draftAfterAttach($.model.draft, $.model.text, text),
         version,
         rev,
         media: [...media],
@@ -956,7 +973,8 @@ export const SpacesNoDeps = SpacesDef.make({
       return page === undefined || uri === ''
         ? $.evolve({ confirmMedia: '', error: 'Open a page and pick one of its media before removing it.' })
         : $.evolve({ busy: true, error: '' }).run(
-            RemoveMedia.make({ page: page.path, text: PageMediaText.without($.model.text, uri), baseVersion: $.model.version }),
+            // The draft, not the saved text: a Remove edits what the person is writing, so their sentence is written too.
+            RemoveMedia.make({ page: page.path, text: PageMediaText.without($.model.draft, uri), baseVersion: $.model.version }),
           )
     },
     RemovedMedia: ($, { text, version, rev, media }) =>
