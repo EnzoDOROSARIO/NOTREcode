@@ -15,16 +15,39 @@ interface ClippedPatch {
   readonly truncated: boolean
 }
 
+/** The line a bounded command output leads with once it printed more than its bound: `… (N bytes dropped)`. */
+const elidedHead = '… ('
+
+/** The newline that opens a file's `diff --git` header: everything before it is the previous file, whole. */
+const sectionBoundary = '\ndiff --git '
+
+const encoder = new TextEncoder()
+
+/** A preview is cut to a byte bound, so the budget is UTF-8 bytes while a string's `length` counts UTF-16 units. */
+const utf8Bytes = (value: string): number => encoder.encode(value).length
+
 /**
  * Cuts a unified patch to `maxBytes` at the last `diff --git` header that fits, so every file kept is whole. The runner
- * keeps the last 64 KiB of a larger output with a `… (` marker: that partial first file is dropped the same way.
+ * keeps the last 64 KiB of a larger output behind a `… (` marker: what follows starts mid-file, so the first header
+ * after it opens the first whole file, and without one the patch keeps nothing.
  */
 export const clipPatch = (output: string, maxBytes: number): ClippedPatch => {
-  const clipped = output.startsWith('… (')
-  const full = clipped ? output.slice(Math.max(0, output.indexOf('\ndiff --git ') + 1)) : output
-  if (full.length <= maxBytes) return { patch: full, truncated: clipped }
-  const cut = full.lastIndexOf('\ndiff --git ', maxBytes)
-  return { patch: cut <= 0 ? '' : full.slice(0, cut), truncated: true }
+  const elided = output.startsWith(elidedHead)
+  const first = elided ? output.indexOf(sectionBoundary) : -1
+  if (elided && first === -1) return { patch: '', truncated: true }
+  const full = output.slice(elided ? first + 1 : 0)
+  if (utf8Bytes(full) <= maxBytes) return { patch: full, truncated: elided }
+  // Every boundary ends a whole section: keep the longest run of them whose bytes still fit, and drop the rest.
+  let kept = ''
+  let bytes = 0
+  let from = 0
+  for (let at = full.indexOf(sectionBoundary); at !== -1; at = full.indexOf(sectionBoundary, at + 1)) {
+    bytes += utf8Bytes(full.slice(from, at + 1))
+    if (bytes > maxBytes) break
+    kept = full.slice(0, at + 1)
+    from = at + 1
+  }
+  return { patch: kept, truncated: true }
 }
 
 /** The path a `diff --git` section concerns: the new side, or the old side for a removal. */
