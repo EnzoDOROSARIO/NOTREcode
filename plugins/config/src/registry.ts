@@ -222,11 +222,17 @@ const coreDefinition =
     }
   }
 
+/** A built-in field's note: the description and default its Schema does not carry. */
+interface FieldNote {
+  readonly description: string
+  readonly default?: Schema.Json
+}
+
 /**
  * Descriptions and defaults of built-in fields whose Schemas carry them only as code comments. A plugin's own
  * `description` / `default` annotations win; this table fills the gap for the built-ins that predate the registry.
  */
-const builtinFieldNotes: Readonly<Record<string, { readonly description: string; readonly default?: Schema.Json }>> = {
+const builtinFieldNotes = {
   'runs.pollIntervalMillis': { description: 'How often a parked run checks for its approval or cancellation, in milliseconds.' },
   'runs.retention': { description: 'Prune settled runs daily: older than olderThanDays (30), keeping the keepLatest newest. Unset: nothing is deleted.' },
   'runs.storageWarning': { description: 'Warn in the inbox once a week when the run journal passes maxRuns (10 000) or maxHeldMegabytes (512).' },
@@ -274,7 +280,10 @@ const builtinFieldNotes: Readonly<Record<string, { readonly description: string;
   'web-app.publicUrl': {
     description: 'The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name).',
   },
-}
+} satisfies Readonly<Record<string, FieldNote>>
+
+/** The description a built-in field's Schema cannot carry, by full setting key; a covered key, or none. */
+const noteIn = (notes: Readonly<Record<string, FieldNote>>, key: string): FieldNote | undefined => notes[key]
 
 /** Settings whose value holds credentials, so export and import treat them as references only. */
 const secretFields = new Set(['models.accounts'])
@@ -346,7 +355,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
     enabled,
     ...fields.map(([field, fieldSchema]): SettingDefinition => {
       const key = `${entry.id}.${field}`
-      const note = builtinFieldNotes[key]
+      const note = noteIn(builtinFieldNotes, key)
       const annotatedDefault = fieldSchema['default']
       const defaultValue = annotatedDefault ?? note?.default
       const deprecated = deprecations.get(field)

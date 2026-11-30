@@ -46,7 +46,7 @@ const forecastOf = (input: { readonly spent: number; readonly span: WindowSpan; 
   return Math.round((input.spent * (input.span.end - input.span.start)) / elapsed)
 }
 
-const units: Record<Budget['metric'], string> = { costMicros: 'µ$', tokens: ' tokens', calls: ' calls', wallMillis: ' ms', quotaPercent: '%' }
+const units = { costMicros: 'µ$', tokens: ' tokens', calls: ' calls', wallMillis: ' ms', quotaPercent: '%' } satisfies Record<Budget['metric'], string>
 
 const windowWords = (budget: Budget): string => {
   if (budget.window === 'rolling') return `the last ${budget.rollingMinutes ?? 60} minutes`

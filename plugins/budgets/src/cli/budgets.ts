@@ -22,13 +22,13 @@ import { Clock, Effect, Option, Schema, Terminal } from 'effect'
 import { Caller, type CallerShape, Output, defineCliCommand, failure, render } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
 
-const amounts: Record<BudgetMetric, (value: number) => string> = {
+const amounts = {
   costMicros: value => `$${(value / 1_000_000).toFixed(value < 10_000_000 ? 4 : 2)}`,
   tokens: value => `${value} tokens`,
   calls: value => `${value} calls`,
   wallMillis: value => `${Math.round(value / 1000)}s`,
   quotaPercent: value => `${value}%`,
-}
+} satisfies Record<BudgetMetric, (value: number) => string>
 
 const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 

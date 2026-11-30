@@ -92,13 +92,13 @@ export const runPluginsForget = (target: RemoteTarget) =>
     }),
   )
 
-const glyphs: Readonly<Record<PluginSummary['status'], string>> = {
+const glyphs = {
   enabled: '●',
   'settings-only': '·',
   disabled: '○',
   failed: '✕',
   pending: '◌',
-}
+} satisfies Readonly<Record<PluginSummary['status'], string>>
 /** The same state in words: the glyph is a scan aid, so a row says what it means even where nothing is styled. */
 const stateWords = {
   enabled: 'enabled',

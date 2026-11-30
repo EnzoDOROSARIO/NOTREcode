@@ -19,6 +19,12 @@ import { rememberFrames } from './remember-frames.ts'
 import { type HotCandidate } from './hot/swap.ts'
 import { hotSource } from './hot/vite-source.ts'
 
+/** The local connection's target fields, filled in only for the flags the TUI was given. */
+interface LocalTarget {
+  home?: string
+  project?: string
+}
+
 const connectionFor = (options: TuiArguments): Connection => {
   const url = options.url
   if (url !== undefined)
@@ -30,7 +36,7 @@ const connectionFor = (options: TuiArguments): Connection => {
           .then(client => client.effect),
       ),
     })
-  const local: { home?: string; project?: string } = {}
+  const local: LocalTarget = {}
   if (options.home !== undefined) local.home = options.home
   if (options.project !== undefined) local.project = options.project
   // The `config` built-in, so Settings › Profile is a palette row and switching applies live here too.

@@ -37,6 +37,24 @@ export interface Attribution {
   readonly triggerId: string | null
 }
 
+/** The budget entries the store last returned, valid while they are newer than the cache window. */
+interface DefinitionsCache {
+  loadedAt: number
+  entries: ReadonlyArray<BudgetEntry>
+}
+
+/** A model's price per million tokens, in the engine's own units. */
+interface ModelPrice {
+  readonly input: number
+  readonly output: number
+}
+
+/** Model prices by model id, valid while they are newer than the cache window. */
+interface PricesCache {
+  loadedAt: number
+  byModel: ReadonlyMap<string, ModelPrice>
+}
+
 const installationKey = '*'
 const maxSubjects = 20
 const pausable = new Set(['running', 'queued'])
@@ -86,8 +104,8 @@ export const makeEngine = (options: EngineOptions) => {
   const totalsCache = new Map<string, { seq: number; totals: Totals }>()
   const quotas = new Map<string, ReadonlyArray<QuotaWindowLite>>()
   let quotasSeeded = false
-  let definitions: { loadedAt: number; entries: ReadonlyArray<BudgetEntry> } = { loadedAt: -Infinity, entries: [] }
-  let prices: { loadedAt: number; byModel: ReadonlyMap<string, { readonly input: number; readonly output: number }> } = {
+  let definitions: DefinitionsCache = { loadedAt: -Infinity, entries: [] }
+  let prices: PricesCache = {
     loadedAt: -Infinity,
     byModel: new Map(),
   }
@@ -171,7 +189,7 @@ export const makeEngine = (options: EngineOptions) => {
 
   /** The subject a budget counts this attribution under, or undefined when the budget does not cover it. */
   const keyFor = (budget: Budget, attribution: Attribution): string | undefined => {
-    const keys: Record<Budget['scope'], string | null> = {
+    const keys = {
       installation: installationKey,
       project: attribution.project,
       thread: attribution.thread,
@@ -179,7 +197,7 @@ export const makeEngine = (options: EngineOptions) => {
       participant: attribution.participant,
       trigger: attribution.triggerId,
       run: attribution.rootRun,
-    }
+    } satisfies Record<Budget['scope'], string | null>
     const key = keys[budget.scope]
     if (key === null) return undefined
     if (budget.subject === undefined) return key

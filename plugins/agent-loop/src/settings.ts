@@ -90,10 +90,10 @@ interface ResolvedPromptCache {
 }
 
 /** The edit tool each format drops: a patch model never sees `fs.edit`, an edit model never sees `fs.applyPatch`. */
-const droppedByFormat: Record<EditFormat, ReadonlyArray<string>> = { patch: ['fs.edit'], edit: ['fs.applyPatch'], both: [] }
+const droppedByFormat = { patch: ['fs.edit'], edit: ['fs.applyPatch'], both: [] } satisfies Record<EditFormat, ReadonlyArray<string>>
 
 /** opencode and Codex give GPT models `apply_patch` only: it is the format they are trained on. */
-const defaultEditFormats: Readonly<Record<string, EditFormat>> = { 'openai/*': 'patch' }
+const defaultEditFormats = { 'openai/*': 'patch' } satisfies Readonly<Record<string, EditFormat>>
 
 const globMatches = (pattern: string, value: string) =>
   new RegExp(
