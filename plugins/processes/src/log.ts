@@ -69,6 +69,34 @@ export interface LogChunk {
   readonly cursor: number
 }
 
+const continuation = (byte: number) => (byte & 0xc0) === 0x80
+
+/** How many bytes the character a lead byte starts occupies; 1 for ASCII and for a byte no sequence can start with. */
+const sequenceLength = (lead: number) => {
+  if (lead < 0xc0) return 1
+  if (lead < 0xe0) return 2
+  if (lead < 0xf0) return 3
+  return lead < 0xf8 ? 4 : 1
+}
+
+/**
+ * How many bytes of `bytes` end on a whole character. A sequence the read boundary cut is left out, so the next read
+ * decodes it from its start instead of printing a replacement character. Malformed input still counts as complete: a
+ * lone continuation byte, or more continuations than any sequence holds, decodes to a replacement character, and
+ * stalling on it would stop every later byte of the log.
+ */
+const wholePrefix = (bytes: Uint8Array): number => {
+  const size = bytes.length
+  for (let back = 1; back <= Math.min(size, 4); back += 1) {
+    const byte = bytes[size - back]!
+    if (continuation(byte)) continue
+    const expected = sequenceLength(byte)
+    if (expected > back) return size - back
+    return size
+  }
+  return size
+}
+
 /**
  * New output after `from`. `undefined` means nothing was appended since; a `from` past the file's end (the log was
  * replaced, which the supervisor never does) restarts at zero instead of looping forever.
@@ -83,6 +111,7 @@ export const readLogFrom = (fs: FileSystem.FileSystem, file: string, from: numbe
     const bytes = yield* readAt(fs, file, start, length)
     if (bytes === undefined) return undefined
     // A byte cut can split a multi-byte character; leave its remainder for the next read rather than print a replacement.
-    const text = decoder.decode(bytes).replace(/\uFFFD+$/u, '')
-    return text === '' ? undefined : { text, cursor: start + bytes.length }
+    const whole = wholePrefix(bytes)
+    const text = decoder.decode(bytes.subarray(0, whole))
+    return text === '' ? undefined : { text, cursor: start + whole }
   })
