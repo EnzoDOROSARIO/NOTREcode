@@ -754,29 +754,6 @@ const secrets = (generated: Generated) =>
     ),
   ).pipe(described('secrets'), generatedCommands.withGenerated(generated, 'secrets', secretVerbs))
 
-const portalLink = Argument.String('link').pipe(
-  Argument.withDescription('The `mao-portal:…` link the owner installation printed (`mao portals link <id>` there).'),
-)
-
-const portals = (generated: Generated) =>
-  Command.make('portals').pipe(
-    described('portals'),
-    generatedCommands.withGenerated(generated, 'portals', [
-      Command.make(
-        'attach',
-        {
-          link: portalLink,
-          port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Loopback port to listen on (default: a free one).')),
-        },
-        config =>
-          run(
-            () => import('./commands/portals.ts'),
-            module => module.portals.attach({ link: config.link, port: Option.getOrUndefined(config.port) }),
-          ),
-      ).pipe(described('portals attach')),
-    ]),
-  )
-
 const repeated = (name: string, description: string) => Flag.String(name).pipe(Flag.atLeast(0), Flag.withDescription(description))
 
 const logs = Command.make(
@@ -1454,7 +1431,6 @@ const builders = [
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['trust', (generated: Generated) => trust(generated)],
   ['secrets', (generated: Generated) => secrets(generated)],
-  ['portals', (generated: Generated) => portals(generated)],
   ['logs', () => logs],
   ['mcp', (generated: Generated) => mcp(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],

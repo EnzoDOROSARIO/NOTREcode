@@ -551,16 +551,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'portals attach',
-    summary: 'Serve a portal on this machine over the owner installation’s relay: http://<id>.portal.localhost:<port>, plus the loopback form.',
-    target: ops('portals.attach'),
-    json: 'not JSON: it prints the URL once, then streams until interrupted',
-    remote: {
-      localOnly: "the listener serves this machine's loopback, so running it on a server would serve the wrong machine; the browser it is for runs here",
-    },
-    repl: false,
-  },
-  {
     path: 'logs',
     summary: 'Diagnostic logs: this home’s shared server log (redacted), or a process’s output with a name; -f follows, --level drops lines below one.',
     target: ops('processes.logs', 'processes.follow'),
