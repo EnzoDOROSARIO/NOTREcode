@@ -42,7 +42,7 @@ export const QuietHours = Schema.Struct({
    * keeps every non-breaking event held back; it can only widen this window, never a mute, a channel preference or the
    * OS's own Focus mode.
    */
-  breakthroughByAdvice: Schema.optionalKey(Schema.Boolean),
+  breakthroughByAdvice: Schema.optionalKey(Schema.Boolean.annotate({ description: "Let a judge's urgency advice break this quiet window. Default false." })),
 })
 export type QuietHours = typeof QuietHours.Type
 
