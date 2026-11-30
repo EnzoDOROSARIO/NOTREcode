@@ -65,9 +65,9 @@ const policiesScreen: ScreenSpec = {
       key: 'c',
       label: 'Check a call',
       operation: 'policies.check',
-      // The operation id is the one field the dry run asks for; its arguments stay out of the form, so a rule that denies
-      // every call of its tool is the one a check without them decides.
-      input: () => ({ tool: '' }),
+      // Both fields the dry run reads are seeded: the tool, and an empty arguments object, so a rule whose pattern only the
+      // call's input decides is one the form can ask about without an argument-typed command line.
+      input: () => ({ tool: '', arguments: {} }),
       confirm: false,
       after: 'form',
     },

@@ -73,15 +73,15 @@ describe('the policies screen', () => {
         assert.include(shown.text, '[c] Check a call  [x] Remove twice  [esc] close', 'every key the screen answers is in the footer')
         yield* snapshot('policies', shown)
 
-        // `c` opens the dry run's form: the operation id is the one thing it asks for.
+        // `c` opens the dry run's form: the operation id and the arguments object it seeds are the two fields it takes.
         yield* term.type('c')
         const form = yield* frameMatching(frames, seen => inForm(seen, 'policies.check'), 'the check form')
         assert.include(form.text, 'policies.check')
-        assert.include(form.text, '{"tool":""}')
+        assert.include(form.text, '{"tool":"","arguments":{}}')
         yield* snapshot('policies-check-form', form)
 
-        // End then two lefts puts the caret between the empty tool's quotes; Enter runs the read the CLI's dry run runs.
-        yield* term.press('end', 'left', 'left')
+        // Home then nine rights puts the caret between the empty tool's quotes; Enter runs the read the CLI's dry run runs.
+        yield* term.press('home', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right')
         yield* term.type('shell.run')
         yield* term.press('return')
         const checked = yield* frameMatching(frames, seen => shows(seen, 'policies.check'), 'the check result')
