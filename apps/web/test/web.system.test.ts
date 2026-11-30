@@ -87,17 +87,19 @@ describe('maocode web app', () => {
             yield* seeText(page, '#approval-args', 'hello')
             yield* seeText(page, '#approval-reason', 'demo.write')
             yield* seeText(page, '#run-state[data-state="waitingApproval"]', 'Needs approval')
-            yield* seeText(page, '#send', 'Steer')
-            yield* seeAttached(page, '#interrupt')
+            // An empty draft on a busy turn puts Stop in the right seat; text in the draft turns that seat into Steer.
+            yield* seeText(page, '#interrupt', 'Stop')
             yield* shoot('03-approval')
 
             // Steering posts into the parked turn instead of calling agent.run again.
             yield* fill(page, '#message-draft', 'One more thing')
+            yield* seeText(page, '#send', 'Steer')
+            // Beside the seat, the second action interrupts instead of waiting.
+            yield* seeAttached(page, '#steer-now')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'One more thing')
             yield* seeAttached(page, '#interrupt')
-            // The second action interrupts instead of waiting; the steered bubble shows its delivery state.
-            yield* seeAttached(page, '#steer-now')
+            // The steered bubble shows its delivery state.
             yield* seeText(page, '[data-part="steer-status"][data-state="queued"][data-mode="next-step"]', 'Queued for the next step')
             yield* shoot('10-steer-queued')
 
@@ -143,6 +145,8 @@ describe('maocode web app', () => {
             yield* click(page, 'tab', 'Usage')
             // The chart opens on the provider breakdown and draws the real rows the turns recorded.
             yield* seeAttached(page, '#usage-chart')
+            // A phone draws the same breakdown as a table first; its toggle hands the chart back.
+            if (phone(viewport)) yield* Effect.promise(() => page.locator('#usage-chart-toggle').click())
             yield* seeText(page, '#usage-by-provider', 'Provider')
             yield* seeText(page, '#usage-chart', 'scripted')
             // A link's breakdown is a click away, and the chart follows it: model, then project.
