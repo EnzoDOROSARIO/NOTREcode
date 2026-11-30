@@ -10,7 +10,8 @@ import type { NotificationCategory } from '../src/contracts.ts'
 import { notificationsSend } from '../src/contracts.ts'
 import { WebPush, webPushCryptoLayer } from '../src/web-push/crypto.ts'
 import { endpointAllowed } from '../src/web-push/endpoints.ts'
-import { WebPushPayload, pushSettingsSection } from '../src/web-push/plugin.ts'
+import { pushSettingsSection } from '../src/ui-metadata.ts'
+import { WebPushPayload } from '../src/web-push/plugin.ts'
 import { alice, aliceRef, bob, database } from './harness.ts'
 import { makePushStub, subscriptionInput } from './push-stub.ts'
 
@@ -307,14 +308,14 @@ describe('web push subscriptions and delivery against a local push service', () 
 })
 
 describe('Settings › Notifications', () => {
-  it('is a page module, not a frame: it needs the page’s own Notification and service worker', () => {
+  it('is an island, not a frame: it needs the page’s own Notification and service worker', () => {
     assert.deepStrictEqual(pushSettingsSection, {
       _tag: 'SlotItem',
       plugin: 'web-push',
       slot: 'settings.sections',
       id: 'web-push.settings',
       title: 'Notifications',
-      source: { _tag: 'Module', path: 'ui/push.js' },
+      source: { _tag: 'Island', module: '@maocode/inbox/ui/push' },
     })
   })
 })

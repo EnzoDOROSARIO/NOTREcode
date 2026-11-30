@@ -49,4 +49,5 @@ export {
   pushTest,
   pushUnsubscribe,
 } from './web-push/contracts.ts'
-export { type PushOutcome, type PushPayload, pushSettingsSection, webPushPlugin, type WebPushOptions } from './web-push/plugin.ts'
+export { type PushOutcome, type PushPayload, webPushPlugin, type WebPushOptions } from './web-push/plugin.ts'
+export { pushSettingsSection } from './ui-metadata.ts'

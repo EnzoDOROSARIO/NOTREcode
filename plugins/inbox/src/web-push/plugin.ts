@@ -145,20 +145,6 @@ const testPayload: PushPayload = {
 }
 
 /**
- * Settings › Notifications: the per-device push switch. A page module rather than a frame, because `Notification` and
- * `navigator.serviceWorker` are the page's own; disabling the plugin removes the section with it. The runtime contributes
- * it (and serves `ui/push.js`), so this package needs no dependency on the layout plugin.
- */
-export const pushSettingsSection = {
-  _tag: 'SlotItem',
-  plugin: 'web-push',
-  slot: 'settings.sections',
-  id: 'web-push.settings',
-  title: 'Notifications',
-  source: { _tag: 'Module', path: 'ui/push.js' },
-} as const
-
-/**
  * Web Push (VISION §6.5): browser and installed-PWA subscriptions for the calling participant, and server-side delivery
  * with the aes128gcm encryption of RFC 8291 and the VAPID authorization of RFC 8292. It runs on Node, workerd and a
  * browser because it only uses `effect/crypto` and `effect/http`.
