@@ -32,9 +32,19 @@ export const RunControlEvents = UiSchema.TaggedEnum({ Approve: {}, Reject: {} })
  * `test/run-control-phone.effect.test.ts` compiles the same atoms and reads the rules a phone gets: the extractor folds
  * a `css.class` call whose argument is a constant of this module, so these are the rules the page ships, not a copy.
  */
-export const answersRow = { display: 'flex', flexDirection: 'row', justifyContent: 'flex-end', gap: 1, marginTop: 0.5 } as const
+export const answersRow = {
+  display: 'flex',
+  flexDirection: 'row',
+  justifyContent: 'flex-end',
+  gap: 1,
+  marginTop: 0.5,
+  // On a phone the two answers stand one over the other, each the width of the card: a thumb reaching across a row of
+  // two small buttons hits the wrong one, and the wrong one here approves a write. The order stays Reject then
+  // Approve, so what the keyboard walks is what the eye sees.
+  phone: { flexDirection: 'column' },
+} as const
 /** The phone seat of one answer: the shared button recipe lifts every size to 44 px, and the finger needs it here too. */
-export const answerSeat = { phone: { minHeight: '44px', minWidth: '44px' } } as const
+export const answerSeat = { phone: { minHeight: '44px', minWidth: '44px', width: '100%' } } as const
 
 const styles = {
   // A failed run's line is the last thing above the composer: it keeps its own row and its own space under it, so it
@@ -62,7 +72,11 @@ const styles = {
     fontFamily: 'mono',
     fontSize: 'sm',
     overflowWrap: 'anywhere',
+    // The summary keeps the tool's own lines, so a command with arguments on several lines reads as it was written.
+    whiteSpace: 'pre-wrap',
   }),
+  argsMore: css.class({ justifySelf: 'start', maxWidth: '100%' }),
+  argsToggle: css.class({ color: 'fg-muted', cursor: 'pointer', fontSize: 'sm' }),
   reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   actions: css.class(answersRow),
   answer: css.class(answerSeat),
@@ -97,6 +111,28 @@ export const RunControl = RunControlDef.make({
         .attr('id', id('run-control'))
         .class(styles.runControl)
         .children(...failure, ...error)
+    // The tool's arguments, folded: three lines are enough to recognise the call, and a long one (a script, a diff)
+    // keeps the rest behind one disclosure instead of pushing the two answers off the card.
+    const lines = facts.call === null ? [] : facts.call.summary.split('\n')
+    const shown = lines.slice(0, 3).join('\n')
+    const hidden = lines.slice(3)
+    const args =
+      facts.call === null || facts.call.summary === ''
+        ? []
+        : [
+            h.code.attr('id', id('approval-args')).class(styles.args).children(shown),
+            ...(hidden.length === 0
+              ? []
+              : [
+                  h.details
+                    .attr('id', id('approval-args-more'))
+                    .class(styles.argsMore)
+                    .children(
+                      h.summary.class(styles.argsToggle).children(`Show ${hidden.length} more ${hidden.length === 1 ? 'line' : 'lines'}`),
+                      h.code.class(styles.args).children(hidden.join('\n')),
+                    ),
+                ]),
+          ]
     const answer = (label: string, style: string, buttonId: string, message: typeof RunControlMessage.Type) =>
       h.button
         .attr('type', 'button')
@@ -120,9 +156,7 @@ export const RunControl = RunControlDef.make({
               .attr('id', id('approval-title'))
               .class(styles.title)
               .children(...(facts.call === null ? ['Allow this tool call?'] : ['Allow ', h.strong.children(facts.call.tool), '?'])),
-            ...(facts.call === null || facts.call.summary === ''
-              ? []
-              : [h.code.attr('id', id('approval-args')).class(styles.args).children(facts.call.summary)]),
+            ...args,
             h.p.attr('id', id('approval-reason')).class(styles.reason).children(pending.reason),
             h.div
               .class(styles.actions)
