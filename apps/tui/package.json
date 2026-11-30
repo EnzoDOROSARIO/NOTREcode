@@ -20,6 +20,7 @@
     "@maocode/agent-mail": "workspace:*",
     "@maocode/agent-plan": "workspace:*",
     "@maocode/backlog": "workspace:*",
+    "@maocode/best-of": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/compute": "workspace:*",

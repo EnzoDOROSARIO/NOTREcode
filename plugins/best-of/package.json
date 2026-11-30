@@ -8,11 +8,13 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/best-of": "./src/ui/best-of.ts"
+    "./ui/best-of": "./src/ui/best-of.ts",
+    "./tui/best-of": "./src/tui/best-of.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -21,5 +23,23 @@
     "@maocode/threads": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "best-of",
+    "tui": [
+      {
+        "screen": "best-of",
+        "title": "Best of",
+        "slash": "bestof",
+        "module": "./tui/best-of",
+        "operations": [
+          "bestof.list",
+          "bestof.get",
+          "bestof.compare",
+          "bestof.discard",
+          "bestof.cancel"
+        ]
+      }
+    ]
   }
 }
