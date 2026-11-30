@@ -68,7 +68,7 @@ const readLayer = (entry: DocumentLocation) =>
       Effect.mapError(error =>
         failed(
           `${entry.file} is not a preset document: ${error.message}`,
-          `Fix ${entry.file}: it holds {"presets": [{"id": "my-setup", "sentence": "What this recipe is for.", "plugins": {"agent-loop": true}}]}, where a switch is true (on) or false (off) — rename or remove whatever the message above refuses — then run mao presets catalog.`,
+          `Fix ${entry.file}: it holds a presets list, each preset with an id, a one-line sentence saying what it is for, and its plugins, each switched true (on) or false (off) — rename or remove whatever the message above refuses — then run mao presets catalog.`,
         ),
       ),
     )
@@ -111,7 +111,7 @@ const presetOrFail = (name: string) =>
     const known = [...Presets.all.map(preset => preset.name), ...declared.map(entry => entry.preset.name)]
     return yield* failed(
       `no preset named ${name}: the presets are ${known.join(', ')}`,
-      'For any other pack use `mao packs preview <name>` then `mao packs install <name>`, a built-in pack such as coding-default included. A preset of your own is a file of its own: <home>/presets.json, or .maocode/presets.json in a trusted project, holding {"presets": [{"id": "my-setup", "sentence": "What it is for.", "plugins": {"agent-loop": true}}]}.',
+      'For any other pack use `mao packs preview <name>` then `mao packs install <name>`, a built-in pack such as coding-default included. A preset of your own is listed from <home>/presets.json, or .maocode/presets.json in a trusted project: each preset there has an id, a one-line sentence and its plugin switches, and mao presets catalog lists it once it reads.',
     )
   })
 
