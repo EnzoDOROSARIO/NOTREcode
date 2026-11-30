@@ -85,9 +85,9 @@
     {
       "id": "weekly",
       "title": "A weekly run scans, reports and sleeps",
-      "summary": "The weekly plugin registers the `watchtower.weekly` run kind: it scans and reports, then skips until `intervalDays` has passed unless forced, so a daily trigger is cheap. `watchtower.summarize` can write each changed source's summary through models.invoke during a scan; it is off by default because it spends tokens.",
+      "summary": "The weekly plugin registers the `watchtower.weekly` run kind: it scans and reports, then skips until `intervalDays` has passed unless forced, so a daily trigger is cheap. Every run it fires leaves a receipt that `watchtower.runs` lists: when it started and finished, how many sources it scanned, what the scan added, the report it wrote and why it failed. `watchtower.summarize` can write each changed source's summary through models.invoke during a scan; it is off by default because it spends tokens.",
       "surfaces": ["agent", "server"],
-      "operations": ["watchtower.scan", "watchtower.report"],
+      "operations": ["watchtower.scan", "watchtower.report", "watchtower.runs"],
       "settings": ["watchtower.summarize"],
       "proof": [
         {
@@ -99,6 +99,16 @@
           "kind": "unit",
           "file": "plugins/watchtower/test/watchtower.test.ts",
           "test": "summarizes changes with a model only when enabled"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/runs.test.ts",
+          "test": "a schedule the plugin owns leaves one receipt per scan it runs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/runs.test.ts",
+          "test": "the schedule is off by default: no trigger, no fire, no receipt"
         }
       ]
     }

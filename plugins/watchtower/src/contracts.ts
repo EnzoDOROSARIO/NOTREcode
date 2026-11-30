@@ -190,6 +190,23 @@ export const WatchDiff = Schema.Struct({
 })
 export type WatchDiff = typeof WatchDiff.Type
 
+/** One receipt of a scheduled run: what it did, and how it ended. */
+export const WatchtowerRun = Schema.Struct({
+  id: Schema.String,
+  startedAt: Count,
+  /** `null` while it runs, and after a crash that never reached the finish. */
+  finishedAt: Schema.NullOr(Count),
+  /** How many watched sources the run read (0 when it skipped, or failed before the scan). */
+  sourcesScanned: Count,
+  /** What the scan added: new commits, the changelog entries of the newest section, and features detected now. */
+  newItems: Count,
+  /** The report path the run wrote, when it rendered and wrote one. */
+  reportPath: Schema.NullOr(Schema.String),
+  /** Why the run failed; `null` when it finished. */
+  error: Schema.NullOr(Schema.String),
+})
+export type WatchtowerRun = typeof WatchtowerRun.Type
+
 const Report = Schema.Struct({
   reportId: Schema.String,
   at: Count,
@@ -273,4 +290,14 @@ export const watchtowerDiff = defineOperation({
   error: WatchtowerStorageFailure,
 })
 
-export const watchtowerOperations = [watchtowerSources, watchtowerScan, watchtowerFeaturemap, watchtowerReport, watchtowerDiff]
+export const watchtowerRuns = defineOperation({
+  id: 'watchtower.runs',
+  kind: 'query',
+  description:
+    'The receipts of the watchtower schedule, newest first: when each run started and finished, how many sources it scanned, what the scan added, the report path it wrote and why it failed. Read-only.',
+  input: Schema.Struct({ limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))) }),
+  output: Schema.Array(WatchtowerRun),
+  error: WatchtowerStorageFailure,
+})
+
+export const watchtowerOperations = [watchtowerSources, watchtowerScan, watchtowerFeaturemap, watchtowerReport, watchtowerDiff, watchtowerRuns]

@@ -2,7 +2,7 @@ import type { Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { isSqlError } from 'effect/sql/SqlError'
-import { Commit, FeatureMap, Signal, WatchtowerStorageFailure } from './contracts.ts'
+import { Commit, FeatureMap, Signal, type WatchtowerRun, WatchtowerStorageFailure } from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -36,6 +36,25 @@ export const migrations: ReadonlyArray<Migration> = [
             featuremap TEXT NOT NULL,
             markdown TEXT NOT NULL
           )`,
+        ]),
+      ),
+    ),
+  },
+  {
+    id: '002-watchtower-runs',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE watchtower_runs (
+            id TEXT PRIMARY KEY,
+            started_at INTEGER NOT NULL,
+            finished_at INTEGER,
+            sources_scanned INTEGER NOT NULL DEFAULT 0,
+            new_items INTEGER NOT NULL DEFAULT 0,
+            report_path TEXT,
+            error TEXT
+          )`,
+          sql`CREATE INDEX watchtower_runs_by_started ON watchtower_runs (started_at DESC)`,
         ]),
       ),
     ),
@@ -94,6 +113,29 @@ export interface StoredReport {
   readonly scanId: string | null
   readonly featuremap: FeatureMap
 }
+
+const RunRow = Schema.Struct({
+  id: Schema.String,
+  started_at: Schema.Number,
+  finished_at: Schema.NullOr(Schema.Number),
+  sources_scanned: Schema.Number,
+  new_items: Schema.Number,
+  report_path: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+})
+const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(RunRow))
+
+const toRun = (row: typeof RunRow.Type): WatchtowerRun => ({
+  id: row.id,
+  startedAt: row.started_at,
+  finishedAt: row.finished_at,
+  sourcesScanned: row.sources_scanned,
+  newItems: row.new_items,
+  reportPath: row.report_path,
+  error: row.error,
+})
+
+const runColumns = 'id, started_at, finished_at, sources_scanned, new_items, report_path, error'
 
 const storageFailure = (error: { readonly message: string }) => {
   // The SQLite adapter keeps the driver's words under `reason.cause`, and `message` is only "Failed to execute
@@ -214,6 +256,31 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
           const row = rows[0]
           return row === undefined ? null : { id: row.id, at: row.at, scanId: row.scan_id, featuremap: row.featuremap }
         }),
+        Effect.mapError(storageFailure),
+      ),
+
+    /** Opens a receipt the moment a scheduled run starts, so a run that crashes still leaves a trace. */
+    startRun: (run: { readonly id: string; readonly startedAt: number }) =>
+      sql`INSERT INTO watchtower_runs (id, started_at) VALUES (${run.id}, ${run.startedAt})`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+
+    /** Closes a receipt: what the run did, and why it failed when it did. */
+    finishRun: (run: {
+      readonly id: string
+      readonly finishedAt: number
+      readonly sourcesScanned: number
+      readonly newItems: number
+      readonly reportPath: string | null
+      readonly error: string | null
+    }) =>
+      sql`UPDATE watchtower_runs
+        SET finished_at = ${run.finishedAt}, sources_scanned = ${run.sourcesScanned}, new_items = ${run.newItems}, report_path = ${run.reportPath}, error = ${run.error}
+        WHERE id = ${run.id}`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+
+    /** The receipts, newest first. */
+    runs: (limit: number) =>
+      sql.unsafe(`SELECT ${runColumns} FROM watchtower_runs ORDER BY started_at DESC, rowid DESC LIMIT ?`, [limit]).pipe(
+        Effect.flatMap(decodeRuns),
+        Effect.map(rows => rows.map(toRun)),
         Effect.mapError(storageFailure),
       ),
   }
