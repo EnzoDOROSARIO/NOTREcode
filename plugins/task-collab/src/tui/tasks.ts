@@ -118,13 +118,19 @@ const claimedText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
+/**
+ * What the verification answered: the attempt, the check's output, the receipt it signed, and what that means for the
+ * task. A pass does not say where the backlog item went: the result carries no destination, and the publish policy picks
+ * it (`review` by default, `done` under `doneWhen: verified`), while the hand-back may itself refuse. Detail reads the
+ * task as it now stands, so the result points there instead of guessing.
+ */
 const verifiedText = (output: Schema.Json): string => {
   const result = ScreenSpecs.decode(VerificationResult, output)
   return [
     `verification ${result.attempt} of b:${result.task}: ${result.passed ? 'passed' : 'failed'}`,
     ...result.output.split('\n').slice(0, 3),
     verified(result.receipt),
-    result.passed ? 'the item moved to review: a person still accepts it as done' : 'the task stayed open, for more contributions',
+    result.passed ? 'the task is completed: ⏎ on its row reads its state and receipts' : 'the task stayed open, for more contributions',
   ].join('\n')
 }
 
