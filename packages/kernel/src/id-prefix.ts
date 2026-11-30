@@ -15,6 +15,9 @@ export type IdPrefixResolution =
  * `minIdPrefix` characters. `candidates` is the caller's own query (`WHERE id >= prefix AND id < prefix + '\uffff'`),
  * given the trimmed prefix, so a store lookup stays in its plugin; the helper only decides, and it filters the answer
  * itself so a looser query (a case-insensitive `LIKE`, a wildcard) can never widen what a caller typed.
+ *
+ * It decides over the ids the query names, not over the rows it returned: a store that reaches one id twice (two
+ * joins onto the same row) answered with that id twice, and that is one id, not two.
  */
 export const resolveIdPrefix = <E>(options: {
   readonly raw: string
@@ -22,7 +25,7 @@ export const resolveIdPrefix = <E>(options: {
 }): Effect.Effect<IdPrefixResolution, E> =>
   Effect.gen(function* () {
     const prefix = options.raw.trim()
-    const matching = prefix === '' ? [] : (yield* options.candidates(prefix)).filter(id => id.startsWith(prefix))
+    const matching = prefix === '' ? [] : [...new Set((yield* options.candidates(prefix)).filter(id => id.startsWith(prefix)))]
     const exact = matching.find(id => id === prefix)
     if (exact !== undefined) return { _tag: 'Found', id: exact }
     if (prefix.length < minIdPrefix) return { _tag: 'TooShort', prefix }
