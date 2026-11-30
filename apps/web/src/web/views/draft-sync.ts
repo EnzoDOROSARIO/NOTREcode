@@ -16,7 +16,9 @@ import { cursorIntervalMillis, foldCursors, type Caret, type CursorState } from 
  *    the deltas go out one request at a time, merged while one is in flight (`Y.mergeUpdates`).
  * 2. A remote edit keeps the caret where the person left it: the selection is held as Yjs relative positions across
  *    the update, so text inserted before the caret pushes it along instead of the caret jumping.
- * 3. An IME composition is never interrupted: remote text waits for `compositionend`.
+ * 3. An IME composition is never interrupted and never shared: remote text waits for `compositionend`, and the word the
+ *    composition commits is the only composition text the document ever sees (`apps/web/test/draft-ime.system.test.ts`
+ *    drives a real composition through CDP).
  * 4. An edit that echoes back from the server is a no-op (Yjs updates are idempotent), so the field is not rewritten.
  * 5. A page that clears the field on Send clears the shared text too, whether it submitted a form or read Enter on the
  *    keydown: the clear is reconciled a frame later, and at a low interval for the keydown path.
@@ -77,15 +79,21 @@ export const bindDraft = (options: {
       const value = meta.get(draftTitleKey)
       return typeof value === 'string' ? value : ''
     }
+    /**
+     * An input method composition is open: the field's text is the input method's, not the document's, so it is never
+     * read as an edit and never rewritten under the person (rule 3).
+     */
     let composing = false
-    let refreshAfterComposition = false
+    /** The field's text and caret when the composition began: the diff the commit applies is against these. */
+    let compositionBase = ''
+    let compositionIndex = 0
+    /** Where the composition began in the document, so text the others type there meanwhile is kept, not diffed away. */
+    let compositionAnchor: Y.RelativePosition | undefined
 
     /** The field shows the document, the caret kept at the same place in the text around it. */
     const refreshField = (anchors: ReadonlyArray<Y.RelativePosition> | undefined) => {
-      if (composing) {
-        refreshAfterComposition = true
-        return
-      }
+      // Held until the composition commits: rewriting the field now would take the word out from under the input method.
+      if (composing) return
       const value = text.toString()
       if (field.value !== value) {
         const fieldFocused = globalThis.document.activeElement === field
@@ -205,7 +213,10 @@ export const bindDraft = (options: {
       flush()
     })
 
-    const onInput = () => {
+    const onInput = (event?: Event) => {
+      // Composition text is the input method's until it commits: pushing it would send every intermediate form of the
+      // word being composed to the other pages, as edits of their own.
+      if (composing || (event instanceof InputEvent && event.isComposing)) return
       // An input event can only come from the person typing in this field.
       focused = true
       const diff = textDiff(text.toString(), field.value)
@@ -242,15 +253,31 @@ export const bindDraft = (options: {
     }
     const onCompositionStart = () => {
       composing = true
+      compositionBase = field.value
+      compositionIndex = field.selectionStart
+      compositionAnchor = Y.createRelativePositionFromTypeIndex(text, compositionIndex, -1)
     }
+    /**
+     * The composition committed or was abandoned. What it changed is the diff between the field it began on and the one
+     * it left, applied at the position it began at: the others' text typed there meanwhile is not part of that diff, so
+     * it is kept instead of being taken for a deletion. The field then shows the document again and (rule 2) the caret
+     * stays just after the word.
+     */
     const onCompositionEnd = () => {
       composing = false
-      onInput()
-      if (refreshAfterComposition) {
-        refreshAfterComposition = false
-        refreshField(caretAnchors())
-        options.onText?.(field.value)
+      const diff = textDiff(compositionBase, field.value)
+      const beganAt = compositionAnchor === undefined ? diff.index : (Y.createAbsolutePositionFromRelativePosition(compositionAnchor, doc)?.index ?? diff.index)
+      const at = Math.max(0, Math.min(beganAt + diff.index - compositionIndex, text.length))
+      if (diff.remove > 0 || diff.insert !== '') {
+        doc.transact(() => {
+          if (diff.remove > 0) text.delete(at, Math.min(diff.remove, text.length - at))
+          if (diff.insert !== '') text.insert(at, diff.insert)
+        })
       }
+      const caret = Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, at + diff.insert.length), -1)
+      refreshField([caret, caret])
+      options.onText?.(field.value)
+      announce()
     }
     yield* Effect.acquireRelease(
       Effect.sync(() => {
