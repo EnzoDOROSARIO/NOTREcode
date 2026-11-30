@@ -33,10 +33,14 @@ describe('a palette action this browser session may not run', () => {
     Effect.gen(function* () {
       const { failureOf } = yield* loadPaletteTools
       const guarded = new OperationDenied({ operationId: 'accounts.list', by: 'guard', reason: 'the policy refused it' })
-      assert.strictEqual(failureOf(guarded), 'OperationDenied: the policy refused it', 'a policy denial is not a missing grant')
+      assert.strictEqual(
+        failureOf(guarded),
+        'the policy refused it — this install does not allow it; ask the owner to expose it, or ⌘K › Traces to see the refusal',
+        'a policy denial is not a missing grant',
+      )
       assert.strictEqual(
         failureOf(new ResolutionError({ operationId: 'accounts.list', kind: 'MissingImpl', involved: [], message: 'nobody serves it' })),
-        'ResolutionError: nobody serves it',
+        'nobody serves it — retry, or ⌘K › Traces to see why',
       )
       assert.strictEqual(failureOf(new Error('boom')), 'Request failed; retry, or reload the page.')
     }),
