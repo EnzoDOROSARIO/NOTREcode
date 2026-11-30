@@ -6,13 +6,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./command": "./src/command.ts",
-    "./command-log": "./src/command-log.ts",
-    "./conformance": "./src/conformance.ts",
-    "./controller": "./src/controller.ts",
-    "./memory": "./src/memory.ts",
-    "./snapshot": "./src/snapshot.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "effect": "catalog:"

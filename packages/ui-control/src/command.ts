@@ -21,8 +21,8 @@ export class UiCommandDefinitionError extends Error {
  * Who may run a command. `any` runs for a person and for an agent; `human` refuses an agent caller, for the action whose
  * consequence an agent may not decide on its own (accepting a review, granting a permission).
  */
-export const CommandAuthority = Schema.Literals(['any', 'human'])
-export type CommandAuthority = typeof CommandAuthority.Type
+const CommandAuthority = Schema.Literals(['any', 'human'])
+type CommandAuthority = typeof CommandAuthority.Type
 
 /**
  * Who is driving: a person at the surface, or an agent through WebMCP, the TUI MCP or a tool call. It travels with every
@@ -51,7 +51,7 @@ export class UiCommandRefused extends Schema.TaggedError<UiCommandRefused>()('Ui
   hint: Schema.String,
 }) {}
 
-export interface UiCommandDefinition<Input> {
+interface UiCommandDefinition<Input> {
   /** `area.verb`, unique on its surface. */
   readonly id: string
   /** What the user sees on the button, the palette row and the tool description. */

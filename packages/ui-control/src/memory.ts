@@ -18,7 +18,7 @@ export interface MemoryUiWork {
   readonly input: Schema.Json
 }
 
-export interface MemoryUiControllerOptions {
+interface MemoryUiControllerOptions {
   readonly commands: ReadonlyArray<UiCommand>
   /** The frame the surface boots on, before any command. */
   readonly snapshot: UiSnapshot

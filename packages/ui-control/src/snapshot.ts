@@ -8,19 +8,19 @@ import { Schema } from 'effect'
  */
 
 /** A name the surface uses for one thing in it: an overlay id, a list id, an item id, an island id. */
-export const UiIdentifier = Schema.String.check(Schema.isMinLength(1))
-export type UiIdentifier = typeof UiIdentifier.Type
+const UiIdentifier = Schema.String.check(Schema.isMinLength(1))
+type UiIdentifier = typeof UiIdentifier.Type
 
 /** Monotonic per controller: a command that changes state raises it, a refusal leaves it alone. */
 export const UiRevision = Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)))
 export type UiRevision = typeof UiRevision.Type
 
 /** Where the user is: a web route with the URL it shows, or one TUI screen. */
-export const UiPlace = Schema.Union([
+const UiPlace = Schema.Union([
   Schema.Struct({ _tag: Schema.tag('web'), url: Schema.String, route: Schema.String }),
   Schema.Struct({ _tag: Schema.tag('tui'), screen: Schema.String }),
 ])
-export type UiPlace = typeof UiPlace.Type
+type UiPlace = typeof UiPlace.Type
 
 /** One panel open over the place: a palette, a dialog, a drawer. */
 export const UiOverlay = Schema.Struct({ id: UiIdentifier, kind: Schema.String })

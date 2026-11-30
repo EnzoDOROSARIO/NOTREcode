@@ -14,7 +14,7 @@ const humanCaller: UiCaller = { _tag: 'human' }
 const agentCaller: UiCaller = { _tag: 'agent', name: 'ui-control-conformance' }
 
 /** One command the kit drives: the input its Schema accepts, what that Schema decodes it to, and a value it refuses. */
-export interface UiCommandFixture {
+interface UiCommandFixture {
   readonly id: string
   readonly input: Schema.Json
   /** What `input` decodes to. Differs from it wherever the Schema normalizes, which is how the kit proves decoding ran. */
@@ -51,7 +51,7 @@ export interface UiControllerFixture {
   readonly unknownId?: string | undefined
 }
 
-export class UiConformanceFailure extends Schema.TaggedError<UiConformanceFailure>()('UiConformanceFailure', {
+class UiConformanceFailure extends Schema.TaggedError<UiConformanceFailure>()('UiConformanceFailure', {
   check: Schema.String,
   controller: Schema.String,
   message: Schema.String,
