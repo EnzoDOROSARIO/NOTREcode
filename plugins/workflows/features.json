@@ -1,0 +1,85 @@
+{
+  "plugin": "workflows",
+  "features": [
+    {
+      "id": "dag",
+      "title": "Run a DAG of steps, each one its own subagent",
+      "summary": "workflows.run plans the steps into layers: a step starts once every step it dependsOn finished, and a prompt may embed a finished answer as {{steps.<id>.answer}}. A cycle, a repeated id, a dependency that is not in the workflow or a prompt that reads an answer it does not wait for is refused before any subagent starts.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["workflows.run"],
+      "settings": ["workflows.stepWindowMillis"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workflows/test/plan.test.ts",
+          "test": "puts independent steps in the first layer and their dependents in the next"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workflows/test/plan.test.ts",
+          "test": "fails naming the cycle when two steps wait for each other"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workflows/test/plan.test.ts",
+          "test": "fails when a prompt embeds an answer it does not wait for"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workflows/test/workflows.test.ts",
+          "test": "a cycle is refused before any subagent starts"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workflows.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/workflows.txt"]
+        }
+      }
+    },
+    {
+      "id": "pipeline",
+      "title": "A finished step's answer reaches the next step's prompt",
+      "summary": "A step is one agent.delegate task: delegation creates the child thread, posts the prompt and starts the turn, and the workflow reads the answer back by itself. A prompt that embeds {{steps.<id>.answer}} gets the finished step's answer clipped to 2000 characters, so a pipeline hands its result to the next step without a person copying it.",
+      "surfaces": ["agent"],
+      "operations": ["workflows.run"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workflows/test/workflows.test.ts",
+          "test": "a step’s prompt receives the answer of the step it depends on"
+        }
+      ]
+    },
+    {
+      "id": "partial-failure",
+      "title": "A failed step skips its dependents and leaves the rest running",
+      "summary": "A step that fails is not retried: its dependents report skipped with the step that stopped them, and the steps that do not depend on it keep running. The result answers every step's state, thread and reason, so a person inspects the failed thread and decides what to run again.",
+      "surfaces": ["agent", "cli"],
+      "operations": ["workflows.run"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workflows/test/workflows.test.ts",
+          "test": "a failed step skips the steps that depend on it and leaves the others running"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workflows.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/workflows.txt"]
+        }
+      }
+    }
+  ]
+}
