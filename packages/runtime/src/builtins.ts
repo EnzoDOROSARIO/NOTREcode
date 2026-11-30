@@ -1,7 +1,9 @@
 import { AlertRecipients, Budget } from '@maocode/budgets/contracts'
-import { definePlugin, type Plugin } from '@maocode/kernel'
+import { definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
 // Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
-import { NotificationCategory } from '@maocode/inbox/contracts'
+import { NotificationCategory, type NotificationChannel } from '@maocode/inbox/contracts'
+import { inAppChannel, routeNotification, type RouteOutcome } from '@maocode/notification-routing/contracts'
+import type { NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
 import type { DecisionRing, UsageStore } from '@maocode/observability'
 import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -323,6 +325,41 @@ const NotificationRoutingConfig = Schema.Struct({
   }),
 })
 
+/** The routing contract's own name for the record a person reads, spelled here because the runtime imports no router. */
+const inAppNotificationChannel = 'in-app'
+
+/** The routing entry's config as stored: `channels` is absent when the installation never named any. */
+const StoredRoutingConfig = Schema.Struct({ channels: Schema.optionalKey(Schema.Unknown) })
+
+/**
+ * The channels this installation can actually dispatch to: the in-app record always, the OS popup when the inbox installed
+ * its desktop tap, and web push when the inbox holds a VAPID key. A channel is a capability, so the router must not decide
+ * one the installation never installed; an explicit `channels` list in the routing config still wins, narrower or wider.
+ */
+const installedNotificationChannels = (config: MaocodeConfig): ReadonlyArray<string> => {
+  const inbox = Option.getOrUndefined(Schema.decodeUnknownOption(InboxConfig)(config.plugins.builtin.inbox?.config ?? {}))
+  return [...(inbox?.desktopNotifications?.enabled === true ? ['desktop'] : []), ...(inbox?.webPush === undefined ? [] : ['push']), inAppNotificationChannel]
+}
+
+/**
+ * The config one built-in resolves: its own stored settings, except that the routing entry is told the channels this
+ * installation installed unless it was given a list. Keeping this out of the plugin means one place knows what a runtime
+ * shipped, and the plugin stays replaceable (a third-party router gets the same question, not a fork of the answer). A
+ * config the router would refuse passes through untouched, so its own decoder still names the invalid field.
+ */
+const builtinConfig = (entry: BuiltinPlugin, config: MaocodeConfig): Schema.Json => {
+  const stored = config.plugins.builtin[entry.id]?.config ?? {}
+  if (entry.id !== 'notification-routing') return stored
+  const explicit = Option.getOrUndefined(Schema.decodeUnknownOption(StoredRoutingConfig)(stored))
+  if (explicit?.channels !== undefined) return stored
+  const settings = Option.getOrUndefined(Schema.decodeUnknownOption(NotificationRoutingConfig)(stored, { onExcessProperty: 'error' }))
+  if (settings === undefined) return stored
+  const resolved: Record<string, Schema.Json> = { channels: [...installedNotificationChannels(config)] }
+  if (settings.breakthrough !== undefined) resolved.breakthrough = [...settings.breakthrough]
+  if (settings.maxRecipients !== undefined) resolved.maxRecipients = settings.maxRecipients
+  return resolved
+}
+
 /** Auto-archive: on unless turned off, because archiving is reversible and deletes nothing. */
 const ThreadsConfig = Schema.Struct({
   autoArchive: Schema.optionalKey(Schema.Boolean).annotate({
@@ -366,6 +403,57 @@ const threadsOptions = (config: ThreadsConfigShape) =>
             ),
         },
       }
+
+/** One recipient a notification decides for, and the channels it allows, in the inbox's own channel vocabulary. */
+type ReviewedNotification = ReadonlyArray<{
+  readonly participant: NotificationRecipient
+  readonly channels: ReadonlyArray<NotificationChannel>
+}>
+
+/** Why the router could not answer, as the inbox's delivery-policy seam takes it: bounded problem, specific detail. */
+interface NotificationPolicyRefusal {
+  readonly problem: string
+  readonly hint: string
+  readonly detail: string
+}
+
+/** A router channel in the inbox's vocabulary: the record a person reads is `inApp` there, `in-app` in routing. */
+const inboxChannelOf = (channel: string): NotificationChannel | undefined =>
+  channel === inAppChannel ? 'inApp' : channel === 'desktop' || channel === 'push' ? channel : undefined
+
+const notificationRefusal = (outcome: Exclude<RouteOutcome, { _tag: 'Routed' } | { _tag: 'NoAdapter' }>): NotificationPolicyRefusal =>
+  outcome._tag === 'Denied'
+    ? { problem: 'notification routing refused to route an event', hint: outcome.hint, detail: outcome.message }
+    : outcome._tag === 'Unsupported'
+      ? { problem: `notification routing cannot decide the ${outcome.audience} audience`, hint: outcome.hint, detail: outcome.message }
+      : {
+          problem: 'notification routing could not read preferences for an event',
+          hint: 'The row is in each recipient’s inbox (inbox.list) and desktop and web push stay quiet; run `mao doctor` for the plugin that stores notification preferences.',
+          detail: outcome.message,
+        }
+
+/**
+ * The inbox's delivery-policy seam, answered by whichever router is installed: the inbox cannot import one (they compose
+ * the same audience resolver, and a router may be a third-party plugin), so the runtime that composes both asks here. No
+ * router answers `None`, which is the center's signal to route by category alone; a refusal keeps its own bounded health
+ * message instead of a fabricated delivery.
+ */
+const notificationDeliveryPolicy = {
+  review: (request: RouteRequest): Effect.Effect<Option.Option<ReviewedNotification>, NotificationPolicyRefusal, Kernel> =>
+    Effect.gen(function* () {
+      const outcome = yield* routeNotification(request)
+      if (outcome._tag === 'NoAdapter') return Option.none<ReviewedNotification>()
+      if (outcome._tag !== 'Routed') return yield* Effect.fail(notificationRefusal(outcome))
+      const reviewed = outcome.recipients.flatMap(recipient => {
+        const channels = recipient.channels.flatMap(decision => {
+          const channel = decision.decision === 'deliver' ? inboxChannelOf(decision.channel) : undefined
+          return channel === undefined ? [] : [channel]
+        })
+        return [{ participant: recipient.participant, channels }]
+      })
+      return Option.some(reviewed)
+    }),
+}
 
 /**
  * The plugins a runtime loads unless config says otherwise, as `distribution.json` orders them. Later steps (models,
@@ -436,10 +524,12 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
           ...mailNotifications.mailNotificationKinds,
         ],
       }
-      const center = inbox.makeInboxPlugin(options)
+      const center = inbox.makeInboxPlugin({ ...options, deliveryPolicy: notificationDeliveryPolicy })
       const ownedCenter = definePlugin({
         ...center,
-        setup: RuntimeConfig.use(runtime => inbox.makeInboxPlugin({ ...options, notificationOwner: runtime.participant }).setup),
+        setup: RuntimeConfig.use(
+          runtime => inbox.makeInboxPlugin({ ...options, deliveryPolicy: notificationDeliveryPolicy, notificationOwner: runtime.participant }).setup,
+        ),
       })
       // Its rows are written by detached observe taps: a closing runtime lets them finish before storage closes.
       return [
@@ -797,7 +887,7 @@ export const resolveBuiltins = (options: {
     const kept = only === undefined ? enabledIds : withRequirements([...enabledIds].filter(id => only.includes(id)))
     const enabled = options.builtins.filter(entry => kept.has(entry.id))
     const resolved = yield* Effect.forEach(enabled, entry =>
-      entry.resolve(options.config.plugins.builtin[entry.id]?.config ?? {}).pipe(
+      entry.resolve(builtinConfig(entry, options.config)).pipe(
         Effect.map(plugins => ({ id: entry.id, plugins })),
         Effect.mapError(error =>
           invalidConfig({

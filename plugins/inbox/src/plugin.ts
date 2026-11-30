@@ -1,4 +1,14 @@
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation, invoke, type Participant, withInvocation } from '@maocode/kernel'
+import {
+  CallerGrant,
+  contribute,
+  CurrentInvocation,
+  definePlugin,
+  type Invocation,
+  invoke,
+  type Kernel,
+  type Participant,
+  withInvocation,
+} from '@maocode/kernel'
 import { reportHealth } from '@maocode/observability/health'
 import { migrate } from '@maocode/storage'
 import {
@@ -9,6 +19,7 @@ import {
   notifyPublish,
   notifyResolve,
   type PublishReceipt,
+  type RouteRequest,
 } from '@maocode/runtime-contracts/notifications'
 import { runsApprove, runsCancel, runsPause, runsRecover, runsReject, runsResume, runsRetry, runsStart, type RunState, type RunSummary } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet } from '@maocode/threads/contracts'
@@ -41,6 +52,7 @@ import {
   notificationsRoute,
   notificationsSend,
   type NotificationCategory,
+  type NotificationChannel,
   type NotificationRoute,
   type NotificationSource,
   notificationsTerminal,
@@ -82,6 +94,36 @@ export interface InboxOptions {
    * the center and the router.
    */
   readonly resolveAudience?: AudienceResolver | undefined
+  /**
+   * The delivery policy: who a committed notice may interrupt and on which channels, asked once per published event. The
+   * runtime composes the installed router here, because the router is a plugin and the center must neither import it nor
+   * be its only caller. Absent, each category routes alone, exactly as it did before routing existed.
+   */
+  readonly deliveryPolicy?: DeliveryPolicy | undefined
+}
+
+/** One recipient a policy allows to be interrupted, with the channels it allows here, in the inbox's own vocabulary. */
+interface ReviewedRecipient {
+  readonly participant: NotificationRecipient
+  readonly channels: ReadonlyArray<NotificationChannel>
+}
+
+/**
+ * Why the installed policy could not answer: `problem` is bounded so a policy that keeps refusing folds into one health
+ * row, `detail` carries the specific reason, and `hint` the one next step.
+ */
+interface DeliveryRefusal {
+  readonly problem: string
+  readonly hint: string
+  readonly detail: string
+}
+
+/**
+ * The delivery-policy seam. `review` answers `None` when nothing routes notifications (the categories then decide alone)
+ * and fails with the typed refusal when the router refused, could not read its rows or could not name an audience.
+ */
+interface DeliveryPolicy {
+  readonly review: (request: RouteRequest) => Effect.Effect<Option.Option<ReadonlyArray<ReviewedRecipient>>, DeliveryRefusal, Kernel>
 }
 
 const Published = Schema.Struct({ participant: Schema.String, cursor: Schema.Number, id: Schema.String })
@@ -540,12 +582,65 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         return Option.isSome(Schema.decodeUnknownOption(entry.kind.payload)(event.payload))
       }
 
-      const emitAccepted = (changes: ReadonlyArray<InboxChange & { readonly alert: boolean }>) =>
-        Effect.forEach(
-          changes,
-          change => (change.alert ? deliver(change.item, true, routeFor({ categories, kind: change.item.kind, source: null })) : Effect.void),
-          { discard: true },
-        )
+      /**
+       * What one committed row delivers to one recipient: the channels the policy allows that person, capped by the
+       * category that matches the row, which still names the maximum and the sound. `undefined` when the intersection is
+       * empty: the row is the whole record and nothing external runs.
+       */
+      const narrowedRoute = (input: {
+        readonly legacy: NotificationRoute
+        readonly allowed: ReadonlySet<NotificationChannel>
+      }): NotificationRoute | undefined => {
+        const channels = input.legacy.channels.filter(channel => input.allowed.has(channel))
+        return channels.length === 0 ? undefined : { ...input.legacy, channels }
+      }
+
+      /**
+       * A policy that refused or could not read its rows: the committed row stands, the interruption does not, and health
+       * says why. One problem per refusal, so a router that keeps refusing folds into one health row, not a flood.
+       */
+      const reportSuppressed = (refusal: DeliveryRefusal) =>
+        reportHealth({ source: 'inbox.routing', problem: refusal.problem, hint: refusal.hint, error: refusal.detail })
+
+      /**
+       * One committed event, delivered through the policy: it answers once per event, and only the intersection of its
+       * recipients and channels with what the center already authorized and the category already allows reaches
+       * `notifications.deliver`. Nothing here writes a row, and a repeated event carries no `alert`, so a duplicate
+       * notifies nobody. With no policy installed the category routes alone, exactly as it did before routing existed.
+       */
+      const emitAccepted = (input: { readonly event: NotificationEvent; readonly changes: ReadonlyArray<InboxChange & { readonly alert: boolean }> }) =>
+        Effect.gen(function* () {
+          const alerting = input.changes.filter(change => change.alert)
+          if (alerting.length === 0) return
+          const legacyOf = (change: InboxChange) => routeFor({ categories, kind: change.item.kind, source: change.item.source ?? null })
+          const policy = options.deliveryPolicy
+          const reviewed: Option.Option<ReadonlyArray<ReviewedRecipient>> = yield* Effect.gen(function* () {
+            if (policy === undefined) return Option.none<ReadonlyArray<ReviewedRecipient>>()
+            const answer = yield* Effect.result(policy.review(routeRequestOf(input.event)))
+            if (Result.isSuccess(answer)) return answer.success
+            yield* reportSuppressed(answer.failure)
+            return Option.none<ReadonlyArray<ReviewedRecipient>>()
+          })
+          if (Option.isNone(reviewed)) {
+            yield* Effect.forEach(alerting, change => deliver(change.item, true, legacyOf(change)), { discard: true })
+            return
+          }
+          const allowed = new Map(
+            reviewed.value.flatMap(recipient => {
+              const participant = participantRefOf(recipient.participant)
+              return participant === undefined ? [] : [[recipientKey(participant), new Set(recipient.channels)] as const]
+            }),
+          )
+          yield* Effect.forEach(
+            alerting,
+            change => {
+              const channels = allowed.get(recipientKey(change.item.participant))
+              const route = channels === undefined ? undefined : narrowedRoute({ legacy: legacyOf(change), allowed: channels })
+              return route === undefined ? Effect.void : deliver(change.item, true, route)
+            },
+            { discard: true },
+          )
+        })
 
       const reportStorage = (error: InboxStorageFailure) => Effect.succeed(refused(error.hint))
 
@@ -616,7 +711,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                   return accepted
                 }),
               )
-              yield* emitAccepted(changes)
+              yield* emitAccepted({ event, changes })
               return receipt
             }).pipe(Effect.catchTag('InboxStorageFailure', reportStorage)),
         }),
