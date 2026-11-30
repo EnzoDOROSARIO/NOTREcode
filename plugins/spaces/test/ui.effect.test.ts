@@ -188,7 +188,7 @@ describe('Spaces panel', () => {
       )
       assert.deepStrictEqual(
         saveOutcome(new SpacesStorageFailure({ message: 'the page store is locked', hint: 'retry, or run `mao doctor`' })),
-        SpacesMessage.Failed({ message: 'SpacesStorageFailure: the page store is locked — retry, or run `mao doctor`' }),
+        SpacesMessage.Failed({ message: 'the page store is locked — retry, or run `mao doctor`' }),
       )
     }),
   )

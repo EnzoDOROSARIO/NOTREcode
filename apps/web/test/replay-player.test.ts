@@ -127,8 +127,8 @@ describe('a recorded turn plays through the real thread view', () => {
       const replay = yield* replayOf(yield* archiveOf('thread-error.maoreplay'))
       const run = yield* played(replay)
       assert.strictEqual(run.model.busy, false)
-      assert.include(run.model.error, 'AgentLoopFailure')
-      assert.include(run.model.error, 'The provider refused the request.')
+      // The recorded AgentLoopFailure's own message and hint: a value nothing decoded would draw the generic retry line.
+      assert.strictEqual(run.model.error, 'The provider refused the request. — Check the provider account, then retry the turn.')
       assert.deepStrictEqual(run.produced.at(-1), 'Failed')
     }),
   )
