@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │┌─ commands 8 ─────────────────────────────────────────┐
+│                      ││› /plan          Plan · todos.get                     │
+│                      ││  /plan          agent.mode · Set the working mode of…│
+│                      ││  /plugins       Plugins · plugins.list               │
+│                      ││  /palette       Every action and exposed operation   │
+│                      ││  /problems      Problems · messages.list             │
+│                      ││  /profiles      Profiles · profiles.list             │
+│                      ││  /policies      Policies · policies.list             │
+│                      ││  /policies.list Every policy the installation holds. │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││ /pl                                                  │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default               esc hide · enter run · ↑↓ pick · tab next
