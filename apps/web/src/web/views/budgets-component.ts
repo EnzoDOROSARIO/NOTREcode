@@ -12,9 +12,10 @@ import {
   budgetsRemove,
   budgetsResume,
   budgetsSet,
+  HeldRun,
 } from '@maocode/budgets/contracts'
 import { configSet } from '@maocode/config/contracts'
-import { runsWatch } from '@maocode/runs/contracts'
+import { runsResume, runsRetry, runsWatch } from '@maocode/runs/contracts'
 import { Context, Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -29,6 +30,9 @@ type Draft = typeof Draft.Type
 const DraftField = Schema.Literals(['id', 'scope', 'metric', 'window', 'limit'])
 type DraftField = typeof DraftField.Type
 
+/** Which resume a confirm holds: every run a budget holds (`runId: null`), or one of them, whose mode names its command. */
+const ResumeAsk = Schema.Struct({ id: Schema.String, runId: Schema.NullOr(Schema.String), mode: Schema.NullOr(HeldRun.fields.mode) })
+
 /**
  * Settings › Budgets as an Effect UI island (`effect-ui/island.ts`): every budget's spend in its window, held runs, and
  * the form that creates or changes one, over `budgets.list`, `budgets.status`, `budgets.set`, `budgets.remove`,
@@ -36,13 +40,15 @@ type DraftField = typeof DraftField.Type
  * connection, and tells the page when a write moved what its header chip shows (`plans/30-effect-ui.md`, phase 1).
  */
 export const BudgetsMessage = UiSchema.TaggedEnum({
-  Loaded: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus) },
+  Loaded: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus), note: Schema.optionalKey(Schema.String) },
   Off: {},
   Failed: { message: Schema.String },
   Drafted: { field: DraftField, value: Schema.String },
   Saved: {},
   Removed: { id: Schema.String },
-  Resumed: { id: Schema.String },
+  ResumeAsked: { id: Schema.String, runId: Schema.NullOr(Schema.String), mode: Schema.NullOr(HeldRun.fields.mode) },
+  ResumeCancelled: {},
+  ResumeConfirmed: { id: Schema.String, runId: Schema.NullOr(Schema.String), mode: Schema.NullOr(HeldRun.fields.mode) },
   AddAsked: {},
   FormFocused: {},
   Refresh: {},
@@ -116,6 +122,33 @@ export class RemoveBudget extends Command.Service<RemoveBudget>()('budgets-islan
   )
 }
 
+/** One resume, then the same read the init does: what it did is the note the panel says inline, a failure names its reason. */
+const resumeThenLoad = <A, E>(client: Context.Service.Shape<typeof KernelClient>, write: Effect.Effect<A, E>, note: (value: A) => string) =>
+  write.pipe(
+    Effect.map(note),
+    Effect.andThen(note =>
+      Effect.all([client.invoke(budgetsList, {}), client.invoke(budgetsStatus, {})]).pipe(
+        Effect.match({
+          onSuccess: ([entries, statuses]) => BudgetsMessage.Loaded({ entries, statuses, note }),
+          onFailure: error => BudgetsMessage.Failed({ message: describeError(error) }),
+        }),
+      ),
+    ),
+    Effect.catch(error => Effect.succeed(BudgetsMessage.Failed({ message: describeError(error) }))),
+  )
+
+/** How many runs a budget-wide resume continued, which ones it could not, and where the next call is checked. */
+const resumedNote = (outcome: {
+  readonly resumed: ReadonlyArray<string>
+  readonly released: ReadonlyArray<string>
+  readonly failed: ReadonlyArray<{ readonly runId: string; readonly error: string }>
+}) =>
+  [
+    outcome.resumed.length === 0 ? 'No run resumed.' : `${outcome.resumed.length} resumed: ${outcome.resumed.join(', ')}`,
+    ...(outcome.released.length === 0 ? [] : [`${outcome.released.length} released, no longer held: ${outcome.released.join(', ')}`]),
+    ...outcome.failed.map(failure => `${failure.runId} could not resume — ${failure.error}`),
+  ].join(' · ')
+
 export class ResumeBudget extends Command.Service<ResumeBudget>()('budgets-island/ResumeBudget', {
   args: { id: Schema.String },
   success: BudgetsMessage,
@@ -123,7 +156,29 @@ export class ResumeBudget extends Command.Service<ResumeBudget>()('budgets-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ id }: { readonly id: string }) => writeThenLoad(client, client.invoke(budgetsResume, { id }))
+      return ({ id }: { readonly id: string }) => resumeThenLoad(client, client.invoke(budgetsResume, { id }), resumedNote)
+    }),
+  )
+}
+
+/**
+ * One held run continued on its own: a paused run resumes with `runs.resume`, a refused one retries the call that was
+ * refused with `runs.retry` — the two commands `mao budgets status` names for it. The next call is checked against the
+ * budget again, so this spends whatever it allows.
+ */
+export class ResumeHeldRun extends Command.Service<ResumeHeldRun>()('budgets-island/ResumeHeldRun', {
+  args: { id: Schema.String, runId: Schema.String, mode: HeldRun.fields.mode },
+  success: BudgetsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, runId, mode }: { readonly id: string; readonly runId: string; readonly mode: HeldRun['mode'] }) =>
+        resumeThenLoad(client, mode === 'paused' ? client.invoke(runsResume, { runId }) : client.invoke(runsRetry, { runId }), () =>
+          mode === 'paused'
+            ? `${runId} resumed — its next call is checked against ${id} again.`
+            : `${runId} retried — its next call is checked against ${id} again.`,
+        )
     }),
   )
 }
@@ -135,15 +190,21 @@ const draftInitial: Draft = { id: '', scope: 'thread', metric: 'costMicros', win
 
 const styles = {
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  item: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    phone: { paddingInline: 1.25 },
+  }),
   row: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) auto',
     alignItems: 'center',
     columnGap: 2,
     rowGap: 0.75,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'md' }),
@@ -157,6 +218,41 @@ const styles = {
     '&[data-state="exhausted"]': { backgroundColor: 'danger' },
   }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap' }),
+  /** The runs one budget holds: one card each, so a phone scrolls them rather than reading a comma list. */
+  held: css.class({ display: 'grid', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
+  heldCard: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 2,
+    rowGap: 0.75,
+    paddingBlock: 0.75,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1 },
+  }),
+  /** The confirm a resume asks for: what it costs, then the two answers. */
+  confirm: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    alignItems: 'center',
+    gap: 1,
+    paddingBlock: 0.75,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1 },
+  }),
+  confirmText: css.class({ margin: 0, fontSize: 'sm' }),
+  heldItem: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   form: css.class({
     display: 'grid',
     gridTemplateColumns: 'repeat(5, minmax(0, 1fr)) auto',
@@ -187,17 +283,24 @@ const styles = {
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
 }
 
+const BudgetsModel = Schema.Struct({
+  /** `off` while no budget is defined (the plugin is not loaded): saving the first one turns it on. */
+  available: Schema.Literals(['loading', 'off', 'on']),
+  entries: Schema.Array(BudgetEntry),
+  statuses: Schema.Array(BudgetStatus),
+  draft: Draft,
+  busy: Schema.Boolean,
+  error: Schema.String,
+  /** The resume a press asked for, waiting for its confirm; nothing is invoked while it is set. */
+  confirming: Schema.NullOr(ResumeAsk),
+  /** What the last resume did, said inline; '' until one runs. */
+  note: Schema.String,
+})
+type BudgetsModel = typeof BudgetsModel.Type
+
 const BudgetsDef = Html.component({
   name: 'Budgets',
-  model: Schema.Struct({
-    /** `off` while no budget is defined (the plugin is not loaded): saving the first one turns it on. */
-    available: Schema.Literals(['loading', 'off', 'on']),
-    entries: Schema.Array(BudgetEntry),
-    statuses: Schema.Array(BudgetStatus),
-    draft: Draft,
-    busy: Schema.Boolean,
-    error: Schema.String,
-  }),
+  model: BudgetsModel,
   message: BudgetsMessage,
   events: BudgetsEvents,
 })
@@ -234,58 +337,128 @@ const selectField = BudgetsDef.fragment(
       ),
 )
 
-const statusRow = BudgetsDef.fragment((h, status: BudgetStatus, entry: BudgetEntry | undefined) =>
-  h.li
+/** The id of the control that asks for a resume, and of the confirm it opens: one run, or everything a budget holds. */
+const resumeId = (statusId: string, runId: string | null) => (runId === null ? `resume-${statusId}` : `resume-run-${runId}`)
+
+/** What a resume would do, in the person's words: the budget, the spend it is at, and that the next call is checked again. */
+const resumeAsk = (status: BudgetStatus, runId: string | null) =>
+  `${runId === null ? `Resume ${status.held.length} held run${status.held.length === 1 ? '' : 's'}` : `Resume run ${runId}`}? ${status.id} is ${status.state}: ${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} (${status.window}). ${runId === null ? 'Their' : 'Its'} next call is checked again.`
+
+/** Resuming spends again, so it is always asked: the confirm names what it continues, and Cancel leaves it held. */
+const resumeConfirm = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatus, runId: string | null, mode: HeldRun['mode'] | null) => {
+  const id = resumeId(status.id, runId)
+  return h.div
+    .attr('id', `${id}-ask`)
+    .attr('role', 'group')
+    .attr('aria-label', `Confirm resuming ${runId === null ? `the runs ${status.id} holds` : `run ${runId}`}`)
+    .class(styles.confirm)
+    .children(
+      h.p.class(styles.confirmText).children(resumeAsk(status, runId)),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BudgetsMessage.ResumeConfirmed({ id: status.id, runId, mode }) })
+          .attr('id', `${id}-confirm`)
+          .class(buttonClasses.primarySm)
+          .children(model.busy ? 'Resuming…' : 'Resume'),
+        Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.ResumeCancelled() })
+          .attr('id', `${id}-cancel`)
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+      ),
+    )
+})
+
+/** One run a budget holds: what paused or refused it, and the two-resume question that continues it. */
+const heldRun = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatus, run: HeldRun) => {
+  const asking = model.confirming !== null && model.confirming.id === status.id && model.confirming.runId === run.runId
+  return h.li
+    .key(`${status.id}:${run.runId}`)
+    .attr('data-run', run.runId)
+    .attr('data-mode', run.mode)
+    .class(styles.heldItem)
+    .children(
+      h.div.class(styles.heldCard).children(
+        h.div
+          .class(styles.text)
+          .children(h.span.class(classes(styles.id, truncate)).children(`${run.runId} · ${run.mode}`), h.span.class(styles.meta).children(run.reason)),
+        Button(h, {
+          props: { type: 'button', disabled: model.busy },
+          onPress: BudgetsMessage.ResumeAsked({ id: status.id, runId: run.runId, mode: run.mode }),
+        })
+          .attr('id', resumeId(status.id, run.runId))
+          .attr('aria-label', `Resume run ${run.runId}, held by ${status.id}`)
+          .class(buttonClasses.secondarySm)
+          .children(run.mode === 'paused' ? 'Resume' : 'Retry'),
+      ),
+      ...(asking ? [resumeConfirm(h, model, status, run.runId, run.mode)] : []),
+    )
+})
+
+const statusRow = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatus, entry: BudgetEntry | undefined) => {
+  const asking = model.confirming !== null && model.confirming.id === status.id && model.confirming.runId === null
+  return h.li
     .key(`${status.id}:${status.subject ?? '*'}`)
-    .class(styles.row)
+    .class(styles.item)
     .attr('data-state', status.state)
     .children(
-      h.div.class(styles.text).children(
-        h.span.class(classes(styles.id, truncate)).children(`${status.id} · ${status.scope}${status.subject === null ? '' : ` ${status.subject}`}`),
-        h.div
-          .class(styles.meter)
-          .attr('role', 'meter')
-          .attr('aria-label', `${status.id} ${status.percent}% spent`)
-          .children(
-            h.div
-              .class(styles.fill)
-              .attr('data-state', status.state)
-              .style({ width: `${Math.min(100, status.percent)}%` })
-              .children(),
-          ),
-        h.span
-          .class(styles.meta)
-          .children(
-            `${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} · ${status.percent}% · ${status.window}${status.forecast === null ? '' : ` · forecast ${amount(status.metric, status.forecast)}`}${status.held.length === 0 ? '' : ` · ${status.held.length} held`}`,
-          ),
+      h.div.class(styles.row).children(
+        h.div.class(styles.text).children(
+          h.span.class(classes(styles.id, truncate)).children(`${status.id} · ${status.scope}${status.subject === null ? '' : ` ${status.subject}`}`),
+          h.div
+            .class(styles.meter)
+            .attr('role', 'meter')
+            .attr('aria-label', `${status.id} ${status.percent}% spent`)
+            .children(
+              h.div
+                .class(styles.fill)
+                .attr('data-state', status.state)
+                .style({ width: `${Math.min(100, status.percent)}%` })
+                .children(),
+            ),
+          h.span
+            .class(styles.meta)
+            .children(
+              `${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} · ${status.percent}% · ${status.window}${status.forecast === null ? '' : ` · forecast ${amount(status.metric, status.forecast)}`}${status.held.length === 0 ? '' : ` · ${status.held.length} held`}`,
+            ),
+        ),
+        h.div.class(styles.actions).children(
+          ...(status.held.length === 0
+            ? []
+            : [
+                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BudgetsMessage.ResumeAsked({ id: status.id, runId: null, mode: null }) })
+                  .attr('id', resumeId(status.id, null))
+                  .attr('aria-label', `Resume all ${status.held.length} runs ${status.id} holds`)
+                  .class(buttonClasses.secondarySm)
+                  .children('Resume all held by this budget'),
+              ]),
+          ...(entry?.source === 'stored'
+            ? [
+                Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.Removed({ id: status.id }) })
+                  .attr('id', `remove-${status.id}`)
+                  .attr('aria-label', `Remove budget ${status.id}`)
+                  .class(buttonClasses.secondarySm)
+                  .children('Remove'),
+              ]
+            : []),
+        ),
       ),
-      h.div.class(styles.actions).children(
-        ...(status.held.length === 0
-          ? []
-          : [
-              Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.Resumed({ id: status.id }) })
-                .attr('id', `resume-${status.id}`)
-                .class(buttonClasses.secondarySm)
-                .children('Resume'),
-            ]),
-        ...(entry?.source === 'stored'
-          ? [
-              Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.Removed({ id: status.id }) })
-                .attr('id', `remove-${status.id}`)
-                .attr('aria-label', `Remove budget ${status.id}`)
-                .class(buttonClasses.secondarySm)
-                .children('Remove'),
-            ]
-          : []),
-      ),
-    ),
-)
+      ...(asking ? [resumeConfirm(h, model, status, null, null)] : []),
+      ...(status.held.length === 0
+        ? []
+        : [
+            h.ul
+              .attr('id', `held-${status.id}`)
+              .class(styles.held)
+              .children(...status.held.map(run => heldRun(h, model, status, run))),
+          ]),
+    )
+})
 
 export const BudgetsNoDeps = BudgetsDef.make({
-  init: $ => $.set({ available: 'loading', entries: [], statuses: [], draft: draftInitial, busy: false, error: '' }).run(LoadBudget.make()),
+  init: $ =>
+    $.set({ available: 'loading', entries: [], statuses: [], draft: draftInitial, busy: false, error: '', confirming: null, note: '' }).run(LoadBudget.make()),
   update: {
     Refresh: $ => $.run(LoadBudget.make()),
-    Loaded: ($, { entries, statuses }) => $.evolve({ available: 'on', entries, statuses, busy: false, error: '' }),
+    Loaded: ($, { entries, statuses, note }) => $.evolve({ available: 'on', entries, statuses, busy: false, error: '', note: note ?? '' }),
     Off: $ => $.evolve({ available: 'off', busy: false }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     Drafted: ($, { field, value }) => $.evolve({ draft: draft => Schema.decodeUnknownSync(Draft)({ ...draft, [field]: value }) }),
@@ -296,7 +469,15 @@ export const BudgetsNoDeps = BudgetsDef.make({
             .run(SaveBudget.make({ draft: $.model.draft, enable: $.model.available === 'off' }))
             .emit(BudgetsEvents.Changed()),
     Removed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(RemoveBudget.make({ id })).emit(BudgetsEvents.Changed())),
-    Resumed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(ResumeBudget.make({ id })).emit(BudgetsEvents.Changed())),
+    ResumeAsked: ($, { id, runId, mode }) => ($.model.busy ? $ : $.evolve({ confirming: { id, runId, mode } })),
+    ResumeCancelled: $ => $.evolve({ confirming: null }),
+    // A resume spends against a budget that is probably still exhausted: the confirm said so, and this is the press it asked for.
+    ResumeConfirmed: ($, { id, runId, mode }) =>
+      $.model.busy
+        ? $
+        : (runId === null || mode === null ? $.run(ResumeBudget.make({ id })) : $.run(ResumeHeldRun.make({ id, runId, mode })))
+            .evolve({ busy: true, confirming: null, note: '' })
+            .emit(BudgetsEvents.Changed()),
     AddAsked: $ => $.run(HtmlCommand.focus(BudgetIdField, () => BudgetsMessage.FormFocused())),
     FormFocused: $ => $,
   },
@@ -342,7 +523,9 @@ export const BudgetsNoDeps = BudgetsDef.make({
           : h.ul
               .attr('id', 'budgets-list')
               .class(styles.list)
-              .children(...model.statuses.map(status => statusRow(h, status, byId.get(status.id)))),
+              .children(...model.statuses.map(status => statusRow(h, model, status, byId.get(status.id)))),
+        // What the last resume did, where the row that asked for it is: a resumed run leaves the held list, and this says why.
+        model.note === '' ? [] : h.p.attr('id', 'budgets-note').attr('role', 'status').class(styles.note).children(model.note),
         ...(model.entries.some(entry => !shown.has(entry.budget.id))
           ? [
               h.p.class(settingsNote).children(
@@ -398,4 +581,4 @@ export const BudgetsNoDeps = BudgetsDef.make({
 })
 
 /** Budgets on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
-export const Budgets = BudgetsNoDeps.pipe(Component.provide([LoadBudget.layer, SaveBudget.layer, RemoveBudget.layer, ResumeBudget.layer]))
+export const Budgets = BudgetsNoDeps.pipe(Component.provide([LoadBudget.layer, SaveBudget.layer, RemoveBudget.layer, ResumeBudget.layer, ResumeHeldRun.layer]))

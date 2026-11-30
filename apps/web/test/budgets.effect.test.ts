@@ -86,6 +86,11 @@ describe('Budgets on Effect UI', () => {
         .expect(Locator.attr('data-state', 'exhausted'))
         .toExist()
         .click(Locator.attr('id', 'resume-monthly-spend'))
+        // Resuming spends, so the row asks first: nothing is pending until the confirm is pressed.
+        .expectNone()
+        .expect(Locator.text('monthly-spend is exhausted: $5.2000 of $5.0000 (month)'))
+        .toExist()
+        .click(Locator.attr('id', 'resume-monthly-spend-confirm'))
         .expectExact(ResumeBudget.make({ id: 'monthly-spend' }))
         .emitted(BudgetsEvents.Changed())
         // Resumed: the run is no longer held, so the row drops its button and the scene's other two rows stay.
