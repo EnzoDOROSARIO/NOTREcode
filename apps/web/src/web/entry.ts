@@ -7,6 +7,7 @@ import { type Context, Deferred, Effect, Layer, Option, type Scope, Stream } fro
 import { islandDevtools } from './effect-ui/island.ts'
 import { type KernelClient, kernelClientLayer, pageClient } from './kernel-client.ts'
 import { connectionOf } from './connection-choice.ts'
+import { EmptyActions } from './empty-actions.ts'
 import { registerServiceWorker } from './install.ts'
 import { layoutStoreLayer } from './shell/layout-store.ts'
 import { pageRegistry } from './shell/page-registry.ts'
@@ -20,6 +21,9 @@ const meta = (name: string): string => document.querySelector(`meta[name="${name
 /** The server serves its own build: no Vite meta tags, one login link, and the page connects to its own origin. */
 const served = meta('maocode-served') === '1'
 viewer.served = served
+// The served page's own origin says which machine is reading it: the login link names 127.0.0.1, a LAN or tailnet bind
+// is another machine's browser, and the first-run card is only ever the host's own setup.
+viewer.remote = EmptyActions.remoteView({ served, hostname: globalThis.location.hostname })
 
 const loginCodeOf = (hash: string): string => (hash.startsWith('#login=') ? hash.slice('#login='.length) : '')
 

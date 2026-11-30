@@ -12,4 +12,10 @@ export const viewer = {
    * installation: the first-run checklist is that installation's own shell work, not the browser's.
    */
   served: false,
+  /**
+   * This page reached the installation from another machine: served, and its origin is not this machine's loopback
+   * (`empty-actions.ts` `remoteView`). The first-run card is the host's own shell work, so the empty page names
+   * `mao setup` on the host instead of drawing it.
+   */
+  remote: false,
 }

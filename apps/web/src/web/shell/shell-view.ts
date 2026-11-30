@@ -183,6 +183,9 @@ export const makeShellView = (options: ShellViewOptions) => {
     const shownModel = threadView.agent.model !== '' ? threadView.agent.model : runningLabel
     const chipLabel = shownModel !== '' ? shownModel : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
     const isCurrent = model.currentPanel === '' || model.threads[model.currentPanel] === item
+    // The first-run card belongs to the machine that runs the installation: its steps are that machine's own shell work.
+    const gate = { threadId, served: viewer.served, remote: viewer.remote }
+    const setup = EmptyActions.setupPrompt(gate)
     return {
       panel,
       wrap: (message: Parameters<typeof ShellMessage.GotThreadsMessage>[0]['message']) => ShellMessage.GotThreadsMessage({ key: panel, message }),
@@ -209,15 +212,21 @@ export const makeShellView = (options: ShellViewOptions) => {
           onClick: ShellMessage.OpenedPalette(),
           id: scopedId('open-palette'),
         }),
-      // The first-run checklist sits on the empty page of the current New thread tab only; a served page never draws it.
+      // The first-run checklist sits on the empty page of the current New thread tab only; another machine's browser
+      // gets the one line naming the command only the host can run, and only while the installation has work left.
       onboarding: (): Content | null => {
-        if (!EmptyActions.showsOnboarding({ threadId, served: viewer.served })) return null
+        if (setup === 'none') return null
+        if (setup === 'host')
+          return model.onboarding.visible
+            ? h.p.class(settingsNote).attr('data-remote-setup', '').children('Finish setup on the host: ', h.code.children('mao setup'))
+            : null
         return isCurrent ? onboardingCard(h, model) : h.p.class(settingsNote).children('Type below to start this thread.')
       },
       landing: (): Content | null => (threadId === '' && isCurrent ? landingThreads(h, model) : null),
       shareDraft: model.enabledPlugins.includes('drafts'),
-      // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13).
-      showStarters: !viewer.served && model.onboarding.placed > 0 && !model.onboarding.visible,
+      // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13),
+      // and a remote view keeps neither — the starters are what the card hands over to.
+      showStarters: setup !== 'host' && model.onboarding.placed > 0 && !model.onboarding.visible,
       accessories: (): Content | null =>
         filled(shellSlots.composer) ? slot(h, model, { name: shellSlots.composer, input: { threadId }, key: `${panel}:${threadId}` }) : null,
     }

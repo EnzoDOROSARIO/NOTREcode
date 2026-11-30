@@ -32,13 +32,15 @@ describe('web: an empty view’s next action reaches the shell', () => {
     assert.isFalse(next.settings.isOpen, 'Settings closes instead of covering the page it opened')
   })
 
-  it('the first-run checklist belongs to the page that owns the installation, never to a served one', () => {
-    // A served page answers a browser on another machine, and every step the card lists (`Trust this project`,
-    // `Connect a model`) is that machine's own shell work: QA remote #6 found both screenshots showing the wizard
-    // instead of the thread the visitor came to read.
-    assert.isFalse(EmptyActions.showsOnboarding({ threadId: '', served: true }), 'the server’s own page is a client, not the owner’s setup')
-    assert.isTrue(EmptyActions.showsOnboarding({ threadId: '', served: false }), 'the dev page runs this installation and keeps it')
-    assert.isFalse(EmptyActions.showsOnboarding({ threadId: 't1', served: false }), 'a thread page has its own timeline instead')
+  it('the first-run checklist belongs to the machine that runs the installation, never to a remote view', () => {
+    // A page another machine reaches answers a browser that is not at the installation, and every step the card lists
+    // (`Trust this project`, `Connect a model`) is that machine's own shell work: QA remote #6 found both screenshots
+    // showing the wizard instead of the thread the visitor came to read. `mao serve` on 127.0.0.1 is the guest's own
+    // page and keeps the card (`onboarding-served-gate.test.ts`).
+    assert.isTrue(EmptyActions.showsOnboarding({ threadId: '', served: true, remote: false }), 'the link `mao serve` prints is this machine’s own page')
+    assert.isFalse(EmptyActions.showsOnboarding({ threadId: '', served: true, remote: true }), 'a remote view gets the line naming the host, not the checklist')
+    assert.isTrue(EmptyActions.showsOnboarding({ threadId: '', served: false, remote: false }), 'the dev page runs this installation and keeps it')
+    assert.isFalse(EmptyActions.showsOnboarding({ threadId: 't1', served: false, remote: false }), 'a thread page has its own timeline instead')
   })
 
   it('Install a plugin from an empty Plugins list opens the plugin manager’s install form', () => {

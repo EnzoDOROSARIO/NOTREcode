@@ -299,3 +299,22 @@ status command verified first.
 5. Q5: `/init` (write AGENTS.md from the project) becomes an optional onboarding step: CANDIDATE → do it after E.
 6. Q6: keep `Use all N` in the web UI.
 7. Chunk A overlaps x-accounts-fixes item 1 (agent-runtimes needs agent-loop; GenerationRejected shows its cause): take A from that agent's landed commit, do not redo it.
+
+## Decision 2026-11-30: the first-run card belongs to the machine, not to the transport (DECIDED)
+
+`quality-k-setup.md` #2 left this open: the card was gated on `served === false`, and every browser visit comes from
+`mao serve`, so the checklist was unreachable on the one page the installer tells a first-time user to open. The remote
+session's rule (QA remote #6) is that a visitor on another machine must not be handed the host's own shell work, so the
+gate narrows instead of dropping:
+
+1. **The signal is the served page's origin.** `entry.ts` sets `viewer.remote` from `EmptyActions.remoteView({ served,
+   hostname })`: served, and the hostname is not this machine's loopback (`127.0.0.1`, `localhost`, `::1`, `*.localhost`).
+   The boot meta (`maocode-served`) still decides `served` alone; no new boot tag, no server change.
+2. **`mao serve` on 127.0.0.1 draws the card and the starter tasks.** The link it prints names loopback, and the
+   installation the page reads *is* the one the person is setting up.
+3. **A remote bind keeps one line:** `Finish setup on the host: mao setup`, on the empty thread page, drawn only while
+   the checklist reports something left to finish (`onboarding.visible`) — a finished or dismissed installation says
+   nothing. Starters stay hidden there, since they are what the card hands over to.
+4. Proof: `apps/web/test/onboarding-served-gate.test.ts` (the gate as data, the loopback truth table, and the scene that
+   draws the card on this machine and the sentence on a remote one), plus the narrowed assertions in
+   `apps/web/test/empty-states-shell.test.ts`.
