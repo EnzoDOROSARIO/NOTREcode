@@ -252,7 +252,8 @@ export const withCliRuntime = <A, E>(
   options: CliRuntimeOptions = {},
 ): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
   Effect.gen(function* () {
-    const shared = yield* onSharedRuntime(use)
+    // The runtime a manifest rewrite left open booted without autoWorkspace: its threads.create provisions no workspace.
+    const shared = options.autoWorkspace === true ? undefined : yield* onSharedRuntime(use)
     if (shared !== undefined) return shared.value
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     // Imported here, not at the module top: a core-only command never evaluates the capability plugins.
