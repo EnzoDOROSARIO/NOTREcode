@@ -233,7 +233,17 @@ export const makePipeline = (options: {
       const fireId = Option.match(resumed, { onNone: () => candidate, onSome: entry => entry.fireId })
       const attempt = Option.match(resumed, { onNone: () => 1, onSome: entry => entry.attempt })
       const context = contextOf(fireId)
-      const base = { id: fireId, triggerId: trigger.id, triggerName: trigger.name, at, event: { ...event, data: Template.bounded(event.data) }, result: null }
+      // A settle before the claim (loop, rate limit, dry run, skip, deduped) is a fire of its own: it must not write
+      // over the failed firing a retry resumes, or the next delivery starts that firing from step 1 again. Only the
+      // firing the claim takes over carries the resumed id.
+      const base = {
+        id: candidate,
+        triggerId: trigger.id,
+        triggerName: trigger.name,
+        at,
+        event: { ...event, data: Template.bounded(event.data) },
+        result: null,
+      }
       const settle = (fire: Fire) => Effect.as(Effect.andThen(store.settle(fire), options.publish(fire)), Option.some(fire))
 
       // Loop protection: an event about something this trigger produced never fires it again, and a chain of triggers
@@ -290,7 +300,7 @@ export const makePipeline = (options: {
 
       const claimed = Option.isSome(resumed)
         ? yield* store.reclaim({ fireId, reason: why })
-        : yield* store.begin({ ...base, outcome: 'firing', reason: why, dedupKey, depth })
+        : yield* store.begin({ ...base, id: fireId, outcome: 'firing', reason: why, dedupKey, depth })
       if (!claimed) return yield* settle({ ...base, outcome: 'deduped', reason: `dedup key ${dedupKey} already fired`, dedupKey: null, depth })
 
       const previous = Option.isSome(resumed) ? yield* store.steps(fireId) : []
@@ -307,8 +317,15 @@ export const makePipeline = (options: {
       const outcome = yield* act(trigger, trigger.action, context, produced, journal).pipe(withInvocation(invocation), Effect.result)
       const fire: Fire =
         outcome._tag === 'Success'
-          ? { ...base, outcome: 'fired', reason: skippedReason(why, outcome.success.skipped), dedupKey, depth, result: outcome.success.result }
-          : { ...base, outcome: 'failed', reason: `${why}; the ${trigger.action._tag} action failed: ${describe(outcome.failure)}`, dedupKey, depth }
+          ? { ...base, id: fireId, outcome: 'fired', reason: skippedReason(why, outcome.success.skipped), dedupKey, depth, result: outcome.success.result }
+          : {
+              ...base,
+              id: fireId,
+              outcome: 'failed',
+              reason: `${why}; the ${trigger.action._tag} action failed: ${describe(outcome.failure)}`,
+              dedupKey,
+              depth,
+            }
       const settled = yield* settle(fire)
       if (fire.outcome === 'fired' && trigger.once && mode === 'live') yield* options.disabled(trigger)
       return settled
