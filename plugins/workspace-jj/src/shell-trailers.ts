@@ -14,7 +14,8 @@ import type { WorkspaceStore } from './store.ts'
  * jj 0.46 writes that trailer itself when `templates.commit_trailers` names it, and `JJ_CONFIG` takes a `:`-separated
  * path list there — so a shell in a thread workspace starts with an environment that makes jj append the trailer, and
  * nothing about the command changes. The user's own user-level config files come first in that list, so their settings
- * stay in force and only this one key is added.
+ * stay in force; this one key is the exception, because our file is last and sets it too, so their own
+ * `templates.commit_trailers` is read and carried inside ours rather than replaced.
  *
  * The seam is `shell.environment`, not `shell.run`'s `prepare`: prepare rewrites the call's input, which carries the
  * command and not the environment (`plugins/tools-core/src/contracts.ts`). `shell.run` resolves its environment by
@@ -43,7 +44,7 @@ const threadLink = (options: { readonly did: string; readonly thread: string }):
   `mao://${options.did.slice('did:key:'.length)}/thread/${options.thread}`
 
 /**
- * A link safe to write into a TOML literal string and a jj template string: the installation key is base58 and a thread
+ * A link safe to write into a TOML string and a jj template string: the installation key is base58 and a thread
  * id is `[A-Za-z0-9_-]+`, so nothing needs escaping. Anything else is refused rather than written into a config every
  * `jj` in that shell reads — a broken `JJ_CONFIG` would break jj itself, not just the trailer.
  */
@@ -52,8 +53,19 @@ const safeLink = /^mao:\/\/[A-Za-z0-9]+\/thread\/[A-Za-z0-9_-]+$/u
 /** A file name per thread: a thread id is arbitrary text, a directory entry is not. */
 const fileName = (thread: string): string => `thread-${thread.replace(/[^A-Za-z0-9._-]+/gu, '-').replace(/^-+|-+$/gu, '') || 'anonymous'}.toml`
 
-/** The jj config this plugin adds, as `jj config path --user` paths expect: one file, one key, the user's files untouched. */
-const configFile = (link: string): string => `[templates]\ncommit_trailers = '"${threadTrailerKey}: ${link}"'\n`
+/** A TOML basic string: jj reads this key as template source, so a quote or a backslash in it must reach jj unchanged. */
+const tomlString = (value: string): string => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+
+/**
+ * The jj config this plugin adds, as `jj config path --user` paths expect: one file, one key, the user's files
+ * untouched. This file is last in `JJ_CONFIG`, so it would replace whatever `templates.commit_trailers` the user's own
+ * config sets; their template is therefore carried inside ours and the thread trailer appended after it.
+ */
+const configFile = (options: { readonly link: string; readonly user: string }): string => {
+  const own = `"${threadTrailerKey}: ${options.link}"`
+  const trailers = options.user === '' ? own : `(${options.user}) ++ "\\n" ++ ${own}`
+  return `[templates]\ncommit_trailers = ${tomlString(trailers)}\n`
+}
 
 /** What `installation.info` answers, as far as the link needs it. */
 const InstallationInfo = Schema.Struct({ did: Schema.String })
@@ -85,6 +97,12 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
    */
   let userPaths: Option.Option<ReadonlyArray<string>> | undefined
 
+  /**
+   * The user's own `templates.commit_trailers`, as jj prints the template source, asked once per generation for the same
+   * reason and in the same place. Empty when they set none, which is the common case.
+   */
+  let userTrailers: string | undefined
+
   const basePaths = (cwd: string, environment: Readonly<Record<string, string>>) =>
     Effect.gen(function* () {
       // jj reports the paths it would load, so an inherited JJ_CONFIG comes back as its own list.
@@ -115,6 +133,17 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
       return discovered
     })
 
+  const trailersOf = (cwd: string) =>
+    Effect.gen(function* () {
+      if (userTrailers !== undefined) return userTrailers
+      const read = yield* options.jj.text(['--ignore-working-copy', 'config', 'get', 'templates.commit_trailers'], { cwd }).pipe(Effect.orElseSucceed(() => ''))
+      const value = read.trim()
+      yield* Effect.sync(() => {
+        userTrailers = value
+      })
+      return value
+    })
+
   const installationDid = Effect.gen(function* () {
     const kernel = yield* Kernel
     const known = yield* Effect.option(kernel.operation(installationInfoId))
@@ -125,13 +154,13 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
   })
 
   /** The file for one thread, written before the shell starts and reused while it is there: jj reads it on every command. */
-  const fileFor = (thread: string, link: string) => {
+  const fileFor = (thread: string, contents: string) => {
     if (options.directory === undefined) return Effect.succeed(Option.none<string>())
     const file = options.path.join(options.directory, fileName(thread))
     return Effect.gen(function* () {
       const there = yield* options.fs.exists(file).pipe(Effect.orElseSucceed(() => false))
       if (there) return Option.some(file)
-      return yield* options.fs.writeFileString(file, configFile(link)).pipe(
+      return yield* options.fs.writeFileString(file, contents).pipe(
         Effect.as(Option.some(file)),
         Effect.orElseSucceed(() => Option.none<string>()),
       )
@@ -154,7 +183,7 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
       if (!safeLink.test(link)) return environment
       const paths = yield* basePaths(value.path, environment)
       if (Option.isNone(paths)) return environment
-      const file = yield* fileFor(thread, link)
+      const file = yield* fileFor(thread, configFile({ link, user: yield* trailersOf(value.path) }))
       if (Option.isNone(file)) return environment
       // Appended last, so this key wins over a user who sets it, while every other key of theirs still applies.
       return { ...environment, JJ_CONFIG: [...paths.value, file.value].join(':') }
