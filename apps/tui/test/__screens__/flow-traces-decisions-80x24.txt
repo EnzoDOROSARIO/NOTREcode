@@ -8,7 +8,7 @@
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [esc] close                                                              │ │
+│ │ [⏎] Details  [esc] close                                                 │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │
@@ -21,4 +21,4 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>                      esc close · ↑↓ move
+ local  ● idle  default  pair <lease>          esc close · ↑↓ move · ⏎ Details
