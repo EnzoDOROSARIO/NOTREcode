@@ -3,9 +3,8 @@
 // diagram by storing it with artifacts.put (`text` + `mediaType: "text/html"` or `"text/vnd.mermaid"`); the card under
 // that tool row draws it in a sandboxed frame: an opaque origin that cannot reach the page, the kernel or the user's
 // cookies. HTML gets no network at all; a diagram may load only the pinned Mermaid build, and shows its source until
-// (or unless) that loads. Any other artifact draws nothing here. An Effect UI component on a page with the plugin UI
-// API v2, the Foldkit body on an older page.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// (or unless) that loads. Any other artifact draws nothing here.
+export default api => effectUi(api)
 
 const mermaidModule = 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs'
 
@@ -117,50 +116,4 @@ const effectUi = api => {
     },
   })
   return { component: View.pipe(api.ui.Component.provide([load])), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const { Card, State, cardFor } = cards(api)
-  const Input = Schema.Struct({ threadId: Schema.String, callId: Schema.String })
-  const Message = api.defineMessageUnion({ Loaded: { card: Schema.NullOr(Card) }, Failed: { error: Schema.String } })
-
-  const Load = api.Command.define('ArtifactCardLoad', {
-    args: { threadId: Schema.String, callId: Schema.String },
-    messages: [Message.Loaded, Message.Failed],
-    execute: ({ threadId, callId }) =>
-      Effect.map(cardFor(threadId, callId), result => ('error' in result ? Message.Failed({ error: result.error }) : Message.Loaded({ card: result.card }))),
-  })
-
-  const view = api.defineView((state, _input, h) => {
-    const card = state.card
-    if (card === null)
-      return state.error === null
-        ? h.span([h.DataAttribute('artifact-card', 'none')], [])
-        : h.p([h.Role('alert'), h.DataAttribute('artifact-card', 'failed')], [state.error])
-    return h.figure(
-      [h.DataAttribute('artifact-card', card.kind), h.Style(figureStyle)],
-      [
-        h.iframe(
-          [
-            h.Title(card.title),
-            h.Sandbox('allow-scripts'),
-            h.Srcdoc(card.kind === 'html' ? htmlDocument(card.source) : mermaidDocument(card.source)),
-            h.Style(frameStyle(card.kind)),
-          ],
-          [],
-        ),
-        h.figcaption([h.Style(captionStyle)], [caption(card)]),
-      ],
-    )
-  })
-
-  return api.hosted({
-    State,
-    Message,
-    Input,
-    init: input => [{ card: null, error: null }, [Load({ threadId: input.threadId, callId: input.callId })]],
-    update: (state, message) => (message._tag === 'Loaded' ? { model: { card: message.card, error: null } } : { model: { ...state, error: message.error } }),
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

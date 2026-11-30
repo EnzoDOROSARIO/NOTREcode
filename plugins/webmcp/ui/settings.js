@@ -1,8 +1,7 @@
 // Settings › WebMCP: the MCP-B polyfill switch. A browser without native WebMCP (`document.modelContext`) registers the
 // page's tools only when it opts into the polyfill, and that opt-in is this browser's own `localStorage` entry, so this
 // section runs in the page (a plugin module), not in a sandboxed frame. The key is `polyfillKey` in src/contracts.ts.
-// An Effect UI component on a page with the plugin UI API v2, the Foldkit body on an older page.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+export default api => effectUi(api)
 
 const key = 'maocode.webmcp.polyfill'
 const storage = () => globalThis.localStorage
@@ -76,48 +75,4 @@ const effectUi = api => {
   })
 
   return { component: Section.pipe(api.ui.Component.provide(services)), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema } = api
-  const State = Schema.Struct({ toggles: Schema.Number })
-  const Input = Schema.Struct({})
-  const Message = api.defineMessageUnion({ Toggled: {} })
-
-  const view = api.defineView((state, _input, h) => {
-    const on = optedIn()
-    const builtIn = native()
-    const note = noteOf(state, on, builtIn)
-    return h.div(
-      [h.DataAttribute('webmcp-settings', on ? 'on' : 'off')],
-      [
-        h.label(
-          [h.Style(rowStyle)],
-          [
-            h.input([
-              h.Id('webmcp-polyfill'),
-              h.Type('checkbox'),
-              h.Role('switch'),
-              h.Checked(on),
-              h.Disabled(builtIn),
-              h.AriaChecked(on),
-              h.OnChange(() => Message.Toggled()),
-              h.Style(switchStyle),
-            ]),
-            h.span([], [label]),
-          ],
-        ),
-        note === null ? null : h.p([h.Id('webmcp-polyfill-note'), h.Style(noteStyle)], [note]),
-      ],
-    )
-  })
-
-  return api.hosted({
-    State,
-    Message,
-    Input,
-    init: () => ({ toggles: 0 }),
-    update: state => (flip() ? { model: { toggles: state.toggles + 1 } } : { model: state }),
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

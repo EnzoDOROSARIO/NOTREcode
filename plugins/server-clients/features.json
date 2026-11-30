@@ -73,13 +73,13 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/server-clients/test/ui.test.ts",
-          "test": "the chip stays hidden with nothing remote connected, shows \"<remote> remote \u00b7 <turns> running\" with two remote sessions and one turn"
+          "file": "plugins/server-clients/test/clients-ui.test.ts",
+          "test": "the chip shows \"<remote> remote \u00b7 <turns> running\" with two remote sessions and one turn, and lists them on click"
         },
         {
           "kind": "unit",
-          "file": "plugins/server-clients/test/ui.test.ts",
-          "test": "the panel lists who, what client, where, since when and the in-flight calls, and two instances keep their own tab"
+          "file": "plugins/server-clients/test/clients-ui.test.ts",
+          "test": "the panel lists who, what client, where and the in-flight calls, two instances keep their own tab, and History reads closed sessions"
         },
         {
           "kind": "system",

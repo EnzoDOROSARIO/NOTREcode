@@ -2,9 +2,8 @@
 // when. The slot passes { threadId }; the chip heartbeats presence.watch every heartbeatMillis the answer names, and
 // each answer is the current view, so the chip needs no subscription. A hidden tab or a page being unloaded leaves
 // (presence.leave) and stops heartbeating; showing the tab again watches at once. Closing the thread stops the
-// heartbeats and the lease expires on its own. An Effect UI component on a page with the plugin UI API v2, the Foldkit
-// body on an older page; both share the calls, the visibility wait and one transition per message.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// heartbeats and the lease expires on its own.
+export default api => effectUi(api)
 
 const newSession = () => {
   const bytes = new Uint8Array(8)
@@ -268,92 +267,4 @@ const effectUi = api => {
     },
   })
   return { component: Chip.pipe(api.ui.Component.provide(services)), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const { View, State, watch, leave, visibility, started, transition } = presence(api)
-  const Input = Schema.Struct({ threadId: Schema.String })
-  const Message = api.defineMessageUnion(messageFields(Schema, View))
-
-  const Watch = api.Command.define('PresenceWatch', {
-    args: { threadId: Schema.String, session: Schema.String, delayMillis: Schema.Number },
-    messages: [Message.Seen, Message.Failed],
-    execute: ({ threadId, session, delayMillis }) =>
-      Effect.map(watch(threadId, session, delayMillis), seen => ('error' in seen ? Message.Failed({ error: seen.error }) : Message.Seen({ view: seen.view }))),
-  })
-  const Leave = api.Command.define('PresenceLeave', {
-    args: { threadId: Schema.String, session: Schema.String },
-    messages: [Message.Left],
-    execute: ({ threadId, session }) => Effect.as(leave(threadId, session), Message.Left()),
-  })
-  const AwaitVisibility = api.Command.define('PresenceAwaitVisibility', {
-    args: { hidden: Schema.Boolean },
-    messages: [Message.Hidden, Message.Shown],
-    execute: ({ hidden }) => Effect.map(visibility(hidden), flip => (flip === 'hidden' ? Message.Hidden() : Message.Shown())),
-  })
-  const commandOf = (threadId, session, run) =>
-    run._tag === 'Watch'
-      ? Watch({ threadId, session, delayMillis: run.delayMillis })
-      : run._tag === 'Leave'
-        ? Leave({ threadId, session })
-        : AwaitVisibility({ hidden: run.hidden })
-
-  const view = api.defineView((state, _input, h) => {
-    if (state.error !== null) return h.span([h.DataAttribute('presence', 'error'), h.Role('status'), h.Title(state.error)], [])
-    const others = state.view === null ? [] : othersOf(state.view)
-    if (others.length === 0) return h.span([h.DataAttribute('presence', 'alone')], [])
-    const people = distinct(others)
-    const count = `${state.view.watching} watching`
-    const names = people.map(labelOf).join(', ')
-    return h.div(
-      [h.DataAttribute('presence', 'watching'), h.Style({ position: 'relative', display: 'inline-block' })],
-      [
-        h.button(
-          [h.Type('button'), h.AriaExpanded(state.open), h.AriaLabel(`${count}: ${names}`), h.Title(names), h.OnClick(Message.Toggled()), h.Style(chipStyle)],
-          [
-            h.span(
-              [h.AriaHidden(true), h.Style({ display: 'inline-flex', paddingLeft: '6px' })],
-              people.slice(0, 3).map(watcher => h.span([h.Style(avatarStyle(watcher.stale))], [initials(watcher)])),
-            ),
-            people.length > 3 ? h.span([h.AriaHidden(true)], [`+${people.length - 3}`]) : null,
-            h.span([], [count]),
-          ],
-        ),
-        state.open
-          ? h.ul(
-              [h.AriaLabel('Watching this thread'), h.Style(listStyle)],
-              others.map(watcher =>
-                h.li(
-                  [h.DataAttribute('kind', watcher.kind), h.Style(rowStyle(watcher.stale))],
-                  [
-                    h.span([h.AriaHidden(true), h.Style({ ...avatarStyle(watcher.stale), marginLeft: '0' })], [initials(watcher)]),
-                    h.span([h.Style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' })], [labelOf(watcher)]),
-                    h.span(
-                      [h.Style({ color: 'var(--mao-color-fg-muted)' })],
-                      [[watcher.kind, watcher.via, watcher.stale ? `away ${age(watcher.ageMillis)}` : ''].filter(Boolean).join(' · ')],
-                    ),
-                  ],
-                ),
-              ),
-            )
-          : null,
-      ],
-    )
-  })
-
-  return api.hosted({
-    State,
-    Message,
-    Input,
-    init: input => {
-      const state = started()
-      return [state, [Watch({ threadId: input.threadId, session: state.session, delayMillis: 0 }), AwaitVisibility({ hidden: false })]]
-    },
-    update: (state, message, input) => {
-      const next = transition(state, message)
-      return { model: next.state, commands: next.run.map(run => commandOf(input.threadId, next.state.session, run)) }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

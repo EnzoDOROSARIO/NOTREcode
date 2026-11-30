@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { css } from '@maocode/design'
 import { defineOperation } from '@maocode/kernel'
 import { type IslandModule, IslandParams } from '@maocode/web-plugin'
-import type { PluginModuleApiV2, PluginModuleEffectUi } from '@maocode/web-plugin/module'
+import type { PluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { PluginUrl } from '@maocode/web-plugin/url'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { type UiContribution, uiModule, UiModuleUnavailable } from '../contracts.ts'
@@ -35,7 +35,7 @@ export interface PluginSharedApi {
 }
 
 /** What a `Module` body receives: the shared API and the Effect UI namespaces it draws with. */
-type PluginUiApiV2 = PluginSharedApi & PluginModuleApiV2
+type PluginUiApi = PluginSharedApi & PluginModuleEffectUi
 
 /** The page's half of the plugin UI API: Effect UI's namespaces for a module, loaded on first use. */
 export interface PluginEffectUi {
@@ -112,7 +112,7 @@ const islandBody = <R>(options: { readonly id: string; readonly island: IslandMo
 }
 
 /** Imports a plugin module from its source text: its default export's `{ component, events }` is the body. */
-const importModuleBody = async (options: { readonly source: string; readonly name: string; readonly api: PluginUiApiV2 }): Promise<Body<IslandParams>> => {
+const importModuleBody = async (options: { readonly source: string; readonly name: string; readonly api: PluginUiApi }): Promise<Body<IslandParams>> => {
   const module: unknown = await import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(options.source)}`)
   if (typeof module !== 'object' || module === null || !('default' in module) || typeof module.default !== 'function')
     throw new UiModuleUnavailable({
@@ -346,9 +346,7 @@ const registerContributions = <R>(options: {
         // entry and the upgrade.
         if (effectUi === undefined) return Promise.reject(new Error(`this page cannot host the module ${name}: update the web app`))
         return Promise.all([read(entry.plugin, source.path), effectUi.load()]).then(([text, namespaces]) =>
-          importModuleBody({ source: text, name, api: { ...shared, version: 2, ...namespaces } }).then(island =>
-            islandBody({ id: entry.id, island, search }),
-          ),
+          importModuleBody({ source: text, name, api: { ...shared, ...namespaces } }).then(island => islandBody({ id: entry.id, island, search })),
         )
       }
       case 'Frame':

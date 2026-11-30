@@ -1,9 +1,8 @@
 // Settings › Notifications: Web Push for this browser or installed app. The opt-in is per device (the browser mints the
 // subscription), so this section is a page module: it needs `Notification` and `navigator.serviceWorker`, which a
 // sandboxed frame does not have. Turning it on stores the subscription through `push.subscribe`, and the server sends
-// to it from the inbox's delivery tap. An Effect UI component on a page with the plugin UI API v2, the Foldkit body on
-// an older page; both share the reads, the writes and one transition per message.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// to it from the inbox's delivery tap.
+export default api => effectUi(api)
 
 const unsupported = () => typeof globalThis.Notification === 'undefined' || globalThis.navigator?.serviceWorker === undefined || !('PushManager' in globalThis)
 
@@ -199,66 +198,4 @@ const effectUi = api => {
   })
 
   return { component: Section.pipe(api.ui.Component.provide(services)), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const push = pushOf(api)
-  const Input = Schema.Struct({})
-  const Message = api.defineMessageUnion(push.messageFields)
-
-  const commandOf = (name, call) =>
-    api.Command.define(name, {
-      args: {},
-      messages: [Message.Ready, Message.Done, Message.Failed],
-      execute: () => Effect.map(push.calls[call](), answer => push.messageOf(Message, answer)),
-    })
-  const commands = {
-    read: commandOf('PushReadStatus', 'read'),
-    subscribe: commandOf('PushSubscribe', 'subscribe'),
-    unsubscribe: commandOf('PushUnsubscribe', 'unsubscribe'),
-  }
-
-  const view = api.defineView((state, _input, h) => {
-    const on = state.subscribed
-    return h.div(
-      [h.DataAttribute('push-settings', on ? 'on' : 'off')],
-      [
-        h.p([h.Id('push-status'), h.Role('status'), h.Style(statusStyle)], [statusLine(state)]),
-        h.label(
-          [h.Style({ ...rowStyle, opacity: state.supported ? '1' : '0.6' })],
-          [
-            h.input([
-              h.Id('push-toggle'),
-              h.Type('checkbox'),
-              h.Role('switch'),
-              h.Checked(on),
-              h.Disabled(!state.supported || state.busy || state.permission === 'denied'),
-              h.AriaChecked(on),
-              h.OnChange(() => {
-                push.askPermission(state)
-                return Message.Toggled()
-              }),
-              h.Style(switchStyle),
-            ]),
-            h.span([], ['Push notifications on this device']),
-          ],
-        ),
-        state.error === null ? null : h.p([h.Id('push-error'), h.Role('alert'), h.Style(noteStyle)], [state.error]),
-        state.notice === null ? null : h.p([h.Id('push-notice'), h.Style(noteStyle)], [state.notice]),
-      ],
-    )
-  })
-
-  return api.hosted({
-    State: push.State,
-    Message,
-    Input,
-    init: () => [push.started(), [commands.read({})]],
-    update: (state, message) => {
-      const next = push.transition(state, message)
-      return { model: next.state, commands: next.run.map(call => commands[call]({})) }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

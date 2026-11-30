@@ -1,8 +1,8 @@
 // Start time and duration beside each tool row (timeline.tool.meta), reimplementing @dshfiles/tool-meta's meta line
 // (MIT, React): "14:02:11 · 1.2s", or "14:02:11 · running" until the call ends. The slot passes { threadId, callId };
 // every row of a thread shares one turns.timing read (cached a few seconds), and a running call reads again every 2 s
-// until it ends. An Effect UI component on a page with the plugin UI API v2, the Foldkit body on an older page.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// until it ends.
+export default api => effectUi(api)
 
 const fresh = 3_000
 
@@ -90,37 +90,4 @@ const effectUi = api => {
     },
   })
   return { component: Meta.pipe(api.ui.Component.provide([load])), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const { Timing, timingOf } = timings(api)
-  const State = Schema.Struct({ timing: Schema.NullOr(Timing), tries: Schema.Number })
-  const Input = Schema.Struct({ threadId: Schema.String, callId: Schema.String })
-  const Message = api.defineMessageUnion({ Loaded: { timing: Schema.NullOr(Timing) } })
-
-  const Load = api.Command.define('ToolTimingLoad', {
-    args: { threadId: Schema.String, callId: Schema.String, delayMs: Schema.Number },
-    messages: [Message.Loaded],
-    execute: ({ threadId, callId, delayMs }) => Effect.map(timingOf(threadId, callId, delayMs), timing => Message.Loaded({ timing })),
-  })
-
-  const view = api.defineView((state, _input, h) => {
-    const meta = metaOf(state.timing)
-    if (meta === null) return h.span([h.DataAttribute('tool-timing', 'empty')], [])
-    return h.span([h.DataAttribute('tool-timing', meta.state), h.Title(meta.title)], [meta.text])
-  })
-
-  return api.hosted({
-    State,
-    Message,
-    Input,
-    init: input => [{ timing: null, tries: 0 }, [Load({ threadId: input.threadId, callId: input.callId, delayMs: 0 })]],
-    update: (state, message, input) => {
-      const timing = message.timing
-      const tries = state.tries + 1
-      return { model: { timing, tries }, commands: readsAgain(timing, tries) ? [Load({ threadId: input.threadId, callId: input.callId, delayMs: 2_000 })] : [] }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

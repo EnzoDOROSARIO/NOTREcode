@@ -1,0 +1,177 @@
+// @vitest-environment happy-dom
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
+import { makeServerClientsPlugin, ServerConnections } from '@maocode/server-clients'
+import { node } from '@maocode/storage-sqlite/node'
+import { makeConnectionRegistry } from '@maocode/transport'
+import { Deferred, Duration, Effect, Layer, Option, Schedule, Schema } from 'effect'
+import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
+import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
+
+/**
+ * The `server-clients` web surface on the plugin UI API v2, mounted as the page mounts it: the status-bar chip and the
+ * Clients panel, against the real plugin and a real `ConnectionRegistry` through the page's `invokeById` path. The
+ * producer's declarations are asserted in `ui.test.ts`.
+ */
+
+const alice = human('alice')
+
+const database = Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)
+
+type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
+type Kernel = Effect.Success<ReturnType<typeof makeKernel>>
+
+const chip = { slot: 'statusbar.items', id: 'server-clients.remote', module: 'ui/clients-chip.js' }
+const panel = { id: 'server-clients.clients', module: 'ui/clients-panel.js' }
+
+const surfaceOf = (invokeById: InvokeById) =>
+  pluginSlots({ plugin: 'server-clients', folder: 'plugins/server-clients', modules: [chip, panel], fixtures: [], invokeById })
+
+/** The real plugin, its own UI off (the modules under test are served by the fixture), on `registry`'s sessions. */
+const kernelOn = (registry: Effect.Success<ReturnType<typeof makeConnectionRegistry>>) =>
+  makeKernel([makeServerClientsPlugin({ panel: false })]).pipe(Effect.provideService(ServerConnections, registry))
+
+/** The page's call by operation id, as the signed-in owner: an `@admin` token on a serving installation. */
+const asOwner =
+  (kernel: Kernel): InvokeById =>
+  (operation, input) =>
+    kernel.invokeEncoded(operation, input).pipe(withInvocation(alice))
+
+/** Two remote sessions (relay is always remote) and one loopback web session; the first holds an agent turn in flight. */
+const openRemoteSessions = (registry: Effect.Success<ReturnType<typeof makeConnectionRegistry>>) => {
+  const first = registry.open({
+    id: 'relay-a',
+    transport: 'relay',
+    participant: { id: 'alice', kind: 'human' },
+    client: { kind: 'web', name: 'maocode web', host: 'mac-studio' },
+    remoteAddress: 'relay:did:a',
+  })
+  const second = registry.open({
+    id: 'relay-b',
+    transport: 'relay',
+    participant: { id: 'bob', kind: 'human' },
+    client: { kind: 'cli', name: 'mao', host: 'worker-a', user: 'bob' },
+    remoteAddress: 'relay:did:b',
+  })
+  registry.open({ id: 'web', transport: 'websocket', participant: { id: 'owner', kind: 'human' }, remoteAddress: '127.0.0.1' })
+  first.started({ requestId: 's1', operation: 'agent.run', kind: 'invoke', input: { thread: 't1' } })
+  return { first, second }
+}
+
+/** What a page whose token lacks `@admin` gets back: the transport's wire error, not a silently empty answer. */
+const denied =
+  (asked: Deferred.Deferred<void>): InvokeById =>
+  () =>
+    Effect.andThen(
+      Deferred.succeed(asked, undefined),
+      Effect.fail({
+        _tag: 'OperationDenied',
+        operationId: 'server.clients',
+        required: '@admin',
+        message: 'server.clients needs @admin',
+        hint: 'Add "@admin" to server.expose for this token.',
+      }),
+    )
+
+const History = Schema.Struct({ sessions: Schema.Array(Schema.Struct({ id: Schema.String, closedAt: Schema.NullOr(Schema.Number) })) })
+const closedOf = (answer: unknown) =>
+  Option.match(Schema.decodeUnknownOption(History)(answer), { onNone: () => [], onSome: history => history.sessions.filter(row => row.closedAt !== null) })
+
+const click = (element: Element) => {
+  if (element instanceof HTMLElement) element.click()
+}
+
+describe('server clients web surface on Effect UI', () => {
+  it.live('the chip stays hidden with nothing remote connected', () =>
+    Effect.gen(function* () {
+      const quiet = yield* makeConnectionRegistry()
+      quiet.open({ id: 'web', transport: 'websocket', participant: { id: 'owner', kind: 'human' }, remoteAddress: '127.0.0.1' })
+      const kernel = yield* kernelOn(quiet)
+      const asked = yield* Deferred.make<void>()
+      const surface = yield* surfaceOf((operation, input) => asOwner(kernel)(operation, input).pipe(Effect.ensuring(Deferred.succeed(asked, undefined))))
+      const shown = yield* surface.mount(chip, {})
+      yield* Deferred.await(asked)
+      yield* appeared(shown, '[data-server-clients="hidden"]')
+      assert.isNull(shown.querySelector('[data-server-clients="chip"]'), 'nothing remote connected: the status bar shows nothing')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('the chip shows "<remote> remote · <turns> running" with two remote sessions and one turn, and lists them on click', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* kernelOn(registry)
+      openRemoteSessions(registry)
+      const surface = yield* surfaceOf(asOwner(kernel))
+      const shown = yield* surface.mount(chip, {})
+      const button = yield* appeared(shown, '[data-server-clients="chip"] button', '2 remote · 1 running')
+      click(button)
+      yield* appeared(shown, 'ul[aria-label="Connected clients"] [data-server-client="web"]')
+      assert.lengthOf(shown.querySelectorAll('[data-server-client]'), 3, 'two remote sessions and the page itself')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('the chip renders nothing when the caller lacks @admin', () =>
+    Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>()
+      const surface = yield* surfaceOf(denied(asked))
+      const shown = yield* surface.mount(chip, {})
+      yield* Deferred.await(asked)
+      yield* appeared(shown, '[data-server-clients="hidden"][role="status"]')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live(
+    'the panel lists who, what client, where and the in-flight calls, two instances keep their own tab, and History reads closed sessions',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        const kernel = yield* kernelOn(registry)
+        const { first, second } = openRemoteSessions(registry)
+        const surface = yield* surfaceOf(asOwner(kernel))
+        const one = yield* surface.mount(panel, {})
+        const two = yield* surface.mount(panel, {})
+        yield* appeared(one, '[data-server-clients-state="count"]', '3 connected · 2 remote · 1 running')
+        yield* appeared(two, '[data-server-clients-state="count"]', '3 connected · 2 remote · 1 running')
+        const aliceRow = yield* appeared(one, '[data-server-client="relay-a"]')
+        assert.include(aliceRow.textContent, 'maocode web as alice')
+        assert.include(aliceRow.textContent, 'mac-studio')
+        assert.strictEqual(aliceRow.querySelector('[data-call]')?.textContent, 'agent.run · thread t1')
+        const pageRow = yield* appeared(one, '[data-server-client="web"]')
+        assert.include(pageRow.textContent, '127.0.0.1', 'a client that did not say what it is shows its address')
+
+        // A closed session is in the history the tab reads, once the plugin's queue wrote its row.
+        first.close()
+        second.close()
+        yield* kernel.invokeEncoded('server.history', { limit: 50 }).pipe(
+          withInvocation(alice),
+          Effect.repeat({
+            until: answer => closedOf(answer).length === 2,
+            schedule: Schedule.spaced(Duration.millis(10)),
+          }),
+          Effect.timeout(Duration.seconds(5)),
+        )
+
+        // Switching one instance to History leaves the other on the live tab (rule 7).
+        click(yield* appeared(one, 'button[role="tab"]', 'History'))
+        yield* appeared(one, '[data-server-clients-panel="history"] [data-server-client="relay-b"]')
+        const closed = [...one.querySelectorAll('[data-server-client]')]
+          .filter(row => row.textContent?.includes(' · closed'))
+          .map(row => row.getAttribute('data-server-client'))
+        assert.deepStrictEqual(closed.sort(), ['relay-a', 'relay-b'], 'both closed remote sessions are in the history tab; the open page session is not closed')
+        assert.isNotNull(two.querySelector('[data-server-clients-panel="live"]'), 'the untouched instance still shows the live list')
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    // SQLite writes through the plugin's queue, so the history tab waits for the rows a close records.
+    15_000,
+  )
+
+  it.live('a denied panel says how to recover instead of showing an empty list', () =>
+    Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>()
+      const surface = yield* surfaceOf(denied(asked))
+      const shown = yield* surface.mount(panel, {})
+      yield* appeared(shown, '[data-server-clients-state="error"]', 'Add "@admin" to server.expose for this token, or run mao server clients on the server.')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})

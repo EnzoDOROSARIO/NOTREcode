@@ -183,11 +183,11 @@ describe('secrets.list', () => {
               icon: 'key',
               source: { _tag: 'Module', path: 'ui/secrets.js', version: 2 },
             })
-            // The page reads the module the runtime serves over `ui.module`; it declares itself a v2 body, so its
-            // scene (`secrets-ui-v2.test.ts`) mounts the island with its reads answered.
+            // The page reads the module the runtime serves over `ui.module`; `secrets-ui-v2.test.ts` mounts the island it
+            // answers with its reads answered.
             const served = yield* kernel.invoke(uiModule, { plugin: 'secrets', path: 'ui/secrets.js' })
             assert.strictEqual(served.contentType, 'text/javascript')
-            assert.include(served.source, 'api.version === 2')
+            assert.include(served.source, 'export default')
           }),
         })
       }).pipe(Effect.provide(platform)),

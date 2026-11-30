@@ -1,10 +1,9 @@
 // The ask-the-user card under a `questions.ask` tool row (timeline.card:questions.ask), reimplementing the question
 // composer of @dshfiles/user-questions and the sandboxed preview of @dshfiles/html-render (MIT, React): the question,
-// its options as toggles, an optional typed answer, Submit and Skip, and the preview HTML in a sandboxed frame
-// (scripts allowed, no same origin, no network). The slot passes { threadId, callId }. Answering stays a person's
-// click: nothing here answers on its own. An Effect UI component on a page with the plugin UI API v2, the Foldkit body
-// on an older page.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// its options as toggles, an optional typed answer, Submit and Skip, and the preview HTML in a sandboxed frame (scripts
+// allowed, no same origin, no network). The slot passes { threadId, callId }. Answering stays a person's click: nothing
+// here answers on its own.
+export default api => effectUi(api)
 
 const shapes = api => {
   const { Schema } = api
@@ -210,130 +209,4 @@ const effectUi = api => {
     },
   })
   return { component: Card.pipe(api.ui.Component.provide([load, answer])), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema } = api
-  const { Question, State, decodeQuestion } = shapes(api)
-  const Input = Schema.Struct({ threadId: Schema.String, callId: Schema.String })
-  const Message = api.defineMessageUnion({
-    Loaded: { question: Question },
-    Failed: { error: Schema.String },
-    Toggled: { label: Schema.String },
-    Typed: { text: Schema.String },
-    Submitted: {},
-    Skipped: {},
-  })
-
-  const settle = (effect, what) =>
-    api.Effect.map(settled(api, decodeQuestion, effect, what), result =>
-      'question' in result ? Message.Loaded({ question: result.question }) : Message.Failed({ error: result.error }),
-    )
-  const Load = api.Command.define('QuestionLoad', {
-    args: { threadId: Schema.String, callId: Schema.String },
-    messages: [Message.Loaded, Message.Failed],
-    execute: ({ threadId, callId }) => settle(api.invoke('questions.get', { threadId, callId }), 'read'),
-  })
-  const Answer = api.Command.define('QuestionAnswer', {
-    args: { id: Schema.String, selected: Schema.Array(Schema.String), custom: Schema.String },
-    messages: [Message.Loaded, Message.Failed],
-    execute: input => settle(api.invoke('questions.answer', answerInput(input)), 'answered'),
-  })
-
-  const view = api.defineView((state, _input, h) => {
-    const question = state.question
-    if (question === null)
-      return h.section([h.DataAttribute('question', 'loading'), h.Style(box)], [state.error === null ? 'Question…' : h.p([h.Role('alert')], [state.error])])
-    const done = answered(question)
-    return h.section(
-      [h.DataAttribute('question', question.status), h.AriaLabel('Question from the agent'), h.Style(box)],
-      [
-        h.p([h.Style({ margin: '0 0 8px', fontWeight: '600', whiteSpace: 'pre-wrap' })], [question.question]),
-        question.preview === null
-          ? null
-          : h.iframe([h.Title('Preview'), h.Sandbox('allow-scripts'), h.Srcdoc(previewDocument(question.preview)), h.Style(previewStyle)], []),
-        done !== null
-          ? h.p([h.DataAttribute('answer', '')], [done])
-          : h.div(
-              [h.Role(question.multiSelect ? 'group' : 'radiogroup'), h.AriaLabel('Choices')],
-              [
-                ...question.options.map(option =>
-                  h.button(
-                    [
-                      h.Type('button'),
-                      h.AriaPressed(state.selected.includes(option.label)),
-                      h.OnClick(Message.Toggled({ label: option.label })),
-                      h.Style(choice(state.selected.includes(option.label))),
-                    ],
-                    [
-                      h.strong([], [option.label]),
-                      option.description === undefined
-                        ? null
-                        : h.span([h.Style({ display: 'block', color: 'var(--mao-color-fg-muted)' })], [option.description]),
-                    ],
-                  ),
-                ),
-                question.allowCustom
-                  ? h.textarea(
-                      [
-                        h.AriaLabel('Your answer'),
-                        h.Placeholder(question.options.length === 0 ? 'Your answer' : 'Or type your own answer'),
-                        h.Value(state.custom),
-                        h.Rows(2),
-                        h.OnInput(text => Message.Typed({ text })),
-                        h.Style(customStyle),
-                      ],
-                      [],
-                    )
-                  : null,
-                h.div(
-                  [h.Style({ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' })],
-                  [
-                    h.button(
-                      [
-                        h.Type('button'),
-                        h.Disabled(state.busy || (state.selected.length === 0 && state.custom.trim() === '')),
-                        h.OnClick(Message.Submitted()),
-                        h.Style(action),
-                      ],
-                      [state.busy ? 'Sending…' : 'Answer'],
-                    ),
-                    h.button([h.Type('button'), h.Disabled(state.busy), h.OnClick(Message.Skipped()), h.Style(action)], ['Skip']),
-                  ],
-                ),
-              ],
-            ),
-        state.error === null || question === null ? null : h.p([h.Role('alert')], [state.error]),
-      ],
-    )
-  })
-
-  return api.hosted({
-    State,
-    Message,
-    Input,
-    init: input => [{ question: null, selected: [], custom: '', busy: false, error: null }, [Load({ threadId: input.threadId, callId: input.callId })]],
-    update: (state, message) => {
-      switch (message._tag) {
-        case 'Loaded':
-          return { model: { ...state, question: message.question, busy: false, error: null } }
-        case 'Failed':
-          return { model: { ...state, busy: false, error: message.error } }
-        case 'Toggled':
-          return { model: { ...state, selected: toggled(state, message.label) } }
-        case 'Typed':
-          return { model: { ...state, custom: message.text } }
-        case 'Submitted':
-        case 'Skipped': {
-          if (state.question === null || state.busy) return { model: state }
-          const skip = message._tag === 'Skipped'
-          return {
-            model: { ...state, busy: true, error: null },
-            commands: [Answer({ id: state.question.id, selected: skip ? [] : state.selected, custom: skip ? '' : state.custom })],
-          }
-        }
-      }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

@@ -1,9 +1,8 @@
-// The agent preset of a thread, picked in the thread header (thread.header.actions). The slot passes { threadId };
-// the choices come from agentPresets.list, the current one from agentPresets.resolve, and a pick calls
-// agentPresets.set, which applies from the thread's next turn. "Default" follows the installation default (`inherit`),
-// "No preset" opts the thread out of it (`none`). An Effect UI component on a page with the plugin UI API v2, the
-// Foldkit body on an older page; both share the reads, the save and the choice rules.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// The agent preset of a thread, picked in the thread header (thread.header.actions). The slot passes { threadId }; the
+// choices come from agentPresets.list, the current one from agentPresets.resolve, and a pick calls agentPresets.set,
+// which applies from the thread's next turn. "Default" follows the installation default (`inherit`), "No preset" opts
+// the thread out of it (`none`).
+export default api => effectUi(api)
 
 const inherit = 'inherit'
 const none = 'none'
@@ -138,78 +137,4 @@ const effectUi = api => {
         ),
   })
   return { component: View.pipe(api.ui.Component.provide(services)), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const { Entry, State, load, save } = presets(api)
-  const Input = Schema.Struct({ threadId: Schema.String })
-  const Message = api.defineMessageUnion({
-    Loaded: { presets: Schema.Array(Entry), current: Schema.NullOr(Schema.String), selectedBy: Schema.String },
-    Picked: { value: Schema.String },
-    Saved: {},
-    Failed: { error: Schema.String },
-  })
-
-  const Load = api.Command.define('AgentPresetsLoad', {
-    args: { threadId: Schema.String },
-    messages: [Message.Loaded, Message.Failed],
-    execute: ({ threadId }) =>
-      Effect.map(load(threadId), read =>
-        'error' in read ? Message.Failed({ error: read.error }) : Message.Loaded({ presets: read.presets, current: read.current, selectedBy: read.selectedBy }),
-      ),
-  })
-
-  const Save = api.Command.define('AgentPresetsSave', {
-    args: { threadId: Schema.String, preset: Schema.String },
-    messages: [Message.Saved, Message.Failed],
-    execute: ({ threadId, preset }) =>
-      Effect.map(save(threadId, preset), saved => ('error' in saved ? Message.Failed({ error: saved.error }) : Message.Saved())),
-  })
-
-  const view = api.defineView((state, _input, h) =>
-    h.span(
-      [h.DataAttribute('agent-preset', state.current ?? 'none'), h.Style(rootStyle)],
-      [
-        h.select(
-          [
-            h.AriaLabel('Agent preset for the next turn'),
-            h.Title(titleOf(state)),
-            h.Disabled(state.busy),
-            h.Value(choiceOf(state)),
-            h.OnChange(value => Message.Picked({ value })),
-            h.Style(selectStyle),
-          ],
-          [
-            h.option([h.Value(inherit), h.Selected(choiceOf(state) === inherit)], [defaultLabel(state)]),
-            h.option([h.Value(none), h.Selected(choiceOf(state) === none)], ['No preset']),
-            ...state.presets.map(preset =>
-              h.option([h.Value(preset.id), h.Selected(preset.id === choiceOf(state)), h.Title(preset.description)], [preset.name]),
-            ),
-          ],
-        ),
-        state.error === null ? null : h.span([h.Role('alert'), h.Style(alertStyle)], ['!']),
-      ],
-    ),
-  )
-
-  return api.hosted({
-    State,
-    Message,
-    Input,
-    init: input => [initial, [Load({ threadId: input.threadId })]],
-    update: (state, message, input) => {
-      switch (message._tag) {
-        case 'Loaded':
-          return { model: { ...state, presets: message.presets, current: message.current, selectedBy: message.selectedBy, busy: false, error: null } }
-        case 'Picked':
-          return { model: { ...state, busy: true }, commands: [Save({ threadId: input.threadId, preset: message.value })] }
-        case 'Saved':
-          return { model: state, commands: [Load({ threadId: input.threadId })] }
-        case 'Failed':
-          return { model: { ...state, busy: false, error: message.error } }
-      }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

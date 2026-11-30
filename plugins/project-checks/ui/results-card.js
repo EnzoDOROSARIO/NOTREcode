@@ -1,12 +1,11 @@
 // The check results card under a `checks.run` tool row (timeline.card:checks.run), reimplementing the Vitest results
 // card of @dshfiles/test-runs (MIT, React): one line per check with its status, exit code and duration, the test tally,
-// each file's own result, and each failure with its expected/actual diff and code excerpt. The slot passes
-// { threadId, callId }; the receipt comes from checks.get, "Run again" calls checks.run (a person's click, so it runs
-// only when asked), and "Ask to fix" posts the failure to the thread and starts a turn. An Effect UI component on a
-// page with the plugin UI API v2, the Foldkit body on an older page; both share the shapes, the calls and the rules.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// each file's own result, and each failure with its expected/actual diff and code excerpt. The slot passes { threadId,
+// callId }; the receipt comes from checks.get, "Run again" calls checks.run (a person's click, so it runs only when
+// asked), and "Ask to fix" posts the failure to the thread and starts a turn.
+export default api => effectUi(api)
 
-/** The receipt's shapes, the card's state, its calls and the rule each message follows, for both bodies. */
+/** The receipt's shapes, the card's state, its calls and the rule each message follows. */
 const checksCard = api => {
   const { Schema, Effect } = api
   const Tally = Schema.Struct({ passed: Schema.Number, failed: Schema.Number, skipped: Schema.Number, total: Schema.Number })
@@ -100,7 +99,7 @@ const checksCard = api => {
 
   /**
    * What one message does to the card, and the call it starts, if any: `{ state, run }` with `run` one of `Rerun`,
-   * `AskToFix` (its key and text) or nothing. Both bodies follow it, so a rule lives once.
+   * `AskToFix` (its key and text) or nothing.
    */
   const transition = (state, message) => {
     switch (message._tag) {
@@ -177,7 +176,7 @@ const pre = {
 }
 const fixed = { ...pre, whiteSpace: 'pre' }
 
-/** The card's messages, the same set on both hosts. */
+/** The card's messages. */
 const messageFields = (Schema, Receipt) => ({
   Loaded: { receipt: Receipt },
   Failed: { error: Schema.String },
@@ -378,185 +377,4 @@ const effectUi = api => {
     },
   })
   return { component: View.pipe(api.ui.Component.provide(services)), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const { Receipt, State, initial, load, rerun, askToFix, transition } = checksCard(api)
-  const Input = Schema.Struct({ threadId: Schema.String, callId: Schema.String })
-  const Message = api.defineMessageUnion(messageFields(Schema, Receipt))
-  const loaded = result => ('error' in result ? Message.Failed({ error: result.error }) : Message.Loaded({ receipt: result.receipt }))
-
-  const Load = api.Command.define('ChecksLoad', {
-    args: { threadId: Schema.String, callId: Schema.String },
-    messages: [Message.Loaded, Message.Failed],
-    execute: ({ threadId, callId }) => Effect.map(load(threadId, callId), loaded),
-  })
-  const Rerun = api.Command.define('ChecksRerun', {
-    args: { threadId: Schema.String },
-    messages: [Message.Loaded, Message.Failed],
-    execute: ({ threadId }) => Effect.map(rerun(threadId), loaded),
-  })
-  const AskToFix = api.Command.define('ChecksAskToFix', {
-    args: { threadId: Schema.String, key: Schema.String, text: Schema.String },
-    messages: [Message.Asked, Message.AskFailed],
-    execute: ({ threadId, key, text }) =>
-      Effect.map(askToFix(threadId, key, text), sent =>
-        'error' in sent ? Message.AskFailed({ key: sent.key, error: sent.error }) : Message.Asked({ key: sent.key }),
-      ),
-  })
-
-  const filesView = (h, result) => {
-    const files = result.tests?.byFile ?? []
-    if (files.length === 0) return null
-    const ordered = [...files.filter(file => file.status === 'failed'), ...files.filter(file => file.status !== 'failed')]
-    return h.ul(
-      [h.Style({ listStyle: 'none', margin: '4px 0', padding: '0' })],
-      ordered.map(file =>
-        h.li(
-          [h.DataAttribute('file', file.file), h.Style({ ...row, minHeight: '32px', fontSize: '13px' })],
-          [
-            h.span([h.AriaLabel(file.status), h.Style({ color: file.status === 'failed' ? tone.failed : muted.color })], [fileGlyph[file.status]]),
-            h.span([h.Style({ flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' })], [file.file]),
-            h.span([h.Style(muted)], [`${file.failed}/${file.tests}`]),
-            file.durationMs === null ? null : h.span([h.Style(muted)], [seconds(file.durationMs)]),
-          ],
-        ),
-      ),
-    )
-  }
-
-  const failureView = (h, state, result, failure, index) => {
-    const key = `${result.checkId}:${index}`
-    const asking = state.asking === key
-    const asked = state.asked.includes(key)
-    const diff = failure.diff ?? []
-    const excerpt = failure.excerpt ?? []
-    return h.article(
-      [h.DataAttribute('failure', String(index)), h.Style({ margin: '8px 0', display: 'block' })],
-      [
-        h.header(
-          [h.Style({ display: 'block' })],
-          [
-            h.span([h.Style({ color: tone.failed, fontWeight: '600' })], [`✗ ${failure.name}`]),
-            h.div([h.Style(muted)], [`${failure.file}${failure.location === null ? '' : ` · ${failure.location}`}`]),
-          ],
-        ),
-        failure.message === '' ? null : h.pre([h.Style(pre)], [failure.message]),
-        diff.length === 0
-          ? null
-          : h.pre(
-              [h.Style(fixed), h.AriaLabel('Expected and actual diff')],
-              diff.map(line =>
-                h.div(
-                  [h.DataAttribute('diff', line.kind), h.Style({ color: diffTone[line.kind], display: 'block' })],
-                  [`${diffPrefix[line.kind]}${line.text}`],
-                ),
-              ),
-            ),
-        excerpt.length === 0
-          ? null
-          : h.pre(
-              [h.Style(fixed), h.AriaLabel('Code excerpt')],
-              excerpt.map(line =>
-                h.div(
-                  [h.DataAttribute('excerpt', String(line.line)), h.Style({ display: 'block', fontWeight: line.failing ? '600' : '400' })],
-                  [`${line.failing ? '❯' : ' '} ${line.line}| ${line.text}`],
-                ),
-              ),
-            ),
-        h.button(
-          [
-            h.Type('button'),
-            h.Disabled(asking || asked),
-            h.OnClick(Message.AskedToFix({ checkId: result.checkId, index })),
-            h.Style({ ...action, margin: '4px 0' }),
-          ],
-          [asking ? 'Asking…' : asked ? 'Sent' : 'Ask to fix'],
-        ),
-      ],
-    )
-  }
-
-  const resultView = (h, state, result) => {
-    const open = state.open === result.checkId
-    const tests = result.tests === null ? '' : ` · tests ${result.tests.tests.passed}/${result.tests.tests.total}`
-    const failures = result.tests?.failures ?? []
-    return h.li(
-      [h.DataAttribute('check', result.checkId), h.DataAttribute('status', result.status)],
-      [
-        h.button(
-          [h.Type('button'), h.AriaExpanded(open), h.OnClick(Message.Toggled({ checkId: result.checkId })), h.Style(row)],
-          [
-            h.span([h.AriaLabel(result.status), h.Style({ color: tone[result.status] ?? tone.failed })], [glyph[result.status]]),
-            h.span(
-              [h.Style({ flex: '1' })],
-              [`${result.label}${result.exitCode === null || result.exitCode === 0 ? '' : ` (exit ${result.exitCode})`}${tests}`],
-            ),
-            h.span([h.Style(muted)], [seconds(result.durationMs)]),
-          ],
-        ),
-        open
-          ? h.div(
-              [],
-              [
-                filesView(h, result),
-                ...failures.map((failure, index) => failureView(h, state, result, failure, index)),
-                result.output === '' ? null : h.pre([h.Style(pre)], [result.output]),
-              ],
-            )
-          : null,
-      ],
-    )
-  }
-
-  const view = api.defineView((state, _input, h) => {
-    const receipt = state.receipt
-    return h.section(
-      [h.DataAttribute('project-checks', 'card'), h.AriaLabel('Check results'), h.Style(cardStyle)],
-      [
-        h.div(
-          [h.Style({ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' })],
-          [
-            h.strong(
-              [h.Style({ flex: '1', color: receipt === null ? 'inherit' : tone[receipt.status] })],
-              [
-                receipt === null
-                  ? state.error === null
-                    ? 'Checks…'
-                    : 'Checks unavailable'
-                  : `${glyph[receipt.status]} ${receipt.summary} · ${seconds(receipt.durationMs)}`,
-              ],
-            ),
-            h.button([h.Type('button'), h.Disabled(state.busy), h.OnClick(Message.RanAgain()), h.Style(action)], [state.busy ? 'Running…' : 'Run again']),
-          ],
-        ),
-        state.error === null ? null : h.p([h.Role('alert')], [state.error]),
-        receipt === null
-          ? null
-          : h.ul(
-              [h.Style({ listStyle: 'none', margin: '0', padding: '0' })],
-              receipt.results.map(result => resultView(h, state, result)),
-            ),
-      ],
-    )
-  })
-
-  return api.hosted({
-    State,
-    Message,
-    Input,
-    init: input => [initial, [Load({ threadId: input.threadId, callId: input.callId })]],
-    update: (state, message, input) => {
-      const next = transition(state, message)
-      if (next.run === undefined) return { model: next.state }
-      return {
-        model: next.state,
-        commands: [
-          next.run._tag === 'Rerun' ? Rerun({ threadId: input.threadId }) : AskToFix({ threadId: input.threadId, key: next.run.key, text: next.run.text }),
-        ],
-      }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

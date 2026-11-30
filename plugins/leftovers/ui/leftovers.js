@@ -1,9 +1,8 @@
-// Settings › Leftovers: what the installation no longer needs, grouped by kind, with a checkbox per removable item and a
-// confirmation step before `leftovers.remove` runs. The list is the preview that removal takes ids from, so an item that
-// disappeared meanwhile comes back as "kept" with the reason the owner gave. Blockers are shown inline, never hidden.
-// An Effect UI component on a page with the plugin UI API v2, the Foldkit body on an older page; both share the calls
-// and one transition per message.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// Settings › Leftovers: what the installation no longer needs, grouped by kind, with a checkbox per removable item and
+// a confirmation step before `leftovers.remove` runs. The list is the preview that removal takes ids from, so an item
+// that disappeared meanwhile comes back as "kept" with the reason the owner gave. Blockers are shown inline, never
+// hidden.
+export default api => effectUi(api)
 
 const sectionStyle = { display: 'flex', flexDirection: 'column', gap: '12px', padding: '4px 0' }
 const headerStyle = { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }
@@ -28,7 +27,7 @@ const outcomesStyle = { display: 'flex', flexDirection: 'column', gap: '2px' }
 
 const when = since => (since === null ? '' : new Date(since).toISOString().slice(0, 10))
 
-/** What the section draws from its state, the same on either host. */
+/** What the section draws from its state. */
 const shapeOf = state => {
   const report = state.report
   const removable = report === null ? [] : report.items.filter(item => item.removable)
@@ -276,142 +275,4 @@ const effectUi = api => {
   })
 
   return { component: Section.pipe(api.ui.Component.provide(services)), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema } = api
-  const leftovers = leftoversOf(api)
-  const Input = Schema.Struct({})
-  const Message = api.defineMessageUnion(leftovers.messageFields)
-
-  const Load = api.Command.define('LeftoversLoad', {
-    args: {},
-    messages: [Message.Loaded, Message.Failed],
-    execute: () => leftovers.callOf(Message, { load: true }),
-  })
-  const Remove = api.Command.define('LeftoversRemove', {
-    args: { ids: Schema.Array(Schema.String) },
-    messages: [Message.Removed, Message.Failed],
-    execute: ({ ids }) => leftovers.callOf(Message, { remove: ids }),
-  })
-
-  const itemRow = (h, item, selected) =>
-    h.li(
-      [h.DataAttribute('leftover', item.id), h.Style({ listStyle: 'none' })],
-      [
-        h.label(
-          [h.Style({ ...rowStyle, cursor: item.removable ? 'pointer' : 'default' })],
-          [
-            item.removable
-              ? h.input([h.Type('checkbox'), h.Checked(selected), h.OnChange(() => Message.Toggled({ id: item.id })), h.Style(boxStyle)])
-              : h.span([h.AriaLabel('blocked'), h.Style({ width: '20px' })], ['✗']),
-            h.span(
-              [h.Style({ flex: '1' })],
-              [
-                h.strong([], [item.title]),
-                h.br(),
-                h.span([h.Style(muted)], [item.detail]),
-                item.blocker === null ? null : h.span([h.Style(muted)], [` Blocker: ${item.blocker}`]),
-              ],
-            ),
-            h.span([h.Style(muted)], [when(item.since)]),
-          ],
-        ),
-      ],
-    )
-
-  const kindBlock = (h, state, report, kind) => {
-    const items = itemsOf(report, kind)
-    return h.section(
-      [h.DataAttribute('kind', kind.kind), h.Style(groupStyle)],
-      [
-        h.h4([h.Style(kindTitleStyle)], [kind.kind, h.span([h.Style({ ...muted, fontWeight: 'normal' })], [kindCount(kind)])]),
-        kind.message === null ? null : h.p([h.Style({ ...muted, margin: '0 0 4px' })], [kind.message]),
-        items.length === 0
-          ? null
-          : h.ul(
-              [h.Style({ margin: '0', padding: '0' })],
-              items.map(item => itemRow(h, item, state.selected.includes(item.id))),
-            ),
-      ],
-    )
-  }
-
-  const confirmBlock = (h, state, report, ids) =>
-    h.div(
-      [h.Style(confirmStyle)],
-      [
-        h.p([h.Style({ margin: '0' })], ['Remove these leftovers? This cannot be undone.']),
-        h.ul(
-          [h.Style({ margin: '0', paddingLeft: '20px' })],
-          chosenOf(report, ids).map(item => h.li([], [`${item.title} — ${item.detail}`])),
-        ),
-        h.div(
-          [h.Style(headerStyle)],
-          [
-            h.button([h.Type('button'), h.Disabled(state.busy), h.OnClick(Message.Cancelled()), h.Style(buttonStyle)], ['Cancel']),
-            h.button(
-              [h.Type('button'), h.Disabled(state.busy), h.OnClick(Message.Busy()), h.Style(dangerStyle)],
-              [state.busy ? 'Removing…' : `Remove ${ids.length}`],
-            ),
-          ],
-        ),
-      ],
-    )
-
-  const view = api.defineView((state, _input, h) => {
-    const { report, nothing, noneRemovable } = shapeOf(state)
-    const outcomes = outcomeLines(state, report)
-    return h.section(
-      [h.DataAttribute('leftovers-settings', 'section'), h.AriaLabel('Leftovers'), h.Style(sectionStyle)],
-      [
-        h.div(
-          [h.Style(headerStyle)],
-          [
-            h.strong([h.Style({ flex: '1' })], [report === null ? 'Leftovers…' : `${report.items.length} leftover(s)`]),
-            h.button(
-              [h.Type('button'), h.Disabled(state.busy || state.pending !== null), h.OnClick(Message.Busy()), h.Style(buttonStyle)],
-              [state.busy ? 'Refreshing…' : 'Refresh'],
-            ),
-          ],
-        ),
-        state.error === null ? null : h.p([h.Role('alert'), h.Style(muted)], [state.error]),
-        state.pending !== null && report !== null
-          ? confirmBlock(h, state, report, state.pending)
-          : state.selected.length === 0
-            ? null
-            : h.button(
-                [h.Type('button'), h.Disabled(state.busy), h.OnClick(Message.Asked()), h.Style(dangerStyle)],
-                [`Remove selected (${state.selected.length})`],
-              ),
-        outcomes === null
-          ? null
-          : h.div(
-              [h.Style(outcomesStyle)],
-              outcomes.map(line => h.p([h.Style({ margin: '0' })], [line])),
-            ),
-        report === null
-          ? null
-          : nothing
-            ? h.p([h.Style(muted)], ['Nothing to remove.'])
-            : h.div(
-                [],
-                report.kinds.map(kind => kindBlock(h, state, report, kind)),
-              ),
-        noneRemovable ? h.p([h.Style(muted)], ['Nothing here is removable yet; the blockers above say what to do first.']) : null,
-      ],
-    )
-  })
-
-  return api.hosted({
-    State: leftovers.State,
-    Message,
-    Input,
-    init: () => [leftovers.started(), [Load({})]],
-    update: (state, message) => {
-      const next = leftovers.transition(state, message)
-      return { model: next.state, commands: next.run.map(run => ('remove' in run ? Remove({ ids: run.remove }) : Load({}))) }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

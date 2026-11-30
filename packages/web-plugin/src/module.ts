@@ -1,7 +1,7 @@
 /**
- * The Effect UI half of the plugin UI API v2 (`plans/work/effect-ui-module-v2.md`): what a `Module` body that declares
- * `version: 2` draws with, instead of the Foldkit `hosted` body a v1 page hosts. The namespaces come from the page that
- * imports the module, so a module bundles neither framework.
+ * The Effect UI half of the plugin UI API v2 (`plans/work/effect-ui-module-v2.md`): what a `Module` body, which must
+ * declare `version: 2`, draws with. The namespaces come from the page that imports the module, so a module bundles no
+ * framework.
  */
 import type { IslandParams } from './island.ts'
 
@@ -15,12 +15,4 @@ export interface PluginModuleEffectUi {
    * module holds no import of its own, so it reads them through this tag in a Command (`api.params.useSync(params => …)`).
    */
   readonly params: typeof IslandParams
-}
-
-/**
- * What a v2 module receives on top of the v1 API: the version it may rely on, and the namespaces it draws with. A module
- * built for both hosts asks `api.version === 2` first and answers `api.hosted({...})` on a page without it.
- */
-export interface PluginModuleApiV2 extends PluginModuleEffectUi {
-  readonly version: 2
 }

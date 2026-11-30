@@ -1,9 +1,8 @@
 // "2 remote · 1 running" in the status bar: who else is on this installation's server right now and how many agent
 // turns run. A process that serves no server, or a caller whose token lacks @admin, renders nothing (a denial is not an
 // error in the status bar) and stops asking; otherwise it asks server.clients on a timer and lists the sessions on
-// click, so a phone reads the same answer the Clients panel shows. An Effect UI component on a page with the plugin UI
-// API v2, the Foldkit body on an older page; both share the ask, the timer and one transition per message.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// click, so a phone reads the same answer the Clients panel shows.
+export default api => effectUi(api)
 
 /** How often the chip asks while a session could connect: one in-memory query on the server, no per-call cost. */
 const pollMillis = 3_000
@@ -86,8 +85,7 @@ const clientsOf = api => {
 
   const messageFields = { Seen: { view: View }, Failed: { denied: Schema.Boolean }, Toggled: {} }
 
-  /** `interval` is the body's own poll period: the layout tunes it on a v1 page, a panel param cannot reach the chip. */
-  const transition = (state, message, interval) => {
+  const transition = (state, message) => {
     switch (message._tag) {
       case 'Seen': {
         // Nothing remote and nothing running is not news in the status bar: the chip hides and keeps asking.
@@ -95,7 +93,7 @@ const clientsOf = api => {
         const blocked = !message.view.serving
         return {
           state: { view: visible ? message.view : null, blocked, open: blocked ? false : state.open },
-          run: blocked ? [] : [{ delayMillis: interval }],
+          run: blocked ? [] : [{ delayMillis: pollMillis }],
         }
       }
       case 'Failed':
@@ -143,7 +141,7 @@ const listStyle = {
 const rowStyle = { display: 'flex', flexDirection: 'column', gap: '2px', minHeight: '44px', justifyContent: 'center', paddingBlock: '4px' }
 const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
 
-/** The three lines a session row shows on either host: who it speaks for, where it comes from and what it runs. */
+/** The three lines a session row shows: who it speaks for, where it comes from and what it runs. */
 const rowOf = (session, clients) => ({
   who: [
     [clients.whoOf(session), session.participant.id === '' ? '' : `as ${session.participant.id}`].filter(Boolean).join(' '),
@@ -159,7 +157,7 @@ const effectUi = api => {
   const Message = api.ui.UiSchema.TaggedEnum(clients.messageFields)
   const Events = api.ui.UiSchema.TaggedEnum({})
 
-  /** One timer, one ask: a v2 page has no view input, so the chip keeps its own period. */
+  /** One timer, one ask: the status bar passes the chip no input, so it keeps its own period. */
   class Poll extends api.ui.Command.Service()('server-clients/Poll', { args: { delayMillis: Schema.Number }, success: Message }) {}
   const services = [
     Poll.toLayer(
@@ -172,7 +170,7 @@ const effectUi = api => {
     ),
   ]
   const step = ($, message) => {
-    const next = clients.transition($.model, message, pollMillis)
+    const next = clients.transition($.model, message)
     return $.set(next.state).run(...next.run.map(run => Poll.make({ delayMillis: run.delayMillis })))
   }
 
@@ -226,70 +224,4 @@ const effectUi = api => {
   })
 
   return { component: Chip.pipe(api.ui.Component.provide(services)), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const clients = clientsOf(api)
-  /** `pollMillis` lets the layout (or a test) tune the timer; the shell's status bar passes {}. */
-  const Input = Schema.Struct({ pollMillis: Schema.optionalKey(Schema.Number) })
-  const Message = api.defineMessageUnion(clients.messageFields)
-
-  const Poll = api.Command.define('ServerClientsPoll', {
-    args: { delayMillis: Schema.Number },
-    messages: [Message.Seen, Message.Failed],
-    execute: ({ delayMillis }) =>
-      Effect.andThen(
-        Effect.sleep(delayMillis),
-        Effect.map(clients.ask(), answer => ('view' in answer ? Message.Seen({ view: answer.view }) : Message.Failed({ denied: answer.denied }))),
-      ),
-  })
-  const intervalOf = input => (typeof input.pollMillis === 'number' ? input.pollMillis : pollMillis)
-
-  const view = api.defineView((state, _input, h) => {
-    if (state.blocked) return h.span([h.DataAttribute('server-clients', 'hidden'), h.Role('status')], [])
-    if (state.view === null) return h.span([h.DataAttribute('server-clients', 'hidden')], [])
-    const count = clients.countOf(state.view)
-    const names = clients.namesOf(state.view)
-    return h.div(
-      [h.DataAttribute('server-clients', 'chip'), h.Style({ position: 'relative', display: 'inline-block' })],
-      [
-        h.button(
-          [
-            h.Type('button'),
-            h.AriaExpanded(state.open),
-            h.AriaLabel(`Connected clients: ${count}`),
-            h.Title(names === '' ? count : names),
-            h.OnClick(Message.Toggled()),
-            h.Style(chipStyle),
-          ],
-          [h.span([], [count])],
-        ),
-        state.open
-          ? h.ul(
-              [h.AriaLabel('Connected clients'), h.Style(listStyle)],
-              state.view.clients.map(session => {
-                const row = rowOf(session, clients)
-                return h.li(
-                  [h.DataAttribute('server-client', session.id), h.DataAttribute('kind', session.transport), h.Style(rowStyle)],
-                  [h.span([], [row.who]), h.span([h.Style(metaStyle)], [row.where]), ...row.calls.map(call => h.span([h.Style(metaStyle)], [call]))],
-                )
-              }),
-            )
-          : null,
-      ],
-    )
-  })
-
-  return api.hosted({
-    State: clients.State,
-    Message,
-    Input,
-    init: () => [clients.started(), [Poll({ delayMillis: 0 })]],
-    update: (state, message, input) => {
-      const next = clients.transition(state, message, intervalOf(input))
-      return { model: next.state, commands: next.run.map(run => Poll({ delayMillis: run.delayMillis })) }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

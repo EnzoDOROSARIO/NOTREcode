@@ -1,10 +1,8 @@
 // The Clients panel ("server-clients.clients"): one row per session of this installation's server, who is behind it,
 // what client it says it is, where it comes from, since when, and the calls it runs in flight with the thread each
 // touches; a History tab reads the rows past sessions left. It asks server.clients on a timer and stops asking when the
-// caller's token lacks @admin or this process serves no server, showing how to recover instead. An Effect UI component
-// on a page with the plugin UI API v2, the Foldkit body on an older page; both share the asks and one transition per
-// message.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// caller's token lacks @admin or this process serves no server, showing how to recover instead.
+export default api => effectUi(api)
 
 /** One in-memory query on the server per tick; the panel stops while its History tab shows. */
 const pollMillis = 5_000
@@ -127,13 +125,12 @@ const sessionsOf = api => {
     Refreshed: {},
   }
 
-  /** `interval` is the body's own poll period: a panel param tunes it on a v1 page, a constant on v2. */
-  const transition = (state, message, interval) => {
+  const transition = (state, message) => {
     switch (message._tag) {
       case 'Seen':
         return {
           state: { ...state, live: message.view, error: null },
-          run: message.view.serving && state.tab === 'live' ? [{ _tag: 'Poll', delayMillis: interval }] : [],
+          run: message.view.serving && state.tab === 'live' ? [{ _tag: 'Poll', delayMillis: pollMillis }] : [],
         }
       case 'HistorySeen':
         return { state: { ...state, history: message.sessions, error: null }, run: [] }
@@ -162,7 +159,6 @@ const sessionsOf = api => {
     when,
     callsOf,
     countOf,
-    historyLimit,
   }
 }
 
@@ -198,12 +194,15 @@ const callsStyle = { display: 'flex', flexWrap: 'wrap', gap: '4px', minWidth: '0
 const callStyle = { padding: '0 6px', borderRadius: '4px', background: 'var(--mao-color-bg-muted)', color: 'var(--mao-color-fg-muted)', fontSize: '12px' }
 const noticeStyle = { margin: '0', color: 'var(--mao-color-fg-muted)', overflowWrap: 'anywhere' }
 
-/** The three lines a session row carries on either host: who it speaks for, when it opened, and where from. */
-const rowOf = (session, sessions, closed) => ({
+/**
+ * What a session row says: who it speaks for, when it opened (and whether it closed), where from, and on the live tab
+ * the calls it runs. A History row carries no calls in flight, only its count.
+ */
+const rowOf = (session, sessions, past) => ({
   who: `${sessions.whoOf(session)}${session.participant.id === '' ? '' : ` as ${session.participant.id}`}${session.self ? ' · this session' : ''}`,
-  opened: `${sessions.when(session.openedAt).label}${closed ? ' · closed' : ''}`,
+  opened: `${sessions.when(session.openedAt).label}${session.closedAt === null ? '' : ' · closed'}`,
   where: `${session.transport} · via ${session.via} · ${sessions.whereOf(session)}`,
-  calls: sessions.callsOf(session),
+  calls: past ? [] : sessions.callsOf(session),
 })
 
 const effectUi = api => {
@@ -225,12 +224,12 @@ const effectUi = api => {
   const commandOf = run =>
     run._tag === 'Poll' ? PollLive.make({ delayMillis: run.delayMillis }) : run._tag === 'History' ? LoadHistory.make() : LoadLive.make()
   const step = ($, message) => {
-    const next = sessions.transition($.model, message, pollMillis)
+    const next = sessions.transition($.model, message)
     return $.set(next.state).run(...next.run.map(commandOf))
   }
 
-  const sessionRow = (h, session, closed) => {
-    const row = rowOf(session, sessions, closed)
+  const sessionRow = (h, session, past) => {
+    const row = rowOf(session, sessions, past)
     return h.li
       .key(session.id)
       .attr('data-server-client', session.id)
@@ -239,7 +238,7 @@ const effectUi = api => {
       .children(
         h.div.style(headStyle).children(h.span.style(mainStyle).children(row.who), h.span.style(metaStyle).children(row.opened)),
         h.span.style(metaStyle).children(row.where),
-        ...(closed
+        ...(past
           ? [h.span.style(metaStyle).children(`${session.calls} calls`)]
           : row.calls.length === 0
             ? []
@@ -319,141 +318,4 @@ const effectUi = api => {
   })
 
   return { component: Panel.pipe(api.ui.Component.provide(services)), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const sessions = sessionsOf(api)
-  const Input = Schema.Record(Schema.String, Schema.Json)
-  const Message = api.defineMessageUnion(sessions.messageFields)
-
-  const LoadLive = api.Command.define('ServerClientsLoadLive', {
-    args: {},
-    messages: [Message.Seen, Message.Failed],
-    execute: () =>
-      Effect.map(sessions.askLive(), answer => ('view' in answer ? Message.Seen({ view: answer.view }) : Message.Failed({ message: answer.failed }))),
-  })
-
-  const LoadHistory = api.Command.define('ServerClientsLoadHistory', {
-    args: {},
-    messages: [Message.HistorySeen, Message.Failed],
-    execute: () =>
-      Effect.map(sessions.askHistory(), answer =>
-        'sessions' in answer ? Message.HistorySeen({ sessions: answer.sessions }) : Message.Failed({ message: answer.failed }),
-      ),
-  })
-
-  const PollLive = api.Command.define('ServerClientsPollLive', {
-    args: { delayMillis: Schema.Number },
-    messages: [Message.Seen, Message.Failed],
-    execute: ({ delayMillis }) =>
-      Effect.andThen(
-        Effect.sleep(delayMillis),
-        Effect.map(sessions.askLive(), answer => ('view' in answer ? Message.Seen({ view: answer.view }) : Message.Failed({ message: answer.failed }))),
-      ),
-  })
-
-  /** The timer the panel's live tab asks on; a panel param (or a test) may tune it. */
-  const intervalOf = input => (typeof input.pollMillis === 'number' ? input.pollMillis : pollMillis)
-  const commandOf = run => (run._tag === 'Poll' ? PollLive({ delayMillis: run.delayMillis }) : run._tag === 'History' ? LoadHistory({}) : LoadLive({}))
-
-  const sessionRow = (session, h, closed) => {
-    const row = rowOf(session, sessions, closed)
-    return h.li(
-      [h.DataAttribute('server-client', session.id), h.DataAttribute('transport', session.transport), h.Style(rowStyle)],
-      [
-        h.div([h.Style(headStyle)], [h.span([h.Style(mainStyle)], [row.who]), h.span([h.Style(metaStyle)], [row.opened])]),
-        h.span([h.Style(metaStyle)], [row.where]),
-        ...(closed
-          ? [h.span([h.Style(metaStyle)], [`${session.calls} calls`])]
-          : row.calls.length === 0
-            ? []
-            : [
-                h.div(
-                  [h.Style(callsStyle)],
-                  row.calls.map(call => h.span([h.DataAttribute('call', ''), h.Style(callStyle)], [call])),
-                ),
-              ]),
-      ],
-    )
-  }
-
-  const view = api.defineView((state, _input, h) => {
-    const children = [
-      h.header(
-        [h.Style(headerStyle)],
-        [
-          h.button(
-            [
-              h.Type('button'),
-              h.Role('tab'),
-              h.AriaSelected(state.tab === 'live'),
-              h.OnClick(Message.TabSelected({ tab: 'live' })),
-              h.Style(tabStyle(state.tab === 'live')),
-            ],
-            ['Live'],
-          ),
-          h.button(
-            [
-              h.Type('button'),
-              h.Role('tab'),
-              h.AriaSelected(state.tab === 'history'),
-              h.OnClick(Message.TabSelected({ tab: 'history' })),
-              h.Style(tabStyle(state.tab === 'history')),
-            ],
-            ['History'],
-          ),
-          h.button([h.Type('button'), h.OnClick(Message.Refreshed()), h.Style(tabStyle(false))], ['Refresh']),
-        ],
-      ),
-    ]
-    if (state.error !== null) {
-      children.push(h.p([h.Role('status'), h.DataAttribute('server-clients-state', 'error'), h.Style(noticeStyle)], [state.error]))
-      return h.div([h.DataAttribute('server-clients-panel', state.tab), h.Style(rootStyle)], children)
-    }
-    if (state.tab === 'history') {
-      const past = state.history
-      if (past === null) children.push(h.p([h.Role('status'), h.Style(noticeStyle)], ['Loading history…']))
-      else if (past.length === 0)
-        children.push(h.p([h.Role('status'), h.DataAttribute('server-clients-state', 'empty'), h.Style(noticeStyle)], ['No session recorded yet.']))
-      else
-        children.push(
-          h.ul(
-            [h.AriaLabel('Client history'), h.Style(listStyle)],
-            past.map(session => sessionRow(session, h, true)),
-          ),
-        )
-      return h.div([h.DataAttribute('server-clients-panel', state.tab), h.Style(rootStyle)], children)
-    }
-    const live = state.live
-    if (live === null) children.push(h.p([h.Role('status'), h.Style(noticeStyle)], ['Loading clients…']))
-    else if (!live.serving)
-      children.push(
-        h.p([h.Role('status'), h.DataAttribute('server-clients-state', 'no-server'), h.Style(noticeStyle)], [live.hint ?? 'No server runs in this process.']),
-      )
-    else {
-      children.push(h.p([h.DataAttribute('server-clients-state', 'count'), h.Style(metaStyle)], [sessions.countOf(live)]))
-      children.push(
-        live.clients.length === 0
-          ? h.p([h.Role('status'), h.DataAttribute('server-clients-state', 'empty'), h.Style(noticeStyle)], ['Nobody is connected.'])
-          : h.ul(
-              [h.AriaLabel('Connected clients'), h.Style(listStyle)],
-              live.clients.map(session => sessionRow(session, h, false)),
-            ),
-      )
-    }
-    return h.div([h.DataAttribute('server-clients-panel', state.tab), h.Style(rootStyle)], children)
-  })
-
-  return api.hosted({
-    State: sessions.State,
-    Message,
-    Input,
-    init: () => [sessions.started(), [LoadLive({})]],
-    update: (state, message, input) => {
-      const next = sessions.transition(state, message, intervalOf(input))
-      return { model: next.state, commands: next.run.map(commandOf) }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

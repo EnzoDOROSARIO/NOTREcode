@@ -44,7 +44,7 @@ const uiRoot = Effect.gen(function* () {
 })
 
 /**
- * Plans per thread over SQLite, plus the pinned-step chip in the thread header (a Foldkit module under `ui/`). Setup
+ * Plans per thread over SQLite, plus the pinned-step chip in the thread header (an Effect UI module under `ui/`). Setup
  * needs the entry point's `SqlClient` and `Path`.
  */
 export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>

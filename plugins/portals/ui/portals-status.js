@@ -1,11 +1,10 @@
-// "2 portals" in the status bar: how many of the open thread's portals are reachable right now, and which — each with the
-// three things a person does to one (open it in a tab, copy the link a viewer opens, close it for everyone). An Effect UI
-// body on a page with the plugin UI API v2, the Foldkit body on an older page. The slot passes { threadId }; the chip
-// polls portals.list on a timer, so an expiry or a close from the CLI shows up without a reload. It renders nothing for a
-// thread with no open portal, and hides for good when the caller may not read the list: a denial is not an error in the
-// status bar. Closing a portal ends every viewer's session, so the chip asks first and only then calls
-// portals.close { confirm: true }.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+// "2 portals" in the status bar: how many of the open thread's portals are reachable right now, and which — each with
+// the three things a person does to one (open it in a tab, copy the link a viewer opens, close it for everyone). The
+// slot passes { threadId }; the chip polls portals.list on a timer, so an expiry or a close from the CLI shows up
+// without a reload. It renders nothing for a thread with no open portal, and hides for good when the caller may not
+// read the list: a denial is not an error in the status bar. Closing a portal ends every viewer's session, so the chip
+// asks first and only then calls portals.close { confirm: true }.
+export default api => effectUi(api)
 
 /** What one portal has left, at the moment the chip draws it. */
 const leftOf = portal => {
@@ -67,10 +66,7 @@ const actionStyle = {
 const confirmStyle = { ...actionStyle, borderColor: 'var(--mao-color-danger, var(--mao-color-border))', fontWeight: '600' }
 const noticeStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', margin: '4px 0 0', overflowWrap: 'anywhere' }
 
-/**
- * The shapes, the reads and the three actions, with no framework in them: both bodies share the poll, the derivation and
- * the calls, so the rollback body cannot drift from the one the page draws.
- */
+/** The shapes, the reads and the three actions, with no framework in them. */
 const portals = api => {
   const { Schema, Effect } = api
 
@@ -139,7 +135,7 @@ const portals = api => {
           )
     })
 
-  return { Portal, decodePortals, pollMillis, read, ticket, closePortal, copy }
+  return { Portal, pollMillis, read, ticket, closePortal, copy }
 }
 
 const effectUi = api => {
@@ -380,115 +376,4 @@ const effectUi = api => {
   })
 
   return { component: Chip.pipe(api.ui.Component.provide(services)), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const { Portal, pollMillis, read } = portals(api)
-
-  const State = Schema.Struct({
-    /** The thread the timer reads; empty until the shell passes one. */
-    threadId: Schema.String,
-    /** Only the portals still open: a closed or expired row belongs to the audit trail, not the status bar. */
-    portals: Schema.NullOr(Schema.Array(Portal)),
-    /** The thread closed, or the caller may not read the list: nothing to draw, no timer running. */
-    hidden: Schema.Boolean,
-    open: Schema.Boolean,
-  })
-  /** `threadId` is what the shell's status bar passes; `pollMillis` lets a test drive the timer. */
-  const Input = Schema.Struct({ threadId: Schema.optionalKey(Schema.String), pollMillis: Schema.optionalKey(Schema.Number) })
-  const Message = api.defineMessageUnion({
-    Starting: { threadId: Schema.String },
-    Seen: { portals: Schema.Array(Portal) },
-    Failed: { denied: Schema.Boolean },
-    Toggled: {},
-  })
-
-  /**
-   * The slot keeps one instance across a thread switch and only hands the view a new input, so the timer starts from a
-   * mount keyed by the thread the chip reads: a new thread mounts fresh, an unchanged one never restarts.
-   */
-  const Started = api.Mount.define('PortalsStatusStart', {
-    args: { threadId: Schema.String },
-    messages: [Message.Starting],
-    execute: ({ threadId }) => Effect.succeed(Message.Starting({ threadId })),
-  })
-
-  const Poll = api.Command.define('PortalsStatusPoll', {
-    args: { threadId: Schema.String, delayMillis: Schema.Number },
-    messages: [Message.Seen, Message.Failed],
-    execute: ({ threadId, delayMillis }) =>
-      Effect.map(read(threadId, delayMillis), seen =>
-        'portals' in seen ? Message.Seen({ portals: seen.portals }) : Message.Failed({ denied: seen.failed.denied }),
-      ),
-  })
-
-  const view = api.defineView((state, input, h) => {
-    const threadId = input.threadId ?? ''
-    const chip =
-      state.hidden || state.portals === null || state.portals.length === 0
-        ? h.span([h.DataAttribute('portals-status', 'hidden'), h.Role('status')], [])
-        : h.div(
-            [h.DataAttribute('portals-status', String(state.portals.length)), h.Style({ position: 'relative', display: 'inline-block' })],
-            [
-              h.button(
-                [
-                  h.Type('button'),
-                  h.AriaExpanded(state.open),
-                  h.AriaLabel(`Portals on this thread: ${countOf(state.portals)}`),
-                  h.Title(state.portals.map(detailOf).join(', ')),
-                  h.OnClick(Message.Toggled()),
-                  h.Style(chipStyle),
-                ],
-                [h.span([], [countOf(state.portals)])],
-              ),
-              state.open
-                ? h.ul(
-                    [h.AriaLabel('Portals on this thread'), h.Style(listStyle)],
-                    state.portals.map(portal =>
-                      h.li(
-                        [h.DataAttribute('portal', portal.id), h.DataAttribute('status', portal.status), h.Style(rowStyle)],
-                        [h.span([], [portal.title]), h.span([h.Style(metaStyle)], [detailOf(portal)])],
-                      ),
-                    ),
-                  )
-                : null,
-            ],
-          )
-    // The key names the thread the timer reads: a switch mounts again and stops the old poll; the same thread keeps it.
-    return h.keyed('div')(`portals-status:${threadId}`, [h.Style({ display: 'contents' }), h.OnMount(Started({ threadId }))], [chip])
-  })
-
-  return api.hosted({
-    State,
-    Message,
-    Input,
-    init: () => [{ threadId: '', portals: null, hidden: true, open: false }, []],
-    update: (state, message, input) => {
-      switch (message._tag) {
-        case 'Starting':
-          return message.threadId === ''
-            ? { model: { ...state, threadId: '', portals: null, hidden: true, open: false }, commands: [] }
-            : {
-                model: { ...state, threadId: message.threadId, hidden: false, open: false },
-                commands: [Poll({ threadId: message.threadId, delayMillis: 0 })],
-              }
-        case 'Seen':
-          return {
-            model: { ...state, hidden: false, portals: message.portals },
-            commands: state.threadId === '' ? [] : [Poll({ threadId: state.threadId, delayMillis: input.pollMillis ?? pollMillis })],
-          }
-        case 'Failed':
-          return message.denied
-            ? { model: { ...state, portals: null, hidden: true, open: false }, commands: [] }
-            : {
-                model: { ...state, portals: null, open: false },
-                commands: state.threadId === '' ? [] : [Poll({ threadId: state.threadId, delayMillis: pollMillis })],
-              }
-        case 'Toggled':
-          return { model: { ...state, open: !state.open }, commands: [] }
-      }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }

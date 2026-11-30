@@ -14,8 +14,7 @@ import { environment, platform, scratch } from './harness.ts'
  * Effect UI body, draws every `secret:ALIAS` the installation references with the backend that resolves it, and never a
  * value. Removing a stored key is a person's decision, so the row asks first and the call carries `confirm: true`.
  *
- * The module is written for both hosts — an older page still gets the Foldkit body, which `secrets-catalog.test.ts`
- * drives — so this test hands the factory a v2 API and mounts the island it answers with.
+ * This test hands the factory the v2 API and mounts the island it answers with.
  */
 
 /** The value this installation holds: it must never reach the section, its attributes or a log. */
@@ -82,9 +81,8 @@ const server = (initial: ReadonlyArray<Row>) => {
   return { calls, invoke }
 }
 
-/** What a v2 module is handed: the version it may rely on, the namespaces it draws with, and the calls it makes. */
+/** What a module is handed: the namespaces it draws with, and the calls it makes. */
 interface SecretsApi {
-  readonly version: 2
   readonly Schema: typeof Schema
   readonly Effect: typeof Effect
   readonly ui: typeof Ui
@@ -130,11 +128,8 @@ const section = (invoke: SecretsApi['invoke']) =>
     const module: unknown = yield* Effect.promise(() => import(specifier))
     assert.isTrue(isFactory(module), 'ui/secrets.js exports a default factory')
     if (!isFactory(module)) return yield* Effect.die(new Error('ui/secrets.js has no default export'))
-    const answered = yield* Effect.exit(Effect.sync(() => module.default({ version: 2, Schema, Effect, ui: Ui, html: HtmlModule, invoke })))
-    assert.isTrue(
-      Exit.isSuccess(answered) && isIsland(answered.value),
-      'a v2 page gets the island { component, events }, not a hosted body and not the Foldkit API',
-    )
+    const answered = yield* Effect.exit(Effect.sync(() => module.default({ Schema, Effect, ui: Ui, html: HtmlModule, invoke })))
+    assert.isTrue(Exit.isSuccess(answered) && isIsland(answered.value), 'the module answers the island { component, events }')
     if (!Exit.isSuccess(answered) || !isIsland(answered.value)) return yield* Effect.die(new Error('ui/secrets.js answered no Effect UI island'))
     return yield* TestHost.mount(answered.value.component, {})
   })

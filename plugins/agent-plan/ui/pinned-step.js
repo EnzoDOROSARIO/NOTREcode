@@ -1,8 +1,7 @@
 // The pinned step in the thread header, ported from @dshfiles/agent-plan's plan-pin and plan-card (MIT, React): "Step 2
 // of 3 · Fix the bug · 12s", opening the whole plan with a glyph and a duration per step. The slot passes { threadId };
 // the plan comes from todos.get through the plugin UI API, loaded when the chip starts and again each time it opens.
-// An Effect UI component on a page with the plugin UI API v2, the Foldkit body on an older page.
-export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+export default api => effectUi(api)
 
 /** The plan's shapes and its one read: `{ plan }`, or the error the chip shows as a retry. */
 const plans = api => {
@@ -149,79 +148,4 @@ const effectUi = api => {
     },
   })
   return { component: View.pipe(api.ui.Component.provide([loader])), events: Events }
-}
-
-const foldkit = api => {
-  const { Schema, Effect } = api
-  const { Plan, State, load } = plans(api)
-  const Input = Schema.Struct({ threadId: Schema.String })
-  const Message = api.defineMessageUnion({
-    Toggled: {},
-    Loaded: { plan: Plan },
-    Failed: { error: Schema.String },
-  })
-
-  const Load = api.Command.define('AgentPlanLoad', {
-    args: { threadId: Schema.String },
-    messages: [Message.Loaded, Message.Failed],
-    execute: ({ threadId }) =>
-      Effect.map(load(threadId), result => ('error' in result ? Message.Failed({ error: result.error }) : Message.Loaded({ plan: result.plan }))),
-  })
-
-  const view = api.defineView((state, _input, h) => {
-    if (hidden(state)) return h.span([h.DataAttribute('agent-plan', 'empty')], [])
-    const steps = state.plan?.steps ?? []
-    return h.div(
-      [h.DataAttribute('agent-plan', 'pinned'), h.Style({ position: 'relative', display: 'inline-block' })],
-      [
-        h.button(
-          [
-            h.Type('button'),
-            h.AriaExpanded(state.open),
-            h.AriaLabel(`Plan: ${chipText(state)}`),
-            h.Title(chipTitle(state)),
-            h.OnClick(Message.Toggled()),
-            h.Style(chipStyle),
-          ],
-          [chipText(state)],
-        ),
-        state.open
-          ? h.ol(
-              [h.AriaLabel('Plan steps'), h.Style(listStyle)],
-              [
-                ...(state.error === null ? [] : [h.li([h.Role('alert')], [state.error])]),
-                ...steps.map(step =>
-                  h.li(
-                    [h.DataAttribute('status', step.status), h.Style(rowStyle)],
-                    [
-                      h.span([h.AriaLabel(statusLabel[step.status])], [glyph[step.status]]),
-                      h.span([h.Style({ flex: '1', textDecoration: step.status === 'completed' ? 'line-through' : 'none' })], [step.content]),
-                      h.span([h.Style({ color: 'var(--mao-color-fg-muted)' })], [duration(step.elapsedMs)]),
-                    ],
-                  ),
-                ),
-              ],
-            )
-          : null,
-      ],
-    )
-  })
-
-  return api.hosted({
-    State,
-    Message,
-    Input,
-    init: input => [{ open: false, plan: null, error: null }, [Load({ threadId: input.threadId })]],
-    update: (state, message, input) => {
-      switch (message._tag) {
-        case 'Toggled':
-          return state.open ? { model: { ...state, open: false } } : { model: { ...state, open: true }, commands: [Load({ threadId: input.threadId })] }
-        case 'Loaded':
-          return { model: { ...state, plan: message.plan, error: null } }
-        case 'Failed':
-          return { model: { ...state, error: message.error } }
-      }
-    },
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-  })
 }
