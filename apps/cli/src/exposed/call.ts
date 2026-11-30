@@ -29,7 +29,8 @@ const setAt = (target: InputObject, key: ReadonlyArray<string>, value: unknown):
   return { ...target, [head]: rest.length === 0 ? value : setAt(objectOf(target[head]) ?? {}, rest, value) }
 }
 
-const getAt = (target: InputObject, key: ReadonlyArray<string>): unknown => {
+/** The value stored at `key`, typed as the value type of the input object this file builds and reads. */
+const getAt = (target: InputObject, key: ReadonlyArray<string>): InputObject[string] => {
   const [head, ...rest] = key
   if (head === undefined) return target
   const value = target[head]

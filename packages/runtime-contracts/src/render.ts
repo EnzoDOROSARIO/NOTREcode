@@ -94,10 +94,13 @@ export interface Rendered {
   readonly after: ReadonlyArray<RenderedLine>
 }
 
-const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
-const UnknownList = Schema.Array(Schema.Unknown)
-const asObject = (value: unknown) => Option.getOrUndefined(Schema.decodeUnknownOption(JsonObject)(value))
-const asArray = (value: unknown): ReadonlyArray<unknown> | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(UnknownList)(value))
+/** A JSON value inside an operation's output: what a template placeholder reads, or `undefined` where it reads nothing. */
+type Json = typeof Schema.Json.Type
+
+const asJson = (value: unknown): Json | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Json)(value))
+const asObject = (value: unknown): { readonly [key: string]: Json } | undefined =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(value))
+const asArray = (value: unknown): ReadonlyArray<Json> | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Array(Schema.Json))(value))
 
 /** The rows a template sees, innermost first, and the list it belongs to. */
 interface Scope {
@@ -107,15 +110,15 @@ interface Scope {
   readonly index: number
 }
 
-const read = (value: unknown, path: string): unknown => {
-  if (path === '') return value
-  return path.split('.').reduce<unknown>((current, segment) => asObject(current)?.[segment], value)
+const read = (value: unknown, path: string): Json | undefined => {
+  if (path === '') return asJson(value)
+  return path.split('.').reduce<Json | undefined>((current, segment) => asObject(current)?.[segment], asJson(value))
 }
 
-const lookup = (scope: Scope, path: string): unknown => {
+const lookup = (scope: Scope, path: string): Json | undefined => {
   if (path === '@count') return scope.count
   if (path === '@index') return scope.index
-  if (path === '.') return scope.frames[0]
+  if (path === '.') return asJson(scope.frames[0])
   if (path === '@input' || path.startsWith('@input.')) return read(scope.input, path.slice('@input.'.length))
   const head = path.split('.')[0] ?? ''
   const frame = scope.frames.find(each => asObject(each) !== undefined && head in (asObject(each) ?? {}))
@@ -134,7 +137,7 @@ const text = (value: unknown): string => {
 const truthy = (value: unknown) => !isEmpty(value) && value !== false && value !== 0
 
 /** Applies one `|format[:arg]`; the result is still a value, so formats chain. */
-const format = (value: unknown, spec: string) => {
+const format = (value: Json | undefined, spec: string): Json | undefined => {
   const colon = spec.indexOf(':')
   const name = colon === -1 ? spec : spec.slice(0, colon)
   const arg = colon === -1 ? undefined : spec.slice(colon + 1)
@@ -269,7 +272,7 @@ const line = (template: string, scope: Scope): string | undefined => {
   return filled.placeholders > 0 && filled.text === '' ? undefined : filled.text
 }
 
-const asRows = (value: unknown): ReadonlyArray<unknown> => {
+const asRows = (value: unknown): ReadonlyArray<Json> => {
   const list = asArray(value)
   if (list !== undefined) return list
   const object = asObject(value)
