@@ -1,0 +1,40 @@
+┌─ threads 2 ──────────────────┐┌─ the parser drops the last line ─────────────────────────────────────────────────────┐
+│/ search                      ││ you                                                                                  │
+│  Side chat · the parser drop…││  the parser drops the last line                                                      │
+│  the parser drops the last l…││  ── Model scripted/default ──                                                        │
+│                              ││                                                                                      │
+│                              ││ default                                                                              │
+│                              ││  noted                                                                               │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Side chat · side chat · 3 ────────────────────────────────────────────────────────────┐              │
+│              │   ◧ Side chat · the parser drops the last line  reads to seq 2 · a opens a question    │              │
+│              │ › [1] local: Question: where should I look?     2 part(s)                              │              │
+│              │   [2] agent:default: Read line buffering, not … 3 part(s)                              │              │
+│              │                                                                                        │              │
+│              │  ! Select a side-chat answer: p copies a reply with words in it, not the summary, the… │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>                  esc close · ↑↓ move · a Ask in the side chat
