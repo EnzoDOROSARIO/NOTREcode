@@ -68,11 +68,7 @@ const allowedPath = (pathname: string): boolean =>
 /** Wait until the shell's cache holds the shell page: the online navigation stored it. */
 const shellCached = (page: Page, name: string) =>
   Effect.promise(() =>
-    page.waitForFunction(
-      async cacheName => (await caches.open(cacheName)).match('/').then(found => found !== undefined),
-      name,
-      { timeout: 0 },
-    ),
+    page.waitForFunction(async cacheName => (await caches.open(cacheName)).match('/').then(found => found !== undefined), name, { timeout: 0 }),
   )
 
 describe('offline shell', () => {
@@ -158,26 +154,29 @@ describe('offline shell', () => {
             yield* Effect.promise(() => page.reload())
             yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
             const strip = yield* Effect.promise(() => page.locator('#connection').textContent())
-            assert.strictEqual(strip.trim(), 'connected', 'the connection strip reads the state it is in')
+            assert.strictEqual(strip?.trim(), 'connected', 'the connection strip reads the state it is in')
 
             // Activate sweeps: an entry the rules no longer allow, and a cache of another generation, both go. A shipped
             // worker is a changed script, so the new generation registers under its own URL; the worker's `activated`
             // state is the signal — it flips once the activate event's own work, the sweep, is done.
             const activated = yield* Effect.promise(() =>
-              page.evaluate(async ({ cacheName, chunk }) => {
-                const cache = await caches.open(cacheName)
-                await cache.put(chunk, new Response('<meta name="maocode-token" content="leaked">', { headers: { 'Content-Type': 'text/html' } }))
-                await caches.open('maocode-shell-v0').then(old => old.put('/stale', new Response('stale')))
-                const registration = await navigator.serviceWorker.register('/sw.js?generation=2', { scope: '/' })
-                const worker = registration.installing ?? registration.waiting ?? registration.active
-                if (worker === null) return false
-                if (worker.state === 'activated') return true
-                return new Promise<boolean>(resolve => {
-                  worker.addEventListener('statechange', () => {
-                    if (worker.state === 'activated') resolve(true)
+              page.evaluate(
+                async ({ cacheName, chunk }) => {
+                  const cache = await caches.open(cacheName)
+                  await cache.put(chunk, new Response('<meta name="maocode-token" content="leaked">', { headers: { 'Content-Type': 'text/html' } }))
+                  await caches.open('maocode-shell-v0').then(old => old.put('/stale', new Response('stale')))
+                  const registration = await navigator.serviceWorker.register('/sw.js?generation=2', { scope: '/' })
+                  const worker = registration.installing ?? registration.waiting ?? registration.active
+                  if (worker === null) return false
+                  if (worker.state === 'activated') return true
+                  return new Promise<boolean>(resolve => {
+                    worker.addEventListener('statechange', () => {
+                      if (worker.state === 'activated') resolve(true)
+                    })
                   })
-                })
-              }, { cacheName, chunk: missingChunk }),
+                },
+                { cacheName, chunk: missingChunk },
+              ),
             )
             assert.isTrue(activated, 'the new worker activated')
             const swept = yield* cachedEntries(page, cacheName)
@@ -198,7 +197,9 @@ describe('offline shell', () => {
           }
           // Offline rounds fail their module and socket requests by design; only errors from an online page count.
           assert.deepStrictEqual(
-            pageErrors.filter(error => !/Failed to fetch|ERR_INTERNET_DISCONNECTED|net::|WebSocket|dynamically imported module|Failed to load resource/.test(error)),
+            pageErrors.filter(
+              error => !/Failed to fetch|ERR_INTERNET_DISCONNECTED|net::|WebSocket|dynamically imported module|Failed to load resource/.test(error),
+            ),
             [],
           )
         }),
