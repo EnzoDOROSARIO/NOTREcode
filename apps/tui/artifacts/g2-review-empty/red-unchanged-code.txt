@@ -1,0 +1,163 @@
+
+ RUN  v5.1.1 /home/emi/wt/gg13-dogfood-review
+
+stdout | apps/tui/test/review-empty-patch.test.ts > the Review screen on a real workspace > says a clean workspace has no changed files, then says one huge file was omitted
+[09:56:14.818] ERROR (#1): Error [AssertionError]: and the screen says exactly that: expected [] to deeply equal [ '○ no changed files' ]
+    at /home/emi/wt/gg13-dogfood-review/apps/tui/test/review-empty-patch.test.ts:201:16 {
+  actual: [],
+  expected: [ '○ no changed files' ],
+  showDiff: true,
+  operator: 'deepStrictEqual',
+  [cause]: undefined
+}
+
+stdout | apps/tui/test/review-empty-patch.test.ts > the Review screen on a real workspace > draws the clean row, then the omitted row, in the TUI
+[09:56:26.066] ERROR (#426): Error: no frame showing the clean row after 10 s; last frame:
+┌─ threads 1 ──────────┐┌─ Review the parser ──────────────────────────────────┐
+│/ search              ││                                                      │
+│● Review the parser   ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Review · 0 ─────────────────────────────────────────────────────────────┐ │
+│ │   nothing yet                                                            │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [d] Diff  [esc] close                                                    │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>  ctx 1.9%                      esc close
+    at /home/emi/wt/gg13-dogfood-review/apps/tui/test/screen-frames.ts:25:30 {
+  [cause]: undefined
+}
+
+ ❯  unit  apps/tui/test/review-empty-patch.test.ts (4 tests | 4 failed) 13608ms
+   ❯ an empty Review screen (2)
+     × names a clean workspace, an omitted patch and no workspace as three different rows 15ms
+     × tells the same two facts in the `d` read instead of a zero-file patch 2ms
+   ❯ the Review screen on a real workspace (2)
+     × says a clean workspace has no changed files, then says one huge file was omitted 2343ms
+     × draws the clean row, then the omitted row, in the TUI 11246ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL   unit  apps/tui/test/review-empty-patch.test.ts > an empty Review screen > names a clean workspace, an omitted patch and no workspace as three different rows
+AssertionError: a complete empty change set is one row, not an empty screen: expected [] to deeply equal [ '○ no changed files' ]
+
+- Expected
++ Received
+
+- [
+-   "○ no changed files",
+- ]
++ []
+
+ ❯ apps/tui/test/review-empty-patch.test.ts:148:12
+    146|   it('names a clean workspace, an omitted patch and no workspace as th…
+    147|     const clean = answer({})
+    148|     assert.deepStrictEqual(labels(clean), ['○ no changed files'], 'a c…
+       |            ^
+    149|     assert.include(rowText(clean), 'matches its base abcdef012345', 't…
+    150|     assert.notInclude(rowText(clean), 'omitted', 'nothing was cut, so …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL   unit  apps/tui/test/review-empty-patch.test.ts > an empty Review screen > tells the same two facts in the `d` read instead of a zero-file patch
+AssertionError: the read names the clean workspace: expected '0 files, +0 −0\nbase abcdef012345\n' to include 'no changed files'
+ ❯ apps/tui/test/review-empty-patch.test.ts:167:12
+    165|   it('tells the same two facts in the `d` read instead of a zero-file …
+    166|     const clean = diffAction(answer({}))
+    167|     assert.include(clean, 'no changed files', 'the read names the clea…
+       |            ^
+    168|     assert.notInclude(clean, '0 files', 'not a patch of nothing')
+    169|     assert.notInclude(clean, '+++ b/', 'and no patch')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL   unit  apps/tui/test/review-empty-patch.test.ts > the Review screen on a real workspace > says a clean workspace has no changed files, then says one huge file was omitted
+AssertionError: and the screen says exactly that: expected [] to deeply equal [ '○ no changed files' ]
+
+- Expected
++ Received
+
+- [
+-   "○ no changed files",
+- ]
++ []
+
+ ❯ apps/tui/test/review-empty-patch.test.ts:201:16
+    199|         assert.deepStrictEqual(clean.files, [], 'the workspace holds n…
+    200|         assert.strictEqual(clean.truncated, false)
+    201|         assert.deepStrictEqual(labels(clean), ['○ no changed files'], …
+       |                ^
+    202|
+    203|         // One file over the bound: the runner keeps its last 64 KiB, …
+ ❯ ~effect/Effect/successCont node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:1498:28
+ ❯ ~effect/Effect/evaluate node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/core.ts:586:30
+ ❯ FiberImpl.runLoop node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:711:43
+ ❯ FiberImpl.evaluate node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:637:23
+ ❯ FiberImpl.evaluate node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:626:29
+ ❯ node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:1226:17
+ ❯ Array.<anonymous> node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:1780:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL   unit  apps/tui/test/review-empty-patch.test.ts > the Review screen on a real workspace > draws the clean row, then the omitted row, in the TUI
+Error: no frame showing the clean row after 10 s; last frame:
+┌─ threads 1 ──────────┐┌─ Review the parser ──────────────────────────────────┐
+│/ search              ││                                                      │
+│● Review the parser   ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Review · 0 ─────────────────────────────────────────────────────────────┐ │
+│ │   nothing yet                                                            │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [d] Diff  [esc] close                                                    │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>  ctx 1.9%                      esc close
+ ❯ apps/tui/test/screen-frames.ts:25:30
+     23|     }
+     24|     const seen = yield* frames.latest
+     25|     return yield* Effect.die(new Error(`no frame showing ${what} after…
+       |                              ^
+     26|   })
+     27|
+ ❯ ~effect/Effect/successCont node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:1498:28
+ ❯ ~effect/Effect/evaluate node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:1043:30
+ ❯ FiberImpl.runLoop node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:711:43
+ ❯ FiberImpl.evaluate node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:637:23
+ ❯ FiberImpl.evaluate node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:626:29
+ ❯ node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:1226:17
+ ❯ Timeout._onTimeout node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:6440:39
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed (4)
+   Start at  09:56:07
+   Duration  18.43s (tests 78%, transform 11%, import 9%, setup 2%)
+

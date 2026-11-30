@@ -1,0 +1,16 @@
+
+ RUN  v5.1.1 /home/emi/wt/gg13-dogfood-review
+
+ ✓  unit  apps/tui/test/screen-review.test.ts (1 test) 2204ms
+   ✓ the review screen (1)
+     ✓ lists the changed files by directory and opens the whole change set in the diff pager 2202ms
+ ✓  unit  apps/tui/test/review-empty-patch.test.ts (4 tests) 3350ms
+   ✓ the Review screen on a real workspace (2)
+     ✓ says a clean workspace has no changed files, then says one huge file was omitted 1789ms
+     ✓ draws the clean row, then the omitted row, in the TUI 1550ms
+
+ Test Files  2 passed (2)
+      Tests  5 passed (5)
+   Start at  09:56:35
+   Duration  7.05s (tests 49%, transform 25%, import 21%, setup 5%)
+
