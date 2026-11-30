@@ -13,7 +13,7 @@
   "packages/docklayout types": 5,
   "packages/transport exports": 1,
   "packages/transport types": 3,
-  "plugins/agent-loop dependencies": 2,
+  "plugins/agent-loop dependencies": 1,
   "plugins/agent-runtimes dependencies": 1,
   "plugins/ai-accounts exports": 41,
   "plugins/ai-accounts types": 1,
@@ -26,6 +26,5 @@
   "plugins/observability exports": 1,
   "plugins/observability types": 3,
   "plugins/project-checks exports": 4,
-  "plugins/tools-core exports": 0,
   "verification exports": 1
 }
