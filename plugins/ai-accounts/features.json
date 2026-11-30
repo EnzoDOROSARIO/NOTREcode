@@ -296,8 +296,16 @@
     {
       "id": "account-provisioning",
       "title": "Put one account on another machine, with one approval",
-      "summary": "accounts.provision.plan/approve/send/receive/revoke/list move one account to another enrolled machine under a credential policy that is data and denies by default: a pasted API key is copied into the target secret store, while a subscription CLI login is never copied (golden rule 7) and the target signs in with its own CLI instead. A plan answers a digest, the owner approves exactly that digest, an agent never approves, and the receipt records the account, the machine, the destination and who approved it — never a credential. Sending seals the credential to the key the machine registered (X25519, HKDF-SHA-256, AES-256-GCM over a header used as additional data, so an envelope cannot move to another receipt, machine, alias or lifetime) and hands the envelope to a provisioning transport; the receiving machine opens it with its own key and writes it to its own secret store as secret:ALIAS, answering a receipt and never a value. Nothing leaves without a transport, a machine revoked after the approval is refused before anything is sealed, and an envelope sealed for another machine is refused there with nothing written.",
-      "surfaces": ["agent", "mcp"],
+      "summary": "accounts.provision.plan/approve/send/receive/revoke/list move one account to another enrolled machine under a credential policy that is data and denies by default: a pasted API key is copied into the target secret store, while a subscription CLI login is never copied (golden rule 7) and the target signs in with its own CLI instead. A plan answers a digest, the owner approves exactly that digest, an agent never approves, and the receipt records the account, the machine, the destination and who approved it — never a credential. Sending seals the credential to the key the machine registered (X25519, HKDF-SHA-256, AES-256-GCM over a header used as additional data, so an envelope cannot move to another receipt, machine, alias or lifetime) and hands the envelope to a provisioning transport; the receiving machine opens it with its own key and writes it to its own secret store as secret:ALIAS, answering a receipt and never a value. Nothing leaves without a transport, a machine revoked after the approval is refused before anything is sealed, and an envelope sealed for another machine is refused there with nothing written. `mao accounts provision plan|approve|send|list|revoke` are the same five steps from a shell: a plan spelled `--to <machine> --as <ALIAS> [--transfer sealed|relay]` answers the digest an approval names, an agent's approval is refused with the command the person runs instead, and `list` prints the receipts as a table or `--json`.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/ai-accounts/artifacts/provision-cli.txt"]
+        }
+      },
+      "evidenceVersion": 1,
       "operations": [
         "accounts.provision.plan",
         "accounts.provision.approve",
@@ -307,6 +315,35 @@
         "accounts.provision.list"
       ],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision-cli.test.ts",
+          "test": "plans an account for a paired machine and answers the digest the owner approves"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision-cli.test.ts",
+          "test": "lists the plan as a table and as JSON, and never prints the secret"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision-cli.test.ts",
+          "test": "refuses an approval from an agent, and names the command the person runs instead"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision-cli.test.ts",
+          "test": "needs --confirm to revoke, then withdraws the plan and answers it revoked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision-cli.test.ts",
+          "test": "refuses to send a plan nobody approved, and names the approval that comes first"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/ai-accounts/artifacts/provision-cli.txt"
+        },
         {
           "kind": "unit",
           "file": "plugins/ai-accounts/test/provision.test.ts",
