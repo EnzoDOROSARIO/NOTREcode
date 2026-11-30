@@ -199,7 +199,11 @@ export const runLocalTui = (
         logged.push(Logger.formatSimple.log(entry))
       })
       const booted = yield* Deferred.make<Connection, CliFailure>()
+      // The boot shares this thread with the loop: started before the loop's first frame, its module loading and plugin
+      // setups would hold that frame (and the keys typed into it) back by their whole length.
+      const drew = yield* Deferred.make<void>()
       yield* Effect.gen(function* () {
+        yield* Deferred.await(drew)
         const target = yield* slotTarget(env)
         // A draining notice printed after the loop left would describe a session that is already over.
         const attached = Option.isNone(target) ? Option.none<Connection>() : yield* attach({ chosen: target.value, env, onDraining: Effect.void })
@@ -212,6 +216,7 @@ export const runLocalTui = (
         Effect.provide(Layer.merge(held.layer, Logger.layer([heldLogger]))),
         Effect.forkScoped,
       )
+      const remember = yield* rememberFrames({ home: settings.value.options.home, env })
       const connection = lazyConnection({ channel: 'local', load: Deferred.await(booted).pipe(Effect.catchCause(() => Effect.never)) })
       const loop = runTui({
         connection,
@@ -219,7 +224,7 @@ export const runLocalTui = (
         color: settings.value.options.color,
         mouse: settings.value.mouse,
         input: processInput,
-        onFrame: yield* rememberFrames({ home: settings.value.options.home, env }),
+        onFrame: (frame, model) => Effect.andThen(Deferred.succeed(drew, undefined), remember(frame, model)),
       }).pipe(Effect.provide(terminalLayer))
       const bootFailed = Effect.andThen(Deferred.await(booted), Effect.never)
       const release = Effect.gen(function* () {
