@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
 import { pluginLoaders } from '../../../packages/runtime/src/plugin-loaders.gen.ts'
 import { UserProfileFile } from '../../../packages/runtime/src/config.ts'
-import { classifyDependencies } from '../dependencies.ts'
+import { classifyDependencies, CliDependencies } from '../dependencies.ts'
 import { CompositionImports, type ImportKind, type PluginPackage } from '../imports.ts'
 import { CompositionWorkspace } from '../workspace.ts'
 
@@ -217,6 +217,38 @@ describe('composition boundary', () => {
             .map(CompositionImports.describe),
           [],
           'a hand-written file names a plugin package the distribution does not call core: move the command to the owning plugin (its `maocode.cli` rows and a `./cli/*` module) so a generated table loads it, or record in packages/runtime/distribution.json why the core itself must name it',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // reason: reads and parses every CLI source once more (121 files), the distribution and the client's manifest
+  it.effect(
+    'the client installs the core plus what its generated tables name, and no plugin those tables dropped',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const allow = yield* CompositionWorkspace.allowlist(root)
+        const context = yield* CompositionWorkspace.context(root)
+        const files = yield* CompositionWorkspace.sources(root)
+        const [distribution, manifest] = yield* Effect.all([
+          fs.readFileString(path.join(root, allow.manifest)).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile)))),
+          fs
+            .readFileString(path.join(root, 'apps/cli/package.json'))
+            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DirectDependencies)))),
+        ])
+        const expected = CliDependencies.expected({ core: distribution.core, tables: files.filter(file => file.path.endsWith('.gen.ts')) })
+        const declared = CliDependencies.declared({ manifest, plugins: new Set(context.plugins.map(plugin => plugin.name)), expected })
+        // A scan that declared nothing would pass either list: say what it covered.
+        assert.isAbove(declared.length, 10, 'the client declares the plugin packages its generated tables load')
+        // The install follows the distribution: a release whose tables change needs the same change in the manifest, so the
+        // client never installs a plugin nothing loads, and never loads one it does not install.
+        assert.deepStrictEqual(
+          CliDependencies.gap({ declared, expected }),
+          [],
+          'declare what `apps/cli/src/*.gen.ts` and the distribution’s core name, drop every other plugin from apps/cli/package.json',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,

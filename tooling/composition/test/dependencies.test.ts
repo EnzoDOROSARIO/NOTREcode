@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { classifyDependencies, dependencyRow, type DependencyVerdict } from '../dependencies.ts'
+import { classifyDependencies, CliDependencies, dependencyRow, type DependencyVerdict } from '../dependencies.ts'
 
 /** The manifest a fixture declares: one dependency per section, so both sides of the split are covered. */
 const manifest = { dependencies: { a: '1', b: '1', c: '1', d: '1', e: '1', f: '1', g: '1' }, devDependencies: { h: '1', i: '1' } }
@@ -51,5 +51,57 @@ describe('direct dependencies', () => {
     })
     assert.deepStrictEqual(dependencyRow(classes[0]!), ['effect', 'dependencies', 'runtime', '2', '0', '0'])
     assert.deepStrictEqual(classes[0]?.evidence, ['apps/x/src/a.ts:1 effect', 'apps/x/src/a.ts:2 effect/sql'])
+  })
+})
+
+/** One generated table of the release: what a build wrote, read for the packages it names. */
+const table = (path: string, text: string) => ({ path, text })
+
+describe('the CLI’s plugin dependencies', () => {
+  it('reads the release’s own set from the core and the generated tables, once each, in package order', () => {
+    assert.deepStrictEqual(
+      CliDependencies.expected({
+        core: ['@maocode/config', '@maocode/tui'],
+        tables: [
+          table(
+            'apps/cli/src/contributed-loaders.gen.ts',
+            ["export const contributedLoaders = new Map([['x', () => import('@maocode/threads/cli/threads')]])"].join('\n'),
+          ),
+          table(
+            'apps/cli/src/contract-loaders.gen.ts',
+            ["import type { CliCommand } from '@maocode/cli-plugin'", "export const a = () => import('@maocode/drop/contracts')"].join('\n'),
+          ),
+          // The same package twice, and a table naming one the core already lists: the set is what a release installs.
+          table('apps/cli/src/contributed-entries.gen.ts', ["export const b = () => import('@maocode/drop/cli/drop')"].join('\n')),
+        ],
+      }),
+      ['@maocode/cli-plugin', '@maocode/config', '@maocode/drop', '@maocode/threads', '@maocode/tui'],
+    )
+  })
+
+  it('judges a plugin dependency, never the client’s own libraries', () => {
+    const manifest = {
+      dependencies: {
+        '@maocode/threads': 'workspace:*',
+        '@maocode/drop': 'workspace:*',
+        '@maocode/runtime': 'workspace:*',
+        '@maocode/config': 'workspace:*',
+        effect: '4.1.5',
+      },
+    }
+    const declared = CliDependencies.declared({
+      manifest,
+      plugins: new Set(['@maocode/threads', '@maocode/drop']),
+      expected: ['@maocode/config', '@maocode/threads'],
+    })
+    // `@maocode/runtime` is the client's own API and `effect` is not a plugin: neither is the distribution's to decide.
+    assert.deepStrictEqual(declared, ['@maocode/config', '@maocode/drop', '@maocode/threads'])
+  })
+
+  it('reports both sides of a disagreement, so a stale declaration cannot hide behind a missing one', () => {
+    assert.deepStrictEqual(CliDependencies.gap({ declared: ['@maocode/drop', '@maocode/tui'], expected: ['@maocode/config', '@maocode/tui'] }), [
+      '@maocode/config is in the release, not in the manifest',
+      '@maocode/drop is in the manifest, not in the release',
+    ])
   })
 })

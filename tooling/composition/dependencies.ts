@@ -120,3 +120,48 @@ export const dependencyRow = (entry: DependencyClass): ReadonlyArray<string> => 
   String(entry.srcTypeOnly),
   String(entry.other),
 ]
+
+/**
+ * The `@maocode` packages `apps/cli/package.json` must declare: the distribution's `core` — what the client names itself —
+ * plus every package a generated table of the release names. The tables are the client's whole plugin surface (one loader
+ * per command, one per contract module, the entry list), so this set is the install a release needs and nothing more.
+ */
+const expectedCliDependencies = (options: { readonly core: ReadonlyArray<string>; readonly tables: ReadonlyArray<SourceFile> }): ReadonlyArray<string> =>
+  [...new Set([...options.core, ...options.tables.flatMap(table => CompositionImports.of(table).map(entry => entry.packageName))])].sort()
+
+/**
+ * The plugin dependencies a manifest declares: the `@maocode` `dependencies` that are a plugin package of the workspace,
+ * a `core` name, or a package a generated table names. A client's own libraries (`@maocode/runtime`, `@maocode/kernel`)
+ * are its API, not a plugin set: the distribution decides the second only.
+ */
+const pluginDependencies = (options: {
+  readonly manifest: DependencyManifest
+  readonly plugins: ReadonlySet<string>
+  readonly expected: ReadonlyArray<string>
+}): ReadonlyArray<string> =>
+  Object.keys(options.manifest.dependencies ?? {})
+    .filter(name => options.plugins.has(name) || options.expected.includes(name))
+    .sort()
+
+/**
+ * Where a manifest and the distribution disagree, one line each: a package the release needs and the manifest does not
+ * install, then one it installs and nothing of the release names. Both are the same defect seen from either side — an
+ * install and a command set that no longer match.
+ */
+const dependencyGap = (options: { readonly declared: ReadonlyArray<string>; readonly expected: ReadonlyArray<string> }): ReadonlyArray<string> => [
+  ...options.expected.filter(name => !options.declared.includes(name)).map(name => `${name} is in the release, not in the manifest`),
+  ...options.declared.filter(name => !options.expected.includes(name)).map(name => `${name} is in the manifest, not in the release`),
+]
+
+/**
+ * A client manifest's plugin dependencies, decided by the distribution rather than by the manifest itself: the set a
+ * release needs, the set the manifest declares, and the lines where the two disagree.
+ */
+export class CliDependencies {
+  /** What `apps/cli/package.json` must install: the distribution's `core` plus every package a generated table names. */
+  static readonly expected = expectedCliDependencies
+  /** What it does install, limited to plugin packages, `core` names and the packages those tables name. */
+  static readonly declared = pluginDependencies
+  /** The disagreement, one line per package, both directions. */
+  static readonly gap = dependencyGap
+}
