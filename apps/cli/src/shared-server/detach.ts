@@ -1,8 +1,6 @@
-import { agentRun } from '@maocode/agent-loop/contracts'
 import { Host } from '@maocode/host'
 import { connect, type TransportClient } from '@maocode/transport/client'
-import { messagesSend, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
-import { Config, Deferred, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output } from '../output.ts'
@@ -24,6 +22,17 @@ import { homeKey, listSlots } from './slot.ts'
  * reachable server the refusal names the one next step (`mao serve`), and dropping the flag runs the turn in-process as
  * before.
  */
+
+/**
+ * The shared server is a core seam and names no plugin (`apps/cli/test/core-imports.test.ts`): the turn's operations
+ * are called by id, and only the fields this command reads are decoded.
+ */
+const ThreadRef = Schema.Struct({ id: Schema.String })
+const ThreadPage = Schema.Struct({ threads: Schema.Array(ThreadRef) })
+const RunStarted = Schema.Struct({ runId: Schema.String })
+
+const call = <S extends Schema.Top>(client: TransportClient, operation: string, input: Schema.Json, output: S) =>
+  client.invokeById(operation, input).pipe(Effect.flatMap(Schema.decodeUnknownEffect(output)))
 
 /** One server a detached turn may be submitted to: the project's door and the token it answers to. */
 interface DetachedServer {
@@ -94,9 +103,9 @@ const findServer = (options: {
 /** The thread this turn posts to: `--resume`, `-c` (latest in the project), or a new one titled from the prompt. */
 const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread' | 'continueLast' | 'prompt'> & { readonly project: string }) =>
   Effect.gen(function* () {
-    if (options.thread !== undefined && options.thread.length > 0) return yield* client.invoke(threadsGet, { thread: options.thread })
+    if (options.thread !== undefined && options.thread.length > 0) return yield* call(client, 'threads.get', { thread: options.thread }, ThreadRef)
     if (options.continueLast || options.thread === '') {
-      const page = yield* client.invoke(threadsList, { project: options.project, limit: 1 })
+      const page = yield* call(client, 'threads.list', { project: options.project, limit: 1 }, ThreadPage)
       const [latest] = page.threads
       if (latest === undefined)
         return yield* cliErrors.failure(
@@ -106,7 +115,7 @@ const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread
         )
       return latest
     }
-    return yield* client.invoke(threadsCreate, { title: titleOf(options.prompt), project: options.project })
+    return yield* call(client, 'threads.create', { title: titleOf(options.prompt), project: options.project }, ThreadRef)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** Opens the session the turn is bound to, so its tools run in this terminal's environment. */
@@ -146,13 +155,18 @@ const openSession = (client: TransportClient, options: { readonly project: strin
  */
 const submit = (client: TransportClient, options: { readonly sessionId: string; readonly threadId: string; readonly turn: DetachOptions }) =>
   Effect.gen(function* () {
-    yield* client.invoke(messagesSend, { thread: options.threadId, parts: [{ _tag: 'Text', text: options.turn.prompt }] })
-    const started = yield* client.invoke(agentRun, {
-      threadId: options.threadId,
-      wait: false,
-      ...(options.turn.agent === undefined ? {} : { agent: options.turn.agent }),
-      ...(options.turn.model === undefined ? {} : { model: options.turn.model }),
-    })
+    yield* client.invokeById('messages.send', { thread: options.threadId, parts: [{ _tag: 'Text', text: options.turn.prompt }] })
+    const started = yield* call(
+      client,
+      'agent.run',
+      {
+        threadId: options.threadId,
+        wait: false,
+        ...(options.turn.agent === undefined ? {} : { agent: options.turn.agent }),
+        ...(options.turn.model === undefined ? {} : { model: options.turn.model }),
+      },
+      RunStarted,
+    )
     // Bound with the run it starts, so the daemon knows whose end would cancel it — `server.detach` empties that list.
     yield* client.invoke(serverBind, { sessionId: options.sessionId, thread: options.threadId, runId: started.runId })
     yield* client.invoke(serverDetach, { sessionId: options.sessionId })
