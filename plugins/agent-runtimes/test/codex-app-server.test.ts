@@ -1,0 +1,178 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import type { ExternalEvent } from '@maocode/agent-runtime-contracts'
+import { Effect, FileSystem, Option, Path, Schema, type Scope, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { codexAppServerProtocol, codexAppServerThread, type CodexAppServerSession } from '../src/protocols.ts'
+
+/**
+ * The recorded shapes of `codex app-server` (`plugins/ai-accounts/src/drivers.ts:328`,
+ * `plans/work/cli-wrap-tools.v2026-11-27.md:28`). The fake server (`fixtures/codex-app-server/fake-app-server.mjs`)
+ * answers them and reports what it received, so no real Codex process and no subscription is involved.
+ */
+const fixtureOf = (path: Path.Path) => path.fromFileUrl(new URL('./fixtures/codex-app-server/fake-app-server.mjs', import.meta.url))
+
+/**
+ * One app-server on a scratch workspace: the fixture as the CLI, one process for the whole session, still alive when
+ * the test's scope closes so a second turn reuses it.
+ */
+const serverOf = (options: { readonly mode?: ReadonlyArray<string>; readonly threadId?: string | null } = {}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codex-app-server-' })
+    return yield* codexAppServerThread({
+      spawner,
+      binary: process.execPath,
+      extraArgs: [yield* fixtureOf(path), ...(options.mode ?? [])],
+      cwd,
+      threadId: options.threadId ?? null,
+    })
+  })
+
+const eventsOfTurn = (session: CodexAppServerSession, prompt: string) => Stream.runCollect(session.turn(prompt))
+
+const textsOf = (events: ReadonlyArray<ExternalEvent>) => events.flatMap(event => (event._tag === 'Text' ? [event.text] : []))
+
+const tagsOf = (events: ReadonlyArray<ExternalEvent>) => events.map(event => event._tag)
+
+/**
+ * A case that spawns the fake app-server: a real process per session, so it gets the budget of a boot plus one
+ * process, not the unit default (harness `spawns`).
+ */
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 20_000)
+
+const pidOf = (text: string) => {
+  const match = /pid:(\d+)/.exec(text)
+  assert.isNotNull(match, `expected ${text} to carry the server pid`)
+  return match === null ? '' : match[1]
+}
+
+describe('codex app-server: one process per thread', () => {
+  live('runs two turns on the one process and the one thread the first turn started', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf()
+      const first = yield* eventsOfTurn(session, 'first')
+      const second = yield* eventsOfTurn(session, 'second')
+      // Each answer carries what the server received: one `thread/start`, a growing turn count, one pid.
+      assert.match(textsOf(first).join('\n'), /prompt:first thread:thr_1 threads:1 resumes:0 turn:1/)
+      assert.match(textsOf(second).join('\n'), /prompt:second thread:thr_1 threads:1 resumes:0 turn:2/)
+      const [firstText = ''] = textsOf(first)
+      const [secondText = ''] = textsOf(second)
+      assert.strictEqual(pidOf(secondText), pidOf(firstText), 'the second turn must reuse the process the first started')
+      assert.deepStrictEqual(tagsOf(first), ['Session', 'Text', 'ToolCall', 'ToolResult', 'Usage'])
+      assert.deepStrictEqual(first[0], { _tag: 'Session', sessionId: 'thr_1' })
+      assert.deepStrictEqual(first[4], {
+        _tag: 'Usage',
+        provider: 'codex',
+        model: null,
+        inputTokens: 120,
+        outputTokens: 30,
+        cachedTokens: 20,
+        costMicros: 0,
+      })
+      assert.strictEqual(session.threadId, 'thr_1')
+    }),
+  )
+
+  live('resumes the stored thread id instead of starting a thread', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf({ threadId: 'thr_stored' })
+      const events = yield* eventsOfTurn(session, 'again')
+      assert.deepStrictEqual(events[0], { _tag: 'Session', sessionId: 'thr_stored' })
+      assert.match(textsOf(events).join('\n'), /thread:thr_stored threads:0 resumes:1 turn:1/)
+      assert.strictEqual(session.threadId, 'thr_stored')
+    }),
+  )
+
+  live('fails a turn the server died under, with the restart hint', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf({ mode: ['--fake-crash'] })
+      const failure = yield* Effect.flip(Stream.runCollect(session.turn('first')))
+      assert.strictEqual(failure._tag, 'ExternalAgentFailure')
+      assert.match(failure.message, /codex app-server stopped before it completed the turn/)
+      // The recovery path names the run and the server, never a dead end.
+      assert.match(failure.hint, /agent\.run/)
+      assert.match(failure.hint, /app-server/)
+    }),
+  )
+})
+
+describe('codex app-server protocol', () => {
+  const eventsOf = (line: typeof Schema.Json.Type) => {
+    const parsed = codexAppServerProtocol.parseLine(JSON.stringify(line))
+    assert.isTrue(Option.isSome(parsed), `expected ${JSON.stringify(line)} to be recognized`)
+    return Option.isSome(parsed) ? parsed.value : []
+  }
+
+  it('maps the turn notifications to the runtime events', () => {
+    assert.deepStrictEqual(
+      eventsOf({ method: 'item/completed', params: { threadId: 'thr_1', turnId: 't', item: { id: 'i1', type: 'agentMessage', text: 'done' } } }),
+      [{ _tag: 'Text', text: 'done' }],
+    )
+    assert.deepStrictEqual(
+      eventsOf({
+        method: 'item/completed',
+        params: { threadId: 'thr_1', turnId: 't', item: { id: 'i2', type: 'reasoning', summary: ['weighing'], content: [] } },
+      }),
+      [{ _tag: 'Reasoning', text: 'weighing' }],
+    )
+    assert.deepStrictEqual(
+      eventsOf({
+        method: 'item/completed',
+        params: {
+          threadId: 'thr_1',
+          turnId: 't',
+          item: { id: 'i3', type: 'commandExecution', command: 'ls', aggregatedOutput: 'README.md', exitCode: 1, status: 'failed' },
+        },
+      }),
+      [
+        { _tag: 'ToolCall', callId: 'i3', tool: 'shell', input: { command: 'ls' } },
+        { _tag: 'ToolResult', callId: 'i3', output: { output: 'README.md', exitCode: 1, status: 'failed' }, isError: true },
+      ],
+    )
+    assert.deepStrictEqual(
+      eventsOf({
+        method: 'item/completed',
+        params: {
+          threadId: 'thr_1',
+          turnId: 't',
+          item: { id: 'i4', type: 'mcpToolCall', server: 'github', tool: 'search', arguments: { q: 'x' }, status: 'completed' },
+        },
+      }),
+      [
+        { _tag: 'ToolCall', callId: 'i4', tool: 'github/search', input: { q: 'x' } },
+        { _tag: 'ToolResult', callId: 'i4', output: { result: null, error: null, status: 'completed' }, isError: false },
+      ],
+    )
+  })
+
+  it('reads the thread it started, the usage a turn spent and the error it reported', () => {
+    assert.deepStrictEqual(eventsOf({ method: 'thread/started', params: { threadId: 'thr_1' } }), [{ _tag: 'Session', sessionId: 'thr_1' }])
+    assert.deepStrictEqual(
+      eventsOf({
+        method: 'turn/completed',
+        params: { threadId: 'thr_1', turn: { id: 't', status: 'completed', usage: { inputTokens: 10, cachedInputTokens: 5, outputTokens: 2 } } },
+      }),
+      [{ _tag: 'Usage', provider: 'codex', model: null, inputTokens: 10, outputTokens: 2, cachedTokens: 5, costMicros: 0 }],
+    )
+    assert.deepStrictEqual(eventsOf({ method: 'error', params: { threadId: 'thr_1', error: { message: 'sandbox refused the command' } } }), [
+      { _tag: 'Failure', message: 'sandbox refused the command' },
+    ])
+  })
+
+  it('leaves a reply, an unknown method and a plain line unhandled', () => {
+    assert.isTrue(Option.isNone(codexAppServerProtocol.parseLine(JSON.stringify({ id: 1, result: { userAgent: 'codex' } }))))
+    assert.isTrue(Option.isNone(codexAppServerProtocol.parseLine(JSON.stringify({ method: 'item/started', params: {} }))))
+    assert.isTrue(Option.isNone(codexAppServerProtocol.parseLine('Warning: something')))
+    assert.isTrue(Option.isNone(codexAppServerProtocol.parseLine('')))
+  })
+
+  it('names the server it launches', () => {
+    assert.strictEqual(codexAppServerProtocol.id, 'codex-app-server')
+    assert.strictEqual(codexAppServerProtocol.binary, 'codex')
+    assert.deepStrictEqual(codexAppServerProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), ['app-server'])
+  })
+})
