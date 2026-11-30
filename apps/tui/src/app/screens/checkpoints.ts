@@ -12,6 +12,8 @@ const Checkpoint = Schema.Struct({
 })
 
 const CheckpointDiff = Schema.Struct({
+  checkpointId: Schema.String,
+  threadId: Schema.String,
   files: Schema.Array(
     Schema.Struct({
       path: Schema.String,
@@ -54,17 +56,34 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
     data: { checkpointId: checkpoint.id },
   }))
 
-/** What changed since a checkpoint: the files with their line counts, then the patch, then the messages after it. */
+/** A read from a terminal, which changes nothing: the same checkpoint, with the ids this view read. */
+const readOnlyNextStep = (diff: Schema.Schema.Type<typeof CheckpointDiff>, wider: boolean): ReadonlyArray<string> => [
+  'read-only next step:',
+  `mao checkpoints diff --thread ${diff.threadId} --checkpoint ${diff.checkpointId}${wider ? ' --max-bytes 5000000' : ''}`,
+]
+
+/** No file, no message and no cut: the one answer that may say nothing changed. */
+const nothingChanged = (diff: Schema.Schema.Type<typeof CheckpointDiff>): boolean =>
+  diff.files.length === 0 && diff.conversation.newMessages === 0 && !diff.truncated && diff.patch === '' && !diff.patchTruncated
+
+/**
+ * What changed since a checkpoint: the files with their line counts, then the patch, then the messages after it. A
+ * patch the view cannot hold is incomplete, and says so with a read-only way to read more: a rewind would undo work,
+ * never show it. A missing patch is not "nothing changed" while files did change.
+ */
 const diffText = (output: Schema.Json): string => {
   const diff = ScreenSpecs.decode(CheckpointDiff, output)
   const additions = diff.files.reduce((total, file) => total + (file.additions ?? 0), 0)
   const deletions = diff.files.reduce((total, file) => total + (file.deletions ?? 0), 0)
+  const noPatch = diff.patch === '' && diff.files.length > 0 && !diff.patchTruncated
   const lines = [
     `${diff.files.length} ${diff.files.length === 1 ? 'file' : 'files'}, +${additions} −${deletions} · ${diff.conversation.newMessages} messages after`,
     ...diff.files.map(file => `${file.change}  ${file.path}  +${file.additions ?? '?'} −${file.deletions ?? '?'}`),
     ...(diff.truncated ? ['… more files changed than one page lists'] : []),
     ...(diff.patch === '' ? [] : ['', ...diff.patch.split('\n')]),
-    ...(diff.patchTruncated ? ['… the patch was cut: narrow the work, or rewind'] : []),
+    ...(noPatch ? ['', '… this diff is incomplete: the checkpoint holds no patch for these files.', ...readOnlyNextStep(diff, false)] : []),
+    ...(nothingChanged(diff) ? ['', 'nothing changed since this checkpoint: no file and no message.'] : []),
+    ...(diff.patchTruncated ? ['', '… the patch was cut at the size bound: this view is incomplete.', ...readOnlyNextStep(diff, true)] : []),
   ]
   return lines.join('\n')
 }
