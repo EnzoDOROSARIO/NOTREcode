@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type ApprovalIssuerShape, type Invocation, type KernelShape, makeApprovalIssuer, makeKernel } from '@maocode/kernel'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
-import { type CodeIntelSettings, codeIntelPlugin } from '../src/index.ts'
+import { type CodeIntelSettings } from '../src/contracts.ts'
+import { codeIntelPlugin } from '../src/plugin.ts'
 
 /** A one-line script that runs a fixture from `test/fixtures` (Node resolves its imports there, wherever the shim is written). */
 const fixtureShim = (name: string) => `import ${JSON.stringify(new URL(`./fixtures/${name}`, import.meta.url).href)}\n`

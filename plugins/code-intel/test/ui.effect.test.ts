@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import type { Diagnostic } from '@maocode/tools-core/contracts'
 import { Effect, Schema } from 'effect'
-import { codeIntelPlugin } from '../src/index.ts'
+import { codeIntelPlugin } from '../src/plugin.ts'
 import { problemsPanel } from '../src/ui-metadata.ts'
 import problemsIsland, { CheckFiles, ListFiles, ProblemsEvents, ProblemsMessage, ProblemsNoDeps, byFile, filesOf } from '../src/ui/problems.ts'
 

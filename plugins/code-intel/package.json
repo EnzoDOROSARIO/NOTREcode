@@ -7,7 +7,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/problems": "./src/ui/problems.ts",
     "./tui/problems": "./src/tui/problems.ts"
   },

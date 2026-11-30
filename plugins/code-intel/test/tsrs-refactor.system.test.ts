@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import type { CodeIntelSettings } from '../src/contracts.ts'
-import { codeActions, codeApplyAction, codeRename, codeRenamePreview } from '../src/index.ts'
+import { codeActions, codeApplyAction, codeRename, codeRenamePreview } from '../src/contracts.ts'
 import { testWorkspace } from './harness.ts'
 
 /**

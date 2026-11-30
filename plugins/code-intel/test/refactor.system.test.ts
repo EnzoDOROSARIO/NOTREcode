@@ -3,7 +3,7 @@ import { withApproval, withInvocation } from '@maocode/kernel'
 import { fsApplyPatch, fsEdit, fsRead, fsWrite } from '@maocode/tools-core/contracts'
 import { Effect } from 'effect'
 import type { CodeIntelSettings } from '../src/contracts.ts'
-import { codeActions, codeApplyAction, codeRename, codeRenamePreview } from '../src/index.ts'
+import { codeActions, codeApplyAction, codeRename, codeRenamePreview } from '../src/contracts.ts'
 import { agentIn, testWorkspace } from './harness.ts'
 
 /**

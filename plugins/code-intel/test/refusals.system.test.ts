@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { CodeIntelSettings } from '../src/contracts.ts'
-import { codeActions, codeApplyAction, codeRename, codeRenamePreview } from '../src/index.ts'
+import { codeActions, codeApplyAction, codeRename, codeRenamePreview } from '../src/contracts.ts'
 import { testWorkspace } from './harness.ts'
 
 /**
