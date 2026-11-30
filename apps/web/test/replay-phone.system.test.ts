@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
+import { engine, openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * The replay page on a phone (plans/17 SR2): the same `?replay=<served archive>` page as
@@ -130,18 +130,21 @@ describe('web: replay page on a phone', () => {
           yield* paths.shoot(page, 'replay-phone-touch-01-last-frame.png')
 
           // Copy hands the archive over for a bug report: the button says it happened, and the clipboard holds it.
-          // Chromium asks before a page writes the clipboard: localhost is a secure context, so granting it is the setup.
-          yield* Effect.promise(() => page.context().grantPermissions(['clipboard-read', 'clipboard-write']))
+          // The clipboard is each engine's own: Chromium asks before a page writes it (localhost is a secure context),
+          // and Firefox and WebKit refuse the permission name itself; WebKit refuses a page's read as well, so the paste
+          // below is what proves the copy there.
+          yield* engine.name === 'chromium' ? Effect.promise(() => page.context().grantPermissions(['clipboard-read', 'clipboard-write'])) : Effect.void
           yield* tap(page, '#replay-copy')
           yield* Effect.promise(() =>
             page.waitForFunction(() => document.querySelector('#replay-copy')?.textContent === 'Copied', undefined, { timeout: 5_000 }),
           )
           const archive = yield* servedArchive
-          assert.strictEqual(
-            yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText())),
-            archive,
-            'the clipboard holds the archive that was opened',
-          )
+          if (engine.name !== 'webkit')
+            assert.strictEqual(
+              yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText())),
+              archive,
+              'the clipboard holds the archive that was opened',
+            )
 
           // The point of Copy on a phone: the archive pastes into the bug report's field, byte for byte.
           yield* pasteField(page)

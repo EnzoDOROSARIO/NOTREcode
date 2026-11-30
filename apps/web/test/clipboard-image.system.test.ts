@@ -1,14 +1,25 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Page } from '@playwright/test'
-import { count, fill, openSession, platform, press, seeText, seeVisible, text, type Viewport } from './dev-session.ts'
+import { count, engine, fill, openSession, platform, press, seeText, seeVisible, text, type Viewport } from './dev-session.ts'
 
 /**
  * AT4 (plans/17): the clipboard tests above paste a synthetic `ClipboardEvent`, so they prove the handler and not the
- * path a person takes. This one writes a PNG to Chromium's real clipboard and pastes it with the real key, so the
+ * path a person takes. This one writes a PNG to the browser's real clipboard and pastes it with the real key, so the
  * `paste` event, its `clipboardData.files` and the attachment chip are the browser's, not the test's.
  *
- * WebKit and Firefox stay a plans/17 gap: only Chromium's clipboard permissions are granted here.
+ * The clipboard is the engine's, and the three engines disagree about who may touch it (measured on Playwright 1.65.1,
+ * macOS 26.5.1):
+ *
+ * - Chromium asks the page first: `grantPermissions(['clipboard-read', 'clipboard-write'])` is the setup, and the write
+ *   and the read-back both work once granted.
+ * - Firefox needs no grant — it writes and reads an image without one — but `grantPermissions` itself refuses both
+ *   names (`Unknown permission: clipboard-read`), so asking would fail the test on a permission that does not exist.
+ * - WebKit refuses the grant the same way, takes the write, and refuses a page's `navigator.clipboard.read()` ("not
+ *   allowed by the user agent"): the paste is what proves the write landed there, and it carries the PNG as a File.
+ *
+ * `MAOCODE_BROWSER=webkit|firefox` runs this file on either engine (`verification/src/checks/browser-engines.ts`);
+ * Chromium stays the default.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -19,9 +30,18 @@ const viewports: ReadonlyArray<Viewport> = [
 const script = JSON.stringify([{ text: ['A blue chart titled build times, trending down.'] }, { text: ['A blue chart titled build times, trending down.'] }])
 
 /**
+ * The one thing Chromium needs before a page may touch the clipboard. Firefox and WebKit refuse the permission name
+ * itself, so nothing is granted there: asking would fail on a permission those engines have never had, and both write
+ * the image without one.
+ */
+const grantClipboard = (page: Page) =>
+  engine.name === 'chromium' ? Effect.promise(() => page.context().grantPermissions(['clipboard-read', 'clipboard-write'])) : Effect.void
+
+/**
  * A chart onto the real clipboard, as a screenshot copied from another app would be, and back off it to prove the
- * write landed: `navigator.clipboard.write` is what a page at `localhost` (a secure context) may do once Chromium has
- * granted `clipboard-read`/`clipboard-write`.
+ * write landed: `navigator.clipboard.write` is what a page at `localhost` (a secure context) may do. The read-back is
+ * the types the engine hands a page back, `undefined` where the engine refuses the read (WebKit): the paste below is
+ * then what proves the write.
  */
 const copyChart = (page: Page) =>
   Effect.promise(() =>
@@ -41,12 +61,15 @@ const copyChart = (page: Page) =>
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
       if (blob === null) throw new Error('no png')
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-      const held = await navigator.clipboard.read()
-      return held.flatMap(item => item.types)
+      const held = await navigator.clipboard.read().then(
+        items => items.flatMap(item => item.types),
+        () => undefined,
+      )
+      return held
     }),
   )
 
-/** The paste key of this platform: Chromium fires the page's `paste` event with the clipboard's files. */
+/** The paste key of this platform: the engine fires the page's `paste` event with the clipboard's files. */
 const pasteKey = globalThis.process?.platform === 'darwin' ? 'Meta+V' : 'Control+V'
 
 const srcOf = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().getAttribute('src'))
@@ -62,11 +85,13 @@ describe('web: an image pasted from the real clipboard', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${viewport.name}-clipboard-${name}.png`)
 
-            // Chromium asks a page before it reads or writes the clipboard: localhost is a secure context, so the
-            // grant is the setup, and the write below is the only thing this test puts on the clipboard.
-            yield* Effect.promise(() => page.context().grantPermissions(['clipboard-read', 'clipboard-write']))
+            // The grant is the setup on Chromium, and nothing on the two engines that refuse the permission name: what
+            // this test puts on the clipboard is the write below, on every engine.
+            yield* grantClipboard(page)
             const held = yield* copyChart(page)
-            assert.deepStrictEqual(held, ['image/png'], 'the real clipboard holds the PNG the test copied')
+            if (engine.name === 'webkit')
+              assert.isUndefined(held, 'WebKit refuses a page its own clipboard read, so the paste below is the proof the write landed')
+            else assert.deepStrictEqual(held, ['image/png'], `the real clipboard holds the PNG the test copied on ${engine.name}`)
 
             yield* press(page, '#message-draft', pasteKey)
             // The handler's own read of the event: a real paste carries the image as a File, so the tray draws a thumb.
@@ -91,7 +116,7 @@ describe('web: an image pasted from the real clipboard', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports of a real clipboard write and a turn.
+      // Boots the dev server (Vite + runtime) and the engine, then two viewports of a real clipboard write and a turn.
       60_000,
     )
   })
