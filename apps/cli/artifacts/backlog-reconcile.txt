@@ -1,6 +1,4 @@
-$ mao backlog reconcile --json
-{
-  "runs": [],
-  "expired": [],
-  "sources": []
-}
+$ mao backlog reconcile
+no attempt is waiting for a person.
+no tracker configured; add one under plugins.builtin.backlog.config.sources.
+`mao backlog` shows the board; `mao backlog get <id>` opens one item.

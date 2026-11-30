@@ -1,7 +1,35 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { scrub } from './scrub.ts'
+
+/**
+ * One recorded transcript (golden rule 9): `MAOCODE_SCREENSHOTS=1` writes `artifacts/<name>.txt`, and a normal run
+ * compares the committed file with what the command printed this time, so a recording that aged goes red instead of
+ * staying wrong. The three `backlog start`/`claim`/`reconcile` transcripts (BL3) were written and never compared until
+ * this did.
+ */
+const recording = (options: {
+  readonly name: string
+  readonly command: string
+  readonly text: string
+  readonly replace: ReadonlyArray<readonly [string, string]>
+}) =>
+  Effect.gen(function* () {
+    yield* recordOutput(options)
+    const capture = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
+    if (capture === '1') return
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none())))
+    const committed = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', 'artifacts', `${options.name}.txt`))
+    assert.strictEqual(
+      committed,
+      `$ ${options.command}\n${scrub({ text: options.text, replace: options.replace, home })}`,
+      `run MAOCODE_SCREENSHOTS=1 to refresh artifacts/${options.name}.txt`,
+    )
+  })
 
 const Board = Schema.fromJsonString(Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })) }))
 
@@ -46,7 +74,7 @@ describe('mao backlog: generated commands with the exposure render specs', () =>
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { backlog: { enabled: true } } } }))
         const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const record = (name: string, args: ReadonlyArray<string>, output: string, ids: ReadonlyArray<string>) =>
-          recordOutput({
+          recording({
             name,
             command: `mao ${args.map(arg => (/\s/u.test(arg) ? `'${arg}'` : ids.includes(arg) ? `<item${ids.indexOf(arg) + 1}>` : arg)).join(' ')}`,
             text: output,
@@ -103,7 +131,7 @@ describe('mao backlog: generated commands with the exposure render specs', () =>
         const env = yield* withScript(dirs, JSON.stringify([{ text: ['Done.'], usage: { inputTokens: 3, outputTokens: 1 } }]))
         const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const record = (name: string, args: ReadonlyArray<string>, output: string, ids: ReadonlyArray<string>) =>
-          recordOutput({
+          recording({
             name,
             command: `mao ${args.map(arg => (/\s/u.test(arg) ? `'${arg}'` : ids.includes(arg) ? `<item${ids.indexOf(arg) + 1}>` : arg)).join(' ')}`,
             text: output,
@@ -158,19 +186,25 @@ describe('mao backlog: generated commands with the exposure render specs', () =>
         assert.isAbove(attempt.threadId.length, 0)
         assert.isAbove(attempt.runId.length, 0)
 
-        // Reconcile answers the report as its `--json` shape. It has no Text render spec in the harness catalog yet
-        // (`plugins/mcp/src/harness-exposures.ts` names none for `backlog.reconcile`), so a person sees this JSON; the
-        // recorded output is the `--json` one until that rendering lands.
-        const reconciled = yield* mao('backlog', 'reconcile', '--json')
+        // Reconcile answers the report twice: the board owner reads three lines (nothing waiting, no tracker, the next
+        // command), and `--json` is the `ReconcileReport` a script parses. The plugin declares that rendering beside the
+        // operation (`plugins/backlog/src/plugin.ts`), which is what a person saw as raw JSON until dogfood B29.
+        const reconciled = yield* mao('backlog', 'reconcile')
         assert.isTrue(reconciled.success, reconciled.output)
-        const report = Schema.decodeUnknownSync(ReconcileReport)(reconciled.stdout)
+        assert.include(reconciled.stdout, 'no attempt is waiting for a person.')
+        assert.include(reconciled.stdout, 'no tracker configured')
+        assert.include(reconciled.stdout, '`mao backlog` shows the board')
+        yield* record('backlog-reconcile', ['backlog', 'reconcile'], reconciled.output, ids)
+
+        const reconcileJson = yield* mao('backlog', 'reconcile', '--json')
+        assert.isTrue(reconcileJson.success, reconcileJson.output)
+        const report = Schema.decodeUnknownSync(ReconcileReport)(reconcileJson.stdout)
         // Nothing failed, no lease ended, and no tracker is configured: reconcile settles the board and says so.
         assert.deepStrictEqual(report.runs, [])
         assert.deepStrictEqual(report.expired, [])
         assert.deepStrictEqual(report.sources, [])
-        yield* record('backlog-reconcile', ['backlog', 'reconcile', '--json'], reconciled.output, ids)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Three items, nine in-process boots and one scripted attempt with its review gate.
+    // Three items, ten in-process boots and one scripted attempt with its review gate.
     60_000,
   )
 })
