@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { commandGroups, commandTable } from '../command-table.ts'
 import { contributedEntries, contributedRoots } from '../contributed-index.ts'
+import { helpTiers } from '../help-tiers.ts'
 import { type Generated, generatedCommands } from './commands.ts'
 import type { ManifestInspection } from './manifest.ts'
 
@@ -75,9 +76,15 @@ const helpNeedsGenerated = (args: ReadonlyArray<string>) => {
 
 /**
  * The generated commands for this invocation, from the per-project manifest. When it must be current and is stale (or
- * missing), the full runtime boots once to rebuild it (`tools.list`), then the command runs as usual.
+ * missing), the full runtime boots once to rebuild it (`tools.list`), then the command runs as usual. `placed` asks for
+ * the flagless plan the root help reads (`helpTiers`): paths, aliases and summaries, no input schema compiled.
  */
-const load = (options: { readonly current: boolean; readonly group?: string | undefined; readonly inspected?: ManifestInspection | undefined }) =>
+const load = (options: {
+  readonly current: boolean
+  readonly group?: string | undefined
+  readonly inspected?: ManifestInspection | undefined
+  readonly placed?: boolean | undefined
+}) =>
   Effect.gen(function* () {
     const { exposedManifest } = yield* Effect.promise(() => import('./manifest.ts'))
     const { exposedPlan } = yield* Effect.promise(() => import('./plan.ts'))
@@ -90,6 +97,7 @@ const load = (options: { readonly current: boolean; readonly group?: string | un
           module => module.withCliRuntime(({ kernel }) => refresh(kernel)),
         ),
     })
+    if (options.placed === true) return { commands: exposedPlan.placed({ operations }) } satisfies Generated
     const grouped = options.group === undefined ? [] : exposedPlan.commands({ operations, group: options.group })
     return { commands: grouped.length > 0 ? grouped : exposedPlan.commands({ operations }) } satisfies Generated
   })
@@ -116,7 +124,10 @@ export const generatedFor = {
     const current = needsCurrent(args)
     const group = groupOf(args)
     if (args[0] === '__complete') return load({ current, group: current ? group : undefined, inspected })
-    if (current || (helpRequested(args) && helpNeedsGenerated(args))) return load({ current, group, inspected })
+    if (current || (helpRequested(args) && helpNeedsGenerated(args)))
+      // The root help is the only screen that reads the table without printing a flag: `--all` and a group's help are
+      // the parser's own document (`makeCli`), which needs every field.
+      return load({ current, group, inspected, placed: helpTiers.request(args)?.kind === 'everyday' })
     return Effect.succeed(generatedCommands.none)
   },
   current: load({ current: true }),

@@ -356,6 +356,32 @@ const commandAliasesOf = (options: { readonly operations: ReadonlyArray<ExposedO
 /** The paths kept by the clash policy are enough for typo suggestions; no flag or positional schema needs compiling. */
 const commandPaths = (operations: ReadonlyArray<ExposedOperation>) => placeCommands({ operations }).placed.flatMap(each => [each.path, ...each.aliases])
 
+/**
+ * The placed commands without compiling a single flag: `mao --help` lists a path, its aliases and its summary, and
+ * `fieldsOf` over every operation was 166 ms of a 480 ms root help. Only a screen that never prints a flag may read
+ * this plan (`helpTiers.render`): the parser needs the real one, field by field.
+ */
+const placedCommands = (options: {
+  readonly operations: ReadonlyArray<ExposedOperation>
+  readonly handWritten?: HandWritten
+}): ReadonlyArray<GeneratedCommand> =>
+  placeCommands(options).placed.map((each): GeneratedCommand => ({
+    path: each.path,
+    aliases: each.aliases,
+    alias: each.alias,
+    exposed: each.operation,
+    fields: [],
+    flagAliases: {},
+    positionals: [],
+    positional: undefined,
+    confirmKey: undefined,
+    previewFirst: false,
+    destructive: each.operation.destructive,
+    idLists: {},
+    idRows: {},
+    verdict: each.operation.cli?.verdict,
+  }))
+
 /** Build flags only for the placed commands in the requested group, or all commands when no group is named. */
 const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten; readonly group?: string }) => {
   const exposed = new Set(options.operations.map(each => each.operation))
@@ -414,6 +440,7 @@ export const exposedPlan = {
   pathOf,
   handWritten,
   commands: planCommands,
+  placed: placedCommands,
   paths: commandPaths,
   aliases: commandAliasesOf,
   withheld: withheldAliases,
