@@ -28,6 +28,20 @@ describe('spaces: pure page text operations', () => {
     assert.strictEqual(appended({ text: '## Only\n', add: 'body', under: 'Only' }), '## Only\nbody\n', 'the last section runs to the end of the page')
   })
 
+  it('reads a fenced example as body text, so an edit lands after the fence', () => {
+    const page = '# Plan\n\n## Steps\n\n- one\n\n```md\n## Risks\nnot a heading\n```\n\n## Risks\n\n- r1\n'
+    assert.strictEqual(
+      appended({ text: page, add: '- two', under: 'Steps' }),
+      '# Plan\n\n## Steps\n\n- one\n\n```md\n## Risks\nnot a heading\n```\n- two\n\n## Risks\n\n- r1\n',
+      'the heading inside the closed fence does not end the section',
+    )
+    assert.strictEqual(
+      appended({ text: page, add: '- r2', under: 'Risks' }),
+      '# Plan\n\n## Steps\n\n- one\n\n```md\n## Risks\nnot a heading\n```\n\n## Risks\n\n- r1\n- r2\n',
+      'the real Risks is the heading that is found',
+    )
+  })
+
   it('refuses an append under a heading the page does not have, listing the headings it does', () => {
     const missing = PageText.append({ text: '# Plan\n\n## Steps\n', add: 'x', under: 'Schedule' })
     assert.isTrue(Result.isFailure(missing))
