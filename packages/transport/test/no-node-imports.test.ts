@@ -48,6 +48,9 @@ const processReaders = [
   'plugins/agent-browser/src/sidecar.ts',
   // The DSH compatibility child: reads its spec path from argv and exits after `--describe`, before any Effect runtime exists.
   'plugins/dsh-compat/src/runner.ts',
+  // `tooling/test-remote/worker.sh` spawns this child once per shard to build the argv vitest runs under, before any Effect
+  // runtime exists: it reads the found tool paths from argv, prints the words NUL-separated and the shard report's note on stderr.
+  'tooling/test-remote/worker.ts',
   // A hand-run bus bench takes its event count and `--json` from `argv`, before any Effect runtime exists; every layer it
   // measures runs through Effect services.
   'plugins/events-bus/bench/append-breakdown.ts',

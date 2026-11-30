@@ -135,7 +135,6 @@ export const parseRemoteWorkers = (input: {
 }
 
 /** Why a shard holds the machine it runs on awake: both tools record this one line. */
-/** Why a shard holds the machine it runs on awake: both tools record this one line. */
 export const keepAwakeWhy = 'maocode test shard'
 
 /** The programs a worker found on its PATH; an absent one is a tool that machine does not have. */
@@ -144,16 +143,79 @@ export interface KeepAwakeTools {
   readonly caffeinate?: string | undefined
 }
 
-export type KeepAwakeKind = 'systemd-inhibit' | 'caffeinate' | 'none'
+/** Which tool holds this machine awake: the one its platform ships, or none of them. */
+type KeepAwakeKind = 'systemd-inhibit' | 'caffeinate' | 'none'
 
 export interface KeepAwake {
   readonly kind: KeepAwakeKind
+  /** The shard as it runs: the inhibitor first, then the command it holds. Arguments only, never a shell string. */
   readonly argv: ReadonlyArray<string>
+  /** One line for the shard report, naming the tool that holds the machine or saying none does. */
   readonly note: string
 }
 
-export const keepAwakeFor = (input: { readonly platform: string; readonly tools: KeepAwakeTools; readonly shard: ReadonlyArray<string> }): KeepAwake => ({
-  kind: 'none',
-  argv: input.shard,
-  note: '',
-})
+const kindOfPlatform = (platform: string): KeepAwakeKind => {
+  switch (platform) {
+    case 'linux':
+      return 'systemd-inhibit'
+    case 'darwin':
+      return 'caffeinate'
+    default:
+      return 'none'
+  }
+}
+
+/**
+ * The command one shard runs as, on `platform`: its host's sleep inhibitor wrapped around the shard itself, so the hold
+ * lasts exactly as long as the shard — no timer and no watched pid — and ends with it, or with the cancel that kills the
+ * shard's process group. Neither tool installed runs the shard directly and says so in the report.
+ *
+ * The argv shape is the one `plugins/keep-awake` holds, copied rather than imported: tooling never loads a plugin.
+ */
+export const keepAwakeFor = (input: { readonly platform: string; readonly tools: KeepAwakeTools; readonly shard: ReadonlyArray<string> }): KeepAwake => {
+  const kind = kindOfPlatform(input.platform)
+  const tool = kind === 'systemd-inhibit' ? input.tools.systemdInhibit : kind === 'caffeinate' ? input.tools.caffeinate : undefined
+  if (kind === 'systemd-inhibit' && tool !== undefined)
+    return {
+      kind,
+      // `--who` and `--why` are what the desktop session and `systemd-inhibit --list` show while the shard runs.
+      argv: [tool, '--what=sleep:idle', '--who=maocode', `--why=${keepAwakeWhy}`, '--mode=block', '--', ...input.shard],
+      note: '[remote] this machine is held awake by systemd-inhibit (sleep:idle) until the shard ends',
+    }
+  if (kind === 'caffeinate' && tool !== undefined)
+    return {
+      kind,
+      // `-i` keeps the system awake without the display: a shard is headless work.
+      argv: [tool, '-i', ...input.shard],
+      note: '[remote] this machine is held awake by caffeinate -i until the shard ends',
+    }
+  return {
+    kind: 'none',
+    argv: input.shard,
+    note: `[remote] no sleep inhibitor on this machine (no ${kind === 'none' ? 'tool for this platform' : kind}): the shard runs anyway and may be cut short if the machine sleeps, so keep it plugged in and awake`,
+  }
+}
+
+/**
+ * `worker.sh` asks this file for the command a shard runs under, because that command is argv, not a shell string. The
+ * paths arrive already found (`command -v`), so no PATH walk happens here; the words leave NUL-separated and the note
+ * leaves on stderr, where the shard report keeps it.
+ */
+if (import.meta.main) {
+  const [command = '', systemdInhibit = '', caffeinate = ''] = process.argv.slice(2)
+  if (command !== 'keep-awake') {
+    process.stderr.write(`unknown command "${command}": worker.sh runs \`keep-awake <systemd-inhibit> <caffeinate>\`\n`)
+    process.exitCode = 2
+  } else {
+    const plan = keepAwakeFor({
+      platform: process.platform,
+      tools: {
+        systemdInhibit: systemdInhibit === '' ? undefined : systemdInhibit,
+        caffeinate: caffeinate === '' ? undefined : caffeinate,
+      },
+      shard: [],
+    })
+    process.stderr.write(`${plan.note}\n`)
+    process.stdout.write(plan.argv.map(word => `${word}\0`).join(''))
+  }
+}

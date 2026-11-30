@@ -38,4 +38,11 @@ exec 9>&-
 
 project=$1
 shift
-exec node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers=2 "$@"
+# Hold this machine awake while the shard runs. The tool that does it is argv, not a shell string, so worker.ts builds the
+# prefix and this shell reads its words NUL-separated and runs them in front of vitest. Nothing watches a pid and nothing
+# sets a timer: the hold lasts exactly as long as the shard, and the cancel that kills the shard's process group takes the
+# inhibitor with it.
+keep_awake=()
+mapfile -d '' -t keep_awake < <(node tooling/test-remote/worker.ts keep-awake \
+  "$(command -v systemd-inhibit || true)" "$(command -v caffeinate || true)")
+exec "${keep_awake[@]}" node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers=2 "$@"
