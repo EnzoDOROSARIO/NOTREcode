@@ -364,11 +364,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           )
           const at = yield* Clock.currentTimeMillis
           /**
-           * A child that handed its task back is started again once: the task is restated in its own thread, its row names
-           * the run that replaces the settled one, and the coordinator's trigger watches that run, so the resumed answer
-           * still wakes the coordinator. A child resumed before is never resumed again: the answer it hands back stands.
+           * A child that handed its task back is started again once: the task is restated in its own thread, and its row
+           * names the run that replaces the settled one, so the resumed answer is the one reported and the coordinator's
+           * trigger watches that run. Every entry maps the run that settled (`old`) to the one that replaces it (`next`):
+           * the report compares the runs it settled, which are the old ones. A child resumed before is never resumed
+           * again: the answer it hands back stands.
            */
-          const resumedRuns = new Set<string>(
+          const resumedRuns = new Map<string, string>(
             yield* Effect.forEach(
               settled,
               child =>
@@ -407,20 +409,24 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     // The row already names the new run: a resume that could not start is the child's last answer.
                     Effect.ignore,
                   )
-                  return [runId]
+                  return [[child.runId, runId] as const]
                 }),
               // One nudge at a time: a resumed child reads the task restated after its own answer, in thread order.
               { concurrency: 1 },
             ).pipe(Effect.map(ids => ids.flat())),
           )
           const finished = settled.filter(child => !resumedRuns.has(child.runId))
-          const text = [
-            `Subagent result${settled.length === 1 ? '' : 's'} (${settled.length} reported):`,
-            ...settled.map(
-              child =>
-                `\n### ${child.title} — ${child.state}${child.reason === null ? '' : ` (${child.reason})`}${resumedRuns.has(child.runId) ? ' (handed the task back; resumed once)' : ''}\nthread ${child.threadId}\n\n${(child.text ?? '(no answer)').slice(0, 6_000)}`,
-            ),
-          ].join('\n')
+          /**
+           * Only a child that finished is reported as a result. A child resumed by this wave hands its task back, so the
+           * answer it left is not a result: its entry names the resume and says where the answer comes from. A child whose
+           * run replaced a settled one reports the result of that resume, labelled so the coordinator reads where it came
+           * from (a child that hands back again after its resume reports that answer as it stands, also labelled).
+           */
+          const entry = (child: (typeof settled)[number]) =>
+            resumedRuns.has(child.runId)
+              ? `\n### ${child.title} — handed the task back; resumed once\nthread ${child.threadId}\n\nIt was started again with the task restated; the answer of that run is its result.`
+              : `\n### ${child.title} — ${child.state}${child.reason === null ? '' : ` (${child.reason})`}${child.alreadyResumed ? ' (handed the task back; resumed once)' : ''}\nthread ${child.threadId}\n\n${(child.text ?? '(no answer)').slice(0, 6_000)}`
+          const text = [`Subagent result${finished.length === 1 ? '' : 's'} (${finished.length} reported):`, ...settled.map(entry)].join('\n')
           const message = yield* kernel
             .invoke(messagesSend, {
               thread: input.parentThreadId,
@@ -430,7 +436,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   _tag: 'Extension',
                   kind: 'delegation.results',
                   data: {
-                    children: settled.map(child => ({
+                    children: finished.map(child => ({
                       threadId: child.threadId,
                       runId: child.runId,
                       state: child.state,
@@ -445,18 +451,23 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           if (reportedIds.length > 0)
             yield* sql`UPDATE delegations SET reported_at = ${at} WHERE ${sql.in('run_id', reportedIds)}`.pipe(Effect.mapError(storage('record report')))
           // Once every child of a trigger reported, the trigger has nothing left to watch; a resumed child still running
-          // re-arms it on the run it was started with.
+          // needs a trigger watching the run it was started with.
           const triggerIds = [...new Set(settled.flatMap(child => (child.triggerId === null ? [] : [child.triggerId])))]
           for (const triggerId of triggerIds) {
             const waiting = (yield* byParent(input.parentThreadId)).filter(row => row.trigger_id === triggerId && row.reported_at === null)
             if (waiting.length === 0) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: triggerId }))
-            else if (resumedRuns.size > 0)
-              yield* Effect.ignore(
-                kernel.invoke(triggersUpdate, {
-                  id: triggerId,
-                  ...reportTrigger({ parentId: input.parentThreadId, watched: waiting.map(row => row.run_id), each: false }),
-                }),
+            else if (resumedRuns.size > 0) {
+              // The trigger that just fired is spent: a batch trigger fires once and is disabled after it, and the rows it
+              // watched now name the runs that replaced the resumed ones. A trigger of its own watches those, so their
+              // answers wake the coordinator — updating the spent one would leave it disabled and their runs unreported.
+              const armed = yield* kernel
+                .invoke(triggersCreate, reportTrigger({ parentId: input.parentThreadId, watched: waiting.map(row => row.run_id), each: false }))
+                .pipe(Effect.mapError(failure('triggers.create')))
+              yield* sql`UPDATE delegations SET trigger_id = ${armed.id} WHERE trigger_id = ${triggerId} AND reported_at IS NULL`.pipe(
+                Effect.mapError(storage('record resume trigger')),
               )
+              yield* Effect.ignore(kernel.invoke(triggersDisable, { id: triggerId }))
+            }
           }
           // A wave that only handed its tasks back wakes nobody: the resumed children wake the coordinator with their
           // results, and the message above already says what was started again.
