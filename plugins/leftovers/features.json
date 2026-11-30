@@ -50,14 +50,19 @@
     {
       "id": "settings",
       "title": "Manage leftovers in Settings",
-      "summary": "Preview items and blockers, select removable items and confirm removal in Settings.",
+      "summary": "Preview the leftovers grouped by their owner, remove the ones whose record proves the removal after a confirm, and read why the others cannot go yet, in Settings.",
       "surfaces": ["web"],
       "operations": ["leftovers.list", "leftovers.remove"],
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/leftovers/test/leftovers-ui.test.ts",
-          "test": "lists the leftovers with the blockers inline, asks before removing, and removes through leftovers.remove"
+          "file": "plugins/leftovers/test/ui.effect.test.ts",
+          "test": "scene: the preview groups leftovers by owner, marks the gone one, and only the proven row offers Remove"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/ui.effect.test.ts",
+          "test": "scene: Remove asks about that one row, then invokes leftovers.remove once and draws the owner\u2019s refusal"
         },
         {
           "kind": "screenshot",

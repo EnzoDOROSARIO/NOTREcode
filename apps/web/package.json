@@ -43,6 +43,7 @@
     "@maocode/invites": "workspace:*",
     "@maocode/keep-awake": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/leftovers": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/members": "workspace:*",
     "@maocode/memory": "workspace:*",

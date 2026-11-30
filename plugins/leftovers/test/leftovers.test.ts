@@ -3,40 +3,32 @@ import { assert, describe, it } from '@effect/vitest'
 import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { contribute, definePlugin, type KernelShape, makeKernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools, toolsExposed } from '@maocode/mcp/contracts'
-import { Effect, Path, Ref, Schema } from 'effect'
+import { Effect, Ref, Schema } from 'effect'
 import { type Leftover, leftoversList, leftoversReap, leftoversRemove, leftoversScan, type Outcome } from '../src/contracts.ts'
-import { leftoversExposureEntries, leftoversSettingsSection } from '../src/exposures.ts'
+import { leftoversExposureEntries } from '../src/exposures.ts'
 import { leftoversPlugin } from '../src/index.ts'
+import { leftoversSettingsSection } from '../src/ui-metadata.ts'
 
 /**
  * What the runtime built-in contributes around the plugin (`packages/runtime/src/leftovers-builtin.ts`): the exposure
- * on mcp's seam and the Settings section on the layout's. Both live outside `leftoversPlugin` because `@maocode/leftovers`
- * may not depend on mcp or the layout (see `src/exposures.ts`); this fixture is that same wiring.
+ * on mcp's seam, which lives outside `leftoversPlugin` because `@maocode/mcp` reaches this package through
+ * `@maocode/runs`. The Settings section is the plugin's own (`src/plugin.ts`), so the layout's list starts empty here.
  */
 const runtimeFixture = definePlugin({
   id: 'leftovers-runtime-fixture',
   version: '1.0.0',
   operations: [toolsExposed, uiContributions, uiModule],
-  setup: Effect.gen(function* () {
-    const path = yield* Path.Path
-    const root = path.resolve(import.meta.dirname, '..')
-    const { serveUiFolder } = yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))
-    return [
-      contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
-      contribute(uiContributions).impl({
-        name: 'base',
-        strength: 'default',
-        run: input => Effect.succeed(input.slot === undefined || leftoversSettingsSection.slot === input.slot ? [leftoversSettingsSection] : []),
-      }),
-      contribute(uiModule).impl({
-        name: 'base',
-        strength: 'default',
-        run: input => Effect.die(new Error(`no ui/ folder serves ${input.plugin}/${input.path}`)),
-      }),
-      exposeTools({ name: 'leftovers', entries: leftoversExposureEntries }),
-      yield* serveUiFolder({ plugin: 'leftovers', root }),
-    ]
-  }),
+  setup: Effect.succeed([
+    contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
+    // The plugin contributes its own Settings section (`src/plugin.ts`); this is the empty list it appends to.
+    contribute(uiContributions).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
+    contribute(uiModule).impl({
+      name: 'base',
+      strength: 'default',
+      run: input => Effect.die(new Error(`no ui/ folder serves ${input.plugin}/${input.path}`)),
+    }),
+    exposeTools({ name: 'leftovers', entries: leftoversExposureEntries }),
+  ]),
 })
 
 const item = (id: string, removable = true, blocker: string | null = null): Leftover => ({
@@ -82,8 +74,7 @@ const fixturePlugin = (reaped: Ref.Ref<ReadonlyArray<string>>) =>
     }),
   })
 
-/** The plugin under test, the wiring its built-in does, the fixture kind, and a kind nobody owns. The setup reads the
- * plugin's `ui/` folder, which needs the platform's FileSystem and Path. */
+/** The plugin under test, the wiring its built-in does, the fixture kind, and a kind nobody owns. */
 const withKernel = (reaped: Ref.Ref<ReadonlyArray<string>>) =>
   makeKernel([runtimeFixture, fixturePlugin(reaped), leftoversPlugin({ kinds: ['fixture', 'nobody'] })]).pipe(Effect.provide(NodeServices.layer))
 
@@ -153,14 +144,14 @@ describe('leftovers', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('contributes its Settings section as an Effect UI module (drawn in leftovers-ui.test.ts)', () =>
+  it.effect('contributes its Settings section as an Effect UI island (drawn in ui.effect.test.ts)', () =>
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* withKernel(reaped)
       const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
       assert.deepStrictEqual(
         sections.map(entry => [entry.id, entry.source]),
-        [['leftovers.settings', { _tag: 'Module', path: 'ui/leftovers.js' }]],
+        [['leftovers.settings', leftoversSettingsSection.source]],
       )
     }).pipe(Effect.scoped),
   )

@@ -1,9 +1,7 @@
-import { contributeUi } from '@maocode/docklayout/contracts'
 import { definePlugin } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { pluginPackageRoot } from './package-root.ts'
 import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -37,10 +35,7 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
     manifest: { capabilities: { operations: ['leftovers.list', 'leftovers.remove'], permissions: ['fs'] } },
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     load: async config => {
-      const [{ leftoversPlugin }, { leftoversExposureEntries, leftoversSettingsSection }] = await Promise.all([
-        loadPlugin('@maocode/leftovers'),
-        import('@maocode/leftovers/exposures'),
-      ])
+      const [{ leftoversPlugin }, { leftoversExposureEntries }] = await Promise.all([loadPlugin('@maocode/leftovers'), import('@maocode/leftovers/exposures')])
       const exposures = exposeTools({ name: 'leftovers', entries: leftoversExposureEntries })
       const plugin = leftoversPlugin(config)
       return [
@@ -50,19 +45,12 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
           operations: plugin.operations ?? [],
           setup: Effect.gen(function* () {
             const active = yield* (yield* PluginControl).active
-            const packageRoot = pluginPackageRoot('@maocode/leftovers')
             return [
               ...(yield* plugin.setup),
-              // `tools.exposed` belongs to the mcp built-in; the layout's two operations to the layout built-in.
+              // `tools.exposed` belongs to the mcp built-in. The Settings section is the plugin's own: it is an Effect UI
+              // island defined on its `./ui/leftovers` export, so no `ui/` folder is served and the layout contributes
+              // nothing here.
               ...(active.builtin.includes('mcp') ? [exposures] : []),
-              // A compiled `mao` has no package folder: the embedded UI map serves the Settings page instead (`root` may be
-              // undefined, and `ui.module` answers from the bundle).
-              ...(active.builtin.includes('docklayout')
-                ? [
-                    yield* (yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))).serveUiFolder({ plugin: 'leftovers', root: packageRoot }),
-                    contributeUi({ plugin: 'leftovers', entries: [leftoversSettingsSection] }),
-                  ]
-                : []),
             ]
           }),
         }),

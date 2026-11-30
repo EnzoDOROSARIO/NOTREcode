@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/docklayout/contracts'
 import { Kernel } from '@maocode/kernel'
 import { leftoversList } from '@maocode/leftovers/contracts'
 import { toolsExposed } from '@maocode/mcp/contracts'
@@ -11,9 +11,10 @@ const session = <A, E>(options: { readonly home: string; readonly profile?: Prof
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
 
 /**
- * The leftovers built-in's channels: the exposure the mcp seam gets, the Settings section the layout serves (drawn in
- * `plugins/leftovers/test/leftovers-ui.test.ts`), and the preview `leftovers.list` it reads. The plugin package holds the operation and its UI folder; the wiring
- * lives in the runtime because `@maocode/leftovers` is depended on by the runs plugin.
+ * The leftovers built-in's channels: the exposure the mcp seam gets, the Settings section the plugin contributes as an
+ * Effect UI island (drawn in `plugins/leftovers/test/ui.effect.test.ts`), and the preview `leftovers.list` it reads. The
+ * plugin package holds the operation and its view; the exposure's wiring lives in the runtime because `@maocode/mcp`
+ * reaches `@maocode/runs`, which depends on the plugin.
  */
 describe('the leftovers built-in', () => {
   it.live(
@@ -36,6 +37,8 @@ describe('the leftovers built-in', () => {
             assert.deepInclude(entry('leftovers.scan'), { _tag: 'Internal' })
             assert.deepInclude(entry('leftovers.reap'), { _tag: 'Internal' })
 
+            // Its Settings section is the plugin's own Effect UI island (`./ui/leftovers`), contributed by the plugin
+            // itself: the built-in serves no `ui/` folder for it any more.
             const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
             assert.deepInclude(sections, {
               _tag: 'SlotItem',
@@ -44,13 +47,8 @@ describe('the leftovers built-in', () => {
               id: 'leftovers.settings',
               title: 'Leftovers',
               icon: 'trash',
-              source: { _tag: 'Module', path: 'ui/leftovers.js' },
+              source: { _tag: 'Island', module: '@maocode/leftovers/ui/leftovers' },
             })
-
-            // The page module is served from the plugin's own folder, over `ui.module` like any other plugin UI file.
-            const page = yield* kernel.invoke(uiModule, { plugin: 'leftovers', path: 'ui/leftovers.js' })
-            assert.strictEqual(page.contentType, 'text/javascript')
-            assert.include(page.source, 'export default')
 
             // The ownership ledger and the runs and artifacts built-ins are on by default: their kinds answer `ok` (the
             // ledger has no record of this run), the others `unavailable`.

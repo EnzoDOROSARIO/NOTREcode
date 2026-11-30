@@ -8,12 +8,18 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./exposures": "./src/exposures.ts",
-    "./tui/leftovers": "./src/tui/leftovers.ts"
+    "./tui/leftovers": "./src/tui/leftovers.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/leftovers": "./src/ui/leftovers.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "maocode": {

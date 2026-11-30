@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, contributeEach, definePlugin, Kernel } from '@maocode/kernel'
 import { ChildProcessSpawner } from 'effect/process'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import {
@@ -21,6 +21,7 @@ import {
 } from './contracts.ts'
 import { ownedReap, ownedScan } from './owned.ts'
 import { makeOwners, type Owners } from './owners.ts'
+import { leftoversSettingsSection } from './ui-metadata.ts'
 
 export interface LeftoversOptions {
   /** The kinds to fan out over. Default: every kind this installation can list. */
@@ -63,10 +64,11 @@ const resolveHome = (configured: string | undefined) =>
  * person that owns it (`leftovers.own`), and the `owned` kind lists those whose owner is gone. Removal of one of those
  * takes the proof the record carries: a command line that still matches, or a marker file inside the folder.
  *
- * This package depends on `@maocode/kernel`, `@maocode/host` and `effect` only: the exposure (`exposeTools`) and the
- * Settings section (`contributeUi`/`serveUiFolder`) live in the runtime built-in
- * (`packages/runtime/src/leftovers-builtin.ts`), because `@maocode/mcp` and `@maocode/docklayout` reach `@maocode/inbox`
- * → `@maocode/runs`, which depends on this package.
+ * This package depends on `@maocode/kernel`, `@maocode/host` and `effect` only: the exposure (`exposeTools`) lives in
+ * the runtime built-in (`packages/runtime/src/leftovers-builtin.ts`), because `@maocode/mcp` reaches `@maocode/inbox` →
+ * `@maocode/runs`, which depends on this package. Its Settings section needs no such indirection: the entry is plain
+ * data (`ui-metadata.ts`) and `contributeEach` selects `ui.contributions` by id, so a kernel without the layout plugin
+ * keeps the entry here instead of closing the cycle through `@maocode/docklayout`.
  */
 export const leftoversPlugin = (options: LeftoversOptions = {}) =>
   definePlugin({
@@ -261,6 +263,18 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           match: { keys: ['owned'] },
           run: (input: { readonly kind: string; readonly ids: ReadonlyArray<string> } & { readonly olderThanDays: number; readonly project: string | null }) =>
             Effect.flatMap(owners, ledger => ownedReap(ownedDeps(ledger))(input)),
+        }),
+        // Its Settings section: an Effect UI island, declared by id rather than through `@maocode/docklayout/contracts`,
+        // which would close the docklayout → mcp → tools-core → inbox → runs → leftovers workspace cycle. A kernel
+        // without the layout plugin simply keeps no entry.
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-leftovers',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(input.slot === undefined || input.slot === leftoversSettingsSection.slot ? [...entries, leftoversSettingsSection] : entries),
+          }),
         }),
       ]
     }),

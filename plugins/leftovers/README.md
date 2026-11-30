@@ -87,8 +87,9 @@ refused by `workspaces.remove` and reported as that refusal.
 
 ## Settings
 
-`Settings › Leftovers` (`settings.sections`, page module `ui/leftovers.js`) groups the preview by kind, with a checkbox per
-removable item and the blockers inline, and asks for confirmation before calling `leftovers.remove`.
+`Settings › Leftovers` (`settings.sections`, the Effect UI island `src/ui/leftovers.ts`) groups the preview by the owner the
+record names, marks the owner that is gone, offers Remove on the rows whose record proves the removal, shows the owner's
+refusal on every other row, and asks for confirmation before calling `leftovers.remove` with that one id.
 
 ## Design notes
 

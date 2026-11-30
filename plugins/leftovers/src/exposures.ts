@@ -1,8 +1,9 @@
 /**
- * What `leftovers.list` offers each channel, as data: the exposure entries and the Settings section. They live in this
- * package so the preview and its view are described next to the operations they show, and the runtime built-in (which
- * already depends on mcp and docklayout) turns them into contributions. Nothing here imports those packages, because
- * `@maocode/runs` depends on this one and mcp reaches runs through the inbox.
+ * What `leftovers.list` offers each channel, as data: the exposure entries. They live in this package so the preview and
+ * its view are described next to the operations they show, and the runtime built-in (which already depends on mcp)
+ * turns them into a contribution. Nothing here imports those packages, because `@maocode/runs` depends on this one and
+ * mcp reaches runs through the inbox. The Settings section is its own data (`./ui-metadata.ts`), contributed by the
+ * plugin itself.
  */
 
 /** One exposure entry: a tool every channel gets, or an internal seam no agent is offered. */
@@ -64,14 +65,3 @@ export const leftoversExposureEntries = [
   { _tag: 'Internal', operation: 'leftovers.disown', reason: 'plugin seam: a starter drops the record it wrote once it stops what it started' },
   { _tag: 'Internal', operation: 'leftovers.ownerGone', reason: 'plugin seam: threads and this plugin answer whether a recorded owner is gone' },
 ] as const satisfies ReadonlyArray<LeftoverExposureEntry>
-
-/** `Settings › Leftovers`: a page module in this package's own `ui/` folder, served through `ui.module`. */
-export const leftoversSettingsSection = {
-  _tag: 'SlotItem',
-  plugin: 'leftovers',
-  slot: 'settings.sections',
-  id: 'leftovers.settings',
-  title: 'Leftovers',
-  icon: 'trash',
-  source: { _tag: 'Module', path: 'ui/leftovers.js' },
-} as const
