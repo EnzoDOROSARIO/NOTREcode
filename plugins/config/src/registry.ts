@@ -408,14 +408,27 @@ const searchScore = (info: Pick<SettingInfo, 'key' | 'plugin' | 'description'>, 
   return score
 }
 
-/** Keys close to a mistyped one: same prefix or containing its last segment. */
+/**
+ * Keys close to a mistyped one, nearest first: the same last segment, then the same prefix, then a key that merely
+ * contains the last segment (`imports` contains `port`, which is not what `sever.port` meant).
+ */
 const suggestKeys = (registry: SettingsRegistry, key: string): ReadonlyArray<string> => {
   const last = fold(key.split('.').at(-1) ?? key)
   const head = fold(key.split('.')[0] ?? key)
+  const rank = (candidate: string) => {
+    const folded = fold(candidate)
+    if (fold(candidate.split('.').at(-1) ?? candidate) === last) return 0
+    if (folded.startsWith(`${head}.`)) return 1
+    return folded.includes(last) ? 2 : undefined
+  }
   return registry.settings
-    .map(definition => definition.info.key)
-    .filter(candidate => fold(candidate).includes(last) || fold(candidate).startsWith(`${head}.`))
+    .flatMap(definition => {
+      const nearness = rank(definition.info.key)
+      return nearness === undefined ? [] : [{ key: definition.info.key, nearness }]
+    })
+    .toSorted((left, right) => left.nearness - right.nearness)
     .slice(0, 5)
+    .map(candidate => candidate.key)
 }
 
 /** Builds the registry and answers questions about it: ranking for search, suggestions for a mistyped key. */
