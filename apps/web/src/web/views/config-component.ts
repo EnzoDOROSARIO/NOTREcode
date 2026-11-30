@@ -296,7 +296,10 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
+  groupHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0 }),
   groupTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
+  groupDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  groupKey: css.class({ margin: 0, color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'grid',
@@ -608,7 +611,13 @@ export const ConfigNoDeps = ConfigDef.make({
             .class(styles.group)
             .attr('data-plugin', group.plugin.id)
             .children(
-              h.h3.class(styles.groupTitle).children(group.plugin.id),
+              h.div
+                .class(styles.groupHead)
+                .children(
+                  h.h3.class(styles.groupTitle).children(group.plugin.title ?? group.plugin.id),
+                  group.plugin.description === '' ? [] : h.p.class(styles.groupDescription).children(group.plugin.description),
+                  h.p.class(styles.groupKey).children(group.plugin.id),
+                ),
               h.ul.class(styles.list).children(
                 group.rows.flatMap(setting => {
                   const info = byKey.get(setting.key)
