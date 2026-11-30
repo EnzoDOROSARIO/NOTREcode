@@ -5,21 +5,17 @@ import { centerGroup, openSession, platform, type Viewport } from './dev-session
 
 /**
  * A finger on the dock (plans/17 WB3, WB9): the layout's gesture machine reads pointer events, so a touch press that
- * travels past its 4 px threshold should drag a tab — split a group at its edge, dock the tab on the rail, take a rail
- * item back into the main area — exactly as the mouse does (`shell-docks.system.test.ts`). Chromium is driven with
+ * travels past its 4 px threshold drags a tab — split a group at its edge, dock the tab on the rail, take a rail item
+ * back into the main area — exactly as the mouse does (`shell-docks.system.test.ts`). Chromium is driven with
  * `Input.dispatchTouchEvent`, the only way to send a touch *drag* (Playwright's `touchscreen` taps alone), at a tablet
  * (a rail) and a phone (one panel, no rail) size.
  *
- * The drags do not work on today's stylesheet, so the two tests that claim them are `it.effect.fails`. Measured
- * 2026-11-29, the exact sequence: `pointerdown touch 600,22` → `pointermove touch 647,67` → `pointercancel touch 0,0`,
- * one move and then nothing. The dock never declares `touch-action`, so the tab's computed value is `auto` (an ancestor
- * says `manipulation`): Blink claims the gesture as a pan and cancels the pointer, the layout's `GestureCancelled`
- * drops the press, and the group does not split. Setting `touch-action: none` on `[data-wb-tab]` from the page makes
- * the same finger send all eight moves and the `pointerup`, the ghost follow the finger and the split happen: the fix is
- * that declaration on the tab, rail item and splitter styles in `packages/docklayout/src/view.ts` (not on the root —
- * panel bodies must still scroll). A touch *tap* works today, and the two tests that claim it pass. Recorded
- * counter-mutation 2026-11-29: with `touchAction: 'none'` on `styles.tab` and `styles.railItem`, and the two drag tests
- * declared plain `it.effect`, all four pass, twice in a row — so these tests measure the declaration, nothing else.
+ * The dock's tabs, rail items and splitters declare `touch-action: none`, so the layout's pointer machine owns the
+ * gesture instead of Blink panning the strip and cancelling the pointer. Before that declaration, measured 2026-11-29:
+ * `pointerdown touch 600,22` → `pointermove touch 647,67` → `pointercancel touch 0,0`, one move and then nothing, so
+ * the layout's `GestureCancelled` dropped the press and the group did not split; the two drag cases were
+ * `it.effect.fails` until it landed. A touch *tap* worked all along, and the two tests that claim it stayed plain
+ * `it.effect`.
  *
  * The layout is read through the page's own state — the `data-wb-*` attributes and counts the view publishes — never
  * through pixel geometry, so a restyle cannot make this pass or fail. It doubles as the parity oracle for f1's native
@@ -156,9 +152,9 @@ describe('touch pointers on the dock', () => {
       120_000,
     )
 
-    // Fails until the dock declares `touch-action: none` on its tabs (see this file's header): the sequence measured
-    // today is `pointerdown` → one `pointermove` → `pointercancel`, so the group never splits.
-    it.effect.fails(
+    // The declaration this case measures is on the tab, rail item and splitter styles (see this file's header): a
+    // finger's press travels and the group splits, where a panning browser sent `pointercancel` after one move.
+    it.effect(
       'a touch drag splits the main group at its right edge (plans/17 WB3)',
       () =>
         Effect.gen(function* () {
@@ -208,9 +204,8 @@ describe('touch pointers on the dock', () => {
       180_000,
     )
 
-    // Fails for the same reason as the split above: the rail takes a docked tab by finger drag once the tab and the
-    // rail item declare `touch-action: none`.
-    it.effect.fails(
+    // The same declaration on the rail item: a tab travels onto the rail and back into the main area.
+    it.effect(
       'a touch drag docks a tab on the rail and takes a rail item back (plans/17 WB9)',
       () =>
         Effect.gen(function* () {

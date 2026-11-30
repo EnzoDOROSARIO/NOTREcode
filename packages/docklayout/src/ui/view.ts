@@ -37,6 +37,8 @@ const styles = {
     backgroundColor: 'border',
     zIndex: 2,
     cursor: 'col-resize',
+    // The resize is the layout's gesture, not the browser's pan: without it Blink claims a finger and cancels the pointer.
+    touchAction: 'none',
     outlineOffset: '0px',
     '&::after': { content: '""', position: 'absolute', inset: '0 -4px', touch: { inset: '0 -12px' } },
     _hover: { backgroundColor: 'accent' },
@@ -48,6 +50,7 @@ const styles = {
     backgroundColor: 'border',
     zIndex: 2,
     cursor: 'row-resize',
+    touchAction: 'none',
     outlineOffset: '0px',
     '&::after': { content: '""', position: 'absolute', inset: '-4px 0', touch: { inset: '-12px 0' } },
     _hover: { backgroundColor: 'accent' },
@@ -110,6 +113,8 @@ const styles = {
     fontSize: 'sm',
     cursor: 'pointer',
     userSelect: 'none',
+    // A finger on a tab drags it (a split, a dock); the browser must not pan the strip instead (plans/17 WB3, WB9).
+    touchAction: 'none',
     outlineOffset: '-2px',
     transitionProperty: 'background-color, color',
     transitionDuration: 'fast',
@@ -348,6 +353,8 @@ const styles = {
     lineHeight: 'snug',
     cursor: 'pointer',
     userSelect: 'none',
+    // A finger on a rail item takes it back into the main area; the rail itself never pans.
+    touchAction: 'none',
     outlineOffset: '-2px',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg' },
