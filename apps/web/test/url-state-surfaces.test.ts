@@ -322,7 +322,8 @@ const team = (): Surface => {
   let chosen = () => ''
   return {
     surface: 'Settings › Team',
-    key: 'teamOwner',
+    // The team panel keeps its owner filter in its own parameter (`PluginUrl`, `p.team.owner`), not the page's.
+    key: 'p.team.owner',
     pick: 'agent:reviewer',
     placement: { _tag: 'section', value: 'island:team' },
     open: () =>
@@ -333,7 +334,7 @@ const team = (): Surface => {
           panel = panel.send(TeamMessage.ClickedFilter({ owner: 'agent:reviewer' }))
         }
         readUrl = () => {
-          panel = panel.send(TeamMessage.FilteredByUrl({ owner: PageUrl.read().teamOwner }))
+          panel = panel.send(TeamMessage.FilteredByUrl({ owner: parameter('p.team.owner') }))
         }
         chosen = () => panel.model.filter
       }),

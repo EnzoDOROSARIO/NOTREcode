@@ -12,6 +12,7 @@ import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/
 import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { ConfigMessage, ConfigNoDeps, LoadConfig } from '../src/web/views/config-component.ts'
+import { PageUrl } from '../src/web/url-state.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
 import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
 import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '../src/web/views/islands/memory-component.ts'
@@ -210,12 +211,35 @@ describe('a view writes the choice it owns to the URL', () => {
     }),
   )
 
+  it.effect('the trace list’s two filters are the URL’s, and a status it cannot decode is every trace', () =>
+    Effect.gen(function* () {
+      // The page declares both parameters, so a link that narrows the list carries them beside every other one.
+      assert.deepStrictEqual(PageUrl.decode('?traceStatus=error&traceOp=thread.send'), {
+        ...PageUrl.initial,
+        traceStatus: 'error',
+        traceOp: 'thread.send',
+      })
+      // A value this build does not know is the default: a link opens the list rather than failing on it.
+      assert.deepStrictEqual(PageUrl.decode('?traceStatus=bogus&traceOp='), PageUrl.initial)
+
+      // And the list boots on what the link names, without asking the person again.
+      globalThis.history.replaceState(null, '', '/?traceStatus=error&traceOp=thread.send')
+      const narrowed = yield* Story.make(TracesNoDeps, {})
+      narrowed.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
+      assert.strictEqual(narrowed.model.status, 'error')
+      assert.strictEqual(narrowed.model.operation, 'thread.send')
+    }),
+  )
+
   it.effect('the teammate whose rows Settings › Team shows, and Back widening them again', () =>
     Effect.gen(function* () {
       const feed = yield* Story.make(TeamNoDeps, {})
       feed.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
       feed.send(TeamMessage.ClickedFilter({ owner: 'agent:reviewer' }))
-      assert.include(search(), 'teamOwner=agent%3Areviewer')
+      // The island owns the parameters it keeps (`PluginUrl`, `p.team.owner`), so they are not the page's own: two
+      // panels of the same kind read the same names without the page carrying a second copy of them.
+      assert.include(search(), 'p.team.owner=agent%3Areviewer')
+      assert.isFalse(search().includes('teamOwner'), 'the page keeps no page-global owner filter')
       assert.strictEqual(feed.model.filter, 'agent:reviewer')
 
       // Back: every teammate's rows again.
@@ -224,10 +248,33 @@ describe('a view writes the choice it owns to the URL', () => {
       assert.strictEqual(feed.model.filter, '')
 
       // A reload boots on the owner the URL names.
-      globalThis.history.replaceState(null, '', '/?teamOwner=agent%3Areviewer')
+      globalThis.history.replaceState(null, '', '/?p.team.owner=agent%3Areviewer')
       const reloaded = yield* Story.make(TeamNoDeps, {})
       reloaded.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
       assert.strictEqual(reloaded.model.filter, 'agent:reviewer')
+    }),
+  )
+
+  it.effect('the team Settings › Team shows, and Back closing it again', () =>
+    Effect.gen(function* () {
+      const other = 'mao://zowner/team/t2'
+      const feed = yield* Story.make(TeamNoDeps, {})
+      feed.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] })).send(TeamMessage.ClickedTeam({ team: other }))
+      assert.include(search(), `p.team.picked=${encodeURIComponent(other)}`)
+      assert.strictEqual(new URLSearchParams(search()).get('team'), null, 'the page keeps no page-global team')
+      assert.strictEqual(feed.model.selected, other)
+
+      // Back: the address bar names no team again.
+      globalThis.history.replaceState(null, '', '/')
+      feed.send(TeamMessage.FilteredByUrl({ owner: '' }))
+      assert.strictEqual(feed.model.selected, '')
+
+      // A reload boots on the team the URL names.
+      globalThis.history.replaceState(null, '', `/?p.team.picked=${encodeURIComponent(other)}`)
+      const reloaded = yield* Story.make(TeamNoDeps, {})
+      reloaded.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
+      assert.strictEqual(reloaded.model.selected, other)
+      globalThis.history.replaceState(null, '', '/')
     }),
   )
 
