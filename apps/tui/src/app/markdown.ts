@@ -105,6 +105,32 @@ const trimmedEnd = (spans: ReadonlyArray<Span>): ReadonlyArray<Span> => {
 }
 
 /**
+ * Column widths that fit `width` columns: the widest column shrinks first, down to three columns, and `undefined` when
+ * even that does not fit — a table that narrow is read as `key: value` blocks instead.
+ */
+const fitColumns = (natural: ReadonlyArray<number>, width: number): ReadonlyArray<number> | undefined => {
+  const total = (widths: ReadonlyArray<number>) => widths.reduce((sum, one) => sum + one, 0) + 3 * (widths.length - 1)
+  const floors = natural.map(one => Math.max(1, Math.min(one, 3)))
+  const widths = [...natural]
+  while (total(widths) > width) {
+    let widest = -1
+    widths.forEach((one, index) => {
+      if (one > (floors[index] ?? 1) && (widest === -1 || one > (widths[widest] ?? 0))) widest = index
+    })
+    if (widest === -1) return undefined
+    widths[widest] = (widths[widest] ?? 1) - 1
+  }
+  return widths
+}
+
+/** One `key: value` row: what a table too wide for any sane shrink draws, its value cut at the width. */
+const keyValueLine = (key: string, value: string, width: number, theme: Theme): Line => {
+  const spans: ReadonlyArray<Span> = [{ text: `${key}: `, style: theme.muted }, ...inline(value, theme.text, theme)]
+  const display = spans.map(span => span.text).join('')
+  return Text.width(display) > width ? { spans: [{ text: Text.truncate(display, width), style: theme.text }] } : { spans }
+}
+
+/**
  * A table as rows: the header, a rule under it, then the body, columns separated by a box character (ASCII when the
  * theme has no color). A row is never wrapped — the widest column shrinks and its cells end in `…` — and a table wider
  * than any shrink becomes one `key: value` block per row.
@@ -115,7 +141,12 @@ const tableLines = (table: Table, width: number, theme: Theme): ReadonlyArray<Li
   const natural = Array.from({ length: columns }, (_, index) =>
     Math.max(cellsWidth(inline(table.header[index] ?? '', theme.heading, theme)), ...rows.map(row => cellsWidth(inline(row[index] ?? '', theme.text, theme)))),
   )
-  const widths = natural
+  const widths = fitColumns(natural, width)
+  if (widths === undefined)
+    return rows.flatMap((row, position) => [
+      ...(position === 0 ? [] : [{ spans: [] }]),
+      ...table.header.map((key, index) => keyValueLine(key, row[index] ?? '', width, theme)),
+    ])
   const colored = theme.text.fg !== undefined
   const vertical = colored ? '│' : '|'
   const rule = colored ? '─' : '-'
