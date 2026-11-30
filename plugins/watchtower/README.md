@@ -45,13 +45,13 @@ makeKernel([
 mao op run watchtower.scan                                   # all sources; '{"offline":true}' skips git fetches
 mao op run watchtower.report '{"writeTo":"COMPARISON.md"}'
 mao op run watchtower.diff
-mao op run watchtower.runs '{"limit":5}'                     # the schedule's receipts
+mao watchtower runs --limit 5                                # the schedule's receipts: started, finished, sources, new items, error
 node plugins/watchtower/scripts/generate-comparison.ts       # offline regeneration before the runtime registers the plugin
 ```
 
 **Schedule.** With `watchtowerWeeklyPlugin(weekly, { enabled: true, cadence: '1 day' })` the weekly plugin owns the recurring job: once the generation is live it registers one trigger through the triggers plugin, under a fixed id (`watchtower-weekly`), so a restart or a cadence change updates that trigger instead of adding another, and turning the setting off disables it again. The trigger is a plain `timer` whose action is `StartRun watchtower.weekly`, so the supervisor of whatever process runs the triggers plugin (`mao serve`) is what fires it; nothing is registered while the setting is off, and it is off by default because a scan fetches. Without a triggers plugin, cron or launchd still works, and the run is due when any watched source was never scanned or was scanned longer ago than `intervalDays` (default 7), so one source read by hand never defers the rest and a daily trigger is cheap; an empty catalog skips, and `{"force":true}` scans anyway.
 
-**Receipts.** Every run inserts its receipt before it starts and closes it when it ends, in `watchtower_runs`: `startedAt`, `finishedAt`, `sourcesScanned`, `newItems` (new commits + the newest changelog entries + features detected now), `reportPath` and `error`. A run that crashes leaves its open receipt behind, which is how a reader tells "never ran" from "never finished"; `watchtower.runs` lists them newest first.
+**Receipts.** Every run inserts its receipt before it starts and closes it when it ends, in `watchtower_runs`: `startedAt`, `finishedAt`, `sourcesScanned`, `newItems` (new commits + the newest changelog entries + features detected now), `reportPath` and `error`. A run that crashes leaves its open receipt behind, which is how a reader tells "never ran" from "never finished"; `watchtower.runs` lists them newest first (`mao watchtower runs`).
 
 A schedule is only worth installing where the database it writes is the one you read: the recurring job belongs to a persistent runtime's home (`mao serve` on the installation, `MAOCODE_HOME` unchanged), not to a scratch home. `node plugins/watchtower/scripts/generate-comparison.ts` is the other path and is deliberately different: it renders one report from a disposable SQLite database, so it records no receipts (nothing counts as a scheduled run) and never counts as coverage. Two checks say which happened, without starting a run:
 

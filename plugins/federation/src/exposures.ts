@@ -136,6 +136,27 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: 'federation.remoteThreads.cached',
+    // The team is only a filter, so it is an optional argument: `mao federation threads cached` lists every cached row.
+    cli: { path: ['federation', 'threads', 'cached'], positional: ['team'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{title}\t{resource}\t{owner|default:-}\t{fetchedAt|time}[[\t{team}]]', { when: '{run}', lines: ['  last run {run.id} {run.state}'] }],
+          empty: 'nothing cached yet; `mao threads list --remote <peer>` (or a team feed) caches the threads an owner shared with you.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Internal',
+    operation: 'federation.remoteThreads.record',
+    reason: 'team.feed records what it showed; never a person',
+  },
+  {
+    _tag: 'Tool',
     operation: 'federation.spread',
     render: {
       _tag: 'Text',

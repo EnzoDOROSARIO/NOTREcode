@@ -322,6 +322,23 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: 'runs.simulate',
+    // `capabilities: []`: the simulator is pure, so nothing but the core profile is needed to answer it.
+    cli: { capabilities: [], positional: ['workflow', 'seed'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{workflow}\tseed {seed}\t{faults}\t{state}\t{virtualMillis} ms virtual',
+        '[[reason: {reason}]]',
+        '{trace|count} step(s)\t{journal|count} journal write(s)\t{crashes|count} crash(es)\t{signals|count} signal(s)',
+        { each: 'crashes', lines: ['crash   lifetime {lifetime}, before {before}, at {at} ms'] },
+        { each: 'signals', lines: ['signal  {data}\tat {at} ms{delivered|no:\trefused}'] },
+        '[[output: {output|json}]]',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
     operation: 'runs.diffRecords',
     render: {
       _tag: 'Text',
@@ -1552,6 +1569,23 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         },
         { each: 'statusChanges', lines: ['{featureId}\t{projectId}\t{before} → {after}'] },
       ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'watchtower.runs',
+    cli: { capabilities: ['watchtower'] },
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'STARTED', value: '{startedAt|time}' },
+        { label: 'FINISHED', value: '{finishedAt|time|default:still running}' },
+        { label: 'SOURCES', value: '{sourcesScanned}' },
+        { label: 'NEW', value: '{newItems}' },
+        { label: 'ERROR', value: '{error|firstLine|brief:60|default:}' },
+      ],
+      empty: 'no run recorded yet; `mao watchtower scan` scans now, and an installation with the weekly schedule enabled records one per firing.',
     },
   },
 
