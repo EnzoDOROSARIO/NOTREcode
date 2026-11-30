@@ -37,6 +37,7 @@ import { makeStore, migrations } from './store.ts'
 import { syncSource } from './sync.ts'
 import { makeGithubTracker } from './trackers/github.ts'
 import { makeLinearTracker, type ResolveSecret } from './trackers/linear.ts'
+import { readyPanel } from './ui-metadata.ts'
 
 export interface BacklogPluginOptions extends BacklogSettings {
   /** Resolves `secret:ALIAS` tracker tokens; the runtime passes its Secrets service. */
@@ -255,21 +256,9 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           }),
         ),
         whenLoaded(exposures),
-        // A dockable panel (sandboxed frame): it reads readiness through the same operation, nothing else.
-        contributeUi({
-          plugin: 'backlog',
-          entries: [
-            {
-              _tag: 'PanelKind',
-              plugin: 'backlog',
-              id: 'backlog.ready',
-              title: 'Ready work',
-              icon: 'list-checks',
-              multiple: false,
-              source: { _tag: 'Frame', path: 'ui/ready.html' },
-            },
-          ],
-        }),
+        // A dockable panel (an Effect UI island from `./ui-metadata.ts`): it reads readiness through the same operation,
+        // nothing else.
+        contributeUi({ plugin: 'backlog', entries: [readyPanel] }),
       ]
     }),
   })
