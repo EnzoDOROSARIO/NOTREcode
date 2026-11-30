@@ -12,7 +12,6 @@
     "./tui/skills": "./src/tui/skills.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",

@@ -5492,9 +5492,6 @@ importers:
 
   plugins/skills:
     dependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -5510,6 +5507,9 @@ importers:
 
   plugins/skills/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime

@@ -1,6 +1,6 @@
-export type FrontmatterValue = string | boolean | ReadonlyArray<string>
+type FrontmatterValue = string | boolean | ReadonlyArray<string>
 
-export interface ParsedFrontmatter {
+interface ParsedFrontmatter {
   readonly fields: Readonly<Record<string, FrontmatterValue>>
   /** The text after the closing `---`, or the whole text when there is no header. */
   readonly body: string
