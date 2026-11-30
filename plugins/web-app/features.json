@@ -252,8 +252,18 @@
           "test": "scene: the section says when this browser signs out, and a button extends it by a day"
         },
         {
-          "kind": "debt",
-          "id": "W14"
+          "kind": "system",
+          "file": "apps/web/test/session-extend.system.test.ts",
+          "test": "a signed-in browser reads its expiry, and Extend by 1 day moves it one day past the press, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/session-desktop-01-expiry.png",
+          "phone": "apps/web/artifacts/session-phone-01-expiry.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/web-extend.txt"
         }
       ]
     }
