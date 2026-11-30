@@ -49,8 +49,23 @@ const parseQueue = (text: string): ParsedQueue => {
 
 const renderEntry = (entry: QueueEntry) => [entry.workspace, ...entry.tests].join(' ')
 
-/** Append, moving a re-queued workspace to the end instead of leaving two lines for it. */
+/** The test paths the queue already records for a workspace, so a retry that names none keeps them. */
+const knownTests = (text: string, workspace: string): ReadonlyArray<string> =>
+  text
+    .split('\n')
+    .filter(raw => raw.trim() !== '' && !isComment(raw))
+    .map(raw => {
+      const [first = '', ...tests] = tokensOf(raw.trim())
+      return { workspace: first, tests }
+    })
+    .find(row => row.workspace === workspace)?.tests ?? []
+
+/**
+ * Append, moving a re-queued workspace to the end instead of leaving two lines for it. An empty test list means the
+ * caller named none — a plain retry — so the row's known paths stay; a nonempty list replaces them.
+ */
 const enqueue = (text: string, entry: QueueEntry) => {
+  const tests = entry.tests.length === 0 ? knownTests(text, entry.workspace) : entry.tests
   const kept = text
     .split('\n')
     .filter(raw => {
@@ -62,7 +77,7 @@ const enqueue = (text: string, entry: QueueEntry) => {
     .filter((raw, index, all) => !(index === all.length - 1 && raw.trim() === ''))
   const body = kept.join('\n')
   const prefix = body === '' ? '' : `${body}\n`
-  return `${prefix}${renderEntry(entry)}\n`
+  return `${prefix}${renderEntry({ workspace: entry.workspace, tests })}\n`
 }
 
 /** The queue file's one exit: read it, append to it, render the line a scheduler reads back. */
