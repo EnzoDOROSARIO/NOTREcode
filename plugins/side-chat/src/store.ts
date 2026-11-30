@@ -23,8 +23,6 @@ export interface SideChatRecord {
 export interface SideChatStore {
   /** The side chat of a parent, when it was opened before. */
   readonly of: (parentThread: string) => Effect.Effect<SideChatRecord | undefined, SideChatFailure>
-  /** The parent a side thread belongs to, when it is a side chat at all. */
-  readonly parentOf: (sideThread: string) => Effect.Effect<string | undefined, SideChatFailure>
   /** Record a new side chat; the parent has one, so a second insert for it keeps the first. */
   readonly record: (input: { readonly parentThread: string; readonly sideThread: string; readonly at: number }) => Effect.Effect<void, SideChatFailure>
   /** Forget the side chats of these threads: each one was purged, as the parent or as the child. */
@@ -52,11 +50,6 @@ export const makeSideChatStore = (sql: SqlClient.SqlClient): SideChatStore => ({
     selectRecords(sql, parentThread).pipe(
       Effect.map(rows => rows.map(toRecord)[0]),
       Effect.mapError(failure('read the side chat')),
-    ),
-  parentOf: sideThread =>
-    Effect.flatMap(sql`SELECT parent_thread, side_thread, created_at, parent_seq FROM side_chats WHERE side_thread = ${sideThread}`, decodeRecords).pipe(
-      Effect.map(rows => rows.map(toRecord)[0]?.parentThread),
-      Effect.mapError(failure('read the side chat’s parent')),
     ),
   record: input =>
     Effect.flatMap(

@@ -3,6 +3,7 @@ import { Kernel, type KernelShape } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { threadsArchive, threadsPurge, threadsTree } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
 import { createThread, messagesOf, prompt, say, scratch, session, settled, textOf, transcript } from './harness.ts'
 
@@ -16,6 +17,14 @@ const script = (request: ModelRequest) =>
   userText(request).includes('the parser drops the last line') ? { text: ['Read line buffering, not the parser.'] } : { text: ['noted'] }
 
 const sideOf = (kernel: KernelShape, thread: string) => kernel.invoke(threadsSideOpen, { thread })
+
+/** The stored link rows naming `thread` on either side, read straight from the installation's table. */
+const storedLinks = (thread: string) =>
+  Effect.flatMap(SqlClient.SqlClient, sql =>
+    Effect.map(sql<{ readonly side_thread: string }>`SELECT side_thread FROM side_chats WHERE parent_thread = ${thread} OR side_thread = ${thread}`, rows =>
+      rows.map(row => row.side_thread),
+    ),
+  )
 
 describe('side chat', () => {
   it.live(
@@ -74,6 +83,53 @@ describe('side chat', () => {
             assert.isTrue(reopened.sideChat.created, 'a purged side chat is opened again, not reused')
             assert.notStrictEqual(reopened.sideChat.threadId, first.sideChat.threadId, 'the reopened side chat is a new thread')
             assert.lengthOf(reopened.messages, 0, 'the reopened side chat starts empty')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'a purge clears the stored link itself, before any open could repair it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* createThread(kernel, 'Parser drops the last line')
+            const first = yield* sideOf(kernel, parent.id)
+            assert.deepStrictEqual(yield* storedLinks(parent.id), [first.sideChat.threadId], 'the open stored one link')
+            yield* kernel.invoke(threadsArchive, { thread: first.sideChat.threadId })
+            yield* kernel.invoke(threadsPurge, { threads: [first.sideChat.threadId], confirm: true })
+            // No open in between: only the purge's own finalize can have removed the row.
+            assert.deepStrictEqual(yield* storedLinks(parent.id), [], 'the purge retired the link it made stale')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'an open retires a stored link whose child no longer exists, however the link was left behind',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const sql = yield* SqlClient.SqlClient
+            const parent = yield* createThread(kernel, 'Parser drops the last line')
+            // A link no purge went through: its child thread never existed in this installation.
+            const dangling = 'thread-that-is-gone'
+            yield* sql`INSERT INTO side_chats (parent_thread, side_thread, created_at, parent_seq) VALUES (${parent.id}, ${dangling}, 0, 0)`
+
+            const reopened = yield* sideOf(kernel, parent.id)
+            assert.isTrue(reopened.sideChat.created, 'the dead link is not reused')
+            assert.notStrictEqual(reopened.sideChat.threadId, dangling)
+            assert.deepStrictEqual(yield* storedLinks(parent.id), [reopened.sideChat.threadId], 'the fresh link replaced the dead one')
           }),
         )
       }),

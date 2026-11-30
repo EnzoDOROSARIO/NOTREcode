@@ -8,6 +8,7 @@ import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { runsWatch } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
+import type { SqlClient } from 'effect/sql'
 import { type SideChatOptions, sideChatPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
@@ -23,9 +24,10 @@ export interface SessionInput {
 
 /**
  * One process lifetime on `home`: the local runtime (its built-ins, minus this plugin's own entry) with a scripted
- * model, one native agent, and the side-chat plugin under test.
+ * model, one native agent, and the side-chat plugin under test. The installation's own SQL client is in scope too, so a
+ * case can read or seed a stored link without going through the operation that would also repair it.
  */
-export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
+export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kernel | Scope.Scope | SqlClient.SqlClient>) => {
   const extra = [
     builtin({
       id: 'models',
