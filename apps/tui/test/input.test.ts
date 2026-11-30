@@ -211,7 +211,7 @@ describe('slash commands in the composer', () => {
     const local = drive(base({ tools: tools.filter(entry => entry.operation !== 'team.feed') }))
     local.type('/team')
     assert.include(local.screen, '› /team', 'a local install lists it whether or not team.feed is exposed')
-    const remote = drive(base({ channel: 'remote', tools: tools.filter(entry => entry.operation !== 'team.feed') }))
+    const remote = drive(base({ channel: 'remote', place: 'remote', tools: tools.filter(entry => entry.operation !== 'team.feed') }))
     remote.type('/team')
     assert.notInclude(remote.screen, '› /team', 'a remote without team.feed has no row to run')
   })
