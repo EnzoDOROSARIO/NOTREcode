@@ -1,6 +1,7 @@
 import type { Check } from '../check.ts'
 import { claudeQuota, codexQuota } from './ai-accounts.ts'
 import { remoteEvents } from './agent-events.ts'
+import { assistX64Fallback } from './assist-x64.ts'
 import { claudeProbe, claudeRuntimeTurn, codexProbe } from './clis.ts'
 import { networkIsolation } from './codemode.ts'
 import { dockerReal, hetznerReal, sshReal } from './compute.ts'
@@ -12,6 +13,7 @@ import { memoryGrowth, memoryLedger } from './memory.ts'
 import { microvmLifecycle, microvmReal } from './microvm.ts'
 import { anthropicHaiku, deepseekFlash } from './models.ts'
 import { otlpCollector } from './otlp-collector.ts'
+import { foreignBinaries } from './release.ts'
 import { runsFaultSweep } from './runs.ts'
 import { featureMap, smoke } from './scratch.ts'
 import { browserBundle } from './sdk.ts'
@@ -46,6 +48,8 @@ export const checks: ReadonlyArray<Check> = [
   otlpCollector,
   loopbackTwoProcesses,
   machineHandoff,
+  assistX64Fallback,
+  foreignBinaries,
   dockerReal,
   sshReal,
   hetznerReal,
