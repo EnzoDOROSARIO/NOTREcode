@@ -396,8 +396,13 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
     const answer = (input: typeof questionsAnswer.input.Type) =>
       Effect.gen(function* () {
         const invocation = yield* CurrentInvocation
-        if (invocation.participant.kind === 'agent')
-          return yield* new QuestionRefused({ message: 'an agent cannot answer a question meant for the user', hint: 'Wait for the user’s answer.' })
+        // An allow list, never a deny of one kind: a device and a peer call with a person's kind, and an agent wrapped in
+        // another kind reaches the same place, so only a person acting for themselves answers.
+        if (invocation.participant.kind !== 'human' || invocation.participant.onBehalfOf !== undefined)
+          return yield* new QuestionRefused({
+            message: 'answering a question is a person’s decision: an agent, a service, a paired device or a peer does not answer for them',
+            hint: 'Answer it in the thread, or `mao questions answer` on the installation.',
+          })
         const found = yield* byId(yield* resolveId(input.id))
         if (Option.isNone(found)) return yield* notFound(input.id)
         const question = found.value
