@@ -247,6 +247,37 @@
           "phone": "apps/web/artifacts/traces-phone-04-inspector.png"
         }
       ]
+    },
+    {
+      "id": "analytics",
+      "title": "Which operation is slow, and which one fails",
+      "summary": "analytics.operations totals the spans the local trace store already kept, one row per operation, busiest first: calls, failures, failure rate and the nearest-rank p50/p95 of the calls' own durations, over an optional since window, narrowed to one plugin and cut to a limit (default 20). The plugin column is the plugin the live generation says serves the operation today, so an operation written by a plugin that is no longer loaded reads as none instead of failing the report. One bounded query: the 200 busiest operations are totalled, and no span attribute is read, so no payload can reach the answer.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["analytics.operations"],
+      "settings": ["tracing.enabled", "tracing.store"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/analytics.test.ts",
+          "test": "reports calls, failures, failure rate and the nearest-rank p50/p95 per operation, and no payload"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/analytics.test.ts",
+          "test": "narrows to one plugin, keeps the busiest first up to the limit, and windows by since"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/observability/artifacts/analytics-operations.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/observability/artifacts/analytics-operations.txt"]
+        }
+      }
     }
   ]
 }

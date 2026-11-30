@@ -10,9 +10,13 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
  * took. Durations are milliseconds, nearest rank (the p95 of 20 calls is the slowest by construction), measured on the
  * stored spans of the calls themselves — a span carries identities and counts, never a payload, so neither does this.
  */
-export const OperationStats = Schema.Struct({
+const OperationStats = Schema.Struct({
   operationId: Schema.String,
-  /** The plugin whose implementation serves it in the current generation; `null` when no loaded plugin declares it any more. */
+  /**
+   * The plugin whose implementation serves it in the current generation. `null` when this generation does not declare
+   * the operation at all: a narrowed boot loads only the plugins its own call needs, and a plugin that was uninstalled
+   * since those spans were written is gone.
+   */
   plugin: Schema.NullOr(Schema.String),
   calls: Count,
   failures: Count,

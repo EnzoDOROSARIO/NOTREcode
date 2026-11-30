@@ -522,6 +522,29 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
+  // The same store totalled: which operation is slow and which one fails, one row each, busiest first. No
+  // `capabilities`: the answer names the plugin behind every operation, so this command boots the full runtime rather
+  // than a narrowed one (a narrowed boot would report `(none)` for every plugin it left out).
+  {
+    _tag: 'Tool',
+    operation: 'analytics.operations',
+    cli: {},
+    render: {
+      _tag: 'Table',
+      rows: 'operations',
+      columns: [
+        { label: 'OPERATION', value: '{operationId}' },
+        { label: 'PLUGIN', value: '{plugin|default:(none)}' },
+        { label: 'CALLS', value: '{calls}' },
+        { label: 'FAIL', value: '{failures|unless:0}' },
+        { label: 'RATE', value: '{failureRate|fixed:3}' },
+        { label: 'P50 MS', value: '{p50Ms|fixed:1}' },
+        { label: 'P95 MS', value: '{p95Ms|fixed:1}' },
+      ],
+      empty: 'no stored spans; turn tracing on with `mao plugins enable tracing`, then run something.',
+      after: [{ status: '[[{@count|unless:0} operation(s) totalled; --since, --plugin and --limit narrow the same rows]]' }],
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'runs.inspect',
