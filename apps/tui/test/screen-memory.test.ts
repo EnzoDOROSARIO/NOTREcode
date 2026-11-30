@@ -33,6 +33,8 @@ const settled = (seen: Seen) => seen.model.connection === 'ready'
 const inScreen = (seen: Seen) =>
   seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'memory' && seen.model.overlay.rows.length >= 1 && settled(seen)
 const inForm = (seen: Seen, operation: string) => seen.model.overlay._tag === 'OpForm' && seen.model.overlay.tool.operation === operation && settled(seen)
+/** The Memory overlay itself: `/` narrows it in place, so the filter is typed into the same screen. */
+const memory = (seen: Seen) => (seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'memory' ? seen.model.overlay : undefined)
 const shows = (seen: Seen, operation: string) => seen.model.overlay._tag === 'OpResult' && seen.model.overlay.operation === operation && settled(seen)
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
@@ -164,5 +166,75 @@ describe('the memory screen', () => {
         yield* Fiber.join(tui)
       }),
     60_000,
+  )
+
+  live(
+    'narrows the list in place with / and Esc brings the whole list back',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome(config)
+        const connection = localConnection({ home, project: null, capabilities: ['memory'] })
+        yield* Effect.addFinalizer(() => connection.close)
+        yield* connection.invokeEncoded('memory.note', { scope: 'project', kind: 'project', text: kubernetes })
+        yield* connection.invokeEncoded('memory.note', { scope: 'personal', kind: 'user', text: sourdough })
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+
+        yield* frameMatching(frames, settled, 'the ready runtime')
+        yield* term.type('/memory')
+        yield* frameMatching(frames, seen => seen.text.includes('/memory') && seen.model.focus === 'composer', 'the slash row')
+        yield* term.press('return')
+        yield* frameMatching(frames, inScreen, 'the memory screen')
+
+        // `/` narrows the overlay that is already open: the rows stay under the line while the query is typed.
+        yield* term.type('/')
+        const line = yield* frameMatching(frames, seen => memory(seen)?.filtering === true, 'the filter line')
+        assert.strictEqual(memory(line)?.rows.length, 2, 'the whole list stays under the line')
+        assert.include(line.text, 'type to narrow · enter keeps it · esc clears', 'the line says how it behaves')
+
+        yield* term.type('kubernetes')
+        const narrowed = yield* frameMatching(
+          frames,
+          seen => memory(seen)?.query.text === 'kubernetes' && memory(seen)?.rows.length === 1,
+          'the one note that matches',
+        )
+        assert.strictEqual(memory(narrowed)?.id, 'memory', 'the query narrows the same overlay instead of opening a form')
+        assert.match(narrowed.text, /\/ kubernetes/u, 'the query sits on the line above the rows')
+        assert.match(narrowed.text, /Memory · project · 1/u, 'the header counts what the query kept')
+        assert.include(narrowed.text, kubernetes.slice(0, 20), 'the note that matches is on the list')
+
+        // Esc clears the query and leaves the screen open on every note, so a mistyped filter is one key from the list.
+        yield* term.press('escape')
+        const cleared = yield* frameMatching(frames, seen => memory(seen)?.rows.length === 2 && memory(seen)?.filtering === false, 'the whole list again')
+        assert.strictEqual(memory(cleared)?.query.text, '', 'esc emptied the query')
+        assert.match(cleared.text, /Memory · personal · 2/u, 'both notes are listed again')
+        assert.include(cleared.text, '/ filter', 'the line offers the key that narrows it')
+
+        // A query nothing matches says so, and `x` on that hint asks for no note: the store is untouched.
+        yield* term.type('/')
+        yield* frameMatching(frames, seen => memory(seen)?.filtering === true, 'the filter line again')
+        yield* term.type('zzz')
+        const none = yield* frameMatching(frames, seen => memory(seen)?.query.text === 'zzz' && memory(seen)?.rows.length === 1, 'the no-match hint')
+        assert.include(none.text, 'No note matches')
+        assert.include(none.text, 'esc clears the filter')
+        // Enter keeps the empty answer so the screen's own keys act on it: `x` runs nothing on a row that names no note.
+        yield* term.press('return')
+        yield* frameMatching(frames, seen => memory(seen)?.filtering === false && memory(seen)?.rows.length === 1, 'the kept empty answer')
+        yield* term.type('x', 'x')
+        yield* frameMatching(frames, seen => (memory(seen)?.error ?? '') !== '', 'the refusal on the empty answer')
+        // SAFETY: `memory.list` answers an array of notes; this test counts them and looks for the two texts.
+        const kept = (yield* connection.invokeEncoded('memory.list', {})) as ReadonlyArray<{ readonly text: string }>
+        assert.deepStrictEqual(kept.map(note => note.text).toSorted(), [sourdough, kubernetes].toSorted(), 'x on the hint forgot nothing')
+
+        yield* term.press('escape', 'ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    // Boots a runtime with SQLite and runs the TUI's real loop: about 2 s here, more when the machine is loaded.
+    30_000,
   )
 })
