@@ -24,8 +24,8 @@ export type AcpParams = typeof Schema.Json.Type | undefined
 export const ToolKind = Schema.Literals(['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other'])
 export type ToolKind = typeof ToolKind.Type
 
-export const ToolCallStatus = Schema.Literals(['pending', 'in_progress', 'completed', 'failed'])
-export type ToolCallStatus = typeof ToolCallStatus.Type
+const ToolCallStatus = Schema.Literals(['pending', 'in_progress', 'completed', 'failed'])
+type ToolCallStatus = typeof ToolCallStatus.Type
 
 export const StopReason = Schema.Literals(['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled'])
 export type StopReason = typeof StopReason.Type
