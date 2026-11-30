@@ -605,6 +605,10 @@ const styles = {
     backgroundColor: 'bg-raised',
   }),
   warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
+  /** A version row: its name and hash, then its action, which wraps under them when the action is the confirm. */
+  versionRow: css.class({ flexWrap: 'wrap' }),
+  confirm: css.class({ display: 'flex', flex: '1 1 100%', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  confirmText: css.class({ margin: 0, flex: '1 1 100%', color: 'danger-ink', fontSize: 'sm' }),
   backIcon: css.class({ transform: 'rotate(180deg)' }),
   packText: css.class({ display: 'flex', flex: 1, flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   planList: css.class({
@@ -1077,9 +1081,9 @@ const versionActions = PluginManagerDef.fragment((h, model: PluginManagerModel, 
   entry.status === 'active'
     ? h.span.class(styles.meta).children('Serving')
     : model.confirming === `revert:${entry.id}`
-      ? h.div.class(styles.toolbar).children(
-          h.span
-            .class(styles.warning)
+      ? h.div.class(styles.confirm).children(
+          h.p
+            .class(styles.confirmText)
             .children(`Revert to version ${entry.id}? Its files are written back to disk, and the reverted version serves every caller.`),
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.Revert({ to: entry.id }) })
             .attr('id', `plugin-revert-confirm-${entry.id}`)
@@ -1105,7 +1109,7 @@ const versionRow = PluginManagerDef.fragment((h, model: PluginManagerModel, file
   const content = entry.files[file] ?? ''
   return h.li
     .key(String(entry.id))
-    .class(styles.row)
+    .class(classes(styles.row, styles.versionRow))
     .attr('data-version', String(entry.id))
     .attr('data-status', entry.status)
     .children(
