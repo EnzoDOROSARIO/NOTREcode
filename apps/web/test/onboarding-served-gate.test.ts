@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { EmptyActions } from '../src/web/empty-actions.ts'
 import { OnboardingMessage } from '../src/web/shell/chrome-parts.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { viewer } from '../src/web/viewer.ts'
+import { remoteView, viewer } from '../src/web/viewer.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
@@ -36,10 +36,10 @@ describe('web: the first-run card belongs to the machine, not to the transport',
 
   it('the loopback hosts are this machine’s, and a bind another machine reaches is not', () => {
     for (const hostname of ['127.0.0.1', 'localhost', '[::1]', 'a.localhost'])
-      assert.isFalse(EmptyActions.remoteView({ served: true, hostname }), `${hostname} resolves to the machine running the installation`)
+      assert.isFalse(remoteView({ served: true, hostname }), `${hostname} resolves to the machine running the installation`)
     for (const hostname of ['10.0.5.7', 'box.tail9f2.ts.net', 'mao.example.com'])
-      assert.isTrue(EmptyActions.remoteView({ served: true, hostname }), `${hostname} is another machine reaching in`)
-    assert.isFalse(EmptyActions.remoteView({ served: false, hostname: '10.0.5.7' }), 'the dev page is this installation’s own page')
+      assert.isTrue(remoteView({ served: true, hostname }), `${hostname} is another machine reaching in`)
+    assert.isFalse(remoteView({ served: false, hostname: '10.0.5.7' }), 'the dev page is this installation’s own page')
   })
 
   it.effect('the served page on this machine draws the card, and the remote one draws the sentence that names the host', () =>

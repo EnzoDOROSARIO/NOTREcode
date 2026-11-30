@@ -19,10 +19,6 @@ export interface OnboardingGate {
   readonly remote: boolean
 }
 
-/** The hosts a browser resolves to the machine it runs on; every other origin is another machine reaching in. */
-const loopbackHostnames: ReadonlyArray<string> = ['127.0.0.1', 'localhost', '[::1]', '::1']
-const isLoopback = (hostname: string) => loopbackHostnames.includes(hostname) || hostname.endsWith('.localhost')
-
 export interface EmptyActionPage {
   readonly threadPanelRequest: { readonly threadId: string; readonly title: string; readonly newTab: boolean; readonly panel: string } | null
   readonly settings: { readonly isOpen: boolean }
@@ -42,13 +38,6 @@ export class EmptyActions {
     ...model,
     pluginManager: { ...model.pluginManager, installOpen: true },
   })
-
-  /**
-   * Whether this page reached the installation over the network: `mao serve` marks every page it answers, and the
-   * served page's own origin says whether that server is this machine — the login link `mao serve` prints names
-   * 127.0.0.1, while a LAN or tailnet bind is another machine's browser. `entry.ts` sets the page's flag from this.
-   */
-  static readonly remoteView = (options: { readonly served: boolean; readonly hostname: string }) => options.served && !isLoopback(options.hostname)
 
   /**
    * What the empty page draws for setup. The first-run checklist belongs to the machine that runs the installation:

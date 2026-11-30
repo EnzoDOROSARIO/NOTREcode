@@ -1,5 +1,10 @@
 import { Option } from 'effect'
 
+const loopbackHostnames: ReadonlyArray<string> = ['127.0.0.1', 'localhost', '[::1]', '::1']
+
+export const remoteView = (options: { readonly served: boolean; readonly hostname: string }) =>
+  options.served && !loopbackHostnames.includes(options.hostname) && !options.hostname.endsWith('.localhost')
+
 /**
  * Who this page speaks for, once the transport answered: the served page's session participant, or the participant the
  * dev/paired transport authenticated. Views that name another person (the thread list's creator label) compare against
@@ -14,7 +19,7 @@ export const viewer = {
   served: false,
   /**
    * This page reached the installation from another machine: served, and its origin is not this machine's loopback
-   * (`empty-actions.ts` `remoteView`). The first-run card is the host's own shell work, so the empty page names
+   * (`remoteView`). The first-run card is the host's own shell work, so the empty page names
    * `mao setup` on the host instead of drawing it.
    */
   remote: false,
