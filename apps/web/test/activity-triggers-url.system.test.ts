@@ -135,9 +135,9 @@ describe('the activity and trigger choices live in the address bar', () => {
             yield* seeAttribute(page, '[data-filter-level=""]', 'aria-pressed', 'true')
             assert.isNull(yield* param(page, 'activityLevel'), `every level means no parameter (${viewport.name})`)
             const row = yield* Effect.promise(async () => {
-              const toggle = page.locator('#activity-list [data-activity-toggle]').first()
-              const id = await toggle.getAttribute('data-activity-toggle')
-              await toggle.click()
+              // Click the row by the id just read: a row that arrives meanwhile moves `first()` to another one.
+              const id = await page.locator('#activity-list [data-activity-toggle]').first().getAttribute('data-activity-toggle')
+              await page.locator(`#activity-list [data-activity-toggle="${id}"]`).click()
               return id
             })
             assert.isNotNull(row, 'a row carries its id')
