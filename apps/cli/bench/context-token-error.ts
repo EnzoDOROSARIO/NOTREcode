@@ -5,8 +5,10 @@
  * `agent.context` counts 4 characters per token (`plugins/agent-loop/src/context-report.ts`). CX3 in plans/17 asks
  * whether that estimate lands within 15 % of the first `Finish.usage.inputTokens` of the same single request — a
  * question about a model's tokenizer, not about this arithmetic, so nothing here spends a token or needs an account:
- * this module is the comparison, the record shape and the table; the capture reader and the commands that produce one
- * are `apps/cli/bench/context-token-error.ts`'s entry point and `apps/cli/bench/context-token-error.md`.
+ * a capture is taken once (recipe in `apps/cli/bench/context-token-error.md`) and every later run re-reads the file.
+ *
+ *     MAOCODE_HOME=<scratch> node apps/cli/bench/context-token-error.ts capture.json [--bound 15] [--json]
+ *     node apps/cli/bench/context-token-error.ts --recipe
  *
  * One sample is one request: an `agent.context` reading and the first `Finish` of the call that sent exactly that
  * prompt. Anything that makes the two sides describe different work — another model, a moved `through` or prefix hash,
@@ -18,7 +20,9 @@
  * the provider actually counted per estimated token so the spread is data instead of an assumption.
  */
 import { ContextSection } from '@maocode/agent-loop/context'
-import { Schema } from 'effect'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Console, Effect, FileSystem, Schema, Stdio } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -251,3 +255,61 @@ export const renderReport = (report: Report, boundPercent: number = CONTEXT_ERRO
   }`
   return [line(header), ...rows.map(line), '', `sections  ${sections.join(' · ')}`, conclusion].join('\n')
 }
+
+/** The one capture path that needs a provider: printed by `--recipe` and repeated in `context-token-error.md`. */
+const recipe = `# An opt-in capture: one request, one model, one call. Needs an authorized low-cost model.
+# The 15 % bound is asked of that model's tokenizer; it is not inferred from 4 characters per token.
+export MAOCODE_HOME=$(mktemp -d)                       # a scratch home: nothing here touches your own
+export MAOCODE_SHARED_SERVER=off
+MODEL=<provider/low-cost-model>                        # a model you are allowed to spend on, cheapest that answers
+
+T=$(mao threads new --json)                            # a fresh thread: no history to estimate
+mao threads send "$T" "<one short message>"            # the request, posted without starting a turn
+mao ops run agent.context "{\\"threadId\\":\\"$T\\"}" --json > estimate.json
+node -e 'const r=require("./estimate.json");if(r.compaction.wouldRun)throw new Error("compaction would rewrite the prompt: use a smaller one")'
+mao ops run agent.run "{\\"threadId\\":\\"$T\\",\\"model\\":\\"$MODEL\\",\\"wait\\":true}" --json > run.json
+mao ops run usage.report "{\\"groupBy\\":\\"thread\\",\\"thread\\":\\"$T\\",\\"model\\":\\"$MODEL\\"}" --json > usage.json
+# Then write one sample: estimate { model, estimatedTokens, sections[{section,tokens}], through, prefixHash, wouldCompact }
+# from estimate.json, and usage { model, inputTokens, measured, attempts, calls, estimatedCalls, runId, through,
+# prefixHash } from usage.json (calls must be 1, estimatedCalls 0, attempts 1) and the run id run.json returned.
+# A turn that answered in one tool-free call is one call; a second call means the window counted its follow-up too.
+# Feed the file to this bench: node apps/cli/bench/context-token-error.ts capture.json`
+
+const readCapture = (text: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(Capture))(text)
+
+const parseArgs = (argv: ReadonlyArray<string>) => {
+  const wantsRecipe = argv.includes('--recipe')
+  const json = argv.includes('--json')
+  const boundAt = argv.indexOf('--bound')
+  const bound = boundAt === -1 ? CONTEXT_ERROR_BOUND_PERCENT : Number(argv[boundAt + 1])
+  // The value after `--bound` is the bound, not the capture: no other argument carries a value.
+  const valueAt = boundAt === -1 ? -1 : boundAt + 1
+  const pathAt = argv.findIndex((arg, index) => !arg.startsWith('--') && index !== valueAt)
+  return { recipe: wantsRecipe, json, bound: Number.isFinite(bound) ? bound : CONTEXT_ERROR_BOUND_PERCENT, path: pathAt === -1 ? undefined : argv[pathAt] }
+}
+
+const program = Effect.gen(function* () {
+  const argv = yield* (yield* Stdio.Stdio).args
+  const plan = parseArgs(argv)
+  if (plan.recipe) return yield* Console.log(recipe)
+  if (plan.path === undefined)
+    return yield* Effect.fail(
+      new Error('no capture file: pass the JSON a capture wrote, or --recipe for the commands that produce one (apps/cli/bench/context-token-error.md).'),
+    )
+  const text = yield* (yield* FileSystem.FileSystem)
+    .readFileString(plan.path)
+    .pipe(Effect.mapError(cause => new Error(`could not read ${plan.path}: ${cause.message}. Next: check the path, or run --recipe to make a capture.`)))
+  const capture = yield* readCapture(text).pipe(
+    Effect.mapError(
+      cause =>
+        new Error(
+          `this is not a context capture: ${cause.message}. Next: each sample needs one estimate and the usage of the call that sent it; --recipe prints the shape.`,
+        ),
+    ),
+  )
+  if (capture.note !== undefined) yield* Console.log(`capture  ${capture.note}`)
+  const report = compareCapture(capture, plan.bound)
+  yield* Console.log(plan.json ? JSON.stringify(report, null, 2) : renderReport(report, plan.bound))
+})
+
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
