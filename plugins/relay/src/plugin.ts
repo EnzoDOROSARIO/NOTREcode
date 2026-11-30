@@ -103,23 +103,30 @@ const PairingAsk = Schema.Struct({
   expose: Schema.optionalKey(Schema.Array(Schema.String)),
   approve: Schema.optionalKey(Schema.Boolean),
   peer: Schema.optionalKey(Schema.Boolean),
-  grant: Schema.optionalKey(Schema.Struct({ expose: Schema.optionalKey(Schema.Array(Schema.String)), approve: Schema.optionalKey(Schema.Boolean) })),
+  deviceTtlSeconds: Schema.optionalKey(Schema.Number),
+  grant: Schema.optionalKey(
+    Schema.Struct({
+      expose: Schema.optionalKey(Schema.Array(Schema.String)),
+      approve: Schema.optionalKey(Schema.Boolean),
+      deviceTtlSeconds: Schema.optionalKey(Schema.Number),
+    }),
+  ),
 })
 
 const decodeAsk = Schema.decodeUnknownOption(PairingAsk)
 
 /**
  * What a pairing call asks this installation to grant the device it pairs: its exposure entries (an empty list is the
- * installation's default), its approval capability, and whether the link is for another installation.
+ * installation's default), its approval capability, its lifetime (absent: it never expires) and whether the link is for
+ * another installation. `None` when the input does not decode, which the ceiling refuses rather than reading as no ask.
  */
-const pairingAsk = (input: unknown) => {
-  const ask: typeof PairingAsk.Type = Option.getOrElse(decodeAsk(input), () => ({}))
-  return {
+const pairingAsk = (input: unknown) =>
+  Option.map(decodeAsk(input), ask => ({
     expose: ask.grant?.expose ?? ask.expose ?? [],
     approve: ask.grant?.approve ?? ask.approve ?? false,
+    deviceTtlSeconds: ask.grant?.deviceTtlSeconds ?? ask.deviceTtlSeconds,
     peer: ask.peer ?? false,
-  }
-}
+  }))
 
 /**
  * Phone access through an end-to-end encrypted relay, keyed by the installation's did:key (the same key federation
@@ -166,8 +173,11 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
        * `@admin` without `--approve` mints a link carrying `approve` and answers through it the approvals this
        * installation refuses it, and one holding `@default` mints `@admin` or `shell.run` and opens the door wider.
        */
-      const widening = (device: Device, input: unknown): Verdict | undefined => {
-        const ask = pairingAsk(input)
+      const widening = (device: Device, input: unknown, now: number): Verdict | undefined => {
+        const decoded = pairingAsk(input)
+        if (Option.isNone(decoded))
+          return Verdict.deny('this pairing request could not be read: only the owner pairs it, with `mao devices pair` on the installation')
+        const ask = decoded.value
         if (ask.peer) return Verdict.deny('only the owner pairs another installation: run `mao devices pair --peer` on the installation')
         // An empty list is the installation's default, which is what the paired device will actually be granted.
         const asked = ask.expose.length === 0 ? ['@default'] : ask.expose
@@ -180,6 +190,11 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         if (ask.approve && !device.approve)
           return Verdict.deny(
             'this device may not pass on the approval capability it does not hold: only the owner widens a grant: run `mao devices pair --approve` on the installation',
+          )
+        // A device that expires passes on no more than the lifetime it has left: no lifetime at all means never expiring.
+        if (device.expiresAt !== null && (ask.deviceTtlSeconds === undefined || now + ask.deviceTtlSeconds * 1_000 > device.expiresAt))
+          return Verdict.deny(
+            `this device expires at ${new Date(device.expiresAt).toISOString()} and may not pair a device that outlives it: ask for a shorter lifetime, or the owner runs \`mao devices pair --expires <lifetime>\` on the installation`,
           )
         return undefined
       }
@@ -219,7 +234,8 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (lookup._tag === 'Failure') return Verdict.deny(`${lookup.failure.message}; ask the owner to check mao devices list`)
               const device = lookup.success
               if (device === undefined) return Verdict.allow
-              const refusal = deviceRefusal(device, yield* Clock.currentTimeMillis)
+              const now = yield* Clock.currentTimeMillis
+              const refusal = deviceRefusal(device, now)
               if (refusal === 'revoked') return Verdict.deny('this device was revoked; pair it again with mao pair')
               if (refusal === 'expired')
                 return Verdict.deny("this device's access expired; the owner pairs it again with mao pair (--expires sets the lifetime)")
@@ -228,7 +244,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                   `this device is waiting for its owner to confirm match code ${device.sas ?? '(not shown)'}: on the installation run \`mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``,
                 )
               if (operation.id === devicesPair.id || operation.id === pairingOffer.id) {
-                const refusal = widening(device, input)
+                const refusal = widening(device, input, now)
                 if (refusal !== undefined) return refusal
               }
               if (operation.approval !== true || device.approve) return Verdict.allow
