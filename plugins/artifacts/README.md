@@ -4,11 +4,11 @@ Content-addressed files and images: message attachments, tool screenshots and an
 
 ## What it provides
 
-| Entry                          | Exports                                                                                                                              |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `@maocode/artifacts`           | `artifactsPlugin(options?)`, `ArtifactStore` (service), `filesystemArtifactStore({ root })`, `sqliteArtifactStore`, `sniffMediaType` |
-| `@maocode/artifacts/contracts` | Operations, `Artifact`, `ReadHandle`, errors, `artifactUri`, `artifactIdOf`                                                          |
-| `@maocode/artifacts/options`   | `ArtifactsOptions` (the config Schema the runtime built-in decodes)                                                                  |
+| Entry                          | Exports                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/artifacts`           | `artifactsPlugin(options?)`, `ArtifactStore` (service), `filesystemArtifactStore({ root })`, `sqliteArtifactStore`, `s3ArtifactStore`, `sniffMediaType` |
+| `@maocode/artifacts/contracts` | Operations, `Artifact`, `ReadHandle`, errors, `artifactUri`, `artifactIdOf`                                                                             |
+| `@maocode/artifacts/options`   | `ArtifactsOptions` (the config Schema the runtime built-in decodes)                                                                                     |
 
 | Operation           | Kind     | Exposed                                 | Notes                                                                                                                                                                                                                                                 |
 | ------------------- | -------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,25 +37,69 @@ An agent shows the user a page or a diagram by storing it: `artifacts.put { text
 
 `plugins.builtin.artifacts.config` (on by default; the plugin spends nothing on its own: one migration and an expiry sweep at start):
 
-| Field                 | Default    | Meaning                                                                                                                     |
-| --------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `store`               | filesystem | `filesystem` under `<home>/artifacts`, or `sqlite` (blobs in the same database)                                             |
-| `maxBytes`            | 20 MiB     | largest single artifact; checked before reading a path, from the base64 length, and while streaming a URL                   |
-| `maxTotalBytes`       | 2 GiB      | all artifacts together; a put past it fails with `store-full` and a hint to prune                                           |
-| `retentionDays`       | 30         | unpinned artifacts expire after this; message attachments are pinned                                                        |
-| `handleTtlSeconds`    | 300        | read handle lifetime                                                                                                        |
-| `maxInlineTextChars`  | 50 000     | text attachment characters inlined into a prompt                                                                            |
-| `maxImagesPerRequest` | 8          | images sent per model request (newest first); older ones are described                                                      |
-| `allowPrivateUrls`    | false      | let `url` sources reach loopback, link-local, private and unique-local addresses                                            |
-| `allowHosts`          | []         | host names, IP addresses or CIDR ranges a `url` source may reach although private (intranet, dev server)                    |
-| `maxRedirects`        | 5          | redirects a `url` source follows; each hop passes the address guard                                                         |
-| `allowRemotePaths`    | false      | let remote callers (MCP, transport tokens, relay devices) attach files by `path`, inside the workspace root only (Design 8) |
-| `fetchTimeoutSeconds` | 15         | download deadline for a `url` source                                                                                        |
+| Field                 | Default    | Meaning                                                                                                                        |
+| --------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `store`               | filesystem | `filesystem` under `<home>/artifacts`, `sqlite` (blobs in the same database), `s3` (any S3 API bucket) or `r2` (the S3 preset) |
+| `s3`                  | none       | the bucket `store: 's3'` writes to: `endpoint`, `region`, `bucket`, `prefix`, `pathStyle`, credentials as `secret:` refs       |
+| `r2`                  | none       | the bucket `store: 'r2'` writes to: the same block, with `region: 'auto'` and `https://<accountId>.r2.cloudflarestorage.com`   |
+| `maxBytes`            | 20 MiB     | largest single artifact; checked before reading a path, from the base64 length, and while streaming a URL                      |
+| `maxTotalBytes`       | 2 GiB      | all artifacts together; a put past it fails with `store-full` and a hint to prune                                              |
+| `retentionDays`       | 30         | unpinned artifacts expire after this; message attachments are pinned                                                           |
+| `handleTtlSeconds`    | 300        | read handle lifetime                                                                                                           |
+| `maxInlineTextChars`  | 50 000     | text attachment characters inlined into a prompt                                                                               |
+| `maxImagesPerRequest` | 8          | images sent per model request (newest first); older ones are described                                                         |
+| `allowPrivateUrls`    | false      | let `url` sources reach loopback, link-local, private and unique-local addresses                                               |
+| `allowHosts`          | []         | host names, IP addresses or CIDR ranges a `url` source may reach although private (intranet, dev server)                       |
+| `maxRedirects`        | 5          | redirects a `url` source follows; each hop passes the address guard                                                            |
+| `allowRemotePaths`    | false      | let remote callers (MCP, transport tokens, relay devices) attach files by `path`, inside the workspace root only (Design 8)    |
+| `fetchTimeoutSeconds` | 15         | download deadline for a `url` source                                                                                           |
+
+### A bucket
+
+`store: 's3'` writes to any S3 API bucket and `store: 'r2'` to Cloudflare R2, which is the same store with a preset: `region: 'auto'` and the endpoint derived from the account id. One layer serves both, and both keep their credentials as `secret:` references the runtime resolves server-side, never in config:
+
+```json
+{
+  "store": "s3",
+  "s3": {
+    "endpoint": "http://127.0.0.1:9000",
+    "region": "us-east-1",
+    "bucket": "artifacts",
+    "accessKeyId": "secret:S3_ACCESS_KEY_ID",
+    "secretAccessKey": "secret:S3_SECRET_ACCESS_KEY"
+  }
+}
+```
+
+```json
+{
+  "store": "r2",
+  "r2": {
+    "accountId": "<cloudflare account id>",
+    "bucket": "artifacts",
+    "accessKeyId": "secret:R2_ACCESS_KEY_ID",
+    "secretAccessKey": "secret:R2_SECRET_ACCESS_KEY"
+  }
+}
+```
+
+| Field             | Default      | Meaning                                                                                                                |
+| ----------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `endpoint`        | none         | the S3 API endpoint, no trailing slash; required for `s3`, and `https://<accountId>.r2.cloudflarestorage.com` for `r2` |
+| `region`          | `us-east-1`  | the SigV4 region; `auto` for `r2`                                                                                      |
+| `accountId`       | none         | the Cloudflare account id (`r2`): it gives the endpoint                                                                |
+| `bucket`          | none         | the bucket name                                                                                                        |
+| `prefix`          | `artifacts/` | key prefix inside the bucket: the object key is `<prefix><sha256 hex>`                                                 |
+| `pathStyle`       | true         | put the bucket in the path (`<endpoint>/<bucket>/<key>`) instead of the host (`<bucket>.<endpoint host>/<key>`)        |
+| `accessKeyId`     | none         | the access key id, as `secret:ALIAS`                                                                                   |
+| `secretAccessKey` | none         | the secret access key, as `secret:ALIAS`                                                                               |
+
+Export `MAOCODE_SECRET_<ALIAS>` on the server. A missing block, endpoint or resolver fails setup with that recovery path rather than falling back to another store, and a refusal carries the operation, the key and the status, never the response body or the credentials.
 
 ## Design
 
 1. **Content addressing.** The id is `sha256:<hex>` of the bytes (`effect/crypto` `Digest`, WebCrypto), the URI `artifact:sha256:<hex>`. Storing the same bytes again returns the first artifact: it may become pinned or live longer, never shorter, and the blob is rewritten (idempotent) in case it was lost outside maocode. Bytes are written before the catalog row, so a crash leaves at worst an orphan blob, never a row without bytes.
-2. **Pluggable bytes.** `ArtifactStore` is a `Context.Service` with `write/read/remove` by key. The plugin uses a provided `ArtifactStore` when its setup has one (an R2 or S3 layer through `withSetupServices`), else the configured backend: the filesystem store fans out by the first two hex digits and renames a temporary file into place; the SQLite store keeps `artifact_blobs (key, bytes)`, the backend for a Durable Object or any host without a writable disk.
+2. **Pluggable bytes.** `ArtifactStore` is a `Context.Service` with `write/read/remove` by key. The plugin uses a provided `ArtifactStore` when its setup has one (an S3 layer, or its `r2` preset, through `withSetupServices`), else the configured backend: the filesystem store fans out by the first two hex digits and renames a temporary file into place; the SQLite store keeps `artifact_blobs (key, bytes)`, the backend for a Durable Object or any host without a writable disk.
 3. **Media types are sniffed.** A known signature (PNG, JPEG, GIF, WebP, PDF, ZIP, gzip) wins over anything declared; a declared image or PDF type without its signature is not trusted (it is text or octet-stream), so a renamed executable never reaches a model as an image. Then the declared type, then the name's extension, then text vs `application/octet-stream`.
 4. **Read handles, not bytes.** `artifacts.get` returns `<expiresAt>.<HMAC-SHA256(id|expiresAt)>` signed with a per-database key stored in `artifact_handle_key`, so any process on the same database redeems it and nothing needs revoking. MCP and agent callers get metadata unless they ask for `include`. The HTTP route serves only image, PDF and plain-text types inline; everything else downloads as `application/octet-stream` with `nosniff` and a restrictive CSP, so a stored HTML or SVG never runs on the server's origin.
 5. **URL fetching is bounded and guarded.** http(s) only. The address guard is web-tools' (`@maocode/web-tools/address-guard`, one implementation for both plugins): IP literals and every address a host name resolves to (the runtime passes the platform `Dns`) must be public; loopback, private, unique-local, link-local (cloud metadata), CGNAT, multicast and reserved ranges are refused unless `allowHosts` lists them or `allowPrivateUrls` is on. Redirects are followed by hand (`redirect: 'manual'`, at most `maxRedirects`) and every hop passes the guard before it is requested. `content-length` checked first, then the body is read as a stream that fails past `maxBytes`; a deadline bounds the whole download.
@@ -72,12 +116,12 @@ An agent shows the user a page or a diagram by storing it: `artifacts.put { text
 
 ## Tests
 
-`pnpm exec vitest run plugins/artifacts` (27 in-process tests): `test/source-guards.test.ts` covers the guards (remote MCP and relay callers refused for `path` with a hint, directly and through `messages.send`; `allowRemotePaths` limited to the workspace root (`..` and a foreign absolute path refused, the local participant unaffected); an agent inside its workspace, refused for `..`, a foreign absolute path and a symbolic link out, and without `workspace.root`; a host resolving to a private or metadata address refused before any request; a redirect to `169.254.169.254` refused, a same-host redirect followed, a redirect loop stopped at `maxRedirects`); digest dedupe and the file on disk, the SQLite store, handles (wrong artifact, tampered, expired with `TestClock`), removal opt-in, `maxBytes` (text, base64), `maxTotalBytes`, exactly-one-source, retention and prune with `TestClock`, path and URL sources against a loopback HTTP stub (private host refused, oversize body, non-http), sniffing; `messages.send` attachments (pinned, thread-tagged, references only, attachments-only messages, failure without posting, the hint without the plugin); model attachments through the scripted provider's prompt (vision file part, non-vision description, text inlining and descriptions, tool-result screenshot, image budget) and over HTTP for Anthropic (`image` base64 block) and an OpenAI-compatible server (`image_url` data URL). `packages/runtime/test/artifacts-route.system.test.ts` serves a handle over the server profile (200, 403, 400, HTML downloaded). CLI: `apps/cli/test/attachments.test.ts` (recorded output in `apps/cli/artifacts/chat-attach*.txt`, `artifacts-list.txt`, `print-mention-image.txt`). Web: `apps/web/test/attachments.system.test.ts` (screenshots `apps/web/artifacts/{desktop,phone}-attachments-*.png`). TUI: `apps/tui/test/__screens__/attachment-chip-80x16.txt`.
+`pnpm exec vitest run plugins/artifacts` (53 in-process tests, `test/s3-store.test.ts` proving the S3 store and its R2 preset against a loopback S3 server that verifies every SigV4 signature): `test/source-guards.test.ts` covers the guards (remote MCP and relay callers refused for `path` with a hint, directly and through `messages.send`; `allowRemotePaths` limited to the workspace root (`..` and a foreign absolute path refused, the local participant unaffected); an agent inside its workspace, refused for `..`, a foreign absolute path and a symbolic link out, and without `workspace.root`; a host resolving to a private or metadata address refused before any request; a redirect to `169.254.169.254` refused, a same-host redirect followed, a redirect loop stopped at `maxRedirects`); digest dedupe and the file on disk, the SQLite store, handles (wrong artifact, tampered, expired with `TestClock`), removal opt-in, `maxBytes` (text, base64), `maxTotalBytes`, exactly-one-source, retention and prune with `TestClock`, path and URL sources against a loopback HTTP stub (private host refused, oversize body, non-http), sniffing; `messages.send` attachments (pinned, thread-tagged, references only, attachments-only messages, failure without posting, the hint without the plugin); model attachments through the scripted provider's prompt (vision file part, non-vision description, text inlining and descriptions, tool-result screenshot, image budget) and over HTTP for Anthropic (`image` base64 block) and an OpenAI-compatible server (`image_url` data URL). `packages/runtime/test/artifacts-route.system.test.ts` serves a handle over the server profile (200, 403, 400, HTML downloaded). CLI: `apps/cli/test/attachments.test.ts` (recorded output in `apps/cli/artifacts/chat-attach*.txt`, `artifacts-list.txt`, `print-mention-image.txt`). Web: `apps/web/test/attachments.system.test.ts` (screenshots `apps/web/artifacts/{desktop,phone}-attachments-*.png`). TUI: `apps/tui/test/__screens__/attachment-chip-80x16.txt`.
 
 ## Open
 
 1. The guard resolves a name and checks every address, then `fetch` resolves it again to connect: a DNS-rebinding server answering public then private can slip between the two. Measured 2026-11-29, neither way to pin the dial works with `FetchHttpClient`: an address in the URL keeps the socket right but the client drops an explicit `host` header (so the virtual host is wrong), and an `https:` address literal fails certificate identity. Closing it needs a connect-time hook in the HTTP client (an agent `lookup`), same gap as web-tools.
-2. The R2 store (`store: 'r2'`) is proven against a local S3-compatible server only; no periodic check against a real bucket yet.
+2. The `s3` and `r2` stores are proven against a local S3-compatible server only; no periodic check against a real AWS or R2 bucket yet.
 3. Tool-produced images show in the web timeline only through the tool row's JSON; a thumbnail for tool results is not drawn yet.
 4. Thumbnails in the web app are fetched as base64 through `artifacts.get` (works over the relay too); the HTTP route is used by links, not by the page.
 5. A transport token configured with the same participant id and kind as the installation's own identity counts as local for `path` sources: give tokens their own ids.
