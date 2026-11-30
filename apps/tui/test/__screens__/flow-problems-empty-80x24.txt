@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ a quiet one ────────────────────────────────────────┐
+│/ search              ││ you                                                  │
+│  a quiet one         ││  a quiet one                                         │
+│                      ││  ── Model scripted/default ──                        │
+│                      ││  ▸ fs.write path=src/clean.ts content=export cons… ✓ │
+│ ┌─ Problems · 1 ───────────────────────────────────────────────────────────┐ │
+│ │ / filter                                                                 │ │
+│ │ › no problems: the servers found none in the files this thread wrote     │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [⏎] Read this file again  [/] filter  [esc] close                        │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>   esc close · ↑↓ move

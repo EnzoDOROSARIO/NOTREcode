@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ tighten the parser ─────────────────────────────────┐
+│/ search              ││ you                                                  │
+│  tighten the parser  ││  tighten the parser                                  │
+│                      ││  ── Model scripted/default ──                        │
+│                      ││  ▸ fs.write path=src/app.ts content=const a = BOO… ✓ │
+│ ┌─ Problems · src/app.ts · 3 ──────────────────────────────────────────────┐ │
+│ │ / filter                                                                 │ │
+│ │ › ✖ src/app.ts:1:1 boom here      error                                  │ │
+│ │   ✖ src/lib/util.ts:1:1 boom here error                                  │ │
+│ │   ⚠ src/app.ts:2:3 warning here   warning                                │ │
+│ │ [⏎] Read this file again  [/] filter  [esc] close                        │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>   esc close · ↑↓ move
