@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ activity.list ──────────────────────────────────────────────────────────┐ │
+│ │ errors, last 7 days · 1 entry                                            │ │
+│ │                                                                          │ │
+│ │ ✗ frontend build failed                                                  │ │
+│ │   note · 2m ago                                                          │ │
+│ │   tsc exited 2                                                           │ │
+│ │                                                                          │ │
+│ │ 1 kind not read                                                          │ │
+│ │ ! build failed · Reading build activity failed: build history is locked  │ │
+│ │ Run `mao doctor`.                                                        │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
