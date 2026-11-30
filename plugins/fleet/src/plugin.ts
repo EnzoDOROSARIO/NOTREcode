@@ -38,6 +38,7 @@ import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
 import { emptySnapshot, type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
+import { workspaceMounts, WorkspacePlacements } from './workspace-operations.ts'
 
 type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
 
@@ -176,6 +177,8 @@ export const fleetPlugin = (options: FleetOptions) =>
     operations: fleetOperations,
     setup: Effect.gen(function* () {
       const services = yield* Effect.context<PlatformServices>()
+      // No home places a workspace into a worker unless it loads the placements service; its default routes nothing.
+      const placements = yield* WorkspacePlacements
       const platformPath = yield* Path.Path
       const coordinator = options.coordinator
       const model = options.costModel ?? defaultCostModel
@@ -544,6 +547,9 @@ export const fleetPlugin = (options: FleetOptions) =>
         contribute(testsRun).impl({ name: 'placement', strength: 'default', run }),
         contribute(fleetRun).impl({ name: 'placement', strength: 'default', run: runCommand }),
         contribute(fleetExec).impl({ name: 'coordinator', strength: 'default', run: runExec }),
+        // A placed workspace's file and shell tools run on the worker holding its staged root; unplaced calls take the
+        // local implementation untouched, which is every call until a home moves one.
+        ...workspaceMounts(placements),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin.
         ...[
           exposeTools({ name: 'fleet', entries: fleetExposures }),
