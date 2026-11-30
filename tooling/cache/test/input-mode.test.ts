@@ -102,4 +102,31 @@ describe('cache input identity covers the executable bit', () => {
       ).pipe(Effect.provide(layer)),
     20_000,
   )
+
+  it.effect(
+    'gives one id for a clean, a locally staged and an unstaged executable script, so the three states share a pass',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* repository
+          const plainId = yield* idOf(repo.root)
+
+          yield* repo.executable
+          const unstaged = yield* idOf(repo.root)
+          yield* git(repo.root, ['add', '--', script])
+          const staged = yield* idOf(repo.root)
+          assert.strictEqual(staged, unstaged, 'a staged mode change and an unstaged one give the same id')
+          yield* git(repo.root, [...commit, 'executable'])
+          const committed = yield* idOf(repo.root)
+          assert.strictEqual(committed, unstaged, 'a committed executable script gives that same id')
+          assert.notStrictEqual(committed, plainId, 'and it is not the id of the plain script')
+
+          yield* repo.plain
+          yield* git(repo.root, ['add', '--', script])
+          yield* git(repo.root, [...commit, 'plain'])
+          assert.strictEqual(yield* idOf(repo.root), plainId, 'a committed chmod back returns the plain id')
+        }),
+      ).pipe(Effect.provide(layer)),
+    20_000,
+  )
 })
