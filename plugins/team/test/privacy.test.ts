@@ -4,6 +4,7 @@ import { peersAsk } from '@maocode/federation/contracts'
 import { type Installation, startInstallation } from '@maocode/federation/node'
 import { makeRedactor } from '@maocode/federation/redaction'
 import { type Participant, withInvocation } from '@maocode/kernel'
+import { makeMembersPlugin } from '@maocode/members'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Exit, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -65,8 +66,8 @@ const installations = (options: { readonly prefix: string; readonly redaction: b
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: options.prefix })
     const federation = options.redaction ? undefined : { redaction: { enabled: false } }
-    const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [teamPlugin], federation })
-    const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [teamPlugin] })
+    const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin(), teamPlugin], federation })
+    const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
     const project = path.join(directory, 'app')
     yield* fs.makeDirectory(project, { recursive: true })
     yield* run(project, 'git', ['init'])
@@ -119,7 +120,7 @@ describe('what a teammate never sees', () => {
         assert.isDefined(row)
         assert.deepStrictEqual(
           Object.keys(row ?? {}).sort(),
-          ['level', 'owner', 'project', 'run', 'team', 'thread', 'title', 'updatedAt'],
+          ['attended', 'level', 'owner', 'project', 'run', 'team', 'thread', 'title', 'updatedAt', 'watchers'],
           'a row is the enumerated fields and nothing else',
         )
         assert.strictEqual(row?.thread, resource)
