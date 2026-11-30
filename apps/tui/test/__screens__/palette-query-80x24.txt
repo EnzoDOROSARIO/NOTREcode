@@ -1,10 +1,9 @@
 ┌─ threads 4 ──────────┐┌─ Fix the flaky watcher test ────────────── ↑ 17 ─────┐
-│/ search              ││  The watcher races its first event with the          │
-│●┌─ palette ────────────────────────────────────────────────────────────────┐ │
-│ │ › thr                                                                    │ │
+│/┌─ palette ────────────────────────────────────────────────────────────────┐ │
+│●│ › thr                                                                    │ │
 │ │ › threads.list                   One page of threads, most recently upd… │ │
-│ │   threads.rename                 Rename a thread.                        │'│
-│ │   New thread                     ctrl+n                                  │ │
+│ │   threads.rename                 Rename a thread.                        │ │
+│ │   New thread                     ctrl+n                                  │'│
 │ │   Search threads                 ctrl+f                                  │ │
 │ │   Find in this thread            /                                       │ │
 │ │   Open Review                    /review · reviews.threadDiff            │ │
@@ -15,6 +14,7 @@
 │ │   runs.list                      Runs, most recently updated first, fil… │ │
 │ │   Why is startup slow on Linux?  thread                                  │ │
 │ │   Open Federation                /federation · shares.list               │ │
+│ │   Open Watchtower                /watchtower · watchtower.featuremap     │ │
 │ │   Port the inbox to the TUI      thread                                  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
