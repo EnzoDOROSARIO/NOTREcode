@@ -1,6 +1,8 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
 import { Paint } from '../src/render/paint.ts'
-import { Canvas, type Screen } from '../src/render/screen.ts'
+import { Canvas, type Rect, type Screen } from '../src/render/screen.ts'
 import { Colors, plain, type Style } from '../src/render/style.ts'
 import { Text } from '../src/render/text.ts'
 import { replay } from './harness.ts'
@@ -117,5 +119,57 @@ describe('wide overwrite', () => {
     assert.strictEqual(screen.chars[0], ' ', 'column 0 is not the continuation of a column -1 lead')
     assert.strictEqual(screen.chars[1], 'a')
     assert.strictEqual(screen.chars[2], 'b')
+  })
+})
+
+/** Its first glyph 日 covers columns 2 and 3, so a one-column fill can cover either half of it on purpose. */
+const line = '日本語のテキスト wide ascii follows'
+const overlay: Rect = { x: 3, y: 1, width: 1, height: 2 }
+
+const sample = (width: number, draw: (screen: Screen) => void): Screen => {
+  const screen = Canvas.create(width, 5)
+  Canvas.box(screen, { x: 0, y: 0, width, height: 5 }, plain)
+  Canvas.put(screen, 2, 1, Text.fit(line, width - 4))
+  Canvas.put(screen, 2, 2, Text.fit('ascii after it stays in its column', width - 4))
+  draw(screen)
+  return screen
+}
+
+/** The captured samples: the same overwrite at a narrow and a wide width, as the canvas and as the diff bytes. */
+const samples = (): string => {
+  const parts: Array<string> = [
+    'wide glyph overwrite: a wide grapheme is one canvas unit, so covering either half blanks both',
+    'apps/tui/src/render/screen.ts fills and puts through unitSpan; apps/tui/src/render/paint.ts paints the diff',
+    'the overlay below fills column 3, the continuation of 日 at column 2, at 24 and 64 columns',
+  ]
+  for (const width of [24, 64]) {
+    const before = sample(width, () => {})
+    const after = sample(width, screen => Canvas.fill(screen, overlay, highlight))
+    const bytes = Paint.frame({ previous: before, next: after, depth: 'none', cursor: null, previousCursor: null })
+    parts.push(
+      '',
+      `-- ${width} columns --`,
+      'before:',
+      Canvas.toPlainText(before),
+      'after the fill (both halves of 日 blank, the ASCII after it in its original column):',
+      Canvas.toPlainText(after),
+      `diff bytes: ${JSON.stringify(bytes)}`,
+    )
+  }
+  return parts.join('\n')
+}
+
+describe('wide overwrite samples', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect('the captured samples are what the canvas and the diff render', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const file = path.join(import.meta.dirname, '..', 'artifacts', 'e2-wide-overwrite.txt')
+        const text = `${samples()}\n`
+        if (process.env['MAOCODE_SCREENSHOTS'] === '1') yield* fs.writeFileString(file, text)
+        assert.strictEqual(yield* fs.readFileString(file), text, 'apps/tui/artifacts/e2-wide-overwrite.txt drifted; refresh it with MAOCODE_SCREENSHOTS=1')
+      }),
+    )
   })
 })

@@ -1,0 +1,33 @@
+wide glyph overwrite: a wide grapheme is one canvas unit, so covering either half blanks both
+apps/tui/src/render/screen.ts fills and puts through unitSpan; apps/tui/src/render/paint.ts paints the diff
+the overlay below fills column 3, the continuation of 日 at column 2, at 24 and 64 columns
+
+-- 24 columns --
+before:
+┌──────────────────────┐
+│ 日本語のテキスト wi… │
+│ ascii after it stay… │
+│                      │
+└──────────────────────┘
+after the fill (both halves of 日 blank, the ASCII after it in its original column):
+┌──────────────────────┐
+│   本語のテキスト wi… │
+│ a cii after it stay… │
+│                      │
+└──────────────────────┘
+diff bytes: "\u001b[?2026h\u001b[?25l\u001b[2;3H\u001b[0m \u001b[0;7m \u001b[3;4H \u001b[0m\u001b[?25l\u001b[?2026l"
+
+-- 64 columns --
+before:
+┌──────────────────────────────────────────────────────────────┐
+│ 日本語のテキスト wide ascii follows                          │
+│ ascii after it stays in its column                           │
+│                                                              │
+└──────────────────────────────────────────────────────────────┘
+after the fill (both halves of 日 blank, the ASCII after it in its original column):
+┌──────────────────────────────────────────────────────────────┐
+│   本語のテキスト wide ascii follows                          │
+│ a cii after it stays in its column                           │
+│                                                              │
+└──────────────────────────────────────────────────────────────┘
+diff bytes: "\u001b[?2026h\u001b[?25l\u001b[2;3H\u001b[0m \u001b[0;7m \u001b[3;4H \u001b[0m\u001b[?25l\u001b[?2026l"
