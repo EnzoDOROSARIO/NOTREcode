@@ -32,11 +32,14 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
   `sandbox` (`SandboxOptions` from `@maocode/tools-core/sandbox-settings`; `mode: 'off'` by default),
   `fileChanged` (see below; off by default).
 - `sandboxContributions` (through `toolsCorePlugin({ sandbox })`): one `prepare` on `shell.run` that rewrites the command
-  into a bubblewrap invocation, and one `finalize` that reports what the sandbox did: the `allowWrite` hint for a write
-  the read-only view refused, `killed: memory cap <n> MB` with the setting that raises it for a command the
-  `memoryCgroupMb` cgroup stopped, and a refusal (naming the `memoryMb` fallback) when the `systemd-run --user` scope
-  that cap needs could not reach a manager. Off unless `mode` is `enforce`; with no mechanism it refuses each call
-  (naming the install command and `mode: off`) instead of running unsandboxed. Contract, follow-ups and measurements:
+  into that platform's sandbox invocation — bubblewrap on Linux, `/usr/bin/sandbox-exec -p <Seatbelt profile>` on macOS
+  (`sandbox-darwin.ts`) — and one `finalize` that reports what the sandbox did: the `allowWrite` hint for a write it
+  refused, `killed: memory cap <n> MB` with the setting that raises it for a command the `memoryCgroupMb` cgroup
+  stopped, and a refusal (naming the `memoryMb` fallback) when the `systemd-run --user` scope that cap needs could not
+  reach a manager. Off unless `mode` is `enforce`; with no mechanism — and on Windows, which has none yet — it refuses
+  each call (naming the install command, or `mode: off`) instead of running unsandboxed. A mechanism that cannot keep a
+  configured option refuses too: the caps and `tools.sandbox.bwrap` need `prlimit` / a cgroup / bubblewrap, so macOS
+  names the cap to drop rather than running it uncapped. Contract, follow-ups and measurements:
   [plans/work/os-sandbox.md](../../plans/work/os-sandbox.md).
 - `approvalsPlugin(options?)`: admit guards on the mutating tools. Options: `defaultMode` (`ask`), `projects` / `threads`
   (configured modes), `exempt` participant kinds (`['human']`), `edits` / `commands` (operation ids each mode covers;
@@ -93,17 +96,24 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    `mao config set approvals.mode full-access`; the MCP plugin's caller-writes guard and code mode's inner calls follow
    the same mode.
 7. **The OS sandbox is a contribution, not a fork of the spawn.** `sandboxContributions` rewrites `shell.run`'s input in
-   the `prepare` phase (`band: 'policy'`) into `bwrap … -- /bin/sh -c <command>`, so `shell.ts` is untouched and a
-   third-party sandbox replaces it with its own contribution. Nothing is built while `mode` is `off`; a missing
-   mechanism refuses the call rather than spawning it (no silent unsandboxed run); the caps are `prlimit` limits inside
-   the sandbox, and none is set by default. `memoryCgroupMb` is the one cap a limit cannot express: `RLIMIT_AS` bounds
-   the address space a command reserves, not the memory it touches, so the whole invocation runs inside one
-   `systemd-run --user --scope` scope with `MemoryMax=<n>M`, `MemorySwapMax=0` and `OOMPolicy=continue` — the last
-   because the default stop policy also SIGTERMs the rest of the scope and the call then reads `Terminated` (143)
-   instead of the `Killed` (137) the cap is reported from. It needs a reachable user manager, so without one the call
-   refuses and names the `memoryMb` fallback, and a command the cap stopped reports `killed: memory cap <n> MB` with
-   the setting that raises it (the cap is the only SIGKILL source the sandbox adds, so a `kill -9` a command sends
-   itself is reported the same way).
+   the `prepare` phase (`band: 'policy'`) into that platform's mechanism, so `shell.ts` is untouched and a third-party
+   sandbox replaces it with its own contribution. Nothing is built while `mode` is `off`; a missing mechanism refuses
+   the call rather than spawning it (no silent unsandboxed run); the caps are `prlimit` limits inside the sandbox, and
+   none is set by default. `memoryCgroupMb` is the one cap a limit cannot express: `RLIMIT_AS` bounds the address space
+   a command reserves, not the memory it touches, so the whole invocation runs inside one `systemd-run --user --scope`
+   scope with `MemoryMax=<n>M`, `MemorySwapMax=0` and `OOMPolicy=continue` — the last because the default stop policy
+   also SIGTERMs the rest of the scope and the call then reads `Terminated` (143) instead of the `Killed` (137) the cap
+   is reported from. It needs a reachable user manager, so without one the call refuses and names the `memoryMb`
+   fallback, and a command the cap stopped reports `killed: memory cap <n> MB` with the setting that raises it (the cap
+   is the only SIGKILL source the sandbox adds, so a `kill -9` a command sends itself is reported the same way).
+   macOS has no mount to bind and no `prlimit`, so it runs `sandbox-exec -p <profile> /bin/sh -c <command>`: the profile
+   allows everything, then denies `file-write*` and re-allows the workspace, each `allowWrite` path and the devices a
+   shell needs (`/dev/null`, the standard streams, `/dev/dtracehelper`), and denies `network*` unless it is granted —
+   that one rule is `@maocode/host`'s `denyNetworkProfile`, imported rather than retyped. A later rule overrides an
+   earlier one, which is what makes the re-allow work. The paths go in as real paths, because Seatbelt matches what the
+   kernel resolved (`/var` is a symlink to `/private/var`). Three promises differ there, and the refusal says so instead
+   of pretending: reads are unrestricted, `/tmp` stays the host's (there is no private one), and a cap or a `bwrap` path
+   cannot be honored, so the call is refused and the hint names the option to drop.
 8. **A file changed outside the agent's edits reaches the next step.** With
    `toolsCorePlugin({ fileChanged: { enabled: true } })`, the read ledger's receipts are also remembered with the time of
    the read, and one `finalize` on `agent.context.inject` (selected by id: the loop owns the contract, so this package
@@ -128,6 +138,12 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
   bubblewrap: the disk read-only outside the workspace, a granted path writable, a private network namespace, an
   enforced `RLIMIT_FSIZE`, the refusal when the binary is missing (the command never runs), a missing `allowWrite` path,
   and `mode: off` as the only unsandboxed run.
+- `test/sandbox-darwin.system.test.ts`: the Seatbelt profile and the `sandbox-exec` argv, then real `sandbox-exec` on
+  macOS: a write outside the workspace refused with `Operation not permitted` and the `tools.sandbox.allowWrite` hint,
+  a granted path writable, a loopback socket denied until `network: true`, a configured cap and a `bwrap` path refused
+  for macOS, a missing `allowWrite` path, and `mode: off` unsandboxed. The cases need a Mac and skip elsewhere, like the
+  Linux ones without `bwrap`; the temporary trees live in `TMPDIR` on purpose, so the profile has to name the resolved
+  path (`/var` → `/private/var`) to pass.
 - `test/sandbox-cgroup.system.test.ts`: the cgroup memory cap on real `systemd-run` and real bubblewrap: a 256 MB
   allocation inside a 64 MB scope is killed and reads `killed: memory cap 64 MB` with the setting that raises it, the
   same allocation under 512 MB finishes with systemd's own output silenced, and a child environment with no
