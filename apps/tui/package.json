@@ -32,6 +32,7 @@
     "@maocode/drop": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/goals": "workspace:*",
+    "@maocode/handoff": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/integration-queue": "workspace:*",

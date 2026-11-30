@@ -676,6 +676,9 @@ importers:
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
+      '@maocode/handoff':
+        specifier: workspace:*
+        version: link:../../plugins/handoff
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -3841,6 +3844,9 @@ importers:
 
   plugins/handoff:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

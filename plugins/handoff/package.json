@@ -6,9 +6,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./tui/handoff": "./src/tui/handoff.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
@@ -16,5 +18,21 @@
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "handoff",
+    "tui": [
+      {
+        "screen": "handoff",
+        "title": "Handoff",
+        "slash": "handoff",
+        "module": "./tui/handoff",
+        "operations": [
+          "handoff.list",
+          "agents.list",
+          "handoff.brief"
+        ]
+      }
+    ]
   }
 }
