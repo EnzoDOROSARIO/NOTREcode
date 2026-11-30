@@ -121,7 +121,10 @@ const budgetsScreen: ScreenSpec = {
       label: 'Resume',
       operation: 'budgets.resume',
       input: budgetOf,
+      // One press, and still the person's: resuming spends, and the server refuses `budgets.resume` to anyone but a
+      // human, so a key that runs on the person's connection must not be one an agent can press in their place.
       confirm: false,
+      human: true,
       after: 'result',
       format: resumeText,
     },
