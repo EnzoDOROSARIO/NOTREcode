@@ -89,6 +89,57 @@ the bundle (−12 %, −11 %, ±0 on `--version`), which is what the plan said i
 (the two `threads list` bundle rows invert: 317.3 against 354.8 ms for the same code plus a cache), so read them only as
 upper bounds.
 
+## 2026-11-30 re-run: the 3.5–7× factor does not reproduce on the Node bundle
+
+`node bench/build-experiment/build.ts` still cannot build five of its seven CLI variants. It stops on the same thing as
+2026-11-29, `plugins/carrier-iroh`'s native binding read as source:
+
+```
+[UNLOADABLE_DEPENDENCY] Could not load node_modules/.pnpm/@number0+iroh-darwin-arm64@1.2.0/…/iroh.darwin-arm64.node
+  ╭─[ node_modules/.pnpm/@number0+iroh@1.2.0/node_modules/@number0/iroh/index.js:215:33 ]
+215 │         const binding = require('@number0/iroh-darwin-arm64')
+    ╰─ stream did not contain valid UTF-8
+```
+
+The fix is the one line the section above names — `external` in this directory's `build.ts` listing the `@number0/iroh*`
+platform packages beside `bun:sqlite` — and it belonged to another work order, so this run measured what builds:
+`sources`, `sources` + `NODE_COMPILE_CACHE`, `dist/cli-bundle-only/mao.mjs` (the shipped Node bundle), the same with the
+cache, and `dist/cli/mao-bun-bytecode`. Same recipe as `measure.ts`'s `cli` entry: `hyperfine -N --warmup 3 --runs 20` per
+command, `/usr/bin/env` per variant, one home holding one thread, 20 runs per row. The rows are
+[`results-2026-11-30.jsonl`](results-2026-11-30.jsonl).
+
+Machine: Apple M1 Pro (10 cores, 16 GB), macOS 26.5.1, Node v24.21.0, Bun on PATH, hyperfine 2.x. Load average 25–33
+during every row (other work on this Mac), so wall time is an upper bound and retired instructions are the claim.
+
+| Command        | Variant                | Wall median (min) | Instructions median |
+| -------------- | ---------------------- | ----------------: | ------------------: |
+| `--version`    | sources                |   95.6 ms (92.2)  |                844 M |
+| `--version`    | sources + cache        |   67.4 ms (64.4)  |                503 M |
+| `--version`    | bundle                 |   78.4 ms (64.7)  |                485 M |
+| `--version`    | bundle + cache         |   86.4 ms (77.7)  |                486 M |
+| `--version`    | bun bytecode binary    |   38.8 ms (34.0)  |                208 M |
+| `ops`          | sources                |  549.9 ms (492.6) |               5057 M |
+| `ops`          | sources + cache        |  625.6 ms (516.2) |               4756 M |
+| `ops`          | bundle                 |  257.7 ms (242.6) |               2812 M |
+| `ops`          | bundle + cache         |  230.2 ms (208.5) |               2371 M |
+| `ops`          | bun bytecode binary    |   79.4 ms (76.1)  |                962 M |
+| `threads list` | sources                |  901.5 ms (791.7) |               8587 M |
+| `threads list` | sources + cache        | 1149.1 ms (726.7) |               8550 M |
+| `threads list` | bundle                 |  358.9 ms (326.7) |               3457 M |
+| `threads list` | bundle + cache         |  276.8 ms (266.1) |               2982 M |
+| `threads list` | bun bytecode binary    |  172.6 ms (146.5) |               1433 M |
+
+**Verdict on `plans/17` T13 ("bundles retire 3.5–7× fewer instructions than sources"): false for the Node bundle, true
+only for the Bun binary.** The Node bundle retires **1.7–2.5×** fewer instructions than sources (`--version` 844 → 485 M,
+`ops` 5057 → 2812 M, `threads list` 8587 → 3457 M): the same direction as the 2026-11-29 run (1.7–3.6×) and further from
+the 3.5× the plan quotes, because the sources path keeps getting leaner. The compiled Bun bytecode binary lands inside the
+band at **4.1–6.0×** fewer than sources and 2.3–2.9× fewer than the Node bundle. `NODE_COMPILE_CACHE` still pays on
+sources at `--version` (−40 % instructions) but not at `threads list` (−0.4 %), and on the bundle only for the two commands
+that load storage (−16 %, −14 %) — never at `--version` (+0.3 %, +1.5 ms). Per-package builds are unmeasured: `cli-modules`
+and `cli-packages` are two of the variants that do not build. Three wall rows invert against their instruction counts
+(`sources` + cache slower than `sources` at `ops`, `threads list` sources + cache 1149.1 against 901.5 ms), which is the
+load talking; read wall only as an upper bound, as the limitation below already says.
+
 ## Limitations
 
 1. No idle-machine run: absolute wall times are upper bounds ([plans/17-verification-debt.md](../../plans/17-verification-debt.md)).
