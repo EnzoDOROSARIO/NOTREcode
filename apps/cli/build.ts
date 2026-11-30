@@ -11,6 +11,7 @@ import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { bundleExternals } from '../../tooling/build-externals.ts'
+import { cliMinify } from './build-options.ts'
 import { prepareSetupAssets, setupAssetsPlugin } from './setup-assets.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
@@ -124,7 +125,7 @@ const buildCli = Effect.fn('cli build')(function* () {
         ...(Option.isSome(setupAssets) ? [setupAssetsPlugin(setupAssets.value)] : []),
       ],
       logLevel: 'warn',
-      output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: true, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
+      output: { dir: dist, entryFileNames: 'mao.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),
   )
 
