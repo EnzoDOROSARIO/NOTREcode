@@ -14,12 +14,12 @@ export const SecretProvider = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-
 })
 
 /** What kind of store a backend is: the OS keyring, a plain file, or another vault program. */
-export const secretBackendKinds = ['os', 'file', 'vault'] as const
-export type SecretBackendKind = (typeof secretBackendKinds)[number]
+const secretBackendKinds = ['os', 'file', 'vault'] as const
+type SecretBackendKind = (typeof secretBackendKinds)[number]
 
 /** `ready` reads and writes; the others name why not, and `next` says what to run. */
-export const secretBackendStates = ['ready', 'locked', 'missing', 'unsupported'] as const
-export type SecretBackendState = (typeof secretBackendStates)[number]
+const secretBackendStates = ['ready', 'locked', 'missing', 'unsupported'] as const
+type SecretBackendState = (typeof secretBackendStates)[number]
 
 /** One place a key can live: no value, no alias, only what it is and how to make it work. */
 export const SecretBackendRow = Schema.Struct({
@@ -39,7 +39,7 @@ export const SecretBackendRow = Schema.Struct({
 export type SecretBackendRow = typeof SecretBackendRow.Type
 
 /** What a backend probe found: its state, where it keeps values, and the one command that would make it usable. */
-export interface SecretBackendProbe {
+interface SecretBackendProbe {
   readonly state: SecretBackendState
   readonly location: string
   readonly next: string | null

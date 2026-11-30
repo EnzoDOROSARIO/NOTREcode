@@ -45,7 +45,7 @@ export const notificationText = (input: { readonly fallback: string; readonly ti
  * Who receives an event: a selector, not an authorization grant. The receiver resolves it against current membership
  * and visibility at publish, read and action time, and never guesses a missing resolver.
  */
-export const NotificationAudience = Schema.Union([
+const NotificationAudience = Schema.Union([
   Schema.TaggedStruct('Participant', { participant: BoundedId }),
   Schema.TaggedStruct('Caller', {}),
   Schema.TaggedStruct('Owner', {}),
@@ -56,7 +56,7 @@ export const NotificationAudience = Schema.Union([
     except: Schema.optionalKey(BoundedId),
   }),
 ])
-export type NotificationAudience = typeof NotificationAudience.Type
+type NotificationAudience = typeof NotificationAudience.Type
 
 /** What the event is about, so a surface can open it, group it and keep it readable after its producer unloads. */
 export const NotificationSubject = Schema.Struct({
@@ -68,12 +68,12 @@ export const NotificationSubject = Schema.Struct({
 export type NotificationSubject = typeof NotificationSubject.Type
 
 /** How much an event interrupts: `blocking` waits on a person, `failed`, `ready` finished something, `info` is a signal. */
-export const notificationSeverities = ['blocking', 'failed', 'ready', 'info'] as const
+const notificationSeverities = ['blocking', 'failed', 'ready', 'info'] as const
 export const NotificationSeverity = Schema.Literals(notificationSeverities)
 export type NotificationSeverity = typeof NotificationSeverity.Type
 
-export const NotificationActionStyle = Schema.Literals(['primary', 'secondary', 'danger'])
-export type NotificationActionStyle = typeof NotificationActionStyle.Type
+const NotificationActionStyle = Schema.Literals(['primary', 'secondary', 'danger'])
+type NotificationActionStyle = typeof NotificationActionStyle.Type
 
 /**
  * An ordered offer to run one operation: a descriptor, not a capability. The receiver re-authorizes the target
@@ -182,19 +182,19 @@ export const ResolveEvent = Schema.Struct({
 export type ResolveEvent = typeof ResolveEvent.Type
 
 /** The kinds and subjects one producer owns, so a receiver can ask it for its complete current state. */
-export const ReconcileScope = Schema.Struct({
+const ReconcileScope = Schema.Struct({
   producer: BoundedId,
   kinds: Schema.Array(BoundedId),
   subject: Schema.optionalKey(NotificationSubject),
 })
-export type ReconcileScope = typeof ReconcileScope.Type
+type ReconcileScope = typeof ReconcileScope.Type
 
 /**
  * `reconcile`: an authorized producer's complete snapshot of the events still open. `generation` orders snapshots; a
  * receiver commits absence as resolution only for the final page of the newest generation, so a partial, stale or
  * interrupted snapshot never closes anything.
  */
-export const ReconcileEvent = Schema.Struct({
+const ReconcileEvent = Schema.Struct({
   schemaVersion: Schema.Literal(1),
   scope: ReconcileScope,
   generation: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -203,7 +203,7 @@ export const ReconcileEvent = Schema.Struct({
   watermark: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   events: Schema.Array(NotificationEvent),
 })
-export type ReconcileEvent = typeof ReconcileEvent.Type
+type ReconcileEvent = typeof ReconcileEvent.Type
 
 export const notifyPublish = defineOperation({
   id: 'notify.publish',

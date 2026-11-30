@@ -192,7 +192,7 @@ const SecretPlace = Schema.Struct({
 })
 
 /** One alias: the variable it resolves from, whether that variable is set, and every place the alias is referenced. */
-export const SecretEntry = Schema.Struct({
+const SecretEntry = Schema.Struct({
   alias: Schema.NonEmptyString,
   /** The environment variable the alias reads: the `secrets` mapping's name, else `MAOCODE_SECRET_<ALIAS>`. */
   variable: Schema.NonEmptyString,
@@ -201,10 +201,8 @@ export const SecretEntry = Schema.Struct({
   store: Schema.NullOr(Schema.NonEmptyString),
   uses: Schema.Array(SecretPlace),
 })
-export type SecretEntry = typeof SecretEntry.Type
 
-export const SecretsReport = Schema.Struct({ secrets: Schema.Array(SecretEntry), problems: Schema.Array(SecretSourceProblem) })
-export type SecretsReport = typeof SecretsReport.Type
+const SecretsReport = Schema.Struct({ secrets: Schema.Array(SecretEntry), problems: Schema.Array(SecretSourceProblem) })
 
 /**
  * The secrets browser (VISION §13.12): aliases, their variable names, whether each is set, and where each is used. A
