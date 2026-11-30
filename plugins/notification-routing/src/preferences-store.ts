@@ -127,14 +127,28 @@ const compareSpecificity = (left: ReadonlyArray<number>, right: ReadonlyArray<nu
   return 0
 }
 
-/** Subject, device, exact kind, namespace, exact channel, then recency: a more specific rule always outranks a wilder one. */
-const specificity = (rule: RuleRecord): ReadonlyArray<number> => [
-  rule.subject === null ? 0 : 1,
-  rule.device === null ? 0 : 1,
-  rule.kind === '*' ? 0 : rule.kind.endsWith('.*') ? 1 : 2,
-  rule.channel === '*' ? 0 : 1,
-  rule.updatedAt,
-]
+/**
+ * How many kind segments a selector's namespace names: `runs.*` names one, `runs.failure.*` names two. A narrower
+ * namespace covers fewer kinds, so it says more about the kind being decided.
+ */
+const namespaceDepth = (selector: string): number => selector.slice(0, -2).split('.').length
+
+/**
+ * Subject, device, kind class, exact channel, then recency: a more specific rule always outranks a wilder one. The class
+ * orders a global `*` below a namespace wildcard below an exact kind; within the wildcard class, the narrower namespace
+ * wins, so `runs.failure.*` outranks `runs.*` whichever was written last.
+ */
+const specificity = (rule: RuleRecord): ReadonlyArray<number> => {
+  const kindClass = rule.kind === '*' ? 0 : rule.kind.endsWith('.*') ? 1 : 2
+  return [
+    rule.subject === null ? 0 : 1,
+    rule.device === null ? 0 : 1,
+    kindClass,
+    ...(kindClass === 1 ? [namespaceDepth(rule.kind)] : []),
+    rule.channel === '*' ? 0 : 1,
+    rule.updatedAt,
+  ]
+}
 
 const quietSpecificity = (record: QuietRecord): ReadonlyArray<number> => [record.device === null ? 0 : 1, record.updatedAt]
 
