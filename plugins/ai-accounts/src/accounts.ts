@@ -707,14 +707,18 @@ export const makeAccounts = (deps: AccountsDeps) => {
     stale(quota.checkedAt, deps.settings.quotaTtlMs, now) ||
     quota.windows.some(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > quota.checkedAt && window.resetsAt <= now)
 
-  /** Which CLI reads would bring an account up to date; none for an account that stays exhausted anyway. */
+  /**
+   * Which CLI reads would bring an account up to date; none for an account that stays exhausted anyway. A driver's quota
+   * probe runs wherever its profile lives (`fleet.run`/`fleet.exec` on the account's worker), so a remote account is read
+   * like a local one; Mistral billing is an HTTP read of this machine's key, so it stays local.
+   */
   const readsDue = (stored: StoredAccount, state: AccountState, now: number) => {
     const effective = effectiveQuota(state, now)
     const exhausted = effective?.exhausted === true || (state.exhaustedUntil !== null && state.exhaustedUntil > now)
     const statusDue = stale(state.auth?.checkedAt, deps.settings.statusTtlMs, now)
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
-    const readable = stored.account.host === localHost && (driver === null ? isMistralApi(stored.account) : driver.quota !== null)
+    const readable = driver === null ? stored.account.host === localHost && isMistralApi(stored.account) : driver.quota !== null
     const quotaDue = readable && !exhausted && !signedOut && quotaStale(state.quota, now)
     return { status: statusDue && !exhausted, quota: quotaDue }
   }
