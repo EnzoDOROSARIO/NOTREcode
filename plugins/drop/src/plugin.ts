@@ -246,6 +246,7 @@ const makeDrop = (deps: DropPluginDeps) => {
    * The bus publish is the same topic `drop.watch` follows, so an arrival on this installation behaves like a local one.
    */
   const outbox = makeDropOutbox({
+    settings,
     store,
     now: deps.now,
     announce: arrival => Effect.asVoid(bus.publish(dropTopic, arrival)),

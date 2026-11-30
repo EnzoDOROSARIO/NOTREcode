@@ -23,8 +23,16 @@ const peerOperation = 'drop.peer.deliver'
 const maxNoteLength = 280
 const drainLimit = 25
 const peerAddressSuffix = 'capabilities.list'
+const peerGrantsSuffix = 'shares.list'
+
+/** The settings the outbox reads: the acceptance policy, and the size a file must fit in. */
+interface OutboxSettings {
+  readonly receiveFrom: 'known' | 'ask' | 'off'
+  readonly maxBytes: number
+}
 
 interface OutboxDeps {
+  readonly settings: OutboxSettings
   readonly store: DropStore
   readonly now: Effect.Effect<number>
   /** Tells every `drop.watch` follower here that a drop arrived for one recipient. */
@@ -42,10 +50,13 @@ const failure = (reason: DropFailure['reason'], message: string, hint: string) =
 
 const storageOf = (message: string, hint: string) => failure('storage', message, hint)
 
+const notAccepted = (message: string, hint: string) => failure('not-accepted', message, hint)
+
 /** The `mao://<owner key>/…` prefix of every resource one installation owns, from its did:key. */
 const ownerPrefix = (did: string) => `mao://${did.slice('did:key:'.length)}/`
 
 const HeldCapability = Schema.Struct({ resource: Schema.String, operations: Schema.Array(Schema.String), expiresAt: Schema.Number, host: Schema.String })
+const IssuedShare = Schema.Struct({ grantee: Schema.String, expiresAt: Schema.Number, revoked: Schema.Boolean })
 const PeerAnswer = Schema.Struct({ drop: Schema.Struct({ id: Schema.String, status: Schema.String }) })
 const MessageField = Schema.Struct({ message: Schema.optionalKey(Schema.String), reason: Schema.optionalKey(Schema.String) })
 const HintField = Schema.Struct({ hint: Schema.optionalKey(Schema.String) })
@@ -64,6 +75,7 @@ const PeerFault = Schema.Struct({
 })
 
 const decodeHeld = Schema.decodeUnknownOption(Schema.Array(HeldCapability))
+const decodeIssued = Schema.decodeUnknownOption(Schema.Array(IssuedShare))
 const decodeAnswer = Schema.decodeUnknownOption(PeerAnswer)
 const decodeMessage = Schema.decodeUnknownOption(MessageField)
 const decodeHint = Schema.decodeUnknownOption(HintField)
@@ -87,6 +99,18 @@ const peerUrl = (options: { readonly kernel: KernelShape; readonly now: number; 
     ),
     // A kernel without federation has no address for anyone; that is a missing seam, never a failed send.
     Effect.catch(() => Effect.succeed(Option.none<string>())),
+  )
+
+/** A peer this installation already authorized: a share it granted that peer, still live and not revoked. */
+const knownPeer = (options: { readonly kernel: KernelShape; readonly now: number; readonly did: string }): Effect.Effect<boolean> =>
+  options.kernel.invokeEncoded(peerGrantsSuffix, {}).pipe(
+    Effect.map(decoded =>
+      Option.match(decodeIssued(decoded), {
+        onNone: () => false,
+        onSome: rows => rows.some(row => !row.revoked && row.expiresAt > options.now && row.grantee === options.did),
+      }),
+    ),
+    Effect.catch(() => Effect.succeed(false)),
   )
 
 const noAddressHint = (did: string) =>
@@ -194,7 +218,7 @@ const wireOf = (options: { readonly row: StoredDrop; readonly payload: PeerPaylo
 })
 
 export const makeDropOutbox = (deps: OutboxDeps) => {
-  const { store } = deps
+  const { settings, store } = deps
 
   /** One queued row, delivered or left queued: the caller learns the reason, the audit trail keeps what changed. */
   const deliver = (options: { readonly id: string; readonly now: number }) =>
@@ -254,8 +278,9 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
     }).pipe(Effect.withSpan('drop outbox drain'))
 
   /**
-   * A drop another installation handed over: stored as `delivered` for the recipient it names. The sender is the
-   * authenticated caller, never a field of the input, so a peer cannot post as somebody else.
+   * A drop another installation handed over: stored as `delivered` for the recipient it names, after this installation's
+   * `receiveFrom` policy decided whether a peer it does not know may put anything here. The sender is the authenticated
+   * caller, never a field of the input, so a peer cannot post as somebody else.
    */
   const receive = (input: PeerDrop) =>
     Effect.gen(function* () {
@@ -263,6 +288,27 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
       const sender = invocation.participant.id
       const now = yield* deps.now
       const kernel = yield* Kernel
+      const refuse = (message: string, hint: string) =>
+        Effect.as(
+          store.appendEvent({ drop: input.id, at: now, event: 'refused', actor: sender, targetKind: 'peer' }).pipe(Effect.ignore),
+          notAccepted(message, hint),
+        )
+      if (settings.receiveFrom === 'off')
+        return yield* Effect.flatMap(
+          refuse(
+            `${sender} sent a drop, but this installation accepts none (drop.receiveFrom is off)`,
+            'Its owner can accept peer drops again with `mao config set drop.receiveFrom known` (or `ask`), then ask the sender to retry.',
+          ),
+          Effect.fail,
+        )
+      if (settings.receiveFrom === 'known' && !(yield* knownPeer({ kernel, now, did: sender })))
+        return yield* Effect.flatMap(
+          refuse(
+            `${sender} is not an installation this one works with, so its drop was not accepted`,
+            'Share something with it here (`mao agents share <agent> --with <did>`), or accept peer drops from strangers with `mao config set drop.receiveFrom ask`, then ask the sender to retry.',
+          ),
+          Effect.fail,
+        )
       const existing = yield* store.find(input.id)
       if (existing !== undefined) return { drop: viewOf(existing) }
       if (input.expiresAt <= now) return yield* failure('expired', `drop ${input.id} expired before it arrived`, 'Ask the sender to send it again.')
@@ -340,7 +386,7 @@ export const dropPeerDeliver = defineOperation({
   id: peerOperation,
   kind: 'mutation',
   description:
-    'Stores one drop another installation handed over: text inline, a file re-stored here, a sealed secret as an envelope this installation never opens. The sender is the authenticated peer. Internal: peers reach it over the signed federation channel (`peers.ask`); people never call it. Runs only when a peer delivers.',
+    'Stores one drop another installation handed over: text inline, a file re-stored here, a sealed secret as an envelope this installation never opens. The sender is the authenticated peer, and `drop.receiveFrom` decides whether a peer this installation does not know may put anything here. Internal: peers reach it over the signed federation channel (`peers.ask`); people never call it. Runs only when a peer delivers.',
   input: PeerDrop,
   output: Schema.Struct({ drop: Drop }),
   error: DropFailure,
