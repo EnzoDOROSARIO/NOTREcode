@@ -92,6 +92,28 @@ describe('terminal notification escapes', () => {
     assert.strictEqual(split.text, oversized, 'the same frame is the same text whether or not the terminator was in the chunk')
     assert.deepStrictEqual(split.notifications, [])
   })
+
+  it('caps the frame rather than the chunk: on the cap it is a notification, one byte over it is text, at every split', () => {
+    // `ESC ] 9 ;` is four bytes, so 8_188 bytes of body put the frame exactly on the 8 KiB cap.
+    const frame = (length: number) => `${esc}]9;${'y'.repeat(length)}${bel}`
+    const atCap = frame(8_188)
+    const oneOver = frame(8_189)
+    const body = 'y'.repeat(8_188)
+    const valid = `${esc}]777;notify;Build;green${st}`
+    for (const cut of [0, 1, 2, 4_096, atCap.length - 1]) {
+      const inside = feedOsc(atCap, cut)
+      assert.strictEqual(inside.text, '', `cut ${cut}: a frame on the cap is stripped`)
+      assert.deepStrictEqual(inside.notifications, [{ code: 9, title: '', body }], `cut ${cut}: a frame on the cap notifies`)
+      const outside = feedOsc(oneOver, cut)
+      assert.strictEqual(outside.text, oneOver, `cut ${cut}: one byte over the cap stays text`)
+      assert.deepStrictEqual(outside.notifications, [], `cut ${cut}: one byte over the cap notifies nothing`)
+
+      // The oversized frame keeps scanning: the short notification after it is still read, and only it.
+      const recovered = feedOsc(`before ${oneOver}after ${valid}`, cut)
+      assert.strictEqual(recovered.text, `before ${oneOver}after `, `cut ${cut}: text either side of an oversized frame is kept`)
+      assert.deepStrictEqual(recovered.notifications, [{ code: 777, title: 'Build', body: 'green' }], `cut ${cut}: the next valid frame still notifies`)
+    }
+  })
 })
 
 describe('notifications.terminal', () => {
