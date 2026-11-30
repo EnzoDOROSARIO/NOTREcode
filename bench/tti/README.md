@@ -190,3 +190,40 @@ plugin: `plugins/mcp` already builds the catalog on the first `tools.list` or `t
 
 The remaining win is in `apps/cli/src/exposed/manifest.ts`, not here: the manifest is the only caller that needs every
 schema at boot, and it needs only `inputSchema`, never `outputSchema`. Nothing in this change moved the numbers above.
+
+## A `--remote-url` read against the local one (2026-11-30)
+
+TRACKER S4 asks whether a thin client is as fast as the local one. It is not: a `--remote-url` read was the _slower_ of
+the two, and the reason is not the network.
+
+Measured on one host, one bundle (`node apps/cli/build.ts --no-binaries --no-web --out-dir …`), a scratch
+`MAOCODE_HOME` with one `secret:` token, a `mao serve --port 0` of the same build, and `hyperfine --warmup 3 --runs 20`
+alternating the two commands (Apple M1 Pro, macOS arm64, Node 24.21.0). Wall time is only indicative at the load this
+host carried; the instruction and resident-set columns are what the comparison rests on, both medians of the 20 runs:
+
+| Command                           | Wall (load 17–22) | Instructions | Peak RSS |
+| --------------------------------- | ----------------: | -----------: | -------: |
+| `mao threads list`                |  296 ms (289–330) |       3334 M |  125 MiB |
+| `mao threads list --remote-url …` |  417 ms (402–446) |       4595 M |  160 MiB |
+
+The remote read spends 38 % more instructions and 35 MiB more memory than the local one _and then_ sends one
+`POST /invoke/threads.list`. The boot phase table (`MAOCODE_BOOT_TRACE=1`, one run each) says where:
+
+| Table row           | `threads list` | `--remote-url …` |
+| ------------------- | -------------: | ---------------: |
+| `plugin resolution` |        19.2 ms |          82.2 ms |
+| `plugin setup` rows |              5 |               48 |
+| `DB open/migrate`   |         4.1 ms |           4.2 ms |
+| `total`             |       260.1 ms |         380.3 ms |
+
+A local read is narrowed to the built-ins its query's manifest entry names (`exposed/narrow.ts`). The remote branch has
+no entry to narrow from: `exposed/call.ts` runs it inside `withCoreRuntime`, whose only narrowing is `commandBuiltins`
+(`exposed/command-boot.ts`), which reads a _hand-written_ command's row in the command table. A generated command has no
+row there, so the derivation answers `None` — boot every entry — and the remote read resolves, sets up and registers all
+48 core built-ins before it reads `server.host`, `server.port` and the token, which is all it needed.
+
+The profile of the prototype fix (the same reads on the same host, load 93, so the wall column is useless and the other
+two are not): the address and the token are resolved from `config.json` plus the secret store, with no runtime layer at
+all, and the remote read drops to **3007 M instructions and 115 MiB** — cheaper than the local read, since it no longer
+builds a plugin generation it would only throw away. `apps/cli/test/remote-boot.test.ts` holds the structural assertion
+for it: the phase table a `--remote-url` read appends names no `plugin setup` row and no `DB open/migrate`.
