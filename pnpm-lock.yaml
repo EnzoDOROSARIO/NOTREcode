@@ -1812,6 +1812,9 @@ importers:
       '@maocode/webmcp':
         specifier: workspace:*
         version: link:../../plugins/webmcp
+      '@maocode/workflows':
+        specifier: workspace:*
+        version: link:../../plugins/workflows
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -6254,6 +6257,63 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+
+  plugins/workflows:
+    dependencies:
+      '@maocode/delegation':
+        specifier: workspace:*
+        version: link:../delegation
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../triggers
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/workflows/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@maocode/delegation':
+        specifier: workspace:*
+        version: link:../../delegation
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../../triggers
+      '@maocode/workflows':
+        specifier: workspace:*
+        version: link:..
 
   plugins/workspace-jj:
     dependencies:
