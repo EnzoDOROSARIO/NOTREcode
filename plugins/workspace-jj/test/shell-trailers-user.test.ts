@@ -10,8 +10,8 @@ import { asThread, initRepo, services } from './harness.ts'
 /**
  * A user sets `templates.commit_trailers` themselves — a `Signed-off-by` line, a `Co-authored-by`, a ticket id. The
  * trailer this plugin adds is a file appended to `JJ_CONFIG`, and a later entry wins: a file that sets the key outright
- * would silently drop the user's own template. So the plugin's file carries `(<user template>) ++ "\n" ++ "<thread
- * trailer>"`, and a user with nothing set gets only the thread trailer.
+ * would silently drop the user's own template. So the plugin's file carries the user template, its trailing newline
+ * trimmed, then the thread trailer on the next line; a user with nothing set gets only the thread trailer.
  */
 
 /** The installation identity `plugins/federation` serves; workspace-jj reads it by operation id. */

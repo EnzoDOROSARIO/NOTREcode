@@ -63,7 +63,9 @@ const tomlString = (value: string): string => `"${value.replaceAll('\\', '\\\\')
  */
 const configFile = (options: { readonly link: string; readonly user: string }): string => {
   const own = `"${threadTrailerKey}: ${options.link}"`
-  const trailers = options.user === '' ? own : `(${options.user}) ++ "\\n" ++ ${own}`
+  // jj's own helpers (`format_signed_off_by_trailer`…) end in a newline and a plain string does not; trimming the end and
+  // joining with one `\n` keeps a single trailer paragraph either way, and `separate` drops the user part when it renders empty.
+  const trailers = options.user === '' ? own : `separate("\\n", stringify(${options.user}).trim_end(), ${own})`
   return `[templates]\ncommit_trailers = ${tomlString(trailers)}\n`
 }
 
