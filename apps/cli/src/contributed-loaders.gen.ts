@@ -75,4 +75,8 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['servers add', () => import('@maocode/web-app/cli/servers').then(module => module.addCommand)],
   ['servers list', () => import('@maocode/web-app/cli/servers').then(module => module.listCommand)],
   ['servers remove', () => import('@maocode/web-app/cli/servers').then(module => module.removeCommand)],
+  ['page tools', () => import('@maocode/webmcp/cli/page').then(module => module.pageToolsCommand)],
+  ['page call', () => import('@maocode/webmcp/cli/page').then(module => module.pageCallCommand)],
+  ['workspaces recipe', () => import('@maocode/workspace-jj/cli/workspaces').then(module => module.workspacesRecipeCommand)],
+  ['workspaces create', () => import('@maocode/workspace-jj/cli/workspaces').then(module => module.workspacesCreateCommand)],
 ])
