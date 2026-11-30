@@ -99,14 +99,14 @@ export const PolicyConversion = Schema.Struct({
 })
 export type PolicyConversion = typeof PolicyConversion.Type
 
-export const ImportResult = Schema.Struct({
+const ImportResult = Schema.Struct({
   report: DshReport,
   /** The installed plugin, or null when nothing was installed (dry run, or nothing importable). */
   installed: Schema.NullOr(Schema.Struct({ id: Schema.String, version: Schema.String, directory: Schema.String })),
   /** A native maocode plugin replaces this package; for policies with a profile, the rules it would convert (preview). */
   nativePort: Schema.optionalKey(Schema.Struct({ plugin: Schema.String, hint: Schema.String, policies: Schema.NullOr(PolicyConversion) })),
 })
-export type ImportResult = typeof ImportResult.Type
+type ImportResult = typeof ImportResult.Type
 
 export const dshImport = defineOperation({
   id: 'dsh.import',
