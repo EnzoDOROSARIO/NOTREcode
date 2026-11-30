@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { adminOperations, clientOperations, exposureOf, guestExposure, toolsExposure, uiOperations } from '../src/index.ts'
+import { adminOperations, clientOperations, exposureOf, guestExposure, OwnerTokens, ownerAuthorityOf, toolsExposure, uiOperations } from '../src/index.ts'
 
 /**
  * Whether a credential carrying these exposure groups reaches an operation, as the transport decides it: the expanded
@@ -180,7 +180,7 @@ const runtimeDispatch = (file: string, argument: string) =>
   // The replay player's transport forwards whichever operation the page calls to the recording; it calls nothing itself.
   (file === 'apps/web/src/web/replay/transport.ts' && argument === 'operation') ||
   // `liveStreams` / `directStreams` key a thread's kept streams; `.stream(key, source)` is not an operation call.
-  (file === 'apps/web/src/web/views/thread-view.ts' && argument === 'key')
+  (file === 'apps/web/src/web/shell/thread/thread-view-part.ts' && argument === 'key')
 
 const workspaceSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -257,8 +257,8 @@ const operationsThePageInvokes = Effect.gen(function* () {
 })
 
 /**
- * The page ships to the owner's browser, and `mao serve` hands that session `@default` + `@ui` + `@admin` (the minted
- * owner credential, plans/ui-parity.md W0). Every operation the page invokes must be served there: an operation missing
+ * The page ships to the owner's browser, and `mao serve` hands that session `@default` + `@ui` + `@admin` plus the
+ * owner-only ids (the minted owner credential, plans/ui-parity.md W0, `ownerAuthorityOf`). Every operation the page invokes must be served there: an operation missing
  * from the hand-written groups is refused to the owner's own page, which renders "Plan unavailable" or a red "!"
  * instead of hiding the control. A page control that must stay refused is listed in `refusedByDesign` with its reason.
  */
@@ -273,7 +273,11 @@ describe('the operations the page invokes', () => {
           const invoked = yield* operationsThePageInvokes
           for (const operation of ['web.accessRequests', 'web.approveAccess', 'web.denyAccess'])
             assert.isTrue(invoked.has(operation), `the Access requests panel invokes ${operation}; the scan missed the island`)
-          const owner = exposureOf(['@default', '@ui', '@admin'])
+          const authority = ownerAuthorityOf({
+            server: { host: '127.0.0.1', expose: ['@default'], tokens: [{ token: OwnerTokens.reference, participant: { id: 'owner' } }] },
+          })
+          assert.isDefined(authority, 'a zero-config loopback serve grants the minted owner its full authority')
+          const owner = [...authority.granted]
           const refused = new Map(refusedByDesign.map(entry => [entry.operation, entry.reason]))
           const missing = [...invoked]
             .filter(([operation]) => !owner.includes(operation) && !refused.has(operation))
