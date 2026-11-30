@@ -104,8 +104,10 @@ const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
     Effect.scoped(
       Effect.gen(function* () {
         const encoder = new TextEncoder()
+        // No lines means closed stdin, not an open pipe: a one-reply command that prints once it sees end-of-file would
+        // otherwise wait until the probe's bound and read `unknown`. A worker already does this (`stdin: 'ignore'`).
         const stdin =
-          call.stdin === undefined
+          call.stdin === undefined || call.stdin.length === 0
             ? ('ignore' as const)
             : { stream: Stream.fromIterable(call.stdin.map(line => encoder.encode(`${line}\n`))), endOnDone: false }
         const handle = yield* spawner

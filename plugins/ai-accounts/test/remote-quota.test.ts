@@ -110,7 +110,7 @@ const fakeWorker = definePlugin({
                 Effect.gen(function* () {
                   const handle = yield* spawner.spawn(
                     ChildProcess.make(input.binary, [...input.args], {
-                      env: { ...(input.env ?? {}) },
+                      env: Object.fromEntries(Object.entries(input.env ?? {}).map(([name, value]) => [name, value ?? undefined])),
                       extendEnv: true,
                       stdin: (input.stdin ?? null) === null ? 'ignore' : 'pipe',
                       stdout: 'pipe',
@@ -151,9 +151,16 @@ const fakeWorker = definePlugin({
   }),
 })
 
-const kernelWithWorker = () =>
+/** A CLI that never answers and never exits: the probe's bound is the only thing that ends it. */
+const silent = 'setInterval(() => {}, 1000)'
+
+const kernelWithWorker = (script = answersOnEof, probeTimeoutMs?: number) =>
   accountsKernel({
-    accounts: { cli: { opencode: { binary: process.execPath, args: ['-e', answersOnEof] } }, cliTimeoutMs: 10_000 },
+    accounts: {
+      cli: { opencode: { binary: process.execPath, args: ['-e', script] } },
+      cliTimeoutMs: 10_000,
+      ...(probeTimeoutMs === undefined ? {} : { probeTimeoutMs }),
+    },
     plugins: [fakeWorker],
   })
 
@@ -186,6 +193,17 @@ describe('a quota probe whose CLI answers at end-of-file', () => {
         ['weekly', 50],
         ['monthly', 10],
       ])
+    }),
+  )
+
+  it.live('stays unknown, with what to run by hand, when the CLI really never answers', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* kernelWithWorker(silent, 300)
+      yield* kernel.invoke(accountsAdd, { id: 'opencode-silent', kind: 'opencode' })
+      const quota = yield* kernel.invoke(accountsQuota, { account: 'opencode-silent' })
+      assert.strictEqual(quota.state, 'unknown')
+      assert.match(quota.reason ?? '', /did not answer within/)
+      assert.match(quota.reason ?? '', /run it by hand: .*api\/experimental\/usage\/limits/)
     }),
   )
 })
