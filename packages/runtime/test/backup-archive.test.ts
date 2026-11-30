@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { ChildProcess } from 'effect/process'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { BackupArchive } from '../src/backup-archive.ts'
 import { platform, scratch } from './harness.ts'
@@ -116,5 +117,60 @@ describe('the names a backup archive carries', () => {
       assert.isAbove(archive.written.bytes, 0)
       assert.isTrue(yield* fs.exists(archive.target))
     }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('writes a GNU long-name entry only for names that do not fit the header', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const tarOf = (entry: { readonly path: string; readonly bytes: Uint8Array }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const archive = yield* archiveOf([entry])
+            const opened = yield* BackupArchive.open(archive.target)
+            return new TextDecoder().decode(yield* fs.readFile(opened.tar))
+          }),
+        )
+      // The two sides of the boundary on their own: a name that fits carries no long-name entry, one byte more does.
+      assert.notInclude(yield* tarOf({ path: fitsExactly, bytes: bytesOf('short\n') }), '././@LongLink')
+      for (const each of [asciiAtBoundary, splitsTwoByte, splitsThreeByte]) {
+        assert.include(yield* tarOf({ path: each, bytes: bytesOf('long\n') }), '././@LongLink')
+      }
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live(
+    'hands GNU tar the same names and payloads',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const archive = yield* archiveOf(fixture)
+        const gzipped = yield* fs.readFile(archive.target)
+        const run = (args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const child = yield* ChildProcess.make('tar', [...args], { cwd: archive.root, stderr: 'inherit', stdin: Stream.make(gzipped) })
+            const [stdout, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], {
+              concurrency: 2,
+            })
+            return { stdout, code: Number(code) }
+          })
+        // An integration claim: GNU tar reads the archive, so this is not our writer agreeing with our reader.
+        const listed = yield* run(['-tzf', '-'])
+        assert.strictEqual(listed.code, 0, 'tar lists the archive')
+        assert.deepStrictEqual(
+          listed.stdout.split('\n').filter(Boolean),
+          fixture.map(entry => entry.path),
+        )
+
+        const extracted = path.join(archive.root, 'extracted')
+        yield* fs.makeDirectory(extracted, { recursive: true })
+        const unpacked = yield* run(['-xzf', '-', '-C', extracted])
+        assert.strictEqual(unpacked.code, 0, 'tar extracts the archive')
+        for (const entry of fixture) {
+          assert.deepStrictEqual(yield* fs.readFile(path.join(extracted, entry.path)), entry.bytes, 'tar writes back the bytes we wrote')
+        }
+      }).pipe(Effect.provide(platform), Effect.scoped),
+    // One real `tar` over a few hundred bytes, twice.
+    20_000,
   )
 })
