@@ -42,7 +42,7 @@ export type PlanSummary = typeof PlanSummary.Type
 export const OperationPreview = Schema.Struct({ operation: Schema.String, before: PlanSummary, after: PlanSummary })
 export type OperationPreview = typeof OperationPreview.Type
 
-const DiffEntry = Schema.Struct({ path: Schema.String, before: Schema.Json, after: Schema.Json })
+export const DiffEntry = Schema.Struct({ path: Schema.String, before: Schema.Json, after: Schema.Json })
 
 const Provenanced = Schema.Struct({ value: Schema.Json, source: Schema.String })
 
