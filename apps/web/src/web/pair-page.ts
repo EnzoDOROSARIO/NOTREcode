@@ -26,7 +26,10 @@ const LinkFields = Schema.Struct({
 const Phase = Schema.Literals(['ready', 'pairing', 'paired', 'failed'])
 
 const Model = Schema.Struct({
+  /** The editable field, read only while the field is (a submit is pending). */
   name: Schema.String,
+  /** The trimmed name `PairThisDevice` carried, taken once on submit: the device's name, whatever the field says after. */
+  submitted: Schema.String,
   phase: Phase,
   deviceId: Schema.String,
   /** The match code both screens show (`XXXX-XXXX`); empty until the handshake answers. */
@@ -120,6 +123,7 @@ const styles = {
     font: 'inherit',
     fontSize: 'base',
     _focus: { borderColor: 'border-strong' },
+    _disabled: { color: 'fg-muted', cursor: 'not-allowed' },
   }),
   status: css.class({ margin: 0, fontSize: 'md', color: 'success-ink' }),
   code: css.class({ fontFamily: 'mono', fontSize: 'xl', fontWeight: 'semibold', letterSpacing: 'open', color: 'fg' }),
@@ -139,14 +143,16 @@ const linkOf = (props: PairingLink): PairingLink => ({
 const PairDef = Html.component({ name: 'Pair', props: LinkFields, model: Model, message: PairMessage })
 
 export const PairNoDeps = PairDef.make({
-  init: () => ({ name: 'Phone', phase: 'ready' as const, deviceId: '', sas: '', error: '' }),
+  init: () => ({ name: 'Phone', submitted: '', phase: 'ready' as const, deviceId: '', sas: '', error: '' }),
   update: ($, message) =>
     PairMessage.match(message, {
-      Named: ({ value }) => $.evolve({ name: value }),
-      Submitted: () =>
-        $.model.phase === 'pairing' || $.model.phase === 'paired' || $.model.name.trim() === ''
+      Named: ({ value }) => ($.model.phase === 'pairing' ? $.evolve({}) : $.evolve({ name: value })),
+      Submitted: () => {
+        const submitted = $.model.name.trim()
+        return $.model.phase === 'pairing' || $.model.phase === 'paired' || submitted === ''
           ? $.evolve({})
-          : $.evolve({ phase: 'pairing' as const, error: '' }).run(PairThisDevice.make({ link: linkOf($.props), name: $.model.name.trim() })),
+          : $.evolve({ phase: 'pairing' as const, submitted, error: '' }).run(PairThisDevice.make({ link: linkOf($.props), name: submitted }))
+      },
       Paired: ({ deviceId, sas }) => $.evolve({ phase: 'paired' as const, deviceId, sas }),
       Failed: ({ message: error }) => $.evolve({ phase: 'failed' as const, error }),
       Opened: () => $.run(OpenApp.make({})),
@@ -168,7 +174,7 @@ export const PairNoDeps = PairDef.make({
           ),
         model.phase === 'paired'
           ? h.div.class(styles.form).children(
-              h.p.attrs({ id: 'pair-status', role: 'status' }).class(styles.status).children(`Paired as ${model.name}.`),
+              h.p.attrs({ id: 'pair-status', role: 'status' }).class(styles.status).children(`Paired as ${model.submitted}.`),
               h.p.attr('id', 'pair-sas').class(styles.code).children(model.sas),
               h.p
                 .attr('id', 'pair-sas-note')
@@ -186,6 +192,8 @@ export const PairNoDeps = PairDef.make({
                 h.label.attr('for', 'pair-name').class(styles.label).children('Device name'),
                 h.input
                   .attrs({ type: 'text', id: 'pair-name', autocomplete: 'off' })
+                  // Locked while the handshake runs: the device being paired already carries this name.
+                  .attr('disabled', model.phase === 'pairing' ? '' : undefined)
                   .class(styles.field)
                   .value(model.name)
                   .on('input', ({ value }) => PairMessage.Named({ value })),
