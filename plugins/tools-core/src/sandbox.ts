@@ -106,8 +106,11 @@ const withHint = (output: ShellRunResult, refusal: RegExp, hint: string): ShellR
 /** What `systemd-run` says when it cannot reach the user manager: no scope was created and the command never started. */
 const busRefusal = /Failed to (?:connect|talk) to bus/u
 
-/** `killed: memory cap <n> MB`, plus the setting that raises it: what a command the cgroup cap stopped reads as. */
-const memoryCapHint = (capMb: number) =>
+/**
+ * `killed: memory cap <n> MB`, plus the setting that raises it: what a command the cgroup cap stopped reads as. Exported
+ * for the hint test, which reads the same line the report appends without needing a cgroup to kill anything.
+ */
+export const memoryCapHint = (capMb: number) =>
   `shell-sandbox: killed: memory cap ${capMb} MB. Raise it with \`mao config set tools.sandbox '{"mode":"enforce","memoryCgroupMb":<n>}'\`, or drop it with \`mao config set tools.sandbox '{"mode":"enforce"}'.\``
 
 /** One line appended to stderr, so an empty stream does not start with the newline that separates it. */
