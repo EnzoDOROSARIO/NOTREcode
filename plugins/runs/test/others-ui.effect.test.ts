@@ -2,9 +2,11 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { IslandEvents } from '@maocode/web-plugin'
-import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import { othersPanel } from '../src/ui-metadata.ts'
+import { Config, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { runsPlugin } from '../src/index.ts'
 import othersIsland, { LoadOthers, type OtherRun, Others, OthersEvents, OthersMessage, OthersNoDeps } from '../src/ui/others.ts'
 
 /**
@@ -67,19 +69,60 @@ const drawn = (s: { get: (locator: Locator.Locator) => Locator.Node }): string =
   return outline(s.get(Locator.attr('data-others-panel')), 0)
 }
 
+/**
+ * The layout's `ui.contributions` seam as a fixture: the same id and shell with no entry of its own. Runs selects it by
+ * id (`runs-plugin.ts`), never through `@maocode/docklayout/contracts`, so this is the kernel a runs-only installation
+ * boots — and the entry still arrives.
+ */
+const uiContributions = defineOperation({
+  id: 'ui.contributions',
+  kind: 'query',
+  input: Schema.Struct({ slot: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(Schema.Unknown),
+})
+
+const uiSeam = definePlugin({
+  id: 'ui-seam-fixture',
+  version: '1.0.0',
+  operations: [uiContributions],
+  setup: Effect.succeed([contribute(uiContributions).impl({ name: 'empty', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+/** A panel kind as the shell reads it: the shape the palette lists and the page loads its island from. */
+const PanelKind = Schema.Struct({
+  _tag: Schema.Literal('PanelKind'),
+  plugin: Schema.String,
+  id: Schema.String,
+  title: Schema.String,
+  icon: Schema.optionalKey(Schema.String),
+  multiple: Schema.optionalKey(Schema.Boolean),
+  source: Schema.Struct({ _tag: Schema.String, module: Schema.optionalKey(Schema.String) }),
+})
+
+/** The panel kinds one plugin contributes, decoded: an entry that is not a panel kind is not one of its panels. */
+const panelsOf = (plugin: string) => (entry: unknown) => {
+  const decoded = Schema.decodeUnknownOption(PanelKind)(entry)
+  return decoded._tag === 'Some' && decoded.value.plugin === plugin ? [decoded.value] : []
+}
+
 describe('Other agents on Effect UI', () => {
-  it.effect('the entry it contributes is a PanelKind whose code is its own island module', () =>
-    Effect.sync(() =>
-      assert.deepStrictEqual(othersPanel, {
-        _tag: 'PanelKind',
-        plugin: 'runs',
-        id: 'others',
-        title: 'Other agents',
-        icon: 'threads',
-        multiple: true,
-        source: { _tag: 'Island', module: '@maocode/runs/ui/others' },
-      }),
-    ),
+  it.effect('the runs plugin contributes this panel, so the palette can open it and the page loads its island', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([runsPlugin(), uiSeam])
+      const entries = yield* kernel.invoke(uiContributions, {})
+      const others = entries.flatMap(panelsOf('runs')).filter(panel => panel.id === 'others')
+      assert.deepStrictEqual(others, [
+        {
+          _tag: 'PanelKind',
+          plugin: 'runs',
+          id: 'others',
+          title: 'Other agents',
+          icon: 'threads',
+          multiple: true,
+          source: { _tag: 'Island', module: '@maocode/runs/ui/others' },
+        },
+      ])
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, temporaryDatabase('others-ui.db')))),
   )
 
   it.effect('the module the page imports for that entry is this package’s own export, and is this island', () =>
