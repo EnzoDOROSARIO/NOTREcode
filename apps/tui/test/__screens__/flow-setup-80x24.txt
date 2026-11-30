@@ -9,7 +9,7 @@
 │ │   · unavailable Choose what agents may… harness · mao config set approv… │ │
 │ │   ! needs setup Start a first thread    harness · optional · mao chat n… │ │
 │ │   ✓ done Network for isolated plugins   harness · mao plugins enable <i… │ │
-│ │   ! needs setup Add an API-key model a… harness · optional · mao plugin… │ │
+│ │   ! needs setup Add an API-key model a… harness · optional · mao accoun… │ │
 │ │   · unavailable Serve this installatio… harness · optional · mao serve   │ │
 │ │                                                                          │ │
 │ │ [⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close           │─┘

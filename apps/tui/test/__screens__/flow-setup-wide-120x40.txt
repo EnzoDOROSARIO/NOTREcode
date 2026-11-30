@@ -14,7 +14,7 @@
 │              │   · unavailable Choose what agents may do unas… harness · mao config set approvals.mo… │              │
 │              │ › ! needs setup Start a first thread            harness · optional · mao chat new "Wh… │              │
 │              │   ✓ done Network for isolated plugins           harness · mao plugins enable <id> --g… │              │
-│              │   ! needs setup Add an API-key model account    harness · optional · mao plugins conf… │              │
+│              │   ! needs setup Add an API-key model account    harness · optional · mao accounts add… │              │
 │              │   · unavailable Serve this installation and th… harness · optional · mao serve         │              │
 │              │                                                                                        │              │
 │              │ [⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close                         │              │
