@@ -84,8 +84,6 @@
   "plugins/relay types": 4,
   "plugins/runs exports": 1,
   "plugins/self-improve exports": 3,
-  "plugins/sessions exports": 26,
-  "plugins/sessions types": 2,
   "plugins/share-links types": 1,
   "plugins/skills dependencies": 1,
   "plugins/skills types": 2,
