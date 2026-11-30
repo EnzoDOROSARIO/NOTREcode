@@ -278,4 +278,31 @@ describe('http client header', () => {
       assert.deepStrictEqual(registry.snapshot(), [], 'an idle http session is dropped lazily')
     }).pipe(Effect.provide(FetchHttpClient.layer)),
   )
+
+  it.effect('a CLI and an SDK call of one name and address are two clients, each with its own counters', () =>
+    Effect.gen(function* () {
+      const fixtures = yield* makeFixtures
+      const kernel = yield* makeKernel([fixtures.plugin])
+      const registry = yield* makeConnectionRegistry()
+      const server = yield* serve({ expose: () => true, port: 0, connections: registry }).pipe(
+        Effect.provideService(Kernel, kernel),
+        Effect.provide(layerStaticTokens(tokens)),
+      )
+      // One caller (alice, one address), two legitimate client kinds that both call themselves `mao`.
+      const cli = JSON.stringify({ kind: 'cli', name: 'mao' })
+      const sdk = JSON.stringify({ kind: 'sdk', name: 'mao' })
+      yield* post({ url: server.url, header: cli })
+      yield* post({ url: server.url, header: cli })
+      yield* post({ url: server.url, header: sdk })
+
+      const records = registry.snapshot()
+      assert.deepStrictEqual(records.map(record => record.client?.kind).sort(), ['cli', 'sdk'], 'the kind is part of who a client is')
+      const cliRecord = records.find(record => record.client?.kind === 'cli')
+      const sdkRecord = records.find(record => record.client?.kind === 'sdk')
+      assert.strictEqual(cliRecord?.calls, 2, 'a repeated CLI call reuses the CLI record instead of adding a row')
+      assert.strictEqual(sdkRecord?.calls, 1)
+      assert.strictEqual(cliRecord?.participant.id, 'alice')
+      assert.strictEqual(sdkRecord?.participant.id, 'alice')
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
+  )
 })
