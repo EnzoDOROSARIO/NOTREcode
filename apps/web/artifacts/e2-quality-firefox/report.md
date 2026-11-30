@@ -41,7 +41,12 @@ Driven with a Playwright script (`firefox.launch()`, one context per cell,
 `#connection[data-status="connected"]`, then act. Every page collected the four evidence streams (console
 `error`/`warning`, `pageerror`, `requestfailed`, responses ≥ 400). Light/dark is installation state:
 `mao config set web.theme '{"mode":"dark","name":"default"}'` (and `{"mode":"system","name":"default"}` back), read at
-connect, so one instance covers every cell.
+connect, so one instance covers every cell of the signed-in app. The login page has no transport yet, so it paints the
+scheme this browser painted last (`apps/web/src/web/theme.ts`, `PageTheme.apply(PageTheme.stored())` in
+`apps/web/src/web/entry.ts`), which is `system` on a fresh context: a dark login cell needs
+`colorScheme: 'dark'` in that context's options, beside `reducedMotion`. This run set no `colorScheme`, so every
+login-page cell here is light; the four `05`–`08-phone-dark-*` captures it first recorded were the light ones
+byte-for-byte and have been dropped rather than kept under a dark name.
 
 Failure cells needed a failing model, so the instance was restarted twice with a different `MAOCODE_SCRIPTED_MODEL`
 (`turns-fail.json`: `[{ "fail": "auth" }] × 20`; `overloaded` was also tried first and is retried transparently, so it
@@ -62,7 +67,7 @@ never reached the page as a failure). The home, its threads and its links surviv
 | `06-desktop-light-pasted-code-refused.png`                                                           | 1280×800          | light                    | same                | paste the same code in `#login-code`, click `#login-submit`      | 2 s                                      |
 | `07-desktop-light-access-request-waiting.png`                                                        | 1280×800          | light                    | same                | name `qa-firefox`, click `#login-request`                        | `#login-waiting` visible                 |
 | `08-desktop-light-copy-clicked.png`                                                                  | 1280×800          | light                    | same                | click `#login-copy-command`                                      | button label `Copied`                    |
-| `05-`/`06-`/`07-`/`08-phone-light-*.png`, `05-`…`08-phone-dark-*.png`                                | 390×844           | light and dark           | same                | the same four steps                                              | as above                                 |
+| `05-`/`06-`/`07-`/`08-phone-light-*.png`                                                             | 390×844           | light                    | same                | the same four steps                                              | as above                                 |
 | `10-desktop-light-recovered-after-approval.png`                                                      | 1280×800          | light                    | same                | approve the match code on the CLI while the page polls           | `#connection[data-status="connected"]`   |
 | `11-desktop-light-auth-failed-run.png`, `11-phone-light-failed-run.png`                              | 1280×800, 390×844 | light                    | `fail: "auth"` × 20 | fill composer, Enter, wait 20 s                                  | 20 s, then read the row and the composer |
 | `12-phone-light-header.png`                                                                          | 390×844           | light                    | scripted            | open the page, measure the tab strip                             | connected                                |
@@ -107,8 +112,10 @@ Finding 1 and 4 are one root with two user-visible faces; if the list has to shr
   none, and the console, page errors and failed requests are all empty.
 - **Console/network.** Every cell produced four empty evidence arrays except the refused-link cells, which contain
   exactly the two deliberate `401 http://127.0.0.1:7398/web/login` responses of a refused link, and nothing else.
-- **Light and dark both paint.** The dark cells read `Theme: Dark` and paint the dark token set; no light-on-light text
-  was found in the four cells.
+- **Light and dark both paint.** The signed-in dark cells (`01`, `02`, `04` at both widths) read `Theme: Dark` and paint
+  the dark token set; no light-on-light text was found in them. The login-page cells are light only: that page has no
+  transport yet, so it paints the browser's own scheme, and this run's contexts asked for none (the recipe above says
+  how a later run gets dark login cells).
 - **Clipboard.** After clicking Copy in Firefox, `navigator.clipboard.readText()` returns exactly
   `mao approve shrug-cliff` (phone) / `mao approve daring-rare` (desktop), and the label flips to `Copied`. (Reading the
   clipboard _before_ any click hangs forever in Firefox — that was my driver, not the page.)
