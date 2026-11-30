@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Decisions · deny · 4 ───────────────────────────────────────────────────┐ │
+│ │ › ✗ fixture.publish guard-fixture/no-agent-publish · a person publishes… │ │
+│ │   ? fixture.spend   guard-fixture/ask-spend · spends money: a person an… │ │
+│ │   · fixture.rotate  guard-fixture/wait-rotate · deferred                 │ │
+│ │   · fixture.release approvals/person · approved by mira                  │ │
+│ │                                                                          │ │
+│ │ [⏎] Details  [esc] close                                                 │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section
