@@ -249,8 +249,9 @@ describe('mao upgrade: the verdict a person reads', () => {
         assert.match(upToDate.stdout, /^status {5}✓ up to date$/mu)
         assert.match(upToDate.stdout, /^installed {2}\S+ · \S+ · mao \d+\.\d+\.\d+$/mu, upToDate.stdout)
         assert.include(upToDate.stdout, 'next       `mao upgrade` gates and promotes it')
-        // A version, an id and a path are printed whole; only the prose rows are short enough to promise 80 cells.
-        assert.deepStrictEqual(tooWide(upToDate.stdout, /^(installed|candidate|migrations) {2,}/u), [])
+        // A version, an id, a path and a command are printed whole; only the prose rows are short enough to promise 80
+        // cells. A checkout's update route (`jj git fetch && jj rebase …`) is wider than 80 once its key is in front of it.
+        assert.deepStrictEqual(tooWide(upToDate.stdout, /^(installed|update|candidate|migrations) {2,}|^ {11}\S/u), [])
 
         const newer = path.join(dirs.root, 'newer')
         yield* fixtureDist({ into: newer, version: '99.0.0' })
@@ -276,7 +277,7 @@ describe('mao upgrade: the verdict a person reads', () => {
           assert.match(printed.stdout, /^would run {2}\S/mu)
           assert.match(printed.stdout, /^status {5}! not run yet$/mu)
         }
-        assert.deepStrictEqual(tooWide(printed.stdout, /^installed {2,}/u), [])
+        assert.deepStrictEqual(tooWide(printed.stdout, /^(installed|update|would run) {2,}|^ {11}\S/u), [])
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )
