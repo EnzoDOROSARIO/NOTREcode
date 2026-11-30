@@ -13,6 +13,11 @@ import {
   type MembersFailure,
   membersUpdate,
   orgsCreate,
+  orgsGet,
+  orgsJoinPolicyGet,
+  orgsJoinPolicySet,
+  orgsProjectsAdd,
+  orgsProjectsRemove,
   orgsRolesList,
   orgsRolesRemove,
   orgsRolesSet,
@@ -49,10 +54,13 @@ const acme = Effect.gen(function* () {
 
 /** The refusal, checked to be `forbidden`: a membership write refuses an agent the way a guard does. */
 const refused = <A>(exit: Effect.Effect<A, MembersFailure | InvokeError>): Effect.Effect<MembersFailure> =>
-  Effect.map(Effect.orDie(Effect.flip(exit)), error => {
-    if (error._tag !== 'MembersFailure') return assert.fail(`expected a membership refusal, got ${error._tag}`)
-    assert.strictEqual(error.reason, 'forbidden', JSON.stringify(error))
-    return error
+  Effect.match(exit, {
+    onSuccess: value => assert.fail(`expected a membership refusal, the write went through: ${JSON.stringify(value)}`),
+    onFailure: error => {
+      if (error._tag !== 'MembersFailure') return assert.fail(`expected a membership refusal, got ${error._tag}`)
+      assert.strictEqual(error.reason, 'forbidden', JSON.stringify(error))
+      return error
+    },
   })
 
 describe('membership writes are a person’s decision', () => {
@@ -155,6 +163,50 @@ describe('membership writes are a person’s decision', () => {
         .invoke(membersRemove, { org: 'acme', participant: 'alice', confirm: true })
         .pipe(withInvocation(agentFor(alice.participant)))
       assert.deepInclude(removed, { participant: 'alice', removed: true })
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an agent cannot open the door: the join policy stays `request` and a stranger still waits for a person', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const error = yield* refused(kernel.invoke(orgsJoinPolicySet, { org: 'acme', policy: 'open' }).pipe(withInvocation(agentFor(local.participant))))
+      assert.include(error.message, 'agent:default')
+      assert.include(error.hint, 'mao orgs join-policy set acme open')
+      assert.strictEqual((yield* kernel.invoke(orgsJoinPolicyGet, { org: 'acme' }).pipe(withInvocation(local))).policy, 'request')
+      const asked = yield* kernel.invoke(membersRequest, { org: 'acme' }).pipe(withInvocation(alice))
+      assert.strictEqual(asked.state, 'pending', 'the stranger was not let in')
+      const opened = yield* kernel.invoke(orgsJoinPolicySet, { org: 'acme', policy: 'open' }).pipe(withInvocation(local))
+      assert.strictEqual(opened.policy, 'open')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an agent cannot move a project into or out of an organization', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const added = yield* refused(kernel.invoke(orgsProjectsAdd, { org: 'acme', project: 'secret' }).pipe(withInvocation(agentFor(local.participant))))
+      assert.include(added.hint, 'mao orgs projects add acme secret')
+      assert.notInclude((yield* kernel.invoke(orgsGet, { org: 'acme' }).pipe(withInvocation(local))).projects, 'secret')
+      yield* kernel.invoke(orgsProjectsAdd, { org: 'acme', project: 'secret' }).pipe(withInvocation(local))
+      const removed = yield* refused(kernel.invoke(orgsProjectsRemove, { org: 'acme', project: 'secret' }).pipe(withInvocation(agentFor(local.participant))))
+      assert.include(removed.hint, 'mao orgs projects remove acme secret')
+      assert.include((yield* kernel.invoke(orgsGet, { org: 'acme' }).pipe(withInvocation(local))).projects, 'secret')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an agent cannot remove another member, while the person can', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const error = yield* refused(
+        kernel.invoke(membersRemove, { org: 'acme', participant: 'bob', confirm: true }).pipe(withInvocation(agentFor(local.participant))),
+      )
+      assert.include(error.hint, 'mao members remove acme bob --yes')
+      const members = yield* kernel.invoke(membersList, { org: 'acme' }).pipe(withInvocation(local))
+      assert.include(
+        members.map(row => row.participant),
+        'bob',
+      )
+      const removed = yield* kernel.invoke(membersRemove, { org: 'acme', participant: 'bob', confirm: true }).pipe(withInvocation(local))
+      assert.isTrue(removed.removed)
     }).pipe(Effect.provide(database)),
   )
 })
