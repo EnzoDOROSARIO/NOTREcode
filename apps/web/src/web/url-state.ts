@@ -26,6 +26,10 @@ export type ThreadFilter = typeof ThreadFilter.Type
 export const BoardFilter = Schema.Literals(['all', 'attention'])
 export type BoardFilter = typeof BoardFilter.Type
 
+/** Settings › Traces' status filter: every stored trace (the default), or only the ones a span failed in. */
+export const TraceStatus = Schema.Literals(['all', 'error'])
+export type TraceStatus = typeof TraceStatus.Type
+
 /** What Settings › Usage breaks its chart down by: the four the owner asked for, then the two that already existed. */
 export const UsageChartBy = Schema.Literals(['provider', 'account', 'model', 'project', 'thread', 'participant'])
 export type UsageChartBy = typeof UsageChartBy.Type
@@ -58,9 +62,9 @@ export interface PageUrlState {
   readonly configQ: string
   readonly configOnly: boolean
   readonly trace: string
-  /** The team panel's picked team: several teams on one installation, one of them open at a time. */
-  readonly team: string
-  readonly teamOwner: string
+  /** Settings › Traces' list, narrowed to what a person picked: a status, and the operation a trace started from. */
+  readonly traceStatus: TraceStatus
+  readonly traceOp: string
   readonly memoryQ: string
   /** Settings › Activity: the window its chips name, the level, the kinds it asks for, and the entry it has open. */
   readonly activitySince: string
@@ -97,8 +101,8 @@ const initial: PageUrlState = {
   configQ: '',
   configOnly: false,
   trace: '',
-  team: '',
-  teamOwner: '',
+  traceStatus: 'all',
+  traceOp: '',
   memoryQ: '',
   activitySince: '',
   activityLevel: '',
@@ -150,8 +154,8 @@ export class PageUrl {
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',
       trace: raw(params, 'trace'),
-      team: raw(params, 'team'),
-      teamOwner: raw(params, 'teamOwner'),
+      traceStatus: decoded(TraceStatus, raw(params, 'traceStatus'), initial.traceStatus),
+      traceOp: raw(params, 'traceOp'),
       memoryQ: raw(params, 'memoryQ'),
       activitySince: raw(params, 'activitySince'),
       activityLevel: raw(params, 'activityLevel'),
@@ -208,5 +212,13 @@ export class PageUrl {
   /** The address bar's search as it stands, for the plugin parameters this module does not decode itself. */
   static search(): string {
     return where()?.search ?? ''
+  }
+
+  /**
+   * The address this page is served from (`https://host:7340`), without a path: what a teammate calls this installation
+   * at, so an invite link can name it. `''` outside a browser, where there is no page to reach.
+   */
+  static served(): string {
+    return where()?.origin ?? ''
   }
 }
