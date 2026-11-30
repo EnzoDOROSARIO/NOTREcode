@@ -2,7 +2,7 @@ import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstall
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
-import { PairingFailure } from '@maocode/pairing/contracts'
+import { PairingFailure, pairingOffer } from '@maocode/pairing/contracts'
 import { Clock, Duration, Effect, Option, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
@@ -95,6 +95,33 @@ const notConfigured = (key: 'url' | 'appUrl') =>
 const peerLinkBase = 'mao-relay-pair:'
 
 /**
+ * The fields the pairing ceiling reads from either door onto a grant: `devices.pair` carries them at the top of its
+ * input, `pairing.offer` under `grant`, and both mean the same thing. A guard sees the call's input as data, so it is
+ * decoded here once, at that boundary.
+ */
+const PairingAsk = Schema.Struct({
+  expose: Schema.optionalKey(Schema.Array(Schema.String)),
+  approve: Schema.optionalKey(Schema.Boolean),
+  peer: Schema.optionalKey(Schema.Boolean),
+  grant: Schema.optionalKey(Schema.Struct({ expose: Schema.optionalKey(Schema.Array(Schema.String)), approve: Schema.optionalKey(Schema.Boolean) })),
+})
+
+const decodeAsk = Schema.decodeUnknownOption(PairingAsk)
+
+/**
+ * What a pairing call asks this installation to grant the device it pairs: its exposure entries (an empty list is the
+ * installation's default), its approval capability, and whether the link is for another installation.
+ */
+const pairingAsk = (input: unknown) => {
+  const ask: typeof PairingAsk.Type = Option.getOrElse(decodeAsk(input), () => ({}))
+  return {
+    expose: ask.grant?.expose ?? ask.expose ?? [],
+    approve: ask.grant?.approve ?? ask.approve ?? false,
+    peer: ask.peer ?? false,
+  }
+}
+
+/**
  * Phone access through an end-to-end encrypted relay, keyed by the installation's did:key (the same key federation
  * uses). Setup needs `SqlClient`; `relay.serve` (the server profile runs it) also needs a global `WebSocket`.
  */
@@ -134,6 +161,29 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       let tools: ReadonlySet<string> = new Set()
       const exposureOf = (device: Device) => deviceExposure({ entries: device.expose, expand, tools, admin })
       /**
+       * The refusal a device earns when its own pairing call asks for more than its row holds. Minting a link is how the
+       * owner lets a device in, so a device may pass on what it was given and nothing else: without this, one paired
+       * `@admin` without `--approve` mints a link carrying `approve` and answers through it the approvals this
+       * installation refuses it, and one holding `@default` mints `@admin` or `shell.run` and opens the door wider.
+       */
+      const widening = (device: Device, input: unknown): Verdict | undefined => {
+        const ask = pairingAsk(input)
+        if (ask.peer) return Verdict.deny('only the owner pairs another installation: run `mao devices pair --peer` on the installation')
+        // An empty list is the installation's default, which is what the paired device will actually be granted.
+        const asked = ask.expose.length === 0 ? ['@default'] : ask.expose
+        const held = exposureOf(device)
+        const wider = asked.filter(entry => ![...deviceExposure({ entries: [entry], expand, tools, admin })].every(id => held.has(id)))
+        if (wider.length > 0)
+          return Verdict.deny(
+            `this device holds nothing of ${wider.join(', ')}: only the owner widens a grant, with \`mao devices pair --expose ${wider.join(',')}\` on the installation`,
+          )
+        if (ask.approve && !device.approve)
+          return Verdict.deny(
+            'this device may not pass on the approval capability it does not hold: only the owner widens a grant: run `mao devices pair --approve` on the installation',
+          )
+        return undefined
+      }
+      /**
        * The operations a paired device can reach: the exposure groups `devices.pair` offers, expanded by the runtime
        * (`exposureOf`), plus this plugin's own operations (a device reaches `devices.self`, and a stale one must be refused
        * wherever it calls). The guard below is installed only on these and on the operations that decide a parked gate, so
@@ -152,11 +202,14 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
        * rejection stays allowed: refusing a call grants nothing.
        */
       const devicePolicy = contributeEach({
-        select: operation => operation.approval === true || reachableByDevice.has(operation.id),
+        // The two doors onto a pairing grant keep the guard whether or not the runtime's groups reached the device: a device
+        // that never held `@admin` must still not widen its own grant.
+        select: operation =>
+          operation.approval === true || operation.id === devicesPair.id || operation.id === pairingOffer.id || reachableByDevice.has(operation.id),
         build: operation => ({
           phase: 'admit',
           name: 'paired-device',
-          guard: () =>
+          guard: input =>
             Effect.gen(function* () {
               const caller = (yield* CurrentInvocation).participant.id
               // Only a paired device runs as a did:key; a local caller, an agent or a federation peer never matches a row.
@@ -174,6 +227,10 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 return Verdict.deny(
                   `this device is waiting for its owner to confirm match code ${device.sas ?? '(not shown)'}: on the installation run \`mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``,
                 )
+              if (operation.id === devicesPair.id || operation.id === pairingOffer.id) {
+                const refusal = widening(device, input)
+                if (refusal !== undefined) return refusal
+              }
               if (operation.approval !== true || device.approve) return Verdict.allow
               return Verdict.deny(
                 'this device may not approve or accept a decision: only the owner grants that, with mao pair --approve; until then a person on the installation decides it (mao runs approve <run>, or the review card)',

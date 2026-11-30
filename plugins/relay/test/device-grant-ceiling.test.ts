@@ -5,7 +5,7 @@ import { pairingOffer, pairingPlugin } from '@maocode/pairing'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsList } from '@maocode/threads/contracts'
-import { connect, type TransportClient } from '@maocode/transport/client'
+import { connect } from '@maocode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { relayCryptoLayer } from '../src/channel.ts'
@@ -175,7 +175,7 @@ describe('a device widening its own grant', () => {
           // The approval capability it was refused, minted through a link it opens itself.
           const approving = yield* Effect.flip(device.invoke(devicesPair, { expose: ['@default'], approve: true }))
           assert.strictEqual(approving._tag, 'OperationDenied')
-          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'mao pair --approve')
+          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'mao devices pair --approve')
           assert.isTrue(approving._tag === 'OperationDenied' && approving.by.endsWith('paired-device'), 'the relay guard refuses it')
 
           // An entry it holds nothing of: `shell.run` is in no group, so the device never had it.
@@ -204,7 +204,7 @@ describe('a device widening its own grant', () => {
           const device = yield* clientOf(yield* pairDevice({ link: yield* pair(['@default', '@admin']), name: 'phone' }))
           const approving = yield* Effect.flip(device.invoke(pairingOffer, { method: 'link', grant: { expose: ['@default'], approve: true } }))
           assert.strictEqual(approving._tag, 'OperationDenied')
-          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'mao pair --approve')
+          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'mao devices pair --approve')
           const wider = yield* Effect.flip(device.invoke(pairingOffer, { method: 'link', grant: { expose: ['shell.run'] } }))
           assert.strictEqual(wider._tag, 'OperationDenied')
           const own = yield* device.invoke(pairingOffer, { method: 'link', grant: { expose: ['@default'] } })
