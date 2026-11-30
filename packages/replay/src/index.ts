@@ -15,19 +15,7 @@ export {
 } from './archive.ts'
 export { nanosPerMillis, type VirtualClock, type VirtualClockOptions, VirtualTime } from './clock.ts'
 export { Codec, ReplayMalformed, type ReplayUnsupported } from './codec.ts'
-export {
-  Archive,
-  ReplayFooter,
-  replayFormatVersion,
-  ReplayLine,
-  ReplayManifest,
-  ReplayRecord,
-  ReplayRecordCases,
-  replaySources,
-  replaySurfaces,
-  ReplaySource,
-  ReplaySurface,
-} from './records.ts'
+export { Archive, ReplayFooter, replayFormatVersion, ReplayLine, ReplayManifest, ReplayRecord } from './records.ts'
 export {
   Drift,
   type ReplayConnection,

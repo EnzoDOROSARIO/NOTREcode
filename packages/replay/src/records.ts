@@ -9,18 +9,18 @@ import { Schema } from 'effect'
 /** The container major: a different major must be refused rather than migrated silently. */
 export const replayFormatVersion = 1
 
-export const replaySurfaces = ['web', 'tui', 'generic'] as const
-export const ReplaySurface = Schema.Literals(replaySurfaces)
-export type ReplaySurface = typeof ReplaySurface.Type
+const replaySurfaces = ['web', 'tui', 'generic'] as const
+const ReplaySurface = Schema.Literals(replaySurfaces)
+type ReplaySurface = typeof ReplaySurface.Type
 
 /** Where a record's payload came from: the UI the user drove, a plugin projector, or the scheduler itself. */
-export const replaySources = ['ui', 'operation', 'scheduler', 'adapter'] as const
-export const ReplaySource = Schema.Literals(replaySources)
-export type ReplaySource = typeof ReplaySource.Type
+const replaySources = ['ui', 'operation', 'scheduler', 'adapter'] as const
+const ReplaySource = Schema.Literals(replaySources)
+type ReplaySource = typeof ReplaySource.Type
 
 /** A replay-scoped identifier: `call:3`, `stream:7`, the surface's own id. Opaque to the scheduler, never a path. */
-export const Identifier = Schema.String
-export type Identifier = typeof Identifier.Type
+const Identifier = Schema.String
+type Identifier = typeof Identifier.Type
 
 export const ReplayManifest = Schema.Struct({
   kind: Schema.Literal('manifest'),
@@ -70,7 +70,7 @@ const sequenced = {
 const inputRecord = <const Tag extends string, const Fields extends Schema.Struct.Fields>(kind: Tag, fields: Fields) =>
   Schema.Struct({ kind: Schema.tag(kind), ...sequenced, ...fields })
 
-export const ReplayRecordCases = [
+const ReplayRecordCases = [
   inputRecord('ui-input', {
     /** What the user did, as the surface names it: a key, a paste, a click. Already projected by the surface. */
     input: Schema.Json,
