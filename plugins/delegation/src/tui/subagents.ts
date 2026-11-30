@@ -5,8 +5,9 @@ import { agentChildren, ChildStatus } from '../contracts.ts'
 /**
  * The open thread's subagents (`agent.children`) in the TUI: one row per child the coordinator delegated to, with the
  * task it was given, the agent that ran it, the state its run reached and, once it settled, what it reported back
- * (`delegation.report` posts that same answer into the coordinator's thread). `r` reads the children again, so a row
- * that was running when the screen opened shows its outcome without leaving the screen.
+ * (`delegation.report` posts that same answer into the coordinator's thread). Enter opens a child's thread — the command
+ * a sidebar row's own Enter runs (`tui.thread.select`) — and `r` reads the children again, so a row that was running
+ * when the screen opened shows its outcome without leaving the screen.
  *
  * A read, not a control: stopping a child is a person's decision and the TUI keeps it out of a list's keys.
  */
@@ -72,6 +73,9 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   }))
 }
 
+/** The thread a child row names, which Enter opens; the row standing where no child is names none. */
+const openOf = (row: ScreenRow): string | null => (row.key === 'nothing-delegated' ? null : keyOf(row).threadId)
+
 /** The subagents of the open thread: their states, what they reported, and the thread each one opens. */
 const subagentsScreen: ScreenSpec = {
   id: 'subagents',
@@ -91,6 +95,7 @@ const subagentsScreen: ScreenSpec = {
       after: 'reload',
     },
   ],
+  open: openOf,
 }
 
 /** The `./tui/subagents` module `maocode.tui` declares: the TUI loads it the first time `/subagents` opens. */
