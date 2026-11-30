@@ -7,9 +7,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./settings": "./src/settings.ts",
+    "./platform-sqlite": "./src/platform-sqlite.ts",
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
+    "@effect/sql-sqlite-bun": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
     "effect": "catalog:"
   }
 }

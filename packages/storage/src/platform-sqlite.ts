@@ -1,0 +1,62 @@
+import { Effect, Layer } from 'effect'
+import { SqlClient } from 'effect/sql'
+import type { StorageOpenOptions } from './index.ts'
+import type { SqliteSynchronous } from './settings.ts'
+
+/**
+ * Foreign keys are off by default in SQLite; plugins that declare them expect them enforced.
+ *
+ * `synchronous`: the client opens the file in WAL mode, where FULL syncs the log on every commit and NORMAL only at
+ * checkpoints. NORMAL (the default) loses nothing on a crash of this process and never corrupts the file; an OS crash or
+ * power loss can roll back the last commits before a checkpoint. FULL put an fsync on every autocommit write, including
+ * each streamed agent event on the bus (`bench/steady-state/README.md`).
+ */
+const withPragmas = <E, R>(client: Layer.Layer<SqlClient.SqlClient, E, R>, synchronous: SqliteSynchronous = 'normal') =>
+  Layer.provideMerge(
+    Layer.effectDiscard(
+      Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+        Effect.andThen(sql`PRAGMA foreign_keys = ON`, synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`),
+      ),
+    ),
+    client,
+  )
+
+/** SQLite on Bun (bun:sqlite). Separate entry: the Node client opens with extensions enabled, which Bun on macOS refuses. */
+const bun = (options: StorageOpenOptions) =>
+  Layer.unwrap(
+    Effect.promise(() => import('@effect/sql-sqlite-bun')).pipe(
+      Effect.map(module =>
+        withPragmas(module.SqliteClient.layer({ filename: options.filename, busyTimeout: '5 seconds', readonly: options.readonly }), options.synchronous),
+      ),
+    ),
+  )
+
+/** SQLite on Node (`node:sqlite` underneath): WAL, a 5 s busy timeout for other processes, foreign keys on. */
+const node = (options: StorageOpenOptions) =>
+  Layer.unwrap(
+    Effect.promise(() => import('@effect/sql-sqlite-node')).pipe(
+      Effect.map(module =>
+        withPragmas(module.SqliteClient.layer({ filename: options.filename, busyTimeout: '5 seconds', readonly: options.readonly }), options.synchronous),
+      ),
+    ),
+  )
+
+/**
+ * The SQLite driver this process opens, imported on demand so neither platform loads the other's: `bun:sqlite` under Bun,
+ * `node:sqlite` under Node. Bun's `node:sqlite` is built with `SQLITE_OMIT_LOAD_EXTENSION` and refuses the `allowExtension`
+ * option the Node driver always passes, so a Bun process that opened through the Node driver died with `Failed to open
+ * database` before its first query (a compiled `mao`'s core profile, and its supervisor daemon, both ran as a Bun binary).
+ */
+const platformSqlite = (options: StorageOpenOptions) => ('Bun' in globalThis ? bun(options) : node(options))
+
+/**
+ * SQLite's driver layers, here rather than in the plugin that registers one as `storage.driver`: the last-known-good
+ * fallback opens a database while the plugin layer may be broken, so it may name a `packages/` library and never a plugin,
+ * and the two must not drift on the pragmas or on which driver each platform gets. `readonly` never writes the file.
+ */
+export class SqlitePlatform {
+  /** The driver for this process: `bun:sqlite` under Bun, `node:sqlite` under Node. */
+  static readonly open = platformSqlite
+  static readonly bun = bun
+  static readonly node = node
+}

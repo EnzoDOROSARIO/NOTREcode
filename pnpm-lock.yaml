@@ -542,6 +542,9 @@ importers:
       '@maocode/spaces':
         specifier: workspace:*
         version: link:../../plugins/spaces
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
@@ -1862,6 +1865,12 @@ importers:
 
   packages/storage:
     dependencies:
+      '@effect/sql-sqlite-bun':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       effect:
         specifier: 'catalog:'
         version: 4.1.5

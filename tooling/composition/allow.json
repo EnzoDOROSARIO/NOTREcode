@@ -71,11 +71,6 @@
       "reason": "`mao plan` reads an operation's fields the same way the parser does, through @maocode/mcp's field reader."
     },
     {
-      "file": "apps/cli/src/lkg/data.ts",
-      "specifier": "@maocode/storage-sqlite/platform",
-      "reason": "The last-known-good store opens its SQLite file through the plugin's platform adapter, deliberately without @maocode/runtime: this is the boot-failure path."
-    },
-    {
       "file": "apps/cli/src/main.ts",
       "specifier": "@maocode/processes/supervisor/daemon",
       "reason": "A compiled binary has no source supervisor to spawn, so it runs the processes plugin's daemon from inside the bundle (`mao __supervisor`)."

@@ -1,7 +1,4 @@
-import { SqliteClient } from '@effect/sql-sqlite-bun'
-import type { StorageOpenOptions } from '@maocode/storage'
-import { withPragmas } from './pragmas.ts'
+import { SqlitePlatform } from '@maocode/storage/platform-sqlite'
 
-/** SQLite on Bun (bun:sqlite). Separate entry: the Node client opens with extensions enabled, which Bun on macOS refuses. `readonly` never writes the file. */
-export const bun = (options: StorageOpenOptions) =>
-  withPragmas(SqliteClient.layer({ filename: options.filename, busyTimeout: '5 seconds', readonly: options.readonly }), options.synchronous)
+/** SQLite on Bun (`bun:sqlite`), opened by the library that also selects the driver, so both agree on it. */
+export const bun = SqlitePlatform.bun

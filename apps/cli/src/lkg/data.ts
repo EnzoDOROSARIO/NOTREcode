@@ -1,10 +1,10 @@
-import { platformSqlite } from '@maocode/storage-sqlite/platform'
+import { SqlitePlatform } from '@maocode/storage/platform-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { LkgManifest, MigrationRef } from './store.ts'
 
 const withDatabase = <A, E>(options: { readonly filename: string; readonly use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E> }) =>
-  Effect.service(SqlClient.SqlClient).pipe(Effect.flatMap(options.use), Effect.provide(platformSqlite({ filename: options.filename, readonly: true })))
+  Effect.service(SqlClient.SqlClient).pipe(Effect.flatMap(options.use), Effect.provide(SqlitePlatform.open({ filename: options.filename, readonly: true })))
 
 const noMigrations: ReadonlyArray<MigrationRef> = []
 
