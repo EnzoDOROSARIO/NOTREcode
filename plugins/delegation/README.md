@@ -32,12 +32,22 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
    input; `agent.run` on a thread with an active turn joins it, so a fast child never starts a second coordinator turn.
 
 Bounds: `maxDepth` (2: a coordinator's children are depth 1, theirs 2) and `maxChildren` (6 unreported children per
-thread); both refuse with `DelegationRefused` and a hint. `staggerMillis` (default 3000) waits that long between
-starting two children of one batch, so their first calls do not all race the provider's prompt cache at the same
-instant: the first child sends the prefix cold and the next siblings read that same entry warm. A singleton never waits;
-`0` turns it off. The wait is interruptible — a cancelled `agent.delegate` stops it and disables the wake trigger, so no
-run is left half-started. Runtime built-in `delegation`
-(`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `mao serve` or
+thread); both refuse with `DelegationRefused` and a hint.
+
+## The batch is staggered on the previous child's response (`stagger`, on by default)
+
+`stagger: { enabled, maxWaitMs }`. The first child of a batch starts at once; each next sibling starts as soon as the
+**previous one's first model response arrived** — the provider has just cached the batch's shared prefix, so the sibling
+reads that entry warm instead of paying it cold. Byte-identical prompts only get a hit from a request that ran a few
+seconds earlier, which is what this is. `maxWaitMs` (default 3000) bounds the wait, so an answer slower than the window,
+or a first call that fails, never holds the batch; a sibling whose previous child is a singleton never waits. The wait is
+interruptible — a cancelled `agent.delegate` stops it and disables the wake trigger, so no run is left half-started.
+`enabled: false` starts every child at once.
+
+The response is read from a `models.invoke` observer bound by operation id (`src/stagger.ts`), so delegation carries no
+dependency on the models plugin and a kernel without it simply never staggers. Set it with
+`plugins.builtin.delegation.config.stagger` (`{ enabled, maxWaitMs }`), or `delegationPlugin({ stagger })`. Runtime
+built-in `delegation` (`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `mao serve` or
 `mao triggers run`.
 
 ## A settled child reaches its coordinator's context (`injectSettled`, off by default)
@@ -66,9 +76,10 @@ coordinator is still woken with both results. `test/spawn-cache.test.ts`: the re
 diffed part by part (`test/shared-prefix.ts`), so a child repeats every byte of the coordinator's system prompt and tool
 schemas (its lineage is a later `<thread-lineage>` user turn, outside the prefix) while a deliberately different agent is
 reported as a real difference and the child's tools are checked to be a subset of the coordinator's (matching never
-widened it). On a virtual clock (`TestClock`): child N starts exactly N staggers after the batch, the default spacing is
-three seconds and a singleton never waits, a cancelled batch cuts the wait and disables its trigger, a refused start
-stops the batch without starting the rest, and every child starts with its wake trigger already existing.
+widened it). `test/stagger.test.ts`, on a virtual clock (`TestClock`): a provider that answers 500 ms in makes three children start at
+0, 500 ms and 1 000 ms; a provider slower than the window releases the next sibling at `maxWaitMs` (3 s by default); with
+`stagger.enabled: false` every child starts at once; a singleton never waits even with a long window; and a parent
+cancelled inside the wait starts no further sibling while the child that did start stays recorded.
 `test/child-settled.test.ts`: one coordinator delegates one child and is woken; with `injectSettled` on, the first
 coordinator request after the child settled carries `<system-reminder>` naming `child-settled (<run id>)` with
 `apples — completed: apples: 3`, the system prompt and every earlier message are byte-identical (the entry lands outside

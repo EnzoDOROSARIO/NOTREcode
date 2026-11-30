@@ -4,10 +4,10 @@
     {
       "id": "fan-out",
       "title": "Fan work out to subagents, wake once with every result",
-      "summary": "agent.delegate turns each task into a child thread with its own agent turn, started in the background with one trigger created before any child runs; the coordinator's turn ends instead of waiting. When every child reports (or each one, with `wake: each`), delegation.report posts one results message and runs the coordinator again, so a fast child can never race the wake. The web timeline draws each child under its coordinator and the CLI shows the delegation chain. A child's system prompt ends with a lineage block naming the threads it comes from, so a child running the same agent and tools repeats every byte of that agent's prompt and tool list while keeping a prefix of its own; a batch of two or more children can be spaced with `staggerMillis` (off by default) so their cold first calls do not all miss at once.",
+      "summary": "agent.delegate turns each task into a child thread with its own agent turn, started in the background with one trigger created before any child runs; the coordinator's turn ends instead of waiting. When every child reports (or each one, with `wake: each`), delegation.report posts one results message and runs the coordinator again, so a fast child can never race the wake. The web timeline draws each child under its coordinator and the CLI shows the delegation chain. A child's system prompt ends with a lineage block naming the threads it comes from, so a child running the same agent and tools repeats every byte of that agent's prompt and tool list while keeping a prefix of its own; the children of a batch of two or more start staggered, each sibling as soon as the previous one's first model response is in (at most `stagger.maxWaitMs`, 3 s), so their cold first calls do not all miss the provider's prompt cache at once.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["agent.delegate", "agent.children", "delegation.report"],
-      "settings": ["delegation.maxChildren", "delegation.maxDepth", "delegation.staggerMillis"],
+      "settings": ["delegation.maxChildren", "delegation.maxDepth", "delegation.stagger.enabled", "delegation.stagger.maxWaitMs"],
       "proof": [
         {
           "kind": "unit",
@@ -41,13 +41,13 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/delegation/test/spawn-cache.test.ts",
-          "test": "two children start `staggerMillis` apart, the first one immediately"
+          "file": "plugins/delegation/test/stagger.test.ts",
+          "test": "three children start at 0, 500 ms and 1 000 ms: each waits for the previous one to answer"
         },
         {
           "kind": "unit",
-          "file": "plugins/delegation/test/spawn-cache.test.ts",
-          "test": "a singleton never waits for the stagger"
+          "file": "plugins/delegation/test/stagger.test.ts",
+          "test": "a cancelled parent cuts the wait: the sibling it was waiting to start never starts"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/delegation-chain.txt" },
         {
