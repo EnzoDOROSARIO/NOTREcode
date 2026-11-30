@@ -15,13 +15,26 @@ export const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Eff
   Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql.withTransaction(effect))
 
 /**
+ * The clients whose `_migrations` ledger this process already created, so a boot pays that one statement once and not
+ * once per plugin. Keyed by the client object: a reopened database is a new client, and creates the ledger again.
+ */
+const ledgerReady = new WeakSet<SqlClient.SqlClient>()
+
+/**
  * Applies a plugin's pending migrations in order, in one transaction, and records them in `_migrations`. Each plugin
- * owns its migrations, so plugins never coordinate schema changes with each other. Safe to call on every start.
+ * owns its migrations, so plugins never coordinate schema changes with each other. Safe to call on every start: a call
+ * with nothing pending reads the ledger and writes nothing, so a warm boot opens no transaction per plugin.
  */
 export const migrate = (options: { readonly plugin: string; readonly migrations: ReadonlyArray<Migration> }) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    yield* sql`CREATE TABLE IF NOT EXISTS _migrations (plugin TEXT NOT NULL, id TEXT NOT NULL, applied_at INTEGER NOT NULL, PRIMARY KEY (plugin, id))`
+    if (!ledgerReady.has(sql)) {
+      yield* sql`CREATE TABLE IF NOT EXISTS _migrations (plugin TEXT NOT NULL, id TEXT NOT NULL, applied_at INTEGER NOT NULL, PRIMARY KEY (plugin, id))`
+      ledgerReady.add(sql)
+    }
+    const recorded = new Set((yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${options.plugin}`).map(row => row.id))
+    // Everything is already applied, and a transaction could only re-read what this read saw: return without opening one.
+    if (options.migrations.every(migration => recorded.has(migration.id))) return []
     return yield* transaction(
       Effect.gen(function* () {
         const done = new Set((yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${options.plugin}`).map(row => row.id))
