@@ -4,7 +4,8 @@ import { Schema } from 'effect'
 /**
  * The Triggers screen: `/triggers` lists every trigger with the source it watches and when it last fired, Enter shows
  * the fires of the picked one (`triggers.history`), `e` and `d` turn it on and off, `f` fires it now with a test event
- * (`triggers.fire`) and `x` removes it — every change after a second press. `triggers.run` is the long-lived supervisor a
+ * (`triggers.fire`), `p` previews that fire (`dryRun: true`: the same filter, dedup, rate-limit and loop checks, and the
+ * trigger's action left unrun) and `x` removes it — every change after a second press. `triggers.run` is the long-lived supervisor a
  * terminal runs, so it is not offered here: the screen watches what the fire did, and the supervisor runs under
  * `mao serve` or `mao triggers run`.
  */
@@ -97,7 +98,16 @@ const firedText = (output: Schema.Json): string => {
   return `${fire.outcome} · ${fire.reason}\n  ${fire.event.summary}`
 }
 
-/** Every trigger with its source and last fire: Enter shows one history, e/d turn it on and off, f fires it, x removes it. */
+/**
+ * What a preview decided: the pipeline's outcome (`dryRun`, or the check that would stop it: `loop`, `rateLimited`) and
+ * why, said as a preview so nobody reads it as a fire that ran the action.
+ */
+const previewText = (output: Schema.Json): string => {
+  const fire = ScreenSpecs.decode(Fired, output)
+  return `preview · ${fire.outcome} · ${fire.reason}\n  ${fire.event.summary}`
+}
+
+/** Every trigger with its source and last fire: Enter shows one history, e/d turn it on and off, f fires it, p previews it, x removes it. */
 const triggersScreen: ScreenSpec = {
   id: 'triggers',
   title: 'Triggers',
@@ -146,6 +156,15 @@ const triggersScreen: ScreenSpec = {
       confirm: true,
       after: 'result',
       format: firedText,
+    },
+    {
+      key: 'p',
+      label: 'Preview',
+      operation: 'triggers.fire',
+      input: row => ({ id: rowOf(row).id, dryRun: true }),
+      confirm: true,
+      after: 'result',
+      format: previewText,
     },
     {
       key: 'x',
