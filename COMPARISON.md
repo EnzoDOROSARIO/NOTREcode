@@ -57,7 +57,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | Subagents and delegation | ✓ plugins/delegation: `agent.delegate` to child threads, the coordinato… | ◐ orchestration-v2 orchestrator MCP server (docs) | ✓ subagent-job.ts, subagent-completion.ts | ✓ subagent / subagent_fork tools | ✓ plugins/@dshfiles/agents, settings-subagent | ✗ no subagents in core | ✓ `--agents`, Task subagents | ✓ `codex agents` on the shared app-server | ✓ heading: Delegate work to an agent |
 | Long-running goals with continuation rounds | ✓ plugins/goals: rounds until done with evidence, blocked, stalled or o… | ✓ `/goal` with Codex and Claude (docs/user/composer.md) | ? | ✓ create_goal / update_goal, continuation rounds | ✓ goal-tool, goal-stall-guard | ✗ not in --help | ✓ `/goal` (t3code docs/user/composer.md) | ✓ `/goal` (t3code docs/user/composer.md) | ? |
 | Plan / read-only exploration mode | ✓ `agent.mode` plan (read-only), `agent.plan.approve` to build | ✓ docs/user/permission-modes.md | ✓ plan agent | ? | ✓ plugins/@dshfiles/agent-plan | ◐ `--plan` from the plan-mode extension | ✓ `--permission-mode plan` | ? | ◐ heading: Permission Modes |
-| Per-session model and reasoning-effort switching | ◐ web model picker, REPL `/model`, per-thread model; `reasoningEffort` … | ✓ provider switching docs | ✓ model variants | ✓ model + effort picker | ✓ model-effort-picker, model-selection | ✓ `--thinking`, `--models` cycling | ✓ `--effort`, `--model` | ✓ `-c model=…`, effort config | ? |
+| Per-session model and reasoning-effort switching | ◐ per-thread/project effort and per-run model; no per-step effort | ✓ provider switching docs | ✓ model variants | ✓ model + effort picker | ✓ model-effort-picker, model-selection | ✓ `--thinking`, `--models` cycling | ✓ `--effort`, `--model` | ✓ `-c model=…`, effort config | ? |
 
 ### tools
 
@@ -70,7 +70,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | Format on write | ✓ code-intel finalize contribution (H5) | ? | ✓ packages/core/src/formatter.ts | ? | ? | ? | ◐ through PostToolUse hooks | ? | ? |
 | Persistent processes / terminals that survive restarts | ✓ plugins/processes detached supervisor (H7) | ✓ docs/user/terminal.md | ✓ persistent-pty, packages/process-daemon | ✓ background jobs | ✓ background-jobs, sidebar-terminal | ✗ not in core | ✓ background shells | ◐ unified exec sessions | ? |
 | Ask-the-user question tool | ✓ plugins/agent-loop `questions.ask`: choices, a typed answer, an HTML … | ✓ docs/user/question-attachments.md | ✓ question tool | ✓ ask_user_question | ✓ tool-ask-user, agent-questions | ✗ not in core | ✓ AskUserQuestion | ? | ? |
-| Browser preview / verification | ✗ no in-app browser (G23); plugins/webmcp drives the page the user alre… | ✓ default-browser, browser-import docs | ✓ v2.4.0 built-in desktop browser the agent reads and drives (CHANGELOG… | ✓ preview browser tools | ✓ plugins/@dshfiles/preview | ✗ not in core | ✓ `--chrome` | ? | ? |
+| Browser preview / verification | ✓ `plugins/agent-browser`: navigate, snapshot, click, screenshot | ✓ default-browser, browser-import docs | ✓ v2.4.0 built-in desktop browser the agent reads and drives (CHANGELOG… | ✓ preview browser tools | ✓ plugins/@dshfiles/preview | ✗ not in core | ✓ `--chrome` | ? | ? |
 | Tool surface budget per channel: a bounded list, then search/describe/call | ✓ plugins/mcp `tools.surface`: flat while ≤40 tools/10k tokens, else co… | ✗ none of its own; the provider runtimes defer (plans/26 §2.7) | ◐ community tool-search plugin; a built-in MCP search tool is a request… | ? | ? | ✓ `deferred: true` tools + `tool_search`; `codemode.inlineBudget` 3000 … | ✓ MCP tool search defers past 10 % of the context, `alwaysLoad` exempts… | ◐ defers MCP tools past 10 % of the context (plans/26 §2.7) | ? |
 | An agent drives the open web UI through page tools (WebMCP) | ✓ plugins/webmcp: every exposed operation and page action registered on… | ? | ? | ? | ? | ? | ? | ? | ? |
 
@@ -94,7 +94,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | Fork / branch a session | ✓ `threads.fork` | ✓ heading: Trademarks and forks | ✓ `--fork` | ✓ subagent_fork, session fork | ? | ✓ `--fork` | ✓ `--fork-session` | ✓ `codex fork` | ◐ heading: Fork Session |
 | Checkpoint and rewind files + conversation | ✓ plugins/checkpoints on the JJ op log (H6) | ✓ docs/user/snap-shot.md | ✓ snapshot.ts, session/revert.ts | ◐ JJ revision panel; no per-turn rewind seen | ✓ session-undo | ? | ✓ rewind | ? | ? |
 | Session export / import | ✓ `threads.export` / `threads.import` | ✓ thread-migration, browser-import | ✓ `session export/import` | ? | ✓ thread-transfer | ✓ `--export` HTML | ◐ `import` from other agents, `purge` | ◐ `migrate-rollouts` | ✓ heading: session export [options] |
-| Portable handoff to another agent or provider | ◐ plugins/handoff: `threads.handoff` with a brief to a fresh context or… | ✓ portable-handoffs, provider-switching-and-context | ✗ not in docs | ? | ✓ thread-transfer | ◐ pi-durable reset and handoff | ? | ? | ? |
+| Portable handoff to another agent or provider | ✓ `threads.handoff` to a fresh context or another runtime | ✓ portable-handoffs, provider-switching-and-context | ✗ not in docs | ? | ✓ thread-transfer | ◐ pi-durable reset and handoff | ? | ? | ? |
 | Search across past sessions | ✓ `threads.search` | ? | ◐ session full-text search behind a dev flag (09bfa6041, 2026-11-20) | ✓ session-search plugin | ✓ session-search | ? | ◐ resume picker filter | ? | ◐ heading: Search Sessions |
 | Commit → thread link (a trailer that names the thread) | ✓ plugins/team + plugins/workspace-jj: `Maocode-Thread: mao://…` on `wo… | ? | ? | ? | ? | ? | ? | ? | ? |
 
@@ -110,7 +110,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | Cross-device sessions through an end-to-end-encrypted relay | ✓ plugins/relay: end-to-end encrypted relay, QR pairing, installation p… | ✓ heading: Relay connection diagnostics | ? | ? | ? | ? | ? | ? | ? |
 | Discover what another installation offers: signed entries, search, revoke | ✓ plugins/discovery: signed publish/search/revoke over the signed peer … | ? | ? | ? | ? | ? | ? | ? | ? |
 | Co-edited drafts: several people and agents edit one prompt or note | ◐ plugins/drafts: Yjs CRDT body + title, bounded update log, snapshot, … | ? | ? | ? | ? | ? | ? | ? | ? |
-| Spaces: a shared surface where people and agents plan together | ◐ plugins/spaces: a titled Markdown page tree on Yjs drafts, revisions … | ? | ? | ? | ? | ? | ? | ? | ? |
+| Spaces: a shared surface where people and agents plan together | ✓ pages on Yjs, history, media, search, pins, web panel | ? | ? | ? | ? | ? | ? | ? | ? |
 
 ### durability
 
@@ -118,7 +118,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Durable runs: journal, crash recovery, approvals that survive restarts | ✓ plugins/runs: journal, pins, approvals, recovery | ◐ background service keeps sessions | ◐ background service | ◐ session persistence | ◐ session-controller | ◐ packages/durable (experimental) | ◐ `--bg` sessions, `respawn` | ◐ app-server daemon | ? |
 | Schedules and automations | ✓ plugins/triggers: timer, cron, event, webhook… automations and `wake.… | ✓ scheduled tasks and webhook automations (docs/user/project-settings.m… | ✓ automations on timer, cron or MCP event (CHANGELOG v2.4.0, 2026-11-23) | ✓ schedule_create / schedule_edit | ✓ schedule, project-automations | ✗ not in --help | ? | ? | ✓ heading: Can custom agents be scheduled to run? |
-| Background agents with attach / logs / stop | ◐ `mao runs list/watch/get`, `processes` supervisor, web RunControl; no… | ✓ docs/user/background-service.md | ✓ `service start\|status\|stop` | ✓ background sessions | ✓ background-jobs | ✗ not in --help | ✓ `--bg`, `attach`, `logs`, `stop` | ✓ `codex agents` | ◐ heading: Running goose serve as a Background Service (macOS) |
+| Background agents with attach / logs / stop | ✓ attach a running turn, `mao runs watch`, `mao logs`, `runs.cancel` | ✓ docs/user/background-service.md | ✓ `service start\|status\|stop` | ✓ background sessions | ✓ background-jobs | ✗ not in --help | ✓ `--bg`, `attach`, `logs`, `stop` | ✓ `codex agents` | ◐ heading: Running goose serve as a Background Service (macOS) |
 | Reconnectable streams: resume live events from an offset without gaps | ✓ `events.watch { after }` replays gap-free; threads snapshot + delta (… | ? | ? | ? | ? | ◐ pi-durable: watching a conversation | ? | ? | ? |
 
 ### plugins/extensibility
@@ -154,13 +154,13 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 
 | Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard | ◐ plugins/artifacts: content-addressed attachments that reach vision mo… | ✓ docs/user/html-renders.md (visual replies) | ◐ artifact.ts; `generate_video` and a browser pane (v2.4.0) | ✓ present files, whiteboard | ✓ html-render, mermaid-diagrams, deliverables, attachment-gallery | ◐ `--export` HTML transcript | ? | ✓ package: attachment-store | ? |
+| Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard | ◐ sandboxed HTML + Mermaid cards; no deliverables view or whiteboard | ✓ docs/user/html-renders.md (visual replies) | ◐ artifact.ts; `generate_video` and a browser pane (v2.4.0) | ✓ present files, whiteboard | ✓ html-render, mermaid-diagrams, deliverables, attachment-gallery | ◐ `--export` HTML transcript | ? | ✓ package: attachment-store | ? |
 | Terminal UI | ✓ apps/tui: full-screen terminal UI over the same operations | ✗ web/desktop app | ✓ packages/tui, `mini`, and a Rust client on OpenTUI (packages/cli-rs, … | ✗ web GUI | ✗ web GUI | ✓ TUI (`--tui-mode`) | ✓ interactive default | ✓ interactive default | ◐ heading: Interactive Mode |
 | Web UI | ✓ Effect UI web UI (apps/web): threads, run control, plugins, palette, … | ✓ apps/web | ✓ packages/web, `serve` | ✓ DSH web GUI | ✓ chat, thread-sidebar, pwa | ✗ terminal only | ◐ claude.ai/code cloud sessions | ◐ Codex cloud | ◐ heading: serve [options] |
 | Desktop and mobile apps | ◐ installable PWA (apps/web `manifest.webmanifest`, `sw.js`); no native… | ✓ apps/desktop, apps/mobile | ✓ packages/desktop | ◐ PWA | ◐ pwa | ✗ terminal only | ✓ `--desktop` | ✓ `codex app` | ✓ heading: Quick File Search in goose Desktop |
 | Headless mode with JSON event stream / structured output | ✓ `mao -p` with JSON and stream-JSON output | ✗ server API | ✓ `run --format json` | ? | ✓ dshx `--json` envelope | ✓ `-p`, `--mode json\|rpc` | ✓ `-p --output-format stream-json`, `--json-schema` | ✓ `exec --json` | ◐ heading: JSON Output Format |
 | Every capability callable from the CLI (operation registry) | ✓ `mao ops`, `mao op run <id>` | ? | ◐ `opencode api <operation-id>` | ? | ◐ `dshx tools call` | ✗ not in --help | ✗ not in --help | ✗ not in --help | ? |
-| Doctor and shell completions | ✓ `mao doctor` (`installation.doctor`) with a recovery hint on every wa… | ✓ `t3 trace`, `triage` | ✓ `debug`, `--completions` | ? | ✓ dshx check/doctor | ✗ not in --help | ✓ `doctor` | ✓ `doctor`, `completion` | ✓ heading: completion |
+| Doctor and shell completions | ✓ `mao doctor` + shell completions, a recovery hint on every warning | ✓ `t3 trace`, `triage` | ✓ `debug`, `--completions` | ? | ✓ dshx check/doctor | ✗ not in --help | ✓ `doctor` | ✓ `doctor`, `completion` | ✓ heading: completion |
 | Native attention signals: needs-you badges, pane rings, OS notifications | ✓ thread-list unread badges, inbox needs-you list, opt-in macOS notific… | ✓ mobile notifications | ✓ push notifications for the mobile apps (4c2977b82); Windows taskbar p… | ? | ? | ? | ? | ? | ? |
 | Saved workbench layouts and presets per device or user | ✓ packages/docklayout: `docklayout.presets.list/get/save/remove`, layou… | ? | ? | ? | ✓ named layouts (Pane options › Layouts) | ? | ? | ? | ? |
 
@@ -169,13 +169,13 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Per-thread worktree / JJ workspace isolation | ✓ plugins/workspace-jj with recipes | ✓ source-control packages | ✓ worktree.ts, `run --worktree` | ✓ jj thread workspaces | ✓ jj-integration, git-worktrees | ✗ not in --help | ✓ `--worktree` | ◐ cloud tasks, `apply` | ? |
-| Pull requests and code review | ◐ plugins/reviews review gates; plugins/pr-steward watches a PR until i… | ✓ source-control-github/gitlab/forgejo/… | ✓ GitHub agent | ✓ pull request tools | ✓ pull-requests, pulls-review, diffs-review | ✗ not in --help | ✓ `--from-pr`, `ultrareview` | ✓ `codex review` | ? |
+| Pull requests and code review | ◐ `thread.pullRequest.open`/`list`; pr-steward; no inline diff review | ✓ source-control-github/gitlab/forgejo/… | ✓ GitHub agent | ✓ pull request tools | ✓ pull-requests, pulls-review, diffs-review | ✗ not in --help | ✓ `--from-pr`, `ultrareview` | ✓ `codex review` | ? |
 | Line comments on an agent diff, sent back to the agent | ✓ plugins/reviews: line comments on the diff go back to the agent | ◐ heading: Send feedback to OpenAI | ? | ? | ✓ diffs-review, pulls-review | ? | ? | ? | ? |
 | Self-hosted server / cloud deploy | ◐ Cloudflare DO + VPS Alchemy stacks ⚠ never deployed | ◐ infra/, background service | ✓ `serve`, console | ? | ? | ✗ not in --help | ◐ self-hosted `--environment` | ◐ `exec-server` | ◐ heading: Self-Hosting ML Detection Endpoints |
 | Distributed workers (shard tests and runs across machines) | ✓ plugins/fleet: delta sync, cost planner ⚠ one machine | ◐ ssh / tailscale remote hosts | ? | ? | ? | ◐ pi-env: tools run on another machine over SSH | ◐ cloud environments | ◐ Codex cloud | ? |
-| OS sandbox for agent commands | ◐ command trust + approvals; isolated microVM/container workers for tes… | ? | ? | ✓ file sandbox modes | ? | ◐ Docker sandboxes (containerization docs) | ✓ sandboxed bash | ✓ `codex sandbox`, `-s` modes | ? |
+| OS sandbox for agent commands | ✓ bubblewrap on Linux, `sandbox-exec` on macOS; Windows missing | ? | ? | ✓ file sandbox modes | ? | ◐ Docker sandboxes (containerization docs) | ✓ sandboxed bash | ✓ `codex sandbox`, `-s` modes | ? |
 | Isolated workers: microVMs or containers provisioned, forked and released on demand | ✓ plugins/compute + compute-microvm: firecracker/smolvm/microsandbox/gv… | ? | ? | ? | ? | ? | ? | ◐ Codex cloud tasks; local exec sessions are not provisioned workers | ? |
-| Shared dev-server portals: open a thread’s localhost for its viewers | ◐ plugins/portals: loopback portals with thread rights, expiry, extend,… | ? | ? | ? | ? | ? | ? | ? | ? |
+| Shared dev-server portals: open a thread’s localhost for its viewers | ◐ portals with expiry, revoke, audit; web chip, TUI; no public links | ? | ? | ? | ? | ? | ? | ? | ? |
 | Sync VCS history (op log, commits, bookmarks) across machines | ✗ no cross-machine VCS sync: fleet sends a filtered workspace snapshot … | ? | ? | ? | ? | ? | ? | ? | ? |
 
 ### codemode
@@ -183,26 +183,26 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Code mode: the model writes code against the tool/operation registry | ✓ `code.run`/`code.api` through the opt-in codemode built-in; its host … | ? | ✓ packages/codemode, core/src/codemode | ◐ workflow scripts orchestrate subagents | ? | ✓ packages/codemode: QuickJS, tools only | ? | ? | ✓ heading: How Code Mode Works |
-| Scripted multi-agent workflows (fan-out, pipelines) | ✗ G20: no best-of-N or workflow scripts | ✓ durable TypeScript workflows: step/wait/agent/ask/sleep/queue, pools,… | ? | ✓ workflow tool: agent/pipeline/parallel | ? | ✗ not in --help | ◐ `ultrareview` multi-agent | ? | ◐ recipes |
+| Scripted multi-agent workflows (fan-out, pipelines) | ◐ `bestof.*` and `agent.delegate`; no declarative scripted pipeline | ✓ durable TypeScript workflows: step/wait/agent/ask/sleep/queue, pools,… | ? | ✓ workflow tool: agent/pipeline/parallel | ? | ✗ not in --help | ◐ `ultrareview` multi-agent | ? | ◐ recipes |
 
 ### evals
 
 | Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Deterministic model replay / recorded HTTP for tests | ✓ scriptedModels + TestClock | ✓ packages/provider-testing | ✓ packages/http-recorder, simulation | ? | ? | ? | ? | ? | ? |
-| Evals and cost measurement of agents and plugins | ◐ evals/: agent evals comparing tool calls with code mode; no plugin ev… | ? | ? | ? | ◐ project-checks, test-runs | ◐ packages/evals | ? | ? | ◐ evals/ |
+| Evals and cost measurement of agents and plugins | ◐ agent evals price runs through `@maocode/models`; no plugin evals | ? | ? | ? | ◐ project-checks, test-runs | ◐ packages/evals | ? | ? | ◐ evals/ |
 | Traces and run inspection | ✓ stored spans and `operations.explain`, `mao traces list\|get`, and Set… | ✓ `t3 trace`, activity log | ◐ event-logger.ts | ✓ traces and errors tools, traces plugin | ✓ agent-telemetry, activity-timeline | ✓ heading: Updates, telemetry, and warnings | ◐ OpenTelemetry export | ◐ OpenTelemetry export | ◐ heading: Sending traces to a hosted OTLP backend |
 
 ### orchestration
 
 | Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Durable work graph: units of work with dependencies, fan-out and gates | ◐ runs journal activities; no task graph across agents | ◐ durable workflow runs with parent/child runs, queue pools and ask gat… | ? | ◐ workflow tool, not durable | ? | ? | ? | ? | ? |
+| Durable work graph: units of work with dependencies, fan-out and gates | ◐ backlog `depends-on`/`blocks`, `tasks.*` pool; no gated fan-out | ◐ durable workflow runs with parent/child runs, queue pools and ask gat… | ? | ◐ workflow tool, not durable | ? | ? | ? | ? | ? |
 | Enforced review and approval stages before work counts as done | ✓ plugins/reviews: finished work waits in review with its diff; one app… | ? | ? | ? | ? | ? | ? | ? | ? |
-| Issue-driven autonomous runs: a tracker item or mention starts an isolated run | ◐ triggers + backlog + reviews exist; no end-to-end tracker-to-review f… | ◐ webhook automations | ? | ? | ? | ? | ? | ? | ? |
+| Issue-driven autonomous runs: a tracker item or mention starts an isolated run | ◐ backlog sync, webhook + `github.pr` triggers; no end-to-end mention | ◐ webhook automations | ? | ? | ? | ? | ? | ? | ? |
 | Agent organizations: roles, reporting lines, hiring approvals | ◐ plugins/members: organizations, projects, members, roles, invitations… | ? | ? | ◐ agent tree (subagent names) | ? | ? | ? | ? | ? |
 | Spend budgets per agent or project with alerts and auto-pause | ✓ plugins/budgets: refuse before spending, alert at 80 %, pause runs at… | ? | ? | ? | ? | ? | ? | ? | ? |
-| Approvals re-checked by a second model: risk score, adaptive or synchronous review | ✗ approval modes, deny policies and review gates; no model-scored appro… | ? | ? | ? | ? | ? | ? | ✓ Guardian auto-approval review per action type: `status`, `riskLevel`,… | ? |
+| Approvals re-checked by a second model: risk score, adaptive or synchronous review | ◐ `riskAdvice: 'decide'` second opinion; no risk score or auto-approve | ? | ? | ? | ? | ? | ? | ✓ Guardian auto-approval review per action type: `status`, `riskLevel`,… | ? |
 
 ## Capability matrix: Orchestrators
 
@@ -215,7 +215,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Long-running goals with continuation rounds | ✓ | ✓ | ? | ? | ? | ? | ? |
 |  | Plan / read-only exploration mode | ✓ | ✓ | ? | ? | ? | ? | ? |
 |  | Per-session model and reasoning-effort switching | ◐ | ? | ◐ | ? | ? | ? | ? |
-| tools | Browser preview / verification | ✗ | ? | ? | ? | ? | ✓ | ? |
+| tools | Browser preview / verification | ✓ | ? | ? | ? | ? | ✓ | ? |
 | context/compaction | AGENTS.md / CLAUDE.md discovery | ✓ | ◐ | ? | ? | ? | ? | ? |
 |  | Persistent memory across sessions | ✓ | ◐ | ? | ? | ◐ | ? | ◐ |
 |  | Skills (on-demand instruction packs) | ✓ | ✓ | ◐ | ? | ✓ | ? | ✓ |
@@ -233,7 +233,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Co-edited drafts: several people and agents edit one prompt or note | ◐ | ? | ? | ? | ◐ | ? | ? |
 | durability | Durable runs: journal, crash recovery, approvals that survive restarts | ✓ | ◐ | ✓ | ? | ◐ | ? | ✓ |
 |  | Schedules and automations | ✓ | ✓ | ✓ | ◐ | ✓ | ? | ? |
-|  | Background agents with attach / logs / stop | ◐ | ? | ? | ? | ? | ? | ◐ |
+|  | Background agents with attach / logs / stop | ✓ | ? | ? | ? | ? | ? | ◐ |
 |  | Reconnectable streams: resume live events from an offset without gaps | ✓ | ? | ✓ | ? | ? | ? | ✓ |
 | plugins/extensibility | Plugin system | ✓ | ✓ | ◐ | ◐ | ✓ | ✓ | ? |
 |  | Lifecycle hooks around tools and turns | ✓ | ? | ✓ | ✓ | ? | ? | ? |
@@ -258,9 +258,9 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Line comments on an agent diff, sent back to the agent | ✓ | ? | ? | ? | ? | ✓ | ? |
 |  | Self-hosted server / cloud deploy | ◐ | ✓ | ? | ? | ✓ | ✓ | ? |
 |  | Distributed workers (shard tests and runs across machines) | ✓ | ? | ✓ | ? | ? | ? | ? |
-|  | OS sandbox for agent commands | ◐ | ◐ | ? | ? | ? | ? | ? |
+|  | OS sandbox for agent commands | ✓ | ◐ | ? | ? | ? | ? | ? |
 | codemode | Code mode: the model writes code against the tool/operation registry | ✓ | ? | ? | ? | ? | ? | ✓ |
-|  | Scripted multi-agent workflows (fan-out, pipelines) | ✗ | ◐ | ✓ | ✓ | ? | ? | ? |
+|  | Scripted multi-agent workflows (fan-out, pipelines) | ◐ | ◐ | ✓ | ✓ | ? | ? | ? |
 | evals | Evals and cost measurement of agents and plugins | ◐ | ✓ | ? | ? | ? | ? | ? |
 |  | Traces and run inspection | ✓ | ✓ | ✓ | ? | ✓ | ? | ✓ |
 | orchestration | Durable work graph: units of work with dependencies, fan-out and gates | ◐ | ◐ | ✓ | ◐ | ◐ | ? | ◐ |
@@ -281,7 +281,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Plan / read-only exploration mode | ✓ | ◐ | ? | ? | ? | ? | ? | ? | ? | ? | ? |
 |  | Per-session model and reasoning-effort switching | ◐ | ? | ? | ◐ | ◐ | ✓ | ✓ | ? | ? | ? | ? |
 | tools | Persistent processes / terminals that survive restarts | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? | ? | ? | ? |
-|  | Browser preview / verification | ✗ | ? | ✓ | ? | ? | ✓ | ✓ | ? | ? | ? | ? |
+|  | Browser preview / verification | ✓ | ? | ✓ | ? | ? | ✓ | ✓ | ? | ? | ? | ? |
 |  | An agent drives the open web UI through page tools (WebMCP) | ✓ | ? | ✓ | ? | ? | ? | ? | ? | ? | ? | ? |
 | context/compaction | Persistent memory across sessions | ✓ | ? | ◐ | ? | ? | ✓ | ✓ | ◐ | ? | ? | ? |
 |  | Skills (on-demand instruction packs) | ✓ | ◐ | ◐ | ? | ? | ✓ | ✓ | ◐ | ? | ? | ? |
@@ -290,7 +290,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Fork / branch a session | ✓ | ? | ? | ? | ? | ? | ✓ | ? | ? | ? | ? |
 |  | Checkpoint and rewind files + conversation | ✓ | ? | ? | ? | ◐ | ✓ | ◐ | ? | ? | ? | ? |
 |  | Session export / import | ✓ | ? | ? | ? | ◐ | ? | ? | ? | ? | ? | ? |
-|  | Portable handoff to another agent or provider | ◐ | ? | ? | ? | ✓ | ◐ | ✓ | ? | ? | ? | ? |
+|  | Portable handoff to another agent or provider | ✓ | ? | ? | ? | ✓ | ◐ | ✓ | ? | ? | ? | ? |
 | multiplayer | Several humans and agents in one thread | ✓ | ? | ? | ? | ✓ | ? | ? | ? | ? | ? | ? |
 |  | Agent-to-agent messaging, mentions and an attention inbox | ✓ | ? | ✓ | ? | ? | ✓ | ◐ | ? | ? | ? | ? |
 |  | Federation between independent installations | ✓ | ◐ | ? | ? | ? | ◐ | ? | ? | ? | ? | ? |
@@ -299,7 +299,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Cross-device sessions through an end-to-end-encrypted relay | ✓ | ✓ | ? | ? | ✓ | ◐ | ◐ | ? | ? | ? | ? |
 | durability | Durable runs: journal, crash recovery, approvals that survive restarts | ✓ | ◐ | ? | ? | ◐ | ? | ? | ? | ? | ? | ? |
 |  | Schedules and automations | ✓ | ? | ◐ | ? | ? | ✓ | ✓ | ? | ? | ? | ? |
-|  | Background agents with attach / logs / stop | ◐ | ◐ | ? | ◐ | ✓ | ✓ | ✓ | ? | ? | ? | ? |
+|  | Background agents with attach / logs / stop | ✓ | ◐ | ? | ◐ | ✓ | ✓ | ✓ | ? | ? | ? | ? |
 |  | Reconnectable streams: resume live events from an offset without gaps | ✓ | ◐ | ? | ? | ◐ | ? | ? | ? | ? | ? | ? |
 | plugins/extensibility | Plugin system | ✓ | ✓ | ? | ✓ | ? | ✓ | ✓ | ✓ | ? | ? | ? |
 |  | Hot reload with versioned history and revert | ✓ | ? | ? | ? | ? | ? | ? | ✓ | ? | ? | ? |
@@ -324,8 +324,8 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Line comments on an agent diff, sent back to the agent | ✓ | ? | ? | ◐ | ? | ✓ | ✓ | ? | ? | ? | ? |
 |  | Self-hosted server / cloud deploy | ◐ | ? | ? | ? | ✓ | ? | ? | ? | ? | ? | ? |
 |  | Distributed workers (shard tests and runs across machines) | ✓ | ? | ? | ? | ? | ◐ | ◐ | ? | ? | ? | ? |
-|  | OS sandbox for agent commands | ◐ | ? | ? | ? | ? | ? | ✓ | ✓ | ? | ? | ? |
-| codemode | Scripted multi-agent workflows (fan-out, pipelines) | ✗ | ? | ◐ | ? | ? | ✓ | ✓ | ? | ? | ? | ? |
+|  | OS sandbox for agent commands | ✓ | ? | ? | ? | ? | ? | ✓ | ✓ | ? | ? | ? |
+| codemode | Scripted multi-agent workflows (fan-out, pipelines) | ◐ | ? | ◐ | ? | ? | ✓ | ✓ | ? | ? | ? | ? |
 | evals | Traces and run inspection | ✓ | ? | ? | ? | ◐ | ◐ | ✓ | ? | ? | ? | ? |
 | orchestration | Durable work graph: units of work with dependencies, fan-out and gates | ◐ | ? | ? | ? | ? | ✓ | ? | ? | ? | ? | ? |
 |  | Enforced review and approval stages before work counts as done | ✓ | ? | ? | ? | ? | ◐ | ? | ? | ? | ? | ? |
@@ -346,7 +346,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 | tools | File read/write/edit/patch, shell, grep/glob | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
 |  | Web search and fetch tools | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
 |  | Deferred tool discovery (tool search) | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
-|  | Browser preview / verification | ✗ | ? | ✓ | ? | ? | ? | ◐ | ? |
+|  | Browser preview / verification | ✓ | ? | ✓ | ? | ? | ? | ◐ | ? |
 | context/compaction | AGENTS.md / CLAUDE.md discovery | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
 |  | Automatic context compaction | ✓ | ? | ? | ◐ | ? | ? | ◐ | ? |
 |  | Persistent memory across sessions | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
@@ -356,16 +356,16 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Fork / branch a session | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
 |  | Checkpoint and rewind files + conversation | ✓ | ? | ✓ | ? | ? | ? | ◐ | ✓ |
 |  | Session export / import | ✓ | ? | ? | ? | ◐ | ? | ? | ? |
-|  | Portable handoff to another agent or provider | ◐ | ? | ? | ? | ? | ? | ◐ | ? |
+|  | Portable handoff to another agent or provider | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
 |  | Search across past sessions | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
 |  | Commit → thread link (a trailer that names the thread) | ✓ | ? | ? | ? | ✓ | ? | ? | ? |
 | multiplayer | Several humans and agents in one thread | ✓ | ◐ | ◐ | ? | ✓ | ✓ | ? | ? |
 |  | Agent-to-agent messaging, mentions and an attention inbox | ✓ | ? | ? | ? | ? | ◐ | ◐ | ? |
 |  | Remote and phone access to a running harness | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
 |  | Backlog / Kanban linked to threads and agents | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
-|  | Spaces: a shared surface where people and agents plan together | ◐ | ? | ? | ? | ✓ | ? | ? | ? |
+|  | Spaces: a shared surface where people and agents plan together | ✓ | ? | ? | ? | ✓ | ? | ? | ? |
 | durability | Schedules and automations | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
-|  | Background agents with attach / logs / stop | ◐ | ? | ✓ | ? | ◐ | ? | ? | ? |
+|  | Background agents with attach / logs / stop | ✓ | ? | ✓ | ? | ◐ | ? | ? | ? |
 | plugins/extensibility | Plugin system | ✓ | ? | ✓ | ◐ | ? | ◐ | ✓ | ? |
 |  | Lifecycle hooks around tools and turns | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
 |  | Install / enable / disable plugins from a registry | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
@@ -385,7 +385,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Line comments on an agent diff, sent back to the agent | ✓ | ✓ | ✓ | ? | ? | ? | ✓ | ? |
 |  | Self-hosted server / cloud deploy | ◐ | ? | ? | ? | ? | ? | ✓ | ? |
 |  | Distributed workers (shard tests and runs across machines) | ✓ | ? | ◐ | ? | ? | ? | ? | ? |
-|  | OS sandbox for agent commands | ◐ | ? | ✓ | ? | ? | ? | ✓ | ✓ |
+|  | OS sandbox for agent commands | ✓ | ? | ✓ | ? | ? | ? | ✓ | ✓ |
 |  | Isolated workers: microVMs or containers provisioned, forked and released on demand | ✓ | ? | ✓ | ? | ? | ? | ? | ✓ |
 |  | Shared dev-server portals: open a thread’s localhost for its viewers | ◐ | ? | ? | ? | ✓ | ? | ? | ? |
 |  | Sync VCS history (op log, commits, bookmarks) across machines | ✗ | ? | ? | ? | ? | ◐ | ? | ? |
@@ -414,7 +414,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 |  | Every capability callable from the CLI (operation registry) | ✓ | ✓ | ✓ | ? | ? | ? |
 |  | Saved workbench layouts and presets per device or user | ✓ | ◐ | ? | ? | ? | ? |
 | codemode | Code mode: the model writes code against the tool/operation registry | ✓ | ✓ | ? | ? | ? | ? |
-|  | Scripted multi-agent workflows (fan-out, pipelines) | ✗ | ? | ? | ✓ | ? | ? |
+|  | Scripted multi-agent workflows (fan-out, pipelines) | ◐ | ? | ? | ✓ | ? | ? |
 | evals | Traces and run inspection | ✓ | ? | ✓ | ? | ? | ✓ |
 | orchestration | Durable work graph: units of work with dependencies, fan-out and gates | ◐ | ? | ✓ | ◐ | ? | ? |
 |  | Agent organizations: roles, reporting lines, hiring approvals | ◐ | ? | ? | ? | ? | ◐ |
@@ -432,27 +432,22 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 
 ## They have, we don’t (prioritized)
 
-1. **Pull requests and code review** (deploy) — maocode ◐ plugins/reviews review gates; plugins/pr-steward watches a PR until it merges, one per repository; no PR list/create (plans/14 H19). Have it: t3code, OpenCode, DSH, dshfiles, Claude Code, Codex +9; partial: Happier.
-2. **Browser preview / verification** (tools) — maocode ✗ no in-app browser (G23); plugins/webmcp drives the page the user already has open. Have it: t3code, OpenCode, DSH, dshfiles, Claude Code, Vibe Kanban +4; partial: Factory.
-3. **OS sandbox for agent commands** (deploy) — maocode ◐ command trust + approvals; isolated microVM/container workers for tests and commands (plugins/compute-microvm), no per-command OS sandbox. Have it: DSH, Claude Code, Codex, Paradev, devlanes, Cursor +2; partial: pi, Paperclip.
-4. **Issue-driven autonomous runs: a tracker item or mention starts an isolated run** (orchestration) — maocode ◐ triggers + backlog + reviews exist; no end-to-end tracker-to-review flow (plans/14). Have it: Paperclip, Symphony, Multica, Orca, Paradev, Cursor; partial: t3code, Gas City, Vibe Kanban, Emdash.
-5. **Scripted multi-agent workflows (fan-out, pipelines)** (codemode) — maocode ✗ G20: no best-of-N or workflow scripts. Have it: t3code, DSH, Gas City, Symphony, Orca, Paradev +1; partial: Claude Code, Goose, Paperclip, cmux.
-6. **Background agents with attach / logs / stop** (durability) — maocode ◐ `mao runs list/watch/get`, `processes` supervisor, web RunControl; no `attach`/`logs` wrapper for a running turn. Have it: t3code, OpenCode, DSH, dshfiles, Claude Code, Codex +4; partial: Goose, Temporal Agent Kit, Paseo, Emdash +1.
-7. **Durable work graph: units of work with dependencies, fan-out and gates** (orchestration) — maocode ◐ runs journal activities; no task graph across agents. Have it: Gas City, Orca, Mischief; partial: t3code, DSH, Paperclip, Symphony +3.
-8. **Evals and cost measurement of agents and plugins** (evals) — maocode ◐ evals/: agent evals comparing tool calls with code mode; no plugin evals with cost (plans/11). Have it: Paperclip, Cursor; partial: dshfiles, pi, Goose, Factory.
-9. **Portable handoff to another agent or provider** (sessions/threads) — maocode ◐ plugins/handoff: `threads.handoff` with a brief to a fresh context or another runtime. Have it: t3code, dshfiles, Happier, Paradev; partial: pi, Orca, Factory.
-10. **Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard** (UI/CLI) — maocode ◐ plugins/artifacts: content-addressed attachments that reach vision models, sandboxed HTML and diagram artifact cards, offline Mermaid fences in the transcript; no deliverables view or whiteboard. Have it: t3code, DSH, dshfiles, Codex, Paperclip, Happier +4; partial: OpenCode, pi, Gas City, Paseo +1.
-11. **Desktop and mobile apps** (UI/CLI) — maocode ◐ installable PWA (apps/web `manifest.webmanifest`, `sw.js`); no native desktop or mobile app. Have it: t3code, OpenCode, Claude Code, Codex, Goose, Multica +10; partial: DSH, dshfiles, Paperclip, cmux +2.
-12. **Per-session model and reasoning-effort switching** (agent loop) — maocode ◐ web model picker, REPL `/model`, per-thread model; `reasoningEffort` is a setting, not per step (H12, H1). Have it: t3code, OpenCode, DSH, dshfiles, pi, Claude Code +3; partial: Gas City, Emdash, Happier, Factory.
-13. **Approvals re-checked by a second model: risk score, adaptive or synchronous review** (orchestration) — maocode ✗ approval modes, deny policies and review gates; no model-scored approval. Have it: Codex.
-14. **Shareable packs: agents, workflows, automations and config in one unit** (plugins/extensibility) — maocode ◐ `packs.*`: plugins, settings, agents, skills, triggers, MCP servers and prompts; no workflows. Have it: dshfiles, Claude Code, Paperclip, Gas City; partial: DSH.
-15. **Agent organizations: roles, reporting lines, hiring approvals** (orchestration) — maocode ◐ plugins/members: organizations, projects, members, roles, invitations; no reporting lines or hiring approvals (M11). Have it: Paperclip, Multica, Cursor; partial: DSH, Gas City, Orca, Paradev +1.
-16. **Shared dev-server portals: open a thread’s localhost for its viewers** (deploy) — maocode ◐ plugins/portals: loopback portals with thread rights, expiry, extend, revoke and audit, served over the relay and a browser gateway, with a CLI, a web panel and a read-only TUI screen; public links and annotate-to-agent are not built. Have it: Amp.
-17. **Run another harness’s plugins unmodified (host compatibility)** (plugins/extensibility) — maocode ◐ plugins/dsh-compat: `dsh.inspect/import/sync/profile`; each plugin isolated in its own Cordis child; tools→operations, settings→config Schema, guards→`admit`; client halves reported, not mounted (VT14 partial). Have it: DSH, dshfiles.
-18. **Self-hosted server / cloud deploy** (deploy) — maocode ◐ Cloudflare DO + VPS Alchemy stacks ⚠ never deployed. Have it: OpenCode, Paperclip, Multica, Vibe Kanban, Happier, Factory; partial: t3code, Claude Code, Codex, Goose.
-19. **Spaces: a shared surface where people and agents plan together** (multiplayer) — maocode ◐ plugins/spaces: a titled Markdown page tree on Yjs drafts, revisions and restore; media, pins, search and the web panel are later chunks. Have it: Amp.
-20. **Run archive: every agent run, from any harness and machine, captured and hybrid-searchable** (context/compaction) — maocode ◐ plugins/sessions: Claude Code, Codex, opencode and pi sessions searched with maocode threads; no embeddings or hybrid ranking. Have it: joelclaw; partial: DSH, dshfiles.
-21. **Sync VCS history (op log, commits, bookmarks) across machines** (deploy) — maocode ✗ no cross-machine VCS sync: fleet sends a filtered workspace snapshot to workers and team shares threads, not jj history. Have it: jj-musubi; partial: Delta (Zed).
+1. **Pull requests and code review** (deploy) — maocode ◐ PR open/list through the workspace forge (`thread.pullRequest.open`/`list`); plugins/pr-steward watches a PR until it merges; no inline diff-comment review beyond the review gates. Have it: t3code, OpenCode, DSH, dshfiles, Claude Code, Codex +9; partial: Happier.
+2. **Issue-driven autonomous runs: a tracker item or mention starts an isolated run** (orchestration) — maocode ◐ backlog syncs GitHub issues and Linear, a GitHub or Linear webhook and a `github.pr` source start runs, and a backlog item flows to review; an issue mention alone starting an isolated run end to end is not proven. Have it: Paperclip, Symphony, Multica, Orca, Paradev, Cursor; partial: t3code, Gas City, Vibe Kanban, Emdash.
+3. **Scripted multi-agent workflows (fan-out, pipelines)** (codemode) — maocode ◐ best-of (`bestof.start`, `bestof.compare`, `bestof.cancel`) and delegation (`agent.delegate`/`agent.children`); no declarative scripted fan-out or pipeline action (`code.run` has no agent hook). Have it: t3code, DSH, Gas City, Symphony, Orca, Paradev +1; partial: Claude Code, Goose, Paperclip, cmux.
+4. **Durable work graph: units of work with dependencies, fan-out and gates** (orchestration) — maocode ◐ backlog items carry `depends-on`/`blocks` and a claimable `tasks.*` pool; task-collab tasks have no dependencies, so no gated fan-out across agents. Have it: Gas City, Orca, Mischief; partial: t3code, DSH, Paperclip, Symphony +3.
+5. **Evals and cost measurement of agents and plugins** (evals) — maocode ◐ evals/: agent evals comparing tool calls with code mode, priced through @maocode/models, plus tool-search evals; no plugin evals with cost (plans/11). Have it: Paperclip, Cursor; partial: dshfiles, pi, Goose, Factory.
+6. **Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard** (UI/CLI) — maocode ◐ plugins/artifacts: content-addressed attachments that reach vision models, sandboxed HTML and diagram cards, offline Mermaid fences in the transcript; no deliverables view or whiteboard. Have it: t3code, DSH, dshfiles, Codex, Paperclip, Happier +4; partial: OpenCode, pi, Gas City, Paseo +1.
+7. **Desktop and mobile apps** (UI/CLI) — maocode ◐ installable PWA (apps/web `manifest.webmanifest`, `sw.js`); no native desktop or mobile app. Have it: t3code, OpenCode, Claude Code, Codex, Goose, Multica +10; partial: DSH, dshfiles, Paperclip, cmux +2.
+8. **Per-session model and reasoning-effort switching** (agent loop) — maocode ◐ web model picker, REPL `/model`, per-run model, per-thread/project/installation reasoning effort; effort is not per run or per step (H12, H1). Have it: t3code, OpenCode, DSH, dshfiles, pi, Claude Code +3; partial: Gas City, Emdash, Happier, Factory.
+9. **Approvals re-checked by a second model: risk score, adaptive or synchronous review** (orchestration) — maocode ◐ approval modes, deny policies and review gates, plus a model second opinion on a parked call (`riskAdvice: 'decide'`); no risk score and no adaptive auto-approval. Have it: Codex.
+10. **Shareable packs: agents, workflows, automations and config in one unit** (plugins/extensibility) — maocode ◐ `packs.*`: plugins, settings, agents, skills, triggers, MCP servers and prompts; no workflows. Have it: dshfiles, Claude Code, Paperclip, Gas City; partial: DSH.
+11. **Agent organizations: roles, reporting lines, hiring approvals** (orchestration) — maocode ◐ plugins/members: organizations, projects, members, roles, invitations; no reporting lines or hiring approvals (M11). Have it: Paperclip, Multica, Cursor; partial: DSH, Gas City, Orca, Paradev +1.
+12. **Shared dev-server portals: open a thread’s localhost for its viewers** (deploy) — maocode ◐ plugins/portals: loopback portals with thread rights, expiry, extend, revoke and audit, served over the relay and a browser gateway, with a CLI, a status chip in the web app and a read-only TUI screen; public links are not built. Have it: Amp.
+13. **Run another harness’s plugins unmodified (host compatibility)** (plugins/extensibility) — maocode ◐ plugins/dsh-compat: `dsh.inspect/import/sync/profile`; each plugin isolated in its own Cordis child; tools→operations, settings→config Schema, guards→`admit`; client halves reported, not mounted (VT14 partial). Have it: DSH, dshfiles.
+14. **Self-hosted server / cloud deploy** (deploy) — maocode ◐ Cloudflare DO + VPS Alchemy stacks ⚠ never deployed. Have it: OpenCode, Paperclip, Multica, Vibe Kanban, Happier, Factory; partial: t3code, Claude Code, Codex, Goose.
+15. **Run archive: every agent run, from any harness and machine, captured and hybrid-searchable** (context/compaction) — maocode ◐ plugins/sessions: Claude Code, Codex, opencode and pi sessions searched with maocode threads; no embeddings or hybrid ranking. Have it: joelclaw; partial: DSH, dshfiles.
+16. **Sync VCS history (op log, commits, bookmarks) across machines** (deploy) — maocode ✗ no cross-machine VCS sync: fleet sends a filtered workspace snapshot to workers and team shares threads, not jj history. Have it: jj-musubi; partial: Delta (Zed).
 
 ## We have; full counterpart not confirmed in watched projects
 
