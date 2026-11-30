@@ -148,7 +148,10 @@ describe('Settings > General', () => {
             )
             const total = yield* Effect.promise(() => tabs.count())
             assert.isAtLeast(total, 7, `the Settings sections are listed (${total})`)
-            const groups = yield* Effect.promise(() => dialog.locator('[data-settings-group] h3').allTextContents())
+            // Groups by their name, not their heading: a group named after its own section (General, Plugins) draws none.
+            const groups = yield* Effect.promise(() =>
+              dialog.locator('[data-settings-group]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-settings-group'))),
+            )
             assert.include(groups, 'General')
             assert.include(groups, 'Plugins')
             if (settled) {
@@ -159,7 +162,8 @@ describe('Settings > General', () => {
               yield* Effect.promise(() => page.waitForFunction(() => document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]').length < 8))
               yield* Effect.promise(() => filter.fill(''))
               yield* Effect.promise(() =>
-                page.waitForFunction(count => document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]').length === count, total),
+                // At least the sections counted before the filter: a plugin's section can still arrive while the filter is on.
+                page.waitForFunction(count => document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]').length >= count, total),
               )
             }
             yield* shoot('01-list')
@@ -169,6 +173,7 @@ describe('Settings > General', () => {
               const first = tabs.first()
               yield* Effect.promise(() => first.focus())
               const secondLabel = yield* Effect.promise(() => tabs.nth(1).innerText())
+              const secondSection = yield* Effect.promise(() => tabs.nth(1).getAttribute('data-settings-section'))
               yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
               // The focus Command runs after the render: wait for the DOM signal instead of reading at once.
               yield* Effect.promise(() => page.waitForFunction(label => document.activeElement?.textContent === label, secondLabel))
@@ -177,7 +182,9 @@ describe('Settings > General', () => {
               yield* Effect.promise(() => page.keyboard.press('Enter'))
               yield* Effect.promise(() =>
                 page.waitForFunction(
-                  () => document.querySelector('[aria-label="Settings sections"] [aria-selected="true"]')?.getAttribute('data-settings-section') === 'profile',
+                  section =>
+                    document.querySelector('[aria-label="Settings sections"] [aria-selected="true"]')?.getAttribute('data-settings-section') === section,
+                  secondSection,
                 ),
               )
               assert.strictEqual(yield* Effect.promise(() => tabs.nth(1).getAttribute('aria-selected')), 'true')
