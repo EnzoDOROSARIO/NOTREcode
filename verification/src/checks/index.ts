@@ -14,6 +14,7 @@ import { otlpCollector } from './otlp-collector.ts'
 import { runsFaultSweep } from './runs.ts'
 import { featureMap, smoke } from './scratch.ts'
 import { browserBundle } from './sdk.ts'
+import { startupBudgetCheck } from './startup.ts'
 import { braveSearch, fetchPublic } from './web-tools.ts'
 
 /**
@@ -38,6 +39,7 @@ export const checks: ReadonlyArray<Check> = [
   smoke,
   memoryLedger,
   memoryGrowth,
+  startupBudgetCheck,
   runsFaultSweep,
   fetchPublic,
   otlpCollector,
