@@ -1,4 +1,4 @@
-import { Mount, Subscription, UiSchema } from '@effect/ui'
+import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly } from '../design/common.ts'
@@ -54,9 +54,12 @@ export const ComposerEvents = UiSchema.TaggedEnum({
   SelectedStarter: { id: Schema.String },
 })
 
-/** The `@` completion binds the field, its list and its keys (`mention-composer.ts`, loaded with this mount). */
+/**
+ * The `@` completion binds the field, its list and its keys (`mention-composer.ts`, loaded with this mount). It reports
+ * no message: a pick reaches this composer as an `input` event on the field, the same one typing produces.
+ */
 export const Mentions = Mount.makeStream('ComposerMentions', { args: {} }, (element: Element) =>
-  Stream.unwrap(Effect.promise(() => import('./mention-composer.ts')).pipe(Effect.map(widget => widget.compose({ element, updated: ({ value }) => value })))),
+  Stream.unwrap(Effect.promise(() => import('./mention-composer.ts')).pipe(Effect.map(widget => widget.compose({ element })))),
 )
 
 /** The shared draft: presence on mount, the CRDT binder only once a second person watches (`composer-presence.ts`). */
@@ -124,6 +127,8 @@ const styles = {
     _placeholder: { color: 'fg-subtle' },
   }),
   bar: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 0.5, phone: { marginLeft: 'auto' } }),
+  /** The one right seat: the control the draft asks for right now, always in the same place. */
+  seat: css.class({ display: 'flex', flex: 'none', alignItems: 'center' }),
   round: css.class({ borderRadius: 'full', borderColor: 'border-strong', '&:disabled': { opacity: 0.5, cursor: 'default' } }),
   send: css.class({
     borderRadius: 'full',
@@ -266,36 +271,58 @@ export const Composer = ComposerDef.make({
       )
     }
 
-    const controls = facts.busy
-      ? [
-          iconButton({
-            id: 'interrupt',
-            label: 'Stop',
-            icon: iconMasks.stop,
-            tone: styles.round,
-            disabled: facts.runId === '',
-            type: 'button',
-            onPress: ComposerMessage.Interrupt(),
-          }),
-          iconButton({
-            id: 'steer-now',
-            label: 'Interrupt and send now (⌘/Ctrl+Enter)',
-            icon: iconMasks.now,
-            tone: styles.round,
-            disabled: empty || facts.runId === '',
-            type: 'button',
-            onPress: ComposerMessage.SubmittedNow(),
-          }),
-          iconButton({
-            id: 'send',
-            label: 'Steer at the next step (Enter)',
-            icon: iconMasks.steer,
-            tone: styles.send,
-            disabled: empty || facts.runId === '',
-            type: 'submit',
-          }),
-        ]
-      : [iconButton({ id: 'send', label: 'Send', icon: iconMasks.send, tone: styles.send, disabled: empty && facts.pending.length === 0, type: 'submit' })]
+    /**
+     * One right seat, whatever the run is doing: Send while the draft is idle, Stop on a busy empty draft, and Steer once
+     * a busy draft holds text. The position of the seat never moves, so the hand that pressed Send finds Stop in the same
+     * place, and no disabled control sits beside it waiting to become useful.
+     */
+    const seat = iconButton(
+      facts.busy
+        ? empty
+          ? {
+              id: 'interrupt',
+              label: 'Stop',
+              icon: iconMasks.stop,
+              tone: styles.round,
+              disabled: facts.runId === '',
+              type: 'button',
+              onPress: ComposerMessage.Interrupt(),
+            }
+          : {
+              id: 'send',
+              label: 'Steer at the next step (Enter)',
+              icon: iconMasks.steer,
+              tone: styles.send,
+              disabled: facts.runId === '',
+              type: 'submit',
+            }
+        : { id: 'send', label: 'Send', icon: iconMasks.send, tone: styles.send, disabled: empty && facts.pending.length === 0, type: 'submit' },
+    )
+
+    /** A busy draft that holds text can also stop the run, or leave the draft for now: both stay beside the seat. */
+    const asides =
+      facts.busy && !empty
+        ? [
+            iconButton({
+              id: 'interrupt',
+              label: 'Stop',
+              icon: iconMasks.stop,
+              tone: styles.round,
+              disabled: facts.runId === '',
+              type: 'button',
+              onPress: ComposerMessage.Interrupt(),
+            }),
+            iconButton({
+              id: 'steer-now',
+              label: 'Interrupt and send now (⌘/Ctrl+Enter)',
+              icon: iconMasks.now,
+              tone: styles.round,
+              disabled: facts.runId === '',
+              type: 'button',
+              onPress: ComposerMessage.SubmittedNow(),
+            }),
+          ]
+        : []
 
     return h.div.children(
       ...(facts.error === '' ? [] : [h.p.attr('id', id('thread-error')).class(inlineError).attr('role', 'alert').children(facts.error)]),
@@ -316,7 +343,7 @@ export const Composer = ComposerDef.make({
         .attr('data-part', 'mentions')
         .attr('data-thread', facts.threadId)
         .attr('data-menu-id', id('mentions'))
-        .onMount(Mentions({}).pipe(Mount.map(value => ComposerMessage.Typed({ value })))),
+        .onMount(Mentions({}).pipe(Mount.map(() => Component.noop))),
       h.form
         .attr('id', id('composer'))
         .attr('data-part', 'composer')
@@ -365,7 +392,10 @@ export const Composer = ComposerDef.make({
                   .attr('aria-hidden', 'true')
                   .onMount(SharedDraft({ threadId: facts.threadId }).pipe(Mount.map(value => ComposerMessage.Typed({ value })))),
               ]),
-          h.div.class(classes(styles.bar, phoneTargets)).children(...controls),
+          h.div
+            .class(classes(styles.bar, phoneTargets))
+            .attr('data-part', 'composer-bar')
+            .children(...asides, h.div.attr('data-part', 'composer-seat').class(styles.seat).children(seat)),
         ),
     )
   },

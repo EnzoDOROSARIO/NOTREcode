@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -10,7 +10,48 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const script = JSON.stringify(viewports.map(viewport => ({ text: [`Answered (${viewport.name}).`] })))
 
+// One turn parked on the approval: the run holds the composer busy with an empty draft until the person approves.
+const parking = JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'hello' } }] }, { text: ['Saved.'] }])
+
 const draft = (page: Page) => Effect.promise(() => page.locator('#message-draft').inputValue())
+
+/** The one right seat: the composer's stable answer to "what does this draft do now" (W10). */
+const seat = '[data-part="composer-seat"]'
+
+/** The seat's names, left to right: what the person can do from the right edge of the composer. */
+const seatLabels = (page: Page) =>
+  Effect.promise(() => page.locator(`${seat} button`).evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
+
+/** The right edge of the seat, in page coordinates: Send's, Stop's and Steer's seats are the same seat. */
+const seatRight = (page: Page) =>
+  Effect.promise(async () => {
+    const box = await page.locator(seat).boundingBox()
+    assert.isNotNull(box, 'the seat is drawn')
+    return box.x + box.width
+  })
+
+/**
+ * The composer bar's words a person reads: a key hint inside a screen-reader-only span is a 1 px box, so a hint that
+ * sizes the layout means the bar prints a keyboard instruction a touch screen cannot follow.
+ */
+const printedHints = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(selector => {
+      const bar = document.querySelector(selector)
+      if (bar === null) return ['no composer bar']
+      const printed: Array<string> = []
+      for (const node of bar.querySelectorAll('*')) {
+        const own = Array.from(node.childNodes)
+          .filter(child => child.nodeType === 3)
+          .map(child => child.textContent ?? '')
+          .join('')
+        if (!/(Enter|⌘|Ctrl)/u.test(own)) continue
+        const box = node.getBoundingClientRect()
+        if (box.height > 4 && box.width > 4) printed.push(own.trim())
+      }
+      return printed
+    }, '[data-part="composer-bar"]'),
+  )
 
 describe('web: the composer is an Effect UI body the thread view hosts', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -25,6 +66,7 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
             yield* seeAttached(page, '#message-draft')
             const send = page.locator('#send')
             assert.isTrue(yield* Effect.promise(() => send.isDisabled()), 'Send waits for text')
+            assert.deepStrictEqual(yield* printedHints(page), [], 'the bar prints no hint a touch screen cannot follow')
 
             yield* Effect.promise(() => page.locator('#message-draft').click())
             yield* Effect.promise(() => page.keyboard.type('First line'))
@@ -49,6 +91,54 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Boots the dev server (Vite + runtime) and Chromium, then one turn per viewport.
+      60_000,
+    )
+
+    it.effect(
+      'one right seat: Send idle, Stop on a busy empty draft, Steer once there is text, and Stop again when it clears',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openSession(parking)
+          const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
+          yield* seeAttached(page, '#message-draft')
+
+          // Idle: the right edge is Send's own seat, and it is the only control there.
+          assert.deepStrictEqual(yield* seatLabels(page), ['Send'], 'an idle draft has one control at the seat')
+          const idle = yield* seatRight(page)
+
+          // The run parks on the approval: the draft is empty and the run is going, so the seat itself is Stop.
+          yield* fill(page, '#message-draft', 'Write a note')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#approval', 'Demo write')
+          assert.deepStrictEqual(yield* seatLabels(page), ['Stop'], 'a busy empty draft leaves Stop at the seat, not a disabled Steer')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#send').count()), 0, 'no Steer crowds the seat while there is nothing to steer with')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#steer-now').count()), 0, 'no send-now crowds the seat either')
+          assert.closeTo(yield* seatRight(page), idle, 1, 'Stop takes the seat Send held')
+
+          // Text arrives: the seat becomes Steer, and both other ways into the run stay one tap away beside it.
+          yield* fill(page, '#message-draft', 'and more')
+          assert.deepStrictEqual(yield* seatLabels(page), ['Steer at the next step (Enter)'], 'Steer takes the seat once there is text')
+          const seatBox = yield* Effect.promise(() => page.locator(seat).boundingBox())
+          const beside = yield* Effect.promise(() => page.locator('#interrupt').boundingBox())
+          assert.isNotNull(seatBox)
+          assert.isNotNull(beside)
+          assert.isBelow(beside.x + beside.width, seatBox.x + 1, 'Stop and send-now stay left of the seat')
+          assert.deepStrictEqual(
+            yield* Effect.promise(() => page.locator('#steer-now').getAttribute('aria-label')),
+            'Interrupt and send now (⌘/Ctrl+Enter)',
+            'send-now stays reachable beside Steer',
+          )
+
+          // The draft empties again: Stop returns to the seat, and no disabled Steer is left crowding it.
+          yield* fill(page, '#message-draft', '')
+          assert.deepStrictEqual(yield* seatLabels(page), ['Stop'], 'an emptied draft returns Stop to the seat')
+
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Approve', exact: true }).click())
+          yield* seeText(page, '#messages', 'Saved.')
+          assert.deepStrictEqual(pageErrors, [])
+          yield* Effect.promise(() => page.close())
+        }).pipe(Effect.scoped),
+      // Justified: one dev process and Chromium, one scripted turn parked on an approval.
       60_000,
     )
   })

@@ -58,15 +58,21 @@ export class MentionCompletion {
 }
 
 const styles = {
+  /**
+   * The list floats over the page above the field, anchored by `place()` from the field's own box: fixed, so no pane that
+   * scrolls or clips moves it, opaque, so the timeline never reads through the rows, and scrollable within the room the
+   * visible viewport leaves above the keyboard.
+   */
   menu: css.class({
+    position: 'fixed',
+    zIndex: 30,
     display: 'flex',
     flexDirection: 'column',
-    maxHeight: '38dvh',
-    marginBottom: 0.5,
     overflowY: 'auto',
+    overscrollBehavior: 'contain',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border',
+    borderColor: 'border-strong',
     borderRadius: 'md',
     backgroundColor: 'bg-raised',
     boxShadow: 'raised',
@@ -90,6 +96,8 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     '&[data-active="true"]': { backgroundColor: 'bg-hover' },
+    // A row is a touch target wherever the finger is, not only on a phone-width viewport.
+    touch: { minHeight: '44px' },
     phone: { minHeight: '44px' },
   }),
   label: css.class({ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'mono', fontSize: 'xs' }),
@@ -147,33 +155,36 @@ const drawn = (state: MentionList, pick: (index: number) => void): ReadonlyArray
   return built
 }
 
-type Event =
+/** What the field, the keys and a tap report while the list is open. */
+type OpenEvent =
   | { readonly _tag: 'Drafted' }
   | { readonly _tag: 'Keyed'; readonly key: string }
   | { readonly _tag: 'Picked'; readonly index: number }
   | { readonly _tag: 'Closed' }
 
-export interface Host<Message> {
-  /** The empty host `thread-view.ts` draws before the form: the list lives inside it while a mention is open. */
+export interface Host {
+  /** The empty host the composer draws before its form: the list hangs here while a mention is open. */
   readonly element: Element
-  /** The page message that records the field's text (`Message.UpdatedDraft`). */
-  readonly updated: (value: { readonly value: string }) => Message
 }
 
 /**
  * Binds the composer's field to its list for as long as the host stays mounted: the draft opens, filters and closes the
- * list, the keys move it or take a row, and a pick writes the token into the field and tells the page the new draft. The
- * host carries the panel's ids and thread (`data-menu-id`, `data-thread`), so a thread switch needs no remount.
+ * list, the keys move it or take a row, and a pick writes the token into the field. The host carries the panel's ids and
+ * thread (`data-menu-id`, `data-thread`), so a thread switch needs no remount.
+ *
+ * A pick reports the new draft as a real `input` event on the field, the same one typing produces: the composer records
+ * the draft on that path alone, so a pick cannot land after the send it raced and put the sent token back in the field.
+ * Nothing here talks to the page: the mount sends no message at all.
  */
-export const compose = <Message>(host: Host<Message>) =>
-  Stream.callback<Message>(emit =>
+export const compose = (host: Host) =>
+  Stream.callback<never>(() =>
     Effect.gen(function* () {
       const column = host.element.parentElement
       const form = column?.querySelector('form') ?? null
       const field = form?.querySelector('textarea') ?? null
       if (!(host.element instanceof HTMLElement) || form === null || field === null) return yield* Effect.never
       const mode = host.element
-      const events = yield* Queue.unbounded<Event>()
+      const events = yield* Queue.unbounded<OpenEvent>()
       const menu = document.createElement('div')
       menu.id = mode.dataset.menuId ?? 'mentions'
       menu.className = styles.menu
@@ -184,13 +195,34 @@ export const compose = <Message>(host: Host<Message>) =>
       let list: MentionList | null = null
       const shown = (): MentionList | null => list
 
+      /**
+       * Puts the list above the field, inside what the person can see. The list is a fixed layer of the page, not a child
+       * of the composer: a pane that scrolls or clips and a phone keyboard that shrinks the visible viewport both leave it
+       * alone, and the rows scroll within the room above the field instead of running under the keyboard.
+       */
+      const place = () => {
+        const view = globalThis.visualViewport
+        const visibleTop = view?.offsetTop ?? 0
+        const visibleHeight = view?.height ?? globalThis.innerHeight
+        const fieldBox = field.getBoundingClientRect()
+        const gap = 8
+        menu.style.width = `${Math.min(fieldBox.width, globalThis.innerWidth - gap * 2)}px`
+        menu.style.left = `${Math.max(fieldBox.left, gap)}px`
+        menu.style.maxHeight = `${Math.max(Math.min(fieldBox.top - visibleTop - gap, visibleHeight - gap * 2), 88)}px`
+        menu.style.top = `${Math.max(visibleTop, fieldBox.top - menu.offsetHeight - gap)}px`
+      }
+
       const paint = (next: MentionList | null) => {
         if (next === null) {
           menu.remove()
           return
         }
         menu.replaceChildren(...drawn(next, pick))
-        if (!menu.isConnected) host.element.append(menu)
+        if (!menu.isConnected) globalThis.document.body.append(menu)
+        place()
+        const active = menu.querySelector('[data-active="true"]')
+        // The arrows move the list, not the field: keep the row the keys are on inside the room the viewport left.
+        if (active instanceof HTMLElement) active.scrollIntoView({ block: 'nearest' })
       }
       const onInput = () => Queue.offerUnsafe(events, { _tag: 'Drafted' })
       const onClosed = () => Queue.offerUnsafe(events, { _tag: 'Closed' })
@@ -209,14 +241,25 @@ export const compose = <Message>(host: Host<Message>) =>
         Queue.offerUnsafe(events, { _tag: 'Keyed', key: event.key })
       }
 
+      const onViewport = () => place()
+      /** A tap on a row keeps the caret in the field: the list is not a place to type, only a choice to make. */
+      const onPointer = (event: PointerEvent) => event.preventDefault()
+
       field.addEventListener('input', onInput)
       form.addEventListener('submit', onClosed)
       globalThis.document.addEventListener('keydown', onKey, true)
+      menu.addEventListener('pointerdown', onPointer)
+      globalThis.addEventListener('resize', onViewport)
+      globalThis.addEventListener('scroll', onViewport, true)
+      globalThis.visualViewport?.addEventListener('resize', onViewport)
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           field.removeEventListener('input', onInput)
           form.removeEventListener('submit', onClosed)
           globalThis.document.removeEventListener('keydown', onKey, true)
+          globalThis.removeEventListener('resize', onViewport)
+          globalThis.removeEventListener('scroll', onViewport, true)
+          globalThis.visualViewport?.removeEventListener('resize', onViewport)
           menu.remove()
         }),
       )
@@ -252,7 +295,8 @@ export const compose = <Message>(host: Host<Message>) =>
           const value = MentionCompletion.picked({ draft, list: current, index: event._tag === 'Picked' ? event.index : current.active })
           if (value === null) continue
           field.value = value
-          Queue.offerUnsafe(emit, host.updated({ value }))
+          // The composer learns the new draft from the field itself, on the path typing already takes.
+          field.dispatchEvent(new Event('input', { bubbles: true }))
           field.focus()
           close()
           continue
