@@ -1,6 +1,11 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@maocode/kernel'
+import type { ModelRequest } from '@maocode/models/contracts'
 import type { Message, MessagePart, Thread } from '@maocode/threads/contracts'
-import { Brief } from '../src/index.ts'
+import { Effect } from 'effect'
+import { Brief, threadsHandoff } from '../src/index.ts'
+import { agentOfRequest, scratch, session, threadWith } from './harness.ts'
 
 const thread: Thread = {
   id: 't-1',
@@ -179,4 +184,49 @@ describe('Brief.build byte budget', () => {
     )
     assert.strictEqual(built.bytes, 736)
   })
+})
+
+/**
+ * The one part of the brief a model writes is opt-in and spends tokens, so its prompt is a promise to the reader: what
+ * the summary is for, how long it may be, and that it carries facts rather than a narrative (the plugin's design 4,
+ * plans/17 row HF2). This runs the real plugin: the prompt lives in `plugin.ts`, so it is pinned where it is sent.
+ */
+describe('the opt-in model summary prompt', () => {
+  /** Real SQLite boots and one scripted turn; the 2 s default is too tight for a cold runtime boot. */
+  const timeout = 8_000
+
+  it.live(
+    'asks for facts only, under 300 words, with no preamble',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        const script = (request: ModelRequest) => {
+          requests.push(request)
+          return { text: ['Goal: fix login.'] }
+        }
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const source = yield* threadWith(kernel, 'Speed up the build.')
+            yield* kernel.invoke(threadsHandoff, {
+              threadId: source.id,
+              to: { agent: 'reviewer', model: 'scripted/default' },
+              mode: 'summarize',
+              modelSummary: true,
+              run: false,
+            })
+            const summarizer = requests.find(request => agentOfRequest(request) === 'summarizer')
+            assert.isDefined(summarizer, 'the opt-in summary asked the model once')
+            const system = summarizer?.system ?? ''
+            assert.include(system, 'Under 300 words.', 'the length the brief reserves room for')
+            assert.include(system, 'Be factual and brief', 'what happened, not a narrative that reads well')
+            assert.include(system, 'open problems', 'what the next agent cannot recover from the digest')
+            assert.include(system, 'No preamble', 'a greeting would spend the summary on itself')
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    timeout,
+  )
 })
