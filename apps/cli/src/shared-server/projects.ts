@@ -1,6 +1,5 @@
 import { Kernel, type KernelShape, type Plugin, definePlugin } from '@maocode/kernel'
 import { type MountedApp, Runtime, type RuntimeShape } from '@maocode/runtime'
-import { runsDriving, runsList } from '@maocode/runs/contracts'
 import { layerStaticTokens, makeTransportApp } from '@maocode/transport'
 import {
   Clock,
@@ -138,6 +137,24 @@ export interface ProjectRuntimesOptions {
   readonly drain: Effect.Effect<void>
 }
 
+/** What `runs.driving` answers: the runs this runtime holds a live lease on. */
+const DrivingRuns = Schema.Struct({ runIds: Schema.Array(Schema.String) })
+
+/** What `runs.list` answers, as far as the daemon asks: whether one is there. */
+const ListedRuns = Schema.Array(Schema.Unknown)
+
+/**
+ * The runs plugin's two reads, by id. The daemon decides whether a project may unload, and it must not import the runs
+ * plugin to ask: `@maocode/runtime` depends on every plugin, so a plugin specifier here closes a cycle and a daemon
+ * shipped without `runs` could not boot. A shape this module does not know is a failed read, which counts as busy.
+ */
+const readRuns = <A>(options: {
+  readonly kernel: KernelShape
+  readonly operationId: string
+  readonly input: unknown
+  readonly output: Schema.Codec<A, unknown>
+}) => options.kernel.invokeEncoded(options.operationId, options.input).pipe(Effect.flatMap(output => Schema.decodeUnknownEffect(options.output)(output)))
+
 /**
  * Why a project must stay loaded although idle (`undefined` when it may unload): a run this runtime drives right now, or
  * one of its runs waiting for an approval or a question. Reads that fail count as busy: an unreadable journal is no proof
@@ -145,10 +162,17 @@ export interface ProjectRuntimesOptions {
  */
 export const blockingReason = (options: { readonly kernel: KernelShape; readonly project: string }): Effect.Effect<string | undefined> =>
   Effect.gen(function* () {
-    const driving = yield* Effect.result(options.kernel.invoke(runsDriving, {}))
+    const driving = yield* Effect.result(readRuns({ kernel: options.kernel, operationId: 'runs.driving', input: {}, output: DrivingRuns }))
     if (driving._tag === 'Failure') return 'its driving runs cannot be read'
     if (driving.success.runIds.length > 0) return `it drives run ${driving.success.runIds[0]}`
-    const waiting = yield* Effect.result(options.kernel.invoke(runsList, { states: ['waitingApproval'], project: options.project, limit: 1 }))
+    const waiting = yield* Effect.result(
+      readRuns({
+        kernel: options.kernel,
+        operationId: 'runs.list',
+        input: { states: ['waitingApproval'], project: options.project, limit: 1 },
+        output: ListedRuns,
+      }),
+    )
     if (waiting._tag === 'Failure') return 'its waiting approvals cannot be read'
     return waiting.success.length === 0 ? undefined : 'a run waits for an approval'
   })
@@ -405,7 +429,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         const used = (yield* Ref.get(usage)).get(entry.project)
         const info = yield* entry.runtime.info
         const generation = yield* entry.kernel.generation
-        const driving = yield* Effect.result(entry.kernel.invoke(runsDriving, {}))
+        const driving = yield* Effect.result(readRuns({ kernel: entry.kernel, operationId: 'runs.driving', input: {}, output: DrivingRuns }))
         // Only stats: what changed since the boot is a hint, and a failed stat counts as "may have changed" for its file.
         const current = yield* configStamps({ home: options.home, project: entry.project, scriptedModelFile: options.scriptedModelFile })
         const changed = entry.config.filter(before => !current.some(now => now.file === before.file && now.stamp === before.stamp)).map(before => before.file)

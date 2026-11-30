@@ -1,5 +1,4 @@
-import { agentInterrupt } from '@maocode/agent-loop/contracts'
-import { contribute, defineOperation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
 import { Duration, Effect, Option, Ref, Schema, Stream, SubscriptionRef } from 'effect'
 import type { SessionRegistryShape } from './sessions.ts'
 
@@ -140,6 +139,18 @@ export interface SharedServerHost {
 /** The operations `mao` and the router expose: everything but the runs plugin's internal trio (plan §2.3). */
 const internalOperations = new Set(['runs.recover', 'runs.drive', 'runs.body'])
 
+/**
+ * Ends the runs a closed terminal started. The agent loop owns the operation, and a daemon booted without that plugin has
+ * no turn to interrupt: it is called by id, so a kernel that answers `UnknownOperation` is not a failure worth a line.
+ */
+const interrupt = (kernel: KernelShape, runId: string) =>
+  kernel.invokeEncoded('agent.interrupt', { runId }).pipe(
+    Effect.catchTag('ResolutionError', error => (error.kind === 'UnknownOperation' ? Effect.void : Effect.fail(error))),
+    Effect.catchCause(cause =>
+      Effect.logWarning(`shared server: could not interrupt run ${runId} of a closed terminal; stop it with \`mao runs cancel ${runId}\``, cause),
+    ),
+  )
+
 /** Serves every operation a terminal may call, and never the internal ones, whatever another chunk contributes. */
 export const sharedServerExposure = (operation: { readonly id: string }) => !internalOperations.has(operation.id)
 
@@ -150,18 +161,7 @@ export const sharedServerPlugin = (options: { readonly project: string; readonly
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const runIds = yield* sessions.close(sessionId)
-      yield* Effect.forEach(
-        runIds,
-        runId =>
-          kernel
-            .invoke(agentInterrupt, { runId })
-            .pipe(
-              Effect.catchCause(cause =>
-                Effect.logWarning(`shared server: could not interrupt run ${runId} of a closed terminal; stop it with \`mao runs cancel ${runId}\``, cause),
-              ),
-            ),
-        { concurrency: 4, discard: true },
-      )
+      yield* Effect.forEach(runIds, runId => interrupt(kernel, runId), { concurrency: 4, discard: true })
     })
   const sessionStream = (input: typeof serverSession.input.Type) =>
     Stream.unwrap(
