@@ -179,6 +179,7 @@ const HealthModel = Schema.Struct({
 
 type HealthModel = typeof HealthModel.Type
 type HealthRow = typeof HealthEntry.Type
+type HealthFinding = DoctorReport['findings'][number]
 type H = Html.Tags<HealthMessage>
 
 const HealthDef = Html.component({ name: 'Health', model: HealthModel, message: HealthMessage, events: IslandEvents })
@@ -206,6 +207,13 @@ const copyHint = (h: H, hint: string) => {
       .children(command),
   ]
 }
+
+/** How much a check asks of the reader: the failures first, then the warnings, then what passed and what never ran. */
+const statusRank: Record<HealthFinding['status'], number> = { fail: 0, warn: 1, ok: 2, skipped: 3 }
+
+/** The report's findings, worst first; ties keep the doctor's own order, which is how a person compares two runs. */
+const orderedFindings = (findings: ReadonlyArray<HealthFinding>): ReadonlyArray<HealthFinding> =>
+  [...findings].sort((left, right) => statusRank[left.status] - statusRank[right.status])
 
 /** One failure: what broke, how often, what to do next, the last error it carried, and what to do about it. */
 const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) =>
@@ -239,7 +247,7 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) =>
     ),
 )
 
-/** What Run doctor found: the worst finding, then each check with its status, its hint and its command. */
+/** What Run doctor found, worst first: the worst finding, then each check with its status, its hint and its command. */
 const doctorView = HealthDef.fragment((h, report: DoctorReport) =>
   h.div
     .attr('data-doctor', '')
@@ -253,7 +261,7 @@ const doctorView = HealthDef.fragment((h, report: DoctorReport) =>
         .attr('data-doctor-checks', '')
         .class(styles.checks)
         .children(
-          ...report.findings.map(finding =>
+          ...orderedFindings(report.findings).map(finding =>
             h.li
               .key(finding.check)
               .attr('data-doctor-check', finding.check)
