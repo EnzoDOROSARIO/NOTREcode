@@ -146,7 +146,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         assert.include(status.error, 'mcp.servers.refresh')
         assert.strictEqual(status.target, 'http://127.0.0.1:9/mcp')
         const listed = yield* run(['mcp', 'list'])
-        assert.match(listed.stdout, /^offline\s+http\s+failed\s+MCP HTTP request failed/mu)
+        assert.match(listed.stdout, /^offline\s+http\s+failed\s+secret:OFFLINE is not set/mu)
         const duplicate = yield* run(['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])
         assert.include(duplicate.failure?.message ?? '', 'replace')
         const refreshed = yield* run(['mcp', 'refresh', 'offline'])
