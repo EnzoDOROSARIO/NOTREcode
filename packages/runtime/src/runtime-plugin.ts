@@ -79,6 +79,7 @@ const OperationRow = Schema.Struct({
   id: Schema.String,
   kind: Schema.String,
   description: Schema.String,
+  approval: Schema.Boolean,
   implementedBy: Schema.NullOr(Schema.String),
   contributions: Schema.Int,
   direct: Schema.Boolean,
@@ -164,6 +165,7 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
                 id: operation.id,
                 kind: operation.kind,
                 description: operation.description ?? '',
+                approval: operation.approval === true,
                 ...explained,
               })
               return {
