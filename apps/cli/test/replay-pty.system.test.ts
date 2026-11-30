@@ -149,7 +149,8 @@ describe('mao replay in a real terminal', () => {
           TERM: 'xterm-256color',
         }
         const recordEnvironment = { ...shell, HOME: dirs.home, MAOCODE_HOME: dirs.home, MAOCODE_SCRIPTED_MODEL: script.MAOCODE_SCRIPTED_MODEL }
-        const playEnvironment = { ...shell, HOME: playHome, MAOCODE_HOME: playHome }
+        // A source run caches its compiled modules under the home (main.ts): a cache, not installation data.
+        const playEnvironment = { ...shell, HOME: playHome, MAOCODE_HOME: playHome, MAOCODE_COMPILE_CACHE: 'off' }
         const terminal = (options: { readonly args: ReadonlyArray<string>; readonly env: Readonly<Record<string, string>>; readonly pidFile: string }) =>
           Effect.acquireRelease(spawnPty({ args: options.args, cwd: dirs.project, env: options.env, pidFile: options.pidFile }), session =>
             session.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
