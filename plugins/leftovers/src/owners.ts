@@ -95,6 +95,8 @@ export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly 
         detail: input.detail,
         startedAt: existing?.startedAt ?? now,
         owner: input.owner,
+        epoch: input.epoch ?? null,
+        worker: input.worker ?? null,
         pid: input.pid ?? null,
         command: input.command ?? null,
         path: input.path ?? null,

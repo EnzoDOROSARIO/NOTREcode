@@ -55,6 +55,10 @@ const ownerStateOf = (owner: LeftoverOwner): Effect.Effect<OwnerState, InvokeErr
     Effect.catch((error): Effect.Effect<OwnerState> => Effect.succeed({ state: 'unknown', reason: leftoverFailure(error).message })),
   )
 
+/** Where the thing runs, when the record names a worker or an epoch: a move's leftovers are on the machine that moved. */
+const whereOf = (record: OwnedRecord): string =>
+  record.worker === null && record.epoch === null ? '' : ` on worker ${record.worker ?? 'unnamed'}, epoch ${record.epoch ?? 'unnamed'}`
+
 /** What removal would do, said in the item's own line so the preview explains itself without a second read. */
 const removalOf = (record: OwnedRecord): string => {
   if (record.pid !== null) return `removing stops pid ${record.pid} once its command line still matches the one recorded at start`
@@ -75,7 +79,7 @@ export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Crite
         id: record.id,
         kind: 'owned',
         title: record.title,
-        detail: `${record.detail} — started by ${ownerLabel(record.owner)}, which is gone (${state.reason}); ${removalOf(record)}`,
+        detail: `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}, which is gone (${state.reason}); ${removalOf(record)}`,
         owner: record.owner,
         ownerGone: true,
         since: record.startedAt,

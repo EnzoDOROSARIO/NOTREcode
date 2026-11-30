@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { Option, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 
 /**
  * Leftover state an owner contributes per kind: `<kind>:<key>` names one item, and the owner is the plugin whose
@@ -129,8 +129,12 @@ export const leftoversReap = defineOperation({
   matchKey: input => input.kind,
 })
 
-/** The kinds of thing a starter records ownership of. */
-export const ownedKinds = ['process', 'server', 'daemon', 'job', 'workspace', 'scratch'] as const
+/**
+ * The kinds of thing a starter records ownership of: a process, server, daemon or background job, a thread workspace or
+ * scratch home, and — for a move — the port, route, spool handle and reservation it took, plus the wake reference that
+ * kept the machine awake while it worked.
+ */
+export const ownedKinds = ['process', 'server', 'daemon', 'job', 'workspace', 'scratch', 'port', 'route', 'spool', 'reservation', 'wake'] as const
 
 /** One row of the ownership ledger: what was started, by whom, and how removal can prove it is the same thing. */
 export const OwnedRecord = Schema.Struct({
@@ -143,6 +147,13 @@ export const OwnedRecord = Schema.Struct({
   detail: Schema.String,
   startedAt: Schema.Int,
   owner: LeftoverOwner,
+  /**
+   * The execution epoch that started it: `<worker>:<generation>` for work placed on a fleet worker, null for a starter
+   * with no epoch (a local plugin). It is what tells an old owner's residue apart from the current owner's work.
+   */
+  epoch: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The machine that holds it (a fleet worker id), null when it runs on this installation. */
+  worker: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** The pid of the thing started, when it has one; null for a directory. */
   pid: Schema.NullOr(Schema.Int),
   /**
@@ -164,6 +175,10 @@ export const OwnedInput = Schema.Struct({
   title: Schema.String.check(Schema.isNonEmpty()),
   detail: Schema.String.check(Schema.isNonEmpty()),
   owner: LeftoverOwner,
+  /** The epoch that started it, when the starter has one (`<worker>:<generation>`); a record needs no epoch. */
+  epoch: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The worker that holds it, when it is not this installation. */
+  worker: Schema.optionalKey(Schema.NullOr(Schema.String)),
   pid: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   command: Schema.optionalKey(Schema.NullOr(Schema.String)),
   path: Schema.optionalKey(Schema.NullOr(Schema.String)),
