@@ -489,6 +489,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'team.promote',
   'team.demote',
   'team.visibility',
+  // Which repositories the roster tracks, and whether whoever asks may join (`joinPolicy: open`): a paired phone must
+  // not re-key a team or open its door, so they are owner decisions like `team.remove`.
+  'team.repos',
+  'team.policy',
   'team.feed',
   'team.comment',
   'team.comments',
