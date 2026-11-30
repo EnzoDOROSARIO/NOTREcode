@@ -8,10 +8,7 @@ import { Effect, Fiber, FileSystem, Stream, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { TuiModel, type Model, type Msg } from '../src/app/model.ts'
 import { Slash } from '../src/app/slash.ts'
-import { darkTheme } from '../src/app/theme.ts'
 import { Update } from '../src/app/update.ts'
-import { view } from '../src/app/view.ts'
-import { Canvas } from '../src/render/screen.ts'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
@@ -19,7 +16,9 @@ import { frameMatching } from './screen-frames.ts'
 /**
  * The Team screen (`plans/team-space.md`, chunk F): `team.list` fills the roster section, `team.feed` the feed section,
  * Tab moves between them, and Enter on a feed row opens that thread. The `/team` name appears only while the connection
- * exposes `team.feed`. The frames below come from the real TUI loop over a real kernel: a scratch git repository with a
+ * exposes `team.feed`. Answering a join request and asking to steer are the owner's operations (T7, T10) and TV11 is
+ * decided, not built, so the screen carries no key for them and the feed's `requests` field is not read at all.
+ * The frames below come from the real TUI loop over a real kernel: a scratch git repository with a
  * github remote, a team created on it, one thread set to `team`, and the team built-in enabled through the home config.
  * A level is a members share reconciled through `shares.list`, which federation registers, so the home enables it too;
  * `publicUrl` stands in for the fixed address federation wants, and the local profile never binds it.
@@ -97,39 +96,6 @@ const feed = {
   accepted: 0,
 }
 
-/** A join request waiting for an admin's answer, as the owner's `team.feed` answer carries it beside the threads. */
-const request = {
-  request: 'req-1',
-  team: teamId,
-  installation: 'did:key:z6Mkada',
-  name: 'Ada',
-  url: 'https://ada.example:7777',
-  at: 3,
-}
-
-const pendingFeed = { ...feed, requests: [request] }
-
-/** `/team` opened with the roster, the feed and one pending request, through the real transition. */
-const teamScreenWith = (extra: typeof feed | typeof pendingFeed): Model =>
-  Update.apply(Update.apply(type(model({ exposed: true }), '/team'), key('return')).model, {
-    _tag: 'ScreenLoaded',
-    id: 'team',
-    query: '',
-    output: teams,
-    extra,
-  }).model
-
-/** The cursor moved to the row with this key, one press per row, the way a person walks the list. */
-const atRowKey = (start: Model, rowKey: string): Model => {
-  const rows = start.overlay._tag === 'Screen' ? start.overlay.rows : []
-  let next = start
-  for (let index = 0; index < rows.findIndex(row => row.key === rowKey); index++) next = Update.apply(next, char('j')).model
-  return next
-}
-
-/** The frame the view really draws for a model, as the terminal shows it. */
-const frameOf = (start: Model): string => Canvas.toPlainText(view(start, darkTheme).screen)
-
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(seen.text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
 
@@ -204,59 +170,6 @@ describe('the team screen', () => {
     assert.strictEqual(next.overlay.section, 1)
     next = Update.apply(next, key('return')).model
     assert.strictEqual(next.selected, threadResource)
-  })
-
-  it('a pending request is the first row, and Allow answers it after a second press', () => {
-    const opened = teamScreenWith(pendingFeed)
-    if (opened.overlay._tag !== 'Screen') return expect.fail('the screen overlay is open')
-    assert.deepStrictEqual(
-      opened.overlay.rows.map(row => row.section),
-      ['requests', 'roster', 'roster', 'feed', 'feed'],
-    )
-    assert.strictEqual(opened.overlay.rows[0]?.key, 'request:req-1')
-    assert.strictEqual(opened.overlay.rows[0]?.label, '? Ada asks to join')
-    assert.include(opened.overlay.rows[0]?.detail ?? '', 'req-1 · https://ada.example:7777')
-
-    // The frame an admin sees: the request first, the roster and the feed under it, and the keys that answer it.
-    const frame = frameOf(opened)
-    assert.include(frame, 'Team · requests · 5', 'the title names the section Tab is in, requests included')
-    assert.include(frame, '? Ada asks to join')
-    assert.include(frame, '[a] Allow twice  [x] Refuse twice  [s] Ask to steer twice', 'each answer asks twice')
-
-    // One press arms, the second runs: the row's own request id is what `team.decide` receives.
-    const armed = Update.apply(opened, char('a'))
-    assert.strictEqual(armed.commands.length, 0, 'the first press runs nothing')
-    assert.strictEqual(armed.model.overlay._tag === 'Screen' ? armed.model.overlay.confirming?.action : null, 'a')
-    const allowed = Update.apply(armed.model, char('a'))
-    const command = allowed.commands[0]
-    assert.strictEqual(command?._tag, 'ScreenAction')
-    if (command?._tag !== 'ScreenAction') return
-    assert.strictEqual(command.operation, 'team.decide')
-    assert.deepStrictEqual(command.input, { request: 'req-1', allow: true, confirm: true })
-    assert.strictEqual(command.after, 'reload', 'an answered request reloads the rows it came from')
-  })
-
-  it('Refuse says no, and Ask to steer asks the owner for a feed row for an hour', () => {
-    const opened = teamScreenWith(pendingFeed)
-    const refused = Update.apply(Update.apply(opened, char('x')).model, char('x'))
-    const refuse = refused.commands[0]
-    assert.strictEqual(refuse?._tag, 'ScreenAction')
-    if (refuse?._tag !== 'ScreenAction') return
-    assert.deepStrictEqual(refuse.input, { request: 'req-1', allow: false, confirm: true })
-
-    // Ask to steer acts on a thread of the feed, not on a request: a row that names none says where to go instead.
-    const onRequest = Update.apply(Update.apply(opened, char('s')).model, char('s')).model
-    assert.include(
-      onRequest.overlay._tag === 'Screen' ? onRequest.overlay.error : '',
-      'Ask to steer acts on a team thread row',
-      'a row with no thread says where to go instead',
-    )
-    const onThread = Update.apply(Update.apply(atRowKey(opened, `thread:${threadResource}`), char('s')).model, char('s'))
-    const steer = onThread.commands[0]
-    assert.strictEqual(steer?._tag, 'ScreenAction')
-    if (steer?._tag !== 'ScreenAction') return
-    assert.strictEqual(steer.operation, 'team.steer.ask')
-    assert.deepStrictEqual(steer.input, { thread: threadResource, minutes: 60 })
   })
 
   live(
