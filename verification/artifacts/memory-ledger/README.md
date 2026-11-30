@@ -4,6 +4,9 @@ Run on 2026-11-29, 13:14–13:24 UTC, in the `gh11-memory-ledger` worktree off `
 `MacBookPro18,1` (Apple M1 Pro, 16 GB, macOS 26.5.1, Node 24.21.0, Bun 1.4.2, machine key
 `MacBookPro18,1-16gb-darwin-arm64`).
 
+A second attempt on 2026-11-30, in another worktree, is in [`2026-11-30-recheck.md`](2026-11-30-recheck.md): it
+reaches the same verdict and names the one-line fix that would let this machine record a baseline.
+
 **Verdict: the check skipped both times** — the committed `bench/memory/results/ledger.jsonl` holds no entry for this
 machine — so MEM1 is not proven here. A skip is not evidence (`verification/README.md`): what it proves is that the
 machine requirement is met and the baseline is not, and that is where the next step starts, not a pass.
