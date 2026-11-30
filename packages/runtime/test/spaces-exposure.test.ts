@@ -20,6 +20,13 @@ const spaces = [
   'spaces.page.restore',
   'spaces.page.move',
   'spaces.page.rename',
+  'spaces.media.put',
+  'spaces.search',
+  'spaces.pin',
+  'spaces.unpin',
+  'spaces.pins',
+  'spaces.link',
+  'spaces.watch',
 ] as const
 
 const removals = ['spaces.remove', 'spaces.page.remove'] as const
