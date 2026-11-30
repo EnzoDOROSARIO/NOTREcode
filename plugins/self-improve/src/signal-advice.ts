@@ -49,11 +49,18 @@ const parseVerdict = (text: string): SignalVerdict | undefined => {
 /** Default output budget: a verdict and one sentence, never a proposal. */
 const defaultAdviceTokens = 200
 
+/**
+ * How long one advice call may take. A judge that hangs is a judge that said nothing, and the classify step runs inside
+ * the call it observes, so the wait is bounded: the same 30 seconds the queue's flake advice gives its judge.
+ */
+const adviceTimeout = '30 seconds'
+
 /** Pure as far as it can be: the rule, the prompts and the one call a judge may make. */
 export class SignalAdvice {
   static readonly systemPrompt = systemPrompt
   static readonly promptOf = promptOf
   static readonly parseVerdict = parseVerdict
+  static readonly timeout = adviceTimeout
 
   /**
    * The one rule advice obeys: `near-miss` clears the classification, everything else leaves it. A classification that
@@ -76,7 +83,10 @@ export class SignalAdvice {
       if (input.classified === undefined) return undefined
       if (input.mode !== 'decide') return input.classified
       const answer = yield* Effect.exit(
-        input.judge({ system: systemPrompt, user: promptOf({ classification: input.classified, observation: input.observation }) }),
+        Effect.timeout(
+          input.judge({ system: systemPrompt, user: promptOf({ classification: input.classified, observation: input.observation }) }),
+          adviceTimeout,
+        ),
       )
       if (Exit.isFailure(answer)) return input.classified
       return SignalAdvice.demote({ classified: input.classified, verdict: parseVerdict(answer.value) })

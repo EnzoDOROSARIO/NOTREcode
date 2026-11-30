@@ -46,6 +46,7 @@ import {
 } from './contracts.ts'
 import { patternKindOf } from './patterns.ts'
 import { makeRetroWake, retroWakeMigrations } from './retro-wake.ts'
+import { SignalAdvice } from './signal-advice.ts'
 import { Friction } from './signals.ts'
 import { defaultThresholds, SelfImproveOptions } from './settings.ts'
 import { makeStore, migrations, type Store } from './store.ts'
@@ -212,6 +213,9 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       const collectors = options.collectors ?? {}
       const reviewOptions = options.review
       const review = reviewOptions?.enabled === true ? reviewOptions : undefined
+      // The judge `signalAdvice: 'decide'` asks: the review's model (or the review's default), one short answer per
+      // classification. Never called with the setting off, which is why turning it on is the only thing that spends.
+      const adviceJudge = SignalAdvice.judge({ model: reviewOptions?.model ?? defaultReviewModel })
       const ceilingMicros = reviewOptions?.dailyCeilingMicros
       const ignoredErrors = new Set(options.ignoreErrors ?? ['RunSuspended'])
       // Optional: the review then skips its duplicate-rule check, and apply names the workspace root when it has one.
@@ -241,7 +245,15 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             at: yield* Clock.currentTimeMillis,
           }
           yield* store.insertEvent(recorded)
-          const pattern = event.observation === undefined ? undefined : patternKindOf(event.observation)
+          const pattern =
+            event.observation === undefined
+              ? undefined
+              : yield* SignalAdvice.apply({
+                  mode: options.signalAdvice,
+                  classified: patternKindOf(event.observation),
+                  observation: event.observation,
+                  judge: adviceJudge,
+                })
           if (pattern !== undefined) yield* store.putPattern({ event: recorded, kind: pattern, runId: event.runId ?? null })
           if (retroWake !== undefined) yield* Effect.asVoid(retroWake.onRecorded(recorded.key))
           return recorded
@@ -258,7 +270,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       })
 
       /** Collectors never fail or slow the call they observe beyond one insert; a storage failure is logged. */
-      const quietly = (effect: Effect.Effect<unknown, unknown>) =>
+      const quietly = <R>(effect: Effect.Effect<unknown, unknown, R>) =>
         Effect.catchCause(Effect.asVoid(effect), cause => Effect.logWarning('self-improve: could not record a friction event', { cause: Cause.pretty(cause) }))
 
       const timedEach = contributeEach({
