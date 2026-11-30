@@ -262,15 +262,21 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
       list.push({ id: `${pluginId}/${spec.name}`, pluginId, spec })
       registered.set(operationId, list)
     }
-    const setups = yield* Effect.forEach(
-      plugins,
-      plugin =>
-        Effect.gen(function* () {
-          const scope = yield* Scope.make()
-          const exit = yield* BootTrace.phase('plugin setup', Effect.exit(runSetup(plugin, scope)), plugin.id)
-          return { plugin, scope, exit }
-        }),
-      { concurrency: 'unbounded' },
+    // Forked unbounded the setups overlap on one thread, so each `plugin setup` row also measured every other setup's
+    // synchronous CPU and its wait on the one SQLite connection. Under the trace they run one at a time (a row is its
+    // own time, and the rows add up to the `plugin setups` row that wraps them); untraced boots stay concurrent.
+    const setups = yield* BootTrace.phase(
+      'plugin setups',
+      Effect.forEach(
+        plugins,
+        plugin =>
+          Effect.gen(function* () {
+            const scope = yield* Scope.make()
+            const exit = yield* BootTrace.phase('plugin setup', Effect.exit(runSetup(plugin, scope)), plugin.id)
+            return { plugin, scope, exit }
+          }),
+        { concurrency: BootTrace.enabled() ? 1 : 'unbounded' },
+      ),
     )
     for (const { plugin, scope, exit } of setups) {
       if (Exit.isFailure(exit)) {
