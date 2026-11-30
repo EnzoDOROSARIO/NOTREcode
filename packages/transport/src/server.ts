@@ -7,10 +7,12 @@ import {
   CurrentInvocation,
   InvalidInput,
   type Invocation,
+  type InvokeOptions,
   Kernel,
   type KernelShape,
   OperationDenied,
   OperationFailed,
+  type PinRef,
   WireError,
 } from '@maocode/kernel'
 import { Cause, Deferred, Duration, Effect, FiberMap, Latch, Option, Queue, Ref, Schema, Stream } from 'effect'
@@ -119,6 +121,8 @@ interface Request {
   readonly operation: string
   readonly input: unknown
   readonly correlationId: string
+  /** The behavior the caller pins this call to (`InvokeOptions.pin`), absent for the current one. */
+  readonly pin: PinRef | undefined
 }
 
 const invocationOf = (dispatch: Dispatch, request: Request): Invocation => ({
@@ -249,13 +253,19 @@ const liveSession = (options: {
     }),
 })
 
+/**
+ * The kernel options a request carries. A pin travels as the caller sent it: the kernel decides whether it still serves
+ * that behavior, and refuses with `PlanDrift` when it does not, exactly as it does for a local caller.
+ */
+const pinOf = (request: Request): InvokeOptions | undefined => (request.pin === undefined ? undefined : { pin: request.pin })
+
 const invoke = (dispatch: Dispatch, request: Request) =>
   ownerEffect(
     dispatch,
     grantEffect(
       dispatch,
       exposed(dispatch, request.operation).pipe(
-        Effect.andThen(dispatch.kernel.invokeEncoded(request.operation, request.input)),
+        Effect.andThen(dispatch.kernel.invokeEncoded(request.operation, request.input, pinOf(request))),
         Effect.provideService(CurrentInvocation, invocationOf(dispatch, request)),
         Effect.provideService(CallerSession, dispatch.session),
         Effect.withSpan('operation invoke', { attributes: { operation: request.operation, participant: dispatch.authenticated.participant.id } }),
@@ -277,7 +287,7 @@ const elementsOf = (
   request: Request,
   prepared: { readonly operation: AnyOperation; readonly input: unknown },
 ): Stream.Stream<SharedElement, WireError> =>
-  dispatch.kernel.streamEncodedElements(request.operation, prepared.input).pipe(
+  dispatch.kernel.streamEncodedElements(request.operation, prepared.input, pinOf(request)).pipe(
     // Each element arrives with the cursor the kernel took from its typed value (`resume.cursor`), so the transport
     // never decodes an element it just encoded. An operation with no resume contract keeps the older shape: the cursor
     // in the element's own field. The JSON is made here, once, so every subscriber's frame reuses those bytes.
@@ -298,7 +308,8 @@ const stream = (dispatch: Dispatch, request: Request, cursor: string | undefined
  * says fanout is then shared: the transport passes the hub a key covering everything an element may depend on — the
  * operation, the resumed input, the caller, its scope, its owner flag and its grant — so subscribers share one run and
  * one encoding only when they would have received the same elements anyway. Every other read keeps its own source,
- * which is what a stream whose first element is a snapshot of what the subscriber must show needs.
+ * which is what a stream whose first element is a snapshot of what the subscriber must show needs. A pinned subscriber
+ * keeps its own source: the hub's key names no pin, so sharing one would hand it elements of another generation.
  */
 const sourceOf = (options: {
   readonly dispatch: Dispatch
@@ -311,7 +322,7 @@ const sourceOf = (options: {
   Stream.unwrap(
     Effect.gen(function* () {
       const prepared = yield* prepare(options.dispatch, options.request, options.cursor)
-      if (prepared.operation.fanout !== true) return elementsOf(options.dispatch, options.request, prepared)
+      if (prepared.operation.fanout !== true || options.request.pin !== undefined) return elementsOf(options.dispatch, options.request, prepared)
       const { participant, scope, owner } = options.dispatch.authenticated
       const key = streamKey({
         operation: options.request.operation,
@@ -579,6 +590,7 @@ const serveConnection = (options: {
       operation: frame.operation,
       input: frame.input,
       correlationId: frame.correlationId ?? `${options.connectionId}:${frame.id}`,
+      pin: frame.pin,
     })
     const fail = (id: string) => (error: WireError) => send({ _tag: 'Failure', id, error })
     // One payload per element, whatever the connection: the id and cursor are this subscriber's own.
@@ -796,7 +808,8 @@ const serveHttp = (options: {
     })
     const dispatch: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated }
     const session = liveSession({ dispatch, authenticate: options.authenticate, token })
-    const run = invoke({ ...dispatch, session }, { operation, input, correlationId })
+    // POST /invoke carries no options envelope, so an HTTP call runs current behavior: a durable caller pins over the frames.
+    const run = invoke({ ...dispatch, session }, { operation, input, correlationId, pin: undefined })
     const output = yield* handle === undefined ? run : tracked(handle, { requestId: correlationId, operation, kind: 'invoke', input }, run)
     return respond(200, output)
   }).pipe(
