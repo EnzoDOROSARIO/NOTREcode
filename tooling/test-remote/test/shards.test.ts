@@ -136,6 +136,51 @@ describe('the merged report', () => {
     assert.equal(merged.lines.at(-1), '[remote] 1/1 shards green')
   })
 
+  it('ends with a verdict table in plan order, whatever order the rows arrived in, naming where a shard moved from', () => {
+    const merged = mergeShardRuns({
+      project: 'acceptance',
+      runs: [run({ workerId: 'worker-b', index: 2, total: 2, reroutedFrom: 'worker-c' }), run({ workerId: 'worker-a', index: 1, total: 2 })],
+      unconnected: [{ workerId: 'worker-c', message: 'gone' }],
+    })
+    assert.deepEqual(
+      merged.lines.filter(line => line.startsWith('[remote] verdict') || line.startsWith('[remote]   ')),
+      [
+        '[remote] verdict for acceptance:',
+        '[remote]   shard  worker    moved from  result',
+        '[remote]   1/2    worker-a  -           green',
+        '[remote]   2/2    worker-b  worker-c    green',
+      ],
+    )
+  })
+
+  it('carries every verdict into the table: a timeout, an exit code, an unplaced shard, a doubled one and a hole', () => {
+    const merged = mergeShardRuns({
+      project: 'system',
+      runs: [
+        run({ workerId: 'worker-a', index: 1, total: 5, timedOut: true }),
+        run({ workerId: 'worker-b', index: 2, total: 5, exitCode: 7 }),
+        run({ workerId: 'worker-d', index: 4, total: 5 }),
+        run({ workerId: 'worker-e', index: 4, total: 5 }),
+      ],
+      failures: [{ shard: { index: 3, total: 5 }, workerId: 'worker-c', message: 'lost worker-c' }],
+    })
+    const cells = merged.lines
+      .filter(line => /^\[remote] {3}/.test(line) && !line.includes('shard  worker'))
+      .map(line =>
+        line
+          .replace('[remote]', '')
+          .trim()
+          .split(/\s{2,}/),
+      )
+    assert.deepEqual(cells, [
+      ['1/5', 'worker-a', '-', 'timed out'],
+      ['2/5', 'worker-b', '-', 'exit 7'],
+      ['3/5', 'worker-c', '-', 'unplaced'],
+      ['4/5', '-', '-', 'reported 2 times'],
+      ['5/5', '-', '-', 'missing'],
+    ])
+  })
+
   it('fails the run for a shard no worker could take, even when every other shard is green', () => {
     const merged = mergeShardRuns({
       project: 'system',

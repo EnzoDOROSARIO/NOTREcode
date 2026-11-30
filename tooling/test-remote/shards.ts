@@ -138,6 +138,33 @@ const coverageOf = (input: { readonly project: string; readonly runs: ReadonlyAr
   return { problems, total, verdicts }
 }
 
+/**
+ * One row per planned shard, in plan order, so the answer survives a log a person scrolls: what ran where, where a
+ * shard moved from, and what the run says about that shard. Padding is derived from the cells alone, so the same rows
+ * always print the same table.
+ */
+const verdictTable = (input: { readonly project: string; readonly verdicts: ReadonlyArray<ShardVerdict> }): ReadonlyArray<string> => {
+  const columns = ['shard', 'worker', 'moved from', 'result'] as const
+  const rows = input.verdicts.map(verdict => {
+    const shard = `${verdict.shard.index}/${verdict.shard.total}`
+    if (verdict._tag === 'green' || verdict._tag === 'red')
+      return {
+        shard,
+        worker: verdict.run.workerId,
+        'moved from': verdict.run.reroutedFrom ?? '-',
+        result: verdict._tag === 'green' ? 'green' : verdict.run.timedOut ? 'timed out' : `exit ${verdict.run.exitCode}`,
+      }
+    if (verdict._tag === 'unplaced') return { shard, worker: verdict.failure.workerId, 'moved from': '-', result: 'unplaced' }
+    if (verdict._tag === 'twice') return { shard, worker: '-', 'moved from': '-', result: `reported ${verdict.rows} times` }
+    return { shard, worker: '-', 'moved from': '-', result: 'missing' }
+  })
+  const cells = [{ shard: 'shard', worker: 'worker', 'moved from': 'moved from', result: 'result' }, ...rows]
+  const widths = columns.map(column => Math.max(...cells.map(cell => cell[column].length)))
+  const render = (cell: (typeof cells)[number]) =>
+    columns.map((column, at) => (at === columns.length - 1 ? cell[column] : cell[column].padEnd(widths[at] ?? 0))).join('  ')
+  return [`[remote] verdict for ${input.project}:`, ...cells.map(cell => `[remote]   ${render(cell)}`)]
+}
+
 const redName = (verdict: Exclude<ShardVerdict, { readonly _tag: 'green' }>) => {
   const shard = `shard ${verdict.shard.index}/${verdict.shard.total}`
   if (verdict._tag === 'red') return `${shard} on ${verdict.run.workerId}`
@@ -175,6 +202,7 @@ export const mergeShardRuns = (input: {
   const coverage = coverageOf({ project: input.project, runs: input.runs, failures })
   lines.push(...coverage.problems)
   const red = coverage.verdicts.filter(verdict => verdict._tag !== 'green')
+  if (coverage.verdicts.length > 0) lines.push(...verdictTable({ project: input.project, verdicts: coverage.verdicts }))
   if (coverage.total > 0 && red.length === 0) lines.push(`[remote] ${coverage.total}/${coverage.total} shards green`)
   else if (coverage.total > 0) lines.push(`[remote] ${red.length} of ${coverage.total} shards red: ${red.map(redName).join(', ')}`)
   const failedExit = input.runs.find(run => run.exitCode !== 0)?.exitCode
