@@ -8,6 +8,9 @@ import { Effect, FileSystem, Path } from 'effect'
  * plugin's package (`@maocode/budgets/cli/budgets`). A new hand-written file costs every `mao` boot and bypasses that
  * API, so adding one without a row here fails until the author moves it to the owning plugin — or records why the
  * bootstrap itself must keep it.
+ *
+ * Every reason starts with `keep:`: a row says what the bootstrap keeps and why, never that the file is still waiting for
+ * a move. A row that says the latter is a move this list would hide, and the move deletes it instead.
  */
 const coreCommands = {
   'chat.ts': 'keep: interactive turn loop (`mao chat`) is a REPL-family entry',
@@ -52,7 +55,11 @@ describe('core command files', () => {
         declared,
         'A new hand-written command in apps/cli/src/commands must move to the owning plugin: declare it in that plugin’s `maocode.cli` manifest and export a `defineCliCommand` module from `./cli/*`, so help never boots the plugin. Only the bootstrap commands stay here, each with its reason in apps/cli/test/core-commands.test.ts.',
       )
-      for (const [file, reason] of Object.entries(coreCommands)) assert.isAbove(reason.trim().length, 0, `${file} needs a reason`)
+      for (const [file, reason] of Object.entries(coreCommands))
+        assert.isTrue(
+          reason.startsWith('keep:'),
+          `${file} must open its reason with \`keep:\`: a row that says the file still moves to a plugin is a move this list hides, so delete the row when the move lands instead of recording it here`,
+        )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
