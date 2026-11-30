@@ -1,7 +1,12 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { OperationFailed, resolutionError } from '@maocode/kernel'
-import { Cause, Effect, Schema } from 'effect'
+import { Cause, Effect, Schema, type Scope } from 'effect'
 import { type CliFailure, cliErrors } from '../src/errors.ts'
+import { runMainIn, scratch } from './harness.ts'
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /**
  * What a person reads when a command fails (TRACKER G6): one sentence saying what went wrong, then the recovery path
@@ -183,5 +188,39 @@ describe('only --verbose shows the tag and the cause chain', () => {
     const loud = cliErrors.renderError(decodeError, { verbose: true })
     assert.include(loud.hint, 'tag: SchemaError')
     assert.notInclude(loud.message, 'SchemaError', 'the sentence stays plain')
+  })
+
+  /**
+   * The flag reaches the renderer where the failure happens — a command's `mapError` — not only where the printer holds
+   * it, so the printer reads `CliSettings.verbose` once, before the command runs, and every render of the invocation
+   * prints the same shape.
+   */
+  live(
+    'the failure printer reads --verbose once, so a command’s own failure prints its tag with the flag and nothing without it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const quiet = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', 'nope'] })
+        assert.strictEqual(quiet.exitCode, 4)
+        assert.match(quiet.stderr, /^error: ThreadNotFound \(thread nope\)$/m)
+        assert.notInclude(quiet.stderr, 'tag:', 'no internals without the flag')
+        const loud = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', 'nope', '--verbose'] })
+        assert.strictEqual(loud.exitCode, 4)
+        assert.match(loud.stderr, /^error: ThreadNotFound \(thread nope\)$/m, 'the sentence is the same at both settings')
+        assert.match(loud.stderr, /^tag: ThreadNotFound$/m, 'the tag is what the flag buys')
+      }),
+    20_000,
+  )
+})
+
+/**
+ * The unreadable-answer hint named `mao plugins update <first segment of the operation id>`, and `agent` is no plugin: a
+ * reader ran a command that cannot work. The owner is the exposed manifest's `origin`, and nothing else.
+ */
+describe('a hint names the plugin the manifest records, never a guess', () => {
+  it('does not read a plugin out of the operation id', () => {
+    const failure = cliErrors.renderError(new OperationFailed({ operationId: 'agent.tools', error: decodeError }))
+    assert.notInclude(failure.hint, 'plugins update agent', 'no plugin is called `agent`')
+    assert.include(failure.hint, 'mao doctor', 'and it still says what to run to find the version that answered wrong')
   })
 })
