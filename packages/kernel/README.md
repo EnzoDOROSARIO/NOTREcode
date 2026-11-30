@@ -264,14 +264,17 @@ The plan cache is per generation: invariant plans (no scope, no match) resolve o
 node packages/kernel/bench/invoke.ts 50000
 ```
 
-Measured on 2026-11-24, Apple M4 (10 cores), Node 24.11.1, `effect@4.1.5`:
+Measured on 2026-11-24, Apple M4 (10 cores), Node 24.11.1, `effect@4.1.5`; re-measured on 2026-11-30 on a development laptop, three rounds, median per row:
 
-| Workload                                                 | ns/call |
-| -------------------------------------------------------- | ------- |
-| Direct Effect call (no kernel)                           | 106     |
-| `kernel.invoke`, no contributions (direct plan)          | 783     |
-| `kernel.invoke`, `admit` + `around` + `finalize`         | 3,607   |
-| `kernel.invoke`, project-scoped impl (keyed plan lookup) | 1,228   |
+| Workload                                                 | M4 reference | M1 Pro, 2026-11-30  |
+| -------------------------------------------------------- | ------------ | ------------------- |
+| Direct Effect call (no kernel)                           | 106          | 122 (119–165)       |
+| `kernel.invoke`, no contributions (direct plan)          | 783          | 951 (950–962)       |
+| `kernel.invoke`, `admit` + `around` + `finalize`         | 3,607        | 3,438 (3,381–3,526) |
+| `kernel.invoke`, one detached observer                   | —            | 2,919 (2,889–2,940) |
+| `kernel.invoke`, project-scoped impl (keyed plan lookup) | 1,228        | 1,500 (1,461–1,513) |
+
+The M1 Pro column is the laptop this repo is developed on (macOS 26.5.1, Darwin 25.5.0, Node 24.11.1, `effect@4.1.5`), `node packages/kernel/bench/invoke.ts 50000` three times in a row, load average 5.3–5.7 before and after each round, no other bench running; the min–max spread is in parentheses. A laptop one generation behind the M4 reference lands within 1.25× on every kernel row (direct plan 1.2×, `admit` + `around` + `finalize` 0.95×, keyed lookup 1.2×), so nothing there needed a profile; the bare Effect call is the row the spread dominates (119–165 ns). The M4 run predates the observer row, hence the dash.
 
 Reading it: a direct plan costs one context read and one map lookup and is 7.4× a bare Effect call — cheap in absolute terms, not free. The earlier audit measured 118 / 797 / 1,275 / 3,353 ns on the same machine; expect run-to-run variance of a few percent, and do not compare across machines. Speed claims belong in this bench, not in tests.
 
