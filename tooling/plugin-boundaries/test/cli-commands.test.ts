@@ -6,10 +6,10 @@ import { CliCommands, type OffendingCommand } from '../cli-commands.ts'
 /** A command module of `apps/cli/src/commands`, named the way the check reads it. */
 const command = (name: string, lines: ReadonlyArray<string>) => ({ path: `commands/${name}`, text: lines.join('\n') })
 
-const entry = (file: string, plugin: string): OffendingCommand => ({ command: `commands/${file}`, plugin })
+const entry = (file: string, plugin: string): OffendingCommand => ({ command: `commands/${file}`, plugin, split: false })
 
 describe('cli commands', () => {
-  it('reports a module that imports one plugin’s operations and no CLI-core module, and keeps the modules that also wire the CLI', () => {
+  it('reports a module that calls one plugin’s operations whatever CLI-core module it also imports, and each plugin of a module that calls several', () => {
     const offenders = CliCommands.offenders({
       files: [
         // One plugin, nothing else: this command belongs in the plugin.
@@ -25,7 +25,10 @@ describe('cli commands', () => {
       ],
     })
     assert.deepStrictEqual(offenders.map(CliCommands.describe), [
-      'commands/a.ts imports only @maocode/drafts/contracts: a command with no CLI-core wiring belongs in the plugin (A1)',
+      'commands/a.ts imports @maocode/drafts/contracts: a command outside the CLI core belongs in the plugin (A1)',
+      'commands/b.ts imports @maocode/drafts/contracts: a command outside the CLI core belongs in the plugin (A1)',
+      'commands/c.ts imports @maocode/drafts/contracts beside another plugin’s: split it so each part moves into its plugin (A1)',
+      'commands/c.ts imports @maocode/runs/contracts beside another plugin’s: split it so each part moves into its plugin (A1)',
     ])
   })
 
