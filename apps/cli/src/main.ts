@@ -4,8 +4,11 @@
  * demand, so a build whose modules fail to load or evaluate still reaches the last-known-good fallback instead of a bare
  * stack trace (README "Last known good build"). If even the fallback cannot load (the breakage is in a chunk it
  * shares), the hint is printed without it. A bare `mao --version` answers here, loading no chunk; `--json --version`,
- * a build `mao-lkg` started and everything else take the full path.
+ * a build `mao-lkg` started and everything else take the full path. It also turns on Node's module compile cache before
+ * it loads its first chunk, for a source checkout only: there Node strips TypeScript and compiles every module on every
+ * run, and the cache drops most of that (`@maocode/host/compile-cache`).
  */
+import { enableCompileCache } from '@maocode/host/compile-cache'
 import { claimProcessName, titleProcess } from '@maocode/host/process-name'
 import { versionLabel } from './version.ts'
 
@@ -37,7 +40,46 @@ titleProcess(titleFromArgs(args))
 const launchedAsLkg = (globalThis.process?.env.MAOCODE_LKG_ID ?? '') !== ''
 /** The opt-in boot trace is armed here: its first row predates the runtime it measures (`start.ts`). */
 const bootTrace = (globalThis.process?.env.MAOCODE_BOOT_TRACE ?? '') === '1'
-if (args.length === 1 && args[0] === '--version' && !launchedAsLkg) console.log(`mao ${versionLabel}`)
+/** `mao --version` answers from argv and loads no module, so a compile cache would cost it a directory and save nothing. */
+const bareVersion = args.length === 1 && args[0] === '--version' && !launchedAsLkg
+
+/**
+ * Where this run keeps Node's module compile cache, or `undefined` where it must not enable one.
+ *
+ * From a source checkout Node strips TypeScript (amaro, compiled to wasm) and compiles every module on every run: 678 ms
+ * of strip in a `threads list`, 1 180 ms in a `mao tui`. The compile cache keeps the compiled bytes on disk keyed by each
+ * file's content hash, so it drops the strip and most of the compile and an edited file simply misses. It only covers
+ * modules compiled after the call, so it is enabled here, before the first chunk loads.
+ *
+ * A shipped bundle decides for itself and stays opt-in (`bench/perf-2026-11-27.md`, "What did not ship" §1): it defines
+ * `MAO_BUILD_ID`, and that is the whole test. Bun compiles its own way and has no such cache. `MAOCODE_COMPILE_CACHE=off`
+ * turns it off for a source run too, which is what a benchmark measuring the strip wants. The directory sits under the
+ * installation, so `rm -rf $MAOCODE_HOME/cache` clears it with everything else a run caches.
+ */
+const compileCacheDirectory = (): string | undefined => {
+  const env = globalThis.process?.env
+  if (env === undefined) return undefined
+  if (globalThis.MAO_BUILD_ID !== undefined) return undefined
+  const versions = globalThis.process?.versions
+  if (versions !== undefined && 'bun' in versions) return undefined
+  if (env.MAOCODE_COMPILE_CACHE === 'off') return undefined
+  const explicit = env.MAOCODE_HOME
+  if (explicit !== undefined && explicit !== '') return `${explicit}/cache/node-compile`
+  const home = env.HOME
+  if (home === undefined || home === '') return undefined
+  return `${home}/.maocode/cache/node-compile`
+}
+
+const compileCache = bareVersion ? undefined : compileCacheDirectory()
+if (compileCache !== undefined) {
+  // Before the first chunk loads: the cache only covers the modules compiled after this call.
+  enableCompileCache({ directory: compileCache })
+  // The opt-in trace names the directory a startup number read, so a profile says which cache it measured. It is written
+  // here rather than into the table: the table's own module loads with the runtime below, and loading it this early would
+  // time that load as the row.
+  if (bootTrace) console.error(`compile cache ${compileCache}`)
+}
+if (bareVersion) console.log(`mao ${versionLabel}`)
 // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
 // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead:
 // `mao __supervisor --home <MAOCODE_HOME>` (`@maocode/processes/supervisor/daemon`).
