@@ -1,0 +1,40 @@
+┌─ threads <n> ──────────────────┐┌─ the handoff brief drops the last line of every tool result ─────────────────────────┐
+│/ search                      ││ you                                                                                  │
+│  the handoff brief drops the…││  the handoff brief drops the last line of every tool result                          │
+│  the handoff brief drops the…││  ── Model scripted/default ──                                                        │
+│                              ││                                                                                      │
+│                              ││ default                                                                              │
+│                              ││  noted                                                                               │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Handoff · this thread · 2 ────────────────────────────────────────────────────────────┐              │
+│              │ › ⇢ summarize → default <at> · ⏎ opens it                                  │              │
+│              │   ◆ default             scripted/default · h hands off                                 │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │ [b] Preview the brief  [h] Hand off twice  [esc] close                                 │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>                esc close · ↑↓ move · tab section · enter open

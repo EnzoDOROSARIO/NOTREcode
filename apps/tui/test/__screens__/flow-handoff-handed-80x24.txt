@@ -1,0 +1,24 @@
+┌─ threads <n> ──────────┐┌─ the handoff brief drops the last line of every to… ─┐
+│/┌─ threads.handoff ────────────────────────────────────────────────────────┐ │
+│ │ summarize handoff → default                                              │ │
+│ │ thread <id>                              │ │
+│ │ New thread <id> holds the brief (697     │ │
+│ │ bytes, 0 message(s) left in the source); `mao chat                       │ │
+│ │ <id>` runs it.                           │ │
+│ │ ⏎ on the new row opens it                                                │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>  esc back · ↑↓ scroll

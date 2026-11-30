@@ -1,0 +1,24 @@
+┌─ threads <n> ──────────┐┌─ the handoff brief drops the last line of every to… ─┐
+│/ search              ││ you                                                  │
+│  the handoff brief d…││  the handoff brief drops the last line of every tool │
+│  the handoff brief d…││  result                                              │
+│                      ││  ── Model scripted/default ──                        │
+│ ┌─ Handoff · this thread · 2 ──────────────────────────────────────────────┐ │
+│ │ › ⇢ summarize → default <at> · ⏎ opens it                    │ │
+│ │   ◆ default             scripted/default · h hands off                   │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ press h again to run it · any other key cancels                          │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>       any key cancels
