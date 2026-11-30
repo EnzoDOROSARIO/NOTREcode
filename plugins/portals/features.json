@@ -218,6 +218,30 @@
           "test": "an agent acting for a manager opens a portal; an agent acting for a reader may not"
         }
       ]
+    },
+    {
+      "id": "publish",
+      "title": "Publish a portal at a public URL, and take it back",
+      "summary": "`portals.publish` runs the tunnel command in `portals.publish.command` (off until set) with `{url}` replaced by the portal's own loopback URL, records the https URL it prints on the portal and in the audit trail, and asks for a person's approval before it exposes anything; `portals.unpublish`, closing or expiring the portal stops the tunnel, and a one-shot command process refuses to publish at all.",
+      "surfaces": ["server"],
+      "operations": ["portals.publish", "portals.unpublish"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/publish.test.ts",
+          "test": "exposes a portal through the tunnel command, and close stops the tunnel"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/publish.test.ts",
+          "test": "unpublish stops the tunnel and leaves the portal open for its thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/publish.test.ts",
+          "test": "off until portals.publish.command is set"
+        }
+      ]
     }
   ]
 }
