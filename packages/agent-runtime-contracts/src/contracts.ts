@@ -209,6 +209,11 @@ export interface ExternalProtocol {
   readonly args: (input: ExternalProtocolArgs) => ReadonlyArray<string>
   /** The line to write to stdin and then close, or null when the prompt goes in the arguments. */
   readonly stdin: (prompt: string) => string | null
+  /**
+   * The CLI is a long-lived server that takes each turn as a request on its input (Codex's app-server), so the prompt is
+   * in neither `args` nor `stdin` and the runtime drives the turn through that protocol's own session runner.
+   */
+  readonly promptOnSession?: true
   /** A model label for usage when the CLI reports none. */
   readonly defaultModel: string
   /** Decodes one stdout line. None for non-JSON and shapes this protocol does not know. */

@@ -38,7 +38,8 @@ export interface ProtocolCase {
 
 /**
  * What any `ExternalProtocol` must satisfy, whatever CLI it speaks: a registry resolves it by id and refuses an id
- * nothing registered by name, one turn carries the prompt in its arguments or on stdin, and a line it does not know is
+ * nothing registered by name, one turn carries the prompt in its arguments or on stdin (or only on the session it
+ * declares), and a line it does not know is
  * not an event. A third-party adapter runs these before wiring its CLI in; `@maocode/agent-runtimes` is the runtime
  * that then drives it.
  */
@@ -54,13 +55,15 @@ export const protocolCases: ReadonlyArray<ProtocolCase> = [
     },
   },
   {
-    name: 'one turn carries the prompt in its arguments or on stdin',
+    name: 'one turn carries the prompt in its arguments or on stdin, or only on the session it declares',
     verify: protocol => {
       const args = protocol.args({ prompt: 'hello', sessionId: null, fullAccess: false })
       const stdin = protocol.stdin('hello')
+      const carried = args.includes('hello') || (stdin !== null && stdin.includes('hello'))
+      // A session protocol sends the prompt as a request on the running server: it must not also start a process with it.
       return {
-        ok: args.includes('hello') || (stdin !== null && stdin.includes('hello')),
-        observed: { args, stdin },
+        ok: protocol.promptOnSession === true ? !carried : carried,
+        observed: { args, stdin, promptOnSession: protocol.promptOnSession ?? false },
       }
     },
   },

@@ -25,6 +25,7 @@ import {
 import { ExternalThreadHistory } from './history.ts'
 import { publishAgentOsc } from './notification.ts'
 import { runExternalProcess } from './process.ts'
+import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 import { runRemoteExternalProcess } from './remote-process.ts'
 
@@ -401,8 +402,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             }
             // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
             const host = leased.host
-            const outcome = yield* host === undefined || host === 'local'
-              ? Effect.map(runExternalProcess(deps.spawner, request), ran => ({ ...ran, ranOn: 'local' }))
+            const local = host === undefined || host === 'local'
+            if (!local && deps.protocol.promptOnSession === true)
+              return yield* new ExternalAgentFailure({
+                message: `${deps.protocol.id} keeps a server per thread, which a worker cannot run for this turn (account ${leased.account ?? 'none'} lives on ${host})`,
+                hint: 'Run this account on the machine that serves maocode, or name the codex runtime (codex exec) for an account that lives on a worker.',
+              })
+            const run = deps.protocol.promptOnSession === true ? runCodexAppServerTurn : runExternalProcess
+            const outcome = yield* local
+              ? Effect.map(run(deps.spawner, request), ran => ({ ...ran, ranOn: 'local' }))
               : runRemoteExternalProcess({ ...request, workerId: host, workspace: root.root })
             // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
             if (report !== undefined && exportDir !== null && (host === undefined || host === 'local'))

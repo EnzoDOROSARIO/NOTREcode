@@ -1,9 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop'
 import type { ExternalEvent } from '@maocode/agent-runtime-contracts'
+import { Kernel } from '@maocode/kernel'
 import { Effect, FileSystem, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { builtinProtocols, codexAppServerProtocol, codexAppServerThread, type CodexAppServerSession } from '../src/protocols.ts'
+import { messagesOf, scratch, session, sessionMarkers, textOf, threadWith } from './harness.ts'
 
 /**
  * The recorded shapes of `codex app-server` (`plugins/ai-accounts/src/drivers.ts:328`,
@@ -210,4 +213,43 @@ describe('codex app-server protocol', () => {
     assert.strictEqual(codexAppServerProtocol.binary, 'codex')
     assert.deepStrictEqual(codexAppServerProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), ['app-server'])
   })
+})
+
+describe('codex app-server: a runtime that names the protocol', () => {
+  live('a turn reaches the server as turn/start and its answer lands in the thread', () =>
+    Effect.flatMap(scratch, dirs =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const fixture = yield* fixtureOf(path)
+        return yield* session(
+          {
+            ...dirs,
+            mode: 'protocols',
+            providers: [
+              {
+                definition: {
+                  id: 'codex-app',
+                  description: 'Codex through its app-server.',
+                  protocol: 'codex-app-server',
+                  binary: process.execPath,
+                  args: [fixture],
+                },
+                protocols: [],
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('hello app-server')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex-app', wait: true })
+            assert.strictEqual(started.state, 'completed')
+            const messages = yield* messagesOf(threadId)
+            // The fake answers with what it received: the prompt on a `turn/start`, on the thread `thread/start` opened.
+            assert.match(textOf(messages), /prompt:[^]*hello app-server[^]*thread:thr_1 threads:1 resumes:0 turn:1/)
+            assert.deepStrictEqual(sessionMarkers(messages), ['thr_1'])
+          }),
+        )
+      }),
+    ),
+  )
 })

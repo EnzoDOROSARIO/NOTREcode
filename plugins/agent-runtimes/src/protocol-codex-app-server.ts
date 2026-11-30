@@ -1,6 +1,7 @@
 import { codexProtocolId, ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from '@maocode/agent-runtime-contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import type { ProcessRequest } from './process.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 
 /**
@@ -212,6 +213,7 @@ export const codexAppServerProtocol: ExternalProtocol = {
   defaultModel: 'codex',
   args: () => ['app-server'],
   stdin: () => null,
+  promptOnSession: true,
   parseLine: line =>
     Option.flatMap(jsonOf(line), json => Option.flatMap(decodeServerMessage(json), message => Option.fromNullishOr(notificationEvents(message)))),
 }
@@ -427,3 +429,46 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
     }),
     session => session.stop,
   )
+
+/**
+ * One runtime turn on the thread's app-server, in the shape `runExternalProcess` returns: the server opens (or resumes
+ * the stored thread), answers the turn's `turn/start`, and stops with the turn. A server killed by a cancel ends the turn
+ * as a signal, which the run settles as cancelled instead of failed.
+ */
+export const runCodexAppServerTurn = <E>(
+  spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
+  request: ProcessRequest<E>,
+): Effect.Effect<
+  { readonly exitCode: number | null; readonly signal: string | null; readonly stderr: string; readonly unhandledLines: number; readonly events: number },
+  E | ExternalAgentFailure
+> =>
+  Effect.gen(function* () {
+    const killed = yield* Ref.make(false)
+    const events = yield* Ref.make(0)
+    const turn = Effect.scoped(
+      Effect.gen(function* () {
+        const server = yield* codexAppServerThread({
+          spawner,
+          binary: request.binary,
+          extraArgs: request.extraArgs,
+          cwd: request.cwd,
+          environment: request.environment,
+          model: request.model,
+          threadId: request.sessionId,
+          register: kill => request.register(Effect.andThen(Ref.set(killed, true), kill)),
+          unregister: request.unregister,
+        })
+        yield* Stream.runForEach(server.turn(request.prompt), event =>
+          Effect.andThen(
+            Ref.update(events, count => count + 1),
+            request.onEvents([event]),
+          ),
+        )
+      }),
+    )
+    const stopped = yield* turn.pipe(
+      Effect.as(false),
+      Effect.catchTag('ExternalAgentFailure', error => Effect.flatMap(Ref.get(killed), wasKilled => (wasKilled ? Effect.succeed(true) : Effect.fail(error)))),
+    )
+    return { exitCode: stopped ? null : 0, signal: stopped ? 'SIGTERM' : null, stderr: '', unhandledLines: 0, events: yield* Ref.get(events) }
+  })
