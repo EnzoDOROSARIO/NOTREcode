@@ -4,7 +4,7 @@
 │                      ││  ── Model scripted/default ──                        │
 │                      ││  ▸ questions.ask question=Which database … … running │
 │                      ││                                                      │
-│                      ││ ❓ Agent asks                                         │
+│                      ││ ❓ Agent asks                                        │
 │                      ││ Which database should the queue use?                 │
 │                      ││ ○ [1] SQLite — the file already on disk              │
 │                      ││ ○ [2] Postgres                                       │
