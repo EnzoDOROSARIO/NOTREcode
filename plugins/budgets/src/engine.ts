@@ -502,8 +502,11 @@ export const makeEngine = (options: EngineOptions) => {
         const over = next > 0 ? spent + next > budget.limit : spent >= budget.limit
         if (!over) continue
         if (attribution.rootRun !== null && (yield* store.hasRunOverride({ budgetId: budget.id, rootRun: attribution.rootRun }))) continue
-        // Starting a turn or a program spends nothing itself: an override is used by the model call it leads to.
-        if (next === 0 ? yield* hasOverride(budget.id, key) : yield* store.consumeOverride({ budgetId: budget.id, subject: key })) continue
+        // A model call spends against every metric, including the two no estimate can size (a subscription's quota and a
+        // run tree's clock), so it spends the override. Starting a turn or a program spends nothing itself: it only
+        // checks that an override exists, and the model call it leads to spends it.
+        const spends = next > 0 || operationId === 'models.invoke'
+        if (spends ? yield* store.consumeOverride({ budgetId: budget.id, subject: key }) : yield* hasOverride(budget.id, key)) continue
         const reason = `${describeSpend(budget, key, spent)}${next > 0 ? `; this call needs about ${next}${BudgetWindows.unit(budget)}` : ''}. ${recovery(budget)}`
         const now = yield* Clock.currentTimeMillis
         if (attribution.runId !== null && operationId !== 'triggers.admit')

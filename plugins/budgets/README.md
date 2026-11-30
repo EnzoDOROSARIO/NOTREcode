@@ -104,7 +104,10 @@ who gets an alert for an installation or project budget; a scoped budget always 
 2. **Mechanism over policy.** Thresholds and the over-limit verdict are fields of each budget; another plugin can
    replace the guard (`budgets/spend`) or add actions by observing `budgets.*` and `runs.pause`.
 3. **An override is a one-shot approval on the budget, not a kernel grant.** A kernel `ApprovalGrant` covers one exact
-   input; a retried model step has a new prompt, so the allowance is counted per budget and subject instead.
+   input; a retried model step has a new prompt, so the allowance is counted per budget and subject instead. The model
+   call that uses it spends it whatever its estimate: a subscription's quota and a run tree's clock cannot be sized, and
+   the call still spends the allowance. Starting a turn or a program only checks that one exists, and the model call it
+   leads to spends it.
 4. **Fail closed.** If spend cannot be read the guard denies with a recovery hint.
 5. **Defining a budget is the opt-in.** A built-in may declare `enabledWhen(config)` (`@maocode/runtime`); budgets is
    on when its config defines a budget, and `mao budgets set` enables it before storing the first one. An explicit
