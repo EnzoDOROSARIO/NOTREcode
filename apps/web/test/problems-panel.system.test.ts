@@ -26,12 +26,19 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const prompt = 'Write the two files'
 
+/**
+ * `src/a.ts` as the turn writes it, and as this test rewrites it between the two captures: the error moves down a line,
+ * so the refreshed row is only on screen if Refresh read the workspace again.
+ */
+const wroteA = 'const a = BOOM\n'
+const rewrittenA = '// moved down one line\nconst a = BOOM\n'
+
 /** One turn writes both files; the fixture server reports `BOOM` as an error and `warn` as a warning. */
 const script = JSON.stringify([
   {
     match: prompt,
     toolCalls: [
-      { name: 'fs_write', params: { path: 'src/a.ts', content: 'const a = BOOM\n' } },
+      { name: 'fs_write', params: { path: 'src/a.ts', content: wroteA } },
       { name: 'fs_write', params: { path: 'src/b.ts', content: 'warn here\nconst b = 1\n' } },
     ],
   },
@@ -126,6 +133,10 @@ const clickOn = (page: Page, selector: string) => Effect.promise(() => page.loca
 /** A row's words on one line: the browser's `innerText` breaks a flex row into a line per span. */
 const lineOf = (page: Page, selector: string) => Effect.map(text(page, selector), shown => shown.replace(/\s+/gu, ' ').trim())
 
+/** Waits for the row at `selector` to read `wanted`, bounded: a read that never lands names the words it missed. */
+const seeLine = (page: Page, selector: string, wanted: string) =>
+  Effect.promise(() => page.locator(selector, { hasText: wanted }).first().waitFor({ state: 'visible', timeout: 60_000 }))
+
 describe('Problems panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -194,11 +205,17 @@ describe('Problems panel', () => {
 
             if (viewport.touch === true) yield* seeTouchTarget(page, '[data-problems-action="refresh"]')
 
+            // The workspace changes under the panel: the next capture's row is only on screen if Refresh re-read the file.
+            yield* fs.writeFileString(path.join(project, 'src/a.ts'), rewrittenA)
+
             // Refresh re-reads: the rows leave while the read runs and come back, without a reload.
             yield* clickOn(page, '[data-problems-action="refresh"]')
-            yield* seeVisible(page, inFile('src/a.ts', 'error'), 60_000)
-            assert.strictEqual(yield* lineOf(page, inFile('src/a.ts', 'error')), '1:1 error boom here')
+            yield* seeLine(page, inFile('src/a.ts', 'error'), '2:1 error boom here')
+            assert.strictEqual(yield* lineOf(page, inFile('src/a.ts', 'error')), '2:1 error boom here')
             yield* paths.shoot(page, `${viewport.name}-problems-02-refreshed.png`)
+
+            // Back to what the turn wrote: the next viewport starts from the same workspace, not from the rewrite.
+            yield* fs.writeFileString(path.join(project, 'src/a.ts'), wroteA)
 
             yield* Effect.promise(() => page.close())
           }
