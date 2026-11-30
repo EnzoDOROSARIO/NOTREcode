@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, HashMap, Option, Ref } from 'effect'
+import { Clock, Effect, HashMap, Option, Ref } from 'effect'
 import { daemonEnvironment } from './environment.ts'
 
 /** What a terminal reported about itself when it opened a session: shown by `server.info`, never used to authenticate. */
@@ -38,16 +38,11 @@ interface SessionState {
 }
 
 /**
- * What chunk C's `shell.environment` implementation reads: a thread's bound terminal environment, or the allowlist-only
- * environment of the session that booted a project. Provided by the daemon's project runtimes from `SessionRegistry`.
+ * What the `shell.environment` implementation reads: a thread's bound terminal environment, or the allowlist-only
+ * environment of the session that booted a project. The tag is `@maocode/runtime-contracts`' because the implementation
+ * is a plugin's: the daemon provides it here, from `SessionRegistry`.
  */
-export class SharedServerEnvironment extends Context.Service<
-  SharedServerEnvironment,
-  {
-    readonly envFor: (thread: string | undefined) => Option.Option<Readonly<Record<string, string>>>
-    readonly projectEnv: (project: string | undefined) => Option.Option<Readonly<Record<string, string>>>
-  }
->()('maocode/shared-server/SharedServerEnvironment') {}
+export { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
 
 export interface SessionRegistryShape {
   /** Records a terminal and returns its session id; the first session for a project fixes that project's tools fallback. */

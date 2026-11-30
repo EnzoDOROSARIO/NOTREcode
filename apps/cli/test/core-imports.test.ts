@@ -43,16 +43,13 @@ const pluginNames = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directories = yield* fs.readDirectory(path.join(root, 'plugins'))
-  const names = yield* Effect.forEach(
-    directories,
-    directory =>
-      Effect.gen(function* () {
-        const file = path.join(root, 'plugins', directory, 'package.json')
-        if (!(yield* fs.exists(file))) return undefined
-        const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(manifestName)))
-        return manifest.name
-      }),
-    { concurrency: 'inherit' },
+  const names = yield* Effect.forEach(directories, directory =>
+    Effect.gen(function* () {
+      const file = path.join(root, 'plugins', directory, 'package.json')
+      if (!(yield* fs.exists(file))) return undefined
+      const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(manifestName)))
+      return manifest.name
+    }).pipe(Effect.orDie),
   )
   return new Set(names.filter((name): name is string => name !== undefined))
 })
@@ -68,7 +65,7 @@ const guardedFiles = Effect.gen(function* () {
     'apps/cli/src/profile.ts',
     'apps/cli/src/runtime.ts',
   ]
-})
+}).pipe(Effect.orDie)
 
 describe('the CLI core names no plugin', () => {
   it.effect('the shared server, the profile and the runtime import packages, never a plugin implementation', () =>
@@ -83,7 +80,7 @@ describe('the CLI core names no plugin', () => {
           return specifiersIn(source)
             .filter(entry => !allowed(entry.specifier, plugins))
             .map(entry => `${file}:${entry.line} names ${entry.specifier}, which a plugin package owns`)
-        }),
+        }).pipe(Effect.orDie),
       )
       assert.deepStrictEqual(
         offenders.flat(),

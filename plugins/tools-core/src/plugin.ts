@@ -1,6 +1,7 @@
 import { Host } from '@maocode/host'
 import { contribute, definePlugin } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
+import { Effect, Option } from 'effect'
 import { shellEnvironment, toolOperations, workspaceRoot } from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
 import { fsContributions } from './fs-tools.ts'
@@ -8,6 +9,7 @@ import { defaultLimits, type ToolLimits } from './limits.ts'
 import { makeReadLedger } from './read-ledger.ts'
 import { type ResolvedSandbox, resolveSandbox, type SandboxOptions } from './sandbox-settings.ts'
 import { sandboxContributions } from './sandbox.ts'
+import { sharedServerEnvironment } from './shared-server-environment.ts'
 import { type ShellOptions, shellContributions } from './shell.ts'
 import { makeResolver, Workspace } from './workspace.ts'
 
@@ -53,6 +55,18 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
             return { env: Object.fromEntries(Object.entries(env).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))) }
           }),
       })
-      return [root, ...files, ...shell, ...sandboxed, environment, ...(changed?.contributions ?? [])]
+      // A kernel the shared server booted reads its sessions: the terminal a thread is bound to answers instead of this
+      // process's environment. Every other kernel (a one-shot command, the dev app, a test) has no shared server, so the
+      // process environment is the only answer and nothing is added.
+      const sessions = yield* Effect.serviceOption(SharedServerEnvironment)
+      return [
+        root,
+        ...files,
+        ...shell,
+        ...sandboxed,
+        environment,
+        ...(Option.isSome(sessions) ? [sharedServerEnvironment(sessions.value)] : []),
+        ...(changed?.contributions ?? []),
+      ]
     }),
   })

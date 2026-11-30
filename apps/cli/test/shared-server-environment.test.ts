@@ -2,12 +2,11 @@ import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@maocode/host'
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Effect, FileSystem, Layer, Option } from 'effect'
 import { daemonEnvironment } from '../src/shared-server/environment.ts'
-import { environmentPlugin } from '../src/shared-server/environment-plugin.ts'
-import { SharedServerEnvironment } from '../src/shared-server/sessions.ts'
 
 const agentIn = (scope: { readonly thread?: string; readonly project?: string }): Invocation => ({
   participant: { id: 'claude', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
@@ -41,7 +40,7 @@ const runtime = (service: Layer.Layer<SharedServerEnvironment>) =>
     const fs = yield* FileSystem.FileSystem
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'shared-server-environment-' })
     const services = Layer.mergeAll(Workspace.layer(root), ShellJobs.layer, service)
-    return yield* makeKernel([toolsCorePlugin(), environmentPlugin]).pipe(Effect.provide(services))
+    return yield* makeKernel([toolsCorePlugin()]).pipe(Effect.provide(services))
   }).pipe(Effect.provide(NodeServices.layer))
 
 describe('shared server shell.environment', () => {

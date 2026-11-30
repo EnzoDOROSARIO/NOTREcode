@@ -13,6 +13,7 @@
     "./profile": "./src/profile.ts",
     "./secret-backends": "./src/secret-backends.ts",
     "./secrets": "./src/secrets.ts",
+    "./shared-server": "./src/shared-server.ts",
     "./settings": "./src/settings.ts",
     "./usage": "./src/usage.ts"
   },

@@ -1,4 +1,4 @@
-import { Kernel, type KernelShape, type Plugin, definePlugin } from '@maocode/kernel'
+import { Kernel, type KernelShape } from '@maocode/kernel'
 import { type MountedApp, Runtime, type RuntimeShape } from '@maocode/runtime'
 import { layerStaticTokens, makeTransportApp } from '@maocode/transport'
 import {
@@ -23,7 +23,6 @@ import {
 } from 'effect'
 import { type PlatformServices, cliRuntimeLayer } from '../profile.ts'
 import { loadScriptedTurns } from '../scripted.ts'
-import { environmentPlugin } from './environment-plugin.ts'
 import { SharedServerEnvironment, type SessionRegistryShape } from './sessions.ts'
 import { type ProjectRuntimeInfo, type SharedServerHost, SharedServerRefused, sharedServerExposure, sharedServerPlugin } from './server-plugin.ts'
 
@@ -279,17 +278,6 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
     const boot = (project: string): Effect.Effect<Entry, ProjectRefused, PlatformServices | Stdio.Stdio | Terminal.Terminal> =>
       Effect.gen(function* () {
         const plugin = sharedServerPlugin({ project, sessions: options.sessions, host })
-        // The environment plugin reads the daemon's registry: its setup runs here, so bind the service to this boot
-        // instead of widening the runtime's declared services (`RuntimeServices` is the runtime's, not one entry point's).
-        const boundEnvironment: Plugin<never> = definePlugin({
-          id: environmentPlugin.id,
-          version: environmentPlugin.version,
-          operations: environmentPlugin.operations ?? [],
-          setup: Effect.provideService(environmentPlugin.setup, SharedServerEnvironment, {
-            envFor: options.sessions.envFor,
-            projectEnv: options.sessions.projectEnv,
-          }),
-        })
         const scope = yield* Scope.fork(daemonScope)
         // Read per boot, not at daemon start: `mao server reload <project>` is the one action that applies an edited script.
         const scripted = yield* loadScriptedTurns.pipe(
@@ -304,8 +292,9 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
           project,
           pluginLoad: 'config',
           mode: 'local',
-          // The project's own kernel answers `shell.environment` per thread: the daemon serves many terminals at once.
-          plugins: [plugin, boundEnvironment],
+          // The project's own kernel answers `shell.environment` per thread (the tools plugin reads the sessions this boot
+          // provides below): the daemon serves many terminals at once.
+          plugins: [plugin],
           scriptedTurns: scripted?.turns,
           scriptedModel: scripted?.model,
         })
