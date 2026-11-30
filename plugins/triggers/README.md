@@ -55,6 +55,12 @@ default agent's allowlist.
 | `github.pr` | `repo`, `number`, `every?`, `events?` (merged, closed, reopened, review, checks, comment, push), `gh?` | `pr:<repo>#<n>:<event>:<detail>`      |
 | `plugin`    | `on` (`Reloaded`/`Kept`/`Reverted`, at least one), `plugin?` (one plugin id)                           | `plugin:<seq>`                        |
 
+`github.pr` names its events in `events?`. A `checks` event is keyed by the head it settled for
+(`pr:acme/app#12:checks:b2:passing`), so a push whose checks finish before the next poll fires it even when the result
+matches the previous head; a rollup still running (`state: PENDING`, or a `status` other than `COMPLETED`) fires nothing,
+and a legacy commit `StatusContext` (`state: SUCCESS | FAILURE | ERROR | PENDING`, no `status`/`conclusion`) counts like a
+check run's `conclusion`.
+
 ### Actions
 
 `Wake { threadId, message?, agent?, model? }` posts the (templated) message as the trigger and runs `agent.run` with the
@@ -168,6 +174,7 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    the agent with the message and disables itself; every `wake … on …` expansion and its invalid forms.
 4. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact; an open REPL fires a due timer). Web: `apps/web/test/wake-menu.system.test.ts` (header menu, desktop and phone screenshots `apps/web/artifacts/*-wake-*.png`).
 5. `plugin-source.test.ts`: `triggers.sources` lists the `plugin` source with its config JSON Schema, and `triggers.check` refuses an unknown or empty `on` and `plugin` beside `Kept` alone; a `Reverted` outcome fires once and a `Reloaded` one only when watched; an outcome older than the trigger's `createdAt` never fires it; a restart from the cursor skips what it handled while a newer history entry still fires across processes; `plugin` narrows to the outcomes that name it.
+6. `github-pr.test.ts`: `github.pr` driven by a fake `gh` in a temp dir (no real GitHub) — a new head whose checks already finished fires `checks` for that head beside `push`, a legacy `StatusContext` `state` lands in the same aggregate, and a head still running fires only `push` until its checks settle.
 
 ## Open
 
