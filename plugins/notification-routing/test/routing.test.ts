@@ -341,6 +341,23 @@ describe('notification preferences', () => {
     ),
   )
 
+  it.effect("lets the rule naming a kind's own namespace outrank a wilder namespace written after it", () =>
+    scenario({}, ({ route, store }) =>
+      Effect.gen(function* () {
+        yield* store.saveRule({ principal: bobPrincipal, rule: rule({ kind: 'runs.failure.*', decision: 'enabled' }), at: 1 })
+        yield* store.saveRule({ principal: bobPrincipal, rule: rule({ kind: 'runs.*', decision: 'muted' }), at: 2 })
+        // The narrow rule names `runs.failure`, so it wins even though the broad mute is newer.
+        assert.deepStrictEqual(channelsOf(yield* route({ request: request({ kind: 'runs.failure.tools', channels: ['desktop'] }) })), [
+          { channel: 'desktop', decision: 'deliver', reason: 'preference' },
+        ])
+        // Every kind the narrow rule does not name keeps the broad mute.
+        assert.deepStrictEqual(channelsOf(yield* route({ request: request({ kind: 'runs.done', channels: ['desktop'] }) })), [
+          { channel: 'desktop', decision: 'suppress', reason: 'mute' },
+        ])
+      }),
+    ),
+  )
+
   it.effect('refuses a selector or a quiet window that could never match', () =>
     scenario({}, ({ kernel }) =>
       Effect.gen(function* () {
