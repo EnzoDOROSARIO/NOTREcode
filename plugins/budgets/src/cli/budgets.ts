@@ -4,7 +4,6 @@ import {
   BudgetScope,
   BudgetWindow,
   type BudgetEntry,
-  type BudgetState,
   type BudgetStatus,
   budgetMetrics,
   budgetScopes,
@@ -121,7 +120,7 @@ const thresholdsCell = (budget: Budget) => `alert ${budget.alertPercent ?? 80}% 
 const metricCell = (budget: Budget) => `${budget.metric}${budget.account === undefined ? '' : `@${budget.account}`}`
 
 /** What a state means, in the shared vocabulary's roles: the glyph repeats the word instead of replacing it. */
-const stateRole = (state: BudgetState): 'ok' | 'warning' | 'error' => (state === 'ok' ? 'ok' : state === 'alert' ? 'warning' : 'error')
+const stateRole = (state: BudgetStatus['state']): 'ok' | 'warning' | 'error' => (state === 'ok' ? 'ok' : state === 'alert' ? 'warning' : 'error')
 
 /**
  * What each budget counts, what it has spent of it, and when the window rolls over. Both reads of this group draw it, so
