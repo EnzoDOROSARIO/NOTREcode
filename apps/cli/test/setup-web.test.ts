@@ -5,7 +5,7 @@ import { Base64 } from 'effect/encoding'
 import { setupAssetsPlugin, SetupAssetMap } from '../setup-assets.ts'
 import { decodeEmbeddedSetupAssets, loadSetupAssets } from '../src/commands/setup-bridge-assets.ts'
 import { makeSetupBridge } from '../src/commands/setup-bridge.ts'
-import { setupLinkLines } from '../src/commands/setup-web.ts'
+import { builderSource, setupLinkLines } from '../src/commands/setup-web.ts'
 import { servedContentType, servedFile } from '../src/served-assets.ts'
 import { runCliIn, scratch } from './harness.ts'
 
@@ -312,3 +312,10 @@ describe.skipIf(setupAppBuilt)('mao setup --web --page app', () => {
     30_000,
   )
 })
+
+it.effect('serves the embedded builder when the checkout has no docs site', () =>
+  Effect.sync(() => {
+    assert.strictEqual(builderSource({ app: { source: 'binary', files: new Map([['/builder/index.html', new Uint8Array()]]) }, siteBuilt: false }), 'embedded')
+    assert.isUndefined(builderSource({ app: { source: 'binary', files: new Map() }, siteBuilt: false }))
+  }),
+)
