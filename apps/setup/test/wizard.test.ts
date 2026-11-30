@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
-import type { DiscoverEntry } from '@maocode/discover-ui/catalog'
+import type { DiscoverEntry, JsonValue } from '@maocode/discover-ui/catalog'
 import type { SetupSnapshot } from '@maocode/discover-ui/adapters'
-import type { ViewChild } from '@maocode/discover-ui/view'
+import type { ViewChild, ViewElement } from '@maocode/discover-ui/view'
 import type { SetupLogins } from '../src/bridge-client.ts'
 import { SetupFlow, type WizardData, type WizardState } from '../src/wizard.ts'
 
@@ -43,6 +43,22 @@ const actions = (node: ViewChild): ReadonlyArray<string> =>
     ? []
     : [...(node.attributes?.['data-action'] === undefined ? [] : [String(node.attributes['data-action'])]), ...(node.children ?? []).flatMap(actions)]
 
+const elements = (node: ViewChild): ReadonlyArray<ViewElement> => (typeof node === 'string' ? [] : [node, ...(node.children ?? []).flatMap(elements)])
+
+/** Every list row as one line, so a test reads a change the way a person does. */
+const rows = (node: ViewChild): ReadonlyArray<string> =>
+  elements(node)
+    .filter(element => element.tag === 'li')
+    .map(row => texts(row).join(' '))
+
+/** The JSON dumps a reader can see without opening anything: nothing outside a folded `details` counts. */
+const looseJson = (node: ViewChild, folded = false): ReadonlyArray<string> => {
+  if (typeof node === 'string') return []
+  const inside = folded || node.tag === 'details'
+  const here = node.tag === 'pre' && !inside ? [texts(node).join(' ')] : []
+  return [...here, ...(node.children ?? []).flatMap(child => looseJson(child, inside))]
+}
+
 /** What the bridge says this machine has: one detected Claude login, waiting or already adopted. */
 const detected = (pending: number): SetupLogins => ({
   logins: [
@@ -56,6 +72,21 @@ const detected = (pending: number): SetupLogins => ({
   pending,
   settled: pending === 0,
   accounts: [],
+})
+
+/** One change the bridge reports, as `config.import` words it: the switch a person turned, off then on, live. */
+const change = { key: 'advisor.enabled', plugin: 'advisor', scope: 'installation', action: 'set', from: false, to: true, apply: 'live' }
+
+/** The `config.import` answer, previewed (`applied: false`) or reported (`applied: true`). */
+const answer = (applied: boolean): JsonValue => ({
+  applied,
+  mode: 'merge',
+  changes: [change],
+  unknownPlugins: [],
+  missingSecrets: [],
+  restartRequired: false,
+  hint: applied ? 'Wrote 1 change; a running runtime applies them now.' : 'Nothing was written. 1 change would apply.',
+  live: null,
 })
 
 describe('the setup flow', () => {
@@ -115,6 +146,25 @@ describe('the setup flow', () => {
     )
     expect(failed).toContain('the configuration changed')
     expect(failed).toContain('review again')
+  })
+
+  it('lists the changes a review found, with the next step the bridge gave and the raw answer folded', () => {
+    const reviewed = SetupFlow.reduce(
+      { ...SetupFlow.initialState(), switches: new Map([['backlog', true]]) },
+      { _tag: 'Reviewed', preview: { planId: 'plan-1', preview: answer(false) } },
+    )
+    const page = SetupFlow.render(reviewed, data())
+    expect(rows(page)).toContain('advisor.enabled: off → on (live)')
+    expect(texts(page).join(' ')).toContain('Nothing was written. 1 change would apply.')
+    expect(looseJson(page)).toEqual([])
+  })
+
+  it('reports an applied change as one row, not as the bridge JSON', () => {
+    const applied = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Applied', applied: { applied: answer(true), used: null } })
+    const page = SetupFlow.render(applied, data())
+    expect(rows(page)).toContain('advisor.enabled: off → on (live)')
+    expect(texts(page).join(' ')).toContain('Wrote 1 change; a running runtime applies them now.')
+    expect(looseJson(page)).toEqual([])
   })
 
   it('never renders a stored key value, only its reference', () => {

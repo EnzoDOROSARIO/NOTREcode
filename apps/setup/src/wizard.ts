@@ -151,6 +151,54 @@ const documentFor = (catalog: CatalogData, switches: ReadonlyMap<string, boolean
 const DiffRow = Schema.Struct({ key: Schema.String, value: Schema.Json })
 const DiffGroups = Schema.Struct({ groups: Schema.Array(Schema.Struct({ plugin: Schema.String, settings: Schema.Array(DiffRow) })) })
 
+/** One change a `config.import` answer reports: what a review previews, and what an apply says it wrote. */
+const Change = Schema.Struct({
+  key: Schema.String,
+  action: Schema.Literals(['set', 'unset', 'unchanged']),
+  from: Schema.NullOr(Schema.Json),
+  to: Schema.NullOr(Schema.Json),
+  apply: Schema.Literals(['live', 'reconnect', 'restart']),
+})
+
+/** The part of that answer a person reads: the changes and the bridge's own next step. The rest stays folded. */
+const Answer = Schema.Struct({ changes: Schema.Array(Change), hint: Schema.String })
+
+/** How a value reads in one line: a switch as on or off, a value as itself, an absent one as the absence it is. */
+const shownValue = (value: JsonValue): string => {
+  if (value === null || value === undefined) return 'not set'
+  if (typeof value === 'boolean') return value ? 'on' : 'off'
+  if (typeof value === 'string') return value
+  return JSON.stringify(value)
+}
+
+/** One change as a row a reader can act on: `advisor.enabled: off → on (live)`. */
+const changeRow = (change: typeof Change.Type): string =>
+  change.key + ': ' + shownValue(change.from) + ' → ' + shownValue(change.to) + ' (' + change.apply + ')'
+
+/**
+ * The changes an answer reports, or null when this page cannot read it. A null answer falls back to what the page itself
+ * asked for, never to a JSON dump a reader would have to decode.
+ */
+const answerOf = (value: JsonValue): typeof Answer.Type | null => {
+  const decoded = Schema.decodeUnknownOption(Answer)(value)
+  return decoded._tag === 'None' ? null : decoded.value
+}
+
+/** The rows for a change list: the ones that differ, said in a person's words. */
+const changeRows = (changes: ReadonlyArray<typeof Change.Type>): ReadonlyArray<string> => changes.filter(change => change.action !== 'unchanged').map(changeRow)
+
+/** The raw answer the bridge sent, folded: a reader who needs the exact JSON opens it, everyone else never sees it. */
+const rawAnswer = (summary: string, value: JsonValue): ViewElement =>
+  CatalogView.el('details', { className: styles.panel }, [CatalogView.el('summary', { className: styles.note }, [summary]), json(value)])
+
+/** One line per change, as a list: an ordered list of what happens in order, never a wall of settings. */
+const rowsList = (rows: ReadonlyArray<string>): ViewElement =>
+  CatalogView.el(
+    'ol',
+    { className: styles.changes },
+    rows.map(row => CatalogView.el('li', { children: [row] })),
+  )
+
 /**
  * The switches this installation already sets, read from the bridge's `config.diff` answer: the picker opens where the
  * installation is instead of at the defaults, so a reload or a second pass resumes from the real state. A diff the page
@@ -419,18 +467,16 @@ const applyButton = (reviewed: boolean): ViewElement =>
   reviewed ? button({ 'data-action': 'apply' }, 'apply', true) : button({ 'data-action': 'apply', disabled: 'true' }, 'apply', true)
 
 const reviewPanel = (state: WizardState, catalog: CatalogData): ViewElement => {
+  const answer = state.preview === null ? null : answerOf(state.preview.preview)
   const commands = ProfileBuilder.setCommands(catalog, builderState(state))
+  // Before the bridge is asked, the rows are what this page will set; after, they are what the bridge says it will write.
+  const rows = answer === null ? commands : changeRows(answer.changes)
   return CatalogView.el('section', { className: styles.panel, attributes: { 'aria-label': 'review the change' } }, [
     CatalogView.el('p', { className: styles.note }, ['These are the exact settings that change; nothing is removed and no secret is written here.']),
-    commands.length === 0
-      ? CatalogView.el('p', { className: styles.note }, ['nothing differs from the defaults: applying this changes nothing'])
-      : CatalogView.el(
-          'ol',
-          { className: styles.changes },
-          commands.map(command => CatalogView.el('li', { children: [command] })),
-        ),
+    rows.length === 0 ? CatalogView.el('p', { className: styles.note }, ['nothing differs from the defaults: applying this changes nothing']) : rowsList(rows),
     ...(state.stored === null ? [] : [CatalogView.el('p', { className: styles.note }, ['the key you stored: ' + state.stored.reference])]),
-    ...(state.preview === null ? [] : [json(state.preview.preview)]),
+    ...(answer === null ? [] : [CatalogView.el('p', { className: styles.note }, [answer.hint])]),
+    ...(state.preview === null ? [] : [rawAnswer('what the bridge answered', state.preview.preview)]),
     CatalogView.el('div', { className: styles.controls }, [
       button({ 'data-action': 'review' }, 'review the exact change'),
       applyButton(state.preview !== null),
@@ -439,20 +485,25 @@ const reviewPanel = (state: WizardState, catalog: CatalogData): ViewElement => {
   ])
 }
 
-const appliedPanel = (state: WizardState): ViewElement =>
-  CatalogView.el('section', { className: styles.panel, attributes: { 'aria-label': 'applied' } }, [
+const appliedPanel = (state: WizardState): ViewElement => {
+  const answer = state.applied === null ? null : answerOf(state.applied.applied)
+  return CatalogView.el('section', { className: styles.panel, attributes: { 'aria-label': 'applied' } }, [
     CatalogView.el('p', { className: styles.note }, [
       'Applied. The config operation is the same one mao config import runs, and every later edit still works.',
     ]),
+    ...(answer === null
+      ? []
+      : [...(answer.changes.length === 0 ? [] : [rowsList(changeRows(answer.changes))]), CatalogView.el('p', { className: styles.note }, [answer.hint])]),
     CatalogView.el('p', { className: styles.note }, [
       'Next: run mao serve for the web UI, or mao chat in a terminal. Finish stops this bridge and closes the session.',
     ]),
-    ...(state.applied === null ? [] : [json(state.applied)]),
+    ...(state.applied === null ? [] : [rawAnswer('what the bridge answered', state.applied)]),
     CatalogView.el('div', { className: styles.controls }, [
       button({ 'data-action': 'finish' }, 'finish and stop the bridge', true),
       button({ 'data-action': 'back' }, 'back to the review'),
     ]),
   ])
+}
 
 export interface WizardData {
   readonly entries: ReadonlyArray<DiscoverEntry>
