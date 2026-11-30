@@ -12,6 +12,7 @@ export { Confirm, type ConfirmOptions } from './confirm.ts'
 export { CliFailure, type ErrorCode, errorCodes, failure } from './errors.ts'
 export { isoTime } from './format.ts'
 export { readInput } from './input.ts'
+export { CliKernel, type CliKernelShape, cliKernel } from './kernel.ts'
 export { Output, type OutputShape, render, renderElement } from './output.ts'
 export { projectPath } from './project.ts'
 export { Server, type ServerShape, type ServerTarget } from './server.ts'
@@ -71,8 +72,12 @@ export interface CliInput {
 export interface CliPreparation<P> {
   /** Kernel plugins this command contributes to the profile it boots (a session guard, a delivery queue). */
   readonly plugins?: ReadonlyArray<CliPlugin>
-  /** How the profile loads plugin files; omitted keeps the CLI's own one-shot rule. */
-  readonly pluginLoad?: 'watch' | 'once' | 'off'
+  /**
+   * How the profile loads plugin files; omitted keeps the CLI's own one-shot rule. `'config'` keeps the installation's own
+   * `plugins.load` (default `watch`), which a long-running command that serves a program on its stdin/stdout needs: its
+   * turns must see the plugin files the rest of the installation runs.
+   */
+  readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   /**
    * `'none'`: this command boots no profile at all — a worker daemon that dials out and owns its own process needs no
    * kernel, storage or server of its own. `run` then works with the CLI's own services, and reaching the kernel through

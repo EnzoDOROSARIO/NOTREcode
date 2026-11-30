@@ -1,4 +1,17 @@
-import { Caller, type CallerShape, type CliCommand, type CliInput, type CliPlugin, Confirm, failure, Server, type ServerShape } from '@maocode/cli-plugin'
+import {
+  Caller,
+  type CliFailure,
+  type CallerShape,
+  type CliCommand,
+  type CliInput,
+  CliKernel,
+  type CliKernelShape,
+  type CliPlugin,
+  Confirm,
+  failure,
+  Server,
+  type ServerShape,
+} from '@maocode/cli-plugin'
 import type { Plugin } from '@maocode/kernel'
 import { Runtime, type RuntimeServices, Secrets } from '@maocode/runtime'
 import { ConfigProvider, Effect, Scope, Stream } from 'effect'
@@ -9,7 +22,7 @@ import { confirm } from './confirm.ts'
 import { cliErrors } from './errors.ts'
 import { invokeServer, serverTarget } from './remote.ts'
 import type { RemoteTarget } from './remote-flags.ts'
-import { type CliRequirements, withCoreRuntime } from './runtime.ts'
+import { type CliRequirements, type CliServices, withCliRuntime, withCoreRuntime } from './runtime.ts'
 
 const isCapability = (name: string): name is Capability => capabilities.some(capability => capability === name)
 
@@ -27,7 +40,7 @@ const bootedPlugins = (plugins: ReadonlyArray<CliPlugin>): ReadonlyArray<Plugin<
 interface BootOptions {
   capabilities?: ReadonlyArray<Capability>
   plugins?: ReadonlyArray<Plugin<RuntimeServices>>
-  pluginLoad?: 'watch' | 'once' | 'off'
+  pluginLoad?: 'watch' | 'once' | 'off' | 'config'
 }
 
 /**
@@ -76,7 +89,7 @@ export const runContribution = (options: {
   readonly input: CliInput
   readonly target: RemoteTarget
   readonly entry: { readonly plugin: string; readonly capabilities?: ReadonlyArray<string> }
-}) =>
+}): Effect.Effect<void, CliFailure, CliRequirements> =>
   // The scope is the command's own: a `prepare` that acquires a directory for a session keeps it until `run` returns.
   Effect.scoped(
     Effect.gen(function* () {
@@ -91,35 +104,55 @@ export const runContribution = (options: {
         options.command.prepare === undefined
           ? undefined
           : yield* options.command.prepare(options.input).pipe(Effect.mapError(cliErrors.renderError), Effect.provideService(Scope.Scope, scope))
-      const run = (services: { readonly caller: typeof Caller.Service; readonly server: ServerShape }) =>
+      const run = (services: { readonly caller: typeof Caller.Service; readonly server: ServerShape; readonly kernel: CliKernelShape | undefined }) =>
         options.command.run({ ...options.input, prepared: prepared?.value }).pipe(
           Effect.mapError(cliErrors.renderError),
           Effect.provideService(Scope.Scope, scope),
           Effect.provideService(Caller, services.caller),
           Effect.provideService(Server, services.server),
+          Effect.provideService(CliKernel, services.kernel),
           Effect.provideService(Confirm, question => confirm(question).pipe(Effect.provideContext(context), Effect.mapError(cliErrors.renderError))),
         )
-      /** A booted command's services: this process's or the server's caller, and the installation's running `mao serve`. */
-      const booted = (caller: typeof Caller.Service) =>
+      /**
+       * A booted command's services: this process's or the server's caller, the installation's running `mao serve`, and —
+       * when the profile booted here — the profile itself, which a command that serves a program on its own stdio reads
+       * (`CliKernel`). A command told to run elsewhere gets none, and reading it says which flag to drop.
+       */
+      const booted = (caller: typeof Caller.Service, kernel: CliKernelShape | undefined) =>
         Effect.gen(function* () {
           const server = yield* serverService
-          return yield* run({ caller, server })
+          return yield* run({ caller, server, kernel })
         })
+      /** This process's profile as a command reads it: its kernel, the project it resolved and the participant it calls as. */
+      const kernelHere = (services: CliServices): CliKernelShape => ({
+        kernel: services.kernel,
+        project: services.project,
+        participant: services.runtime.config.participant,
+      })
       const wanted = options.entry.capabilities
       const boot: BootOptions = {}
       if (prepared?.plugins !== undefined) boot.plugins = bootedPlugins(prepared.plugins)
       if (prepared?.pluginLoad !== undefined) boot.pluginLoad = prepared.pluginLoad
-      const start = Effect.gen(function* () {
+      const start: Effect.Effect<void, CliFailure, CliRequirements> = Effect.gen(function* () {
         // A command that owns its own process (a worker daemon) boots nothing: no kernel, no storage, no recovery.
-        if (prepared?.boot === 'none') return yield* run({ caller: bootlessCaller, server: bootlessServer })
-        if (options.target._tag === 'Local' && wanted?.length === 0) return yield* withCoreRuntime(({ kernel }) => booted(callerOf(kernel)), boot)
+        if (prepared?.boot === 'none') return yield* run({ caller: bootlessCaller, server: bootlessServer, kernel: undefined })
         if (wanted !== undefined && !wanted.every(isCapability))
           return yield* cliErrors.failure(
             `${options.entry.plugin} declares an unknown CLI capability`,
             'Update the plugin or run `mao plugins info` to inspect its requirements.',
           )
         if (wanted !== undefined) boot.capabilities = wanted
-        return yield* withCaller(options.target, boot, booted)
+        // A row that names no capability boots the core profile, so it never imports a model provider, the tools or the
+        // agent loop — unless it loads the installation's plugin files, which may extend any capability.
+        if (options.target._tag === 'Local' && wanted?.length === 0 && boot.pluginLoad !== 'config')
+          return yield* withCoreRuntime(services => booted(callerOf(services.kernel), kernelHere(services)), {
+            ...(boot.plugins === undefined ? {} : { plugins: boot.plugins }),
+            ...(boot.pluginLoad === undefined ? {} : { pluginLoad: boot.pluginLoad }),
+          })
+        // A local boot is this process's own profile, so the command reaches its kernel; a remote one sends its calls to
+        // the installation's `mao serve` and has no kernel of its own to hand out.
+        if (options.target._tag === 'Local') return yield* withCliRuntime(services => booted(callerOf(services.kernel), kernelHere(services)), boot)
+        return yield* withCaller(options.target, boot, caller => booted(caller, undefined))
       })
       // A throwaway installation (`mao get-help --join --temporary-home`) is read by the boot itself, so the override wraps it.
       return yield* prepared?.environment === undefined

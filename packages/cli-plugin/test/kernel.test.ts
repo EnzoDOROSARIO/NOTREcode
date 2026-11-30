@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { ConfigProvider, Effect, Exit, FileSystem, Layer, Path, Ref, Schema, type Scope, Stdio, Stream, Terminal } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Ref, Schema, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { runContribution } from '../../../apps/cli/src/contributed-runtime.ts'
 import { stdioOutput } from '../../../apps/cli/src/output.ts'
+import type { CliRequirements } from '../../../apps/cli/src/runtime.ts'
 import { defineCliCommand } from '../src/index.ts'
 import { cliKernel } from '../src/kernel.ts'
 
@@ -44,12 +45,26 @@ const fixture = (seen: Ref.Ref<Seen | undefined>) =>
       }),
   })
 
+/**
+ * The token a `--remote` run needs before it can fail on the seam: `server.tokens` names `secret:ME`, and this variable
+ * is what that reference resolves to. Nothing reaches the address, because the command refuses before its first call.
+ */
+const tokenVariable = 'MAOCODE_SECRET_ME'
+
 /** What `start.ts` provides a command, over a fresh home and project. */
 const environment = (dirs: { readonly home: string; readonly project: string }) =>
   Layer.mergeAll(
     NodeServices.layer,
     ConfigProvider.layer(
-      ConfigProvider.fromEnv({ env: { HOME: dirs.home, MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SHARED_SERVER: 'off' } }),
+      ConfigProvider.fromEnv({
+        env: {
+          HOME: dirs.home,
+          MAOCODE_HOME: dirs.home,
+          MAOCODE_PROJECT: dirs.project,
+          MAOCODE_SHARED_SERVER: 'off',
+          [tokenVariable]: 'w8-token',
+        },
+      }),
     ),
     stdioOutput.pipe(Layer.provideMerge(Stdio.layerTest({ stdin: Stream.empty }))),
     Layer.succeed(
@@ -65,6 +80,17 @@ const environment = (dirs: { readonly home: string; readonly project: string }) 
     ),
   )
 
+/** `<home>/config.json` with the one server token a `--remote` run resolves before it reaches the command. */
+const serverToken = (dirs: { readonly home: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(
+      path.join(dirs.home, 'config.json'),
+      JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] } }, null, 2),
+    )
+  })
+
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -76,16 +102,14 @@ const scratch = Effect.gen(function* () {
 })
 
 /** Each test boots a whole profile in-process (config, storage, the kernel), which is real work on a loaded machine. */
-const live = (name: string, test: (dirs: { readonly home: string; readonly project: string }) => Effect.Effect<void, never, Scope.Scope>) =>
+const live = (name: string, test: (dirs: { readonly home: string; readonly project: string }) => Effect.Effect<void, unknown, CliRequirements | Scope.Scope>) =>
   it.live(
     name,
     () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const dirs = yield* scratch
-          yield* test(dirs).pipe(Effect.provide(environment(dirs)))
-        }),
-      ),
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* test(dirs).pipe(Effect.provide(environment(dirs)))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
 
@@ -108,10 +132,11 @@ describe('the kernel a contribution runs in', () => {
     }),
   )
 
-  live('a command that declared `--remote` gets no kernel here, and its hint says which flag to drop', () =>
+  live('a command told to run elsewhere gets no kernel here, and its hint names the flag to drop', dirs =>
     Effect.gen(function* () {
+      yield* serverToken(dirs)
       const seen = yield* Ref.make<Seen | undefined>(undefined)
-      const outcome = yield* Effect.exit(
+      const held = yield* Effect.result(
         runContribution({
           command: fixture(seen),
           input: { args: {}, flags: {}, usage: 'mao fixture' },
@@ -119,10 +144,10 @@ describe('the kernel a contribution runs in', () => {
           entry: { plugin: 'fixture', capabilities: [] },
         }),
       )
-      assert.isTrue(Exit.isFailure(outcome), 'reading the seam over --remote fails instead of handing out a kernel')
-      const error = Exit.isFailure(outcome) ? outcome.cause : undefined
-      const rendered = String(error)
-      assert.include(rendered, 'this command runs only in this process — drop --remote')
+      assert.strictEqual(held._tag, 'Failure', 'reading the seam over --remote fails instead of handing out a kernel')
+      if (held._tag !== 'Failure') return
+      assert.strictEqual(held.failure.message, 'this command runs only in this process — drop --remote')
+      assert.include(held.failure.hint, 'run it without `--remote`', 'the hint names the flag to drop')
       // Nothing ran: the command never reached its own work.
       assert.isUndefined(yield* Ref.get(seen))
     }),
