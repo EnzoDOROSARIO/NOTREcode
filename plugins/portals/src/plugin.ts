@@ -18,7 +18,7 @@ import {
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Right, threadsAccess } from '@maocode/members/contracts'
-import { processesList } from '@maocode/processes/contracts'
+import { processesList, processesScratchList } from '@maocode/processes/contracts'
 import { RelayCarriers } from '@maocode/relay/carrier'
 import { PortalChannelRefused, RelayPortals } from '@maocode/relay/config'
 import { relayStatus } from '@maocode/relay/contracts'
@@ -47,6 +47,7 @@ import {
   portalsList,
   portalsOpen,
   portalsPublish,
+  portalsRoute,
   portalsTicket,
   portalsUnpublish,
   operations,
@@ -226,6 +227,14 @@ const exposures = exposeTools({
         ],
         empty: 'no portal activity.',
       },
+    },
+    {
+      _tag: 'Tool',
+      operation: portalsRoute.id,
+      title: 'Move a portal to the port a moved service answers on',
+      destructive: true,
+      cli: { positional: ['id'], flags: { receipt: 'receipt' }, capabilities: [] },
+      render: { _tag: 'Text', lines: [{ status: 'moved {portal} to 127.0.0.1:{port} under {epoch}' }] },
     },
     {
       _tag: 'Internal',
@@ -610,6 +619,67 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           }
         }).pipe(Effect.withSpan('portal link'))
 
+      /** The portal's current route, or a refusal when the portal is gone. */
+      const routeOf = (id: string, at: number) =>
+        Effect.gen(function* () {
+          const route = yield* store.route({ id, now: at })
+          if (route === null) return yield* notFound(id)
+          return route
+        })
+
+      /**
+       * Move an open portal to the port a restored service answers on. Only a receipt this installation's own scratch
+       * restore wrote is trusted, and only for the epoch it was written under, so a stale source (or a retry of a move
+       * that already cut over) never repoints a portal at a port nothing answers on.
+       */
+      const moveRoute = (input: { readonly id: string; readonly receipt: { readonly epoch: string; readonly port: number }; readonly confirm: true }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const at = yield* now
+          const portal = yield* portalById(input.id, at)
+          yield* requireRight(kernel, portal.thread, 'manage')
+          if (portal.closedAt !== null)
+            return yield* refused('closed', `the portal ${portal.id} is closed`, 'Open a new portal for the restored service; a closed portal cannot be moved.')
+          if (portal.expiresAt <= at)
+            return yield* refused(
+              'expired',
+              `the portal ${portal.id} expired`,
+              'Open a new portal for the restored service; an expired portal cannot be moved.',
+            )
+          const loaded = yield* kernel.operations
+          if (!loaded.some(operation => operation.id === processesScratchList.id))
+            return yield* refused(
+              'invalid',
+              'no restore receipt can be checked: the processes plugin is not loaded',
+              'Enable it with `mao plugins enable processes`, restore the service with `processes.scratchRestore`, then move the route with its receipt.',
+            )
+          const entries = yield* kernel
+            .invoke(processesScratchList, {})
+            .pipe(Effect.mapError(error => storeFailure(`the scratch receipts could not be read (${error._tag})`)))
+          const ready = entries.some(
+            entry => entry.restore !== null && entry.restore.epoch === input.receipt.epoch && entry.restore.port === input.receipt.port,
+          )
+          if (!ready)
+            return yield* refused(
+              'invalid',
+              `nothing on this installation was restored under the epoch ${input.receipt.epoch} on port ${input.receipt.port}`,
+              'Pass the receipt `processes.scratchRestore` answered, and restore again if that move was blocked: a route never moves to a port no restore proved.',
+            )
+          yield* probeListening(input.receipt.port)
+          const moved = yield* store.moveRoute({ id: portal.id, epoch: input.receipt.epoch, port: input.receipt.port, since: at })
+          if (moved === null)
+            return yield* refused(
+              'invalid',
+              `the portal ${portal.id} moved while this call ran`,
+              'Read the portal again (`mao portals list <thread>`) and move the route from the generation it shows.',
+            )
+          yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'moved', participant: invocation.participant.id, carrier: null })
+          // The portal itself stays exactly as it was, gateway listener and browser sessions included: each request
+          // resolves the route again, so a viewer that was already connected reaches the new service on its next one.
+          return moved
+        }).pipe(Effect.withSpan('portal route'))
+
       /** The one access check, as one explicit viewer: what every carrier, the gateway and the audit use. */
       const connectAs = (viewer: Participant, id: string, carrier?: PortalCarrier | undefined) =>
         Effect.gen(function* () {
@@ -620,7 +690,8 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           yield* requireRight(kernel, portal.thread, 'read').pipe(Effect.provideService(CurrentInvocation, { ...before, participant: viewer }))
           yield* ensureOpen(portal, at, viewer.id)
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'connected', participant: viewer.id, carrier: carrier ?? null })
-          return { port: portal.port }
+          const route = yield* routeOf(portal.id, at)
+          return { port: route.port, epoch: route.epoch, generation: route.generation }
         }).pipe(Effect.withSpan('portal connect'))
 
       const connect = (input: { readonly id: string }) =>
@@ -664,7 +735,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               socket: webSocket,
               connect: (viewer, portal) =>
                 withKernel(connectAs(viewer, portal)).pipe(
-                  Effect.map(each => each.port),
+                  Effect.map(each => ({ port: each.port, epoch: each.epoch })),
                   Effect.mapError(error => (error._tag === 'KernelNotReady' ? refused('invalid', error.message, error.hint) : carrierRefusal(error))),
                 ),
               now,
@@ -838,6 +909,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
         contribute(portalsPublish).impl({ name: 'tunnel', strength: 'default', run: publishPortal }),
         contribute(portalsUnpublish).impl({ name: 'tunnel', strength: 'default', run: unpublishPortal }),
         contribute(portalsConnect).impl({ name: 'sqlite-listen', strength: 'default', run: connect }),
+        contribute(portalsRoute).impl({ name: 'sqlite-listen', strength: 'default', run: moveRoute }),
         contribute(portalsAttach).impl({
           name: 'relay',
           strength: 'default',

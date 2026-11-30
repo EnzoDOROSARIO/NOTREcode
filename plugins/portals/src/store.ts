@@ -1,7 +1,7 @@
 import type { Migration } from '@maocode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type Portal, PortalCarrier, PortalEvent, PortalEventKind, PortalStatus, PortalStorageFailure } from './contracts.ts'
+import { type Portal, PortalCarrier, PortalEvent, PortalEventKind, type PortalRoute, PortalStatus, PortalStorageFailure } from './contracts.ts'
 
 /**
  * One row per portal, one row per event. The store knows nothing about rights, listening ports or expiry decisions:
@@ -61,6 +61,20 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '005-portals-public-url',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE portals ADD COLUMN public_url TEXT`)),
   },
+  {
+    id: '006-portal-routes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE portal_routes (
+          portal_id TEXT PRIMARY KEY REFERENCES portals (id),
+          epoch TEXT NOT NULL,
+          port INTEGER NOT NULL,
+          generation INTEGER NOT NULL,
+          since INTEGER NOT NULL
+        )`,
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -91,7 +105,17 @@ const EventRow = Schema.Struct({
 })
 type EventRow = typeof EventRow.Type
 
+const RouteRow = Schema.Struct({
+  portal_id: Schema.String,
+  epoch: Schema.String,
+  port: Schema.Int,
+  generation: Schema.Int,
+  since: Schema.Int,
+})
+type RouteRow = typeof RouteRow.Type
+
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+const decodeRouteRows = Schema.decodeUnknownEffect(Schema.Array(RouteRow))
 const decodeEventRows = Schema.decodeUnknownEffect(Schema.Array(EventRow))
 
 const storageFailure = (cause: { readonly message?: string; readonly _tag?: string }) =>
@@ -161,7 +185,18 @@ const eventOf = (row: EventRow): PortalEvent => ({
   bytesOut: row.bytes_out,
 })
 
+const routeOf = (row: RouteRow): PortalRoute => ({
+  portal: row.portal_id,
+  epoch: row.epoch,
+  port: row.port,
+  generation: row.generation,
+  since: row.since,
+})
+
 const selected = 'id, thread_id, owner, port, process, title, public_url, created_at, expires_at, closed_at'
+/** A portal without a route row is where it was opened: generation 0, no move epoch yet. */
+const selectedRoute =
+  "p.id AS portal_id, COALESCE(r.epoch, '') AS epoch, p.port AS port, COALESCE(r.generation, 0) AS generation, COALESCE(r.since, p.created_at) AS since"
 const selectedEvent = 'id, portal_id, thread_id, at, kind, participant, carrier, streams, bytes_in, bytes_out'
 
 export const makePortalsStore = (sql: SqlClient.SqlClient) => {
@@ -215,6 +250,37 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
+  /** Where a portal forwards now, or `null` for a portal that is not there. */
+  const route = (input: { readonly id: string; readonly now: number }) =>
+    sql`SELECT ${sql.literal(selectedRoute)} FROM portals p LEFT JOIN portal_routes r ON r.portal_id = p.id WHERE p.id = ${input.id}`.pipe(
+      Effect.flatMap(decodeRouteRows),
+      Effect.map(rows => Option.match(Option.fromUndefinedOr(rows[0]), { onNone: () => null, onSome: row => routeOf(row) })),
+      Effect.mapError(storageFailure),
+    )
+
+  /**
+   * The one move a portal takes at a generation: the row is written only when the generation the caller read is still
+   * the current one, and the portal's own `port` follows it so a manager reads the port viewers reach.
+   */
+  const moveRoute = (input: { readonly id: string; readonly epoch: string; readonly port: number; readonly since: number }) =>
+    Effect.gen(function* () {
+      const current = yield* route({ id: input.id, now: input.since })
+      if (current === null) return null
+      const written =
+        current.generation === 0
+          ? yield* sql`INSERT INTO portal_routes (portal_id, epoch, port, generation, since)
+              VALUES (${input.id}, ${input.epoch}, ${input.port}, 1, ${input.since})
+              ON CONFLICT (portal_id) DO NOTHING
+              RETURNING portal_id, epoch, port, generation, since`.pipe(Effect.flatMap(decodeRouteRows))
+          : yield* sql`UPDATE portal_routes SET epoch = ${input.epoch}, port = ${input.port}, generation = generation + 1, since = ${input.since}
+              WHERE portal_id = ${input.id} AND generation = ${current.generation}
+              RETURNING portal_id, epoch, port, generation, since`.pipe(Effect.flatMap(decodeRouteRows))
+      const moved = written[0]
+      if (moved === undefined) return null
+      yield* sql`UPDATE portals SET port = ${input.port} WHERE id = ${input.id}`
+      return routeOf(moved)
+    }).pipe(sql.withTransaction, Effect.mapError(storageFailure))
+
   const recordEvent = (event: NewPortalEvent) =>
     sql`INSERT INTO portal_events (portal_id, thread_id, at, kind, participant, carrier, streams, bytes_in, bytes_out)
       VALUES (${event.portal}, ${event.thread}, ${event.at}, ${event.kind}, ${event.participant}, ${event.carrier}, ${event.streams}, ${event.bytesIn}, ${event.bytesOut})`.pipe(
@@ -229,7 +295,7 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
-  return { insert, byId, list, close, extend, publish, recordEvent, events }
+  return { insert, byId, list, close, extend, publish, route, moveRoute, recordEvent, events }
 }
 
 export type PortalsStore = ReturnType<typeof makePortalsStore>

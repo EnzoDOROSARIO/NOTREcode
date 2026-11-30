@@ -42,6 +42,23 @@ export const Portal = Schema.Struct({
 export type Portal = typeof Portal.Type
 
 /**
+ * Where an open portal forwards now. A portal keeps its id, thread, expiry and grants; only its route moves, under the
+ * worker epoch the service was restored in. The gateway forwards that epoch to the app, so a worker started for an
+ * earlier move refuses a request meant for the service that is gone instead of answering it.
+ */
+export const PortalRoute = Schema.Struct({
+  portal: Schema.String,
+  /** The move epoch the target service was restored under; empty for a portal that never moved. */
+  epoch: Schema.String,
+  /** The owner's local port the portal forwards to now. */
+  port: Port,
+  /** 0 for a portal as it was opened, then one per move: a move is a compare-and-set on this number. */
+  generation: Count,
+  since: Millis,
+})
+export type PortalRoute = typeof PortalRoute.Type
+
+/**
  * What `portals.list` shows a caller without the `manage` right: the portal and its state, never the owner's port or
  * process name (the same record, minus the two fields that reveal what runs on the owner's machine).
  */
@@ -52,8 +69,11 @@ export const PortalListed = Schema.Struct({
 })
 export type PortalListed = typeof PortalListed.Type
 
-/** What the audit trail records: a portal opened, closed, extended, published, unpublished, found expired, connected to, or refused. */
-export const PortalEventKind = Schema.Literals(['opened', 'closed', 'extended', 'published', 'unpublished', 'expired', 'connected', 'refused'])
+/**
+ * What the audit trail records: a portal opened, closed, extended, published, unpublished, found expired, connected to,
+ * refused, or moved to the port a service was restored on. Its id, thread, expiry and grants stay; only its route changes.
+ */
+export const PortalEventKind = Schema.Literals(['opened', 'closed', 'extended', 'published', 'unpublished', 'expired', 'connected', 'refused', 'moved'])
 export type PortalEventKind = typeof PortalEventKind.Type
 
 /** How a viewer reached the owner (chunks C/E fill it; the plugin's own events leave it `null`). */
@@ -213,9 +233,9 @@ export const portalsConnect = defineOperation({
   id: 'portals.connect',
   kind: 'query',
   description:
-    'The one access check every carrier runs as the viewer: the port to forward to, or a refusal when the portal is closed, expired, or the viewer may not read its thread. Internal: carriers call it, it is never a tool.',
+    'The one access check every carrier runs as the viewer: where the portal forwards now — the port and the move epoch the service there was restored under — or a refusal when the portal is closed, expired, or the viewer may not read its thread. Internal: carriers call it, it is never a tool.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)) }),
-  output: Schema.Struct({ port: Port }),
+  output: Schema.Struct({ port: Port, epoch: Schema.String, generation: Count }),
   error: PortalsError,
 })
 
@@ -243,6 +263,24 @@ export const portalsAttach = defineOperation({
   error: PortalsError,
 })
 
+export const portalsRoute = defineOperation({
+  id: 'portals.route',
+  kind: 'mutation',
+  description:
+    'Point an open portal at the port a moved service answers on now, keeping its id, thread, expiry and every grant. The gateway and each carrier forward there from then on, carrying the move epoch so a worker from an earlier move refuses the request rather than answering for a service that is gone. Needs the receipt `processes.scratchRestore` answered: a route moves only to a service this installation restored and whose readiness port answered. Requires `confirm: true`. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isMinLength(1)),
+    /** What `processes.scratchRestore` answered: the move epoch and the port that answered on it. */
+    receipt: Schema.Struct({
+      epoch: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+      port: Port,
+    }),
+    confirm: Schema.Literal(true).annotate({ description: 'Must be true: every viewer’s next request reaches the new port.' }),
+  }),
+  output: PortalRoute,
+  error: PortalsError,
+})
+
 export const operations = [
   portalsOpen,
   portalsClose,
@@ -254,5 +292,6 @@ export const operations = [
   portalsUnpublish,
   portalsAudit,
   portalsConnect,
+  portalsRoute,
   portalsAttach,
 ] as const

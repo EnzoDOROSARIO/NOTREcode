@@ -41,6 +41,21 @@ const codeFor = (error: PortalRefused): number => {
 const refusalOf = (error: PortalRefused) =>
   PortalBrowserResponses.refusal({ status: codeFor(error), title: 'The portal refused this browser', reason: error.message, hint: error.hint })
 
+/**
+ * The portal moved while this request was in flight: the old port is gone and the new one is not answering yet. A viewer
+ * reads that the portal is between ports, never that its app broke, and that a reload is the whole fix.
+ */
+const betweenPorts = (epoch: string) =>
+  PortalBrowserResponses.refusal({
+    status: 503,
+    title: 'The portal moved to another port',
+    reason: `the service behind this portal is on the move (epoch ${epoch === '' ? 'none' : epoch}) and is not answering yet`,
+    hint: 'Reload this page in a moment: the portal keeps its address, its lifetime and your access, so nothing else needs to change.',
+  })
+
+/** The header that carries the move epoch to the app, so a worker from an earlier move refuses the request. */
+const epochHeader = 'x-mao-portal-epoch'
+
 /** The cookie one portal's own origin sets: `mao_portal_<id>`, so two gateways on one host never read each other's. */
 export const cookieNameOf = (portal: string) => `mao_portal_${portal}`
 
@@ -62,8 +77,11 @@ export interface PortalGatewayOptions {
   readonly urlHost: string
   readonly client: HttpClient.HttpClient
   readonly socket: Socket.WebSocketConstructor['Service']
-  /** The one access check, as the cookie's participant: the port to forward to, or why not. */
-  readonly connect: (viewer: Participant, portal: string) => Effect.Effect<number, PortalRefused>
+  /**
+   * The one access check, as the cookie's participant: where the portal forwards now — the port and the move epoch the
+   * service there was restored under — or why not.
+   */
+  readonly connect: (viewer: Participant, portal: string) => Effect.Effect<{ readonly port: number; readonly epoch: string }, PortalRefused>
   readonly now: Effect.Effect<number>
 }
 
@@ -170,20 +188,25 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
       Effect.gen(function* () {
         const checked = yield* Effect.result(options.connect(session.participant, session.portal))
         if (checked._tag === 'Failure') return refusalOf(checked.failure)
-        const forward_ = forwardOptions({ port: checked.success, origin, viewer: session.participant.kind })
+        const route = checked.success
+        const forward_ = forwardOptions({ port: route.port, origin, viewer: session.participant.kind })
+        // Every forwarded request names the move epoch it was sent under: the app there is fenced to its own epoch.
+        const forwarded = { ...PortalBrowser.requestOf(request), headers: { ...PortalBrowser.headersOf(request), [epochHeader]: route.epoch } }
         if (request.headers.upgrade?.toLowerCase() !== 'websocket') {
           const answer = yield* Effect.result(
-            forwardPortal(forward_)({ ...PortalBrowser.requestOf(request), body: request.stream }).pipe(
-              Effect.provideService(Socket.WebSocketConstructor, options.socket),
-            ),
+            forwardPortal(forward_)({ ...forwarded, body: request.stream }).pipe(Effect.provideService(Socket.WebSocketConstructor, options.socket)),
           )
-          if (answer._tag === 'Failure')
+          if (answer._tag === 'Failure') {
+            // Between a move's two ports: the route changed under this request, so say so instead of blaming the app.
+            const latest = yield* Effect.result(options.connect(session.participant, session.portal))
+            if (latest._tag === 'Success' && latest.success.epoch !== route.epoch) return betweenPorts(latest.success.epoch)
             return PortalBrowserResponses.refusal({
               status: 502,
               title: 'The portal is not reachable',
               reason: answer.failure.message,
               hint: answer.failure.hint,
             })
+          }
           const answered = answer.success
           if (answered._tag === 'Ws') return HttpServerResponse.empty({ status: 502 })
           return PortalBrowserResponses.of({ head: { status: answered.status, headers: answered.headers }, body: answered.body })
@@ -192,17 +215,18 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
         return yield* Effect.scoped(
           Effect.gen(function* () {
             const answer = yield* Effect.result(
-              forwardPortal(forward_)({ ...PortalBrowser.requestOf(request), body: request.stream }).pipe(
-                Effect.provideService(Socket.WebSocketConstructor, options.socket),
-              ),
+              forwardPortal(forward_)({ ...forwarded, body: request.stream }).pipe(Effect.provideService(Socket.WebSocketConstructor, options.socket)),
             )
-            if (answer._tag === 'Failure')
+            if (answer._tag === 'Failure') {
+              const latest = yield* Effect.result(options.connect(session.participant, session.portal))
+              if (latest._tag === 'Success' && latest.success.epoch !== route.epoch) return betweenPorts(latest.success.epoch)
               return PortalBrowserResponses.refusal({
                 status: 502,
                 title: 'The portal is not reachable',
                 reason: answer.failure.message,
                 hint: answer.failure.hint,
               })
+            }
             if (answer.success._tag === 'Http')
               return PortalBrowserResponses.of({ head: { status: answer.success.status, headers: answer.success.headers }, body: answer.success.body })
             const socket = yield* request.upgrade
