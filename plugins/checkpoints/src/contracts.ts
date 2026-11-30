@@ -11,8 +11,7 @@ const mutates = 'Mutates the workspace or creates a thread: runs only when the u
  * per repository, and a rewind restores all of them in one action.
  * `blobs`: content-addressed file snapshots in SQLite, for a project without a workspace.
  */
-export const CheckpointKind = Schema.Literals(['jj', 'repos', 'blobs'])
-export type CheckpointKind = typeof CheckpointKind.Type
+const CheckpointKind = Schema.Literals(['jj', 'repos', 'blobs'])
 
 /** One repository's state in a checkpoint: what a file rewind restores, per member repository. */
 export const CheckpointRepo = Schema.Struct({
@@ -230,7 +229,7 @@ export const CheckpointDiffResult = Schema.Struct({
 export type CheckpointDiffResult = typeof CheckpointDiffResult.Type
 
 /** The baseline of a diff: the checkpoint taken at or before one message, or at the start of one agent turn. */
-export const DiffSince = Schema.Struct({
+const DiffSince = Schema.Struct({
   /** A message id in `threadId`: resolves to the checkpoint taken at or before its seq (the turn it started). */
   message: Schema.optionalKey(Schema.String).annotate({
     description: 'Message id: start from the checkpoint taken at or before its seq (the turn it started). Needs threadId.',
