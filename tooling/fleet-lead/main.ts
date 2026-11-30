@@ -1,12 +1,15 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Cause, Config, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { Cause, Clock, Config, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FleetConfig, FleetConfigInvalid, type Fleet } from './config.ts'
 import { FleetQueue } from './queue.ts'
 import { place, type ActiveCount } from './placement.ts'
 import { relayPlan } from './relay.ts'
 import { bookmarkGlobArgument } from './import.ts'
 import { decideSweep } from './sweep.ts'
+import { drain, DrainRefused, renderVerdict } from './drain.ts'
+import { pidIsAlive } from './lock.ts'
 
 /**
  * `node --run fleet -- <command>` is the fleet half of a multi-host landing pipeline: it reads the owner's config, then
@@ -23,10 +26,18 @@ Usage:
   node --run fleet -- queue list [--queue <file>]
   node --run fleet -- queue add <workspace> [test paths…] [--queue <file>]
   node --run fleet -- place [--need <n>] [--role <role>] [--active <host>=<n>…]
+  node --run fleet -- drain [--batch 6] [--dry-run] [--repo <dir>] [--land <argv>]
   node --run fleet -- relay <host> <branch…>
   node --run fleet -- bookmark-glob <glob>
   node --run fleet -- sweep <owner> <alive|dead|unknown> <now-ms> <last-activity-ms>
   place also accepts repeated --free-disk <host>=<bytes> readings.
+
+\`drain\` is the queue's one verb and the only one that mutates anything: it locks the queue, stacks up to --batch lines,
+lands that stack once with \`node --run land\`, bisects a red stack member by member (\`bisectLanding\`), prints one verdict
+per member — PUSHED <workspace> <tip>, NOT_PUSHED <workspace> <step>, CONFLICTS <workspace> <change ids>, NO_WORKSPACE
+<workspace> — and rewrites the queue with the lines that did not land, keeping its comments. --dry-run prints the stack
+it would land and touches neither the queue nor the repository. --land, --head and --conflicts override the argv drain
+reads the verdicts from; they run in --repo (default: the current directory).
 
 The config comes from --config, then MAOCODE_FLEET_CONFIG, then ~/.config/maocode-fleet/fleet.json. Exit codes: 1
 unexpected, 2 usage, 3 config, 4 queue. Landing is not this tool: run \`node --run land -- <workspace> <tests…>\` for each
@@ -40,7 +51,7 @@ class FleetUsage extends Schema.TaggedError<FleetUsage>()('FleetUsage', {
 
 const usageError = (message: string, hint: string) => new FleetUsage({ message, hint, code: 2 })
 
-const valueFlags = new Set(['--config', '--queue', '--need', '--role', '--active', '--free-disk'])
+const valueFlags = new Set(['--config', '--queue', '--need', '--role', '--active', '--free-disk', '--batch', '--repo', '--land', '--head', '--conflicts'])
 
 /** Positional words, skipping the value of a known `--flag value` pair and every `--flag=value`. */
 const positional = (args: ReadonlyArray<string>) => {
@@ -248,6 +259,58 @@ const placeCommand = (args: ReadonlyArray<string>) =>
     }
   })
 
+/** A caller's argv as one command: the flags take a space-separated string so a queue file stays the only file to edit. */
+const commandOf = (raw: string, fallback: Command): Command => {
+  const [first = '', ...rest] = raw.split(/\s+/).filter(word => word !== '')
+  return first === '' ? fallback : [first, ...rest]
+}
+
+type Command = readonly [string, ...string[]]
+
+const landCommand: Command = ['node', '--run', 'land']
+const headCommand: Command = ['git', 'rev-parse', 'origin/main']
+const conflictCommand: Command = ['jj', 'log', '--no-graph', '-r', 'conflicts()', '-T', 'change_id.short() ++ "\\n"']
+
+/** This process's pid, read from a child: `ps` needs one to tell a live lock holder from a stale one. */
+const ownPid = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const printed = yield* spawner.string(ChildProcess.make('sh', ['-c', 'echo $PPID'], { stdin: 'ignore' }))
+  return Number.parseInt(printed.trim(), 10)
+})
+
+const drainCommand = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { fleet } = yield* loadFleet(args)
+    const file = yield* queueFile(fleet, args)
+    const rawBatch = flagValue(args, '--batch') ?? '6'
+    const batch = Number.parseInt(rawBatch, 10)
+    const token = String(yield* Clock.currentTimeMillis)
+    const result = yield* drain({
+      queue: file,
+      lock: `${file}.drain-lock`,
+      cwd: flagValue(args, '--repo') ?? '.',
+      batch,
+      dryRun: args.includes('--dry-run'),
+      land: commandOf(flagValue(args, '--land') ?? '', landCommand),
+      head: commandOf(flagValue(args, '--head') ?? '', headCommand),
+      conflicts: commandOf(flagValue(args, '--conflicts') ?? '', conflictCommand),
+      pid: yield* ownPid,
+      token,
+      isAlive: pidIsAlive,
+    })
+    for (const member of result.members) yield* Console.log(renderVerdict(member))
+    if (result.planned.length > 0) {
+      yield* Console.log(`dry-run: would land ${result.planned.length} member(s): ${result.planned.join(' ')}`)
+      return
+    }
+    if (result.members.length === 0) {
+      yield* Console.log(`queue: empty — ${file}`)
+      return
+    }
+    const pushed = result.members.filter(member => member.verdict === 'pushed').length
+    yield* Console.log(`drain: ${pushed} pushed, ${result.remaining.length} kept — ${file}${result.written ? '' : ' (queue unchanged)'}`)
+  })
+
 const relayCommand = (words: ReadonlyArray<string>, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const { fleet } = yield* loadFleet(args)
@@ -297,6 +360,8 @@ const program = Effect.gen(function* () {
       return yield* queueCommand(rest, args)
     case 'place':
       return yield* placeCommand(args)
+    case 'drain':
+      return yield* drainCommand(args)
     case 'relay':
       return yield* relayCommand(rest, args)
     default:
@@ -306,12 +371,14 @@ const program = Effect.gen(function* () {
 
 const codeOf = (error: unknown) => {
   if (error instanceof FleetConfigInvalid) return 3
+  if (error instanceof DrainRefused) return error.code
   if (error instanceof FleetUsage) return error.code
   return 1
 }
 
 const explain = (error: unknown) => {
   if (error instanceof FleetConfigInvalid) return `\nfleet-lead: ${error.message}\nhint: ${error.hint}\n`
+  if (error instanceof DrainRefused) return `\nfleet-lead: ${error.message}\nhint: ${error.hint}\n`
   if (error instanceof FleetUsage) return `\nfleet-lead: ${error.message}\nhint: ${error.hint}\n`
   return `\nfleet-lead: ${String(error)}\n`
 }
