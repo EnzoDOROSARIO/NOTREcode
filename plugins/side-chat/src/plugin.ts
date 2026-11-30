@@ -2,7 +2,7 @@ import { agentRun } from '@maocode/agent-loop/contracts'
 import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Migration, migrate } from '@maocode/storage'
-import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink } from '@maocode/threads/contracts'
+import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink, threadsPurge } from '@maocode/threads/contracts'
 import { Clock, Effect, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -99,18 +99,34 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
         )
 
+      /**
+       * Whether a stored side thread still exists. Only a definitive not-found retires the link: a rejection, an access
+       * error or a storage failure leaves the stored link alone, so a failure never costs a side chat that is still there.
+       */
+      const sideThreadExists = (kernel: KernelShape, sideThread: string) =>
+        kernel.invoke(threadsGet, { thread: sideThread }).pipe(
+          Effect.as(true),
+          Effect.catchTag('ThreadNotFound', () => Effect.succeed(false)),
+          Effect.catchTag('ThreadsStorageFailure', () => Effect.succeed(true)),
+        )
+
       /** The parent's side chat, opening it on first use and reusing it afterwards. */
       const sideChatOf = (kernel: KernelShape, parent: Thread) =>
         Effect.gen(function* () {
           const existing = yield* store.of(parent.id)
-          if (existing !== undefined)
-            return {
-              threadId: existing.sideThread,
-              parentThreadId: parent.id,
-              title: sideChatTitle(parent.title),
-              created: false,
-              parentSeq: existing.parentSeq,
-            } satisfies SideChat
+          if (existing !== undefined) {
+            const alive = yield* sideThreadExists(kernel, existing.sideThread)
+            if (alive)
+              return {
+                threadId: existing.sideThread,
+                parentThreadId: parent.id,
+                title: sideChatTitle(parent.title),
+                created: false,
+                parentSeq: existing.parentSeq,
+              } satisfies SideChat
+            // The child thread was purged out from under the link: forget it, then open a fresh side chat below.
+            yield* store.forget([existing.sideThread])
+          }
           const title = sideChatTitle(parent.title)
           const createInput = parent.project === null ? { title, notifyCreator: false } : { title, notifyCreator: false, project: parent.project }
           const thread = yield* kernel.invoke(threadsCreate, createInput).pipe(
@@ -315,6 +331,25 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           }),
       })
 
+      /**
+       * A purge deletes the threads it names, and the stored link with either side of it goes stale: a purged child
+       * leaves a parent pointing at nothing, and a purged parent leaves a side chat nobody reads. Both directions are
+       * cleared here, from the ids the purge reports; a purge that skipped everything clears nothing. A failure to
+       * clear leaves the link for the open-time not-found path to retire on the next open.
+       */
+      const forgetPurged = contribute(threadsPurge).finalize({
+        name: 'side-chat',
+        map: output =>
+          output.purged.length === 0
+            ? Effect.succeed(output)
+            : store.forget(output.purged).pipe(
+                Effect.catch(error =>
+                  Effect.logWarning(`side chat: the purge's links stay until their next open is retired (${error.message})`),
+                ),
+                Effect.as(output),
+              ),
+      })
+
       const exposures = exposeTools({
         name: 'side-chat',
         entries: [
@@ -345,6 +380,6 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
         ],
       })
 
-      return [open, ask, promote, whenLoaded(exposures)]
+      return [open, ask, promote, forgetPurged, whenLoaded(exposures)]
     }),
   })

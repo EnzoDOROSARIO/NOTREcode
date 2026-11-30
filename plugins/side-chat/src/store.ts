@@ -27,6 +27,8 @@ export interface SideChatStore {
   readonly parentOf: (sideThread: string) => Effect.Effect<string | undefined, SideChatFailure>
   /** Record a new side chat; the parent has one, so a second insert for it keeps the first. */
   readonly record: (input: { readonly parentThread: string; readonly sideThread: string; readonly at: number }) => Effect.Effect<void, SideChatFailure>
+  /** Forget the side chats of these threads: each one was purged, as the parent or as the child. */
+  readonly forget: (threads: ReadonlyArray<string>) => Effect.Effect<void, SideChatFailure>
   /** Note how much of the parent transcript the side chat has read: the parentSeq a caller sees. */
   readonly markRead: (input: { readonly parentThread: string; readonly seq: number }) => Effect.Effect<void, SideChatFailure>
 }
@@ -62,6 +64,13 @@ export const makeSideChatStore = (sql: SqlClient.SqlClient): SideChatStore => ({
           ON CONFLICT (parent_thread) DO UPDATE SET side_thread = side_chats.side_thread RETURNING side_thread`,
       decodeInserted,
     ).pipe(Effect.asVoid, Effect.mapError(failure('record the side chat'))),
+  forget: threads =>
+    threads.length === 0
+      ? Effect.void
+      : sql`DELETE FROM side_chats WHERE ${sql.in('parent_thread', threads)} OR ${sql.in('side_thread', threads)}`.pipe(
+          Effect.asVoid,
+          Effect.mapError(failure('forget the side chat')),
+        ),
   markRead: input =>
     sql`UPDATE side_chats SET parent_seq = MAX(parent_seq, ${input.seq}) WHERE parent_thread = ${input.parentThread}`.pipe(
       Effect.asVoid,
