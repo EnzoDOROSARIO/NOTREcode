@@ -23,7 +23,7 @@ export interface AssistDevice {
 }
 
 /** `idle` (nothing started) → `awaiting-consent` (paired, code not compared) → `live`, or `ended`. */
-export type AssistStatus = 'idle' | 'awaiting-consent' | 'live' | 'ended'
+type AssistStatus = 'idle' | 'awaiting-consent' | 'live' | 'ended'
 
 export interface AssistSessionState {
   readonly status: AssistStatus

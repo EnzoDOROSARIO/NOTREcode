@@ -52,7 +52,7 @@ const errorResult = (error: WireError | ClientError) =>
   new McpSchema.CallToolResult({ content: [text(described(error))], structuredContent: { error: { tag: error._tag } }, isError: true })
 
 /** One `tools/call` on the host, as the MCP client sees it: the output, or the host's refusal as an error result. */
-export const callTool = (options: { readonly client: TransportClient; readonly tool: AssistTool }, payload: Schema.Json | undefined) =>
+const callTool = (options: { readonly client: TransportClient; readonly tool: AssistTool }, payload: Schema.Json | undefined) =>
   Effect.gen(function* () {
     const input = Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)(payload ?? {}), () => Schema.decodeUnknownSync(Schema.Json)({}))
     const answer = yield* Effect.result(options.client.invokeById(options.tool.operation, input))

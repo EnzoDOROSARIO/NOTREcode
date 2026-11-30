@@ -10,7 +10,7 @@ import { Base64Url } from 'effect/encoding'
  * itself by pairing, and its consent screen can narrow the scope, never widen it.
  */
 
-export const invitePrefix = 'mao-invite-1:'
+const invitePrefix = 'mao-invite-1:'
 
 /** The scopes the host can grant, narrowest first (`plugins/assist/src/scopes.ts`). */
 export const InviteScope = Schema.Literals(['read', 'files', 'shell'])
@@ -52,8 +52,8 @@ export const Invites = {
 }
 
 /** The release assets the one-liner can know about: the helper cannot see the host's machine, so all four carry a hash. */
-export const assetTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'] as const
-export type AssetTarget = (typeof assetTargets)[number]
+const assetTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'] as const
+type AssetTarget = (typeof assetTargets)[number]
 export type ReleaseSums = Readonly<Record<AssetTarget, string>>
 
 const sumLine = /^([0-9a-f]{64})\s+\*?(?:mao-)?(\S+)$/u
