@@ -9,7 +9,7 @@ import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { servedContentType, servedFile } from '../served-assets.ts'
-import { loadSetupAssets } from './setup-bridge-assets.ts'
+import { loadSetupAssets, type SetupAssetFiles } from './setup-bridge-assets.ts'
 import { makeSetupBridge, type SetupBridge, type SetupRefusal } from './setup-bridge.ts'
 
 /**
@@ -342,6 +342,9 @@ export const setupLinkLines = (state: SetupLinkState): ReadonlyArray<string> =>
       ? [stateLine('expired', 'setup link expired; the server stopped'), 'next: run `mao setup --web` again for a fresh link']
       : [stateLine('done', 'setup finished; the server stopped')]
 
+export const builderSource = (options: { readonly app: SetupAssetFiles | undefined; readonly siteBuilt: boolean }): 'embedded' | 'site' | undefined =>
+  options.app?.files.has('/builder/index.html') ? 'embedded' : options.siteBuilt ? 'site' : undefined
+
 /** Serve the setup page with its API until it finishes, expires or is interrupted (Ctrl+C). */
 export const setupWeb = (options: { readonly port: number; readonly page: SetupPage | undefined }) =>
   withCliRuntime(({ kernel }) =>
@@ -365,7 +368,8 @@ export const setupWeb = (options: { readonly port: number; readonly page: SetupP
             'the setup app is not built',
             'Run `node apps/setup/src/build.ts` in the maocode checkout, then `mao setup --web --page app` again; `--page builder` serves the docs profile builder instead.',
           )
-        if (page === 'builder' && !built)
+        const builder = builderSource({ app, siteBuilt: built })
+        if (page === 'builder' && builder === undefined)
           return yield* cliErrors.failure(
             'the docs profile builder is not built',
             'Run `node --run docs:build` in the maocode checkout, then `mao setup --web --page builder` again; without the flag, the setup app is served when apps/setup/dist exists.',
@@ -395,6 +399,11 @@ export const setupWeb = (options: { readonly port: number; readonly page: SetupP
               return answer(HttpServerResponse.uint8Array(bytes, { contentType: servedContentType(file) }))
             }
             if (pathname === '/' || pathname === '') return answer(HttpServerResponse.redirect('/builder/', { status: 302 }))
+            if (builder === 'embedded' && pathname.startsWith('/builder/')) {
+              const bytes = app?.files.get(file)
+              if (bytes === undefined) return refused(404, `not found: ${file}`, 'Follow the links on the setup page.')
+              return answer(HttpServerResponse.uint8Array(bytes, { contentType: servedContentType(file) }))
+            }
             const bytes = yield* Effect.option(fs.readFile(path.join(site, file.substring(1))))
             if (Option.isNone(bytes)) return refused(404, `not found: ${file}`, 'Follow the links on the setup page.')
             return answer(HttpServerResponse.uint8Array(bytes.value, { contentType: servedContentType(file) }))
