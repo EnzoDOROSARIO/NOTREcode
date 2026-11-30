@@ -75,12 +75,20 @@ const readLayer = (entry: DocumentLocation) =>
     return document.presets.map(declared => presetOfUser({ declared, source: entry.source }))
   })
 
-/** Every preset a person declared, with the file it came from; the same name in two files is refused, naming both. */
+/**
+ * Every preset a person declared, with the file it came from. A name this build already has is refused, naming the file:
+ * `presetOrFail` answers with the built-in first, so a declared one of that name would be listed and never applied.
+ */
 const declaredPresets = Effect.gen(function* () {
   const located = yield* documentLocations
   const layers = yield* Effect.forEach(located, entry => Effect.map(readLayer(entry), presets => presets.map(preset => ({ preset, file: entry.file }))))
   const seen = new Map<string, string>()
   for (const { preset, file } of layers.flat()) {
+    if (Presets.has(preset.name))
+      return yield* failed(
+        `${file} declares a preset named ${preset.name}, which this build already has`,
+        'A built-in of that name resolves first, so the one in this file would be listed and never applied: rename it, then run mao presets catalog.',
+      )
     const first = seen.get(preset.name)
     if (first !== undefined)
       return yield* failed(
