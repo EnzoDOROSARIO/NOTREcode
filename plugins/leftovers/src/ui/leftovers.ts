@@ -211,6 +211,7 @@ export const LeftoversNoDeps = LeftoversDef.make({
   view: (h, model) => {
     const groups = groupsOf(model.items)
     const removable = model.items.filter(item => item.removable)
+    const unread = model.kinds.filter(kind => kind.state !== 'ok' || kind.message !== null)
     const pending = model.pending === null ? undefined : model.items.find(item => item.id === model.pending)
     const row = (item: Leftover) =>
       h.li
@@ -318,10 +319,11 @@ export const LeftoversNoDeps = LeftoversDef.make({
               .attr('data-leftovers-none-removable', '')
               .children('Nothing here is removable yet; the blockers above say what to do first.')
           : [],
-        // Never hidden: a kind with no owner, or one that failed to read, would otherwise look like an empty preview.
-        model.kinds.some(kind => kind.state !== 'ok' || kind.message !== null)
+        // Never hidden: a kind with no owner, or one that failed to read, would otherwise look like an empty preview. A
+        // kind that read cleanly says nothing here — its rows are above.
+        unread.length > 0
           ? h.div.class(styles.kinds).children(
-              ...model.kinds.map(kind =>
+              ...unread.map(kind =>
                 h.p
                   .key(kind.kind)
                   .attr('data-kind', kind.kind)

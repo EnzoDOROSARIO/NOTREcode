@@ -4,8 +4,10 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
- * Settings › Leftovers on the real app: one expired artifact, listed by its owner, ticked and handed to the
- * confirmation step; screenshots under `apps/web/artifacts/` (desktop and phone) with `MAOCODE_SCREENSHOTS=1`.
+ * Settings › Leftovers on the real app: one expired artifact, listed under its owner with Remove, asked about in the
+ * confirmation step and left alone by Cancel; screenshots under `apps/web/artifacts/` (desktop and phone) with
+ * `MAOCODE_SCREENSHOTS=1`. The section is an Effect UI island (`plugins/leftovers/src/ui/leftovers.ts`): the row's own
+ * Remove is the only way in, and the confirm names that one item.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -45,7 +47,7 @@ const seedExpiredArtifact = (options: { readonly home: string; readonly project:
 describe('web: Settings › Leftovers', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'lists an expired artifact, ticks it, and asks before removing it; both viewports reach the same section',
+      'lists an expired artifact with its own Remove, and asks before removing that one; both viewports reach the same section',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -63,12 +65,11 @@ describe('web: Settings › Leftovers', () => {
             const section = '[data-settings-section="leftovers.settings"]'
             yield* seeText(page, section, '1 leftover(s)')
             yield* seeText(page, section, 'old-export.log')
-            yield* seeAttached(page, `${section} [data-leftover] input[type="checkbox"]`)
-            yield* Effect.promise(() => page.locator(`${section} [data-leftover] input[type="checkbox"]`).first().click())
-            yield* seeText(page, section, 'Remove selected (1)')
+            // The row whose record proves the removal is the only one that offers it.
+            yield* seeAttached(page, `${section} [data-leftover] [data-leftover-action="remove"]`)
             yield* shoot('01-settings')
-            yield* Effect.promise(() => page.getByRole('button', { name: 'Remove selected (1)', exact: true }).click())
-            yield* seeText(page, section, 'Remove these leftovers? This cannot be undone.')
+            yield* Effect.promise(() => page.locator(`${section} [data-leftover] [data-leftover-action="remove"]`).first().click())
+            yield* seeText(page, section, 'Remove this leftover? This cannot be undone.')
             yield* shoot('02-confirm')
             yield* Effect.promise(() => page.getByRole('button', { name: 'Cancel', exact: true }).click())
             yield* Effect.promise(() => page.close())
