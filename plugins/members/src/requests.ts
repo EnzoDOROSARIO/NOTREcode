@@ -309,6 +309,11 @@ export const requestsContributions = (options: RequestsOptions) =>
           options.write(
             Effect.gen(function* () {
               const who = yield* caller
+              yield* options.requireHuman({
+                participant: who.participant,
+                action: `set how people join ${input.org}`,
+                hint: `Ask the person to run \`mao orgs join-policy set ${input.org} ${input.policy}\` themselves.`,
+              })
               const known = yield* snapshot
               const org = yield* orgOf(known, input.org)
               yield* requireAdmin(known, org.id, who.subject.id, who.participant.installation !== undefined)

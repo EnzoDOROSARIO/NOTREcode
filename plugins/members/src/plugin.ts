@@ -450,6 +450,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             write(
               Effect.gen(function* () {
                 const who = yield* caller
+                yield* requireHuman({
+                  participant: who.participant,
+                  action: `put the project ${input.project} under ${input.org}`,
+                  hint: `Ask the person to run \`mao orgs projects add ${input.org} ${input.project}\` themselves.`,
+                })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
@@ -467,6 +472,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             write(
               Effect.gen(function* () {
                 const who = yield* caller
+                yield* requireHuman({
+                  participant: who.participant,
+                  action: `take the project ${input.project} out of ${input.org}`,
+                  hint: `Ask the person to run \`mao orgs projects remove ${input.org} ${input.project}\` themselves.`,
+                })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
@@ -640,7 +650,14 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const who = yield* caller
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
-                if (who.subject.id !== input.participant) yield* requireAdmin(snapshot, org.id, who.subject.id)
+                if (who.subject.id !== input.participant) {
+                  yield* requireHuman({
+                    participant: who.participant,
+                    action: `remove ${input.participant} from ${input.org}`,
+                    hint: `Ask the person to run \`mao members remove ${input.org} ${input.participant} --yes\` themselves.`,
+                  })
+                  yield* requireAdmin(snapshot, org.id, who.subject.id)
+                }
                 const project = input.project ?? null
                 const existing = snapshot.memberships.find(row => row.org === org.id && row.participant === input.participant && row.project === project)
                 if (existing !== undefined)
