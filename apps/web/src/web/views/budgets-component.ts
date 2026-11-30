@@ -199,13 +199,12 @@ const styles = {
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     phone: { paddingInline: 1.25 },
   }),
+  /** One column: the settings panel is ~470 px, so an action beside the text truncated the budget's own id. */
   row: css.class({
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    gridTemplateColumns: 'minmax(0, 1fr)',
     alignItems: 'center',
-    columnGap: 2,
     rowGap: 0.75,
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'md' }),
   id: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
