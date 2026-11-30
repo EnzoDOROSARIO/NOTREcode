@@ -200,6 +200,21 @@ Results are gitignored: they name a machine and a date, not a decision. The deci
 | `deploy/cloudflare-plan`                | `CLOUDFLARE_API_TOKEN`, `pnpm`                                                                             | machine | D1     | `alchemy plan` resolves the Worker and Durable Object against the real API (creates nothing)                                                                                                         |
 | `deploy/vps-plan`                       | `MAOCODE_VPS_HOST`, `pnpm`                                                                                 | machine | D2     | `alchemy plan` resolves the VPS stack against the real host (creates nothing)                                                                                                                        |
 
+### A proof that is a system test, not a check
+
+One row of the ledger is proved by a test file instead of a registered check, because the proof is a system test of the
+deployed process and no `Check` wraps it yet:
+
+| Ledger | Test                                                                                   | Needs                                                                  |
+| ------ | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| D6     | `deploy/test/vps-tls-proxy.system.test.ts`: a real `vpsLayer` behind Caddy on loopback | `caddy` on `PATH`, else Nix; `pnpm exec vitest run --project system …` |
+
+The registry (`verification/src/checks/index.ts`) has no entry for it, so `--dry` never lists it and CI never proves it:
+run it on a machine with Caddy when a `deploy/` change touches the proxy path — `PATH="$(nix build nixpkgs#caddy --no-link
+--print-out-paths)/bin:$PATH" pnpm exec vitest run --project system deploy/test/vps-tls-proxy.system.test.ts` (or `comma
+caddy`). A machine with neither Caddy nor Nix reports its four cases skipped with the reason, and a skip is not evidence:
+the ledger row stays open until a machine that has one runs it.
+
 ## Adding a check
 
 1. Create `verification/src/checks/<topic>.ts` exporting a `Check` (`src/check.ts`): `id` (`<topic>/<slug>`), `title`,

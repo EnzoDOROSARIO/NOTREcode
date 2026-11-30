@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Runtime } from '@maocode/runtime'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Ref, Schema, Scope, Stream } from 'effect'
@@ -75,7 +75,7 @@ const run = (options: {
 /**
  * A prebuilt Caddy: the one on `PATH`, else the one Nix builds — the same two-step `windows-install.test.ts` takes to
  * PowerShell, so a checkout with neither still compiles this file. A machine with neither cannot run the proof at all,
- * and the case below names that in its skip reason rather than passing quietly.
+ * and each case names that in its skip reason rather than passing quietly.
  */
 const findCaddy = Effect.gen(function* () {
   const onPath = yield* Effect.option(run({ command: 'caddy', args: ['version'] }))
@@ -87,7 +87,14 @@ const findCaddy = Effect.gen(function* () {
   return Option.isSome(version) && version.value.exitCode === 0 ? Option.some(command) : Option.none<string>()
 })
 
-const caddy = Option.getOrUndefined(await Effect.runPromise(findCaddy.pipe(Effect.provide(NodeServices.layer), Effect.orDie)))
+/**
+ * The Caddy this run uses, filled by the `beforeAll` in the suite below: importing this file must cost nothing, and a
+ * `nix build` at module load made every collection of the system project pay for a proxy it may never start.
+ */
+let caddy: string | undefined
+
+/** Why a case cannot run here, in the words a person needs to unblock it. */
+const noCaddy = 'no Caddy on this machine: install `caddy`, or Nix (`nix build nixpkgs#caddy --no-link`), and run this file on a machine that has one'
 
 /**
  * The client the proxy is proved with. One process per target, so the trust it has is the trust it starts with:
@@ -296,9 +303,26 @@ const withoutUpgrade = (caddyfile: string) => {
   return broken
 }
 
-// The proxy needs a Caddy this machine has or Nix provides. A machine with neither cannot run the proof at all, and says
-// so instead of passing; `fixtures/vps-tls-proxy/README.md` records the host and versions a real run used.
-describe.skipIf(caddy === undefined)('the vps profile behind a disposable TLS reverse proxy', () => {
+/**
+ * One case, once the probe found a Caddy: a machine with neither reports skipped with the reason instead of passing
+ * quietly, and it does so without booting a server or a proxy.
+ */
+const withCaddy = <A, E, R>(ctx: { readonly skip: (note?: string) => void }, self: Effect.Effect<A, E, R>): Effect.Effect<A | void, E, R> => {
+  if (caddy !== undefined) return self
+  ctx.skip(noCaddy)
+  return Effect.void
+}
+
+// The proxy needs a Caddy this machine has or Nix provides, probed once the suite runs rather than when this file is
+// collected; a machine with neither skips each case with the reason, and `fixtures/vps-tls-proxy/README.md` records the
+// host and versions a real run used. `verification/README.md` lists this file as the periodic proof of plans/17 D6.
+describe('the vps profile behind a disposable TLS reverse proxy', () => {
+  // The one `caddy version` here answers from `PATH` immediately; a machine without one pays a `nix build` the first time
+  // it runs — minutes on a store that never held Caddy — which is why this probe is not on the module's import path.
+  beforeAll(async () => {
+    caddy = Option.getOrUndefined(await Effect.runPromise(findCaddy.pipe(Effect.provide(NodeServices.layer), Effect.orDie)))
+  }, 600_000)
+
   // Each case boots a real server (~1 s), starts Caddy (~0.2 s from a prebuilt binary, ~2 s through Nix) and runs two or
   // three client processes; 60 s is that budget with room on a loaded machine.
   const budget = 60_000
@@ -306,119 +330,131 @@ describe.skipIf(caddy === undefined)('the vps profile behind a disposable TLS re
   it.layer(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer), { excludeTestServices: true })(it => {
     it.effect(
       'HTTP answers the same over TLS as directly: /health, the owner’s threads.list, and a 401 for a synthetic bearer',
-      () =>
-        Effect.gen(function* () {
-          const home = yield* scratchHome
-          yield* withVps({
-            home,
-            use: ({ url, wsUrl }) =>
-              Effect.gen(function* () {
-                const thread = yield* seedThread(url)
-                const direct = yield* runClient({ target: { http: url, ws: wsUrl } })
-                const proxied = yield* withProxy({
-                  caddyfile: fixture,
-                  upstream: upstreamOf(url),
-                  home: `${home}/proxy`,
-                  use: proxy => runClient({ target: { http: proxy.url, ws: proxy.wsUrl }, ca: proxy.ca }),
-                })
+      ctx =>
+        withCaddy(
+          ctx,
+          Effect.gen(function* () {
+            const home = yield* scratchHome
+            yield* withVps({
+              home,
+              use: ({ url, wsUrl }) =>
+                Effect.gen(function* () {
+                  const thread = yield* seedThread(url)
+                  const direct = yield* runClient({ target: { http: url, ws: wsUrl } })
+                  const proxied = yield* withProxy({
+                    caddyfile: fixture,
+                    upstream: upstreamOf(url),
+                    home: `${home}/proxy`,
+                    use: proxy => runClient({ target: { http: proxy.url, ws: proxy.wsUrl }, ca: proxy.ca }),
+                  })
 
-                const overTls = answered(proxied.http, 'the HTTPS calls answered')
-                assert.deepStrictEqual(overTls, answered(direct.http, 'the direct HTTP calls answered'), 'route parity over TLS')
-                assert.deepStrictEqual(overTls.health, { status: 200, body: { status: 'ok' } }, '/health needs no token')
-                assert.strictEqual(overTls.list.status, 200)
-                assert.deepStrictEqual(pageOf(overTls.list.body).threads, [thread], 'the proxy reads the same threads')
-                assert.strictEqual(overTls.invalid.status, 401, 'a bearer nobody minted is refused before any operation runs')
-              }),
-          })
-        }).pipe(Effect.orDie),
+                  const overTls = answered(proxied.http, 'the HTTPS calls answered')
+                  assert.deepStrictEqual(overTls, answered(direct.http, 'the direct HTTP calls answered'), 'route parity over TLS')
+                  assert.deepStrictEqual(overTls.health, { status: 200, body: { status: 'ok' } }, '/health needs no token')
+                  assert.strictEqual(overTls.list.status, 200)
+                  assert.deepStrictEqual(pageOf(overTls.list.body).threads, [thread], 'the proxy reads the same threads')
+                  assert.strictEqual(overTls.invalid.status, 401, 'a bearer nobody minted is refused before any operation runs')
+                }),
+            })
+          }).pipe(Effect.orDie),
+        ),
       budget,
     )
 
     it.effect(
       'the owner’s WebSocket round-trips over TLS: the same participant, the same threads, and a refusal for a bad bearer',
-      () =>
-        Effect.gen(function* () {
-          const home = yield* scratchHome
-          yield* withVps({
-            home,
-            use: ({ url, wsUrl }) =>
-              Effect.gen(function* () {
-                const thread = yield* seedThread(url)
-                const direct = yield* runClient({ target: { http: url, ws: wsUrl } })
-                const proxied = yield* withProxy({
-                  caddyfile: fixture,
-                  upstream: upstreamOf(url),
-                  home: `${home}/proxy`,
-                  use: proxy => runClient({ target: { http: proxy.url, ws: proxy.wsUrl }, ca: proxy.ca }),
-                })
+      ctx =>
+        withCaddy(
+          ctx,
+          Effect.gen(function* () {
+            const home = yield* scratchHome
+            yield* withVps({
+              home,
+              use: ({ url, wsUrl }) =>
+                Effect.gen(function* () {
+                  const thread = yield* seedThread(url)
+                  const direct = yield* runClient({ target: { http: url, ws: wsUrl } })
+                  const proxied = yield* withProxy({
+                    caddyfile: fixture,
+                    upstream: upstreamOf(url),
+                    home: `${home}/proxy`,
+                    use: proxy => runClient({ target: { http: proxy.url, ws: proxy.wsUrl }, ca: proxy.ca }),
+                  })
 
-                const streamed = answered(proxied.ws, 'the proxied WebSocket answered')
-                assert.deepStrictEqual(streamed, answered(direct.ws, 'the direct WebSocket answered'), 'the same frames over TLS')
-                assert.deepStrictEqual(streamed.participant, { id: 'alice', kind: 'human' }, 'provenance from the token, not the proxy')
-                assert.deepStrictEqual(pageOf(streamed.list).threads, [thread])
-                assert.strictEqual(proxied.wsInvalid.failed, 'Unauthenticated', 'the handshake is refused after TLS, not skipped')
-                assert.strictEqual(direct.wsInvalid.failed, 'Unauthenticated')
-              }),
-          })
-        }).pipe(Effect.orDie),
+                  const streamed = answered(proxied.ws, 'the proxied WebSocket answered')
+                  assert.deepStrictEqual(streamed, answered(direct.ws, 'the direct WebSocket answered'), 'the same frames over TLS')
+                  assert.deepStrictEqual(streamed.participant, { id: 'alice', kind: 'human' }, 'provenance from the token, not the proxy')
+                  assert.deepStrictEqual(pageOf(streamed.list).threads, [thread])
+                  assert.strictEqual(proxied.wsInvalid.failed, 'Unauthenticated', 'the handshake is refused after TLS, not skipped')
+                  assert.strictEqual(direct.wsInvalid.failed, 'Unauthenticated')
+                }),
+            })
+          }).pipe(Effect.orDie),
+        ),
       budget,
     )
 
     it.effect(
       'a proxy that drops the upgrade keeps every HTTP route and loses the WebSocket: the mutation the proof rests on',
-      () =>
-        Effect.gen(function* () {
-          const home = yield* scratchHome
-          const fs = yield* FileSystem.FileSystem
-          const caddyfile = `${home}/Caddyfile.no-upgrade`
-          yield* fs.writeFileString(caddyfile, withoutUpgrade(yield* fs.readFileString(fixture)))
-          yield* withVps({
-            home,
-            use: ({ url }) =>
-              Effect.gen(function* () {
-                const thread = yield* seedThread(url)
-                const proxied = yield* withProxy({
-                  caddyfile,
-                  upstream: upstreamOf(url),
-                  home: `${home}/proxy`,
-                  use: proxy => runClient({ target: { http: proxy.url, ws: proxy.wsUrl }, ca: proxy.ca }),
-                })
+      ctx =>
+        withCaddy(
+          ctx,
+          Effect.gen(function* () {
+            const home = yield* scratchHome
+            const fs = yield* FileSystem.FileSystem
+            const caddyfile = `${home}/Caddyfile.no-upgrade`
+            yield* fs.writeFileString(caddyfile, withoutUpgrade(yield* fs.readFileString(fixture)))
+            yield* withVps({
+              home,
+              use: ({ url }) =>
+                Effect.gen(function* () {
+                  const thread = yield* seedThread(url)
+                  const proxied = yield* withProxy({
+                    caddyfile,
+                    upstream: upstreamOf(url),
+                    home: `${home}/proxy`,
+                    use: proxy => runClient({ target: { http: proxy.url, ws: proxy.wsUrl }, ca: proxy.ca }),
+                  })
 
-                const overTls = answered(proxied.http, 'the HTTPS calls still answered')
-                assert.deepStrictEqual(overTls.health, { status: 200, body: { status: 'ok' } })
-                assert.deepStrictEqual(pageOf(overTls.list.body).threads, [thread], 'HTTP never needed the upgrade')
-                assert.strictEqual(proxied.ws.failed, 'Disconnected', 'without the upgrade the WebSocket cannot open')
-                assert.isNull(proxied.ws.ok)
-              }),
-          })
-        }).pipe(Effect.orDie),
+                  const overTls = answered(proxied.http, 'the HTTPS calls still answered')
+                  assert.deepStrictEqual(overTls.health, { status: 200, body: { status: 'ok' } })
+                  assert.deepStrictEqual(pageOf(overTls.list.body).threads, [thread], 'HTTP never needed the upgrade')
+                  assert.strictEqual(proxied.ws.failed, 'Disconnected', 'without the upgrade the WebSocket cannot open')
+                  assert.isNull(proxied.ws.ok)
+                }),
+            })
+          }).pipe(Effect.orDie),
+        ),
       budget,
     )
 
     it.effect(
       'the client trusts only the CA this run generated: without it nothing reaches the proxy, over HTTP or a WebSocket',
-      () =>
-        Effect.gen(function* () {
-          const home = yield* scratchHome
-          yield* withVps({
-            home,
-            use: ({ url, wsUrl }) =>
-              Effect.gen(function* () {
-                yield* seedThread(url)
-                const untrusted = yield* withProxy({
-                  caddyfile: fixture,
-                  upstream: upstreamOf(url),
-                  home: `${home}/proxy`,
-                  use: proxy => runClient({ target: { http: proxy.url, ws: proxy.wsUrl } }),
-                })
-                assert.strictEqual(untrusted.http.failed, 'HttpClientError', 'the CA is what makes the certificate acceptable')
-                assert.strictEqual(untrusted.ws.failed, 'Disconnected', 'the same untrusted CA stops the WebSocket handshake')
-                assert.isNull(untrusted.http.ok)
-                const trusted = yield* runClient({ target: { http: url, ws: wsUrl } })
-                assert.deepStrictEqual(answered(trusted.http, 'the direct runtime answered').health.status, 200, 'the runtime itself needs no CA')
-              }),
-          })
-        }).pipe(Effect.orDie),
+      ctx =>
+        withCaddy(
+          ctx,
+          Effect.gen(function* () {
+            const home = yield* scratchHome
+            yield* withVps({
+              home,
+              use: ({ url, wsUrl }) =>
+                Effect.gen(function* () {
+                  yield* seedThread(url)
+                  const untrusted = yield* withProxy({
+                    caddyfile: fixture,
+                    upstream: upstreamOf(url),
+                    home: `${home}/proxy`,
+                    use: proxy => runClient({ target: { http: proxy.url, ws: proxy.wsUrl } }),
+                  })
+                  assert.strictEqual(untrusted.http.failed, 'HttpClientError', 'the CA is what makes the certificate acceptable')
+                  assert.strictEqual(untrusted.ws.failed, 'Disconnected', 'the same untrusted CA stops the WebSocket handshake')
+                  assert.isNull(untrusted.http.ok)
+                  const trusted = yield* runClient({ target: { http: url, ws: wsUrl } })
+                  assert.deepStrictEqual(answered(trusted.http, 'the direct runtime answered').health.status, 200, 'the runtime itself needs no CA')
+                }),
+            })
+          }).pipe(Effect.orDie),
+        ),
       budget,
     )
   })
