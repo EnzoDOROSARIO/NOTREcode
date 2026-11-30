@@ -37,6 +37,11 @@ import { deviceRefusal, makeDeviceStore, migrations } from './store.ts'
 export interface RelayPluginOptions extends RelayOptions {
   /** Expands exposure entries (`@default`, `@admin`) into operation ids; the runtime passes its `exposureOf`. */
   readonly expandExposure?: ((entries: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
+  /**
+   * The ids the runtime treats as `@admin` (`adminOperations`); the runtime passes them beside `expandExposure`. A
+   * device's `@tools` expansion drops them, the same rule the transport's own `grantOf` applies.
+   */
+  readonly adminExposure?: ReadonlyArray<string> | undefined
   /** How often a parked `code` joiner re-reads its request for the owner's decision, made in this or another process. */
   readonly requestDecisionCheck?: Duration.Input | undefined
   /** How often `pairing.watch` re-reads its offer. Default 1 s. */
@@ -119,13 +124,15 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const carriers = yield* Effect.serviceOption(RelayCarriers)
       const currentCarriers = Option.match(carriers, { onNone: () => Effect.succeed([]), onSome: registry => registry.current })
       const expand = options.expandExposure ?? (entries => entries)
+      /** The ids `@admin` stands for: what `@tools` may never add to a pairing that did not name that group itself. */
+      const admin = new Set(options.adminExposure ?? [])
       /**
        * The operations `tools.list` offers in the current generation, for a device whose pairing asked for `@tools`. `[]`
        * until `relay.serve` resolves them: a device asking for tools it cannot be given yet is refused those calls, never
        * waved through.
        */
       let tools: ReadonlySet<string> = new Set()
-      const exposureOf = (device: Device) => deviceExposure({ entries: device.expose, expand, tools })
+      const exposureOf = (device: Device) => deviceExposure({ entries: device.expose, expand, tools, admin })
       /**
        * The operations a paired device can reach: the exposure groups `devices.pair` offers, expanded by the runtime
        * (`exposureOf`), plus this plugin's own operations (a device reaches `devices.self`, and a stale one must be refused

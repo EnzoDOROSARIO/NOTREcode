@@ -1,0 +1,216 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { pairingOffer, pairingPlugin } from '@maocode/pairing'
+import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
+import { threadsList } from '@maocode/threads/contracts'
+import { connect, type TransportClient } from '@maocode/transport/client'
+import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { Socket } from 'effect/socket'
+import { relayCryptoLayer } from '../src/channel.ts'
+import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
+import { devicesPair, devicesSelf, relayServe } from '../src/contracts.ts'
+import { deviceExposure } from '../src/device-exposure.ts'
+import { PairingLinks } from '../src/link.ts'
+import { serveRelay } from '../src/node.ts'
+import { relayPlugin } from '../src/plugin.ts'
+
+/**
+ * Two holes, one guard. (a) `@tools` stood for every id `tools.ids` answers with, while the transport's own
+ * `grantOf` drops the admin ones from the same set: a phone paired `--expose @tools` could write secrets, mint browser
+ * logins, install MCP servers and pair more devices. (b) `devices.pair` and `pairing.offer` took any `expose` and any
+ * `approve` from whoever called them: a device paired `@admin` without `--approve` minted a link that carried both, and
+ * answered through it the approvals the installation refused it.
+ */
+
+const secretsSet = defineOperation({
+  id: 'secrets.set',
+  kind: 'mutation',
+  description: 'Stores a secret: an @admin write, stood in for here so a device reaching for it is caught.',
+  input: Schema.Struct({ name: Schema.String, value: Schema.String }),
+  output: Schema.Struct({ stored: Schema.Boolean }),
+})
+
+const webLogin = defineOperation({
+  id: 'web.login',
+  kind: 'mutation',
+  description: 'Mints a browser login: an @admin write, stood in for here so a device reaching for it is caught.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ minted: Schema.Boolean }),
+})
+
+const toolsIds = defineOperation({
+  id: 'tools.ids',
+  kind: 'query',
+  description: 'The operation ids this generation offers as tools. The MCP plugin declares it; this kernel stands in for it.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ operations: Schema.Array(Schema.String) }),
+})
+
+/** The tool catalog this kernel answers with: a read a device holding `@tools` keeps, and two `@admin` writes. */
+const toolIds = [threadsList.id, secretsSet.id, webLogin.id]
+
+const catalogPlugin = definePlugin({
+  id: 'test-tool-catalog',
+  version: '0.0.0',
+  operations: [toolsIds, secretsSet, webLogin],
+  setup: Effect.succeed([
+    contribute(toolsIds).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ operations: toolIds }) }),
+    contribute(secretsSet).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ stored: true }) }),
+    contribute(webLogin).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ minted: true }) }),
+  ]),
+})
+
+/**
+ * `@default` is the real client set's shape (a read of threads and of the device's own row); `@admin` is the group that
+ * pairs and lists devices and mints offers. The admin write ids are the runtime's own `adminOperations` members the
+ * catalog above offers, so the relay's set and this expansion agree on what is admin.
+ */
+const expandExposure = (entries: ReadonlyArray<string>) =>
+  entries.flatMap(entry =>
+    entry === '@default'
+      ? ['devices.self']
+      : entry === '@admin'
+        ? [devicesPair.id, 'devices.list', 'devices.revoke', pairingOffer.id, secretsSet.id, webLogin.id]
+        : [entry],
+  )
+
+/** The ids the runtime treats as `@admin`, as the relay plugin is handed them. */
+const adminExposure = [devicesPair.id, 'devices.list', 'devices.revoke', pairingOffer.id, secretsSet.id, webLogin.id]
+
+const database = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
+  }).pipe(Effect.provide(NodeServices.layer)),
+)
+
+const environment = Layer.mergeAll(database, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)
+
+const provided = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.scoped, Effect.provide(environment))
+
+const installation = Effect.gen(function* () {
+  const relay = yield* serveRelay({})
+  const kernel = yield* makeKernel([
+    threadsPlugin,
+    pairingPlugin(),
+    catalogPlugin,
+    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure, adminExposure }),
+  ])
+  const connected = yield* Deferred.make<void>()
+  yield* kernel.stream(relayServe, {}).pipe(
+    Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
+    Effect.forkScoped,
+  )
+  yield* Deferred.await(connected)
+  /** A pairing link granting `grants` to the device it pairs; `approve` is the owner-granted approval capability. */
+  const pair = (grants: ReadonlyArray<string>, approve = false) =>
+    Effect.gen(function* () {
+      const pairing = yield* kernel.invoke(devicesPair, { expose: grants, approve })
+      const link = PairingLinks.parse(pairing.link)
+      if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
+      return link.value
+    })
+  return { kernel, pair }
+})
+
+const clientOf = (credentials: DeviceCredentials) =>
+  connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
+
+/** The refusal an unexposed operation earns: the relay's own exposure, told apart from a credential that stopped holding. */
+const refusedByExposure = (refused: { readonly _tag: string; readonly by?: string | undefined }) => {
+  assert.strictEqual(refused._tag, 'OperationDenied')
+  assert.strictEqual(refused.by, 'transport')
+}
+
+describe('what one paired device may call', () => {
+  it.effect('@tools resolves to the tool set minus the ids only @admin grants', () =>
+    Effect.sync(() => {
+      const expand = (entries: ReadonlyArray<string>) =>
+        entries.flatMap(entry => (entry === '@default' ? ['threads.list'] : entry === '@admin' ? ['secrets.set', 'devices.pair'] : [entry]))
+      const tools = new Set(['threads.list', 'secrets.set', 'devices.pair'])
+      const admin = new Set(['secrets.set', 'devices.pair'])
+      // A device that asked for `@tools` and not for `@admin` keeps the ordinary tools and none of the admin ones.
+      const plain = [...deviceExposure({ entries: ['@default', '@tools'], expand, tools, admin })]
+      assert.include(plain, 'threads.list', 'an ordinary tool is what @tools is for')
+      assert.notInclude(plain, 'secrets.set')
+      assert.notInclude(plain, 'devices.pair')
+      // The same pairing listing `@admin` reaches them: the group it named carries them, not `@tools`.
+      const widened = [...deviceExposure({ entries: ['@admin', '@tools'], expand, tools, admin })]
+      assert.includeMembers(widened, ['threads.list', 'secrets.set', 'devices.pair'])
+    }),
+  )
+
+  it.live(
+    'a device paired `@tools` calls the tools it was given, and is refused the admin writes among them',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { pair } = yield* installation
+          const client = yield* clientOf(yield* pairDevice({ link: yield* pair(['@default', '@tools']), name: 'phone' }))
+          // The tools half of the grant still works: `@tools` is the one group a device needs to act on its own, and
+          // `threads.list` is only reachable through it here (`@default` is `devices.self` alone).
+          assert.deepStrictEqual((yield* client.invoke(threadsList, {})).threads, [])
+          // The admin half does not: writing a secret and minting a browser login are the owner's own.
+          refusedByExposure(yield* Effect.flip(client.invoke(secretsSet, { name: 'OPENAI_API_KEY', value: 'sk-test' })))
+          refusedByExposure(yield* Effect.flip(client.invoke(webLogin, {})))
+        }),
+      ),
+    10_000,
+  )
+})
+
+describe('a device widening its own grant', () => {
+  it.live(
+    'a device paired @admin without --approve cannot pair a device that approves, nor one wider than itself',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { pair } = yield* installation
+          const device = yield* clientOf(yield* pairDevice({ link: yield* pair(['@default', '@admin']), name: 'phone' }))
+          assert.isFalse((yield* device.invoke(devicesSelf, {})).approve)
+
+          // The approval capability it was refused, minted through a link it opens itself.
+          const approving = yield* Effect.flip(device.invoke(devicesPair, { expose: ['@default'], approve: true }))
+          assert.strictEqual(approving._tag, 'OperationDenied')
+          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'mao pair --approve')
+          assert.isTrue(approving._tag === 'OperationDenied' && approving.by.endsWith('paired-device'), 'the relay guard refuses it')
+
+          // An entry it holds nothing of: `shell.run` is in no group, so the device never had it.
+          const wider = yield* Effect.flip(device.invoke(devicesPair, { expose: ['shell.run'] }))
+          assert.strictEqual(wider._tag, 'OperationDenied')
+          assert.include(wider._tag === 'OperationDenied' ? wider.reason : '', 'shell.run')
+
+          // A second installation is a peer pairing: only the owner mints one.
+          const peer = yield* Effect.flip(device.invoke(devicesPair, { peer: true }))
+          assert.strictEqual(peer._tag, 'OperationDenied')
+
+          // The same call inside its own grant still mints a link: the guard bounds a device, it does not freeze it.
+          const own = yield* device.invoke(devicesPair, { expose: ['@default'] })
+          assert.isTrue(own.link.length > 0)
+        }),
+      ),
+    15_000,
+  )
+
+  it.live(
+    'the same ceiling holds on pairing.offer, the other door onto a pairing grant',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { pair } = yield* installation
+          const device = yield* clientOf(yield* pairDevice({ link: yield* pair(['@default', '@admin']), name: 'phone' }))
+          const approving = yield* Effect.flip(device.invoke(pairingOffer, { method: 'link', grant: { expose: ['@default'], approve: true } }))
+          assert.strictEqual(approving._tag, 'OperationDenied')
+          assert.include(approving._tag === 'OperationDenied' ? approving.reason : '', 'mao pair --approve')
+          const wider = yield* Effect.flip(device.invoke(pairingOffer, { method: 'link', grant: { expose: ['shell.run'] } }))
+          assert.strictEqual(wider._tag, 'OperationDenied')
+          const own = yield* device.invoke(pairingOffer, { method: 'link', grant: { expose: ['@default'] } })
+          assert.isTrue(own.present.length > 0)
+        }),
+      ),
+    15_000,
+  )
+})

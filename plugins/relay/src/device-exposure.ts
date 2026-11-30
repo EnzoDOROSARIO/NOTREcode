@@ -14,6 +14,8 @@ export const deviceExposure = (options: {
   readonly expand: (entries: ReadonlyArray<string>) => ReadonlyArray<string>
   /** The operation ids `tools.list` offered in the current generation. */
   readonly tools: ReadonlySet<string>
+  /** The ids the runtime treats as `@admin` (`adminOperations`). */
+  readonly admin: ReadonlySet<string>
 }): ReadonlySet<string> => {
   const expanded: Array<string> = []
   for (const entry of options.entries) {

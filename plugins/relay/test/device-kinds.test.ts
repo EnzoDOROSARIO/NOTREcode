@@ -123,9 +123,12 @@ describe('a paired device starting a run kind it was not granted', () => {
     Effect.sync(() => {
       const tools = new Set(['threads.list', 'shell.run'])
       const expand = (entries: ReadonlyArray<string>) => entries.flatMap(entry => (entry === '@default' ? ['runs.start', 'runs.get'] : [entry]))
-      assert.deepStrictEqual([...deviceExposure({ entries: ['@default', '@tools'], expand, tools })], ['runs.start', 'runs.get', 'threads.list', 'shell.run'])
+      assert.deepStrictEqual(
+        [...deviceExposure({ entries: ['@default', '@tools'], expand, tools, admin: new Set() })],
+        ['runs.start', 'runs.get', 'threads.list', 'shell.run'],
+      )
       // A generation that offers no tools leaves none: the device is refused those calls, not waved through.
-      assert.deepStrictEqual([...deviceExposure({ entries: ['@tools'], expand, tools: new Set() })], [])
+      assert.deepStrictEqual([...deviceExposure({ entries: ['@tools'], expand, tools: new Set(), admin: new Set() })], [])
     }),
   )
 })
