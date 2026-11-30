@@ -1,6 +1,3 @@
-import { inboxCounts } from '@maocode/inbox/contracts'
-import { modelsRecommend } from '@maocode/models/contracts'
-import { type ElsewhereReport, ElsewhereReport as ElsewhereReportSchema } from '@maocode/runs/contracts'
 import { runtimeInfo } from '@maocode/runtime'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Clock, Config, Effect, Option, Schema } from 'effect'
@@ -44,7 +41,18 @@ const tildify = (value: string, home: string | undefined) => {
   return value.startsWith(prefix) ? `~/${value.slice(prefix.length)}` : value
 }
 
-/** What a turn can reach (`models.recommend`), in the two facts the verdict and the model row read. */
+/**
+ * What the inbox badge counts (`inbox.counts`): the two numbers the Activity block prints, read by operation id with a
+ * Schema of the CLI's own, so a status screen never names the inbox plugin's contract and an inbox nobody loads costs
+ * one failed call of nothing.
+ */
+const InboxCounts = Schema.Struct({ unread: Schema.Int, needsYou: Schema.Int })
+type InboxCounts = typeof InboxCounts.Type
+
+/** What `models.recommend` answers, in the two facts the verdict and the model row read: read by id, like the inbox. */
+const Recommendation = Schema.Struct({ recommended: Schema.String, usable: Schema.Boolean })
+
+/** What a turn can reach, in the two facts the verdict and the model row read. */
 interface ModelState {
   readonly id: string
   readonly usable: boolean
@@ -206,6 +214,28 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
 }
 
 /**
+ * What runs elsewhere, and where it could run (`runs.elsewhere`), in the fields this block prints and `--json` carries:
+ * read by operation id, so a status screen names no plugin's contract. One field per source, each `null` when that
+ * source does not answer — never that nothing runs there.
+ */
+const ElsewhereReport = Schema.Struct({
+  /** The servers this installation pairs, by name: never their address or their token reference. */
+  servers: Schema.NullOr(Schema.Array(Schema.Struct({ name: Schema.String }))),
+  /** The machines this installation may coordinate, and how each is reached here. */
+  machines: Schema.NullOr(Schema.Array(Schema.Struct({ peerId: Schema.String, kind: Schema.String }))),
+  /** Connected fleet workers: the slots each holds, and whether it is being released. */
+  workers: Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.String, slots: Schema.Number, outstanding: Schema.Number, draining: Schema.Boolean }))),
+  // Threads other installations hold, which this block only distinguishes from "not checked": `runs` is `null` until
+  // something is asked, and `shared`/`team` are the caches a probe would read.
+  shared: Schema.NullOr(Schema.Array(Schema.Json)),
+  team: Schema.NullOr(Schema.Array(Schema.Json)),
+  runs: Schema.NullOr(Schema.Array(Schema.Json)),
+  /** A peer that did not answer, with what to check: empty while nothing was probed. */
+  unreachable: Schema.Array(Schema.Struct({ name: Schema.String, reason: Schema.String })),
+})
+type ElsewhereReport = typeof ElsewhereReport.Type
+
+/**
  * One line per place that could hold work, each naming the command that lists the rest of it: what `runs.elsewhere`
  * reports as names and counts. A place this installation names is not a claim that anything runs there — that is the
  * `runs` field, which stays `null` until something is asked.
@@ -238,29 +268,24 @@ export const runStatus = (target: RemoteTarget) =>
       const out = yield* Output
       const info = yield* caller.invoke(runtimeInfo, {})
       const { builtin } = info.plugins
-      const inboxOn = builtin.includes('inbox')
-      const inbox = inboxOn ? yield* caller.invoke(inboxCounts, {}) : null
-      // Whatever the model plugin offers, or nothing when it is off: the first thing a new installation has not set up.
-      const model = builtin.includes('models')
-        ? yield* caller.invoke(modelsRecommend, {}).pipe(
-            // The recommendation is the id a turn would call; the row says itself whether anything answers.
-            Effect.map(recommendation => ({ id: recommendation.recommended, usable: recommendation.usable }) satisfies ModelState),
-            Effect.orElseSucceed(() => null),
-          )
-        : null
       const context = (yield* contextFromEnvironment).filter(([, value]) => value !== undefined)
-      // What runs here, by operation id so a plugin this installation leaves off costs one failed call of nothing —
-      // and, from the same local reads, where else work could be.
-      const [runs, processes, keepAwake, leftovers, elsewhere] = yield* Effect.all(
+      // Everything this screen reads of a plugin, by operation id, so a plugin this installation leaves off costs one
+      // failed call of nothing — and, from the same local reads, where else work could be. The inbox is one of them: its
+      // plugin may be off, and a fresh installation has nothing in it.
+      const [inbox, recommendation, runs, processes, keepAwake, leftovers, elsewhere] = yield* Effect.all(
         [
+          readRunning(caller, 'inbox.counts', {}, InboxCounts),
+          readRunning(caller, 'models.recommend', {}, Recommendation),
           readRunning(caller, 'runs.list', { states: occupiedRunStates }, Schema.Array(RunRow)),
           readRunning(caller, 'processes.list', {}, Schema.Array(ProcessRow)),
           readRunning(caller, 'keepAwake.status', {}, KeepAwakeRow),
           readRunning(caller, 'leftovers.list', {}, LeftoversRow),
-          readRunning(caller, 'runs.elsewhere', {}, ElsewhereReportSchema),
+          readRunning(caller, 'runs.elsewhere', {}, ElsewhereReport),
         ],
         { concurrency: 'unbounded' },
       )
+      // The recommendation is the id a turn would call; the row says itself whether anything answers.
+      const model: ModelState | null = recommendation === null ? null : { id: recommendation.recommended, usable: recommendation.usable }
       const now = yield* Clock.currentTimeMillis
       // `runtime.info` names `local`/`server`/`worker` a `profile`; this command may not, because `mao profiles` owns
       // that word for the settings profile, and `mao status --json | jq .profile` read `local` as the answer to
