@@ -72,7 +72,9 @@ const testKits = (root: string): Effect.Effect<ReadonlySet<string>, unknown, Fil
 const context = (root: string): Effect.Effect<CompositionContext, unknown, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const [plugins, kits] = yield* Effect.all([pluginPackages(root), testKits(root)])
-    return { plugins, testKits: kits }
+    // A plugin the CLI's tests load (`@maocode/storage-sqlite`) is still a plugin: its import elsewhere is runtime code.
+    const pluginNames = new Set(plugins.map(plugin => plugin.name))
+    return { plugins, testKits: new Set([...kits].filter(name => !pluginNames.has(name))) }
   })
 
 /** `tooling/composition/allow.json`: the reviewed runtime imports, and the distribution manifest they answer to. */
