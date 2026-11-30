@@ -46,7 +46,19 @@ const acceptanceRun = `${Date.now()}-${Math.random().toString(36).slice(2)}`
 process.env['MAOCODE_ACCEPTANCE_RUN'] = acceptanceRun
 
 export default defineConfig({
+  // Vitest's results cache and the per-test-file record `tooling/test-select` answers from live here. Inside
+  // `node_modules`, the cache belongs to the workspace that recorded it (a `jj workspace` has its own), and `git clean`
+  // can never commit one.
+  cacheDir: 'node_modules/.vitest',
   test: {
+    /**
+     * Vitest's own runtime map: the modules every test file loaded, written to `cacheDir` and read back by
+     * `--changed`/`--sinceLastRun`. It is what `tooling/test-select` selects from, so any run of a project refreshes it.
+     * Vitest reads this option from the global test config and applies it to every project, so it cannot be scoped to
+     * `unit`; the selector only ever reads `projects.unit` (a `system` file spawns processes, and no record can see
+     * what a child loaded, so a `system` file is never selected).
+     */
+    experimental: { recordDependencies: true },
     projects: [
       {
         test: {
