@@ -181,6 +181,34 @@ describe('frame compression', () => {
     assert.strictEqual(Effect.runSync(encoded(floor, negotiated, frame(page))), frame(page))
   })
 
+  /**
+   * The floor is a byte floor, so it has to be measured in the bytes a frame takes on the wire. `text.length` is UTF-16
+   * units, and a page of accented, Cyrillic or CJK text is two to three times the bytes of the units that hold it: the
+   * two fixtures here are 512 units and 1024 bytes, one per unit and one per code point.
+   */
+  const multibyte = 'é'.repeat(512)
+  /** One code point, two UTF-16 units, four bytes: the same bound, at the other end of the encoding. */
+  const astral = '🙂'.repeat(256)
+
+  it.effect('a frame of multibyte text is measured in the bytes it sends, so it compresses at a floor its UTF-16 length hides', () =>
+    Effect.gen(function* () {
+      assert.strictEqual(multibyte.length, 512, 'the fixture is under the floor by UTF-16 units')
+      assert.strictEqual(utf8.encode(multibyte).byteLength, 1024, 'and exactly at the floor by the bytes it occupies')
+      const atFloor: FrameCompressionSetting = { codec: 'deflate-raw', minFrameBytes: 1024 }
+
+      const compressed = yield* encoded(atFloor, negotiated, multibyte)
+      if (!FrameCompression.isCompressed(compressed)) assert.fail('the frame is at the floor in the bytes it sends, so it compresses')
+      assert.strictEqual(yield* FrameCompression.decompress(compressed), multibyte, 'and decodes to the exact text that went in')
+      assert.strictEqual(FrameCompression.codecFor(atFloor, negotiated, multibyte), 'deflate-raw', 'the seam decides on the same bytes')
+
+      assert.strictEqual(astral.length, 512, 'a surrogate pair is two units for four bytes, so the bound holds for it too')
+      assert.strictEqual(utf8.encode(astral).byteLength, 1024)
+      const pairCompressed = yield* encoded(atFloor, negotiated, astral)
+      if (!FrameCompression.isCompressed(pairCompressed)) assert.fail('a frame of astral text is measured in bytes as well')
+      assert.strictEqual(yield* FrameCompression.decompress(pairCompressed), astral)
+    }),
+  )
+
   it.effect('a compressed frame names its codec in the frame header, and a foreign binary frame is refused with a way out', () =>
     Effect.gen(function* () {
       const compressed = yield* encoded(compressing, negotiated, frame(page))
