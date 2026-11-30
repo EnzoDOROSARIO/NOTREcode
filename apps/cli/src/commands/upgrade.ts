@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { LkgData } from '../lkg/data.ts'
 import { compareVersions, detectInstallation } from '../lkg/install-kind.ts'
@@ -9,6 +9,7 @@ import { Checkout } from '../lkg/source.ts'
 import { LkgStore, type MigrationRef } from '../lkg/store.ts'
 import { ReleaseSwap } from '../lkg/swap.ts'
 import { Output, render } from '../output.ts'
+import { verifyReleaseSums } from '../release-key.ts'
 import { lkg } from './lkg.ts'
 
 const Version = /^mao (\S+)/mu
@@ -149,6 +150,8 @@ const upgrade = (options: {
   readonly yes?: boolean
   /** `--rollback`: put back the binary the last release upgrade replaced. */
   readonly rollback?: boolean
+  /** `--allow-unsigned`: install a release whose `SHA256SUMS` no key signed. Explicit, and off by default. */
+  readonly allowUnsigned?: boolean
 }) =>
   Effect.gen(function* () {
     if (options.rollback === true) {
@@ -187,6 +190,9 @@ const upgrade = (options: {
     if (Option.isNone(options.from) && Option.isNone(options.source) && install.kind === 'bun-binary') {
       const host = yield* Host
       const release = yield* releaseOrigin
+      // What could be proven about the checksum's signature, for the report below: the swap calls this before it trusts a
+      // hash the file lists, and a refusal there stops the upgrade with the bytes untouched.
+      const signature = yield* Ref.make<'verified' | 'unsigned' | 'unchecked'>('unchecked')
       const report = yield* ReleaseSwap.swap({
         target: host.execPath,
         store: paths.root,
@@ -194,8 +200,11 @@ const upgrade = (options: {
         arch: host.arch,
         apiUrl: release.apiUrl,
         repository: release.repository,
+        verifySums: input =>
+          Effect.flatMap(verifyReleaseSums({ ...input, allowUnsigned: options.allowUnsigned === true }), verdict => Ref.set(signature, verdict)),
         apply: options.mode === 'apply',
       })
+      const checked = yield* Ref.get(signature)
       const provenance =
         report.attestation === 'verified'
           ? 'gh attestation verified'
@@ -207,7 +216,7 @@ const upgrade = (options: {
         print([
           ...header,
           `release    ${report.action === 'check' ? 'would install' : 'installed'} mao ${report.version} · ${report.asset} · sha256 ${report.digest.slice(0, 12)}…`,
-          `verified   SHA256SUMS · ${provenance}`,
+          `verified   SHA256SUMS · ${checked === 'verified' ? 'signed by the maocode release key' : checked === 'unsigned' ? 'unsigned, installed because --allow-unsigned' : 'signature unchecked'} · ${provenance}`,
           ...(report.applied && report.previous !== null
             ? [`swapped    ${report.target} · mao ${report.previous.version} kept as ${report.target}.previous`]
             : []),

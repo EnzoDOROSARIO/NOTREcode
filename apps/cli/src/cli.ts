@@ -1297,6 +1297,10 @@ const upgrade = Command.make(
       Flag.withDescription("Run this install's update command (npm, pnpm, nix, binary rebuild); printed only without --yes."),
     ),
     yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Confirm --run: execute the update command.')),
+    allowUnsigned: Flag.Boolean('allow-unsigned').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Install a release whose SHA256SUMS carries no valid Ed25519 release signature. Explicit, and off by default.'),
+    ),
   },
   config =>
     run(upgradeModule, module =>
@@ -1308,6 +1312,7 @@ const upgrade = Command.make(
         binaries: !config.noBinaries,
         run: config.run,
         yes: config.yes,
+        allowUnsigned: config.allowUnsigned,
       }),
     ),
 ).pipe(described('upgrade'))

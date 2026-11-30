@@ -1,7 +1,7 @@
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { cliErrors } from '../errors.ts'
+import { type CliFailure, cliErrors } from '../errors.ts'
 import { compareVersions } from './install-kind.ts'
 import { capture } from './process.ts'
 
@@ -222,6 +222,11 @@ const swapBinary = (options: {
   readonly apiUrl?: string | undefined
   /** `MAOCODE_RELEASE_REPO`, which names the workflow whose attestation is verified. */
   readonly repository?: string | undefined
+  /**
+   * The signature check over the release's `SHA256SUMS`, before any hash it lists is trusted: `mao upgrade` passes the
+   * release key's (`../release-key.ts`). The swap owns the transport, the caller owns which key counts.
+   */
+  readonly verifySums?: ((input: { readonly sums: string; readonly sumsUrl: string }) => Effect.Effect<unknown, CliFailure>) | undefined
   readonly apply: boolean
 }) =>
   Effect.gen(function* () {
@@ -248,6 +253,7 @@ const swapBinary = (options: {
         'Nothing can be verified without a checksum: publish the release (`cli-v*` tag), or install by hand from the release page. Nothing changed.',
       )
     const sums = yield* fetchText(pick.value.sumsUrl)
+    if (options.verifySums !== undefined) yield* options.verifySums({ sums, sumsUrl: pick.value.sumsUrl })
     const expected = expectedDigest({ sums, asset: asset.value })
     if (Option.isNone(expected) || !Hex.test(expected.value))
       return yield* cliErrors.failure(
