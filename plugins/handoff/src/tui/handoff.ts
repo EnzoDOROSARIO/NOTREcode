@@ -1,13 +1,15 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { AgentRef, Handoff, handoffBrief, handoffList } from '../contracts.ts'
+import { AgentRef, Handoff, handoffBrief, handoffList, threadsHandoff } from '../contracts.ts'
 
 /**
  * The Handoff screen (VISION 3.16, the TUI half): what the thread was handed to, and the agents it can go to next.
  * `handoff.list` is the load — the thread's handoffs, newest first, and the owner later turns follow — and `agents.list`
  * is the read beside it, so Tab moves from this thread's handoffs to the runtimes it can be handed to. `b` previews the
- * brief `handoff.brief` would post (the target is the row's, so the preview names the runtime and its model), and Enter
- * opens the thread a handoff row names. Nothing here archives, deletes or approves anything.
+ * brief `handoff.brief` would post (the target is the row's, so the preview names the runtime and its model), `h` arms
+ * `threads.handoff` and the same key runs it once, and Enter opens the thread a handoff row names. A handoff the screen
+ * starts never runs the target on its own: a runtime that is not the default spends that account's subscription, so the
+ * person reads the brief and sends the first message. Nothing here archives, deletes or approves anything.
  *
  * Two facts are the screen's own rather than the answer's: the open thread (the answer names the handoffs, never the
  * thread it read them for) and, in the row's data, the thread a handoff row opens.
@@ -30,6 +32,8 @@ const RowKey = Schema.Struct({
 const AgentRow = Schema.Struct({ id: Schema.String, description: Schema.String, model: Schema.NullOr(Schema.String) })
 
 const Listed = Schema.Struct({ owner: Schema.NullOr(AgentRef), handoffs: Schema.Array(Handoff) })
+
+const Handed = threadsHandoff.output
 
 const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
 
@@ -107,7 +111,18 @@ const briefText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
-/** What the thread was handed to, and the agents it can go to next, with the brief a handoff would post. */
+/** What the handoff did, the plugin's own next step, and where the new thread is: one row of this screen, one ⏎ away. */
+const handedText = (output: Schema.Json): string => {
+  const handed = ScreenSpecs.decode(Handed, output)
+  return [
+    `${handed.handoff.mode} handoff → ${agentText(handed.handoff.to)}`,
+    `thread ${handed.handoff.threadId}`,
+    handed.next,
+    '⏎ on the new row opens it',
+  ].join('\n')
+}
+
+/** What the thread was handed to, and the agents it can go to next. */
 const handoffScreen: ScreenSpec = {
   id: 'handoff',
   title: 'Handoff',
@@ -134,6 +149,18 @@ const handoffScreen: ScreenSpec = {
       confirm: false,
       after: 'result',
       format: briefText,
+    },
+    {
+      key: 'h',
+      label: 'Hand off',
+      operation: threadsHandoff.id,
+      input: row => {
+        const key = keyOf(row)
+        return { threadId: key.thread, to: targetOf(key.target), mode: 'summarize', run: false }
+      },
+      confirm: true,
+      after: 'result',
+      format: handedText,
     },
   ],
 }

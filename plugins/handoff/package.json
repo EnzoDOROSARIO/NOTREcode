@@ -30,7 +30,8 @@
         "operations": [
           "handoff.list",
           "agents.list",
-          "handoff.brief"
+          "handoff.brief",
+          "threads.handoff"
         ]
       }
     ]
