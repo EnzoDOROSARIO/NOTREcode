@@ -1,4 +1,5 @@
 import { defineOperation, participantKinds } from '@maocode/kernel'
+import { WebUrl } from '@maocode/runtime-contracts/servers'
 import { Schema } from 'effect'
 
 /**
@@ -21,22 +22,6 @@ export const GuestPrefix = Schema.String.check(
 
 /** A `secret:ALIAS` reference, the only spelling a stored credential may take. */
 export const SecretRef = Schema.String.check(Schema.isPattern(/^secret:/u, { message: 'a secret:ALIAS reference' }))
-
-/**
- * An http(s) URL, as a string (the contract crosses processes; the route and the CLI carry the text). Filtered here so
- * a hostile remote cannot answer a `javascript:` link.
- */
-export const WebUrl = Schema.String.check(
-  Schema.makeFilter(value => {
-    try {
-      const url = new URL(value)
-      return url.protocol === 'http:' || url.protocol === 'https:' || 'an http(s) URL, like https://worker-a.tail1234.ts.net:3000'
-    } catch {
-      return 'an http(s) URL, like https://worker-a.tail1234.ts.net:3000'
-    }
-  }),
-)
-export type WebUrl = typeof WebUrl.Type
 
 /** Who a session speaks for: the id and kind of the participant who minted its login link. */
 export const WebParticipant = Schema.Struct({ id: Schema.String, kind: Schema.Literals(participantKinds) })

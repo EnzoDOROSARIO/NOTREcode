@@ -1,0 +1,252 @@
+import { type CallerShape, type CliFailure, Caller, Confirm, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { configGet, configSet, configUnset } from '@maocode/config/contracts'
+import { secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
+import { ServerList, serversConfigKey, WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
+import { Effect, Option, Redacted, Schema } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+
+/**
+ * `mao servers`: pairing a remote `mao serve` into this installation's own setting. A one-time code minted on the server
+ * (`mao web login`, or the link `mao serve` prints) becomes a token stored through the secret store and recorded in
+ * `web-app.servers` — the same entries `web.servers` lists and `web.open` signs into, so a server paired here also shows
+ * in the web UI. The setting and those operations are this plugin's, which is why the commands are too.
+ */
+
+/** The server answers the one-time code with the browser session token that replaces it. */
+const Redeemed = Schema.Struct({ token: Schema.String, participant: Schema.Unknown, expiresAt: Schema.Int })
+
+/** The refusal the served page gets: a message and the one next step, never echoed back into a credential. */
+const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.optionalKey(Schema.String) })
+
+const malformed = (reason: string) =>
+  failure(
+    `the configured servers are not a list of {name, url, token}: ${reason}`,
+    `Fix ${serversConfigKey} with \`mao config set ${serversConfigKey} '[]'\`, then pair the server again with \`mao servers add <name> <url> --code <code>\`.`,
+    'config_invalid',
+  )
+
+/** A value read back from `config.get`: an absent or null setting is an empty list, anything else is decoded strictly. */
+const decodeServers = (value: Schema.Json | null | undefined): Effect.Effect<ReadonlyArray<WebServer>, CliFailure> => {
+  if (value === undefined || value === null) return Effect.succeed([])
+  return Schema.decodeUnknownEffect(ServerList)(value).pipe(Effect.mapError(error => malformed(error.message)))
+}
+
+/** A login link carries its code after `#login=`; a bare code is accepted too, so both `mao web login` shapes work. */
+const codeOf = (value: string) => {
+  const marker = '#login='
+  const at = value.indexOf(marker)
+  if (at === -1) return { url: value, code: undefined }
+  const code = value.slice(at + marker.length)
+  return { url: value.slice(0, at), code: code.length === 0 ? undefined : code }
+}
+
+/** The `secret:ALIAS` a server's token is stored under: one namespace `mao servers` owns, derived from the name. */
+const aliasOf = (name: string): string => `SERVER_${name.toUpperCase().replace(/[^A-Z0-9_]/gu, '_')}`
+
+const unreachable = (url: string, error: { readonly message: string }) =>
+  failure(
+    `could not reach ${url}: ${error.message}`,
+    'Check the address and that `mao serve` listens there; on another machine, `mao doctor --remote-url <url>` says what answers.',
+    'server_unreachable',
+  )
+
+/**
+ * Redeems the one-time code a server minted (`mao web login`, or the link `mao serve` prints) for a session token. The
+ * token is a credential: it is stored through `secrets.set` and never printed, returned or logged.
+ */
+const redeem = (options: { readonly url: string; readonly code: string }) =>
+  Effect.gen(function* () {
+    const url = yield* Schema.decodeUnknownEffect(WebUrl)(options.url).pipe(
+      Effect.mapError(error =>
+        failure(
+          `${options.url} is not an http(s) URL: ${error.message}`,
+          'Pass the address `mao serve` printed, like http://127.0.0.1:7340 or https://box.tail1234.ts.net:7340.',
+          'invalid_value',
+        ),
+      ),
+    )
+    const origin = new URL(url).origin
+    const client = yield* HttpClient.HttpClient
+    const request = HttpClientRequest.post(`${origin}/web/login`).pipe(
+      // The route accepts a code only from its own origin (a cross-site page must not redeem one it learned).
+      HttpClientRequest.setHeader('origin', origin),
+      HttpClientRequest.setHeader('accept', 'application/json'),
+      HttpClientRequest.bodyJsonUnsafe({ code: options.code }),
+    )
+    const response = yield* client.execute(request).pipe(Effect.mapError(error => unreachable(origin, error)))
+    const body = yield* response.text.pipe(Effect.mapError(error => unreachable(origin, error)))
+    if (response.status !== 200) {
+      const refusal = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Refusal))(body))
+      return yield* failure(
+        refusal === undefined ? `${origin} refused the code with HTTP ${String(response.status)}` : `${origin} refused the code: ${refusal.error}`,
+        refusal?.hint ??
+          'Run `mao web login` on the server (or read the one-use link `mao serve` printed) and pass its `#login=` code again; a code works once and expires after ten minutes.',
+        'invalid_value',
+      )
+    }
+    const redeemed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Redeemed))(body).pipe(
+      Effect.mapError(() =>
+        failure(
+          `${origin} answered something other than a session token`,
+          'The server and this command must run the same version; restart `mao serve` and retry.',
+        ),
+      ),
+    )
+    return { origin, token: redeemed.token }
+  }).pipe(Effect.provide(FetchHttpClient.layer))
+
+/** The `web-app.servers` value as `config.get` reported it, an absent setting being none. */
+const configured = (caller: CallerShape): Effect.Effect<ReadonlyArray<WebServer>, CliFailure> =>
+  caller.invoke(configGet, { key: serversConfigKey }).pipe(Effect.flatMap(found => decodeServers(found.settings[0]?.value)))
+
+const write = (caller: CallerShape, servers: ReadonlyArray<WebServer>): Effect.Effect<void, CliFailure> =>
+  servers.length === 0
+    ? caller.invoke(configUnset, { key: serversConfigKey }).pipe(Effect.asVoid)
+    : caller
+        .invoke(configSet, {
+          key: serversConfigKey,
+          value: servers.map(entry => ({ name: entry.name, url: entry.url, token: entry.token })),
+        })
+        .pipe(Effect.asVoid)
+
+const add = (options: {
+  readonly name: string
+  /** The address `mao serve` printed, or its whole `#login=` link. */
+  readonly url: string
+  readonly code: string | undefined
+  readonly replace: boolean
+}) =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const out = yield* Output
+    const link = codeOf(options.url)
+    const code = options.code ?? link.code
+    if (code === undefined || code.length === 0)
+      return yield* failure(
+        'no one-time code was given',
+        'Run `mao web login` on the server (or read the link `mao serve` printed), then pass its `#login=` code with --code <code>.',
+        'missing_required',
+      )
+    const current = yield* configured(caller)
+    const existing = current.find(entry => entry.name === options.name)
+    if (existing !== undefined) {
+      if (!options.replace)
+        return yield* failure(
+          `a server is already named ${options.name}`,
+          `Remove it with \`mao servers remove ${options.name} --yes\`, or pair it again with --replace.`,
+          'invalid_value',
+        )
+    }
+    const redeemed = yield* redeem({ url: link.url, code })
+    const alias = aliasOf(options.name)
+    const validatedUrl = yield* Schema.decodeUnknownEffect(WebUrl)(redeemed.origin).pipe(
+      Effect.mapError(() =>
+        failure(`${redeemed.origin} is not an http(s) URL`, 'Pass the address `mao serve` printed, like http://127.0.0.1:7340.', 'invalid_value'),
+      ),
+    )
+    // Validated before the secret is written, so a bad name or URL leaves nothing behind.
+    yield* Schema.decodeUnknownEffect(WebServer)({ name: options.name, url: validatedUrl, token: `secret:${alias}` }).pipe(
+      Effect.mapError(error =>
+        failure(
+          `${options.name} is not a server name maocode can store: ${error.message}`,
+          'Use 1-80 letters, digits, spaces, dots, dashes or underscores.',
+          'invalid_value',
+        ),
+      ),
+    )
+    const stored = yield* caller.invoke(secretsSet, { value: Redacted.make(redeemed.token), alias, replace: true })
+    const next: ReadonlyArray<WebServer> = [
+      ...current.filter(entry => entry.name !== options.name),
+      { name: options.name, url: validatedUrl, token: stored.reference },
+    ]
+    yield* write(caller, next)
+    yield* render(
+      { name: options.name, url: validatedUrl, reference: stored.reference },
+      Effect.gen(function* () {
+        yield* out.line(`paired ${options.name} · ${validatedUrl}`)
+        yield* out.status(`token stored as ${stored.reference} in ${stored.store}; use it with \`--server ${options.name}\``)
+      }),
+    )
+  })
+
+const list = () =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const out = yield* Output
+    const servers = yield* configured(caller)
+    yield* render(
+      { servers: servers.map(entry => ({ name: entry.name, url: entry.url })) },
+      servers.length === 0
+        ? out.line('no server paired; pair one with `mao servers add <name> <url> --code <code>`')
+        : Effect.forEach(servers, entry => out.line(`${entry.name}\t${entry.url}`), { discard: true }),
+    )
+  })
+
+const remove = (options: { readonly name: string; readonly yes: boolean }) =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const ask = yield* Confirm
+    const out = yield* Output
+    const current = yield* configured(caller)
+    const found = current.find(entry => entry.name === options.name)
+    if (found === undefined)
+      return yield* failure(
+        `no server is named ${options.name}`,
+        current.length === 0 ? 'No server is paired; `mao servers list` prints none.' : `Paired servers: ${current.map(entry => entry.name).join(', ')}.`,
+        'not_found',
+      )
+    const accepted = yield* ask({
+      yes: options.yes,
+      question: `Forget ${options.name} (${found.url}) and delete its stored token?`,
+      unattended: {
+        message: `removing ${options.name} needs --yes when nobody can be asked (stdin is not a terminal, or --json)`,
+        hint: `Run \`mao servers remove ${options.name} --yes\` to forget it and delete its token.`,
+      },
+    })
+    if (!accepted) return yield* failure(`${options.name} was not removed`, 'Nothing changed. Run the command again when you want it gone.')
+    const next = current.filter(entry => entry.name !== options.name)
+    yield* write(caller, next)
+    const stillReferenced = next.some(entry => entry.token === found.token)
+    // `false` means the secret was already gone: the server is forgotten either way, and the line says which happened.
+    const secretDeleted = stillReferenced
+      ? false
+      : yield* caller.invokeTyped(secretsRemove, { alias: found.token.replace(/^secret:/u, ''), confirm: true } as const).pipe(
+          Effect.as(true),
+          Effect.catchTag('SecretNotFound', () => Effect.succeed(false)),
+        )
+    yield* render(
+      { name: options.name, removed: true },
+      out.line(
+        `removed ${options.name}${stillReferenced ? '; its token is still referenced by another server' : secretDeleted ? '; its token is deleted' : '; its token was already gone'}`,
+      ),
+    )
+  })
+
+/** `mao servers add <name> <url> --code <code>`: redeem the server's one-time code, store the token, record the server. */
+export const addCommand = defineCliCommand({
+  args: Schema.Struct({
+    name: Schema.String.annotate({ description: 'The name `--server <name>` uses (1-80 letters, digits, dots, dashes, underscores).' }),
+    url: Schema.String.annotate({ description: 'The address `mao serve` printed, or its whole `#login=` link.' }),
+  }),
+  flags: Schema.Struct({
+    code: Schema.optionalKey(Schema.String.annotate({ description: 'The one-time code from `mao web login`; omit it when <url> is the link itself.' })),
+    replace: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Pair a name that is already configured again, replacing its token.' })),
+  }),
+  run: ({ args, flags }) => add({ name: args.name, url: args.url, code: flags.code, replace: flags.replace ?? false }),
+})
+
+/** `mao servers list`: the servers this installation knows, their addresses, never their tokens. */
+export const listCommand = defineCliCommand({
+  args: Schema.Struct({}),
+  flags: Schema.Struct({}),
+  run: () => list(),
+})
+
+/** `mao servers remove <name> --yes`: forget the server and delete the secret its token lived in. */
+export const removeCommand = defineCliCommand({
+  args: Schema.Struct({ name: Schema.String.annotate({ description: 'The server name `mao servers list` prints.' }) }),
+  flags: Schema.Struct({
+    yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Approve every parked tool call without asking.' })),
+  }),
+  run: ({ args, flags }) => remove({ name: args.name, yes: flags.yes ?? false }),
+})

@@ -17,6 +17,7 @@
     "./render": "./src/render.ts",
     "./secret-backends": "./src/secret-backends.ts",
     "./secrets": "./src/secrets.ts",
+    "./servers": "./src/servers.ts",
     "./settings": "./src/settings.ts",
     "./shared-server": "./src/shared-server.ts",
     "./usage": "./src/usage.ts"

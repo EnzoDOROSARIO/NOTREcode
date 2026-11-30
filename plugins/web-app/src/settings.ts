@@ -1,13 +1,5 @@
+import { WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
 import { Effect, Schema } from 'effect'
-import { SecretRef, WebUrl } from './contracts.ts'
-
-/** One server this installation can sign into: its name, address and the `secret:ALIAS` its token resolves from. */
-export const WebServer = Schema.Struct({
-  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
-  url: WebUrl,
-  token: SecretRef,
-})
-export type WebServer = typeof WebServer.Type
 
 /**
  * `plugins.builtin.web-app.config`: the settings the served web UI reads. Every field has a default, so `{}` works: a

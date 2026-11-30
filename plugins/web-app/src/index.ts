@@ -1,4 +1,4 @@
-export type { WebAppOptions, WebServer } from './settings.ts'
+export type { WebAppOptions } from './settings.ts'
 export { type ResolvedWebAppOptions, resolveWebAppOptions, webAppDefaults } from './settings.ts'
 export {
   operations,
@@ -15,7 +15,6 @@ export {
   WebParticipant as WebParticipantSchema,
   WebRateLimited,
   type WebSession,
-  WebUrl,
   webAccessRequests,
   webApproveAccess,
   webDenyAccess,

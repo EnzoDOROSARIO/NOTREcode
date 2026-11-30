@@ -1,7 +1,6 @@
 import { configGet, configSet, configUnset } from '@maocode/config/contracts'
 import { secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
-import { WebUrl } from '@maocode/web-app/contracts'
-import { WebServer } from '@maocode/web-app/settings'
+import { WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { confirm } from '../confirm.ts'

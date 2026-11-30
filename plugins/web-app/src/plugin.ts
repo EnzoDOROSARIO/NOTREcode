@@ -27,7 +27,8 @@ import {
   webServers,
   webSessions,
 } from './contracts.ts'
-import { resolveWebAppOptions, type WebServer, WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
+import type { WebServer } from '@maocode/runtime-contracts/servers'
+import { resolveWebAppOptions, WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
 import { WebSessions } from './resolver.ts'
 import { matchWords } from './match-words.ts'
 import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'

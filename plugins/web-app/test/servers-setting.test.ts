@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { WebAppServers, WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
+import { PairedServers, WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
@@ -14,7 +14,7 @@ describe('the servers setting, read without the web app', () => {
     assert.isFalse(Schema.is(WebUrl)('javascript:alert(1)'), 'a stored address is an http(s) URL')
     assert.isFalse(Schema.is(WebServer)({ name: 'vps', url: 'https://box.tail1234.ts.net:7340', token: 'mws_a_token' }), 'a token is only a reference')
     // An installation that never paired a server is not malformed: the field is optional, and the answer is none.
-    assert.deepStrictEqual(Schema.decodeUnknownSync(WebAppServers)({}), {})
+    assert.deepStrictEqual(Schema.decodeUnknownSync(PairedServers)({}), {})
   })
 
   // reason: reads one source file of the CLI app, in a suite that otherwise loads no application code
