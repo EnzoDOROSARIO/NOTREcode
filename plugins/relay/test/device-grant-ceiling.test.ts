@@ -105,10 +105,13 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
-  /** A pairing link granting `grants` to the device it pairs; `approve` is the owner-granted approval capability. */
-  const pair = (grants: ReadonlyArray<string>, approve = false) =>
+  /**
+   * A pairing link granting `grants` to the device it pairs; `approve` is the owner-granted approval capability and
+   * `deviceTtlSeconds` the device's lifetime (absent: it never expires).
+   */
+  const pair = (grants: ReadonlyArray<string>, approve = false, deviceTtlSeconds?: number) =>
     Effect.gen(function* () {
-      const pairing = yield* kernel.invoke(devicesPair, { expose: grants, approve })
+      const pairing = yield* kernel.invoke(devicesPair, { expose: grants, approve, ...(deviceTtlSeconds === undefined ? {} : { deviceTtlSeconds }) })
       const link = PairingLinks.parse(pairing.link)
       if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
       return link.value
@@ -190,6 +193,36 @@ describe('a device widening its own grant', () => {
           // The same call inside its own grant still mints a link: the guard bounds a device, it does not freeze it.
           const own = yield* device.invoke(devicesPair, { expose: ['@default'] })
           assert.isTrue(own.link.length > 0)
+        }),
+      ),
+    15_000,
+  )
+
+  it.live(
+    'a device paired with a lifetime cannot pair a device that outlives it, on either door',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { pair } = yield* installation
+          const device = yield* clientOf(yield* pairDevice({ link: yield* pair(['@default', '@admin'], false, 3_600), name: 'phone' }))
+
+          // No lifetime is a device that never expires: an hour-long grant must not mint one.
+          const forever = yield* Effect.result(device.invoke(devicesPair, { expose: ['@default'] }))
+          assert.isTrue(
+            forever._tag === 'Failure' && forever.failure._tag === 'OperationDenied' && forever.failure.by.endsWith('paired-device'),
+            'the relay guard refuses a never-expiring child',
+          )
+          assert.include(forever._tag === 'Failure' && forever.failure._tag === 'OperationDenied' ? forever.failure.reason : '', 'mao devices pair --expires')
+          const longer = yield* Effect.result(device.invoke(devicesPair, { expose: ['@default'], deviceTtlSeconds: 7_200 }))
+          assert.isTrue(longer._tag === 'Failure' && longer.failure._tag === 'OperationDenied', 'a child outliving its parent is refused')
+          const offer = yield* Effect.result(device.invoke(pairingOffer, { method: 'link', grant: { expose: ['@default'] } }))
+          assert.isTrue(offer._tag === 'Failure' && offer.failure._tag === 'OperationDenied', 'pairing.offer is held to the same lifetime')
+
+          // Inside the parent's remaining lifetime both doors still mint.
+          const within = yield* device.invoke(devicesPair, { expose: ['@default'], deviceTtlSeconds: 1_800 })
+          assert.isTrue(within.link.length > 0)
+          const offered = yield* device.invoke(pairingOffer, { method: 'link', grant: { expose: ['@default'], deviceTtlSeconds: 1_800 } })
+          assert.isTrue(offered.present.length > 0)
         }),
       ),
     15_000,
