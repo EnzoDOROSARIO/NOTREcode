@@ -23,6 +23,7 @@ const table: ReadonlyArray<readonly [version: string, range: string, expected: b
   ['1.1.9', '>=1.2.0', false],
   ['1.9.9', '<2', true],
   ['2.0.0', '<2', false],
+  ['2.0.0-beta.1', '<2', false],
   ['2.5.0', '>1.2', true],
   ['1.2.9', '>1.2', false],
   ['1.2.9', '<=1.2', true],
