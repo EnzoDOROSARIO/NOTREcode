@@ -4,12 +4,12 @@ import { Button } from '@effect/ui-kit'
 import { configSet } from '@maocode/config/contracts'
 import { runsInspect, tracesGet, tracesList } from '@maocode/observability/traces'
 import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceSummary } from '@maocode/observability/traces-schemas'
-import { Context, Effect, Option, Schema, Stream } from 'effect'
+import { Context, Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { PageUrl } from '../url-state.ts'
+import { PageUrl, TraceStatus } from '../url-state.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 
 /**
@@ -48,28 +48,9 @@ export const TracesMessage = UiSchema.TaggedEnum({
 /** What the island tells the page: its empty list's "Start a thread" opens a new-thread page. */
 export const TracesEvents = UiSchema.TaggedEnum({ RequestedNewThread: {} })
 
-/** A trace's status filter, as the address bar carries it. */
-const TraceStatusParam = Schema.Literals(['all', 'error'])
-type TraceStatus = typeof TraceStatusParam.Type
-
-/** The two parameters this view owns: a link to a filtered list names them, and the plugin parameters ride along. */
-const filterParams = { status: 'traceStatus', operation: 'traceOp' } as const
-
-/**
- * The filters the address bar names, through `PageUrl`: a value it cannot decode, or none at all, is the default, so a
- * link written by another version still opens the list instead of failing.
- */
-const urlFilters = (): { readonly status: TraceStatus; readonly operation: string } => {
-  const params = new URLSearchParams(PageUrl.search())
-  return {
-    status: Option.getOrElse(Schema.decodeUnknownOption(TraceStatusParam)(params.get(filterParams.status) ?? ''), () => 'all'),
-    operation: params.get(filterParams.operation) ?? '',
-  }
-}
-
 /** Writes the filters a person picked: a default is no parameter at all, so a link carries only the narrowing. */
 const writeFilters = (status: TraceStatus, operation: string): void => {
-  PageUrl.write({ [filterParams.status]: status === 'all' ? null : status, [filterParams.operation]: operation === '' ? null : operation })
+  PageUrl.write({ traceStatus: status === 'all' ? null : status, traceOp: operation === '' ? null : operation })
 }
 
 /** The spans the tree draws: a folded span's descendants are left out, which is what makes a deep trace readable. */
@@ -356,7 +337,7 @@ const TracesDef = Html.component({
     busy: Schema.Boolean,
     error: Schema.String,
     /** The list's filters: the address bar's, so a reload and Back draw the list a link names. */
-    status: TraceStatusParam,
+    status: TraceStatus,
     operation: Schema.String,
     /** The span ids whose children are rolled up: nothing on arrival, the branches off the slowest path on one click. */
     folded: Schema.Array(Schema.String),
@@ -627,8 +608,8 @@ const inspectionView = TracesDef.fragment((h, inspection: RunInspection) =>
 export const TracesNoDeps = TracesDef.make({
   init: $ => {
     // A link may name the trace it wants open, and the filters it wants the list narrowed to: both load with the list.
-    const opened = PageUrl.read().trace
-    const filters = urlFilters()
+    const url = PageUrl.read()
+    const opened = url.trace
     return $.set({
       available: 'loading',
       traces: [],
@@ -637,8 +618,8 @@ export const TracesNoDeps = TracesDef.make({
       runId: '',
       busy: opened !== '',
       error: '',
-      status: filters.status,
-      operation: filters.operation,
+      status: url.traceStatus,
+      operation: url.traceOp,
       folded: [],
     }).run(LoadTraces.make(), ...(opened === '' ? [] : [OpenTrace.make({ traceId: opened })]))
   },
@@ -653,10 +634,10 @@ export const TracesNoDeps = TracesDef.make({
       return $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId }))
     },
     OpenedByUrl: ($, { traceId }) => {
-      const filters = urlFilters()
+      const url = PageUrl.read()
       return traceId === ''
-        ? $.evolve({ selected: null, inspection: null, busy: false, status: filters.status, operation: filters.operation, folded: [] })
-        : $.evolve({ busy: true, error: '', status: filters.status, operation: filters.operation }).run(OpenTrace.make({ traceId }))
+        ? $.evolve({ selected: null, inspection: null, busy: false, status: url.traceStatus, operation: url.traceOp, folded: [] })
+        : $.evolve({ busy: true, error: '', status: url.traceStatus, operation: url.traceOp }).run(OpenTrace.make({ traceId }))
     },
     ChoseStatus: ($, { status }) => {
       writeFilters(status, $.model.operation)
