@@ -80,14 +80,19 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
       }),
   },
   {
-    name: 'a migration batch applies in order, once',
+    name: 'a migration batch that fails partway leaves no DDL and no ledger row',
     run: sql =>
       Effect.gen(function* () {
-        const migrations = migrationBatch(sql, { repair: true })
-        const first = yield* migrate({ plugin: 'conformance-batch', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
-        const second = yield* migrate({ plugin: 'conformance-batch', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
-        const rows = yield* sql`SELECT id FROM conformance_migrations`
-        return { first, second, rows: rows.length }
+        const failed = yield* Effect.exit(
+          migrate({ plugin: 'conformance-batch', migrations: migrationBatch(sql, { repair: false }) }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        )
+        yield* expect(Exit.isFailure(failed), 'a batch whose second migration failed reported that it succeeded')
+        // 001 created the table and 002 wrote a row before it failed, so a rollback that missed either would show here.
+        const table = yield* Effect.exit(sql`SELECT id, label FROM conformance_migrations`)
+        yield* expect(Exit.isFailure(table), "the first migration's table survived the failed batch")
+        const ledger = yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${'conformance-batch'}`
+        yield* expect(ledger.length === 0, `the failed batch left ${ledger.length} ledger rows behind (${ledger.map(row => row.id).join(', ')})`)
+        return { failed: Exit.isFailure(failed), table: Exit.isSuccess(table), ledger: ledger.length }
       }),
   },
   {
