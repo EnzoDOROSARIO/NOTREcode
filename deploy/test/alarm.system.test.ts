@@ -269,5 +269,69 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
       // Justified: one bundle of the production object and one workerd boot; no instant here is waited for.
       20_000,
     )
+
+    it.effect(
+      'keeps the alarm on the earliest pending wake after every write and replays a claim as a no-op',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-alarm-invariant-' })
+          const { config, persist } = yield* fixture(directory)
+          // Every instant is minutes past workerd's own alarm clock, so no alarm of workerd's fires during the proof and
+          // each claim happens at an instant this test states.
+          // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
+          const now = Date.now()
+          const first = now + 60_000
+          const middle = now + 120_000
+          const last = now + 180_000
+          const earliest = now + 30_000
+
+          yield* withWorkerd({ config, persist }, worker =>
+            Effect.gen(function* () {
+              // Out of order on purpose: the alarm follows the earliest pending instant, not the order of the writes.
+              const lastWake = yield* schedule(worker, { at: last, thread: 'thread-last' })
+              const firstWake = yield* schedule(worker, { at: first, thread: 'thread-first' })
+              const middleWake = yield* schedule(worker, { at: middle, thread: 'thread-middle' })
+              const queued = yield* listed(worker)
+              assert.deepStrictEqual(ids(queued.wakes), [firstWake.wake.id, middleWake.wake.id, lastWake.wake.id], 'wakes are listed oldest instant first')
+              assert.strictEqual(queued.alarmAt, first, 'the alarm is armed for the earliest pending wake')
+
+              const claimed = yield* claim(worker, first)
+              assert.deepStrictEqual(ids(claimed.wakes), [firstWake.wake.id], 'a claim marks the wakes due at its instant')
+              assert.strictEqual((yield* listed(worker)).alarmAt, middle, 'claiming the earliest wake arms the alarm for the next')
+
+              assert.deepStrictEqual(yield* cancel(worker, middleWake.wake.id), { cancelled: true }, 'the next pending wake cancels')
+              assert.strictEqual((yield* listed(worker)).alarmAt, last, 'cancelling the next pending wake arms the alarm behind it')
+
+              // The same alarm runs again with the same instant: the wake it already claimed is not claimed twice.
+              assert.deepStrictEqual((yield* claim(worker, first)).wakes, [], 'a replayed claim claims nothing')
+              const replayed = yield* listed(worker)
+              assert.deepStrictEqual(ids(replayed.wakes), [firstWake.wake.id, lastWake.wake.id], 'a replayed claim leaves the rows alone')
+              assert.strictEqual(replayed.alarmAt, last, 'a replayed claim leaves the alarm alone')
+              assert.deepStrictEqual(yield* tick(worker), { fired: [] }, 'an alarm that runs on workerd after the claim delivers nothing')
+
+              assert.deepStrictEqual(yield* settle(worker, firstWake.wake.id), { settled: true }, 'the claimed wake settles')
+              assert.deepStrictEqual(yield* settle(worker, firstWake.wake.id), { settled: false }, 'an already settled wake names nothing')
+              assert.strictEqual((yield* listed(worker)).alarmAt, last, 'settling a claimed wake leaves the alarm on the pending one')
+
+              // A wake that lands in front of the pending one moves the alarm back to it, and taking it away restores it.
+              const front = yield* schedule(worker, { at: earliest, thread: 'thread-front' })
+              assert.strictEqual((yield* listed(worker)).alarmAt, earliest, 'a wake scheduled before the pending one arms the alarm for it')
+              assert.deepStrictEqual(yield* cancel(worker, front.wake.id), { cancelled: true }, 'the front wake cancels like any pending one')
+              assert.strictEqual((yield* listed(worker)).alarmAt, last, 'the alarm returns to the wake still pending')
+
+              const final = yield* claim(worker, last)
+              assert.deepStrictEqual(ids(final.wakes), [lastWake.wake.id], 'the last wake is claimed at its instant')
+              assert.strictEqual((yield* listed(worker)).alarmAt, null, 'with every wake claimed the alarm is cleared')
+              assert.deepStrictEqual(yield* settle(worker, lastWake.wake.id), { settled: true }, 'the last claimed wake settles')
+              const empty = yield* listed(worker)
+              assert.deepStrictEqual(empty.wakes, [], 'every row is gone once every wake settled')
+              assert.strictEqual(empty.alarmAt, null, 'nothing pending, no alarm armed')
+            }),
+          )
+        }),
+      // Justified: one bundle of the production object and one workerd boot; no instant here is waited for.
+      20_000,
+    )
   })
 })
