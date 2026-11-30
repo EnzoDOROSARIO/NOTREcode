@@ -140,7 +140,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const callKey = (stamp: { readonly runId: string; readonly step: number } | undefined, callId: string) => toolKey(stamp, callId, callId)
   const results = new Map<string, { readonly output: Json; readonly isError: boolean }>()
   for (const message of input.messages)
-    for (const part of message.parts) if (part._tag === 'ToolResult') results.set(callKey(stampOf(message), part.callId), { output: part.output, isError: part.isError })
+    for (const part of message.parts)
+      if (part._tag === 'ToolResult') results.set(callKey(stampOf(message), part.callId), { output: part.output, isError: part.isError })
 
   const statusOf = (key: string, callId: string): ToolStatus => {
     const result = results.get(key)

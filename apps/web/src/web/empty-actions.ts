@@ -11,11 +11,10 @@ export const ThreadPanelRequest = Schema.Struct({ threadId: Schema.String, title
 
 /**
  * What the empty new-thread page draws for setup: the card, one line naming the command only the host can run, or
- * nothing. `served` says this page came from `mao serve`; `remote` says it came from another machine.
+ * nothing. `remote` says the page came from another machine.
  */
 export interface OnboardingGate {
   readonly threadId: string
-  readonly served: boolean
   readonly remote: boolean
 }
 
@@ -47,9 +46,6 @@ export class EmptyActions {
    */
   static readonly setupPrompt = (options: OnboardingGate): 'card' | 'host' | 'none' => {
     if (options.threadId !== '') return 'none'
-    return options.served && options.remote ? 'host' : 'card'
+    return options.remote ? 'host' : 'card'
   }
-
-  /** Whether the empty page draws the first-run checklist. */
-  static readonly showsOnboarding = (options: OnboardingGate) => EmptyActions.setupPrompt(options) === 'card'
 }

@@ -185,7 +185,7 @@ export const makeShellView = (options: ShellViewOptions) => {
     const chipLabel = shownModel !== '' ? shownModel : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
     const isCurrent = model.currentPanel === '' || model.threads[model.currentPanel] === item
     // The first-run card belongs to the machine that runs the installation: its steps are that machine's own shell work.
-    const gate = { threadId, served: viewer.served, remote: viewer.remote }
+    const gate = { threadId, remote: viewer.remote }
     const setup = EmptyActions.setupPrompt(gate)
     return {
       panel,

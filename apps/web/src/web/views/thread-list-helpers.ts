@@ -30,8 +30,7 @@ const projectKey = (thread: Pick<Thread, 'project'>): string => thread.project ?
 /** The folder name a project group is headed with; the path stays in the button's title. */
 const projectLabel = (project: string | null): string => {
   if (project === null) return 'No project'
-  const segments = project.split('/').filter(segment => segment !== '')
-  return segments.at(-1) ?? project
+  return segmentsOf(project).at(-1) ?? project
 }
 
 /** A path's segments: what a group can show of it, shortest last. */
@@ -50,7 +49,12 @@ const distinguishingLabels = (projects: ReadonlyArray<string>): ReadonlyMap<stri
   const segments = new Map(projects.map(project => [project, segmentsOf(project)]))
   const depths = new Map(projects.map(project => [project, 1]))
   for (let round = 0; round <= projects.length; round += 1) {
-    const labels = new Map(projects.map(project => [project, suffixOf(segments.get(project) ?? [], depths.get(project) ?? 1)]))
+    const labels = new Map(
+      projects.map(project => [
+        project,
+        (segments.get(project) ?? []).length === 0 ? project : suffixOf(segments.get(project) ?? [], depths.get(project) ?? 1),
+      ]),
+    )
     const byLabel = new Map<string, Array<string>>()
     for (const [project, label] of labels) {
       const sharing = byLabel.get(label)
@@ -112,7 +116,7 @@ const projectGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<
   return [...byKey.entries()]
     .map(([key, items]) => ({
       key,
-      label: key === '' ? projectLabel(null) : (labels.get(key) ?? projectLabel(key)),
+      label: key === '' ? projectLabel(null) : (labels.get(key) ?? key),
       threads: orderThreads(items, sort),
       collapsed: collapsed.includes(key),
     }))

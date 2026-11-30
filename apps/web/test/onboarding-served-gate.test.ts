@@ -17,21 +17,22 @@ import { bootShell } from './fixtures/shell-root.ts'
  */
 describe('web: the first-run card belongs to the machine, not to the transport', () => {
   it('`mao serve` on 127.0.0.1 draws the card; a page reached from another machine does not', () => {
-    assert.isTrue(EmptyActions.showsOnboarding({ threadId: '', served: true, remote: false }), 'the link `mao serve` prints is this machine’s own page')
-    assert.isFalse(
-      EmptyActions.showsOnboarding({ threadId: '', served: true, remote: true }),
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card', 'the link `mao serve` prints is this machine’s own page')
+    assert.strictEqual(
+      EmptyActions.setupPrompt({ threadId: '', remote: true }),
+      'host',
       'every step the card lists is the host’s shell work, which a viewer cannot do (QA remote #6)',
     )
-    assert.isTrue(EmptyActions.showsOnboarding({ threadId: '', served: false, remote: false }), 'the dev page runs this installation and keeps it')
-    assert.isFalse(EmptyActions.showsOnboarding({ threadId: 't1', served: true, remote: false }), 'a thread page has its own timeline instead')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card', 'the dev page runs this installation and keeps it')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: 't1', remote: false }), 'none', 'a thread page has its own timeline instead')
   })
 
   it('the empty page asks for the card, the host line or nothing, and the starter tasks follow the card', () => {
     // The starters are what the card hands over to, so a page that draws the line draws neither (`shell-view.ts`).
-    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', served: true, remote: false }), 'card')
-    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', served: true, remote: true }), 'host')
-    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', served: false, remote: false }), 'card')
-    assert.strictEqual(EmptyActions.setupPrompt({ threadId: 't1', served: true, remote: false }), 'none')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: true }), 'host')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: 't1', remote: false }), 'none')
   })
 
   it('the loopback hosts are this machine’s, and a bind another machine reaches is not', () => {

@@ -37,10 +37,10 @@ describe('web: an empty view’s next action reaches the shell', () => {
     // (`Trust this project`, `Connect a model`) is that machine's own shell work: QA remote #6 found both screenshots
     // showing the wizard instead of the thread the visitor came to read. `mao serve` on 127.0.0.1 is the guest's own
     // page and keeps the card (`onboarding-served-gate.test.ts`).
-    assert.isTrue(EmptyActions.showsOnboarding({ threadId: '', served: true, remote: false }), 'the link `mao serve` prints is this machine’s own page')
-    assert.isFalse(EmptyActions.showsOnboarding({ threadId: '', served: true, remote: true }), 'a remote view gets the line naming the host, not the checklist')
-    assert.isTrue(EmptyActions.showsOnboarding({ threadId: '', served: false, remote: false }), 'the dev page runs this installation and keeps it')
-    assert.isFalse(EmptyActions.showsOnboarding({ threadId: 't1', served: false, remote: false }), 'a thread page has its own timeline instead')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card', 'the link `mao serve` prints is this machine’s own page')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: true }), 'host', 'a remote view gets the line naming the host, not the checklist')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card', 'the dev page runs this installation and keeps it')
+    assert.strictEqual(EmptyActions.setupPrompt({ threadId: 't1', remote: false }), 'none', 'a thread page has its own timeline instead')
   })
 
   it('Install a plugin from an empty Plugins list opens the plugin manager’s install form', () => {
