@@ -11,6 +11,7 @@
     "./node": "./src/node.ts",
     "./redaction": "./src/redaction.ts",
     "./tui/federation": "./src/tui/federation.ts",
+    "./cli/federation": "./src/cli/federation.ts",
     "./cli/identity": "./src/cli/identity.ts",
     "./cli/threads": "./src/cli/threads.ts"
   },
@@ -61,6 +62,54 @@
         "remote": {
           "localOnly": "who this machine's own calls run as; `mao status --remote` shows the server's runtime"
         }
+      },
+      {
+        "path": [
+          "federation",
+          "id"
+        ],
+        "summary": "This installation's did:key and the URL peers reach it at; creates the key on first use.",
+        "module": "./cli/federation",
+        "export": "federationIdCommand",
+        "operations": [
+          "installation.info"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "InstallationInfo"
+      },
+      {
+        "path": [
+          "share"
+        ],
+        "summary": "Sign a capability for another installation and print the invitation as JSON.",
+        "module": "./cli/federation",
+        "export": "federationShareCommand",
+        "operations": [
+          "installation.info",
+          "capabilities.grant"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "Invitation",
+        "complete": "thread"
+      },
+      {
+        "path": [
+          "accept"
+        ],
+        "summary": "Verify and store an invitation, so this installation can call the shared thread.",
+        "module": "./cli/federation",
+        "export": "federationAcceptCommand",
+        "operations": [
+          "capabilities.accept"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "Invitation"
       }
     ],
     "tui": [

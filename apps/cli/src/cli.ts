@@ -809,47 +809,6 @@ const tool = Command.make(
     ),
 ).pipe(described('tool'))
 
-const federation = (generated: Generated) =>
-  Command.make('federation').pipe(
-    described('federation'),
-    generatedCommands.withGenerated(generated, 'federation', [
-      Command.make('id', { ...remoteFlags }, config =>
-        run(
-          () => import('./commands/federation.ts'),
-          module => module.federation.id(targetOf(config)),
-        ),
-      ).pipe(described('federation id')),
-    ]),
-  )
-
-const share = Command.make(
-  'share',
-  {
-    thread: Argument.String('thread').pipe(Argument.withDescription('Thread id (or owner-keyed mao:// resource id) this installation hosts.')),
-    grantee: Flag.String('with').pipe(Flag.withDescription("The other participant's did:key (mao ops run identities.ensure on their installation).")),
-    ops: Flag.String('ops').pipe(Flag.withDefault('send,list,watch'), Flag.withDescription('Comma-separated operations: send, list, watch.')),
-    ...remoteFlags,
-  },
-  config =>
-    run(
-      () => import('./commands/federation.ts'),
-      module => module.federation.share(targetOf(config), { thread: config.thread, grantee: config.grantee, operations: commaList(config.ops) }),
-    ),
-).pipe(described('share'))
-
-const accept = Command.make(
-  'accept',
-  {
-    invitation: Argument.String('invitation').pipe(Argument.withDescription('The invitation JSON `mao share` printed.')),
-    ...remoteFlags,
-  },
-  config =>
-    run(
-      () => import('./commands/federation.ts'),
-      module => module.federation.accept(targetOf(config), config.invitation),
-    ),
-).pipe(described('accept'))
-
 const lkgModule = () => import('./commands/lkg.ts')
 
 const upgradeModule = () => import('./commands/upgrade.ts')
@@ -1385,9 +1344,6 @@ const builders = [
   ['logs', () => logs],
   ['mcp', (generated: Generated) => mcp(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
-  ['federation', (generated: Generated) => federation(generated)],
-  ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
-  ['accept', (generated: Generated) => generatedCommands.attach(generated, accept)],
   ['lkg', (generated: Generated) => lkg(generated)],
   ['upgrade', () => upgrade],
 ] as const

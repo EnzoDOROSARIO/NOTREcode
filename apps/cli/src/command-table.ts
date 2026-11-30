@@ -561,28 +561,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'federation id',
-    summary: "This installation's did:key and the URL peers reach it at; creates the key on first use.",
-    target: ops('installation.info'),
-    json: 'InstallationInfo',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'share',
-    summary: 'Sign a capability for another installation and print the invitation as JSON.',
-    target: ops('installation.info', 'capabilities.grant'),
-    json: 'Invitation',
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'accept',
-    summary: 'Verify and store an invitation, so this installation can call the shared thread.',
-    target: ops('capabilities.accept'),
-    json: 'Invitation',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'guide',
     alias: 'g',
     summary: 'Concepts, one chapter at a time; `guide commands [group] [--json]` lists every command.',
