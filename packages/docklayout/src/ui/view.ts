@@ -533,13 +533,16 @@ export interface LayoutViewInputs<M, RV = never> {
  * `IslandParams`, keyed by the panel, and its events come back as `BodyEmitted`.
  */
 export const makeLayoutView = <R>(registry: Registry<R>) => {
-  /** One provided component per body and params: a new one each draw would mount the body again. */
-  const provided = new WeakMap<Body<R>, Map<string, Component.Mountable<{}, unknown, Exclude<R, IslandParams>, never>>>()
+  /**
+   * One provided component per body code and params: a new one each draw would mount the body again. Keyed by the
+   * component, not the body: a plugin reload loads a new body around the same bundled island, which must stay mounted.
+   */
+  const provided = new WeakMap<Body<R>['component'], Map<string, Component.Mountable<{}, unknown, Exclude<R, IslandParams>, never>>>()
   const componentOf = (body: Body<R>, params: Params) => {
     const text = paramsText(params)
     const cacheKey = JSON.stringify(text)
-    const known = provided.get(body) ?? new Map<string, Component.Mountable<{}, unknown, Exclude<R, IslandParams>, never>>()
-    provided.set(body, known)
+    const known = provided.get(body.component) ?? new Map<string, Component.Mountable<{}, unknown, Exclude<R, IslandParams>, never>>()
+    provided.set(body.component, known)
     const cached = known.get(cacheKey)
     if (cached !== undefined) return cached
     const made = body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(text))]))

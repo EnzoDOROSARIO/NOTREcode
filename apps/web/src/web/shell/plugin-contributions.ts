@@ -60,8 +60,9 @@ export const makePluginContributions = (registry: ShellRegistry) => {
     const [entries, plugins] = yield* Effect.all([client.invoke(uiContributions, {}), client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => []))], {
       concurrency: 'unbounded',
     })
-    unregister()
-    unregister = PluginUi.registerContributions({
+    // Make-before-break: the next registration replaces each kind in place, so a drawn panel keeps its body until the
+    // next one loaded; disposing first would drop every body and strand open panels on their placeholder.
+    const next = PluginUi.registerContributions({
       registry,
       entries,
       builtins: {},
@@ -74,6 +75,8 @@ export const makePluginContributions = (registry: ShellRegistry) => {
       // `api.toast`: the thread list draws the page's one toast, from this same store.
       toast: toasts.show,
     })
+    unregister()
+    unregister = next
     const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
     syncDraftKind(enabled.includes('drafts'))
     return { entries: entries.length, enabled }
