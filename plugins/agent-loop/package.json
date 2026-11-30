@@ -8,7 +8,6 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./context": "./src/context-contracts.ts",
-    "./mentions": "./src/mentions.ts",
     "./mention-tokens": "./src/mention-tokens.ts",
     "./modes": "./src/mode-contracts.ts",
     "./notification": "./src/notification.ts",
@@ -16,7 +15,6 @@
     "./seams": "./src/seams.ts",
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",
-    "./turns": "./src/turn-summary-contracts.ts",
     "./cli/threads": "./src/cli/threads.ts"
   },
   "dependencies": {
