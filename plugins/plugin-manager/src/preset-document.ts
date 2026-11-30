@@ -1,4 +1,5 @@
-import type { Pack, PackPlugin } from './contracts.ts'
+import { Schema } from 'effect'
+import type { Pack, PackPlugin, PresetSource } from './contracts.ts'
 
 /**
  * The plugins the presets switch. Every one is a built-in this test runtime and the `mao` CLI both serve, so a preset is
@@ -35,9 +36,11 @@ const offline: ReadonlyArray<PackPlugin> = [
 
 /** One named recipe: a pack document, with one sentence and a stable version. */
 export interface Preset {
-  readonly name: 'essentials' | 'daily' | 'team' | 'review-first' | 'offline'
+  readonly name: string
   readonly version: string
   readonly description: string
+  /** Where it is declared: this build's own, or a file in the installation or the trusted project. */
+  readonly source: PresetSource
   readonly pack: Pack
 }
 
@@ -50,6 +53,7 @@ const preset = (options: {
   name: options.name,
   version: options.version,
   description: options.description,
+  source: 'builtin',
   pack: { name: options.name, description: options.description, plugins: [...options.plugins] },
 })
 
@@ -103,3 +107,49 @@ export class Presets {
   static readonly pluginsOf = (name: string): ReadonlyArray<string> => Presets.byName(name)?.pack.plugins.map(plugin => plugin.id) ?? []
   static readonly has = (name: string): boolean => Presets.byName(name) !== undefined
 }
+
+/**
+ * Why a preset may not be called `everything`: it is the pack `packs.list` already names (`coding-default` plus
+ * `multiplayer-server`), and one recipe switching every plugin would also switch back the ones a person turned off.
+ */
+const everythingRefusal =
+  'everything is the built-in pack that switches every plugin, so a preset named everything would switch back the ones a person turned off; rename the preset'
+
+/**
+ * One preset a person declared: an id, one sentence, the version of their own recipe, and the plugins it switches
+ * (`true` on, `false` off). It names no source, no lock entry and no removal — a preset of your own switches what this
+ * installation already has, so it plans everywhere and never fetches anything.
+ */
+export const UserPreset = Schema.Struct({
+  id: Schema.String.check(
+    Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/, { message: 'a preset id is lower-case letters, digits and "-", starting with a letter or a digit (my-setup)' }),
+    Schema.makeFilter(id => id !== 'everything' || everythingRefusal),
+  ),
+  sentence: Schema.NonEmptyString,
+  /** Default `1.0.0`: it names the recipe's own revision, and applying it changes nothing about the switches. */
+  version: Schema.optionalKey(Schema.NonEmptyString),
+  plugins: Schema.Record(Schema.String, Schema.Boolean),
+})
+export type UserPreset = typeof UserPreset.Type
+
+/** What a profile file holds: `<home>/presets.json`, or `<project>/.maocode/presets.json` in a trusted project. */
+export const PresetDocument = Schema.Struct({ presets: Schema.Array(UserPreset) })
+export type PresetDocument = typeof PresetDocument.Type
+
+/**
+ * A declared preset as the engine plans it: the same shape the built-ins have, its switches sorted by id so the same
+ * document always previews in the same order.
+ */
+export const presetOfUser = (options: { readonly declared: UserPreset; readonly source: PresetSource }): Preset => ({
+  name: options.declared.id,
+  version: options.declared.version ?? '1.0.0',
+  description: options.declared.sentence,
+  source: options.source,
+  pack: {
+    name: options.declared.id,
+    description: options.declared.sentence,
+    plugins: Object.entries(options.declared.plugins)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([id, enabled]) => ({ id, enabled })),
+  },
+})

@@ -723,6 +723,13 @@ export const packsExport = defineOperation({
   error: PluginManagerError,
 })
 
+/**
+ * Where a preset is declared: a recipe this build ships (`<home>/presets.json` and a trusted project's
+ * `.maocode/presets.json` hold the other two).
+ */
+export const PresetSource = Schema.Literals(['builtin', 'installation', 'project'])
+export type PresetSource = typeof PresetSource.Type
+
 export const PresetSummary = Schema.Struct({
   name: Schema.String,
   version: Schema.String,
@@ -731,6 +738,8 @@ export const PresetSummary = Schema.Struct({
   plugins: Schema.Array(Schema.String),
   /** `applied`: every plugin it names is enabled with its config (or it has an installation record). */
   applied: Schema.Boolean,
+  /** Where it is declared, so a listing says whose recipe it is. */
+  source: PresetSource,
 })
 export type PresetSummary = typeof PresetSummary.Type
 
