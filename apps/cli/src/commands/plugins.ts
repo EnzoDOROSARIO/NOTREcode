@@ -18,7 +18,7 @@ import {
   type Requirement,
 } from '@maocode/plugin-manager/contracts'
 import { Kernel } from '@maocode/kernel'
-import { cellWidth, padToWidth } from '@maocode/cli-plugin'
+import { cellWidth, padToWidth, truncateToWidth } from '@maocode/cli-plugin'
 import { Effect, Schema, Terminal } from 'effect'
 import { type Caller, withCaller } from '../caller.ts'
 import { confirm } from '../confirm.ts'
@@ -130,16 +130,28 @@ const widest = (cells: ReadonlyArray<string>): number => Math.max(...cells.map(c
 const versionOf = (plugin: PluginSummary): string => plugin.version ?? '-'
 
 /**
- * One plugin on one line: the glyph, the id, where it comes from (`builtin`, `installed`, `hot`), its version and the
- * state in words. A frame too narrow for that moves the identity onto a second line instead of cutting an id or a
- * version; what the plugin does stays in `mao plugins info <id>` (and in `--json`, whole).
+ * Below this many columns a description is one or two words and reads worse than none, so that row leaves it whole to
+ * `mao plugins info <id>`. `plugins discover` draws the same line higher (24) because its head is only an id and a state;
+ * here the id, the kind, the version and the state take 58 cells of a pipe's 80, and a taller floor would print no
+ * description anywhere.
+ */
+const descriptionRoom = 20
+
+/**
+ * One plugin on one line: the glyph, the id, where it comes from (`builtin`, `installed`, `hot`), its version, the state
+ * in words and what the plugin does — the description is the only cell that yields, cut with `…` at the room the rest of
+ * the row leaves it. A frame too narrow for the head moves the identity onto a second line instead of cutting an id or a
+ * version; `mao plugins info <id>` (and `--json`) has the description whole.
  */
 const rowLines = (plugin: PluginSummary, columns: RowColumns, frame: number): ReadonlyArray<string> => {
   const state = stateWords[plugin.status]
   const glyph = glyphs[plugin.status]
-  const row = `${glyph} ${padToWidth(plugin.id, columns.id, 'left')}${padToWidth(plugin.kind, columns.kind, 'left')}${padToWidth(versionOf(plugin), columns.version, 'left')}${state}`
-  if (cellWidth(row) <= frame) return [row]
-  return [`${glyph} ${plugin.id}  ${state}`, `    ${plugin.kind} ${versionOf(plugin)}`]
+  const head = `${glyph} ${padToWidth(plugin.id, columns.id, 'left')}${padToWidth(plugin.kind, columns.kind, 'left')}${padToWidth(versionOf(plugin), columns.version, 'left')}${state}`
+  if (cellWidth(head) > frame) return [`${glyph} ${plugin.id}  ${state}`, `    ${plugin.kind} ${versionOf(plugin)}`]
+  // The space that separates the description from the state is part of the row, so what is left beside it is its room.
+  const room = frame - cellWidth(head) - 1
+  if (plugin.description === '' || room < descriptionRoom) return [head]
+  return [`${head} ${truncateToWidth(plugin.description, room)}`]
 }
 
 const describeGeneration = (generation: GenerationChange) => {
