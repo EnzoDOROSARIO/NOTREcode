@@ -111,6 +111,31 @@ describe('the merged report', () => {
     assert.notInclude(text, 'shards green')
   })
 
+  it('stays green for a covered plan whose second shard moved to a worker that did answer', () => {
+    const merged = mergeShardRuns({
+      project: 'system',
+      runs: [run({ workerId: 'worker-a', index: 1, total: 2 }), run({ workerId: 'worker-b', index: 2, total: 2, reroutedFrom: 'worker-c' })],
+      unconnected: [{ workerId: 'worker-c', message: 'SSH ended before the worker joined (exit 255)' }],
+    })
+    assert.equal(merged.exitCode, 0)
+    assert.equal(merged.lines.at(-1), '[remote] 2/2 shards green')
+  })
+
+  it('keeps a shard red when it timed out, whatever exit code the timeout left behind', () => {
+    const merged = mergeShardRuns({ project: 'system', runs: [run({ workerId: 'worker-a', index: 1, total: 1, exitCode: 0, timedOut: true })] })
+    assert.notEqual(merged.exitCode, 0)
+    assert.equal(merged.lines.at(-1), '[remote] 1 of 1 shards red: shard 1/1 on worker-a')
+  })
+
+  it('stays green for one worker whose shard selected no test files, because an empty selection is not a missing run', () => {
+    const merged = mergeShardRuns({
+      project: 'system',
+      runs: [run({ workerId: 'worker-a', index: 1, total: 1, stdout: ['No test files found, exiting with code 0'] })],
+    })
+    assert.equal(merged.exitCode, 0)
+    assert.equal(merged.lines.at(-1), '[remote] 1/1 shards green')
+  })
+
   it('fails the run for a shard no worker could take, even when every other shard is green', () => {
     const merged = mergeShardRuns({
       project: 'system',

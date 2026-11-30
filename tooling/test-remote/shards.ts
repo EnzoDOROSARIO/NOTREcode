@@ -62,9 +62,94 @@ export interface MergedShards {
 const indent = (lines: ReadonlyArray<string>, channel: string) => lines.map(line => `  ${channel} ${line}`)
 
 /**
+ * The verdict for one planned shard. `green` and `red` are a run that answered; `unplaced` is a shard no worker could
+ * take; `twice` and `missing` are the plan-level holes a count of rows cannot see.
+ */
+type ShardVerdict =
+  | { readonly _tag: 'green'; readonly shard: Shard; readonly run: ShardRun }
+  | { readonly _tag: 'red'; readonly shard: Shard; readonly run: ShardRun }
+  | { readonly _tag: 'unplaced'; readonly shard: Shard; readonly failure: ShardFailure }
+  | { readonly _tag: 'twice'; readonly shard: Shard; readonly rows: number }
+  | { readonly _tag: 'missing'; readonly shard: Shard }
+
+interface Coverage {
+  /** Findings that are not about one index: no rows at all, or rows from two different plans. */
+  readonly problems: ReadonlyArray<string>
+  /** The plan's shard count, from the rows themselves; `0` when the rows cannot say. */
+  readonly total: number
+  readonly verdicts: ReadonlyArray<ShardVerdict>
+}
+
+/**
+ * Coverage is a claim about the plan, not about the rows: the plan asked for shards `1..total`, so a green run is one
+ * result per index, every index present, from one plan. Counting rows instead answers "did every planned shard run?"
+ * with the same rows that may be missing or doubled — `0/0 shards green` for a fan-out that returned nothing, and two
+ * copies of `1/2` for a run that lost its second shard.
+ *
+ * An empty Vitest selection inside a real shard is not a missing execution: `--passWithNoTests` makes that chunk exit 0
+ * on purpose, so it stays a green row here and no transcript is read.
+ */
+const coverageOf = (input: { readonly project: string; readonly runs: ReadonlyArray<ShardRun>; readonly failures: ReadonlyArray<ShardFailure> }): Coverage => {
+  const rows: ReadonlyArray<{ readonly shard: Shard; readonly run?: ShardRun; readonly failure?: ShardFailure }> = [
+    ...input.runs.map(run => ({ shard: run.shard, run })),
+    ...input.failures.map(failure => ({ shard: failure.shard, failure })),
+  ]
+  if (rows.length === 0)
+    return {
+      problems: [
+        `[remote] ${input.project}: no shard reported a result: no worker ran a shard, so this run proves nothing; rerun test:remote and read the connection messages above if a worker dropped`,
+      ],
+      total: 0,
+      verdicts: [],
+    }
+  const totals = [...new Set(rows.map(row => row.shard.total))]
+  if (totals.length > 1)
+    return {
+      problems: [
+        `[remote] coverage: shards disagree on the total: ${rows.map(row => `${row.shard.index}/${row.shard.total}`).join(', ')}; one run plans one total for every shard, so these rows come from two plans and neither is complete`,
+      ],
+      total: 0,
+      verdicts: [],
+    }
+  const total = totals[0] ?? 0
+  const problems: Array<string> = []
+  const outside = [...new Set(rows.map(row => row.shard.index))].filter(index => index < 1 || index > total).sort((left, right) => left - right)
+  if (outside.length > 0)
+    problems.push(`[remote] coverage: shard ${outside.map(index => `${index}/${total}`).join(', ')} is outside 1..${total}; the plan never had it`)
+  const verdicts: Array<ShardVerdict> = []
+  for (let index = 1; index <= total; index++) {
+    const shard: Shard = { index, total }
+    const at = rows.filter(row => row.shard.index === index)
+    if (at.length === 0) {
+      problems.push(`[remote] coverage: shard ${index}/${total} has no result: no worker reported it`)
+      verdicts.push({ _tag: 'missing', shard })
+      continue
+    }
+    if (at.length > 1) {
+      problems.push(`[remote] coverage: shard ${index}/${total} answered ${at.length} times: one result or failure per shard is what proves coverage`)
+      verdicts.push({ _tag: 'twice', shard, rows: at.length })
+      continue
+    }
+    const [row] = at
+    if (row === undefined) continue
+    if (row.failure !== undefined) verdicts.push({ _tag: 'unplaced', shard, failure: row.failure })
+    else if (row.run !== undefined) verdicts.push({ _tag: row.run.exitCode === 0 && !row.run.timedOut ? 'green' : 'red', shard, run: row.run })
+  }
+  return { problems, total, verdicts }
+}
+
+const redName = (verdict: Exclude<ShardVerdict, { readonly _tag: 'green' }>) => {
+  const shard = `shard ${verdict.shard.index}/${verdict.shard.total}`
+  if (verdict._tag === 'red') return `${shard} on ${verdict.run.workerId}`
+  if (verdict._tag === 'unplaced') return `${shard} unplaced`
+  if (verdict._tag === 'twice') return `${shard} reported ${verdict.rows} times`
+  return `${shard} missing`
+}
+
+/**
  * One report for the whole fan-out: what ran where, the tail of every shard's own output, the workers that never joined
  * and the shards that never found a worker. A shard that moved keeps both names, so a green run still shows the worker
- * that did not answer.
+ * that did not answer. The last line is green only when the plan is covered (`coverageOf`); anything else exits nonzero.
  */
 export const mergeShardRuns = (input: {
   readonly project: string
@@ -87,17 +172,13 @@ export const mergeShardRuns = (input: {
     lines.push(...indent(run.transcript.stderr, '[stderr]'))
   }
   for (const failure of failures) lines.push(`[remote] shard ${failure.shard.index}/${failure.shard.total} unplaced on ${failure.workerId}: ${failure.message}`)
-  const red = input.runs.filter(run => run.exitCode !== 0 || run.timedOut)
-  if (red.length === 0 && failures.length === 0) lines.push(`[remote] ${input.runs.length}/${input.runs.length} shards green`)
-  else {
-    const names = [
-      ...red.map(run => `shard ${run.shard.index}/${run.shard.total} on ${run.workerId}`),
-      ...failures.map(failure => `shard ${failure.shard.index}/${failure.shard.total} unplaced`),
-    ]
-    lines.push(`[remote] ${names.length} of ${input.runs.length + failures.length} shards red: ${names.join(', ')}`)
-  }
+  const coverage = coverageOf({ project: input.project, runs: input.runs, failures })
+  lines.push(...coverage.problems)
+  const red = coverage.verdicts.filter(verdict => verdict._tag !== 'green')
+  if (coverage.total > 0 && red.length === 0) lines.push(`[remote] ${coverage.total}/${coverage.total} shards green`)
+  else if (coverage.total > 0) lines.push(`[remote] ${red.length} of ${coverage.total} shards red: ${red.map(redName).join(', ')}`)
   const failedExit = input.runs.find(run => run.exitCode !== 0)?.exitCode
-  const exitCode = failedExit ?? (failures.length > 0 || red.length > 0 ? 1 : 0)
+  const exitCode = failedExit ?? (red.length > 0 || coverage.total === 0 ? 1 : 0)
   return { exitCode, lines }
 }
 
