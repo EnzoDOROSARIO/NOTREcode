@@ -74,8 +74,8 @@ export const threadsHandoff = defineOperation({
 
 export const HandoffBrief = Schema.Struct({
   /**
-   * Markdown. The recent conversation is cut to fit `maxBriefBytes` UTF-8 bytes; the request (clipped), the note and a
-   * model summary are always kept, so a long note can exceed the budget.
+   * Markdown, at most `maxBriefBytes` UTF-8 bytes. The note is kept whole whenever the frame leaves room for it; the
+   * request, the model summary, the file and tool lines and the recent conversation share what remains.
    */
   brief: Schema.String,
   bytes: Schema.Int,

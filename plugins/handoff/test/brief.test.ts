@@ -4,7 +4,7 @@ import { Kernel } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
 import type { Message, MessagePart, Thread } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
-import { Brief, threadsHandoff } from '../src/index.ts'
+import { Brief, defaultBriefBytes, threadsHandoff } from '../src/index.ts'
 import { agentOfRequest, scratch, session, threadWith } from './harness.ts'
 
 const thread: Thread = {
@@ -135,6 +135,13 @@ describe('Brief.build byte budget', () => {
     }
     const top = Brief.build({ thread, messages: heavy, from: null, to: null, by: 'alice', note: heavyNote, maxBytes: 64_000 })
     assert.isAbove(top.recent, 0, 'a generous budget still quotes the newest messages')
+  })
+
+  it('keeps the longest note the operation accepts whole at the default budget', () => {
+    const note = `Ship it. ${'n'.repeat(3_990)}`
+    const built = Brief.build({ thread, messages: conversation, from: null, to: null, by: 'alice', note })
+    assert.include(built.brief, note, 'the note is the instruction to the next agent: room left means it is not cut')
+    assert.isAtMost(built.bytes, defaultBriefBytes)
   })
 
   it('keeps a short brief byte for byte what it has always been', () => {

@@ -14,7 +14,6 @@ export const defaultBriefBytes = 16_000
 const requestBytes = 2_000
 const messageBytes = 1_200
 const summaryBytes = 2_000
-const noteBytes = 4_000
 const fileBytes = 3_000
 const toolBytes = 2_000
 const maxFiles = 30
@@ -28,7 +27,7 @@ const whoBytes = 64
  * Shares of what the frame and the section headings leave over. They add up to well below one, so the recent
  * conversation — the part a reader uses most — always keeps the rest of the budget.
  */
-const shares = { request: 0.12, summary: 0.08, files: 0.1, tools: 0.1, note: 0.15 }
+const shares = { request: 0.12, summary: 0.08, files: 0.1, tools: 0.1 }
 
 const encoder = new TextEncoder()
 const bytesOf = (text: string) => encoder.encode(text).length
@@ -174,11 +173,14 @@ const build = (input: BriefInput): HandoffBrief => {
   // What the frame, the omission pointer and the section headings cannot give up, then the shares the sections may
   // spend; the recent conversation takes whatever the sections leave.
   const budget = Math.max(0, maxBytes - bytesOf(head.join('\n')) - 1 - bytesOf(tail.join('\n')) - sectionBytes('Recent conversation', [omittedLine]) - headings)
-  const share = (fraction: number, ceiling: number) => Math.min(ceiling, Math.floor(budget * fraction))
+  // The note is the person's instruction to the next agent, so it is reserved before any section: it is cut only when it
+  // alone outgrows what the frame leaves, and the sections share what it does not use.
+  const noteText = clipToBytes(input.note?.trim() ?? '', budget)
+  const sectionBudget = Math.max(0, budget - bytesOf(noteText))
+  const share = (fraction: number, ceiling: number) => Math.min(ceiling, Math.floor(sectionBudget * fraction))
 
   const requestText = request === undefined ? '' : clipToBytes(textOf(request), share(shares.request, requestBytes))
   const summaryText = clipToBytes(input.modelSummary?.trim() ?? '', share(shares.summary, summaryBytes))
-  const noteText = clipToBytes(input.note?.trim() ?? '', share(shares.note, noteBytes))
   const keptFiles = takeBytes(fileLines.slice(0, maxFiles), share(shares.files, fileBytes))
   const filesRest = fileLines.length - keptFiles.length
   const keptTools = takeBytes(toolLines, share(shares.tools, toolBytes))
