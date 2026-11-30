@@ -111,7 +111,7 @@ const busRefusal = /Failed to (?:connect|talk) to bus/u
  * for the hint test, which reads the same line the report appends without needing a cgroup to kill anything.
  */
 export const memoryCapHint = (capMb: number) =>
-  `shell-sandbox: killed: memory cap ${capMb} MB. Raise it with \`mao config set tools.sandbox '{"mode":"enforce","memoryCgroupMb":<n>}'\`, or drop it with \`mao config set tools.sandbox '{"mode":"enforce"}'.\``
+  `shell-sandbox: killed: memory cap ${capMb} MB. Raise it with \`mao config set tools.sandbox '{"mode":"enforce","memoryCgroupMb":<n>}'\`, or drop it with \`mao config set tools.sandbox '{"mode":"enforce"}'\`.`
 
 /** One line appended to stderr, so an empty stream does not start with the newline that separates it. */
 const appendLine = (output: ShellRunResult & { readonly _tag: 'Completed' }, line: string): ShellRunResult => {
