@@ -81,6 +81,78 @@ describe('side chat', () => {
   )
 
   it.live(
+    'archiving a side chat keeps its link, and a purge that skipped it clears nothing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* createThread(kernel, 'Parser drops the last line')
+            const first = yield* sideOf(kernel, parent.id)
+
+            // Purging a live thread is a skip, not a purge: the link has nothing to retire.
+            const skipped = yield* kernel.invoke(threadsPurge, { threads: [first.sideChat.threadId], confirm: true })
+            assert.lengthOf(skipped.purged, 0, 'a live thread is not purged')
+            assert.deepStrictEqual(
+              skipped.skipped.map(entry => entry.reason),
+              ['not-archived'],
+              'the purge reports the refusal as a skip',
+            )
+            const kept = yield* sideOf(kernel, parent.id)
+            assert.isFalse(kept.sideChat.created, 'a skipped purge leaves the link')
+            assert.strictEqual(kept.sideChat.threadId, first.sideChat.threadId, 'the same side chat comes back')
+
+            // An archived child is still a thread: archive alone must not lose the link either.
+            yield* kernel.invoke(threadsArchive, { thread: first.sideChat.threadId })
+            const archived = yield* sideOf(kernel, parent.id)
+            assert.isFalse(archived.sideChat.created, 'archiving the side chat keeps its link')
+            assert.strictEqual(archived.sideChat.threadId, first.sideChat.threadId, 'the archived side chat is reused')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'reopening after a purge makes the fresh link once, and the next open reuses it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* createThread(kernel, 'Parser drops the last line')
+            const first = yield* sideOf(kernel, parent.id)
+            yield* kernel.invoke(threadsArchive, { thread: first.sideChat.threadId })
+            yield* kernel.invoke(threadsPurge, { threads: [first.sideChat.threadId], confirm: true })
+
+            const reopened = yield* sideOf(kernel, parent.id)
+            assert.isTrue(reopened.sideChat.created, 'the first open after the purge makes the side chat')
+            const again = yield* sideOf(kernel, parent.id)
+            assert.isFalse(again.sideChat.created, 'the next open reuses the fresh link')
+            assert.strictEqual(again.sideChat.threadId, reopened.sideChat.threadId, 'one side chat per parent again')
+            assert.notStrictEqual(again.sideChat.threadId, first.sideChat.threadId, 'the dead thread is not reused')
+
+            // The fresh side chat is a real thread: it takes messages, and its own purge reopens it once more.
+            yield* say(kernel, reopened.sideChat.threadId, 'a note in the fresh side chat')
+            const carried = yield* sideOf(kernel, parent.id)
+            assert.include(transcript(carried.messages), 'a note in the fresh side chat', 'the fresh side chat reads back its messages')
+            yield* kernel.invoke(threadsArchive, { thread: reopened.sideChat.threadId })
+            const secondPurge = yield* kernel.invoke(threadsPurge, { threads: [reopened.sideChat.threadId], confirm: true })
+            assert.deepStrictEqual(secondPurge.purged, [reopened.sideChat.threadId], 'the fresh link is purged in turn')
+            const third = yield* sideOf(kernel, parent.id)
+            assert.isTrue(third.sideChat.created, 'a second purge reopens once more')
+            assert.notStrictEqual(third.sideChat.threadId, reopened.sideChat.threadId, 'each purge leaves a fresh thread')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
     'ask carries the parent transcript into the side thread only, and the answer lands there',
     () =>
       Effect.gen(function* () {

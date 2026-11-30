@@ -343,9 +343,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           output.purged.length === 0
             ? Effect.succeed(output)
             : store.forget(output.purged).pipe(
-                Effect.catch(error =>
-                  Effect.logWarning(`side chat: the purge's links stay until their next open is retired (${error.message})`),
-                ),
+                Effect.catch(error => Effect.logWarning(`side chat: the purge's links stay until their next open is retired (${error.message})`)),
                 Effect.as(output),
               ),
       })
