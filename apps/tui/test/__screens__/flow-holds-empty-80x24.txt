@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││ you                                                  │
 │ ┌─ Holds · 1 ──────────────────────────────────────────────────────────────┐ │
-│ │ › Nothing holds this thread it archives on its own schedule              │ │
+│ │ › No plugin reports an archive hold the sweep weighs queued messages, t… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

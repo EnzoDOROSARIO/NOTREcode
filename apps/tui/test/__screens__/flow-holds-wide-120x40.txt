@@ -2,8 +2,8 @@
 │/ search                      ││ you                                                                                  │
 │● the parser drops the last l…││  the parser drops the last line                                                      │
 │                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
+│                              ││ ✗ scripted rejected the credentials (InvalidKey)                                     │
+│                              ││    → Check the secret the scripted account references in models.accounts.            │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

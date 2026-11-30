@@ -2,7 +2,7 @@
 │/ search              ││ you                                                  │
 │● the parser drops th…││  the parser drops the last line                      │
 │                      ││                                                      │
-│                      ││                                                      │
+│                      ││ ✗ scripted rejected the credentials (InvalidKey)     │
 │ ┌─ Holds · 1 ──────────────────────────────────────────────────────────────┐ │
 │ │ › ▮ agent-loop the last turn (<id>) fai… │ │
 │ │                                                                          │ │

@@ -119,7 +119,8 @@ describe('the holds screen', () => {
         const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
         yield* snapshot('holds-wide', wide)
 
-        // A turn that succeeds is what releases the hold: the screen says the thread archives on its own schedule again.
+        // A turn that succeeds is what releases the hold: the screen reports the checked-empty fact again — no plugin holds
+        // it — and promises no archive of its own, because the sweep weighs the setting and live runs beside the holds.
         yield* term.press('escape')
         yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None' && settled(seen), 'the composer')
         yield* term.type('try again')
@@ -134,8 +135,9 @@ describe('the holds screen', () => {
         yield* frameMatching(frames, seen => seen.text.includes('/holds') && seen.model.focus === 'composer', 'the slash row')
         yield* term.press('return')
         const cleared = yield* frameMatching(frames, seen => inScreen(seen) && rowsOf(seen).length === 1, 'the empty answer')
-        assert.include(rowsOf(cleared)[0]?.label ?? '', 'Nothing holds this thread')
-        assert.include(rowsOf(cleared)[0]?.detail ?? '', 'archives on its own schedule')
+        assert.include(rowsOf(cleared)[0]?.label ?? '', 'No plugin reports an archive hold')
+        assert.include(rowsOf(cleared)[0]?.detail ?? '', 'threads.autoArchive', 'the row names what the sweep weighs beside the holds')
+        assert.notInclude(rowsOf(cleared)[0]?.detail ?? '', 'archives on its own schedule', 'nothing promises an archive')
         yield* snapshot('holds-empty', cleared)
 
         // Reading it changed nothing: the same read the screen made still answers no hold.

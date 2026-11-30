@@ -10,8 +10,10 @@ import { Schema } from 'effect'
  *
  * One row per hold. A hold carries no instant of its own (the contract is `by`, `reason`, `hint`), so the frame says who
  * holds the thread and why, and the reason names the run, goal or question that started it: `mao runs inspect` on that id
- * gives the time. With no thread open the one row names the command that opens one, and with no hold it says the thread
- * archives on its own schedule.
+ * gives the time. With no thread open the one row names the command that opens one; with no hold, the row and the Enter
+ * read say that no plugin reports an archive hold, which is what this seam answered and nothing more: the sweep beside it
+ * also weighs queued messages, the thread's `threads.autoArchive` setting and live runs, so an empty answer here is never
+ * a promise that the thread will be archived.
  */
 
 /** The fields a row reads; `threads.archiveHolds` answers exactly these three. */
@@ -51,13 +53,13 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
         data: { thread: null, by: noThread },
       },
     ]
-  // Nothing holds it: one row says so, and names what happens instead of a hold.
+  // No plugin holds it: one row reports exactly that checked fact, and names what the sweep weighs without asking.
   if (holds.length === 0)
     return [
       {
         key: 'nothing',
-        label: 'Nothing holds this thread',
-        detail: 'it archives on its own schedule',
+        label: 'No plugin reports an archive hold',
+        detail: 'the sweep weighs queued messages, threads.autoArchive and live runs on its own',
         data: { thread: readFor, by: 'nothing' },
       },
     ]
@@ -72,7 +74,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 /** Every hold on the thread in full: the plugin, its reason, and the step that releases it, one block each. */
 const holdsText = (output: Schema.Json): string => {
   const { holds } = ScreenSpecs.decode(Holds, output)
-  if (holds.length === 0) return 'nothing holds this thread: it archives on its own schedule'
+  if (holds.length === 0) return 'no plugin reports an archive hold: the sweep weighs queued messages, threads.autoArchive and live runs on its own'
   return holds.map(hold => `${hold.by}: ${hold.reason}\n→ ${hold.hint}`).join('\n\n')
 }
 
