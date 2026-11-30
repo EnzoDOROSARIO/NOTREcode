@@ -35,6 +35,9 @@ export class TuiItems {
   static readonly reviews = 'reviews'
   static readonly starters = 'starters'
   static readonly pastes = 'pastes'
+
+  /** The rows of the open screen, by the screen's own id: what `tui.screen.act` names as `row`. */
+  static readonly screen = (id: string): string => `screen:${id}`
 }
 
 /** The overlay the terminal has open, as an id: the palette, a screen, the keys. `None` is no overlay at all. */
@@ -47,6 +50,18 @@ const screenOf = (model: Model): string =>
 
 const rows = (list: string, ids: ReadonlyArray<string>, selected?: string | null) =>
   ids.map(id => (selected === undefined ? { id, list } : { id, list, selected: id === selected }))
+
+/**
+ * The rows of the open screen, by the key it answers: a driver names one to act on it (`tui.screen.act`) and reads back the
+ * row the call landed on. A row whose key is blank, or that shares its key with another row, names no row on its own, so it
+ * is left out: a frame lists only what a driver can address.
+ */
+const screenRows = (screen: Extract<Model['overlay'], { readonly _tag: 'Screen' }>) => {
+  const seen = new Map<string, number>()
+  for (const row of screen.rows) seen.set(row.key, (seen.get(row.key) ?? 0) + 1)
+  const keys = screen.rows.map(row => row.key).filter(key => key !== '' && seen.get(key) === 1)
+  return rows(TuiItems.screen(screen.id), keys, screen.rows[screen.index]?.key ?? null)
+}
 
 /**
  * The terminal as a frame: where it is, the overlay it shows, what holds the keys, the rows an agent may address and how
@@ -78,6 +93,7 @@ const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
       TuiItems.pastes,
       model.pastes.map((_, index) => String(index)),
     ),
+    ...(model.overlay._tag === 'Screen' ? screenRows(model.overlay) : []),
   ],
   composerLength: model.composer.text.length,
   islands: {},
