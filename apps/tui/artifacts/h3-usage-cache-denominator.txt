@@ -1,0 +1,67 @@
+details · 120x40
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search      ┌─ usage.report ─────────────────────────────────────────────────────────────────────────┐              │
+│ no threads ye│ by model · 5 models · 5 calls · $1.3150                                                │              │
+│              │ anthropic/claude-sonnet · 1 call · 24.0k in · 1.6k out · 83% cached · $0.9250          │              │
+│              │ vendor/no-prompt · 1 call · 0 in · 640 out · no prompt tokens · $0.0100                │              │
+│              │ vendor/over-reported · 1 call · 1.0k in · 100 out · 100% cached · $0.0600              │              │
+│              │ vendor/rounded · 1 call · 3.0k in · 120 out · 33% cached · $0.0800                     │              │
+│              │ vendor/zero-cache · 1 call · 9.0k in · 900 out · 0% cached · $0.2400                   │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │ ↑↓ scroll · c copy · [esc] close                                                       │──────────────┘
+│              └────────────────────────────────────────────────────────────────────────────────────────┘──────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                                            esc back · ↑↓ scroll · pgup pgdn page
+
+details · 80x24
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ usage.report ───────────────────────────────────────────────────────────┐ │
+│ │ by model · 5 models · 5 calls · $1.3150                                  │ │
+│ │ anthropic/claude-sonnet · 1 call · 24.0k in · 1.6k out · 83% cached ·    │ │
+│ │ $0.9250                                                                  │ │
+│ │ vendor/no-prompt · 1 call · 0 in · 640 out · no prompt tokens · $0.0100  │ │
+│ │ vendor/over-reported · 1 call · 1.0k in · 100 out · 100% cached ·        │ │
+│ │ $0.0600                                                                  │ │
+│ │ vendor/rounded · 1 call · 3.0k in · 120 out · 33% cached · $0.0800       │ │
+│ │ vendor/zero-cache · 1 call · 9.0k in · 900 out · 0% cached · $0.2400     │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
