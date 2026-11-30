@@ -542,7 +542,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return { model, commands: [], out: { _tag: 'PaletteAsked' } }
     case 'ShowedEarlier': {
       // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
-      const hidden = windowItems({ items: itemsOf(model), shown: model.shown }).earlier
+      const hidden = windowItems({ items: rowsOf(model), shown: model.shown }).earlier
       if (hidden > 0 || model.earlier === null) return only({ ...model, shown: model.shown + timelinePage })
       return { model, commands: [LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
     }
@@ -834,7 +834,7 @@ export const Recording = {
 /** The call the run waits on, for the approval card: its tool and a one-line summary of its arguments. */
 export const pendingCall = (model: ThreadViewModel): { readonly tool: string; readonly summary: string } | null => {
   if (model.approvalCallId === '') return null
-  const row = itemsOf(model).find((item): item is ToolRow & { readonly key: string } => item._tag === 'Tool' && item.callId === model.approvalCallId)
+  const row = rowsOf(model).find((item): item is ToolRow & { readonly key: string } => item._tag === 'Tool' && item.callId === model.approvalCallId)
   return row === undefined ? null : { tool: Format.toolLabel(row.tool), summary: Format.summarizeInput(row.input) }
 }
 

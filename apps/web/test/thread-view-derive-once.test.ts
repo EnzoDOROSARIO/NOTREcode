@@ -5,16 +5,38 @@ import { openThread, pendingCall, Recording, ThreadViewPart } from '../src/web/s
 it('derives timeline rows once for each updated model', () => {
   let iterations = 0
   const messages: Array<Message> = Array.from({ length: 500 }, (_, seq) => ({
-    id: `m${seq}`, thread: 't1', seq, parts: [{ _tag: 'Text', text: `#${seq}` }],
-    author: { id: 'alice', kind: 'human', installation: null }, onBehalfOf: null, correlationId: `c${seq}`, at: seq,
+    id: `m${seq}`,
+    thread: 't1',
+    seq,
+    parts: [{ _tag: 'Text', text: `#${seq}` }],
+    author: { id: 'alice', kind: 'human', installation: null },
+    onBehalfOf: null,
+    correlationId: `c${seq}`,
+    at: seq,
   }))
-  Object.defineProperty(messages, Symbol.iterator, { value: function* () { iterations++; yield* Array.prototype.values.call(messages) } })
+  Object.defineProperty(messages, Symbol.iterator, {
+    value: function* () {
+      iterations++
+      yield* Array.prototype.values.call(messages)
+    },
+  })
   const initial = openThread(ThreadViewPart.init().model, 't1', 'Thread', undefined)
   const model = { ...initial, messages, busy: true, live: { runId: 'r1', step: 1, text: '', calls: [{ callId: 'c1', operationId: 'test', input: {} }] } }
   Recording.timeline(model)
   ThreadViewPart.update(model, { _tag: 'ShowedEarlier' })
   assert.strictEqual(iterations, 2)
-  const approval = { ...model, approvalCallId: 'c1', toolStatus: { c1: 'approval' as const } }
+  const delta = ThreadViewPart.update(model, {
+    _tag: 'ReceivedAgentEvent',
+    event: { _tag: 'TextDelta', runId: 'r1', threadId: 't1', step: 1, delta: 'hello' },
+  }).model
+  iterations = 0
+  Recording.timeline(delta)
+  ThreadViewPart.update(delta, { _tag: 'ShowedEarlier' })
+  assert.strictEqual(iterations, 2)
+  const approval = ThreadViewPart.update(delta, {
+    _tag: 'ReceivedAgentEvent',
+    event: { _tag: 'ApprovalNeeded', runId: 'r1', threadId: 't1', step: 1, callId: 'c1', reason: 'Review' },
+  }).model
   iterations = 0
   Recording.timeline(approval)
   assert.isNotNull(pendingCall(approval))
