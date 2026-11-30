@@ -130,8 +130,9 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
       })
     /**
      * One directory's edits, mapped to the target they belong to. When the directory does not exist yet, its parent is
-     * watched instead and the directory is picked up once it appears: a boot of a fresh installation has no home until
-     * the first write creates it, so watching only an existing directory made that first edit wait for a restart.
+     * watched until the directory's own name appears there and the watcher then re-arms at the directory: a boot of a
+     * fresh installation has no home until the first write creates it, and a file inside a directory is not an event in
+     * its parent, so a directory only ever "appearing" would leave that first edit waiting for a restart.
      *
      * The parent has to exist too: a project without a `.maocode` is the normal case, and its `.maocode/profiles`
      * directory has a parent that is not there yet, so watching it failed and warned about a directory the user now has
@@ -145,30 +146,53 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
         const parentExists = yield* Effect.orElseSucceed(fs.exists(parent), () => false)
         const target = watchTargetOf({ directory, parent, exists, parentExists })
         if (Option.isNone(target)) return { changes: Stream.empty, ready: Effect.void } satisfies Watch
-        const watched = target.value
         // A watcher installs on the first pull and reports when it can buffer (`onReady`): reading `changes` is that
         // pull, so `armed` resolves only once something reads the store, and an edit saved after it is always seen.
         const installed = yield* Deferred.make<void>()
-        const changes = fs.watch(watched, { onReady: () => Deferred.doneUnsafe(installed, Effect.void) }).pipe(
-          Stream.flatMap(event => {
-            const changed = path.basename(event.path)
-            if (!exists && changed !== name) return Stream.empty
-            return Option.match(targetOf(changed), { onNone: () => Stream.empty, onSome: target => Stream.make(target) })
-          }),
-          Stream.catchTag('PlatformError', error =>
-            Stream.drain(
-              Stream.fromEffect(
-                // A directory that is not there yet has nothing to watch, so its absence is not a fault; a watcher
-                // that leaves a directory which exists costs the live edits the user expects.
-                error.reason._tag === 'NotFound'
-                  ? Effect.void
-                  : Effect.logWarning(`stopped watching ${watched} for config edits (${error.message}); edits apply at the next \`config.set\` or restart`),
+        /** One directory's raw events, whoever ends up watching it. */
+        const events = (watching: string) =>
+          fs.watch(watching, { onReady: () => Deferred.doneUnsafe(installed, Effect.void) }).pipe(
+            Stream.catchTag('PlatformError', error =>
+              Stream.drain(
+                Stream.fromEffect(
+                  // A directory that is not there yet has nothing to watch, so its absence is not a fault; a watcher
+                  // that leaves a directory which exists costs the live edits the user expects.
+                  error.reason._tag === 'NotFound'
+                    ? Effect.void
+                    : Effect.logWarning(`stopped watching ${watching} for config edits (${error.message}); edits apply at the next \`config.set\` or restart`),
+                ),
               ),
             ),
+            // A watcher that ended is not one to wait for: a failed install arms the store instead of hanging boot.
+            Stream.ensuring(Deferred.succeed(installed, undefined)),
+          )
+        /** What the edits of `watching` itself stand for: only that directory's own entries, never a nested file. */
+        const targetsIn = (watching: string) =>
+          events(watching).pipe(
+            Stream.flatMap(event => Option.match(targetOf(path.basename(event.path)), { onNone: () => Stream.empty, onSome: target => Stream.make(target) })),
+          )
+        /**
+         * The documents already inside the directory when its own watcher starts. One write can create the directory and
+         * its `config.json`, and that file is there before the watcher on the directory could buffer, so it would never
+         * be reported: publishing what is present closes that window. It runs together with the events, so a save that
+         * lands between the listing and the install is still seen by one of the two.
+         */
+        const alreadyThere = Stream.fromEffect(
+          Effect.map(
+            Effect.orElseSucceed(fs.readDirectory(directory), (): ReadonlyArray<string> => []),
+            entries => entries.flatMap(entry => Option.toArray(targetOf(entry))),
           ),
-          // A watcher that ended is not one to wait for: a failed install arms the store instead of hanging boot.
-          Stream.ensuring(Deferred.succeed(installed, undefined)),
-        )
+        ).pipe(Stream.flatMap(entries => Stream.fromIterable(entries)))
+        const changes = exists
+          ? targetsIn(directory)
+          : events(parent).pipe(
+              // The parent reports that an entry named after the directory appeared, and nothing about the files
+              // inside it: that one event is the signal to watch the directory itself from here on.
+              Stream.filter(event => path.basename(event.path) === name),
+              Stream.take(1),
+              Stream.drain,
+              Stream.concat(Stream.merge(alreadyThere, targetsIn(directory))),
+            )
         return { changes, ready: Deferred.await(installed) } satisfies Watch
       })
     const watchConfig = (directory: string, target: ConfigTarget) =>
