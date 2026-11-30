@@ -40,7 +40,9 @@ advisor that speaks up while a turn is stuck instead of waiting to be asked.
   differently.
 
 **Off by default** (`'off'`): it spends tokens on its own, so the installation asks for it
-(`mao config set plugins.builtin.advisor.config.autoConsult repeated-failure`).
+(`mao config set plugins.builtin.advisor.config.autoConsult repeated-failure`). Both settings sit in the built-in entry
+([`packages/runtime/src/advisor-builtin.ts`](../../packages/runtime/src/advisor-builtin.ts)) next to `model`, so a profile
+and `mao config set` accept them.
 
 ## Design
 
@@ -57,12 +59,13 @@ Anyone with `steer` on the thread: its members, its owner, an installation admin
 
 `plugins.builtin.advisor.config` (built-in entry [`packages/runtime/src/advisor-builtin.ts`](../../packages/runtime/src/advisor-builtin.ts), **off by default**):
 
-| Field             | Default | What                                                                        |
-| ----------------- | ------- | --------------------------------------------------------------------------- |
-| `model`           | —       | The model to call, e.g. `anthropic/claude-opus-4-5` (`mao models list`)     |
-| `maxExcerptChars` | 24000   | Character budget of the thread excerpt (1000–200000)                        |
-| `maxOutputTokens` | 2000    | Output tokens one answer may spend (1–32000)                                |
-| `autoConsult`     | `off`   | `off`, or `repeated-failure`: ask once per turn when one tool keeps failing |
+| Field                  | Default | What                                                                                                             |
+| ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| `model`                | —       | The model to call, e.g. `anthropic/claude-opus-4-5` (`mao models list`)                                          |
+| `maxExcerptChars`      | 24000   | Character budget of the thread excerpt (1000–200000)                                                             |
+| `maxOutputTokens`      | 2000    | Output tokens one answer may spend (1–32000)                                                                     |
+| `autoConsult`          | `off`   | `off`, or `repeated-failure`: ask once per turn when one tool keeps failing                                      |
+| `consultTimeoutMillis` | 30000   | How long one automatic consult may take before the step hears nothing; read only with `autoConsult` (100–600000) |
 
 ```bash
 mao plugins enable advisor
@@ -77,9 +80,6 @@ mao config set plugins.builtin.advisor.config.model anthropic/claude-opus-4-5
 
 1. The excerpt is text and tool names only: attachments and tool outputs are not replayed, the advisor can ask a tool of its own if it needs the file (it has no tools today).
 2. The advisor has no memory of earlier answers; ask again with a new question instead.
-3. `autoConsult` and `consultTimeoutMillis` are plugin options ([`src/plugin.ts`](src/plugin.ts)); the built-in entry
-   ([`packages/runtime/src/advisor-builtin.ts`](../../packages/runtime/src/advisor-builtin.ts)) does not declare them yet,
-   so `plugins.builtin.advisor.config.autoConsult` is rejected as an excess property until that Schema gains the field.
-4. A turn-level proof — a scripted loop whose `shell.run` fails twice, so the third model request carries the reminder —
+3. A turn-level proof — a scripted loop whose `shell.run` fails twice, so the third model request carries the reminder —
    needs `@maocode/agent-loop` as a dev dependency of this plugin; today the test drives the contribution through the
    loop's operation ids with a journal fixture ([`test/auto-consult.test.ts`](test/auto-consult.test.ts)).
