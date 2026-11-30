@@ -1,7 +1,21 @@
-import { Effect } from 'effect'
+import { PluginControl } from '@maocode/runtime'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import type { AnyPack, ConfigScope, LockEntry, PackApplyResult, PackPlan, PackPlugin, PlanItem, PresetChoice, PresetInstall, PresetPlan } from './contracts.ts'
-import { Presets, type Preset } from './preset-document.ts'
+import type {
+  AnyPack,
+  ConfigScope,
+  LockEntry,
+  PackApplyResult,
+  PackPlan,
+  PackPlugin,
+  PlanItem,
+  PresetChoice,
+  PresetInstall,
+  PresetPlan,
+  PresetSource,
+  PresetSummary,
+} from './contracts.ts'
+import { PresetDocument, Presets, presetOfUser, type Preset } from './preset-document.ts'
 import { Store } from './store.ts'
 
 const failed = Store.failed
@@ -23,15 +37,73 @@ export interface PresetDeps<E, R> {
   readonly applied: (name: string) => Effect.Effect<boolean, E, R>
 }
 
-/** The preset, or the failure naming what the caller can do: a preset is one of the named recipes, never an arbitrary pack. */
+/** One file a layer declares its presets in. */
+interface DocumentLocation {
+  readonly source: PresetSource
+  readonly file: string
+}
+
+/**
+ * Where a person declares presets of their own: one document per layer, beside the config they already edit —
+ * `<home>/presets.json`, and `.maocode/presets.json` in a project. A project that is not trusted contributes nothing:
+ * its `.maocode/` is only read once a human grants it (`mao trust`).
+ */
+const documentLocations = Effect.gen(function* () {
+  const control = yield* PluginControl
+  const path = yield* Path.Path
+  const installation: DocumentLocation = { source: 'installation', file: path.join(control.home, 'presets.json') }
+  const projectFile: string | null = control.files.project
+  if (projectFile === null || !(yield* control.projectTrusted)) return [installation]
+  return [installation, { source: 'project' as const, file: path.join(path.dirname(projectFile), 'presets.json') }]
+})
+
+const decodeDocument = Schema.decodeUnknownEffect(Schema.fromJsonString(PresetDocument))
+
+/** One file's presets, as the engine plans them; a file that does not decode says what to write instead. */
+const readLayer = (entry: DocumentLocation) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    if (!(yield* fs.exists(entry.file))) return []
+    const document = yield* decodeDocument(yield* fs.readFileString(entry.file)).pipe(
+      Effect.mapError(error =>
+        failed(
+          `${entry.file} is not a preset document: ${error.message}`,
+          `Fix ${entry.file}: it holds {"presets": [{"id": "my-setup", "sentence": "What this recipe is for.", "plugins": {"agent-loop": true}}]}, where a switch is true (on) or false (off) — rename or remove whatever the message above refuses — then run mao presets catalog.`,
+        ),
+      ),
+    )
+    return document.presets.map(declared => presetOfUser({ declared, source: entry.source }))
+  })
+
+/** Every preset a person declared, with the file it came from; the same name in two files is refused, naming both. */
+const declaredPresets = Effect.gen(function* () {
+  const located = yield* documentLocations
+  const layers = yield* Effect.forEach(located, entry => Effect.map(readLayer(entry), presets => presets.map(preset => ({ preset, file: entry.file }))))
+  const seen = new Map<string, string>()
+  for (const { preset, file } of layers.flat()) {
+    const first = seen.get(preset.name)
+    if (first !== undefined)
+      return yield* failed(
+        `the preset ${preset.name} is declared twice: ${first} and ${file}`,
+        'Keep one: rename or remove the other, then run mao presets catalog.',
+      )
+    seen.set(preset.name, file)
+  }
+  return layers.flat()
+})
+
+/** The preset by name, this build's own first, or the failure naming what the caller can do next. */
 const presetOrFail = (name: string) =>
   Effect.gen(function* () {
-    const found = Presets.byName(name)
-    if (found !== undefined) return found
-    const known = Presets.all.map(preset => preset.name)
+    const builtin = Presets.byName(name)
+    if (builtin !== undefined) return builtin
+    const declared = yield* declaredPresets
+    const found = declared.find(entry => entry.preset.name === name)
+    if (found !== undefined) return found.preset
+    const known = [...Presets.all.map(preset => preset.name), ...declared.map(entry => entry.preset.name)]
     return yield* failed(
       `no preset named ${name}: the presets are ${known.join(', ')}`,
-      'For any other pack use `mao packs preview <name>` then `mao packs install <name>`, a built-in pack such as coding-default included.',
+      'For any other pack use `mao packs preview <name>` then `mao packs install <name>`, a built-in pack such as coding-default included. A preset of your own is a file of its own: <home>/presets.json, or .maocode/presets.json in a trusted project, holding {"presets": [{"id": "my-setup", "sentence": "What it is for.", "plugins": {"agent-loop": true}}]}.',
     )
   })
 
@@ -57,14 +129,14 @@ const withUnchanged = (preset: Preset, plan: PackPlan): PresetPlan => {
 }
 
 /**
- * The token binds an apply to the preset, its version and the scope its preview used: applying refuses when what it
- * saw is not what it would write. It is derived from those three, so an apply without a preview is still possible
- * (`token` is optional) but never silently applied to another scope.
+ * The token binds an apply to the preset, its version, the scope its preview used and the state that preview was read
+ * on: applying refuses when what it saw is not what it would write. It is derived from those, so an apply without a
+ * preview is still possible (`token` is optional) but never silently applied to another scope or another state.
  */
-const tokenOf = (preset: Preset, scope: ConfigScope) =>
+const tokenOf = (preset: Preset, scope: ConfigScope, fingerprint: string | undefined) =>
   Effect.gen(function* () {
     const digest = yield* Digest.Digest
-    const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(`${preset.name}@${preset.version}/${scope}`))
+    const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(`${preset.name}@${preset.version}/${scope}/${fingerprint ?? ''}`))
     return `preset-${hash.slice(0, 32)}`
   }).pipe(Effect.provide(Digest.layerWebCrypto))
 
@@ -80,47 +152,78 @@ const lockable = (preset: Preset, installed: ReadonlyArray<{ readonly id: string
 export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
   /**
    * Presets are not packs, so the pack engine resolves the document explicitly: a name lookup would find only the
-   * built-in packs. The document is the preset's, which is why its plan and its installation are the same thing.
+   * built-in packs. The document is the preset's, which is why its plan and its installation are the same thing. The
+   * state the plan was read on comes back with it: the token an apply answers to is made from both.
    */
-  const planOf = (preset: Preset, scope: ConfigScope | undefined) =>
-    Effect.map(deps.previewDocument({ pack: preset.pack, scope }), plan => withUnchanged(preset, plan))
+  const planAndState = (preset: Preset, scope: ConfigScope | undefined) =>
+    Effect.map(deps.previewDocument({ pack: preset.pack, scope }), plan => ({
+      plan: withUnchanged(preset, plan),
+      scope: scope ?? plan.scope ?? 'installation',
+      fingerprint: plan.fingerprint,
+    }))
+
+  const planOf = (preset: Preset, scope: ConfigScope | undefined) => Effect.map(planAndState(preset, scope), state => state.plan)
+
+  const summaryOf = (preset: Preset, applied: boolean): PresetSummary => ({
+    name: preset.name,
+    version: preset.version,
+    description: preset.description,
+    plugins: preset.pack.plugins.map(plugin => plugin.id),
+    applied,
+    source: preset.source,
+  })
+
+  /** A preset of a person's own has no installation record to ask: it is applied when its plan changes nothing. */
+  const appliedOf = (preset: Preset) => Effect.map(planOf(preset, undefined), plan => plan.items.every(item => item.action === 'unchanged'))
 
   const list = Effect.gen(function* () {
-    return yield* Effect.forEach(Presets.all, preset =>
-      Effect.map(deps.applied(preset.name), applied => ({
-        name: preset.name,
-        version: preset.version,
-        description: preset.description,
-        plugins: preset.pack.plugins.map(plugin => plugin.id),
-        applied,
-      })),
-    )
+    const builtin = yield* Effect.forEach(Presets.all, preset => Effect.map(deps.applied(preset.name), applied => summaryOf(preset, applied)))
+    const declared = yield* declaredPresets
+    const custom = yield* Effect.forEach(declared, entry => Effect.map(appliedOf(entry.preset), applied => summaryOf(entry.preset, applied)))
+    return [...builtin, ...custom]
   })
 
   const preview = (input: { readonly name: string; readonly scope?: ConfigScope | undefined }) =>
     Effect.flatMap(presetOrFail(input.name), preset => planOf(preset, input.scope))
 
-  const apply = (input: { readonly name: string; readonly scope?: ConfigScope | undefined; readonly choices?: ReadonlyArray<PresetChoice> | undefined }) =>
-    Effect.flatMap(presetOrFail(input.name), preset =>
+  const apply = (input: {
+    readonly name: string
+    readonly scope?: ConfigScope | undefined
+    readonly choices?: ReadonlyArray<PresetChoice> | undefined
+    readonly token?: string | undefined
+  }) =>
+    Effect.gen(function* () {
+      const preset = yield* presetOrFail(input.name)
+      // An apply that says which preview it answers to writes nothing when the state moved since: the plan is read
+      // again here, so a switch, a config or an installation record someone changed in between is refused rather than
+      // written over. Without a token the apply still writes exactly the plan it would preview now.
+      if (input.token !== undefined) {
+        const state = yield* planAndState(preset, input.scope)
+        const fresh = yield* tokenOf(preset, state.scope, state.fingerprint)
+        if (fresh !== input.token)
+          return yield* failed(
+            `${preset.name} changed since the preview`,
+            'Nothing was written. Preview it again and apply the token that plan returned: `mao presets catalog` then `mao presets preview <name>`; another caller previews with presets.installPreview.',
+          )
+      }
       // A preset's undo is `packs.remove <preset>` with the patched strategy: it puts back the switch the preset
       // changed and removes only what the preset added. The earlier installation goes first (when there is one), so a
       // switch the user made since is applied again instead of a stale value being reported as the current one.
-      Effect.flatMap(Effect.option(deps.remove({ name: preset.name, restore: 'patched', choices: input.choices })), () =>
-        deps.install({ pack: preset.pack, scope: input.scope }),
-      ),
-    )
+      yield* Effect.option(deps.remove({ name: preset.name, restore: 'patched', choices: input.choices }))
+      return yield* deps.install({ pack: preset.pack, scope: input.scope })
+    })
 
   const installPreview = (input: { readonly name: string; readonly scope?: ConfigScope | undefined; readonly apply?: boolean | undefined }) =>
     Effect.flatMap(presetOrFail(input.name), preset =>
       Effect.gen(function* () {
-        const plan = yield* planOf(preset, input.scope)
-        const scope = input.scope ?? plan.scope
+        const state = yield* planAndState(preset, input.scope)
+        const { plan } = state
         const record: PresetInstall = {
           name: preset.name,
           version: preset.version,
           description: preset.description,
           plugins: preset.pack.plugins.map(plugin => plugin.id),
-          token: yield* tokenOf(preset, scope),
+          token: yield* tokenOf(preset, state.scope, state.fingerprint),
         }
         const items = plan.items.filter(item => item.action === 'add' || item.action === 'change')
         return {
