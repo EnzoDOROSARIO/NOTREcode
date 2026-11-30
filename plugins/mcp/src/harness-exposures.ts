@@ -1647,6 +1647,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'resources.announce', reason: 'federation peer protocol: the owner pushes host records' },
   { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation peer routing lookup the remote thread client runs' },
   { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation peer protocol: the owner pushes revocations to the host' },
+  {
+    _tag: 'Internal',
+    operation: 'inbox.readCommitted',
+    reason: 'internal to the inbox plugin: the reads it committed, settled by finalize taps; inbox.markRead is the exposed write',
+  },
   { _tag: 'Internal', operation: 'notifications.deliver', reason: 'internal to the inbox plugin: delivery channels observe it' },
   { _tag: 'Internal', operation: 'notifications.terminal', reason: 'tool and process output carries terminal notifications into it' },
   { _tag: 'Internal', operation: 'notify.act', reason: 'delivery seam: applies a notification action as the local event recipient' },
