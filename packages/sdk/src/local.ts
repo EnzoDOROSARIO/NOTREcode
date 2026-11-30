@@ -23,7 +23,7 @@ registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').the
 
 /** The optional built-ins `connectLocal` adds on top of the runtime's, under the same ids (and config keys) as `mao`. */
 const localCapabilities = ['models', 'agent-loop', 'instructions', 'memory'] as const
-export type LocalCapability = (typeof localCapabilities)[number]
+type LocalCapability = (typeof localCapabilities)[number]
 
 type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
