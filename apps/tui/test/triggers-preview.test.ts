@@ -9,10 +9,10 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * Previewing a fire from the Triggers screen (EE17): `p` twice asks `triggers.fire` with `dryRun: true`, which runs the
- * filter, loop, dedup and rate-limit checks and records what would happen without running the trigger's action. The
- * result view names the outcome and the reason, the history keeps the `dryRun` row, the action never ran, and `f` twice
- * still fires for real. Nothing is mocked: the trigger is a real one whose action invokes a counting operation, and the
+ * Previewing a fire from the Triggers screen (EE17): one `p` press asks `triggers.fire` with `dryRun: true`, which runs
+ * the filter, loop, dedup and rate-limit checks and records what would happen without running the trigger's action. A dry
+ * run changes nothing, so it asks nothing first. The result view names the outcome and the reason, the history keeps the
+ * `dryRun` row, the action never ran, and `f` twice still fires for real. Nothing is mocked: the trigger is a real one whose action invokes a counting operation, and the
  * counter is read back through the same kernel the screen calls.
  */
 
@@ -86,7 +86,7 @@ const config = { plugins: { builtin: { inbox: { enabled: false } } } }
 
 describe('previewing a trigger fire from the triggers screen', () => {
   live(
-    'p twice previews the fire (dryRun and why), the history keeps it, the action never ran, and f twice still fires it',
+    'p once previews the fire (dryRun and why), the history keeps it, the action never ran, and f twice still fires it',
     () =>
       Effect.gen(function* () {
         const runs = yield* Ref.make(0)
@@ -130,27 +130,22 @@ describe('previewing a trigger fire from the triggers screen', () => {
 
         // Six keys do not fit one 80-column footer, so `?` is where the screen says all of them: preview is listed there.
         yield* term.type('?')
-        const help = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'Help' && seen.text.includes('Preview twice'), 'the keys page')
+        const help = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'Help' && seen.text.includes('Preview'), 'the keys page')
         assert.include(help.text, 'keys · Triggers · this screen')
         assert.include(help.text, 'Fire twice')
+        assert.notInclude(help.text, 'Preview twice', 'a dry run changes nothing, so preview asks nothing first')
         yield* snapshot('triggers-preview-keys', '? on the triggers row: every key the screen binds, the preview among them', help)
         yield* term.press('escape')
         yield* frameMatching(frames, seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.rows.length === 1, 'the row again')
 
-        // `p` asks first, then previews: `triggers.fire` with `dryRun: true`, which records what would happen.
-        yield* term.type('p')
-        const armed = yield* frameMatching(frames, seen => armedWith(seen, 'p'), 'the armed preview')
-        assert.include(armed.text, 'press p again to run it')
-        assert.include(armed.text, 'any other key cancels')
-        yield* snapshot('triggers-preview-armed', 'p once on the trigger row: the preview asks before it runs', armed)
-
+        // `p` previews in one press: `triggers.fire` with `dryRun: true`, which records what would happen.
         yield* term.type('p')
         const preview = yield* frameMatching(frames, seen => shows(seen, 'dryRun'), 'the preview result')
         assert.include(preview.text, 'triggers.fire', 'the result names the operation it ran')
         assert.include(preview.text, 'preview · dryRun', 'the outcome is named as a preview, not as a fire that ran')
         assert.include(preview.text, 'would fire on timer: test fire', 'and the pipeline says what it would have done')
         assert.include(preview.text, 'test fire', 'with the event summary it was given')
-        yield* snapshot('triggers-preview', 'p twice: triggers.fire with dryRun: true answers the outcome and the reason, the action unrun', preview)
+        yield* snapshot('triggers-preview', 'p once: triggers.fire with dryRun: true answers the outcome and the reason, the action unrun', preview)
 
         // The action never ran: the counter the trigger's own action increments is still zero.
         const afterPreview = yield* connection.invoke(ranCount, {})
@@ -190,6 +185,13 @@ describe('previewing a trigger fire from the triggers screen', () => {
         assert.notInclude(counted.text, '2 fires')
         yield* snapshot('triggers-preview-fired', 'f twice on the same row: only the live fire ran the action', counted)
 
+        // Every key and its label do not fit the footer: the overlay gives it 86 columns and six labels need 108, so
+        // preview asking a second press pushed `[x] Remove` off it. One press frees six columns and Remove is back.
+        yield* term.resize(120, 40)
+        const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
+        assert.include(wide.text, '[p] Preview  [x]', 'preview asks nothing, so Remove keeps its key on the footer')
+        yield* snapshot('triggers-preview-wide', 'the same row at 120×40: preview is one press, so [x] Remove is back on the footer', wide)
+
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
       }),
@@ -198,7 +200,7 @@ describe('previewing a trigger fire from the triggers screen', () => {
   )
 
   live(
-    'on the row that names no trigger, p twice says what to do and previews nothing at all',
+    'on the row that names no trigger, p once says what to do and previews nothing at all',
     () =>
       Effect.gen(function* () {
         const runs = yield* Ref.make(0)
@@ -215,19 +217,14 @@ describe('previewing a trigger fire from the triggers screen', () => {
         yield* term.press('return')
         const opened = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('No trigger yet'), 'the empty row')
 
-        // The first press arms the row the same way every other key does; the second answers with the shared guard.
-        yield* term.type('p')
-        const armed = yield* frameMatching(frames, seen => armedWith(seen, 'p'), 'the armed preview')
-        assert.include(armed.text, 'press p again to run it')
-        yield* snapshot('triggers-preview-empty-armed', 'p once on the row that names no trigger: it arms like every other key', armed)
-
+        // One press runs the shared guard, which answers in words instead of a decoder: nothing is previewed.
         yield* term.type('p')
         const answered = yield* frameMatching(frames, seen => inScreen(seen) && errorOf(seen) !== '', 'the answer under the list')
         const said = errorOf(answered)
         assert.notInclude(said, 'SchemaError', 'the answer is the guard’s own sentence, not the decoder talking')
         assert.include(said, 'no trigger', 'it says there is no trigger to preview')
         assert.include(said, 'mao triggers create', 'and names the command that makes one')
-        yield* snapshot('triggers-preview-empty', 'p twice with no trigger: the shared guard answers, nothing is previewed', answered)
+        yield* snapshot('triggers-preview-empty', 'p once with no trigger: the shared guard answers, nothing is previewed', answered)
 
         // Nothing was previewed, nothing was recorded, nothing ran.
         assert.deepStrictEqual(yield* connection.invokeEncoded('triggers.list', {}), [], 'no trigger exists')
