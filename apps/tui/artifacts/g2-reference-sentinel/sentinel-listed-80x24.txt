@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Read the outside source ────────────────────────────┐
+│/ search              ││                                                      │
+│● Read the outside so…││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ References · 1 ─────────────────────────────────────────────────────────┐ │
+│ │ › ○ empty    directory · /tmp/maocode-tui-ref-sentinel/outside           │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [a] Attach  [d] Detach  [x] Remove twice  [esc] close                    │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>           esc close · ↑↓ move · a Attach

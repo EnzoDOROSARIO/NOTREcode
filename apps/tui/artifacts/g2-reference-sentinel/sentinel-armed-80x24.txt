@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Read the outside source ────────────────────────────┐
+│/ search              ││                                                      │
+│● Read the outside so…││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ References · 1 ─────────────────────────────────────────────────────────┐ │
+│ │ › ○ empty    directory · /tmp/maocode-tui-ref-sentinel/outside           │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ press x again to run it · any other key cancels                          │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>      any key cancels · x again to run it
