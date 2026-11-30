@@ -82,6 +82,8 @@ export const initRepo = Effect.gen(function* () {
   const path = yield* Path.Path
   const jj = yield* executable('jj')
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-repo-' })
+  // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
+  yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* run(root, jj, ['git', 'init'])
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
   yield* run(root, jj, ['describe', '-m', 'base'])
