@@ -42,8 +42,8 @@
     {
       "id": "pinned-step",
       "title": "The current step pinned in the thread header",
-      "summary": "A thread header chip shows \"Step 2 of 3 · Fix the rounding bug · 12s\" and opens every step with its done, active or pending seat and its time; a plan rewritten across turns keeps its timing, while a restarted or unrelated plan starts fresh. The chip reloads when reopened, says why when the read fails and stays out of the way when the thread has no plan or the plan is done.",
-      "surfaces": ["agent"],
+      "summary": "A thread header chip shows \"Step 2 of 3 · Fix the rounding bug · 12s\" and opens every step with its done, active or pending seat and its time; a plan rewritten across turns keeps its timing, while a restarted or unrelated plan starts fresh. The chip reloads when reopened, says why when the read fails and stays out of the way when the thread has no plan or the plan is done. On a phone the pill keeps the counter and the list carries the steps, each seat 44 px.",
+      "surfaces": ["web", "agent"],
       "operations": ["todos.get"],
       "settings": ["agent-plan.pinnedStep", "agent-plan.stepTiming"],
       "proof": [
@@ -76,6 +76,11 @@
           "kind": "unit",
           "file": "plugins/agent-plan/test/agent-plan.test.ts",
           "test": "is contributed to thread.header.actions as an Effect UI island, and not at all when the setting is off"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plan-step/desktop-light-02-steps.png",
+          "phone": "apps/web/artifacts/plan-step/phone-light-02-steps.png"
         },
         {
           "kind": "unit",
