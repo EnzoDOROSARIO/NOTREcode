@@ -62,4 +62,37 @@ describe('resolveIdPrefix over a store that reaches one id twice', () => {
       assert.deepStrictEqual(yield* resolveIdPrefix({ raw: first, candidates: twice }), { _tag: 'Found', id: first })
     }),
   )
+
+  it.effect('still refuses distinct ids sharing a prefix once each, in store order', () =>
+    Effect.gen(function* () {
+      const joined = candidates([first, second, first])
+      assert.deepStrictEqual(yield* resolveIdPrefix({ raw: first.slice(0, minIdPrefix), candidates: joined }), {
+        _tag: 'Ambiguous',
+        prefix: first.slice(0, minIdPrefix),
+        candidates: [first, second],
+      })
+    }),
+  )
+
+  it.effect('takes the full id over an id that begins with it', () =>
+    Effect.gen(function* () {
+      const longer = `${first}0`
+      const resolution = yield* resolveIdPrefix({ raw: first, candidates: candidates([longer, first]) })
+      assert.deepStrictEqual(resolution, { _tag: 'Found', id: first })
+    }),
+  )
+
+  it.effect('takes an exact id shorter than the floor, and still floors a shorter prefix', () =>
+    Effect.gen(function* () {
+      const short = ['abc', 'abcd'] as const
+      assert.deepStrictEqual(yield* resolveIdPrefix({ raw: 'abc', candidates: candidates(short) }), {
+        _tag: 'Found',
+        id: 'abc',
+      })
+      assert.deepStrictEqual(yield* resolveIdPrefix({ raw: 'ab', candidates: candidates(short) }), {
+        _tag: 'TooShort',
+        prefix: 'ab',
+      })
+    }),
+  )
 })
