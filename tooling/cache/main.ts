@@ -5,6 +5,7 @@ import { Host, layerNode } from '@maocode/host'
 import { Config, Console, Effect, FileSystem, Layer, Path, Schema, Stdio } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
+import { audit, type AuditOutcome, type AuditRow, exitCodeOf } from './audit.ts'
 import { type CacheContext, runTask, runVitest, type TaskOutcome, taskKey, type VitestOutcome } from './cache.ts'
 import { readTree } from './inputs.ts'
 import {
@@ -26,6 +27,10 @@ const usage = `node tooling/cache/main.ts <command>
   run <task>...                 run typecheck | lint | regen-check unless a result for these exact inputs exists
   vitest [--project <p>]... [filter]...
                                 run the test files that have no cached pass for their current imports
+  audit [--since <24h|instant>] [--drop]
+                                rerun every task whose signed pass the store holds, with the cache unread, and report
+                                each task whose fresh verdict disagrees with the stored one (exit 1); --drop also
+                                deletes those entries from every store
   key <task>                    print a task's key and input count
   keygen [--name <machine>] [--write]
                                 make this machine an Ed25519 key; --write keeps it 0600 under the local store and prints
@@ -105,7 +110,14 @@ const contextOf = (args: ReadonlyArray<string>) =>
   })
 
 const positional = (args: ReadonlyArray<string>) =>
-  args.filter((arg, index) => !arg.startsWith('--') && args[index - 1] !== '--trust' && args[index - 1] !== '--project' && args[index - 1] !== '--name')
+  args.filter(
+    (arg, index) =>
+      !arg.startsWith('--') &&
+      args[index - 1] !== '--trust' &&
+      args[index - 1] !== '--project' &&
+      args[index - 1] !== '--name' &&
+      args[index - 1] !== '--since',
+  )
 
 const taskNamed = (name: string) =>
   Effect.fromNullishOr(tasks.find(task => task.name === name)).pipe(
@@ -117,6 +129,8 @@ type Report =
   | TaskOutcome
   | (VitestOutcome & { readonly task: 'vitest' })
   | { readonly task: string; readonly key: string; readonly inputs: number }
+  | (AuditRow & { readonly audit: 'disagreement' })
+  | (AuditOutcome & { readonly audit: 'summary' })
   | { readonly name: string; readonly publicKey: string; readonly file?: string }
   | { readonly enrolled: string; readonly changed: boolean; readonly file?: string }
 
@@ -190,6 +204,24 @@ const program = Effect.gen(function* () {
       if (outcome.failed.length > 0) yield* host.setExitCode(1)
       return
     }
+    case 'audit': {
+      const context = yield* contextOf(rest)
+      const unknown = positional(rest)
+      if (unknown.length > 0) return yield* new CacheUsage({ message: `unknown argument ${unknown[0]}`, hint: usage })
+      const outcome = yield* audit({ context, tasks, since: flag(rest, '--since'), drop: rest.includes('--drop') })
+      for (const row of outcome.rows) yield* report({ audit: 'disagreement', ...row, key: row.key.slice(0, 12) })
+      yield* report({ audit: 'summary', checked: outcome.checked, skipped: outcome.skipped, rows: outcome.rows.length })
+      if (outcome.rows.length > 0) {
+        const refused = outcome.rows.flatMap(row => row.refused)
+        yield* Console.error(
+          rest.includes('--drop')
+            ? `${outcome.rows.length} stored pass(es) disagree with a fresh run${refused.length === 0 ? '' : `, and ${refused.join(', ')} refused the delete`}: investigate the task, or delete the entries where the store allows it.`
+            : `${outcome.rows.length} stored pass(es) disagree with a fresh run: rerun with --drop to delete them once you believe the fresh verdict.`,
+        )
+      }
+      yield* host.setExitCode(exitCodeOf(outcome))
+      return
+    }
     case 'key': {
       const context = yield* contextOf(rest)
       for (const name of positional(rest)) {
@@ -223,6 +255,12 @@ const crypto = Layer.mergeAll(Digest.layerWebCrypto, Signature.layerWebCrypto.pi
 
 program.pipe(
   Effect.catchTag('CacheUsage', error =>
+    Effect.gen(function* () {
+      yield* Console.error(`${error.message}\n${error.hint}`)
+      yield* (yield* Host).setExitCode(8)
+    }),
+  ),
+  Effect.catchTag('AuditUsage', error =>
     Effect.gen(function* () {
       yield* Console.error(`${error.message}\n${error.hint}`)
       yield* (yield* Host).setExitCode(8)

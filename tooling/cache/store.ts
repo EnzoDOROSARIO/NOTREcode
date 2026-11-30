@@ -72,6 +72,12 @@ export interface Store {
   readonly name: string
   readonly get: (key: string) => Effect.Effect<Option.Option<Entry>, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient>
   readonly put: (entry: Entry) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient>
+  /**
+   * Remove one key, and say whether it is gone afterwards: `true` also covers a key this store never held. A store that
+   * cannot delete (a read-only token, a server whose wire API has no `DELETE`) answers `false` rather than pretending,
+   * so `cache audit --drop` reports what it really removed.
+   */
+  readonly del: (key: string) => Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path | HttpClient.HttpClient>
 }
 
 /** One file per key under `<dir>/<first two hex>/<key>.json`, written through a temporary name so a reader never sees half. */
@@ -96,6 +102,15 @@ const localStore = (dir: string): Store => {
         yield* fs.writeFileString(temporary, JSON.stringify(entry))
         yield* fs.rename(temporary, file)
       }).pipe(Effect.ignore),
+    del: key =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const file = fileOf(path, key)
+        if (!(yield* fs.exists(file))) return true
+        yield* fs.remove(file)
+        return true
+      }).pipe(Effect.orElseSucceed(() => false)),
   }
 }
 
@@ -127,6 +142,19 @@ const httpStore = (input: { readonly url: string; readonly token: string; readon
             )
           }).pipe(Effect.timeout('10 seconds'), Effect.ignore)
         : Effect.void,
+    // `DELETE /v8/artifacts/:hash` is the one verb Turborepo's API does not fix: a store that answers `405` (the R2
+    // Worker and the mounted route do today) is reported as a refusal, never as a removal.
+    del: key =>
+      input.canWrite
+        ? Effect.gen(function* () {
+            const client = yield* HttpClient.HttpClient
+            const response = yield* client.execute(HttpClientRequest.make('DELETE')(urlOf(key)).pipe(HttpClientRequest.bearerToken(input.token)))
+            return response.status === 200 || response.status === 202 || response.status === 204 || response.status === 404
+          }).pipe(
+            Effect.timeout('10 seconds'),
+            Effect.orElseSucceed(() => false),
+          )
+        : Effect.succeed(false),
   }
 }
 
