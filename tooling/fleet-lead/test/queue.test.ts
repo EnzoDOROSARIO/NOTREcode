@@ -44,6 +44,19 @@ describe('the landing queue file', () => {
     assert.deepEqual(parsed.entries[1]?.tests, ['apps/b.test.ts'])
   })
 
+  it('keeps the known test paths when a retry is queued without any', () => {
+    const text = 'alpha apps/a.test.ts\n# keep me\nbeta\n'
+    const next = FleetQueue.enqueue(text, { workspace: 'alpha', tests: [] })
+    const parsed = FleetQueue.parse(next)
+    assert.deepEqual(parsed.problems, [])
+    assert.deepEqual(
+      parsed.entries.map(entry => entry.workspace),
+      ['beta', 'alpha'],
+    )
+    assert.include(next, '# keep me')
+    assert.deepEqual(parsed.entries[1]?.tests, ['apps/a.test.ts'])
+  })
+
   it('renders the line a scheduler reads back', () => {
     assert.equal(FleetQueue.render({ workspace: 'beta', tests: ['apps/a.test.ts', 'apps/b.test.ts'] }), 'beta apps/a.test.ts apps/b.test.ts')
     assert.equal(FleetQueue.render({ workspace: 'beta', tests: [] }), 'beta')
