@@ -67,6 +67,22 @@ type Position = typeof Position.Type
 const Range = Schema.Struct({ start: Position, end: Position })
 type Range = typeof Range.Type
 
+/** What `textDocument/prepareRename` answered for a caret: the symbol it found, nothing, or a shape this client skips. */
+export type PreparedRename =
+  | { readonly _tag: 'Nothing' }
+  | { readonly _tag: 'Symbol'; readonly range: Range; readonly placeholder: string | undefined }
+  | { readonly _tag: 'Unknown' }
+
+/** The prepare-rename answer the specification allows beside a bare range: the symbol's range and its placeholder. */
+export const PrepareRenameResult = Schema.Struct({
+  range: Range,
+  placeholder: Schema.optionalKey(Schema.String),
+})
+export type PrepareRenameResult = typeof PrepareRenameResult.Type
+const decodePreparedRename = Schema.decodeUnknownOption(PrepareRenameResult)
+const decodePreparedRange = Schema.decodeUnknownOption(Range)
+const decodePrepareProvider = Schema.decodeUnknownOption(Schema.Struct({ prepareProvider: Schema.optionalKey(Schema.Boolean) }))
+
 export const RpcMessage = Schema.Struct({
   id: Schema.optionalKey(Schema.Union([Schema.Int, Schema.String])),
   method: Schema.optionalKey(Schema.String),
@@ -132,7 +148,8 @@ const initializeParams = (input: { readonly processId: number; readonly rootUri:
       synchronization: { dynamicRegistration: false, didSave: false, willSave: false },
       publishDiagnostics: { relatedInformation: false, versionSupport: true },
       diagnostic: { dynamicRegistration: false, relatedDocumentSupport: true },
-      rename: { dynamicRegistration: false, prepareSupport: false },
+      // What makes a server answer `textDocument/prepareRename` at all: the request is only sent when it advertises this.
+      rename: { dynamicRegistration: false, prepareSupport: true },
       codeAction: {
         dynamicRegistration: false,
         isPreferredSupport: true,
@@ -222,6 +239,28 @@ export class LspProtocol {
 
   static severityOf(severity: number | undefined): SeverityName {
     return severityOf(severity)
+  }
+
+  /**
+   * Reads a prepare-rename answer: null (nothing is renameable there), the struct carrying its placeholder, or a bare
+   * range — the three shapes the specification allows. A shape this client does not know leaves the caret as the
+   * position the rename is asked at, so an unusual answer never refuses a rename the server would perform.
+   */
+  // The answer comes off the wire as JSON the client already parsed; the schemas below are the parser from here on.
+  // oxlint-disable-next-line antislop/no-unknown-parameters
+  static preparedRename(result: unknown): PreparedRename {
+    if (result === null || result === undefined) return { _tag: 'Nothing' }
+    const full = decodePreparedRename(result)
+    if (Option.isSome(full)) return { _tag: 'Symbol', range: full.value.range, placeholder: full.value.placeholder }
+    const bare = decodePreparedRange(result)
+    if (Option.isSome(bare)) return { _tag: 'Symbol', range: bare.value, placeholder: undefined }
+    return { _tag: 'Unknown' }
+  }
+
+  /** Whether the server's `renameProvider` advertises `prepareProvider`: the only case a client may ask it to prepare. */
+  static preparesRename(renameProvider: Json | undefined): boolean {
+    const decoded = decodePrepareProvider(renameProvider ?? null)
+    return Option.isSome(decoded) && decoded.value.prepareProvider === true
   }
 
   static initializeParams(input: { readonly processId: number; readonly rootUri: string; readonly initializationOptions: Json }) {
