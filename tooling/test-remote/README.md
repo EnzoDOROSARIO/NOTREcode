@@ -11,8 +11,18 @@ runs.
 | `shards.ts`   | the split (`--shard=i/n`), the line prefixer and the merged report shape                                                                                                                           |
 | `runner.ts`   | one shard on one worker through `fleet.exec`, keeping the tail of each channel                                                                                                                     |
 | `snapshot.ts` | a workspace's tracked files as one `ustar` archive, the payload a paired server receives instead of an SSH bootstrap                                                                               |
-| `worker.sh`   | what runs on the worker: its `node_modules` cache keyed by lockfile, toolchain and manifests, then one vitest shard                                                                                |
+| `worker.sh`   | what runs on the worker: its `node_modules` cache keyed by lockfile, toolchain and manifests, then one vitest shard under that host's sleep inhibitor                                              |
 | `test/`       | the unit tests for those pieces                                                                                                                                                                    |
+
+## Keeping the worker awake
+
+A shard can outlast its worker's idle timer, and a machine that suspends mid-shard loses the run. So `worker.sh` runs the
+shard under the sleep inhibitor the host already has: `systemd-inhibit --what=sleep:idle --why="maocode test shard"` on
+Linux, `caffeinate -i` on macOS. The hold is the shard's own process — no timer, no watched pid — so it ends when the
+shard does, and the cancel that kills the shard's process group takes the inhibitor with it; nothing is ever hunted down
+by name afterwards. A host with neither tool runs the shard directly, and the shard's stderr carries one `[remote]` line
+saying which of the three happened, so the merged report names it. The argv is built by `worker.ts` (shape copied from
+`plugins/keep-awake`, not imported: tooling never loads a plugin) and read by `worker.sh` NUL-separated.
 
 ## The snapshot packer
 
