@@ -170,6 +170,7 @@ describe('command palette rows', () => {
         'action:island.sessions',
         'action:island.past-sessions',
         'action:island.triggers',
+        'action:island.improve',
         // Its description names a place panels open, so the query's subsequence match reaches it too.
         'action:island.side-chat',
         'action:island.access-requests',
