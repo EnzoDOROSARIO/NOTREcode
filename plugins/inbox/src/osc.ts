@@ -120,10 +120,16 @@ export const makeOscScanner = () => {
       const end = Math.min(...ends)
       const terminatorLength = end === belAt ? 1 : 2
       const raw = input.slice(start, end + terminatorLength)
+      index = end + terminatorLength
+      // The cap is a property of the sequence between `ESC ]` and its terminator, so it holds whether or not the
+      // terminator arrived in this chunk: an oversized one is text however the writes were split.
+      if (end - start > maxSequenceLength) {
+        text += raw
+        continue
+      }
       const found = interpret(input.slice(bodyStart, end))
       if (found === undefined) text += raw
       else if (found !== 'consumed') notifications.push(found)
-      index = end + terminatorLength
     }
     return { text, notifications }
   }
