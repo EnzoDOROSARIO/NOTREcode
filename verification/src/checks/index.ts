@@ -8,6 +8,7 @@ import { dockerReal, hetznerReal, sshReal } from './compute.ts'
 import { tsrsLsp, typescriptLanguageServer } from './code-intel.ts'
 import { cloudflarePlan, vpsPlan } from './deploy.ts'
 import { loopbackTwoProcesses } from './fleet.ts'
+import { backlogGithubSync, prStewardCheck, triggersGithubPr } from './gh.ts'
 import { machineHandoff } from './machine-handoff.ts'
 import { memoryGrowth, memoryLedger } from './memory.ts'
 import { microvmLifecycle, microvmReal } from './microvm.ts'
@@ -33,6 +34,9 @@ export const checks: ReadonlyArray<Check> = [
   claudeRuntimeTurn,
   claudeQuota,
   codexQuota,
+  triggersGithubPr,
+  backlogGithubSync,
+  prStewardCheck,
   remoteEvents,
   tsrsLsp,
   typescriptLanguageServer,
