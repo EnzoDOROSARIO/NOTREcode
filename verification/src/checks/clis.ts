@@ -60,9 +60,19 @@ export const codexProbe: Check = {
  */
 export const claudeTurnScript = 'plugins/agent-runtimes/test/smoke.ts'
 
+/** A number the smoke printed under `key`, in its one JSON object. */
+const numberIn = (stdout: string, key: string) => {
+  const match = new RegExp(`"${key}": (\\d+)`).exec(stdout)
+  return match === null ? null : Number(match[1])
+}
+
+/** Every `observedAt` a rate-limit reading carries: the clock times the CLI's events reached the seam. */
+const observedAtOf = (stdout: string) => [...stdout.matchAll(/"observedAt": (\d+)/g)].map(match => Number(match[1]))
+
 /**
  * The integration, not just the binary: a whole turn through `@maocode/agent-runtimes` on the real CLI, which is what
- * that script writes (the tool path and the stored session included).
+ * that script writes (the tool path and the stored session included). A4 rides along: the script registers the account
+ * seam the CLI's per-turn `rate_limit_event` reaches, so the reading it prints must come from this turn.
  */
 export const claudeRuntimeTurn: Check = {
   id: 'agent-runtimes/claude-turn',
@@ -82,7 +92,23 @@ export const claudeRuntimeTurn: Check = {
       })
       yield* Checks.requireThat(result.exitCode === 0, `the Claude Code turn exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
       yield* Checks.requireThat(result.stdout.includes('"state": "completed"'), 'the turn did not reach completed', Checks.quote(result.stdout))
-      return Checks.passed('a real Claude Code turn reached completed with its output posted', Checks.quote(result.stdout, 6))
+      const startedAt = numberIn(result.stdout, 'startedAt')
+      yield* Checks.requireThat(startedAt !== null, 'the turn printed no start time to compare its rate-limit reading with', Checks.quote(result.stdout))
+      const observed = observedAtOf(result.stdout)
+      yield* Checks.requireThat(
+        observed.length > 0,
+        'the turn reported no rate_limit_event to agent.external.rateLimits: the quantity Claude Code prints each turn reached no seam',
+        Checks.quote(result.stdout),
+      )
+      yield* Checks.requireThat(
+        Math.max(...observed) >= (startedAt ?? 0),
+        'the rate-limit reading predates the turn, so it came from stored state rather than this turn',
+        Checks.quote(result.stdout),
+      )
+      return Checks.passed(
+        `a real Claude Code turn reached completed with its output posted and ${observed.length} rate-limit reading(s) reported during it`,
+        Checks.quote(result.stdout, 6),
+      )
     }),
 }
 
