@@ -441,6 +441,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       })),
   }),
   action({
+    name: 'budget.resumerun',
+    title: 'Resume one run a budget holds',
+    // The mode is the island's own answer: a paused run continues with runs.resume, a refused one retries the refused call.
+    description:
+      'Continues one run the budget `budgetId` holds (`budgets.status` lists each held run and its mode): a `paused` run resumes, a `refused` one retries the call that was refused. Resuming spends again, so Settings › Budgets asks first. Run only when the user asked.',
+    input: Schema.Struct({
+      budgetId: Schema.String.check(Schema.isNonEmpty()),
+      runId: Schema.String.check(Schema.isNonEmpty()),
+      mode: Schema.Literals(['paused', 'refused']),
+    }),
+    run: call => [
+      call.m.PaletteRan({
+        action: { _tag: 'ResumeRun', budgetId: call.input.budgetId, runId: call.input.runId, mode: call.input.mode, ...correlation(call) },
+      }),
+    ],
+  }),
+  action({
     name: 'wake.open',
     title: 'Open the wake menu',
     description: 'Opens the focused thread’s “Wake me when…” menu (CI, a pull request, a timer); the trigger itself is the user’s choice.',
@@ -630,6 +647,8 @@ export const pageActions: ReadonlyArray<ShellAction> = [...shellActions, panelOp
  */
 export const paletteless: Readonly<Record<string, string>> = {
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
+  'budget.resumerun':
+    'a held run’s Resume or Retry button in Settings › Budgets asks first, then continues that run: the palette has no row that would spend without that confirm',
   'palette.open': 'the palette is open already',
   'palette.tool': 'the palette lists each exposed operation as its own row',
   'overlays.dismiss': 'Escape closes the palette',

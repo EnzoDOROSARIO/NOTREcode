@@ -528,6 +528,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'Reject':
       case 'Interrupt':
       case 'ResumeBudget':
+      case 'ResumeRun':
         return step({ ...model, paletteRequest: action, palette: paletteInitial })
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
       case 'NewThread':

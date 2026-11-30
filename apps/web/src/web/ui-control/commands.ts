@@ -71,6 +71,8 @@ const specs = {
   // "Show earlier messages": the frame carries the row only while a page before the loaded ones is left to read.
   'timeline.earlier': { affects: [`items.${WebItems.timeline}`], when: shows(WebItems.timeline, earlierRow) },
   'budget.resume': { affects: [`items.${WebItems.runs}`] },
+  // One held run, and the confirm the island's own Resume or Retry button puts before it: the button is this command's binding.
+  'budget.resumerun': { affects: [`items.${WebItems.runs}`] },
   'wake.open': { affects: [Overlays], when: focused },
   'run.interrupt': { affects: [`items.${WebItems.runs}`], when: listed(WebItems.runs) },
   'theme.choose': { affects: ['theme'] },

@@ -6,9 +6,10 @@ import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@mao
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
 import type { TransportClient } from '@maocode/transport/client'
 import { Effect, Option, Schema } from 'effect'
-import { runsApprove, runsReject } from '@maocode/runs/contracts'
+import { runsApprove, runsReject, runsResume, runsRetry } from '@maocode/runs/contracts'
 import type { PaletteAction } from './palette.ts'
 import { describeError } from '../errors.ts'
+import { resumedNote, resumedRunNote } from './budgets-component.ts'
 import type { PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 
 /**
@@ -203,7 +204,15 @@ const answer = (client: TransportClient, request: PaletteAction) =>
       }
       case 'ResumeBudget': {
         const outcome = yield* client.invoke(budgetsResume, { id: request.budgetId }, correlated(request))
-        return answered(`${outcome.resumed.length} resumed`)
+        return answered(resumedNote(outcome))
+      }
+      case 'ResumeRun': {
+        // One held run: the mode the island's button names is the command that continues it, and the same note says so.
+        const resumed = { budgetId: request.budgetId, runId: request.runId, mode: request.mode }
+        yield* request.mode === 'paused'
+          ? client.invoke(runsResume, { runId: request.runId }, correlated(request))
+          : client.invoke(runsRetry, { runId: request.runId }, correlated(request))
+        return answered(resumedRunNote(resumed))
       }
       case 'RunTool': {
         const tool = (yield* list(client, [request.operation]))[0]

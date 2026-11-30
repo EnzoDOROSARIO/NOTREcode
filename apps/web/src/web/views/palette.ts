@@ -34,6 +34,13 @@ export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('Reject', { runId: Schema.String, approval: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct('Interrupt', { runId: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct('ResumeBudget', { budgetId: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
+  /** One held run: a paused one resumes, a refused one retries — the mode the row in Settings › Budgets names. */
+  Schema.TaggedStruct('ResumeRun', {
+    budgetId: Schema.String,
+    runId: Schema.String,
+    mode: Schema.Literals(['paused', 'refused']),
+    correlationId: Schema.optionalKey(Schema.String),
+  }),
   /** An exposed operation from `tools.list`: opens its form. */
   Schema.TaggedStruct('OpenTool', { operation: Schema.String }),
   /** Calls the exposed operation with the input its form stands for. */
