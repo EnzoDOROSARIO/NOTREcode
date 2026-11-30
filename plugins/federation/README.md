@@ -370,13 +370,18 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 
 ## Open
 
-1. Transport is plain HTTP on loopback: no TLS, no NAT traversal, no Iroh. The runtime mounts the app on the transport's
-   address, so a peer needs `federation.publicUrl` to name a reachable host (and a reverse proxy for TLS).
+1. Transport is plain HTTP with no Iroh. TLS comes from a reverse proxy in front, proven end to end for the `vps` profile
+   behind a disposable proxy by [`deploy/test/vps-tls-proxy.system.test.ts`](../../deploy/test/vps-tls-proxy.system.test.ts),
+   and a peer behind NAT is dialled through the `relays://…/<did>` URL of its relay (below) rather than by hole punching.
+   The runtime mounts the app on the transport's address, so a peer needs `federation.publicUrl` to name a reachable host.
+   Traversing NAT between two networks without a relay is FD2/AS2/IR1 (plans/17), not this plugin.
 2. Only the owner key can sign a redirect, so moving a thread hosted by a non-owner installation needs the owner online
    (no delegated `hosting.authorize` step). Export requires owner **and** current host.
 3. Handoff failure window: A fences before pushing the bundle. If the import response is lost after the new host
    committed, lifting the fence (the current failure path) can leave a copy on both installations; there is no
-   two-phase commit or import retry. Success path is single-writer, crash recovery is not.
+   two-phase commit or import retry. [`test/import-fence.test.ts`](test/import-fence.test.ts) pins what that leaves: the
+   old host lifts its fence, the thread lives on both installations, and a retry is refused. The success path is
+   single-writer.
 4. The old host keeps its copy after a successful move; there is no pruning or deletion, and a `messages.list` with the
    old local thread id still reads it (owner-keyed calls route to the new host).
 5. Revocation push is one-shot: if the host is unreachable, the local revocation is recorded but the caller must retry
@@ -399,8 +404,9 @@ installations with separate temp sqlite files and loopback ports (no mocks).
     A move also copies each attachment’s pinned flag and leaves behind thread settings the target does not know
     (`unknownSettings`); neither changes what is trusted with the thread.
 12. Shared agents: the remote loop's thread grant lasts one hour, and `agents.remote.events` follows only runs started
-    through the share. Budgets apply because the owner runs `agent.run` itself; no test attaches a budget yet
-    (plans/17).
+    through the share. Budgets apply because the owner runs `agent.run` itself, and
+    [`test/agents.test.ts`](test/agents.test.ts) pins it: B's zero-token budget refuses a shared agent's run started by A,
+    naming the budget, and B writes nothing.
 13. `federation.spread` ships text files only (binary skipped), capped at 8 MB and 2 000 files per worker, and does not
     carry uncommitted VCS state beyond the files themselves.
 14. Watch reconnect has no heartbeat/backpressure policy; a dead TCP connection surfaces when the next write fails.
