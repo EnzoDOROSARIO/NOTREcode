@@ -66,8 +66,12 @@ export class ThreadsObject {
   /**
    * The Durable Object alarm: one delivery per due wake, then the alarm is re-armed for the next one (inside `claim`),
    * so it keeps ticking after the object is evicted and recreated. workerd may run the same alarm more than once, so a
-   * wake is claimed by id before it is delivered and is never delivered twice; a delivery that throws leaves its wake
-   * claimed and listed instead of firing it again.
+   * wake is claimed by id before it is delivered and is never delivered twice.
+   *
+   * A delivery that throws costs only its own wake: the claim is kept, which leaves the wake listed with its `firedAt`
+   * for diagnosis, and never retried on its own — the ambiguous work is not run again behind the consumer's back. The
+   * rest of the claimed batch is delivered and settled, and the batch ends with one bounded error naming how many of
+   * how many deliveries failed and none of their ids, threads or payloads.
    */
   async alarm(): Promise<void> {
     const deliver = this.#deliver
@@ -75,10 +79,21 @@ export class ThreadsObject {
       throw new Error(
         'ThreadsObject.alarm(): this profile has no wake consumer. Pass `deliver` in the ThreadsObject options before scheduling wakes (see deploy/src/alarm-scheduler.ts).',
       )
-    for (const wake of await this.alarms.claim(Date.now())) {
-      await deliver(wake)
+    const claimed = await this.alarms.claim(Date.now())
+    let failed = 0
+    for (const wake of claimed) {
+      try {
+        await deliver(wake)
+      } catch {
+        failed += 1
+        continue
+      }
       await this.alarms.settle(wake.id)
     }
+    if (failed > 0)
+      throw new Error(
+        `ThreadsObject.alarm(): delivery failed for ${failed} of ${claimed.length} claimed wakes. Each failed wake stays claimed and listed for diagnosis, and is not retried; fix the consumer before its thread waits on that wake (see deploy/src/alarm-scheduler.ts).`,
+      )
   }
 }
 
