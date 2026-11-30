@@ -7,6 +7,8 @@ import { Effect, FileSystem, Path } from 'effect'
  * decision: prefer an Effect platform service.
  */
 const adapters = [
+  // `enableCompileCache`: the runtime's own V8 compile cache is a Node built-in, and no Effect service compiles a module.
+  "packages/host/src/compile-cache.ts: from 'node:module",
   // `Host.networkAddresses` and `Host.totalMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
   "packages/host/src/node.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
