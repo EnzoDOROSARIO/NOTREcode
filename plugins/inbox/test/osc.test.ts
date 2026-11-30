@@ -4,12 +4,25 @@ import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect } from 'effect'
 import { inboxList, notificationsTerminal } from '../src/contracts.ts'
-import { makeInboxPlugin, makeOscScanner, scanOsc } from '../src/index.ts'
+import { makeInboxPlugin, makeOscScanner, scanOsc, type TerminalNotification } from '../src/index.ts'
 import { alice, aliceRef, claude, createThread, database } from './harness.ts'
 
 const esc = '\u001b'
 const bel = '\u0007'
 const st = `${esc}\\`
+
+/** Feeds `input` in one chunk (`cut` 0) or two cut at `cut`, gathering everything the scanner said. */
+const feedOsc = (input: string, cut: number) => {
+  const scanner = makeOscScanner()
+  let text = ''
+  const notifications: Array<TerminalNotification> = []
+  for (const chunk of cut <= 0 ? [input] : [input.slice(0, cut), input.slice(cut)]) {
+    const result = scanner.push(chunk)
+    text += result.text
+    notifications.push(...result.notifications)
+  }
+  return { text, notifications }
+}
 
 describe('terminal notification escapes', () => {
   it('reads OSC 9, OSC 777 and OSC 99 and strips them from the text', () => {
@@ -67,6 +80,17 @@ describe('terminal notification escapes', () => {
     assert.strictEqual(scanner.flush(), `${esc}]9;never ends`)
     const runaway = `${esc}]9;${'y'.repeat(9_000)}`
     assert.strictEqual(scanOsc(runaway).text, runaway)
+  })
+
+  it('keeps an over-cap sequence as text however its terminator is split from it', () => {
+    const oversized = `${esc}]9;${'z'.repeat(8_900)}${bel}`
+    const whole = scanOsc(oversized)
+    assert.strictEqual(whole.text, oversized)
+    assert.deepStrictEqual(whole.notifications, [], 'a sequence over the cap is not a notification')
+
+    const split = feedOsc(oversized, 4_000)
+    assert.strictEqual(split.text, oversized, 'the same frame is the same text whether or not the terminator was in the chunk')
+    assert.deepStrictEqual(split.notifications, [])
   })
 })
 
