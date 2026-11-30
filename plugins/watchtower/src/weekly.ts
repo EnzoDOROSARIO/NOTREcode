@@ -87,9 +87,12 @@ const registerSchedule = (input: { readonly enabled: boolean; readonly cadence: 
       kernel
         .invokeEncoded(operation, payload)
         .pipe(withInvocation({ participant: { id: `automation:${watchtowerScheduleId}`, kind: 'automation' }, scope: {}, correlationId: watchtowerScheduleId }))
+    // Read first: a mutation that fails (disabling or updating a trigger that was never created) is friction the
+    // self-improve plugin records, and a fresh installation would report one on every boot.
+    const existing = yield* Effect.result(call('triggers.get', { id: watchtowerScheduleId }))
     if (!input.enabled) {
       // A trigger this plugin never created is not ours to delete: disabling is the reversible stop.
-      yield* Effect.ignore(call('triggers.disable', { id: watchtowerScheduleId }))
+      if (existing._tag === 'Success') yield* Effect.ignore(call('triggers.disable', { id: watchtowerScheduleId }))
       return
     }
     const spec = {
@@ -97,8 +100,7 @@ const registerSchedule = (input: { readonly enabled: boolean; readonly cadence: 
       source: { type: 'timer', config: { every: input.cadence } },
       action: { _tag: 'StartRun', kind: 'watchtower.weekly', input: {} },
     }
-    const updated = yield* Effect.result(call('triggers.update', { id: watchtowerScheduleId, ...spec }))
-    if (updated._tag === 'Failure') yield* call('triggers.create', { id: watchtowerScheduleId, ...spec })
+    yield* call(existing._tag === 'Success' ? 'triggers.update' : 'triggers.create', { id: watchtowerScheduleId, ...spec })
     yield* call('triggers.enable', { id: watchtowerScheduleId })
   })
 
