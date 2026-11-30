@@ -1,0 +1,26 @@
+# The disposable TLS reverse proxy `deploy/test/vps-tls-proxy.system.test.ts` puts in front of a real `vpsLayer`: the
+# shape a VPS installation runs (one HTTPS origin in front of `mao serve`), with nothing that leaves the machine.
+{
+	# Caddy's own CA instead of ACME: no ACME account, no public DNS, no certificate for a name nobody here owns.
+	local_certs
+	# Never install that CA in the system store. The test trusts it inside its own client only (`NODE_EXTRA_CA_CERTS`),
+	# so a green run says nothing about what this machine trusts.
+	skip_install_trust
+	# No admin API socket to attack, and no HTTP->HTTPS redirect listener: that one wants :80, a privileged port.
+	admin off
+	auto_https disable_redirects
+	# Loopback only. A reverse proxy that listens on every interface is a public listener, and this proof is not that.
+	default_bind 127.0.0.1
+	# h1/h2 over TCP: the WebSocket upgrade the transport needs has no HTTP/3 equivalent, and no UDP socket is opened.
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Port 0: the kernel picks a free port and Caddy logs it as `actual_address`, so two runs never collide and no fixed
+# port can be busy. Readiness is the `certificate obtained successfully` line, never a sleep.
+https://localhost:0 {
+	# `MAOCODE_UPSTREAM` is the `127.0.0.1:<port>` the runtime bound for this run. Upgrade forwarding is Caddy's
+	# default, which is the behaviour under test: `header_up -Upgrade` in the same block is the mutation that removes it.
+	reverse_proxy {$MAOCODE_UPSTREAM}
+}
