@@ -22,8 +22,36 @@ export interface PtySession {
 
 const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
 
-/** `pty.spawn` runs the argv; the child inherits this process's cwd, environment and stdio slave. */
-const ptyRunner = 'import os, pty, sys\npty.spawn(["/bin/sh", "-c", sys.argv[1]])\nos._exit(0)\n'
+/**
+ * `pty.fork` runs the argv on a pty slave and the loop copies both ways until the terminal closes. Not `pty.spawn`: before
+ * Python 3.10 (macOS's `/usr/bin/python3` is 3.9) its copy loop keeps reading the test's stdin pipe after the child
+ * exited, so the runner never left and every `exitWithin` timed out.
+ */
+const ptyRunner = [
+  'import os, pty, select, sys',
+  'pid, fd = pty.fork()',
+  'if pid == 0:',
+  '    os.execv("/bin/sh", ["/bin/sh", "-c", sys.argv[1]])',
+  'inputs = [fd, 0]',
+  'while True:',
+  '    ready = select.select(inputs, [], [])[0]',
+  '    if fd in ready:',
+  '        try:',
+  '            data = os.read(fd, 4096)',
+  '        except OSError:',
+  '            data = b""',
+  '        if not data:',
+  '            break',
+  '        os.write(1, data)',
+  '    if 0 in ready:',
+  '        data = os.read(0, 4096)',
+  '        if data:',
+  '            os.write(fd, data)',
+  '        else:',
+  '            inputs.remove(0)',
+  'os._exit(0)',
+  '',
+].join('\n')
 
 /**
  * One CLI in a pty, as a person runs it: `args` after the CLI entry, `cwd` the project, `pidFile` where the exec'd pid is
