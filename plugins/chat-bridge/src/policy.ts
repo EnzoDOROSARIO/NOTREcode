@@ -1,3 +1,4 @@
+import type { Participant } from '@maocode/kernel'
 import { Schema } from 'effect'
 import { type ChatActor, type ChatLink, ChatIdentity, ChatLinks } from './identity.ts'
 
@@ -76,6 +77,13 @@ export interface Admitted {
   readonly as: 'linked' | 'team' | 'guest'
   /** Who the turn is started as. For a guest this is the pseudonymous subject, never the owner. */
   readonly sender: string
+  /**
+   * The participant a dispatcher starts the turn as: the chat channel, so a bot, on behalf of the linked person when
+   * there is one and for nobody when the speaker is a guest. A chat message is never a person's own hand, so the guards
+   * that only a person passes (`kind === 'human'`) refuse it, while rights and attribution still travel to the person
+   * one hop back (`onBehalfOf`).
+   */
+  readonly participant: Participant
   readonly rights: ReadonlyArray<string>
   /** `approve`: the message waits in the owner's inbox; `direct`: it dispatches now. */
   readonly mode: 'direct' | 'approve'
@@ -167,6 +175,14 @@ const refusal = (reason: AdmissionRefusalReason, subject: string, org: string | 
 /** The rights a guest may hold, as strings, so a share naming anything else is refused rather than narrowed. */
 const guestRightSet: ReadonlySet<string> = new Set(chatGuestRights)
 
+/**
+ * The participant one admission hands a dispatcher: the chat channel speaks, so a bot, acting for the linked person
+ * when there is one. The person sits one hop back (`onBehalfOf`), so a guard that asks for a person's own hand sees a
+ * bot and refuses, while the members' rights and the attribution still resolve to the person.
+ */
+const chatSpeaker = (id: string, onBehalfOf?: string): Participant =>
+  onBehalfOf === undefined ? { id, kind: 'bot' } : { id, kind: 'bot', onBehalfOf: { id: onBehalfOf, kind: 'human' } }
+
 /** The guest branch: exact subject, the guest share only, never a right a guest may not hold. */
 const guestAdmission = (facts: {
   readonly thread: string
@@ -186,6 +202,7 @@ const guestAdmission = (facts: {
     subject,
     as: 'guest',
     sender: subject,
+    participant: chatSpeaker(subject),
     rights: granted,
     mode: facts.policy.guestWrites === 'approve' ? 'approve' : 'direct',
     thread: facts.thread,
@@ -209,7 +226,16 @@ export const admission = (facts: BindingFacts): Admission => {
     const granted = facts.granted
     if (granted === undefined) return refusal('no-share', subject, facts.policy.org)
     if (!granted.includes('queue')) return refusal('read-only', subject, facts.policy.org)
-    return { _tag: 'Admitted', subject, as, sender: linked, rights: granted, mode: 'direct', thread: facts.thread }
+    return {
+      _tag: 'Admitted',
+      subject,
+      as,
+      sender: linked,
+      participant: chatSpeaker(ChatIdentity.ref(facts.actor), linked),
+      rights: granted,
+      mode: 'direct',
+      thread: facts.thread,
+    }
   }
 
   // A team binding is never open to guests: it admits members of one organization only.
