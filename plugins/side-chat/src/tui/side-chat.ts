@@ -1,40 +1,39 @@
 import { Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-
-const MessagePart = Schema.Union([
-  Schema.TaggedStruct('Text', { text: Schema.String }),
-  Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json }),
-  Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean }),
-  Schema.TaggedStruct('AttachmentRef', {
-    uri: Schema.String,
-    mediaType: Schema.String,
-    name: Schema.optionalKey(Schema.String),
-    size: Schema.optionalKey(Schema.Int),
-  }),
-  Schema.TaggedStruct('Extension', { kind: Schema.String, data: Schema.Json }),
-])
-
-const SideMessage = Schema.Struct({
-  id: Schema.String,
-  seq: Schema.Int,
-  author: Schema.Struct({ id: Schema.String }),
-  parts: Schema.Array(MessagePart),
-})
-
-const SideChat = Schema.Struct({ threadId: Schema.String, parentThreadId: Schema.String, title: Schema.String, parentSeq: Schema.Int })
+import type { Message } from '@maocode/threads/contracts'
+import { sideChatAskExtension, threadsSideAsk, threadsSideOpen } from '../contracts.ts'
 
 /** `threads.side.open` answers the side chat and its transcript: the screen's rows are that transcript. */
-const Opened = Schema.Struct({ sideChat: SideChat, messages: Schema.Array(SideMessage) })
+const Opened = threadsSideOpen.output
 
-const Asked = Schema.Struct({ sideChat: SideChat, messageId: Schema.String, runId: Schema.String, state: Schema.String })
+/** `threads.side.ask` answers with the turn it started; the result view names the side thread and the run. */
+const Asked = threadsSideAsk.output
 
 const Promoted = Schema.Struct({ threadId: Schema.String, note: Schema.Struct({ id: Schema.String, seq: Schema.Int }) })
 
-const RowKey = Schema.Struct({ parentThreadId: Schema.String, messageId: Schema.NullOr(Schema.String) })
+const RowKey = Schema.Struct({
+  parentThreadId: Schema.String,
+  messageId: Schema.NullOr(Schema.String),
+  /** Whether `p` may copy this row's message into the thread: only an answer, never the summary or the question. */
+  answer: Schema.Boolean,
+})
 
 const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
 
-const textOf = (message: Schema.Schema.Type<typeof SideMessage>) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+
+/**
+ * Whether `p` may copy a message into the thread: an answer with words in it. The question's stored text is the whole
+ * wrapped parent transcript, a person's own message is not the side chat's answer, and a tool call has nothing to copy;
+ * `threads.side.promote` refuses those three at the server, so the row records it here and the key refuses them too.
+ */
+const isAnswer = (message: Message) =>
+  message.author.kind !== 'human' &&
+  message.parts.every(part => part._tag !== 'Extension' || part.kind !== sideChatAskExtension) &&
+  textOf(message).trim() !== ''
+
+/** What `p` says on a row that is not an answer: it asks for one rather than sending an id that row never had. */
+const promoteRefusal = 'Select a side-chat answer: p copies a reply with words in it, not the summary, the question or a person’s message'
 
 /** One row per message, oldest first, under a first row that says what this side chat is about. */
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
@@ -44,7 +43,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     label: `◧ ${opened.sideChat.title}`,
     detail: `reads to seq ${opened.sideChat.parentSeq} · a opens a question`,
     section: 'side chat',
-    data: { parentThreadId: opened.sideChat.parentThreadId, messageId: null },
+    data: { parentThreadId: opened.sideChat.parentThreadId, messageId: null, answer: false },
   }
   return [
     summary,
@@ -53,7 +52,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       label: `[${message.seq}] ${message.author.id}: ${textOf(message).split('\n').at(-1) ?? ''}`,
       detail: `${message.parts.length} part(s)`,
       section: 'side chat',
-      data: { parentThreadId: opened.sideChat.parentThreadId, messageId: message.id },
+      data: { parentThreadId: opened.sideChat.parentThreadId, messageId: message.id, answer: isAnswer(message) },
     })),
   ]
 }
@@ -66,6 +65,13 @@ const askedText = (output: Schema.Json) => {
 const promotedText = (output: Schema.Json) => {
   const promoted = ScreenSpecs.decode(Promoted, output)
   return `promoted into ${promoted.threadId} · note seq ${promoted.note.seq}`
+}
+
+/** What `p` sends for the row under it, and the words it refuses any other row with. */
+const promoteInput = (row: ScreenRow): Schema.Json => {
+  const key = keyOf(row)
+  if (!key.answer || key.messageId === null) throw new Error(promoteRefusal)
+  return { thread: key.parentThreadId, messageId: key.messageId }
 }
 
 /** A side chat about the open thread: a opens a question, p copies a chosen answer into the thread. */
@@ -90,7 +96,7 @@ const sideChatScreen: ScreenSpec = {
       key: 'p',
       label: 'Promote the answer into the thread',
       operation: 'threads.side.promote',
-      input: row => ({ thread: keyOf(row).parentThreadId, messageId: keyOf(row).messageId ?? '' }),
+      input: promoteInput,
       confirm: true,
       after: 'result',
       format: promotedText,
