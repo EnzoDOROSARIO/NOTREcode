@@ -1,0 +1,39 @@
+What each step costs:
+
+Step   │ Where  │  Cost │ Notes
+───────┼────────┼───────┼────────────────────
+build  │ local  │  12 s │ cached
+deploy │  edge  │ 1 min │ cold start measured
+検証   │ remote │   3 s │ flaky once
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

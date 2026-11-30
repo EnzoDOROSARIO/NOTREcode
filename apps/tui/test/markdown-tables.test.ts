@@ -1,6 +1,8 @@
-import { assert, describe, it } from '@effect/vitest'
+import { assert, describe, expect, it } from '@effect/vitest'
+import { Effect } from 'effect'
 import { markdownLines } from '../src/app/markdown.ts'
 import { darkTheme, monoTheme, type Theme } from '../src/app/theme.ts'
+import { Canvas } from '../src/render/screen.ts'
 
 /** The rows a Markdown source draws, one string per terminal row. */
 const draw = (source: string, width: number, theme: Theme = darkTheme): ReadonlyArray<string> =>
@@ -8,6 +10,26 @@ const draw = (source: string, width: number, theme: Theme = darkTheme): Readonly
 
 /** A GFM table written the way a model writes one: a header row, an alignment row, then body rows. */
 const table = (header: string, align: string, rows: ReadonlyArray<string>): string => [header, align, ...rows].join('\n')
+
+/** One frame of `answer` at `columns` × `rows`, as plain text: what a snapshot compares. */
+const frame = (answer: string, columns: number, rows: number): string => {
+  const screen = Canvas.create(columns, rows)
+  markdownLines(answer, columns, darkTheme).forEach((line, y) => {
+    let x = 0
+    for (const span of line.spans) x = Canvas.put(screen, x, y, span.text, span.style)
+  })
+  return Canvas.toPlainText(screen)
+}
+
+const answer = [
+  'What each step costs:',
+  '',
+  '| Step | Where | Cost | Notes |',
+  '| :--- | :---: | ---: | :--- |',
+  '| build | local | 12 s | cached |',
+  '| deploy | edge | 1 min | cold start measured |',
+  '| 検証 | remote | 3 s | flaky once |',
+].join('\n')
 
 describe('markdown tables', () => {
   it('aligns a three-column table under a header rule', () => {
@@ -42,4 +64,14 @@ describe('markdown tables', () => {
     const source = table('| Name | Kind | Notes |', '| --- | --- | --- |', ['| a | fast | ok |', '| bb | slow | still going |'])
     assert.deepStrictEqual(draw(source, 12), ['Name: a', 'Kind: fast', 'Notes: ok', '', 'Name: bb', 'Kind: slow', 'Notes: stil…'])
   })
+})
+
+/** A frame as evidence: the answer drawn into a real screen, compared with the file next to it. */
+const snapshot = (columns: number, rows: number) =>
+  Effect.promise(() => expect(frame(answer, columns, rows)).toMatchFileSnapshot(`./__screens__/markdown-table-${columns}x${rows}.txt`))
+
+describe('markdown table frames', () => {
+  it.live('draws the answer at 80x24', () => snapshot(80, 24))
+  it.live('draws the answer at 120x40', () => snapshot(120, 40))
+  it.live('draws the answer at 40x24, where the widest column shrinks', () => snapshot(40, 24))
 })
