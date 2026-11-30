@@ -35,8 +35,8 @@ const Run = Schema.Struct({
   updatedAt: Schema.Number,
 })
 
-/** What a row's keys read: which run it is, and the state the row already answered with. */
-const RowKey = Schema.Struct({ runId: Schema.String, state: Schema.String })
+/** What a row's keys read: which run it is, the state the row answered with, and the thread whose card decides a wait. */
+const RowKey = Schema.Struct({ runId: Schema.String, state: Schema.String, threadId: Schema.NullOr(Schema.String) })
 
 /** Each state's one glyph, so a monochrome terminal reads where a run stands from the row itself. */
 const glyphs = { queued: '○', running: '●', waitingApproval: '◐', waiting: '◐', paused: '◐', completed: '✓', failed: '✗', cancelled: '✗' } as const
@@ -83,14 +83,15 @@ const facts = (run: Schema.Schema.Type<typeof Run>): string =>
 /** One row per run, in the order `runs.list` answered (most recently updated first), or the row that names a first run. */
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const runs = ScreenSpecs.decode(Schema.Array(Run), output)
-  if (runs.length === 0) return [{ key: 'nothing-recorded', label: '○ no runs recorded', detail: NOTHING_RECORDED, data: { runId: '', state: '' } }]
+  if (runs.length === 0)
+    return [{ key: 'nothing-recorded', label: '○ no runs recorded', detail: NOTHING_RECORDED, data: { runId: '', state: '', threadId: null } }]
   return runs.map(run => {
     const sentence = doing(run)
     return {
       key: run.runId,
       label: `${glyphs[run.state]} ${run.kind} · ${run.state}`,
       detail: sentence === '' ? facts(run) : `${sentence} · ${facts(run)}`,
-      data: { runId: run.runId, state: run.state },
+      data: { runId: run.runId, state: run.state, threadId: run.threadId },
     }
   })
 }
@@ -125,7 +126,7 @@ const pauseInput = (row: ScreenRow): Schema.Json => {
   if (settled(key.state))
     throw new Error(`that run already settled as ${key.state}: nothing pauses it now; Enter shows what it did, and a new message starts the next run`)
   if (key.state === 'waiting' || key.state === 'waitingApproval')
-    throw new Error(`that run waits on ${waitingWord(key.state)}: p applies at the next activity boundary, so resume or cancel it instead (u, or x twice)`)
+    throw new Error(`that run waits on ${waitingWord(key.state)}: nothing pauses it while it waits; ${nextStep(key)}`)
   return { runId: key.runId }
 }
 
@@ -133,10 +134,10 @@ const pauseInput = (row: ScreenRow): Schema.Json => {
 const resumeInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
   if (key.state === 'paused') return { runId: key.runId }
-  const why = settled(key.state)
-    ? `that run settled as ${key.state}: nothing continues it, and Enter shows what it did`
-    : `that run is ${key.state}, not paused: u resumes a paused run, and p pauses this one first`
-  throw new Error(why)
+  if (settled(key.state)) throw new Error(`that run settled as ${key.state}: nothing continues it, and Enter shows what it did`)
+  if (key.state === 'waiting' || key.state === 'waitingApproval')
+    throw new Error(`that run is ${key.state}, not paused: nothing resumes it before it wakes; ${nextStep(key)}`)
+  throw new Error(`that run is ${key.state}, not paused: u resumes a paused run, and p pauses this one first`)
 }
 
 /** Why this row takes no cancel: a settled run already stopped, and nothing of it is still running. */
@@ -147,6 +148,17 @@ const cancelInput = (row: ScreenRow): Schema.Json => {
 }
 
 const waitingWord = (state: 'waiting' | 'waitingApproval') => (state === 'waitingApproval' ? 'an approval someone answers on the card' : 'a timer or an event')
+
+/**
+ * The one step a waiting run takes, shared by `p` and `u`: an approval is decided on the card in the run's thread, a
+ * waiting run nobody answers is stopped by pressing `x` twice, and Enter reads what it did so far. Neither key may name
+ * the other, because both refuse a waiting run.
+ */
+const nextStep = (key: Schema.Schema.Type<typeof RowKey>): string => {
+  if (key.state !== 'waitingApproval') return 'press x twice to cancel it, and Enter shows its timeline'
+  const card = key.threadId === null ? 'answer the approval card in its thread' : `answer the approval card in thread ${short(key.threadId)}`
+  return `${card}, or press x twice to cancel it`
+}
 
 /** Every run of this installation: Enter reads its timeline, p and u pause and resume, x twice cancels. */
 const runsScreen: ScreenSpec = {
