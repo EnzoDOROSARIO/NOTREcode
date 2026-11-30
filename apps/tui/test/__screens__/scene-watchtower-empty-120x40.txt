@@ -1,0 +1,40 @@
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│ no threads yet               ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Watchtower · watched projects · 3 ────────────────────────────────────────────────────┐              │
+│              │ › opencode            never scanned · stale · changes unavailable                      │              │
+│              │   t3code              never scanned · stale · changes unavailable                      │              │
+│              │   changes unavailable press s to scan: a count needs a scan to measure, and a report … │              │
+│              │                                                                                        │              │
+│              │ [⏎] Changes since the report  [s] Scan now (fetches every project) twice  [esc] close  │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                                 esc close · ↑↓ move · ⏎ Changes since the report

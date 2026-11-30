@@ -1661,6 +1661,160 @@
     ]
   },
   {
+    "plugin": "drafts",
+    "file": "plugins/drafts/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "drafts-empty",
+        "label": "No draft yet: the row names the key that creates the first one",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "drafts.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "drafts": []
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "drafts-loading",
+        "label": "Reading the drafts",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "drafts-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "drafts.list",
+            "reply": {
+              "ok": false,
+              "error": "DraftStorageFailure: database is locked — check the SQLite file"
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "drafts-populated",
+        "label": "Three drafts, most recently edited first, one of them a thread’s composer draft",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "drafts.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "drafts": [
+                  {
+                    "id": "11111111-2222-4333-8444-555555555555",
+                    "title": "Release notes 0.9",
+                    "thread": null,
+                    "message": null,
+                    "owner": null,
+                    "project": null,
+                    "createdBy": "local",
+                    "createdAt": 1764000000000,
+                    "updatedAt": 1764000000000,
+                    "characters": 1842,
+                    "seq": 27,
+                    "compactedThrough": 0
+                  },
+                  {
+                    "id": "66666666-7777-4888-8999-aaaaaaaaaaaa",
+                    "title": "Composer",
+                    "thread": "thr-nightly",
+                    "message": null,
+                    "owner": null,
+                    "project": null,
+                    "createdBy": "local",
+                    "createdAt": 1764000000000,
+                    "updatedAt": 1763999999000,
+                    "characters": 214,
+                    "seq": 5,
+                    "compactedThrough": 0
+                  },
+                  {
+                    "id": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff",
+                    "title": "Plan: terminal scenes",
+                    "thread": null,
+                    "message": null,
+                    "owner": null,
+                    "project": null,
+                    "createdBy": "local",
+                    "createdAt": 1764000000000,
+                    "updatedAt": 1763999998000,
+                    "characters": 4096,
+                    "seq": 61,
+                    "compactedThrough": 0
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "health",
     "file": "plugins/observability/ui/scenes.ts",
     "scenes": [
@@ -2289,6 +2443,158 @@
     ]
   },
   {
+    "plugin": "memory",
+    "file": "plugins/memory/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "memory-empty",
+        "label": "No note yet: the row names the key that writes the first one",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "memory.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "memory-loading",
+        "label": "Reading the notes",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "memory-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "memory.list",
+            "reply": {
+              "ok": false,
+              "error": "MemoryStorageFailure: database is locked — check the SQLite file"
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "memory-populated",
+        "label": "Four notes in three scopes, one of them redacted",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "memory.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "note-personal",
+                  "scope": "personal",
+                  "kind": "user",
+                  "text": "Explain the fix before applying it, then apply it.",
+                  "tags": ["style"],
+                  "project": null,
+                  "thread": null,
+                  "redactions": 0,
+                  "createdAt": 1764000000000
+                },
+                {
+                  "id": "note-project-antislop",
+                  "scope": "project",
+                  "kind": "project",
+                  "text": "Never reach for `as unknown as`.\nNarrow at the boundary and take the decoded type inside.",
+                  "tags": ["antislop"],
+                  "project": "maocode",
+                  "thread": null,
+                  "redactions": 1,
+                  "createdAt": 1764000000000
+                },
+                {
+                  "id": "note-project-reference",
+                  "scope": "project",
+                  "kind": "reference",
+                  "text": "The Effect 4.1 reference checkout is ~/.references/effect-4.1.0.",
+                  "tags": ["effect"],
+                  "project": "maocode",
+                  "thread": null,
+                  "redactions": 0,
+                  "createdAt": 1764000000000
+                },
+                {
+                  "id": "note-team-review",
+                  "scope": "team",
+                  "kind": "feedback",
+                  "text": "A review names the file and the line, never just the file.",
+                  "tags": ["review", "team"],
+                  "project": null,
+                  "thread": null,
+                  "redactions": 0,
+                  "createdAt": 1764000000000
+                }
+              ]
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "portals",
     "file": "plugins/portals/ui/scenes.ts",
     "scenes": [
@@ -2785,6 +3091,170 @@
     ]
   },
   {
+    "plugin": "side-chat",
+    "file": "plugins/side-chat/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "side-chat-empty",
+        "label": "A side chat nobody asked in yet: the first row says what it is about",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.side.open",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sideChat": {
+                  "threadId": "thr-side-scenes",
+                  "parentThreadId": "thr-nightly",
+                  "title": "about the nightly sweep",
+                  "created": false,
+                  "parentSeq": 12
+                },
+                "messages": []
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "side-chat-loading",
+        "label": "Opening the side chat",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "side-chat-error",
+        "label": "No thread is open, so there is no side chat to read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.side.open",
+            "reply": {
+              "ok": false,
+              "error": "ThreadNotFound: no thread is open — open one with /threads, then press a"
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "side-chat-populated",
+        "label": "A question and the answer it got in the side chat",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.side.open",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sideChat": {
+                  "threadId": "thr-side-scenes",
+                  "parentThreadId": "thr-nightly",
+                  "title": "about the nightly sweep",
+                  "created": false,
+                  "parentSeq": 12
+                },
+                "messages": [
+                  {
+                    "id": "msg-ask",
+                    "thread": "thr-side-scenes",
+                    "seq": 1,
+                    "parts": [
+                      {
+                        "_tag": "Text",
+                        "text": "Why does the sweep wake the same thread twice?"
+                      }
+                    ],
+                    "author": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "onBehalfOf": null,
+                    "correlationId": "corr-msg-ask",
+                    "at": 1764000000000
+                  },
+                  {
+                    "id": "msg-answer",
+                    "thread": "thr-side-scenes",
+                    "seq": 2,
+                    "parts": [
+                      {
+                        "_tag": "Text",
+                        "text": "Two triggers share one dedup key.\nGive each its own key so one event wakes one thread."
+                      }
+                    ],
+                    "author": {
+                      "id": "mao",
+                      "kind": "agent",
+                      "installation": null
+                    },
+                    "onBehalfOf": null,
+                    "correlationId": "corr-msg-answer",
+                    "at": 1764000000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "skills",
     "file": "plugins/skills/ui/scenes.ts",
     "scenes": [
@@ -2932,6 +3402,419 @@
                 "pack": null,
                 "instructions": "Conventional Commit titles: `<type>(<scope>): <summary>` in the imperative, under 72 characters.\n\nThe body says why, then the red/green evidence: the test that failed before the change and the run that passed after it.",
                 "contents": null
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "triggers",
+    "file": "plugins/triggers/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "triggers-empty",
+        "label": "No trigger yet: the row names both ways to make one",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "triggers.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "triggers-loading",
+        "label": "Reading the triggers",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "triggers-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "triggers.list",
+            "reply": {
+              "ok": false,
+              "error": "TriggersStorageFailure: database is locked — check the SQLite file"
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "triggers-populated",
+        "label": "One enabled trigger that fired, and one disabled trigger a config file declares",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "triggers.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "trg-nightly",
+                  "name": "nightly sweep",
+                  "source": {
+                    "type": "timer",
+                    "config": {}
+                  },
+                  "where": [],
+                  "action": {
+                    "_tag": "Wake",
+                    "threadId": "thr-nightly"
+                  },
+                  "dedupKey": null,
+                  "rateLimit": {
+                    "max": 30,
+                    "perSeconds": 3600
+                  },
+                  "once": false,
+                  "enabled": true,
+                  "origin": "api",
+                  "file": null,
+                  "createdBy": "local",
+                  "createdAt": 1764000000000,
+                  "updatedAt": 1764000000000,
+                  "summary": "every 60 minutes",
+                  "fires": 3,
+                  "lastFiredAt": 4000000000000
+                },
+                {
+                  "id": "trg-pr",
+                  "name": "pr review",
+                  "source": {
+                    "type": "github.pr",
+                    "config": {}
+                  },
+                  "where": [],
+                  "action": {
+                    "_tag": "Wake",
+                    "threadId": "thr-nightly"
+                  },
+                  "dedupKey": null,
+                  "rateLimit": {
+                    "max": 30,
+                    "perSeconds": 3600
+                  },
+                  "once": false,
+                  "enabled": false,
+                  "origin": "file",
+                  "file": "~/.maocode/triggers.json",
+                  "createdBy": "local",
+                  "createdAt": 1764000000000,
+                  "updatedAt": 1764000000000,
+                  "summary": "PR astahmer/maocode#12",
+                  "fires": 0,
+                  "lastFiredAt": null
+                }
+              ]
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1764000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "watchtower",
+    "file": "plugins/watchtower/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "watchtower-empty",
+        "label": "Nothing scanned yet: the watch list names two projects and their unknown age",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "watchtower.featuremap",
+            "reply": {
+              "ok": true,
+              "output": {
+                "at": 1795478400000,
+                "scanId": null,
+                "curatedAt": "2026-11-24",
+                "projects": [
+                  {
+                    "id": "opencode",
+                    "name": "opencode",
+                    "cohort": "Harnesses",
+                    "head": null,
+                    "scannedAt": null
+                  },
+                  {
+                    "id": "t3code",
+                    "name": "t3code",
+                    "cohort": "Harnesses",
+                    "head": null,
+                    "scannedAt": null
+                  }
+                ],
+                "rows": []
+              }
+            }
+          },
+          {
+            "operation": "watchtower.diff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sinceReportId": null,
+                "sinceAt": null,
+                "sources": [],
+                "statusChanges": []
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1795478700000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "watchtower-loading",
+        "label": "Reading the watch list",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1795478700000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "watchtower-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "watchtower.featuremap",
+            "reply": {
+              "ok": false,
+              "error": "WatchtowerFailure: the catalog is unreadable — run `mao watchtower scan` to rebuild it"
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1795478700000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "watchtower-populated",
+        "label": "One project scanned, one never, one commit since the report and the two gaps it left",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "watchtower.featuremap",
+            "reply": {
+              "ok": true,
+              "output": {
+                "at": 1795478400000,
+                "scanId": null,
+                "curatedAt": "2026-11-24",
+                "projects": [
+                  {
+                    "id": "opencode",
+                    "name": "opencode",
+                    "cohort": "Harnesses",
+                    "head": "b135b59e2960",
+                    "scannedAt": 4000000000000
+                  },
+                  {
+                    "id": "t3code",
+                    "name": "t3code",
+                    "cohort": "Harnesses",
+                    "head": null,
+                    "scannedAt": null
+                  }
+                ],
+                "rows": [
+                  {
+                    "id": "f-remote-attach",
+                    "group": "UI/CLI",
+                    "name": "attach a terminal to a running server",
+                    "priority": 1,
+                    "ours": {
+                      "status": "no",
+                      "origin": "curated",
+                      "evidence": [],
+                      "review": null
+                    },
+                    "cells": {
+                      "opencode": {
+                        "status": "yes",
+                        "origin": "curated",
+                        "evidence": [],
+                        "review": null
+                      },
+                      "t3code": {
+                        "status": "no",
+                        "origin": "curated",
+                        "evidence": [],
+                        "review": null
+                      }
+                    }
+                  },
+                  {
+                    "id": "f-undo-window",
+                    "group": "agent loop",
+                    "name": "a configurable undo window before a write applies",
+                    "priority": 2,
+                    "ours": {
+                      "status": "no",
+                      "origin": "curated",
+                      "evidence": [],
+                      "review": null
+                    },
+                    "cells": {
+                      "opencode": {
+                        "status": "yes",
+                        "origin": "curated",
+                        "evidence": [],
+                        "review": null
+                      },
+                      "t3code": {
+                        "status": "no",
+                        "origin": "curated",
+                        "evidence": [],
+                        "review": null
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "watchtower.diff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "sinceReportId": "rep-1",
+                "sinceAt": 1795478400000,
+                "sources": [
+                  {
+                    "sourceId": "opencode",
+                    "fromHead": "aaaaaaa1111",
+                    "toHead": "b135b59e2960",
+                    "commits": [
+                      {
+                        "hash": "b135b59e2960aa",
+                        "at": "2026-11-30T03:15:00.000Z",
+                        "author": "Emi",
+                        "subject": "feat(tui): draw every screen from its plugin’s scenes"
+                      }
+                    ],
+                    "featuresAdded": ["attach a terminal to a running server"],
+                    "featuresRemoved": []
+                  }
+                ],
+                "statusChanges": [
+                  {
+                    "featureId": "f-remote-attach",
+                    "projectId": "opencode",
+                    "before": "unknown",
+                    "after": "yes"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1795478700000,
+                "participant": "owner"
               }
             }
           }

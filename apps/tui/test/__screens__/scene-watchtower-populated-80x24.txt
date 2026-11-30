@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│ ┌─ Watchtower · watched projects · 5 ──────────────────────────────────────┐ │
+│ │ › opencode                            scanned 0m ago · 1 new commit sin… │ │
+│ │   t3code                              never scanned · stale · changes u… │ │
+│ │   changes unavailable                 press s to scan: a count needs a … │ │
+│ │   1. attach a terminal to a running … UI/CLI · 1 project has it · maoco… │ │
+│ │   2. a configurable undo window befo… agent loop · 1 project has it · m… │ │
+│ │                                                                          │ │
+│ │ [⏎] Changes since the report  [s] Scan now (fetches every project) twic… │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section

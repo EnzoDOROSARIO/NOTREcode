@@ -1,0 +1,40 @@
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│ no threads yet               ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Watchtower · watched projects · 5 ────────────────────────────────────────────────────┐              │
+│              │ › opencode                            scanned 0m ago · 1 new commit since 2026-11-24   │              │
+│              │   t3code                              never scanned · stale · changes unavailable      │              │
+│              │   changes unavailable                 press s to scan: a count needs a scan to measur… │              │
+│              │   1. attach a terminal to a running … UI/CLI · 1 project has it · maocode: no          │              │
+│              │   2. a configurable undo window befo… agent loop · 1 project has it · maocode: no      │              │
+│              │                                                                                        │              │
+│              │ [⏎] Changes since the report  [s] Scan now (fetches every project) twice  [esc] close  │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                   esc close · ↑↓ move · tab section · ⏎ Changes since the report

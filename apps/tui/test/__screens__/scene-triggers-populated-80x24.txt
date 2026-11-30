@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Triggers · enabled · 2 ─────────────────────────────────────────────────┐ │
+│ │ › ● nightly sweep timer · every 60 minutes · 3 fires · last now          │ │
+│ │   ○ pr review     github.pr · PR astahmer/maocode#12 · never fired · fr… │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Fire twice  [p] P… │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section

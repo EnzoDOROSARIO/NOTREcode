@@ -1,0 +1,40 @@
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│ no threads yet               ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Memory · personal · 4 ────────────────────────────────────────────────────────────────┐              │
+│              │ / filter                                                                               │              │
+│              │ › ◇ Explain the fix before applying it, then a… user · personal · #style               │              │
+│              │   ◇ Never reach for `as unknown as`.            project · project · maocode · #antisl… │              │
+│              │   ◇ The Effect 4.1 reference checkout is ~/.re… reference · project · maocode · #effe… │              │
+│              │   ◇ A review names the file and the line, neve… feedback · team · #review · #team      │              │
+│              │ [n] Add a note  [x] Forget twice  [/] filter  [esc] close                              │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                esc close · ↑↓ move · tab section · n Add a note · x Forget twice

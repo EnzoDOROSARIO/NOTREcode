@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Memory · personal · 4 ──────────────────────────────────────────────────┐ │
+│ │ / filter                                                                 │ │
+│ │ › ◇ Explain the fix before applying it… user · personal · #style         │ │
+│ │   ◇ Never reach for `as unknown as`.    project · project · maocode · #… │ │
+│ │   ◇ The Effect 4.1 reference checkout … reference · project · maocode ·… │ │
+│ │   ◇ A review names the file and the li… feedback · team · #review · #te… │ │
+│ │ [n] Add a note  [x] Forget twice  [/] filter  [esc] close                │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section
