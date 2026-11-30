@@ -1,6 +1,18 @@
 $ mao review list
-2 pending in this project	`mao review show <id>-r1` reads it, `mao review accept <id>-r1` integrates it, `mao review changes <id>-r1 --text …` asks for more.
-review                                 	status 	  round	agent  	  files	  comments	created                 	thread
-<id>-r1	pending	round 1	default	0 files	0 comments	<time>	<id>
-<id>-r1	pending	round 1	default	1 files	0 comments	<time>	<id>
+2 pending in this project
+  show    mao review show <id>-r1
+  accept  mao review accept <id>-r1
+  changes mao review changes <id>-r1 --text …
+
+<id>-r1
+  status  pending, round 1, agent default
+  opened  now
+  changes 0 files, 0 comments
+  thread  <id>
+
+<id>-r1
+  status  pending, round 1, agent default
+  opened  now
+  changes 1 file, 0 comments
+  thread  <id>
 

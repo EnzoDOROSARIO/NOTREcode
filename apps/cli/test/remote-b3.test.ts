@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CliResult, scratch, type Scratch } from './harness.ts'
-import { firstId, mao, parityRecorder, remoteParity } from './parity.ts'
+import { mao, parityRecorder, remoteParity } from './parity.ts'
 
 /**
  * Batch B3 of the remote-command plan (VISION §10.5): the budgets, review, envelope, skill and trigger commands. Two
@@ -72,8 +72,13 @@ const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.FileSyst
     const countedRun = yield* mao(dirs, ['chat', 'new', 'count the files'], { MAOCODE_SCRIPTED_MODEL: counted })
     assert.isTrue(countedRun.success, countedRun.output)
 
-    const pending = yield* mao(dirs, ['review', 'list'])
-    const reviewThread = firstId(pending.stdout.split('\t').slice(-1)[0] ?? '')
+    // `--json` reads the same array the block list renders: the seed takes the last review's thread without parsing an
+    // aligned block, whose padding moves with the terminal.
+    const pending = yield* mao(dirs, ['review', 'list', '--json'])
+    assert.isTrue(pending.success, pending.output)
+    // SAFETY: `review list --json` prints `reviews.list`'s own `ReviewSummary[]`.
+    const reviewThread = (JSON.parse(pending.stdout) as ReadonlyArray<{ threadId: string }>).at(-1)?.threadId ?? ''
+    assert.notStrictEqual(reviewThread, '', 'the thread the `--thread` cases read')
     const envelope = yield* mao(dirs, ['envelopes', 'create', '--thread', thread, '--op', 'fs.write', '--path', 'src/**', '--max-calls', '3'])
     assert.isTrue(envelope.success, envelope.output)
     const woken = yield* mao(dirs, ['wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])

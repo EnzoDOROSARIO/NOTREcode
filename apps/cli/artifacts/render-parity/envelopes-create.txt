@@ -1,3 +1,8 @@
 $ mao envelopes create --thread <id> --op fs.write --path src/** --max-calls 3
-<id>	until <time>	fs.write	src/**	0/3 uses	thread <id>
+<id>
+state    active until <time>
+allows   fs.write
+paths    src/**
+uses     0 of 3 calls
+scope    thread <id>
 
