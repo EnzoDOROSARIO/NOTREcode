@@ -321,7 +321,8 @@ const treeAt = (cwd: string) =>
  * One gate with the shared result cache asked first: a pass a trusted key signed for exactly this tree, on this OS and
  * architecture, skips the process and reports `cached <key> from <machine>`; a fresh pass is written back only when the
  * inputs did not move while it ran, because a pass for other bytes proves nothing. A gate with no key, a failing gate and
- * a cache this machine cannot use all fall through to the process.
+ * a cache this machine cannot use all fall through to the process. A context with `read: false` (`--no-cache`) skips the
+ * lookup and still records: forcing one run must not cost the next land the pass it earned.
  */
 const runGate = (input: {
   readonly gate: Gate
@@ -334,11 +335,13 @@ const runGate = (input: {
     if (cache === undefined || gateTask(input.gate) === undefined) return yield* runGateOnce(input)
     const before = yield* treeAt(input.cwd)
     if (Option.isNone(before)) return yield* runGateOnce(input)
-    const pass = yield* passFor({ gate: input.gate, tree: before.value, context: cache })
-    if (Option.isSome(pass)) {
-      const line = `cached ${pass.value.key.slice(0, 12)} from ${pass.value.machine}`
-      yield* Console.log(line)
-      return { name: input.gate.name, ok: true, millis: 0, detail: line } satisfies GateOutcome
+    if (cache.read) {
+      const pass = yield* passFor({ gate: input.gate, tree: before.value, context: cache })
+      if (Option.isSome(pass)) {
+        const line = `cached ${pass.value.key.slice(0, 12)} from ${pass.value.machine}`
+        yield* Console.log(line)
+        return { name: input.gate.name, ok: true, millis: 0, detail: line } satisfies GateOutcome
+      }
     }
     const outcome = yield* runGateOnce(input)
     if (!outcome.ok) return outcome
@@ -585,15 +588,16 @@ interface GatesInput extends TestsInput {
 const cacheEnabled = (args: ReadonlyArray<string>) => !args.includes('--no-cache')
 
 /**
- * The cache this run reads and writes, or `undefined` when it must not: `--no-cache` forces the process for every gate,
- * and a machine whose enrolled keys do not decode runs cold rather than failing a land over an optimisation.
+ * The cache this run reads and writes, or `undefined` when this machine has none: a machine whose enrolled keys do not
+ * decode runs cold rather than failing a land over an optimisation. `--no-cache` (or `input.cache: false`) keeps the
+ * context and turns only its reads off, so the pass the run earns is still written back for the next land.
  */
 const cacheOf = (input: GatesInput) =>
   Effect.gen(function* () {
-    if (input.cache === false) return undefined
     const stdio = yield* Stdio.Stdio
-    if (!cacheEnabled(yield* stdio.args)) return undefined
-    return Option.getOrUndefined(yield* openCache({ cwd: input.cwd }))
+    const read = input.cache !== false && cacheEnabled(yield* stdio.args)
+    const opened = yield* openCache({ cwd: input.cwd })
+    return Option.getOrUndefined(Option.map(opened, cache => ({ ...cache, read: cache.read && read }) satisfies CacheContext))
   })
 
 interface GatesOutcome {
