@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { AiAccountChecks } from '../src/checks/ai-accounts.ts'
+import { AiAccountChecks, freshIsolation } from '../src/checks/ai-accounts.ts'
 
 /**
  * plans/17 A1/A2/A3: the checks read the smoke's report (`plugins/ai-accounts/smoke.ts` prints one JSON array, one row
@@ -131,5 +131,14 @@ describe('ai-accounts adopted default verdict', () => {
     const verdict = AiAccountChecks.defaultAdoptedVerdict(report([fresh('claude', 'unauthenticated')]))
     expect(verdict.status).toBe('failed')
     expect(verdict.detail).toContain('claude-default')
+  })
+})
+
+describe('ai-accounts checks', () => {
+  it('keeps the fresh-profile check free and profile-independent: it reads only profiles maocode creates', () => {
+    expect(freshIsolation.id).toBe('ai-accounts/fresh-isolation')
+    expect(freshIsolation.cost).toBe('none')
+    expect(freshIsolation.ledger).toBe('A1')
+    expect(freshIsolation.requires.env).toBeUndefined()
   })
 })

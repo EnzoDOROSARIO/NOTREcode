@@ -250,3 +250,33 @@ export const codexQuota = quota({
   kind: 'codex',
   ledger: 'A3',
 })
+
+/**
+ * plans/17 A1: "a fresh profile is isolated: each CLI answers signed out". The smoke adds one private profile per CLI
+ * kind and asks each CLI for its status, so the `fresh-*` rows are the proof. Cost none: a status read sends no prompt,
+ * and no subscription profile is touched.
+ */
+export const freshIsolation: Check = {
+  id: 'ai-accounts/fresh-isolation',
+  title: 'A fresh profile answers "signed out" for every subscription CLI on this machine',
+  cost: 'none',
+  ledger: 'A1',
+  requires: { note: 'needs at least one of claude, codex, opencode or copilot on PATH (the smoke reads whichever are installed)' },
+  run: context =>
+    Effect.gen(function* () {
+      // `requires.binaries` wants every name it lists; here one is enough, so the probe is explicit and skips with the reason.
+      const found = yield* Effect.forEach(
+        cliKinds,
+        kind =>
+          Commands.asCheck(
+            Commands.findBinary({ name: kind, repoRoot: context.repoRoot, env: context.env }),
+            `could not look for ${kind} on PATH`,
+            'Check that the directory PATH names is readable.',
+          ),
+        { concurrency: 'unbounded' },
+      )
+      if (found.every(binary => binary === undefined))
+        return Checks.skipped(`no subscription CLI is on PATH (${cliKinds.join(', ')}), so no fresh profile can answer`)
+      return yield* settle(AiAccountChecks.isolationVerdict(yield* runSmoke(context, {})))
+    }),
+}
