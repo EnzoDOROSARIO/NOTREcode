@@ -1,4 +1,4 @@
-import type { View } from '@effect/ui'
+import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import type { Panel } from '@maocode/docklayout/tree'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
@@ -68,6 +68,9 @@ import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-pa
 
 type H = Html.H<ShellMessage>
 type Content = View.Content<ShellMessage, KernelClient>
+
+/** The WebMCP strip (`webmcp-strip.ts`): its own chunk, loaded with the pairing that draws it. */
+const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('./webmcp-strip.ts').then(module => module.WebMcpStrip))
 
 const identity = (message: ShellMessage) => message
 const toPanels = (message: Parameters<typeof ShellMessage.GotPanelsMessage>[0]['message']) => ShellMessage.GotPanelsMessage({ message })
@@ -417,23 +420,14 @@ export const makeShellView = (options: ShellViewOptions) => {
           .children(ShortcutsChild(h, { key: 'shortcuts', onEmit: () => ShellMessage.GotShortcutsMessage({ message: ShortcutsMessage.Closed() }) }))
       : h.div.key('shortcuts:closed').attr('id', 'shortcuts-island').attr('hidden', '')
 
+  /** The tab's WebMCP binding, a strip of its own (`webmcp-strip.ts`): loaded with its first draw, so the entry does not carry it. */
   const webmcpStrip = (h: H, model: ShellModel) =>
     model.webmcpRequested || model.webmcpError !== ''
-      ? h.div
-          .class(shellStyles.webmcpPairing)
-          .attr('aria-live', 'polite')
-          .attr('data-webmcp-pairing', '')
-          .children(
-            model.webmcpPairing === null
-              ? h.span.children(model.webmcpError || 'Pairing this tab…')
-              : h.span.children(`WebMCP paired for ${model.webmcpPairing.participant} · ${model.webmcpPairing.origin} · expires after 5 minutes · `),
-            model.webmcpPairing === null ? null : h.code.attr('id', 'webmcp-pairing-id').class(shellStyles.webmcpPairingId).children(model.webmcpPairing.id),
-            ShellChrome.button(h, {
-              label: model.webmcpRequested ? 'Revoke WebMCP' : 'Dismiss',
-              variant: 'secondary',
-              onClick: ShellMessage.WebMcpPairEnded({ error: '' }),
-            }),
-          )
+      ? WebMcpStripChild(h, {
+          key: 'webmcp-strip',
+          props: { requested: model.webmcpRequested, error: model.webmcpError, pairing: model.webmcpPairing, phone: model.panels.phone },
+          onEmit: event => ShellMessage.WebMcpPairEnded({ error: event.error }),
+        })
       : null
 
   /** The page title: the thread the chrome acts on, else the app's name. */

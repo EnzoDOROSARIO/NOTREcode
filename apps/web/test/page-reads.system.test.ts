@@ -65,9 +65,11 @@ describe('webmcp page reads: what the page shows, read back as bounded data', ()
             assert.isAtMost(snapshot.nodes.length, 400)
             assert.isAtLeast(snapshot.total, snapshot.nodes.length)
             assert.notInclude(JSON.stringify(snapshot), 'draft a reader must never copy', 'no input value reaches the snapshot')
+            // A phone's pairing strip is one compact row: Hide folds it into a chip and Revoke lives behind it.
+            const stripControl = viewport.width >= 768 ? 'Revoke WebMCP' : 'Hide'
             assert.isTrue(
-              snapshot.nodes.some(entry => entry.role === 'button' && entry.name?.includes('Revoke WebMCP')),
-              'the pairing strip is a named button in the tree',
+              snapshot.nodes.some(entry => entry.role === 'button' && entry.name?.includes(stripControl)),
+              `the pairing strip is a named button in the tree (${stripControl})`,
             )
             assert.isTrue(
               snapshot.nodes.every(entry => entry.order >= 0 && entry.depth >= 1),
@@ -78,7 +80,7 @@ describe('webmcp page reads: what the page shows, read back as bounded data', ()
             const cdp = yield* Effect.promise(() => page.context().newCDPSession(page))
             const tree = Schema.decodeUnknownSync(AxTree)(yield* Effect.promise(() => cdp.send('Accessibility.getFullAXTree')))
             const platform = axNames(tree)
-            assert.include([...platform], `button|Revoke WebMCP`, 'Chromium names the control the same way')
+            assert.include([...platform], `button|${stripControl}`, 'Chromium names the control the same way')
             const named = snapshot.nodes.flatMap(entry =>
               entry.name === undefined || !sharedRoles.has(entry.role) ? [] : [{ role: platformRole(entry.role), name: entry.name }],
             )

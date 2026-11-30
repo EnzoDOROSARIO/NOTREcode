@@ -154,23 +154,6 @@ export const shellStyles = {
     phone: { height: '44px', maxWidth: '160px' },
   }),
   chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  // The WebMCP pairing: a strip above the layout, never an overlay, so it cannot cover the controls it protects.
-  webmcpPairing: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 0.5,
-    paddingInline: 1.5,
-    paddingBlock: 0.5,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    backgroundColor: 'bg-raised',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    phone: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
-  }),
-  webmcpPairingId: css.class({ fontFamily: 'mono', overflowWrap: 'anywhere' }),
   panelPadding: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
 }
 

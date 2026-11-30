@@ -110,6 +110,11 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             yield* call('page.layout.activate', { panel: shown.thread.panel })
             yield* Effect.promise(() => page.locator('#messages', { hasText: 'written by an agent' }).first().waitFor({ timeout: 0 }))
             yield* shoot('03-thread-by-agent')
+            // A phone's strip is one row: Hide folds it into a chip, and Revoke moved behind that chip.
+            if (viewport.width < 768) {
+              yield* click(page, 'button', 'Hide')
+              yield* click(page, 'button', 'WebMCP paired')
+            }
             yield* click(page, 'button', 'Revoke WebMCP')
             yield* Effect.promise(() => page.locator('#webmcp-pairing-id').waitFor({ state: 'detached' }))
             assert.isTrue((yield* call('page.state')).isError, 'revocation invalidates a tool found before the click')
