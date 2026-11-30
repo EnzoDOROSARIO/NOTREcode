@@ -88,11 +88,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
     key: org.id,
     label: `● ${org.name}`,
     // The id rides along only when the name is a different word than it: the commands below take the id.
-    detail: [
-      org.name === org.id ? null : org.id,
-      org.isDefault ? 'default' : null,
-      `you are ${roles.get(org.id) ?? 'not a member'}`,
-    ]
+    detail: [org.name === org.id ? null : org.id, org.isDefault ? 'default' : null, `you are ${roles.get(org.id) ?? 'not a member'}`]
       .filter(part => part !== null)
       .join(' · '),
     section: 'organizations',
