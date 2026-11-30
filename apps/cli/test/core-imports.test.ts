@@ -1,0 +1,95 @@
+import { assert, describe, it } from '@effect/vitest'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+
+/**
+ * The core seams the CLI boots on: the shared server it hosts, the profile it composes and the runtime it builds. They
+ * are assembled from `packages/`, never from a plugin — `@maocode/runtime` depends on every plugin, so a plugin specifier
+ * in one of these files closes a cycle, and a distribution that ships without that plugin cannot start the command at
+ * all. What a plugin owns reaches these files three ways instead: an operation id (the daemon names `agent.interrupt` and
+ * the runs reads by id), a service tag in `@maocode/runtime-contracts`, or the dynamic built-in entry a profile asks for
+ * (`@maocode/capability-builtins`).
+ *
+ * `/builtin` subpaths stay allowed on purpose: those modules are the entry point a profile hands the runtime, they carry
+ * no plugin implementation and the runtime resolves the plugin itself when the entry is turned on.
+ */
+
+/** The package a specifier names: `@maocode/models/settings` → `@maocode/models`. */
+const packageOf = (specifier: string) => specifier.split('/').slice(0, 2).join('/')
+
+/** Every `@maocode/...` specifier a source names, with the line it sits on, so a failure points at the import. */
+const specifiersIn = (source: string): ReadonlyArray<{ readonly line: number; readonly specifier: string }> =>
+  [...source.matchAll(/(?:from|import)\s*\(?\s*'(@maocode\/[^']+)'/gu)].map(match => ({
+    line: source.slice(0, match.index).split('\n').length,
+    specifier: match[1] ?? '',
+  }))
+
+/**
+ * What a core file may name: a package, the capability built-ins entry the profile composes, or any `/builtin` entry.
+ * A plugin package, and every subpath of one, is what this list refuses.
+ */
+const allowed = (specifier: string, plugins: ReadonlySet<string>): boolean =>
+  specifier === '@maocode/capability-builtins' ||
+  specifier.startsWith('@maocode/capability-builtins/') ||
+  specifier.endsWith('/builtin') ||
+  !plugins.has(packageOf(specifier))
+
+const root = `${import.meta.dirname}/../../..`
+
+const manifestName = Schema.fromJsonString(Schema.Struct({ name: Schema.String }))
+
+/** Every plugin package of the workspace: the names a core file may not name. */
+const pluginNames = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directories = yield* fs.readDirectory(path.join(root, 'plugins'))
+  const names = yield* Effect.forEach(
+    directories,
+    directory =>
+      Effect.gen(function* () {
+        const file = path.join(root, 'plugins', directory, 'package.json')
+        if (!(yield* fs.exists(file))) return undefined
+        const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(manifestName)))
+        return manifest.name
+      }),
+    { concurrency: 'inherit' },
+  )
+  return new Set(names.filter((name): name is string => name !== undefined))
+})
+
+/** The guarded files: the two the CLI boots on, and every module of the shared server it hosts. */
+const guardedFiles = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(root, 'apps/cli/src/shared-server')
+  const shared = yield* fs.readDirectory(directory)
+  return [
+    ...shared.filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts')).map(name => `apps/cli/src/shared-server/${name}`),
+    'apps/cli/src/profile.ts',
+    'apps/cli/src/runtime.ts',
+  ]
+})
+
+describe('the CLI core names no plugin', () => {
+  it.effect('the shared server, the profile and the runtime import packages, never a plugin implementation', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const plugins = yield* pluginNames
+      const files = yield* guardedFiles
+      assert.isAbove(files.length, 2, 'the shared server has no modules: the walk found nothing to guard')
+      const offenders = yield* Effect.forEach(files, file =>
+        Effect.gen(function* () {
+          const source = yield* fs.readFileString(`${root}/${file}`)
+          return specifiersIn(source)
+            .filter(entry => !allowed(entry.specifier, plugins))
+            .map(entry => `${file}:${entry.line} names ${entry.specifier}, which a plugin package owns`)
+        }),
+      )
+      assert.deepStrictEqual(
+        offenders.flat(),
+        [],
+        'a core seam imports a plugin: call its operation by id, read its tag from @maocode/runtime-contracts, or let the profile load it as a built-in entry',
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
