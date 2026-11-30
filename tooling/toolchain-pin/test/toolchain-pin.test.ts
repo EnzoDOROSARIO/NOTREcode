@@ -1,0 +1,98 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem } from 'effect'
+import { Toolchain, type ToolRequirement } from '../../../packages/runtime/src/toolchain.ts'
+import { pinDrift } from '../check.ts'
+
+/**
+ * `.github/workflows/ci.yml` installs jj by hand from a release tarball, while `Toolchain.requirements` holds the jj
+ * floor this build's workspace tests need (`packages/runtime/src/toolchain.ts`). Two numbers for one tool drift in both
+ * directions: CI can install a release below the floor, and the floor can name a release the workflow has no way to
+ * install. These hold the workflow CI runs, unchanged, to the floor the build reads, and pin each direction with the
+ * one-line fixture that shows it.
+ */
+const root = new URL('../../../', import.meta.url).pathname
+
+/**
+ * The `Install jj` step of `ci.yml` with the release it pins: a case states the one line it changes (`pinned`), and
+ * optionally the release its tarball URL names when that is not the pin.
+ */
+const jjStep = (input: { readonly pinned: string; readonly urlVersion?: string | undefined }): string => {
+  const url = input.urlVersion ?? '${JJ_VERSION}'
+  return [
+    'jobs:',
+    '  unit:',
+    '    steps:',
+    '      - name: Install jj',
+    '        env:',
+    `          JJ_VERSION: ${input.pinned}`,
+    '        run: |',
+    `          curl -fsSL -o "jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v${url}/jj-v${url}-x86_64-unknown-linux-musl.tar.gz"`,
+    '',
+  ].join('\n')
+}
+
+/** One manifest row, so a case varies the floor without restating the other tools. */
+const jjFloor = (minimum: string): ToolRequirement => ({
+  tool: 'jj',
+  minimum,
+  required: false,
+  why: 'a fixture reason',
+  upgrade: 'a fixture upgrade',
+})
+
+describe('toolchain-pin', () => {
+  it('passes when the pinned release is the floor', () => {
+    assert.deepStrictEqual(pinDrift({ workflow: jjStep({ pinned: '0.46.0' }), requirements: [jjFloor('0.46.0')] }), [])
+  })
+
+  it('passes above the floor, so CI may move first', () => {
+    assert.deepStrictEqual(pinDrift({ workflow: jjStep({ pinned: '0.47.1' }), requirements: [jjFloor('0.46.0')] }), [])
+  })
+
+  it('fails when CI pins a release below the floor, and names both numbers', () => {
+    const drift = pinDrift({ workflow: jjStep({ pinned: '0.40.0' }), requirements: [jjFloor('0.46.0')] })
+    assert.lengthOf(drift, 1)
+    assert.include(drift[0]?.problem, '0.40.0')
+    assert.include(drift[0]?.problem, '0.46.0')
+    assert.include(drift[0]?.fix, '.github/workflows/ci.yml')
+  })
+
+  it('fails when the workflow pins nothing, because the guard has nothing to hold', () => {
+    const drift = pinDrift({ workflow: jjStep({ pinned: '0.46.0' }).replace('          JJ_VERSION: 0.46.0\n', ''), requirements: [jjFloor('0.46.0')] })
+    assert.lengthOf(drift, 1)
+    assert.include(drift[0]?.problem, 'JJ_VERSION')
+  })
+
+  it('fails when the tarball names a release the pin does not, so the floor is not what CI installs', () => {
+    const drift = pinDrift({ workflow: jjStep({ pinned: '0.46.0', urlVersion: '0.42.0' }), requirements: [jjFloor('0.46.0')] })
+    assert.lengthOf(drift, 1)
+    assert.include(drift[0]?.problem, '0.42.0')
+  })
+
+  it('fails when a pin is not an exact release a tarball URL can name', () => {
+    const drift = pinDrift({ workflow: jjStep({ pinned: 'latest' }), requirements: [jjFloor('0.46.0')] })
+    assert.lengthOf(drift, 1)
+    assert.include(drift[0]?.problem, 'latest')
+  })
+
+  it('fails when the floor is not an exact release, which no tarball URL can name', () => {
+    const drift = pinDrift({ workflow: jjStep({ pinned: '0.46.0' }), requirements: [jjFloor('0.46')] })
+    assert.lengthOf(drift, 1)
+    assert.include(drift[0]?.problem, '0.46')
+  })
+
+  it('fails when the manifest lists no jj row at all', () => {
+    const drift = pinDrift({ workflow: jjStep({ pinned: '0.46.0' }), requirements: [] })
+    assert.lengthOf(drift, 1)
+    assert.include(drift[0]?.fix, 'packages/runtime/src/toolchain.ts')
+  })
+
+  it.effect('holds the workflow CI runs to the jj floor this build reads', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const workflow = yield* fs.readFileString(`${root}.github/workflows/ci.yml`)
+      assert.deepStrictEqual(pinDrift({ workflow, requirements: Toolchain.requirements }), [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
