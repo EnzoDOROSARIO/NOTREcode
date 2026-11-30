@@ -157,19 +157,19 @@ describe('built-in plugins', () => {
   )
 
   it.live(
-    "serves a built-in plugin's ui/ folder through ui.module (leftovers' settings module)",
+    "serves a built-in plugin's ui/ folder through ui.module, and contributes the leftovers settings section",
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { leftovers: { enabled: true } } } })
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { leftovers: { enabled: true }, presence: { enabled: true } } } })
         yield* session({
           home: dirs.home,
           profile: { project: dirs.project, pluginLoad: 'off' },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const served = yield* kernel.invoke(uiModule, { plugin: 'leftovers', path: 'ui/leftovers.js' })
+            const served = yield* kernel.invoke(uiModule, { plugin: 'presence', path: 'ui/watching.js' })
             assert.strictEqual(served.contentType, 'text/javascript')
-            assert.include(served.source, 'leftovers.remove')
+            assert.include(served.source, 'presence.watch')
             const entries = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
             assert.include(
               entries.map(entry => entry.id),
