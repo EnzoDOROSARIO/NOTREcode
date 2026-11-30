@@ -1,7 +1,36 @@
 #!/usr/bin/env bash
 # Ships the repo to a VPS over SSH and (re)starts the systemd unit. Needs Node >= 24.11 and pnpm on the host.
 # Environment: MAOCODE_VPS_HOST=user@host (required), MAOCODE_VPS_PORT=7340 (the server.port in the installation config).
+# `--check-readiness <url>` runs the post-restart probe alone: the deploy runs it over SSH once the unit is restarted, and
+# deploy/test/vps-readiness.test.ts runs it here against a local responder.
 set -euo pipefail
+
+unit=maocode-threads
+# One probe a second, twenty times: a unit that has not answered in twenty seconds is not going to.
+readiness_attempts=20
+
+# Bounded: probes `url` once a second until the unit answers, and on exhaustion prints its journal and fails.
+check_readiness() {
+  local url="$1" attempt code
+  for ((attempt = 1; attempt <= readiness_attempts; attempt++)); do
+    code="$(curl -s -o /dev/null -w '%{http_code}' "$url" || true)"
+    if [ "${code:-000}" != '000' ]; then
+      echo "$unit answered $code at $url (probe $attempt of $readiness_attempts)" >&2
+      return 0
+    fi
+    sleep 1
+  done
+  echo "$unit never answered at $url after $readiness_attempts probes" >&2
+  journalctl -u "$unit" -n 50 --no-pager >&2 || true
+  return 1
+}
+
+if [ "${1:-}" = '--check-readiness' ]; then
+  [ -n "${2:-}" ] || { echo "usage: $0 --check-readiness <url>" >&2; exit 2; }
+  check_readiness "$2" || exit 1
+  exit 0
+fi
+
 host="${MAOCODE_VPS_HOST:?set MAOCODE_VPS_HOST=user@host}"
 port="${MAOCODE_VPS_PORT:-7340}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -9,9 +38,4 @@ rsync -az --delete --exclude node_modules --exclude .jj --exclude .git --exclude
 ssh "$host" "cd /opt/maocode && pnpm install --frozen-lockfile --prod=false --filter @maocode/deploy... \
   && install -m 644 deploy/scripts/maocode-threads.service /etc/systemd/system/maocode-threads.service \
   && systemctl daemon-reload && systemctl enable maocode-threads && systemctl restart maocode-threads \
-  && for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do \
-       code=\$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" || true); \
-       [ \"\${code:-000}\" != '000' ] && break; sleep 1; \
-     done; \
-     code=\$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" || true); \
-     [ \"\${code:-000}\" = '000' ] && { journalctl -u maocode-threads -n 50 --no-pager; exit 1; }; exit 0"
+  && bash deploy/scripts/vps-deploy.sh --check-readiness http://127.0.0.1:${port}/health"
