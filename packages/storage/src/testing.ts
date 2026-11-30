@@ -80,7 +80,7 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
       }),
   },
   {
-    name: 'a migration batch that fails partway leaves no DDL and no ledger row',
+    name: 'a failed migration batch rolls back, and the repaired retry applies both once',
     run: sql =>
       Effect.gen(function* () {
         const failed = yield* Effect.exit(
@@ -92,7 +92,34 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
         yield* expect(Exit.isFailure(table), "the first migration's table survived the failed batch")
         const ledger = yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${'conformance-batch'}`
         yield* expect(ledger.length === 0, `the failed batch left ${ledger.length} ledger rows behind (${ledger.map(row => row.id).join(', ')})`)
-        return { failed: Exit.isFailure(failed), table: Exit.isSuccess(table), ledger: ledger.length }
+        // 001 runs again on the retry, and it has no `IF NOT EXISTS` to fall back on: the repair only works on a clean slate.
+        const repaired = migrationBatch(sql, { repair: true })
+        const applied = yield* migrate({ plugin: 'conformance-batch', migrations: repaired }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        yield* expect(
+          applied.length === repaired.length,
+          `the retry applied ${applied.length} of ${repaired.length} migrations after the rollback (${applied.join(', ') || 'none'})`,
+        )
+        const rows = yield* sql`SELECT id FROM conformance_migrations`
+        yield* expect(rows.length === 1, `the repaired batch left ${rows.length} rows in its table instead of the one it writes`)
+        const retries = []
+        for (let retry = 0; retry < 2; retry++) {
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each retry must see the one before it
+          retries.push(yield* migrate({ plugin: 'conformance-batch', migrations: repaired }).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+        }
+        yield* expect(
+          retries.every(retry => retry.length === 0),
+          `a batch already applied ran again on retry (${retries.flat().join(', ') || 'nothing'})`,
+        )
+        const recorded = yield* sql`SELECT id FROM _migrations WHERE plugin = ${'conformance-batch'}`
+        return {
+          failed: Exit.isFailure(failed),
+          table: Exit.isSuccess(table),
+          ledger: ledger.length,
+          applied,
+          rows: rows.length,
+          retries,
+          recorded: recorded.length,
+        }
       }),
   },
   {
