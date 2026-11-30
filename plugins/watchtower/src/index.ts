@@ -1,4 +1,4 @@
-export { catalog, curatedAt, projectIds, type CatalogFeature, type ProjectId } from './catalog.ts'
+export { catalog, curatedAt, type CatalogFeature, type ProjectId } from './catalog.ts'
 export {
   Cell,
   Commit,
@@ -7,9 +7,7 @@ export {
   FeatureMap,
   FeatureRow,
   FeatureStatus,
-  HelpCommand,
   ProjectColumn,
-  Report,
   ReportWriteFailed,
   ScanResult,
   Signal,

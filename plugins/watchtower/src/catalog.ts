@@ -1,7 +1,7 @@
 import type { FeatureGroup, FeatureStatus } from './contracts.ts'
 
 /** Column ids of the curated baseline. `maocode` is the `ours` column; the others match the default source ids. */
-export const projectIds = [
+const projectIds = [
   't3code',
   'opencode',
   'dsh',

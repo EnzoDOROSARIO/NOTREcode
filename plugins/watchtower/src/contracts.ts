@@ -10,15 +10,15 @@ import { Effect, Schema } from 'effect'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** Lower-case id, used as a column key and a cache directory name. */
-export const SourceId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/))
-export type SourceId = typeof SourceId.Type
+const SourceId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/))
+type SourceId = typeof SourceId.Type
 
 /** A CLI whose `--help` lists commands and flags; run without a shell, killed after the plugin's `commandTimeoutMs`. */
-export const HelpCommand = Schema.Struct({
+const HelpCommand = Schema.Struct({
   command: Schema.String.check(Schema.isNonEmpty()),
   args: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-export type HelpCommand = typeof HelpCommand.Type
+type HelpCommand = typeof HelpCommand.Type
 
 /** One watched project. At least one of `repo`, `localPath`, `help`, `helpFiles` or `docsUrls` gives it content. */
 export const Source = Schema.Struct({
@@ -52,8 +52,8 @@ export type Source = typeof Source.Type
 export const FeatureStatus = Schema.Literals(['yes', 'partial', 'no', 'unknown'])
 export type FeatureStatus = typeof FeatureStatus.Type
 
-export const SignalKind = Schema.Literals(['heading', 'command', 'flag', 'package', 'changelog', 'config', 'operation'])
-export type SignalKind = typeof SignalKind.Type
+const SignalKind = Schema.Literals(['heading', 'command', 'flag', 'package', 'changelog', 'config', 'operation'])
+type SignalKind = typeof SignalKind.Type
 
 /** One deterministic fact read from a project: a doc heading, a CLI command, a package name, a changelog line. */
 export const Signal = Schema.Struct({
@@ -104,7 +104,7 @@ export const Evidence = Schema.Struct({ text: Schema.String, link: Schema.option
 export type Evidence = typeof Evidence.Type
 
 /** `curated`: the hand-checked baseline; `extracted`: deterministic extractors only; `both`: they agree. */
-export const CellOrigin = Schema.Literals(['curated', 'extracted', 'both'])
+const CellOrigin = Schema.Literals(['curated', 'extracted', 'both'])
 
 export const Cell = Schema.Struct({
   status: FeatureStatus,
@@ -190,14 +190,14 @@ export const WatchDiff = Schema.Struct({
 })
 export type WatchDiff = typeof WatchDiff.Type
 
-export const Report = Schema.Struct({
+const Report = Schema.Struct({
   reportId: Schema.String,
   at: Count,
   markdown: Schema.String,
   /** Absolute path written, when `writeTo` was given. */
   written: Schema.NullOr(Schema.String),
 })
-export type Report = typeof Report.Type
+type Report = typeof Report.Type
 
 export class WatchtowerStorageFailure extends Schema.TaggedError<WatchtowerStorageFailure>()('WatchtowerStorageFailure', {
   message: Schema.String,
