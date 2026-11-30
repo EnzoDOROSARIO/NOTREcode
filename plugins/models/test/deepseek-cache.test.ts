@@ -25,26 +25,27 @@ const answer = [
 ].join('\n\n')
 
 /** A real HTTP server speaking the chat-completions stream; it keeps each request body for the assertions. */
-const deepseekServer = Effect.gen(function* () {
-  const received: Array<unknown> = []
-  const context = yield* Layer.build(NodeHttpServer.layerTest)
-  const baseUrl = yield* Effect.gen(function* () {
-    yield* HttpServer.serveEffect(
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest
-        received.push(yield* request.json)
-        return HttpServerResponse.text(answer, { contentType: 'text/event-stream' })
-      }),
-    )
-    return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
-  }).pipe(Effect.provideContext(context))
-  return { baseUrl, received }
-})
+const deepseekServer = (body: string) =>
+  Effect.gen(function* () {
+    const received: Array<unknown> = []
+    const context = yield* Layer.build(NodeHttpServer.layerTest)
+    const baseUrl = yield* Effect.gen(function* () {
+      yield* HttpServer.serveEffect(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest
+          received.push(yield* request.json)
+          return HttpServerResponse.text(body, { contentType: 'text/event-stream' })
+        }),
+      )
+      return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
+    }).pipe(Effect.provideContext(context))
+    return { baseUrl, received }
+  })
 
 describe('DeepSeek cache accounting over HTTP', () => {
   it.live('reports prompt_cache_hit_tokens as cachedTokens, priced at the cached rate', () =>
     Effect.gen(function* () {
-      const server = yield* deepseekServer
+      const server = yield* deepseekServer(answer)
       const kernel = yield* modelsKernel([deepseekProvider()], {
         accounts: [{ id: 'work', provider: 'deepseek', apiKey: 'secret:DEEPSEEK_TEST_KEY', baseUrl: server.baseUrl }],
       })
@@ -58,6 +59,21 @@ describe('DeepSeek cache accounting over HTTP', () => {
       assert.strictEqual(finish.usage.outputTokens, 5)
       // 200 uncached × $0.30 + 800 read × $0.006 + 5 out × $1.20 per million tokens
       assert.strictEqual(finish.costMicros, 60 + 5 + 6)
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ DEEPSEEK_TEST_KEY: 'sk-deepseek-test' })))),
+  )
+
+  it.live('prefers the DeepSeek count when the answer also carries an OpenAI cached_tokens', () =>
+    Effect.gen(function* () {
+      // Both fields, disagreeing: DeepSeek counted the cache hits, so its number is the one that reaches the caller.
+      const both = answer.replace('"prompt_cache_miss_tokens":200', '"prompt_cache_miss_tokens":200,"prompt_tokens_details":{"cached_tokens":100}')
+      const server = yield* deepseekServer(both)
+      const kernel = yield* modelsKernel([deepseekProvider()], {
+        accounts: [{ id: 'work', provider: 'deepseek', apiKey: 'secret:DEEPSEEK_TEST_KEY', baseUrl: server.baseUrl }],
+      })
+      const parts = yield* collect(kernel, ask('deepseek/deepseek-flash', 'cached prefix'))
+      const finish = parts.at(-1)
+      assert(finish?._tag === 'Finish')
+      assert.strictEqual(finish.usage.cachedTokens, 800)
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ DEEPSEEK_TEST_KEY: 'sk-deepseek-test' })))),
   )
 })
