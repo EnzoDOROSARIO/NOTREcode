@@ -47,7 +47,7 @@ const restrictedHint = (binary: string) =>
  */
 const verdicts = new Map<string, Option.Option<NetworkSandboxRefused>>()
 
-const refusedWrapper = (binary: string, symptom: string) =>
+export const refusedWrapper = (binary: string, symptom: string) =>
   new NetworkSandboxRefused({
     reason: `${binary} exists on this host and cannot create a user namespace here: ${symptom}`,
     hint: restrictedHint(binary),
@@ -99,19 +99,29 @@ export const probeNetworkWrapper = Effect.fn('network-deny probe')(function* (pr
  * caller that runs children then fails closed instead of starting a child that dies. It is all-or-nothing: neither tool
  * can allow a list of host names (Seatbelt filters by IP and port, a network namespace has no route out).
  */
-export const denyNetworkWrapper = Effect.fn('network-deny wrapper resolve')(function* (
+export const resolveNetworkWrapper = Effect.fn('network-deny wrapper resolve')(function* (
   platform: string,
   /** The prefixes to try, by default this platform's; a test points one at a fake binary. */
   candidates: ReadonlyArray<ReadonlyArray<string>> = candidatesFor(platform),
 ) {
   const fs = yield* FileSystem.FileSystem
+  let firstRefusal: NetworkSandboxRefused | undefined
   for (const prefix of candidates) {
     const [binary] = prefix
     if (binary === undefined || !(yield* fs.exists(binary).pipe(Effect.orElseSucceed(() => false)))) continue
     // Existing is not working: Linux's `unshare --user` ships everywhere and is refused where user namespaces are
     // restricted, so the prefix is probed before it is trusted. macOS's `sandbox-exec` needs no namespace.
-    if (platform === 'linux' && Option.isSome(yield* probeNetworkWrapper(prefix))) continue
-    return Option.some(prefix)
+    if (platform === 'linux') {
+      const refusal = yield* probeNetworkWrapper(prefix)
+      if (Option.isSome(refusal)) {
+        firstRefusal ??= refusal.value
+        continue
+      }
+    }
+    return { _tag: 'Wrapped' as const, prefix }
   }
-  return Option.none<ReadonlyArray<string>>()
+  return firstRefusal === undefined ? { _tag: 'None' as const } : { _tag: 'Refused' as const, refusal: firstRefusal }
 })
+
+export const denyNetworkWrapper = (platform: string, candidates?: ReadonlyArray<ReadonlyArray<string>>) =>
+  Effect.map(resolveNetworkWrapper(platform, candidates), resolved => resolved._tag === 'Wrapped' ? Option.some(resolved.prefix) : Option.none<ReadonlyArray<string>>())
