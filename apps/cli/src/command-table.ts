@@ -324,24 +324,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'wake',
-    summary:
-      'Wake a thread’s agent when something happens: `mao wake <thread> on timer 30m`, `on pr owner/repo#12 --event merged`, `on script ./check.sh`, `on run <id>`, `on thread <id>`, `on process <name>`, `on tests`, `on event mcp:github`, `on poll "<cmd>"`, `on webhook github --secret secret:GH`.',
-    target: ops('wake.me'),
-    replaces: ['wake.me'],
-    json: '{trigger, summary}',
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'triggers run',
-    summary: 'Run every enabled trigger in the foreground (what `mao serve` does) and print each fire.',
-    target: ops('triggers.run'),
-    json: 'Fire (JSONL)',
-    repl: false,
-    remote: { localOnly: 'runs the trigger supervisor in this process; a server already runs it under `mao serve`' },
-  },
-  {
     path: 'server run',
     summary: 'The shared terminal server daemon: one per home, build and secret set, started on demand by the first terminal.',
     target: local('shared server daemon (long-running): one runtime per project, started on first attach'),

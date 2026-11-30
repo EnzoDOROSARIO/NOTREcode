@@ -1,0 +1,96 @@
+import { Caller, defineCliCommand, Output, render, renderElement } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
+import { Effect, Schema, Stream } from 'effect'
+import { type Fire, triggersRun, type WakeInput, wakeMe, wakeThreadOf } from '../contracts.ts'
+
+/** One fire as the supervisor prints it: the outcome word carries the meaning and the glyph only repeats it. */
+const fireLine = (fire: Fire) =>
+  `${presentation.statusLabel(fire.outcome === 'fired' ? 'ok' : 'warning', { word: fire.outcome })} ${fire.triggerId} · ${fire.reason}`
+
+/** What `mao wake` fills in: the thread it names, plus every optional part of the trigger the flags left out. */
+type WakeOptions = Omit<WakeInput, 'threadId'> & { readonly threadId: string }
+
+/**
+ * `mao wake <thread> on <source> [target] [flags]`: one trigger whose action wakes the thread's agent. It prints what it
+ * created as one block — the source, the thread it wakes, when it runs — then the one command that reads its history,
+ * which is the only thing a person needs next.
+ */
+const wake = (options: WakeOptions) =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const out = yield* Output
+    const result = yield* caller.invoke(wakeMe, options)
+    yield* render(
+      result,
+      Effect.gen(function* () {
+        const trigger = result.trigger
+        const thread = wakeThreadOf(trigger.action)
+        yield* out.line(presentation.statusLabel('ok', { word: `created trigger ${trigger.id}` }))
+        for (const line of presentation.keyValues([
+          { key: 'source', value: `${trigger.source.type} · ${trigger.summary}${trigger.once ? ' (once)' : ''}` },
+          { key: 'wakes', value: thread },
+          ...(trigger.source.type === 'webhook' ? [{ key: 'deliveries', value: `POST <mao serve address>/hooks/${trigger.id}` }] : []),
+          { key: 'runs', value: 'while `mao serve` (or `mao triggers run`) is up' },
+          { key: 'next', value: `mao triggers history ${trigger.id}` },
+        ]))
+          yield* out.line(line)
+      }),
+    )
+  })
+
+/** The supervisor in the foreground: every enabled trigger fires while this runs; each fire is one line (JSONL with --json). */
+const run = () =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const out = yield* Output
+    yield* out.status('running every enabled trigger; Ctrl-C stops.')
+    yield* caller.stream(triggersRun, {}).pipe(Stream.runForEach(fired => renderElement(fired, out.line(fireLine(fired)))))
+  })
+
+const optional = <A>(key: string, value: A | undefined) => (value === undefined ? {} : { [key]: value })
+
+export const wakeCommand = defineCliCommand({
+  args: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'The thread whose agent wakes up.' }),
+    on: Schema.Literal('on').annotate({ description: 'The word `on`.' }),
+    source: Schema.Literals(['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook']).annotate({
+      description: 'What wakes it.',
+    }),
+    target: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          '30m / an ISO time (timer), a cron expression, a run id, a thread id, a process name, an event source, a command (poll, script), owner/repo#12 (pr), github|linear|generic (webhook).',
+      }),
+    ),
+  }),
+  flags: Schema.Struct({
+    event: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Narrow it: run state, PR event (merged, closed, review, checks, comment, push), event type, webhook event.' }),
+    ),
+    match: Schema.optionalKey(Schema.String.annotate({ description: 'A regular expression the message text or process output must match.' })),
+    every: Schema.optionalKey(Schema.String.annotate({ description: 'Repeat (timer) or poll interval: 30s, 5m, 1h.' })),
+    secret: Schema.optionalKey(Schema.String.annotate({ description: 'Webhook HMAC secret as secret:ALIAS.' })),
+    message: Schema.optionalKey(Schema.String.annotate({ description: 'What the agent reads when it wakes.' })),
+    agent: Schema.optionalKey(Schema.String.annotate({ description: 'Agent to run (default: the thread’s last one).' })),
+    once: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Disable after the first wake (default: one-shot sources only).' })),
+  }),
+  run: ({ args, flags }) =>
+    wake({
+      threadId: args.thread,
+      on: args.source,
+      ...optional('target', args.target),
+      ...optional('event', flags.event),
+      ...optional('match', flags.match),
+      ...optional('every', flags.every),
+      ...optional('secret', flags.secret),
+      ...optional('message', flags.message),
+      ...optional('agent', flags.agent),
+      ...optional('once', flags.once),
+    }),
+})
+
+export const triggersRunCommand = defineCliCommand({
+  args: Schema.Struct({}),
+  flags: Schema.Struct({}),
+  run: () => run(),
+})

@@ -64,9 +64,6 @@ const outputFormats = ['text', 'json', 'stream-json'] as const
 const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
 const shells = ['bash', 'zsh', 'fish'] as const
 
-/** Mirrors `wakeSources` in `@maocode/triggers`. */
-const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook'] as const
-
 /** Global settings, accepted before or after any command. Their values are read from argv before parsing (`settings.ts`). */
 const jsonSetting = GlobalFlag.Setting('json')({
   flag: Flag.Boolean('json').pipe(
@@ -1393,62 +1390,6 @@ const rootHandler = (config: {
     })
   })
 
-const wake = Command.make(
-  'wake',
-  {
-    thread: Argument.String('thread').pipe(Argument.withDescription('The thread whose agent wakes up.')),
-    keyword: Argument.Literals('on', ['on']).pipe(Argument.withDescription('The word `on`.')),
-    source: Argument.Literals('source', wakeSources).pipe(Argument.withDescription('What wakes it.')),
-    target: Argument.optional(Argument.String('target')).pipe(
-      Argument.withDescription(
-        '30m / an ISO time (timer), a cron expression, a run id, a thread id, a process name, an event source, a command (poll, script), owner/repo#12 (pr), github|linear|generic (webhook).',
-      ),
-    ),
-    event: Flag.optional(Flag.String('event')).pipe(
-      Flag.withDescription('Narrow it: run state, PR event (merged, closed, review, checks, comment, push), event type, webhook event.'),
-    ),
-    match: Flag.optional(Flag.String('match')).pipe(Flag.withDescription('A regular expression the message text or process output must match.')),
-    every: Flag.optional(Flag.String('every')).pipe(Flag.withDescription('Repeat (timer) or poll interval: 30s, 5m, 1h.')),
-    secret: Flag.optional(Flag.String('secret')).pipe(Flag.withDescription('Webhook HMAC secret as secret:ALIAS.')),
-    message: Flag.optional(Flag.String('message')).pipe(Flag.withDescription('What the agent reads when it wakes.')),
-    agent: Flag.optional(Flag.String('agent')).pipe(Flag.withDescription('Agent to run (default: the thread’s last one).')),
-    once: Flag.optional(Flag.Boolean('once')).pipe(Flag.withDescription('Disable after the first wake (default: one-shot sources only).')),
-    ...remoteFlags,
-  },
-  config =>
-    run(
-      () => import('./commands/wake.ts'),
-      module => {
-        const optional = <A>(key: string, value: Option.Option<A>) => Option.match(value, { onNone: () => ({}), onSome: each => ({ [key]: each }) })
-        return module.triggers.wake(targetOf(config), {
-          threadId: config.thread,
-          on: config.source,
-          ...optional('target', config.target),
-          ...optional('event', config.event),
-          ...optional('match', config.match),
-          ...optional('every', config.every),
-          ...optional('secret', config.secret),
-          ...optional('message', config.message),
-          ...optional('agent', config.agent),
-          ...optional('once', config.once),
-        })
-      },
-    ),
-).pipe(described('wake'))
-
-const triggers = (generated: Generated) =>
-  Command.make('triggers').pipe(
-    described('triggers'),
-    generatedCommands.withGenerated(generated, 'triggers', [
-      Command.make('run', {}, () =>
-        run(
-          () => import('./commands/wake.ts'),
-          module => module.triggers.run(),
-        ),
-      ).pipe(described('triggers run')),
-    ]),
-  )
-
 /** Every hand-written top-level command, in help order, by name: a subtree builds only the one an argv names. */
 const builders = [
   ['status', (generated: Generated) => generatedCommands.attach(generated, status)],
@@ -1456,8 +1397,6 @@ const builders = [
   ['chat', (generated: Generated) => generatedCommands.attach(generated, chat)],
   ['runs', (generated: Generated) => runs(generated)],
   ['drafts', (generated: Generated) => drafts(generated)],
-  ['wake', (generated: Generated) => generatedCommands.attach(generated, wake)],
-  ['triggers', (generated: Generated) => triggers(generated)],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
   ['tui', (generated: Generated) => generatedCommands.attach(generated, tui)],
   ['replay', () => replay],
