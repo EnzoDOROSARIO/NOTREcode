@@ -1,8 +1,10 @@
+import { Host } from '@maocode/host'
 import { contribute } from '@maocode/kernel'
 import { Effect, FileSystem, Option } from 'effect'
 import { ShellFailure, type ShellRunResult, shellRun } from './contracts.ts'
+import { resolvedPaths, sandboxExecCandidates, sandboxExecCommand, seatbeltProfile } from './sandbox-darwin.ts'
 import { type ResolvedSandbox, sandboxCommand } from './sandbox-settings.ts'
-import type { Resolver } from './workspace.ts'
+import type { Resolved, Resolver } from './workspace.ts'
 
 /** Absolute paths only, like the plugin host's network wrapper: a PATH lookup could pick a look-alike. */
 const bwrapCandidates = ['/usr/bin/bwrap', '/bin/bwrap', '/run/current-system/sw/bin/bwrap']
@@ -10,14 +12,56 @@ const prlimitCandidates = ['/usr/bin/prlimit', '/bin/prlimit', '/run/current-sys
 const systemdRunCandidates = ['/usr/bin/systemd-run', '/bin/systemd-run', '/run/current-system/sw/bin/systemd-run']
 
 /** The one next step a refused, unsandboxed command names: install the tool, or turn the sandbox off on purpose. */
-const installHint =
-  'The sandbox runs on Linux only. Install bubblewrap (`sudo pacman -S bubblewrap` on Arch, `sudo apt install bubblewrap` on Debian), or turn the sandbox off with `mao config set tools.sandbox \'{"mode":"off"}\'`.'
+const linuxInstallHint =
+  'The sandbox runs on Linux through bubblewrap. Install it (`sudo pacman -S bubblewrap` on Arch, `sudo apt install bubblewrap` on Debian, `sudo dnf install bubblewrap` on Fedora), or turn the sandbox off with `mao config set tools.sandbox \'{"mode":"off"}\'`.'
 
 const noSandbox = (command: string, reason: string) =>
   new ShellFailure({
     command,
     message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but ${reason}; the command did not run.`,
-    hint: installHint,
+    hint: linuxInstallHint,
+  })
+
+/** macOS always ships `sandbox-exec`; a Mac without it has no mechanism left, so the call is refused, not run bare. */
+const noSandboxExec = (command: string) =>
+  new ShellFailure({
+    command,
+    message: 'shell.run is configured to run inside the OS sandbox (mode: enforce), but macOS has no `/usr/bin/sandbox-exec` here; the command did not run.',
+    hint: 'macOS ships the sandbox with the OS, so restore it (reinstall macOS or its command line tools), or turn the sandbox off with `mao config set tools.sandbox \'{"mode":"off"}\'`.',
+  })
+
+/**
+ * A cap is `prlimit` and, for `memoryCgroupMb`, a cgroup scope: neither exists on macOS, so a configured cap is refused
+ * rather than run uncapped. The hint keeps the filesystem and network sandbox and drops only the cap.
+ */
+const noCapsOnDarwin = (command: string) =>
+  new ShellFailure({
+    command,
+    message:
+      'shell.run is configured with a resource cap (tools.sandbox.memoryMb, fileSizeMb, openFiles, processes or memoryCgroupMb), but macOS cannot enforce one: `prlimit` and cgroup scopes are Linux-only, so the command did not run uncapped.',
+    hint: 'Keep the filesystem and network sandbox and drop the caps: `mao config set tools.sandbox \'{"mode":"enforce"}\'`. To turn the sandbox off instead: `mao config set tools.sandbox \'{"mode":"off"}\'`.',
+  })
+
+/**
+ * `tools.sandbox.bwrap` names the binary of the Linux mechanism, which macOS does not run: a call that names it would be
+ * configured for a mechanism that is not there, so it is refused instead of quietly ignored.
+ */
+const noBwrapOnDarwin = (command: string, path: string) =>
+  new ShellFailure({
+    command,
+    message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but tools.sandbox.bwrap names ${path}, the Linux mechanism's binary, and macOS runs the command under \`sandbox-exec\`; the command did not run.`,
+    hint: 'Clear the Linux binary and keep the macOS sandbox: `mao config set tools.sandbox \'{"mode":"enforce"}\'`. To turn the sandbox off instead: `mao config set tools.sandbox \'{"mode":"off"}\'`.',
+  })
+
+/** Windows and anything else: there is no mechanism to run the command inside, so nothing runs. */
+const noMechanism = (command: string, platform: string) =>
+  new ShellFailure({
+    command,
+    message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but there is no ${platform} mechanism yet; the command did not run.`,
+    hint:
+      platform === 'win32'
+        ? 'Windows needs a restricted token, a job object and an AppContainer profile, which the sandbox does not build yet. Turn the sandbox off with `mao config set tools.sandbox \'{"mode":"off"}\'`, or run this command on Linux (bubblewrap) or macOS (`sandbox-exec`).'
+        : 'The sandbox has a mechanism on Linux (bubblewrap) and macOS (`sandbox-exec`) only. Turn it off with `mao config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /**
@@ -35,20 +79,28 @@ const missingPath = (command: string, path: string) =>
   new ShellFailure({
     command,
     message: `shell.run cannot start the sandbox: the extra writable path ${path} does not exist, so it cannot be bound into it; the command did not run.`,
-    hint: `Create ${path}, or set the list again without it: \`mao config set tools.sandbox '{"mode":"enforce","allowWrite":[]}'\`.`,
+    hint: `Create ${path}, or set \`tools.sandbox.allowWrite\` again without it: \`mao config set tools.sandbox '{"mode":"enforce","allowWrite":[]}'\`.`,
   })
 
 const readOnlyHint =
-  'shell-sandbox: the rest of the disk is read-only inside the sandbox, so that write was refused. Grant a path with `mao config set tools.sandbox \'{"mode":"enforce","allowWrite":["<path>"]}\'`, or write inside the workspace.'
+  'shell-sandbox: the rest of the disk is read-only inside the sandbox, so that write was refused. Grant a path with `tools.sandbox.allowWrite`: `mao config set tools.sandbox \'{"mode":"enforce","allowWrite":["<path>"]}\'`, or write inside the workspace.'
 
-/** What a stream says when the sandbox's read-only view refused a write. */
+/**
+ * What a stream says when the sandbox refused a write: the read-only bind on Linux, and on macOS the profile's own
+ * `EPERM` (Seatbelt denies a write and a socket the same way, so this hint names both).
+ */
 const readOnlyRefusal = /Read-only file system|EROFS/u
 
-/** Appends the way out to a command that lost a write to the read-only view, once. */
-const withRefusalHint = (output: ShellRunResult): ShellRunResult => {
+const seatbeltHint =
+  'shell-sandbox: the sandbox denied that, either a write outside the workspace and the granted paths, or a socket while the network is not granted. Grant a write with `tools.sandbox.allowWrite`: `mao config set tools.sandbox \'{"mode":"enforce","allowWrite":["<path>"]}\'`, or the network with `tools.sandbox.network`: `mao config set tools.sandbox \'{"mode":"enforce","network":true}\'`.'
+
+const seatbeltRefusal = /Operation not permitted/u
+
+/** Appends the way out to a command the sandbox stopped, once. */
+const withHint = (output: ShellRunResult, refusal: RegExp, hint: string): ShellRunResult => {
   if (output._tag !== 'Completed' || output.exitCode === 0) return output
-  if (!readOnlyRefusal.test(output.stderr) || output.stderr.includes('shell-sandbox:')) return output
-  return { ...output, stderr: `${output.stderr.trimEnd()}\n${readOnlyHint}\n` }
+  if (!refusal.test(output.stderr) || output.stderr.includes('shell-sandbox:')) return output
+  return { ...output, stderr: `${output.stderr.trimEnd()}\n${hint}\n` }
 }
 
 /** What `systemd-run` says when it cannot reach the user manager: no scope was created and the command never started. */
@@ -56,7 +108,7 @@ const busRefusal = /Failed to (?:connect|talk) to bus/u
 
 /** `killed: memory cap <n> MB`, plus the setting that raises it: what a command the cgroup cap stopped reads as. */
 const memoryCapHint = (capMb: number) =>
-  `shell-sandbox: killed: memory cap ${capMb} MB. Raise it with \`mao config set tools.sandbox '{"mode":"enforce","memoryCgroupMb":<n>}'\`, or drop it with \`mao config set tools.sandbox '{"mode":"enforce"}'\`.`
+  `shell-sandbox: killed: memory cap ${capMb} MB. Raise it with \`mao config set tools.sandbox '{"mode":"enforce","memoryCgroupMb":<n>}'\`, or drop it with \`mao config set tools.sandbox '{"mode":"enforce"}'.\``
 
 /** One line appended to stderr, so an empty stream does not start with the newline that separates it. */
 const appendLine = (output: ShellRunResult & { readonly _tag: 'Completed' }, line: string): ShellRunResult => {
@@ -78,6 +130,122 @@ const findBinary = (options: { readonly fs: FileSystem.FileSystem; readonly conf
     return undefined
   })
 
+/**
+ * One platform's sandbox: the binaries this machine has, what it refuses before anything is spawned, how a call is
+ * rewritten, and what a stopped command reports. `sandboxContributions` is the same two contributions for all of them.
+ */
+interface SandboxMechanism {
+  readonly refuse: (command: string) => Option.Option<ShellFailure>
+  readonly command: (input: { readonly command: string; readonly resolved: Resolved }) => Effect.Effect<string, ShellFailure>
+  readonly report: (output: ShellRunResult, command: string) => Effect.Effect<ShellRunResult, ShellFailure>
+}
+
+/**
+ * Linux: bubblewrap for the filesystem and network view, `prlimit` for the caps and a `systemd-run` scope for the one cap
+ * a limit cannot express.
+ */
+const linuxMechanism = (options: { readonly fs: FileSystem.FileSystem; readonly sandbox: ResolvedSandbox }) =>
+  Effect.gen(function* () {
+    const fs = options.fs
+    const sandbox = options.sandbox
+    const bwrap = yield* findBinary({ fs, configured: sandbox.bwrap, candidates: bwrapCandidates })
+    const capped = sandbox.capped
+    const prlimit = capped ? yield* findBinary({ fs, configured: undefined, candidates: prlimitCandidates }) : undefined
+    const memoryCgroupMb = sandbox.memoryCgroupMb
+    const systemdRun = memoryCgroupMb === undefined ? undefined : yield* findBinary({ fs, configured: undefined, candidates: systemdRunCandidates })
+    const noBwrap =
+      sandbox.bwrap === undefined
+        ? 'no bubblewrap binary was found (`/usr/bin/bwrap`, `/bin/bwrap` or a Nix profile)'
+        : `the bubblewrap binary ${sandbox.bwrap} does not exist`
+    return {
+      refuse: (command: string) => {
+        if (bwrap === undefined) return Option.some(noSandbox(command, noBwrap))
+        if (capped && prlimit === undefined)
+          return Option.some(noSandbox(command, 'a resource cap is configured but no `prlimit` binary was found, so the cap could not be enforced'))
+        if (memoryCgroupMb !== undefined && systemdRun === undefined)
+          return Option.some(noCgroup(command, 'no `systemd-run` binary was found (`/usr/bin/systemd-run`, `/bin/systemd-run` or a Nix profile)'))
+        return Option.none<ShellFailure>()
+      },
+      command: ({ command, resolved }) =>
+        Effect.gen(function* () {
+          if (bwrap === undefined) return yield* Effect.fail(noSandbox(command, noBwrap))
+          return sandboxCommand({
+            bwrap,
+            root: resolved.root,
+            cwd: resolved.absolute,
+            command,
+            network: sandbox.network,
+            allowWrite: sandbox.allowWrite,
+            caps: sandbox.caps,
+            prlimit,
+            systemdRun,
+            memoryCgroupMb,
+          })
+        }),
+      /**
+       * A `systemd-run` that could not reach the user manager becomes the refusal that names the `memoryMb` fallback (the
+       * command never ran, so nothing went uncapped), a command the cgroup cap stopped says which setting raises it, and a
+       * write the read-only view refused keeps the `allowWrite` hint.
+       */
+      report: (output: ShellRunResult, command: string) =>
+        Effect.gen(function* () {
+          if (output._tag !== 'Completed') return output
+          if (output.exitCode !== 0 && busRefusal.test(output.stderr))
+            return yield* Effect.fail(
+              noCgroup(command, '`systemd-run --user` could not reach a systemd user manager, so the scope that carries the cap could not be created'),
+            )
+          // 137 is SIGKILL: inside a scope with no swap that is the OOM killer charging this command past its cap.
+          if (memoryCgroupMb !== undefined && output.exitCode === 137) return appendLine(output, memoryCapHint(memoryCgroupMb))
+          return withHint(output, readOnlyRefusal, readOnlyHint)
+        }),
+    } satisfies SandboxMechanism
+  })
+
+/**
+ * macOS: `sandbox-exec` with a Seatbelt profile is the whole mechanism, so there is no cap to apply and no mount to
+ * bind — the profile names the workspace and each granted path, which is why they travel as real paths.
+ */
+const darwinMechanism = (options: { readonly fs: FileSystem.FileSystem; readonly sandbox: ResolvedSandbox }) =>
+  Effect.gen(function* () {
+    const fs = options.fs
+    const sandbox = options.sandbox
+    const sandboxExec = yield* findBinary({ fs, configured: undefined, candidates: sandboxExecCandidates })
+    const capsConfigured = sandbox.capped || sandbox.memoryCgroupMb !== undefined
+    return {
+      refuse: (command: string) => {
+        if (sandboxExec === undefined) return Option.some(noSandboxExec(command))
+        if (sandbox.bwrap !== undefined) return Option.some(noBwrapOnDarwin(command, sandbox.bwrap))
+        if (capsConfigured) return Option.some(noCapsOnDarwin(command))
+        return Option.none<ShellFailure>()
+      },
+      command: ({ command, resolved }) =>
+        Effect.gen(function* () {
+          if (sandboxExec === undefined) return yield* Effect.fail(noSandboxExec(command))
+          const [root = resolved.root, ...allowWrite] = yield* resolvedPaths({ fs, paths: [resolved.root, ...sandbox.allowWrite] })
+          return sandboxExecCommand({ sandboxExec, profile: seatbeltProfile({ root, allowWrite, network: sandbox.network }), command })
+        }),
+      report: (output: ShellRunResult) => Effect.succeed(withHint(output, seatbeltRefusal, seatbeltHint)),
+    } satisfies SandboxMechanism
+  })
+
+/**
+ * Windows and the rest: no mechanism, so every call is refused. `command` repeats that refusal because a mechanism that
+ * cannot run anything is still asked for the command the call would have used.
+ */
+const unsupportedMechanism = (platform: string): SandboxMechanism => ({
+  refuse: (command: string) => Option.some(noMechanism(command, platform)),
+  command: ({ command }) => Effect.fail(noMechanism(command, platform)),
+  report: (output: ShellRunResult) => Effect.succeed(output),
+})
+
+/** The mechanism this machine runs, or the refusal that names why it has none. */
+const sandboxMechanism = (options: { readonly fs: FileSystem.FileSystem; readonly sandbox: ResolvedSandbox; readonly platform: string }) =>
+  options.platform === 'linux'
+    ? linuxMechanism(options)
+    : options.platform === 'darwin'
+      ? darwinMechanism(options)
+      : Effect.succeed(unsupportedMechanism(options.platform))
+
 /** What `shell.run` compares against: the same input fields, with `command` rewritten into the sandboxed one. */
 interface SandboxedShellRun {
   command: string
@@ -88,84 +256,40 @@ interface SandboxedShellRun {
 
 /**
  * The sandbox as two contributions on `shell.run`, or nothing at all when `mode` is `off`: an unsandboxed call then costs
- * exactly what it did before. Binaries are discovered once, here; a missing one refuses each call instead of failing the
- * plugin's setup, which would take the file and shell tools down with it.
+ * exactly what it did before. The mechanism is discovered once, here — bubblewrap on Linux, `sandbox-exec` on macOS —
+ * and a missing one refuses each call instead of failing the plugin's setup, which would take the file and shell tools
+ * down with it.
  */
 export const sandboxContributions = (options: { readonly resolve: Resolver; readonly sandbox: ResolvedSandbox }) =>
   Effect.gen(function* () {
     const sandbox = options.sandbox
     if (sandbox.mode === 'off') return []
     const fs = yield* FileSystem.FileSystem
-    const bwrap = yield* findBinary({ fs, configured: sandbox.bwrap, candidates: bwrapCandidates })
-    const capped = sandbox.capped
-    const prlimit = capped ? yield* findBinary({ fs, configured: undefined, candidates: prlimitCandidates }) : undefined
-    const memoryCgroupMb = sandbox.memoryCgroupMb
-    const systemdRun = memoryCgroupMb === undefined ? undefined : yield* findBinary({ fs, configured: undefined, candidates: systemdRunCandidates })
-    const noBwrap =
-      sandbox.bwrap === undefined
-        ? 'no bubblewrap binary was found (`/usr/bin/bwrap`, `/bin/bwrap` or a Nix profile)'
-        : `the bubblewrap binary ${sandbox.bwrap} does not exist`
-    /** Why this call cannot be sandboxed, before anything is spawned: no binary runs it, so no fallback is taken. */
-    const unusable = (command: string) => {
-      if (bwrap === undefined) return Option.some(noSandbox(command, noBwrap))
-      if (capped && prlimit === undefined)
-        return Option.some(noSandbox(command, 'a resource cap is configured but no `prlimit` binary was found, so the cap could not be enforced'))
-      if (memoryCgroupMb !== undefined && systemdRun === undefined)
-        return Option.some(noCgroup(command, 'no `systemd-run` binary was found (`/usr/bin/systemd-run`, `/bin/systemd-run` or a Nix profile)'))
-      return Option.none<ShellFailure>()
-    }
+    const mechanism = yield* sandboxMechanism({ fs, sandbox, platform: (yield* Host).platform })
     const prepare = contribute(shellRun).prepare({
       name: 'sandbox',
       band: 'policy',
       map: input =>
         Effect.gen(function* () {
-          const refused = unusable(input.command)
+          const refused = mechanism.refuse(input.command)
           if (Option.isSome(refused)) return yield* Effect.fail(refused.value)
           const resolved = yield* options.resolve(input.cwd ?? '.')
           for (const granted of sandbox.allowWrite) {
             const exists = yield* fs.exists(granted).pipe(Effect.orElseSucceed(() => false))
             if (!exists) return yield* Effect.fail(missingPath(input.command, granted))
           }
-          if (bwrap === undefined) return yield* Effect.fail(noSandbox(input.command, noBwrap))
           // A named contract instead of a spread: the wrapped command is the only field this changes.
-          const sandboxed: SandboxedShellRun = {
-            command: sandboxCommand({
-              bwrap,
-              root: resolved.root,
-              cwd: resolved.absolute,
-              command: input.command,
-              network: sandbox.network,
-              allowWrite: sandbox.allowWrite,
-              caps: sandbox.caps,
-              prlimit,
-              systemdRun,
-              memoryCgroupMb,
-            }),
-          }
+          const sandboxed: SandboxedShellRun = { command: yield* mechanism.command({ command: input.command, resolved }) }
           if (input.cwd !== undefined) sandboxed.cwd = input.cwd
           if (input.timeoutMs !== undefined) sandboxed.timeoutMs = input.timeoutMs
           if (input.background !== undefined) sandboxed.background = input.background
           return sandboxed
         }),
     })
-    /**
-     * What the call reports: a `systemd-run` that could not reach the user manager becomes the refusal that names the
-     * `memoryMb` fallback (the command never ran, so nothing went uncapped), a command the cgroup cap stopped says which
-     * setting raises it, and a write the read-only view refused keeps the `allowWrite` hint.
-     */
+    /** What the call reports: the mechanism's reading of a stopped command, with its own next step. */
     const hint = contribute(shellRun).finalize({
       name: 'sandbox-hint',
-      map: (output: ShellRunResult, input) =>
-        Effect.gen(function* () {
-          if (output._tag !== 'Completed') return output
-          if (output.exitCode !== 0 && busRefusal.test(output.stderr))
-            return yield* Effect.fail(
-              noCgroup(input.command, '`systemd-run --user` could not reach a systemd user manager, so the scope that carries the cap could not be created'),
-            )
-          // 137 is SIGKILL: inside a scope with no swap that is the OOM killer charging this command past its cap.
-          if (memoryCgroupMb !== undefined && output.exitCode === 137) return appendLine(output, memoryCapHint(memoryCgroupMb))
-          return withRefusalHint(output)
-        }),
+      map: (output: ShellRunResult, input) => mechanism.report(output, input.command),
     })
     return [prepare, hint]
   })
