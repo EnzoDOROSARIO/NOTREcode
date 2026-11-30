@@ -1,0 +1,110 @@
+import { SqliteClient } from '@effect/sql-sqlite-node'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { Clock, Effect, Layer } from 'effect'
+import { analyticsOperations } from '../src/analytics.ts'
+import { memoryUsageStore } from '../src/index.ts'
+import type { FinishedSpan } from '../src/tracer-exporter.ts'
+import { makeTraceStore, makeTracingPlugin } from '../src/tracing-entry.ts'
+import { chatPlugin } from './fixtures.ts'
+
+/**
+ * `analytics.operations` reads the stored traces, so the proof is the numbers it reads back: ten calls of one operation
+ * with known durations and two failures must answer the exact nearest-rank p50/p95 and a 0.2 failure rate, and a
+ * caller's plugin, limit and window must narrow the same rows. The spans arrive the way another process's do, through
+ * the store's own exporter, and the owning plugin is resolved by the live generation (the `chat` fixture implements
+ * `chat.invoke`), never by a table in the query.
+ */
+
+const services = () => Layer.mergeAll(memoryUsageStore, SqliteClient.layer({ filename: ':memory:' }))
+
+let sequence = 0
+
+/** One span as the store receives it: an operation call that took `durationMs`, started at an epoch millisecond. */
+const spanOf = (options: {
+  readonly operation: string
+  readonly startedAt: number
+  readonly durationMs: number
+  readonly failed?: boolean
+}): FinishedSpan => {
+  sequence++
+  const id = sequence.toString(16).padStart(16, '0')
+  return {
+    name: `op ${options.operation}`,
+    traceId: 'a'.repeat(32),
+    spanId: id,
+    parentSpanId: undefined,
+    startTimeNanos: BigInt(options.startedAt) * 1_000_000n,
+    endTimeNanos: BigInt(options.startedAt + options.durationMs) * 1_000_000n,
+    attributes: new Map([['operation.id', options.operation]]),
+    status: options.failed === true ? 'error' : 'ok',
+  }
+}
+
+/** Spans written through the store's exporter, flushed when its scope closes: the same path a traced process uses. */
+const seeded = (spans: ReadonlyArray<FinishedSpan>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const store = yield* makeTraceStore()
+      for (const span of spans) store.exporter.export(span)
+    }),
+  )
+
+const reader = () => makeKernel([makeTracingPlugin({ store: {} }), chatPlugin])
+
+describe('analytics.operations', () => {
+  it.effect('reports calls, failures, failure rate and the nearest-rank p50/p95 per operation, and no payload', () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      yield* seeded([
+        // Ten calls of one operation, one millisecond apart in length, two of them failed.
+        ...Array.from({ length: 10 }, (_, index) =>
+          spanOf({ operation: 'chat.invoke', startedAt: now - 60_000 + (index + 1) * 1_000, durationMs: index + 1, failed: index === 4 || index === 9 }),
+        ),
+        ...Array.from({ length: 4 }, (_, index) => spanOf({ operation: 'usage.record', startedAt: now - 40_000 + (index + 1) * 1_000, durationMs: 2 })),
+        // An operation no loaded plugin declares any more, and a span that names none: kept and skipped respectively.
+        spanOf({ operation: 'gone.operation', startedAt: now - 30_000, durationMs: 3 }),
+        { ...spanOf({ operation: 'ignored', startedAt: now - 20_000, durationMs: 1 }), attributes: new Map([['prompt', 'secret prompt text']]) },
+      ])
+      const kernel = yield* reader()
+      const { operations } = yield* kernel.invoke(analyticsOperations, {})
+      assert.deepStrictEqual(operations, [
+        { operationId: 'chat.invoke', plugin: 'chat', calls: 10, failures: 2, failureRate: 0.2, p50Ms: 5, p95Ms: 10 },
+        { operationId: 'usage.record', plugin: 'usage', calls: 4, failures: 0, failureRate: 0, p50Ms: 2, p95Ms: 2 },
+        { operationId: 'gone.operation', plugin: null, calls: 1, failures: 0, failureRate: 0, p50Ms: 3, p95Ms: 3 },
+      ])
+      assert.notInclude(JSON.stringify(operations), 'secret prompt text')
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('narrows to one plugin, keeps the busiest first up to the limit, and windows by since', () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      yield* seeded([
+        ...Array.from({ length: 10 }, (_, index) => spanOf({ operation: 'chat.invoke', startedAt: now - 60_000 + (index + 1) * 1_000, durationMs: index + 1 })),
+        ...Array.from({ length: 4 }, (_, index) => spanOf({ operation: 'usage.record', startedAt: now - 40_000 + (index + 1) * 1_000, durationMs: 2 })),
+        spanOf({ operation: 'gone.operation', startedAt: now - 30_000, durationMs: 3 }),
+      ])
+      const kernel = yield* reader()
+      const byPlugin = yield* kernel.invoke(analyticsOperations, { plugin: 'usage' })
+      assert.deepStrictEqual(
+        byPlugin.operations.map(row => [row.operationId, row.calls]),
+        [['usage.record', 4]],
+      )
+      const limited = yield* kernel.invoke(analyticsOperations, { limit: 2 })
+      assert.deepStrictEqual(
+        limited.operations.map(row => row.operationId),
+        ['chat.invoke', 'usage.record'],
+      )
+      // Only the calls that started after the cutoff: the ten chat calls are older than it.
+      const windowed = yield* kernel.invoke(analyticsOperations, { since: now - 45_000 })
+      assert.deepStrictEqual(
+        windowed.operations.map(row => [row.operationId, row.calls]),
+        [
+          ['usage.record', 4],
+          ['gone.operation', 1],
+        ],
+      )
+    }).pipe(Effect.provide(services())),
+  )
+})
