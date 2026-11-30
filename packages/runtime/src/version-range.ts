@@ -55,6 +55,13 @@ const bump = (partial: PartialVersion): Version => {
 
 const isFull = (partial: PartialVersion): boolean => partial.patch !== undefined
 
+/**
+ * The version a partial `<` comparator excludes: the same numbers, omitted parts filled with 0, marked `-0`, the
+ * lowest prerelease. npm's partial-comparator rule, already used by `bump` and `caretUpper`: the beta of the
+ * excluded release sorts above the bound instead of inside it.
+ */
+const excluded = (partial: PartialVersion): Version => lower(partial, '0')
+
 /** `^`: the same major for `1+x`, the same minor for `0.m+`, the same patch for `0.0.p`. */
 const caretUpper = (partial: PartialVersion): Version => {
   const major = partial.major ?? 0
@@ -84,7 +91,7 @@ const desugar = (op: RangeOp, partial: PartialVersion): ReadonlyArray<Comparator
     ]
   if (op === '>') return [{ op: isFull(partial) ? '>' : '>=', v: isFull(partial) ? lower(partial, partial.pre) : bump(partial) }]
   if (op === '>=') return [{ op: '>=', v: lower(partial, partial.pre) }]
-  if (op === '<') return [{ op: '<', v: lower(partial, partial.pre) }]
+  if (op === '<') return [{ op: '<', v: isFull(partial) ? lower(partial, partial.pre) : excluded(partial) }]
   return [{ op: isFull(partial) ? '<=' : '<', v: isFull(partial) ? lower(partial, partial.pre) : bump(partial) }]
 }
 
