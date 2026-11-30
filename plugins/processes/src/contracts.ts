@@ -93,6 +93,36 @@ export class ProcessRequestInvalid extends Schema.TaggedError<ProcessRequestInva
   hint: Schema.String,
 }) {}
 
+/** Why a move refused to park, restore or restart a process: every reason names the one next step. */
+export const ScratchBlockReason = Schema.Literals([
+  'undeclared',
+  'not-restartable',
+  'no-recipe',
+  'readiness-failed',
+  'start-failed',
+  'manifest-mismatch',
+  'path-refused',
+  'port-missing',
+  'too-large',
+])
+export type ScratchBlockReason = typeof ScratchBlockReason.Type
+
+/** Why a move refused to park, restore or restart a process, with the one next step that unblocks it. */
+export class ScratchBlocked extends Schema.TaggedError<ScratchBlocked>()('ScratchBlocked', {
+  name: Schema.String,
+  reason: ScratchBlockReason,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A move epoch older than the one this installation holds: a stale source, or a retry that names a finished move. */
+export class ScratchStale extends Schema.TaggedError<ScratchStale>()('ScratchStale', {
+  name: Schema.String,
+  epoch: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** What the supervisor may report; every tag has a `hint`, so a failure reaches the caller with a recovery path. */
 export const DaemonError = Schema.Union([ProcessNotFound, ProcessStartFailed, ProcessSignalFailed, ProcessStorageFailure, ProcessRequestInvalid])
 export type DaemonError = typeof DaemonError.Type
@@ -109,6 +139,8 @@ export const ProcessesError = Schema.Union([
   ProcessRequestInvalid,
   ProcessControlFailure,
   SupervisorUnavailable,
+  ScratchBlocked,
+  ScratchStale,
 ])
 export type ProcessesError = typeof ProcessesError.Type
 
@@ -230,4 +262,161 @@ export const processesShutdown = defineOperation({
   error: ProcessesError,
 })
 
-export const processOperations = [processesStart, processesList, processesLogs, processesFollow, processesStop, processesRestart, processesShutdown] as const
+/**
+ * How a managed process's own state follows it to another machine, or why it cannot be moved at all. `restartable` is
+ * declared with a recipe and its data paths, and is started again from that recipe only; `discardable` is stopped and
+ * thrown away on purpose (its paths are shown, never copied); `blocking` — the default for anything undeclared — needs
+ * the service to finish or a verified adapter before anything moves.
+ */
+const scratchKinds = ['restartable', 'discardable', 'blocking'] as const
+
+const ScratchKind = Schema.Literals(scratchKinds)
+type ScratchKind = typeof ScratchKind.Type
+
+/** How a restored service says it is up: the named port it answers on, and how long a restore waits for it. */
+const ScratchReadiness = Schema.Struct({
+  /** The key in the `ports` a restore allocates; the service must accept a TCP connection on it. */
+  port: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  /** How long a restore waits. Default 20 s. */
+  withinMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))),
+})
+
+/**
+ * How to start the service again on another machine: the only thing a move is allowed to run. It is deliberately
+ * narrow — a command, a relative cwd, an environment and one readiness port — so a restore never executes a
+ * setup script or a shell the descriptor did not name.
+ */
+const ScratchRecipe = Schema.Struct({
+  command: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4000)),
+  /** The cwd inside the restored root. Default the root itself. */
+  cwd: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(400))),
+  /** Environment for the restored service, merged over the supervisor's. */
+  env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  readiness: ScratchReadiness,
+})
+
+/**
+ * What one managed process declares about its own state. A relative path is resolved against the workspace the process
+ * ran in; an absolute path, a `..` segment or a symlink out of it is refused, so a declaration can never copy the home
+ * directory.
+ */
+export const ScratchDescriptor = Schema.Struct({
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  kind: ScratchKind,
+  /** The app's own durable data: saved with the checkpoint and restored beside the service. */
+  data: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(1024)))),
+  /** What a move throws away on purpose: shown by a park, never copied. */
+  discard: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(1024)))),
+  /** How to start it again: only a `restartable` descriptor with one may be restored. */
+  recipe: Schema.optionalKey(ScratchRecipe),
+})
+export type ScratchDescriptor = typeof ScratchDescriptor.Type
+
+/** A parked process: its group is gone on the source and its declared data is saved off it, hash by hash. */
+const ScratchPark = Schema.Struct({
+  name: Schema.String,
+  epoch: Schema.String,
+  /** Bumped by every park, so a later restore or route can fence an earlier one. */
+  generation: Schema.Int,
+  kind: ScratchKind,
+  /** The process group is gone: nothing of it runs on the source any more. */
+  stopped: Schema.Boolean,
+  /** Where the saved data lives on this installation. */
+  checkpoint: Schema.String,
+  files: Schema.Int,
+  bytes: Schema.Int,
+  /** Declared paths a move leaves behind, and the ones it never copies. */
+  excluded: Schema.Array(Schema.String),
+})
+
+/** A verified restore: the data matched its manifest byte for byte and the declared recipe answered on its port. */
+const ScratchRestore = Schema.Struct({
+  name: Schema.String,
+  epoch: Schema.String,
+  generation: Schema.Int,
+  /** The root the service runs in on the target. */
+  root: Schema.String,
+  /** The port the readiness probe first answered on. */
+  port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
+  files: Schema.Int,
+  /** When readiness first answered. */
+  readyAt: Schema.Int,
+})
+
+/** One process's declaration and where it stands: the record a route is allowed to trust. */
+export const ScratchEntry = Schema.Struct({
+  descriptor: ScratchDescriptor,
+  /** The workspace the declared paths are relative to. */
+  base: Schema.String,
+  /** The move epoch in flight, and the generation that fences it. */
+  epoch: Schema.NullOr(Schema.String),
+  generation: Schema.Int,
+  park: Schema.NullOr(ScratchPark),
+  restore: Schema.NullOr(ScratchRestore),
+})
+export type ScratchEntry = typeof ScratchEntry.Type
+
+export const processesScratchDeclare = defineOperation({
+  id: 'processes.scratchDeclare',
+  kind: 'mutation',
+  description: `Declares how a managed process's own state follows it to another machine: \`restartable\` with the data paths to save and the recipe that starts it again, \`discardable\` with what a move throws away, or \`blocking\` when its state cannot be carried at all. Refuses an absolute path, a \`..\` segment and a path reached through a symlink out of the workspace. ${mutates}`,
+  input: ScratchDescriptor,
+  output: ScratchEntry,
+  error: ProcessesError,
+})
+
+export const processesScratchPark = defineOperation({
+  id: 'processes.scratchPark',
+  kind: 'mutation',
+  description: `Parks a process before it moves: stops its whole group, waits until nothing of it runs, then saves its declared data under this installation's checkpoints with one sha256 per file and a manifest. An undeclared or \`blocking\` process is refused rather than stopped: it must finish or supply a verified adapter first. ${mutates}`,
+  input: Schema.Struct({
+    name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    /** The move epoch this park belongs to; a second park of the same process needs a new one. */
+    epoch: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    /** Grace period for the group to stop. Default 5 s. */
+    timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60_000 }))),
+  }),
+  output: ScratchPark,
+  error: ProcessesError,
+})
+
+export const processesScratchRestore = defineOperation({
+  id: 'processes.scratchRestore',
+  kind: 'mutation',
+  description: `Restores a parked process into a new root: writes its saved data, checks every sha256 against the manifest, starts it from its declared recipe under the same move epoch and waits until its readiness port answers. Nothing runs that the descriptor did not name, and a mismatch or an unanswered readiness port stops it again instead of reporting a move. ${mutates}`,
+  input: Schema.Struct({
+    name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    /** The epoch of the park this restores: an older or newer one is refused. */
+    epoch: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    /** The absolute root the service runs in on the target. */
+    root: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024)),
+    /** The ports allocated on the target; the recipe's readiness port names one of them. */
+    ports: Ports,
+  }),
+  output: ScratchRestore,
+  error: ProcessesError,
+})
+
+export const processesScratchList = defineOperation({
+  id: 'processes.scratchList',
+  kind: 'query',
+  description:
+    "Every declared process's scratch: its kind, data and discard paths, recipe, and the park and restore it went through, with the generation that fences an older move. Read-only; this is what a portal move trusts before it changes a route.",
+  input: Schema.Struct({}),
+  output: Schema.Array(ScratchEntry),
+  error: ProcessesError,
+})
+
+export const processOperations = [
+  processesStart,
+  processesList,
+  processesLogs,
+  processesFollow,
+  processesStop,
+  processesRestart,
+  processesShutdown,
+  processesScratchDeclare,
+  processesScratchPark,
+  processesScratchRestore,
+  processesScratchList,
+] as const

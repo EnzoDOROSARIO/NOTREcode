@@ -20,6 +20,7 @@ import { scanOsc } from '@maocode/inbox/osc'
 import { leftoversDisown, leftoversOwn, ownerOf } from '@maocode/leftovers'
 import type { Attention } from './attention.ts'
 import { readLogFrom, readLogTail } from './log.ts'
+import { movableScratchContributions } from './movable-scratch.ts'
 import { portEnvironment, type SupervisorClient } from './supervisor/client.ts'
 
 type ProcessStatus = (typeof processStatuses)[number]
@@ -45,6 +46,8 @@ export interface ProcessDependencies {
   readonly followPollMs: number
   /** Records who started a process, so its terminal notifications reach them. Absent: notifications are only stripped. */
   readonly attention?: Attention | undefined
+  /** Where a moved process's declarations live: `<home>/processes/scratch`. */
+  readonly scratchDirectory: string
 }
 
 const byteLength = (text: string) => new TextEncoder().encode(text).length
@@ -56,7 +59,7 @@ const withoutEscapes = (text: string) => scanOsc(text)
  * The `processes.*` implementations: each one resolves what the supervisor needs (cwd, port environment), then talks to
  * the supervisor. Logs are read straight from the file the supervisor appends to, so a follow costs one small read.
  */
-export const processContributions = ({ client, followPollMs, attention }: ProcessDependencies) =>
+export const processContributions = ({ client, followPollMs, attention, scratchDirectory }: ProcessDependencies) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -128,6 +131,58 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
         ),
       )
 
+    /**
+     * One start under the supervisor: the one path `processes.start` and a scratch restore share, so a restored
+     * service is owned, tracked and logged exactly like the one it replaces.
+     */
+    const startProcess = (request: {
+      readonly name: string
+      readonly command: string
+      readonly cwd: string
+      readonly env: Readonly<Record<string, string>>
+      readonly ports: Readonly<Record<string, number>>
+      readonly restart?: RestartPolicy | undefined
+    }) =>
+      Effect.gen(function* () {
+        const restart: RestartPolicy = request.restart ?? { policy: 'never', maxRestarts: 3 }
+        const env = { ...request.env, ...portEnvironment(request.ports) }
+        const started = yield* client.call({
+          op: 'start',
+          input: { name: request.name, command: request.command, cwd: request.cwd, env, ports: request.ports, restart },
+          output: Process,
+          timeoutMs: startTimeoutMs,
+        })
+        if (attention !== undefined) yield* attention.track({ name: started.name, log: started.log })
+        // Who asked for it: the ledger is what lists this process once that owner is gone (leftovers kind `owned`).
+        const invocation = yield* CurrentInvocation
+        const at = yield* Clock.currentTimeMillis
+        yield* invoke(leftoversOwn, {
+          kind: 'process',
+          key: started.name,
+          title: started.name,
+          detail: `${started.command} in ${started.cwd}`,
+          owner: ownerOf({ invocation, test: false, at }),
+          pid: started.pid,
+          command: started.command,
+        }).pipe(Effect.ignore)
+        return started
+      })
+
+    /** One stop under the supervisor: the group goes and the record with its log stays; shared with a park. */
+    const stopProcess = (name: string, timeoutMs?: number | undefined) =>
+      Effect.gen(function* () {
+        const stopped = yield* client.call({
+          op: 'stop',
+          input: { name, timeoutMs: timeoutMs ?? defaultStopGraceMs },
+          output: Process,
+          timeoutMs: startTimeoutMs,
+        })
+        // Nothing outlives its owner here any more: the record goes with the process it named.
+        yield* invoke(leftoversDisown, { id: `owned:process/${name}` }).pipe(Effect.ignore)
+        if (attention !== undefined) yield* attention.forget(name)
+        return stopped
+      })
+
     const contributions: ReadonlyArray<Contribution> = [
       contribute(processesStart).impl({
         name: 'supervisor',
@@ -137,27 +192,7 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
             const cwd = yield* resolveCwd(input)
             const ports = input.ports ?? {}
             const restart: RestartPolicy = { policy: input.restart?.policy ?? 'never', maxRestarts: input.restart?.maxRestarts ?? 3 }
-            const env = { ...input.env, ...portEnvironment(ports) }
-            const started = yield* client.call({
-              op: 'start',
-              input: { name: input.name, command: input.command, cwd, env, ports, restart },
-              output: Process,
-              timeoutMs: startTimeoutMs,
-            })
-            if (attention !== undefined) yield* attention.track({ name: started.name, log: started.log })
-            // Who asked for it: the ledger is what lists this process once that owner is gone (leftovers kind `owned`).
-            const invocation = yield* CurrentInvocation
-            const at = yield* Clock.currentTimeMillis
-            yield* invoke(leftoversOwn, {
-              kind: 'process',
-              key: started.name,
-              title: started.name,
-              detail: `${started.command} in ${started.cwd}`,
-              owner: ownerOf({ invocation, test: false, at }),
-              pid: started.pid,
-              command: started.command,
-            }).pipe(Effect.ignore)
-            return started
+            return yield* startProcess({ name: input.name, command: input.command, cwd, env: input.env ?? {}, ports, restart })
           }),
       }),
 
@@ -191,19 +226,7 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
       contribute(processesStop).impl({
         name: 'supervisor',
         strength: 'default',
-        run: input =>
-          Effect.gen(function* () {
-            const stopped = yield* client.call({
-              op: 'stop',
-              input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
-              output: Process,
-              timeoutMs: startTimeoutMs,
-            })
-            // Nothing outlives its owner here any more: the record goes with the process it named.
-            yield* invoke(leftoversDisown, { id: `owned:process/${input.name}` }).pipe(Effect.ignore)
-            if (attention !== undefined) yield* attention.forget(input.name)
-            return stopped
-          }),
+        run: input => stopProcess(input.name, input.timeoutMs),
       }),
 
       contribute(processesRestart).impl({
@@ -232,5 +255,24 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
           }),
       }),
     ]
-    return contributions
+
+    // A process's own state, carried to another machine: declare it, park it, restore it (see movable-scratch.ts). It
+    // starts and stops through the same two helpers, so a restored service is supervised like any other.
+    const scratch = yield* movableScratchContributions({
+      runtime: {
+        record: get,
+        stop: (name: string) => stopProcess(name),
+        start: (request: {
+          readonly name: string
+          readonly command: string
+          readonly cwd: string
+          readonly env: Readonly<Record<string, string>>
+          readonly ports: Readonly<Record<string, number>>
+        }) => startProcess({ ...request, restart: { policy: 'never', maxRestarts: 0 } }),
+        directory: scratchDirectory,
+      },
+      fs,
+      path,
+    })
+    return [...contributions, ...scratch]
   })

@@ -71,8 +71,11 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
     operations: processOperations,
     setup: Effect.gen(function* () {
       const home = yield* resolveHome(options.home)
+      const path = yield* Path.Path
+      // Where a declared process's scratch lives: beside the supervisor state, so a restart finds the same declarations.
+      const scratchDirectory = path.join(home, 'processes', 'scratch')
       // The ownership ledger the process kind reads for each record's owner (processes.start writes it).
-      const owners = makeOwners({ fs: yield* FileSystem.FileSystem, path: yield* Path.Path, home })
+      const owners = makeOwners({ fs: yield* FileSystem.FileSystem, path, home })
       const client = yield* makeSupervisorClient({
         home,
         requestTimeoutMs: options.requestTimeoutMs,
@@ -84,9 +87,17 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       yield* client.attach.pipe(Effect.ignore)
       // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
       if (options.terminalNotifications === false)
-        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100 })), ...processLeftovers({ owners }), processUi]
+        return [
+          ...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })),
+          ...processLeftovers({ owners }),
+          processUi,
+        ]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
-      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention })), ...processLeftovers({ owners }), processUi]
+      return [
+        ...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })),
+        ...processLeftovers({ owners }),
+        processUi,
+      ]
     }),
   })
