@@ -15,6 +15,28 @@ const hasGit = await Effect.runPromise(FileSystem.FileSystem.use(fs => fs.exists
 
 const inThread = (thread: string): Invocation => agent('agent:coder', { scope: { thread }, correlationId: thread })
 
+/** One git command in `cwd`, with no user config read and the exit code asserted. */
+const gitRun = (cwd: string, ...args: ReadonlyArray<string>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const handle = yield* spawner.spawn(ChildProcess.make(git, args, { cwd, stdin: 'ignore', env: { GIT_CONFIG_GLOBAL: '/dev/null' }, extendEnv: true }))
+      const [code] = yield* Effect.all([handle.exitCode, Stream.runDrain(handle.stdout), Stream.runDrain(handle.stderr)], { concurrency: 'unbounded' })
+      assert.strictEqual(Number(code), 0, args.join(' '))
+    }),
+  )
+
+/** A one-commit repository at `at` holding `README.md` with `content`. */
+const makeRepository = (at: string, content: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(path.join(at, 'README.md'), content)
+    yield* gitRun(at, 'init', '-q', '-b', 'main')
+    yield* gitRun(at, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '.')
+    yield* gitRun(at, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'docs')
+  })
+
 /** A temp root with a docs directory, a database file, a project (cwd for instructions) and a clones folder. */
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -124,20 +146,7 @@ describe('references: operations', () => {
       Effect.gen(function* () {
         const paths = yield* fixture
         const fs = yield* FileSystem.FileSystem
-        const run = (cwd: string, ...args: ReadonlyArray<string>) =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-              const handle = yield* spawner.spawn(
-                ChildProcess.make(git, args, { cwd, stdin: 'ignore', env: { GIT_CONFIG_GLOBAL: '/dev/null' }, extendEnv: true }),
-              )
-              const [code] = yield* Effect.all([handle.exitCode, Stream.runDrain(handle.stdout), Stream.runDrain(handle.stderr)], { concurrency: 'unbounded' })
-              assert.strictEqual(Number(code), 0, args.join(' '))
-            }),
-          )
-        yield* run(paths.docs, 'init', '-q', '-b', 'main')
-        yield* run(paths.docs, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '.')
-        yield* run(paths.docs, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'docs')
+        yield* makeRepository(paths.docs, '# docs\n')
         yield* Effect.gen(function* () {
           const kernel = yield* makeKernel([referencesPlugin({ clonesDirectory: paths.clones, home: paths.root, git })])
           const saved = yield* kernel.invoke(referencesSave, { name: 'upstream', source: `file://${paths.docs}`, ref: 'main' })
@@ -150,6 +159,47 @@ describe('references: operations', () => {
         }).pipe(Effect.provide(node({ filename: paths.database })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,
+  )
+
+  // Spawns git (init, two commits, four clones): a few seconds on a loaded machine.
+  it.live.skipIf(!hasGit)(
+    'leaves the previous clone usable when a replacement fails, then replaces it and cleans up the staging directory',
+    () =>
+      Effect.gen(function* () {
+        const paths = yield* fixture
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* makeRepository(paths.docs, '# docs\n')
+        const clone = `${paths.clones}/upstream`
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([referencesPlugin({ clonesDirectory: paths.clones, home: paths.root, git })])
+          yield* kernel.invoke(referencesSave, { name: 'upstream', source: `file://${paths.docs}`, ref: 'main' })
+          yield* kernel.invoke(referencesAttach, { name: 'upstream', threadId: 't1' })
+          // A second commit, so a replacement that goes through is visible in the checkout's bytes.
+          yield* fs.writeFileString(path.join(paths.docs, 'README.md'), '# docs v2\n')
+          yield* gitRun(paths.docs, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-am', 'v2')
+          // A first clone that fails leaves no name and no staging directory behind.
+          const never = yield* Effect.flip(kernel.invoke(referencesSave, { name: 'gone', source: `file://${paths.docs}`, ref: 'no-such-branch' }))
+          assert.strictEqual(never._tag, 'CloneFailed')
+          assert.deepStrictEqual(yield* fs.readDirectory(paths.clones), ['upstream'])
+          // Replacing it with a clone that fails keeps the old checkout, its record and its attachment.
+          const failed = yield* Effect.flip(kernel.invoke(referencesSave, { name: 'upstream', source: `file://${paths.docs}`, ref: 'no-such-branch' }))
+          assert.strictEqual(failed._tag, 'CloneFailed')
+          assert.isTrue(yield* fs.exists(path.join(clone, 'README.md')), 'the earlier checkout is still there')
+          assert.strictEqual(yield* fs.readFileString(path.join(clone, 'README.md')), '# docs\n', 'the earlier checkout is still readable')
+          assert.isTrue(yield* fs.exists(path.join(clone, '.git')), 'the earlier checkout is still a git clone')
+          const after = yield* kernel.invoke(referencesList, { threadId: 't1' })
+          assert.deepInclude(after.references[0], { name: 'upstream', source: `file://${paths.docs}`, ref: 'main', path: clone })
+          assert.deepStrictEqual(after.attached, ['upstream'], 'the failed replacement keeps the attachment')
+          assert.deepStrictEqual(yield* fs.readDirectory(paths.clones), ['upstream'], 'no staging directory survives a failure')
+          // The next valid save replaces the checkout and removes what it staged.
+          yield* kernel.invoke(referencesSave, { name: 'upstream', source: `file://${paths.docs}`, ref: 'main' })
+          assert.strictEqual(yield* fs.readFileString(path.join(clone, 'README.md')), '# docs v2\n', 'the replacement is in place')
+          assert.deepStrictEqual(yield* fs.readDirectory(paths.clones), ['upstream'], 'no staging directory survives a success')
+          assert.deepStrictEqual((yield* kernel.invoke(referencesList, { threadId: 't1' })).attached, ['upstream'])
+        }).pipe(Effect.provide(node({ filename: paths.database })))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
   )
 
   it('keeps every input JSON-Schema encodable, so agents and MCP get the operations as tools', () => {
