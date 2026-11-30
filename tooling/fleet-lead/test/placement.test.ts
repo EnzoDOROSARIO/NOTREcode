@@ -77,3 +77,123 @@ describe('where the next agent session goes', () => {
     assert.equal(result.unplaced, 2)
   })
 })
+
+/**
+ * The counts are handed in by a scheduler, so they are external data: a negative, fractional or contradictory reading is a
+ * reading the tool cannot trust. Trusting one costs a host its room and can overfill it, so the affected host alone is
+ * dropped and named — separately from `unknown`, which is a config typo rather than a bad reading.
+ */
+describe('a count the scheduler got wrong', () => {
+  it('drops only the host whose count is negative, and reports it apart from unknown', () => {
+    const result = place({
+      hosts: [host('a', 2), host('b', 2)],
+      active: [
+        { host: 'a', active: -1 },
+        { host: 'b', active: 1 },
+      ],
+      need: 3,
+    })
+    assert.deepEqual(result.assignments, ['b'])
+    assert.equal(result.unplaced, 2)
+    assert.deepEqual(result.invalidCounts, ['a'])
+    assert.deepEqual(result.unknown, [])
+  })
+
+  it('drops a host whose reading is fractional', () => {
+    const result = place({
+      hosts: [host('a', 2), host('b', 2)],
+      active: [
+        { host: 'a', active: 1.5 },
+        { host: 'b', active: 1 },
+      ],
+      need: 2,
+    })
+    assert.deepEqual(result.assignments, ['b'])
+    assert.equal(result.unplaced, 1)
+    assert.deepEqual(result.invalidCounts, ['a'])
+  })
+
+  it('drops a host whose two readings contradict each other', () => {
+    const result = place({
+      hosts: [host('a', 2), host('b', 2)],
+      active: [
+        { host: 'a', active: 0 },
+        { host: 'a', active: 1 },
+        { host: 'b', active: 1 },
+      ],
+      need: 2,
+    })
+    assert.deepEqual(result.assignments, ['b'])
+    assert.equal(result.unplaced, 1)
+    assert.deepEqual(result.invalidCounts, ['a'])
+  })
+
+  it('accepts two identical readings as one, so a repeated probe does not cost the host its room', () => {
+    const result = place({
+      hosts: [host('a', 2)],
+      active: [
+        { host: 'a', active: 1 },
+        { host: 'a', active: 1 },
+      ],
+      need: 2,
+    })
+    assert.deepEqual(result.assignments, ['a'])
+    assert.equal(result.unplaced, 1)
+    assert.deepEqual(result.invalidCounts, [])
+  })
+
+  it('treats a known host already at or past its cap as saturated, not invalid', () => {
+    const result = place({
+      hosts: [host('full', 2), host('over', 2), host('room', 2)],
+      active: [
+        { host: 'full', active: 2 },
+        { host: 'over', active: 5 },
+        { host: 'room', active: 0 },
+      ],
+      need: 3,
+    })
+    assert.deepEqual(result.assignments, ['room', 'room'])
+    assert.equal(result.unplaced, 1)
+    assert.deepEqual(result.invalidCounts, [])
+  })
+
+  it('keeps an omitted count at zero, so a host nobody measured still gets its whole cap', () => {
+    const result = place({ hosts: [host('a', 2)], active: [], need: 3 })
+    assert.deepEqual(result.assignments, ['a', 'a'])
+    assert.equal(result.unplaced, 1)
+    assert.deepEqual(result.invalidCounts, [])
+  })
+
+  it('names an unreadable count once even when the same bad host is reported twice', () => {
+    const result = place({
+      hosts: [host('a', 2), host('b', 2)],
+      active: [
+        { host: 'a', active: -1 },
+        { host: 'a', active: -2 },
+        { host: 'b', active: 0 },
+      ],
+      need: 2,
+    })
+    assert.deepEqual(result.assignments, ['b', 'b'])
+    assert.deepEqual(result.invalidCounts, ['a'])
+  })
+
+  it('never places more than the need, even with every host wide open', () => {
+    const result = place({ hosts: [host('a', 9), host('b', 9)], active: [], need: 2 })
+    assert.equal(result.assignments.length, 2)
+    assert.equal(result.unplaced, 0)
+  })
+
+  /** The caller serializes this object as its whole answer, so every field it gains is part of the published shape. */
+  it('publishes the complete result shape to a JSON caller', () => {
+    const result = place({
+      hosts: [host('a', 2), host('b', 1)],
+      active: [
+        { host: 'a', active: -1 },
+        { host: 'ghost', active: 3 },
+      ],
+      need: 2,
+    })
+    assert.equal(JSON.stringify(result), '{"assignments":["b"],"unplaced":1,"unknown":["ghost"],"invalidCounts":["a"]}')
+  })
+})

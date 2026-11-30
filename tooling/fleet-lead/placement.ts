@@ -26,6 +26,12 @@ export interface Placement {
   readonly unplaced: number
   /** Active counts naming a host the config does not have: a typo or a removed machine, reported rather than ignored. */
   readonly unknown: ReadonlyArray<string>
+  /**
+   * Hosts with a reading the tool could not trust — negative, fractional, or two readings that disagree. The host is left
+   * out of placement entirely, because subtracting a wrong count is how a host gets overfilled; the name is reported so a
+   * scheduler that answers twice can be fixed. Separate from `unknown`: this host exists, its reading does not.
+   */
+  readonly invalidCounts: ReadonlyArray<string>
 }
 
 /** Vibe sessions die with ENOSPC, so a host under this much free disk counts as full (launch-pending.sh, 2026-11-29). */
@@ -42,14 +48,42 @@ const hasDiskRoom = (readings: PlacementInput['freeDisk'], host: string): boolea
 }
 
 export const place = (input: PlacementInput): Placement => {
-  const eligible = input.role === undefined ? input.hosts : input.hosts.filter(host => (host.roles ?? []).includes(input.role ?? ''))
   const known = new Set(input.hosts.map(host => host.name))
-  const unknown = input.active.map(count => count.host).filter(name => !known.has(name))
-  const activeOf = (name: string) => input.active.find(count => count.host === name)?.active ?? 0
-  const remaining = new Map(eligible.map(host => [host.name, host.sessions - activeOf(host.name)]))
+  const unknown: Array<string> = []
+  const invalidCounts: Array<string> = []
+  const readings = new Map<string, number>()
+
+  for (const count of input.active) {
+    if (!known.has(count.host)) {
+      if (!unknown.includes(count.host)) unknown.push(count.host)
+      continue
+    }
+    // A count arrives from a scheduler, so it is external data: a whole, non-negative number or nothing.
+    if (!Number.isSafeInteger(count.active) || count.active < 0) {
+      if (!invalidCounts.includes(count.host)) invalidCounts.push(count.host)
+      readings.delete(count.host)
+      continue
+    }
+    const earlier = readings.get(count.host)
+    if (earlier !== undefined && earlier !== count.active) {
+      // Two readings that disagree say the host's count is unknown, not that either reading is right.
+      if (!invalidCounts.includes(count.host)) invalidCounts.push(count.host)
+      readings.delete(count.host)
+      continue
+    }
+    if (!invalidCounts.includes(count.host)) readings.set(count.host, count.active)
+  }
+
+  // A role filter narrows who may run the work; a host outside it still reports its bad reading, since the count is wrong
+  // whatever the filter. Everything downstream reads the validated index, never the raw list.
+  const eligible = input.hosts.filter(host => input.role === undefined || (host.roles ?? []).includes(input.role))
+  const need = Math.max(input.need, 0)
+  const activeOf = (name: string) => readings.get(name) ?? 0
+  // An invalid reading leaves no room to trust, so that host carries no capacity at all rather than a guessed one.
+  const remaining = new Map(eligible.map(host => [host.name, invalidCounts.includes(host.name) ? 0 : host.sessions - activeOf(host.name)]))
   const assignments: Array<string> = []
 
-  for (let index = 0; index < Math.max(input.need, 0); index += 1) {
+  for (let index = 0; index < need; index += 1) {
     const candidate = eligible
       .filter(host => (remaining.get(host.name) ?? 0) > 0 && hasDiskRoom(input.freeDisk, host.name))
       .sort((left, right) => {
@@ -62,5 +96,5 @@ export const place = (input: PlacementInput): Placement => {
     remaining.set(candidate.name, (remaining.get(candidate.name) ?? 0) - 1)
   }
 
-  return { assignments, unplaced: Math.max(input.need, 0) - assignments.length, unknown }
+  return { assignments, unplaced: need - assignments.length, unknown, invalidCounts }
 }
