@@ -21,6 +21,7 @@ export const surfaceFiles = [
   'apps/cli/src/contributed.gen.ts',
   'apps/cli/src/contributed-syntax.gen.ts',
   'apps/cli/src/contributed-loaders.gen.ts',
+  'apps/cli/src/contributed-entries.gen.ts',
   'apps/tui/src/app/screens.gen.ts',
 ] as const
 
@@ -151,9 +152,25 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
     ),
   ).pipe(Effect.map(groups => groups.flat()))
 
+  const seenEntries = new Set<string>()
+  const entries = yield* Effect.forEach(declared, plugin =>
+    Effect.forEach(Object.entries(plugin.manifest.entries ?? {}), ([name, module]) =>
+      Effect.gen(function* () {
+        if (seenEntries.has(name)) return yield* new InvalidSurface({ message: `More than one plugin declares the "${name}" entry; give each its own name.` })
+        seenEntries.add(name)
+        // A package export like a command module's: checked here, never read, so the row names what ships.
+        yield* moduleOf(plugin, module, `the "${name}" entry`)
+        return { name, specifier: `${plugin.pkg.name}${module.slice(1)}` }
+      }),
+    ),
+  ).pipe(Effect.map(groups => groups.flat()))
+
   const rows = commands.map(({ command, plugin }) => ({ ...command, plugin }))
   const syntax = commands.map(({ route, syntax }) => [route, syntax])
   const loaders = commands.map(({ route, specifier, name }) => `  ['${route}', () => import('${specifier}').then(module => module.${name})],`)
+  // One row per `maocode.entries` module, loaded by the name its plugin declared: a host that names the entry writes no
+  // plugin's package, so a build without that plugin has no row instead of an import it cannot resolve.
+  const entryLoaders = entries.map(({ name, specifier }) => `  ['${name}', () => import('${specifier}')],`)
   const screenLoaders = screens.map(
     ({ screen, specifier }) =>
       `  { screen: ${JSON.stringify(screen.screen)}, title: ${JSON.stringify(screen.title)}, slash: ${JSON.stringify(screen.slash)}, operations: ${JSON.stringify(screen.operations)}, load: () => import('${specifier}').then(module => module.default) },`,
@@ -162,6 +179,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
     `${header}import type { PluginCliCommand } from '../../../packages/runtime/src/manifest.ts'\n\n// oxfmt-ignore\nexport const contributedIndex: ReadonlyArray<PluginCliCommand & { readonly plugin: string }> = ${JSON.stringify(rows)}\n`,
     `${header}import type { CliSyntax } from '@maocode/cli-plugin'\n\n// oxfmt-ignore\nexport const contributedSyntax = new Map<string, CliSyntax>(${JSON.stringify(syntax)})\n`,
     `${header}import type { CliCommand } from '@maocode/cli-plugin'\n\nexport const contributedLoaders = new Map<string, () => Promise<CliCommand>>([\n${loaders.join('\n')}\n])\n`,
+    `${header}import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.ts'\n\n// One row per \`maocode.entries\` module a shipped plugin declares, by the name the manifest gives it.\n// oxfmt-ignore\nexport const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([\n${entryLoaders.join('\n')}\n])\n`,
     `${header}import type { ContributedScreen } from '@maocode/cli-plugin/tui'\n\n// oxfmt-ignore\nexport const contributedScreens: ReadonlyArray<ContributedScreen> = [\n${screenLoaders.join('\n')}\n]\n`,
   ] as const
 })

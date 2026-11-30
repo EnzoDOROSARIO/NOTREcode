@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { CompositionImports, type SourceFile } from '../../../tooling/composition/imports.ts'
 import { CompositionWorkspace } from '../../../tooling/composition/workspace.ts'
 
@@ -46,6 +46,25 @@ const crossings = (root: string, files: Effect.Effect<ReadonlyArray<SourceFile>,
     return CompositionImports.cross({ files: sources, context }).map(CompositionImports.describe)
   })
 
+/** The `entries` record of one plugin's manifest: the modules a host may load from it by name. */
+const Manifest = Schema.fromJsonString(
+  Schema.Struct({ maocode: Schema.optionalKey(Schema.Struct({ entries: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })) }),
+)
+
+/** Every `maocode.entries` row the workspace's plugins declare: what the generated table must hold, and no more. */
+const declaredEntries = (root: string) =>
+  Effect.gen(function* () {
+    const plugins = yield* CompositionWorkspace.packages(root)
+    const manifests = yield* Effect.forEach(plugins, plugin => read(root, `${plugin.directory}/package.json`), { concurrency: 'unbounded' })
+    return manifests.flatMap(manifest =>
+      Object.entries(Schema.decodeUnknownSync(Manifest)(manifest.text).maocode?.entries ?? {}).map(([name, module]) => ({
+        file: manifest.path,
+        name,
+        module,
+      })),
+    )
+  })
+
 describe('the bootstrap imports no plugin', () => {
   it.effect('the entry names a library or nothing: the supervisor daemon comes from a generated table', () =>
     Effect.gen(function* () {
@@ -65,6 +84,18 @@ describe('the bootstrap imports no plugin', () => {
     Effect.gen(function* () {
       const root = yield* checkout
       assert.deepStrictEqual(yield* crossings(root, named(root, setup)), [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('the entries table', () => {
+  it.effect('is generated from the manifests: one row per declared entry, each the module its plugin exports', () =>
+    Effect.gen(function* () {
+      const root = yield* checkout
+      const { contributedEntries } = yield* Effect.promise(() => import('../src/contributed-entries.gen.ts'))
+      const declared = yield* declaredEntries(root)
+      assert.isTrue(declared.length > 0, 'a plugin declares an entry (processes declares its supervisor daemon)')
+      assert.deepStrictEqual([...contributedEntries.keys()].toSorted(), declared.map(entry => entry.name).toSorted())
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

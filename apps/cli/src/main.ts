@@ -21,6 +21,28 @@ const titleFromArgs = (args: ReadonlyArray<string>): string => {
   return `mao ${command}`
 }
 
+/** Whether what the `supervisor` entry answered is the daemon this entry runs: one function, `runSupervisor`. */
+const isSupervisor = (module: unknown): module is { readonly runSupervisor: () => void } =>
+  typeof module === 'object' && module !== null && 'runSupervisor' in module && typeof module.runSupervisor === 'function'
+
+/**
+ * `mao __supervisor`: the processes plugin's daemon, loaded by the name its manifest declares (`maocode.entries`) from the
+ * generated table instead of by its package, so this entry names no plugin and a build that ships a different set answers
+ * with a hint rather than an import it cannot resolve. A compiled binary has no source supervisor to spawn, so it runs
+ * the daemon from inside the bundle instead: `mao __supervisor --home <MAOCODE_HOME>`.
+ */
+const startSupervisor = () =>
+  import('./contributed-entries.gen.ts')
+    .then(table => {
+      const load = table.contributedEntries.get('supervisor')
+      if (load === undefined) throw new Error('this build ships no supervisor daemon: no plugin declares the "supervisor" entry')
+      return load()
+    })
+    .then(module => {
+      if (!isSupervisor(module)) throw new Error('the "supervisor" entry answered a module without runSupervisor')
+      module.runSupervisor()
+    })
+
 const bootFailed = (error: unknown) =>
   import('./lkg/boot-failure.ts').then(
     module => module.handleBootFailure(error),
@@ -81,7 +103,7 @@ if (compileCache !== undefined) {
 }
 if (bareVersion) console.log(`mao ${versionLabel}`)
 // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
-// `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead:
-// `mao __supervisor --home <MAOCODE_HOME>` (`@maocode/processes/supervisor/daemon`).
-else if (args[0] === '__supervisor') import('@maocode/processes/supervisor/daemon').then(module => module.runSupervisor()).catch(bootFailed)
+// `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead, by the
+// name the plugin's manifest gives it (`startSupervisor`).
+else if (args[0] === '__supervisor') startSupervisor().catch(bootFailed)
 else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)

@@ -184,6 +184,17 @@ export const PluginManifest = Schema.Struct({
   kind: Schema.optionalKey(Schema.Literals(['typescript', 'stdio', 'wasm', 'lua'])),
   /** `stdio` only: the program and its arguments, relative to the manifest (`["python3", "plugin.py"]`). Default: `[entry]`. */
   command: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /**
+   * Modules a host loads from this plugin by name, as `./`-relative package exports: the CLI's hidden `__supervisor` entry
+   * runs a compiled build's daemon through `supervisor`, so the bootstrap writes the name its manifest declares and never
+   * the plugin's package (`tooling/plugin-surfaces` generates the table, and a build without the plugin has no row).
+   */
+  entries: Schema.optionalKey(
+    Schema.Record(
+      Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/u, { message: 'an entry name is lower-case letters, digits and "-", starting with a letter' })),
+      Schema.String.check(Schema.isPattern(/^\.\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/u, { message: 'an entry module is a "./…" package export' })),
+    ),
+  ),
   /** The name of the entry module's export holding the config Schema (`configSchema`); built-ins pass the Schema itself. */
   config: Schema.optionalKey(Schema.NonEmptyString),
   requires: Schema.optionalKey(
@@ -212,6 +223,13 @@ export const PluginManifest = Schema.Struct({
   tui: Schema.optionalKey(Schema.Array(PluginTuiScreen)),
 })
 export type PluginManifest = typeof PluginManifest.Type
+
+/**
+ * What `maocode.entries` names: the exports of one module a host loads by name, read by that host (the CLI's
+ * `__supervisor` entry runs the processes daemon's `runSupervisor`). A module namespace, not its shape: the module owns
+ * what it exports, and the host checks the one export it runs.
+ */
+export type PluginEntryModule = object
 
 /** One required plugin: `range` is `undefined` when the manifest names the id without a version. */
 export type RequiredPlugin = { readonly id: string; readonly range: string | undefined }

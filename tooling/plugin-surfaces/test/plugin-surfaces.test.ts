@@ -130,7 +130,7 @@ describe('the plugin surface tables', () => {
         { title: 'Health', slash: 'health', operation: 'health.list' },
       )
       const generated = yield* renderPluginSurfaces({ root: scratch, distribution: ships('@fixture/health') })
-      const declared = generated[3]
+      const declared = generated[surfaceFiles.indexOf('apps/tui/src/app/screens.gen.ts')]
       assert.include(declared, 'title: "Health"', 'the palette reads the title from the manifest row')
       assert.include(declared, 'operations: ["health.list"]')
       assert.include(
@@ -138,6 +138,39 @@ describe('the plugin surface tables', () => {
         `load: () => import('@fixture/health/tui/health').then(module => module.default)`,
         'the screen module loads when the screen first opens',
       )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('collect a declared entry by the name its manifest gives it, never the module or its package', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      yield* writePlugin(scratch, 'hello', { id: 'hello', entries: { daemon: './cli/hello' } })
+      const generated = yield* renderPluginSurfaces({ root: scratch, distribution: ships('@fixture/hello') })
+      const entries = generated[surfaceFiles.indexOf('apps/cli/src/contributed-entries.gen.ts')]
+      assert.include(entries, `['daemon', () => import('@fixture/hello/cli/hello')]`, 'the row loads the module when a host asks for it')
+      assert.notInclude(entries, 'export const daemon', 'the host reads the module, the table never imports what it exports')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('refuse an entry module the package does not export or a name two plugins claim, with the fix', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      const unexported = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(unexported, 'hello', { id: 'hello', entries: { daemon: './daemon' } })
+      const first = yield* Effect.exit(renderPluginSurfaces({ root: unexported, distribution: ships('@fixture/hello') }))
+      assert.isTrue(Exit.isFailure(first))
+      assert.include(
+        Exit.isFailure(first) ? Cause.pretty(first.cause) : '',
+        'Export ./daemon in @fixture/hello\'s package.json to register the "daemon" entry.',
+      )
+      const duplicate = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(duplicate, 'one', { id: 'one', entries: { daemon: './cli/hello' } })
+      yield* writePlugin(duplicate, 'two', { id: 'two', entries: { daemon: './cli/hello' } })
+      const second = yield* Effect.exit(renderPluginSurfaces({ root: duplicate, distribution: ships('@fixture/one', '@fixture/two') }))
+      assert.isTrue(Exit.isFailure(second))
+      assert.include(Exit.isFailure(second) ? Cause.pretty(second.cause) : '', 'More than one plugin declares the "daemon" entry')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

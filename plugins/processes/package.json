@@ -31,5 +31,11 @@
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*",
     "@maocode/runs": "workspace:*"
+  },
+  "maocode": {
+    "id": "processes",
+    "entries": {
+      "supervisor": "./supervisor/daemon"
+    }
   }
 }

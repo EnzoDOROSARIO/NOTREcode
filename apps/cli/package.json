@@ -55,7 +55,6 @@
     "@maocode/skills": "workspace:*",
     "@maocode/spaces": "workspace:*",
     "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "@maocode/transport": "workspace:*",
@@ -70,6 +69,7 @@
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.12.0",
     "@maocode/kernel-test": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
     "@playwright/test": "catalog:",
     "rolldown": "catalog:"
   }
