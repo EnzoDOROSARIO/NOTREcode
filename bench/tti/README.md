@@ -99,7 +99,7 @@ return with the real snapshot when the kernel lists them. Seeding the loop from 
 
 The budget is a cold CLI start under 200 ms (`plans/03-harness.md#performance-budgets`); the TUI's first frame and first
 key and the REPL prompt are held to it. Before is `main@origin` `599f19c6b`, after is branch `opus-tui-startup` at
-`bd19aca7` (nine commits, each with its own numbers). What moved:
+`4700ee9c` (each commit carries its own numbers). What moved:
 
 1. `mao tui` started its loop only once a runtime answered (a daemon spawned and attached, or a kernel booted in this
    process): the painted first frame ignored keys for 0.6–1.4 s. The loop now starts right after the paint on a
@@ -109,22 +109,26 @@ key and the REPL prompt are held to it. Before is `main@origin` `599f19c6b`, aft
    eager for every command; the plugin API registration loaded the plugin host the same way.
 3. `repl` and `tui` read the exposed manifest and ran the off-plugin lookup (the 450 KB built-in snapshot) before
    dispatch; bare `mao` built the whole command tree and an ICU collator.
+4. Under `cli.sharedServer: auto` (the default) bare `mao` drew its prompt only once the shared server had spawned,
+   booted the project and attached the terminal. The loop now draws first and attaches, or falls back to the in-process
+   runtime, behind it (`runThinRepl`); what the attach prints lands above the line being edited.
 
 Interleaved A/B on emi (AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3), built bundles (`node apps/cli/build.ts
 --no-binaries`), fresh home per sample, `MAOCODE_SHARED_SERVER=off`, PTY for the prompt and the TUI (the key counts only
 inside a synchronized paint, since before raw mode the pty echoes it itself). Medians, ms:
 
-| Surface                  | Before, load 0.5–0.7 | After¹, load 0.5–0.7 | Before, load 10 | After, load 10 |
-| ------------------------ | -------------------: | -------------------: | --------------: | -------------: |
-| `mao --help`             |                  311 |                  201 |             415 |            303 |
-| `--help` pre-runtime row |                  230 |                  137 |             287 |            168 |
-| bare `mao` prompt        |                  330 |                  252 |             462 |            303 |
-| `mao repl` prompt        |                  306 |                  218 |             463 |            307 |
-| `mao tui` first frame    |                  300 |                  181 |             391 |            210 |
-| `mao tui` key drawn      |                  824 |                  353 |            1083 |            440 |
+| Surface                  | Before | After |
+| ------------------------ | -----: | ----: |
+| `mao --help`             |    310 |   195 |
+| `--help` pre-runtime row |    227 |   130 |
+| bare `mao` prompt        |    322 |   216 |
+| `mao repl` prompt        |    304 |   214 |
+| `mao tui` first frame    |    299 |   177 |
+| `mao tui` key drawn      |    830 |   355 |
 
-¹ `f10bb237`, before the last two commits; at load 12–17 those two took bare `mao` 288 → 241 ms and the pre-runtime
-row 174 → 152 ms, the rest within noise. Low-load runs: 7 samples per side; load 10: 9.
+Load 2.3–3.7, 7 samples per side, `599f19c6b` against `4700ee9c`. Bare `mao` under `cli.sharedServer: auto`, PTY until
+`mao ›`, 5 samples per side, same session: fresh home (it starts the daemon) 1586 → 223 ms; a second terminal on a running
+daemon 384 → 214 ms.
 
 `node bench/tti/tui.ts <entry> 5`, the same bundles back to back at load 8–15 (first frame / key accepted, ms):
 
@@ -137,16 +141,14 @@ row 174 → 152 ms, the rest within noise. Low-load runs: 7 samples per side; lo
 
 In `auto` the key no longer waits for the daemon at all (before: spawn, project boot and attach, ~1.7 s at low load).
 
-Where that leaves the budget on this machine: the TUI's first frame is under 200 ms at low load; `--help`, the REPL
-prompt and bare `mao` sit at 200–250 ms. The rest of the floor is compiling the eager chunks (~100 ms of
-`compileSourceTextModule`, the `effect` barrel is 712 KB of them): Node's compile cache on the bundle measured
-`--help` 200 → 151, `mao repl` 219 → 172, `mao tui` frame 180 → 143 ms (primed once, 7 interleaved runs, load 6–9; the
-cache is 2–8 MB per installation, the first run ~15–25 ms slower). It is `CANDIDATE` in `plans/20-build.md` (an M4
-measurement found no gain), so it is not on by default here.
-
-Not covered: the bare `mao` prompt under the default `cli.sharedServer: auto` still waits for the shared server before it
-draws (`thin-repl.ts`): +85 ms against a warm daemon, ~2.5 s when the first `mao` of a home starts one. Recorded with
-the TUI's fix as the pattern to follow.
+Where that leaves the budget on this machine: the TUI's first frame (177 ms) and `--help` (195 ms) are under 200 ms;
+the bare `mao` and `mao repl` prompts are 14–16 ms over (212–216 ms), in both shared-server modes. The rest of the floor
+is compiling the eager chunks (~100 ms of `compileSourceTextModule`, the `effect` barrel is 712 KB of them): Node's
+compile cache on the bundle measured `--help` 200 → 151, `mao repl` 219 → 172, `mao tui` frame 180 → 143 ms (primed
+once, 7 interleaved runs, load 6–9; the cache is 2–8 MB per installation, the first run ~15–25 ms slower). It is
+`CANDIDATE` in `plans/20-build.md` (an M4 measurement found no gain), so it is not on by default here. Making the REPL
+loop's own modules lazy (`exposed/manifest.ts`, `exposed/plan.ts`) measured no change: they are already eager in the
+CLI's start.
 
 ## Interactive CLI recommendation
 
