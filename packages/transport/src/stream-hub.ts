@@ -34,6 +34,11 @@ interface Entry {
   readonly subscribers: Ref.Ref<ReadonlyArray<Subscriber>>
   /** Closing it interrupts the one fiber reading the source, once the last consumer left. */
   readonly scope: Scope.Closeable
+  /**
+   * Set by the terminal step of the pump: the source ended or failed, so it took no consumer after that. A consumer
+   * attaching later reads a run of its own instead of waiting for elements a finished run will never produce.
+   */
+  readonly terminal: Ref.Ref<boolean>
 }
 
 export interface StreamHubShape {
@@ -74,6 +79,7 @@ export const makeStreamHub = (options: { readonly buffer?: number } = {}): Effec
       Ref.modify(subscribers, list => [undefined, list.filter(subscriber => offer(subscriber)(event))])
 
     const pump = (options: {
+      readonly entry: Entry
       readonly subscribers: Ref.Ref<ReadonlyArray<Subscriber>>
       readonly source: Stream.Stream<SharedElement, WireError>
       readonly operationId: string
@@ -82,53 +88,71 @@ export const makeStreamHub = (options: { readonly buffer?: number } = {}): Effec
         Stream.runForEach(element => fanOut(options.subscribers, { _tag: 'Element', element })),
         Effect.exit,
         Effect.flatMap(exit =>
-          fanOut(options.subscribers, Exit.isSuccess(exit) ? { _tag: 'End' } : { _tag: 'Failure', error: errorOf(options.operationId, exit.cause) }),
+          // Ending the run and retiring its entry is one step under the lock attach uses: a consumer arriving at that
+          // moment either joins a live run or starts its own, never one whose End has already been fanned out.
+          lock.withPermit(
+            Effect.gen(function* () {
+              yield* Ref.set(options.entry.terminal, true)
+              yield* fanOut(options.subscribers, Exit.isSuccess(exit) ? { _tag: 'End' } : { _tag: 'Failure', error: errorOf(options.operationId, exit.cause) })
+            }),
+          ),
         ),
       )
 
+    /** Joins the live run for `key`, or starts one, and answers the entry this subscriber is now on. */
     const attach = (options: {
       readonly key: string
       readonly subscriber: Subscriber
       readonly source: Stream.Stream<SharedElement, WireError>
       readonly operationId: string
-    }) =>
+    }): Effect.Effect<Entry> =>
       Effect.gen(function* () {
         const current = yield* Ref.get(entries)
         const existing = current.get(options.key)
-        if (existing !== undefined) {
+        if (existing !== undefined && !(yield* Ref.get(existing.terminal))) {
           yield* Ref.update(existing.subscribers, list => [...list, options.subscriber])
-          return
+          return existing
         }
         const subscribers = yield* Ref.make<ReadonlyArray<Subscriber>>([options.subscriber])
         const scope = yield* Scope.make()
-        yield* Ref.update(entries, map => new Map(map).set(options.key, { subscribers, scope }))
-        yield* Effect.forkIn(pump({ subscribers, source: options.source, operationId: options.operationId }), scope)
+        const entry: Entry = { subscribers, scope, terminal: yield* Ref.make(false) }
+        // A terminal entry keeps serving the consumers still on it and they retire it when they leave; the key itself
+        // takes the new run now, so their detach can no longer find a replacement entry to remove.
+        yield* Ref.update(entries, map => new Map(map).set(options.key, entry))
+        yield* Effect.forkIn(pump({ entry, subscribers, source: options.source, operationId: options.operationId }), scope)
+        return entry
       })
 
-    const detach = (key: string, subscriber: Subscriber) =>
+    const detach = (key: string, subscriber: Subscriber, entry: Entry) =>
       Effect.gen(function* () {
-        const entry = (yield* Ref.get(entries)).get(key)
-        if (entry === undefined) return
-        const remaining = (yield* Ref.get(entry.subscribers)).filter(kept => kept !== subscriber)
-        yield* Ref.set(entry.subscribers, remaining)
-        if (remaining.length > 0) return
-        yield* Ref.update(entries, map => {
-          const next = new Map(map)
-          next.delete(key)
-          return next
-        })
-        yield* Scope.close(entry.scope, Exit.void)
+        const retired = yield* lock.withPermit(
+          Effect.gen(function* () {
+            const remaining = (yield* Ref.get(entry.subscribers)).filter(kept => kept !== subscriber)
+            yield* Ref.set(entry.subscribers, remaining)
+            if (remaining.length > 0) return false
+            // Only the entry this subscriber was on leaves the index: a terminal one replaced for the same key keeps it.
+            yield* Ref.update(entries, map => {
+              if (map.get(key) !== entry) return map
+              const next = new Map(map)
+              next.delete(key)
+              return next
+            })
+            return true
+          }),
+        )
+        // Closing the scope waits for the pump fiber, which takes the same lock to retire its entry: never hold it here.
+        if (retired) yield* Scope.close(entry.scope, Exit.void)
       })
 
     const subscribe: StreamHubShape['subscribe'] = ({ key, operationId, source, delivered }) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const subscriber: Subscriber = { queue: yield* Queue.bounded<HubEvent, StreamConsumerLagged>(buffer), delivered }
-          yield* lock.withPermit(attach({ key, subscriber, source, operationId }))
+          const entry = yield* lock.withPermit(attach({ key, subscriber, source, operationId }))
           return Stream.fromQueue(subscriber.queue).pipe(
             Stream.takeWhile(event => event._tag !== 'End'),
             Stream.mapEffect(event => (event._tag === 'Element' ? Effect.succeed(event.element) : Effect.fail(event.error))),
-            Stream.ensuring(lock.withPermit(detach(key, subscriber))),
+            Stream.ensuring(detach(key, subscriber, entry)),
           )
         }),
       )
