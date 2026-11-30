@@ -8,7 +8,6 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./options": "./src/options.ts",
-    "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/chip": "./src/ui/chip.ts",
     "./ui/watchtower": "./src/ui/watchtower.ts",
     "./tui/watchtower": "./src/tui/watchtower.ts"
