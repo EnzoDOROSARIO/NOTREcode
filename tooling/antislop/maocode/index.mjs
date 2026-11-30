@@ -178,6 +178,71 @@ const insideEffectResourceScope = (node, context) => {
 
 const isFunctionNode = node => node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression'
 
+const functionTypes = new Set(['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'])
+
+const isFunction = node => node !== undefined && node !== null && functionTypes.has(node.type)
+
+/** The function whose body holds `node`, or `undefined` at module scope. */
+const enclosingFunction = node => {
+  let current = node.parent
+  while (current !== undefined && current !== null) {
+    if (isFunction(current)) return current
+    current = current.parent
+  }
+  return undefined
+}
+
+/** Every name a pattern binds: `{ id }`, `[first, ...rest]`, `value = 1`. */
+const patternNames = (pattern, names) => {
+  if (pattern === undefined || pattern === null) return names
+  switch (pattern.type) {
+    case 'Identifier':
+      names.add(pattern.name)
+      break
+    case 'ObjectPattern':
+      for (const property of pattern.properties) patternNames(property.type === 'RestElement' ? property : property.value, names)
+      break
+    case 'ArrayPattern':
+      for (const element of pattern.elements) patternNames(element, names)
+      break
+    case 'AssignmentPattern':
+      patternNames(pattern.left, names)
+      break
+    case 'RestElement':
+      patternNames(pattern.argument, names)
+      break
+    default:
+      break
+  }
+  return names
+}
+
+/** The names a function binds: its own parameters, and every declaration inside its body (nested functions included). */
+const boundInFunction = fn => {
+  const names = new Set()
+  visit(fn, child => {
+    if (child.type === 'VariableDeclarator') patternNames(child.id, names)
+    else if (isFunction(child)) for (const parameter of child.params) patternNames(parameter, names)
+    else if (child.type === 'CatchClause') patternNames(child.param, names)
+    else if (child.type === 'ClassDeclaration' && child.id !== null) names.add(child.id.name)
+    return false
+  })
+  return names
+}
+
+/** `Schema` reached as the imported binding, or as a member of `import * as effect from 'effect'`. */
+const isSchemaObject = (object, imports) => {
+  if (object?.type === 'Identifier') return (imports.get(object.name) ?? object.name) === 'Schema'
+  if (object?.type === 'MemberExpression' && memberName(object) === 'Schema') return effectNamespaceName(object.object, imports) === '*'
+  return false
+}
+
+/** `Schema.decode*`, `Schema.encode*`, `Schema.is`: the calls that compile a schema into a parser or a printer. */
+const schemaCodecMethod = /^(?:decode\w*|encode\w*|is)$/u
+
+/** A key of a non-computed property is a name in the object, not a reference to a variable of that name. */
+const isPropertyKey = node => node.parent?.type === 'Property' && node.parent.key === node && !node.parent.computed
+
 const objectProperty = (object, name) =>
   object?.type === 'ObjectExpression'
     ? object.properties.find(
@@ -434,6 +499,30 @@ const plugin = {
             const body = node.arguments[0]
             if (!isEffectCall(unwrapExpression(returnedExpression(body)), ['gen'], context)) return
             context.report({ node: body, message: 'Effect.fn already runs a generator; pass function* (params) { … } directly instead of wrapping Effect.gen in an arrow.' })
+          },
+        }
+      },
+    },
+    'no-inline-schema-decode': {
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isOwnedEffectSource(context) || node.callee?.type !== 'MemberExpression') return
+            if (!schemaCodecMethod.test(memberName(node.callee) ?? '')) return
+            const imports = effectImports(context)
+            if (!isSchemaObject(node.callee.object, imports)) return
+            const schema = unwrapExpression(node.arguments[0])
+            if (schema?.type !== 'CallExpression' || schema.callee?.type !== 'MemberExpression') return
+            const constructor = memberName(schema.callee)
+            if (constructor === undefined || !/^[A-Z]/u.test(constructor) || !isSchemaObject(schema.callee.object, imports)) return
+            const fn = enclosingFunction(node)
+            if (fn === undefined) return
+            const bound = boundInFunction(fn)
+            if (visit(schema, child => child.type === 'Identifier' && bound.has(child.name) && !isPropertyKey(child))) return
+            context.report({
+              node,
+              message: `\`Schema.${constructor}(…)\` built inside a function body is compiled on every call: hoist it to a module constant next to the function (leave it inline only when it closes over a per-call value).`,
+            })
           },
         }
       },

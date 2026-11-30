@@ -20,6 +20,7 @@
     "maocode/no-unscoped-timer": "error",
     "maocode/no-cause-dropping-catch": "error",
     "maocode/no-gen-inside-fn": "error",
+    "maocode/no-inline-schema-decode": "error",
     "maocode/no-repeat-over-uncaught-effect": "error",
     "maocode/no-void-then": "error",
     "maocode/effect-span-name-format": "error",
