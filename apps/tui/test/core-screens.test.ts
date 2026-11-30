@@ -18,6 +18,7 @@ const coreScreens = {
   'plugins.ts': 'keep: plugin management is core, symmetric with `mao plugins *`',
   'portals.ts': 'moves to plugins/portals (plugin-first-cli TUI batch)',
   'processes.ts': 'moves to plugins/processes (plugin-first-cli TUI batch)',
+  'setup.ts': 'keep: the harness’s own first-run checklist (`onboarding.status`), symmetric with `mao setup`',
   'spec.ts': 'keep: re-exports the `@maocode/cli-plugin/tui` contract that core and plugin screens implement',
   'team.ts': 'moves to plugins/team (plugin-first-cli TUI batch)',
   'usage.ts': 'moves to plugins/observability (plugin-first-cli TUI batch)',

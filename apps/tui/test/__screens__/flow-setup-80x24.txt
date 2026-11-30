@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ ┌─ Setup · to do · 11 ─────────────────────────────────────────────────────┐ │
+│ │ › ○ Pick a default model                mao config set agent-loop.defau… │ │
+│ │   ○ Choose what agents may do unasked   mao config set approvals.mode a… │ │
+│ │   ○ Connect a model                     optional · mao accounts adopt ·… │ │
+│ │   ○ Start a first thread                optional · mao chat new "What d… │ │
+│ │   ○ Pick a profile                      optional · mao profiles use <na… │ │
+│ │   ○ Make your own profile               optional · mao profiles create … │ │
+│ │   ○ Add an API-key model account        optional · mao plugins configur… │ │
+│ │   ○ Serve this installation and the we… optional · mao serve · Mint the… │ │
+│ │   ✓ Trust this project                  mao trust · Trust the project s… │ │
+│ │   ✓ Network for isolated plugins        mao plugins enable <id> --grant… │ │
+│ │   ✓ Run turns on your subscription      optional · mao setup · A signed… │ │
+│ │                                                                          │ │
+│ │ [s] Skip  [o] Offer again  [u] Use this login twice  [esc] close         │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default              esc close · ↑↓ move · tab section · s Skip
