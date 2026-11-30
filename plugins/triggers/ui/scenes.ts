@@ -1,0 +1,125 @@
+import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+
+/**
+ * The TUI Triggers screen's scenes (`plugins/triggers/src/tui/triggers.ts`, plans/sandbox.md chunk A): no trigger yet, the
+ * read still in flight, a read that failed, and two triggers — one enabled that fired, one disabled that a config file
+ * declares — which the screen lists with their source, their fires and their origin.
+ *
+ * A moment in a capture never moves: `ago` reads `lastFiredAt` against the wall clock, and it clamps a stamp in the future
+ * to `now`, so the fired trigger names a fixed instant far enough ahead that the row keeps saying `now` on every run.
+ */
+
+/** Fixed provenance: neither `createdAt` nor `updatedAt` reaches a row. */
+const created = 1_764_000_000_000
+
+/** Far enough ahead that `ago` clamps it to `now` for as long as this capture is read: the row never counts minutes. */
+const justNow = 4_000_000_000_000
+
+const rateLimit = { max: 30, perSeconds: 3600 }
+
+/** One trigger as `triggers.list` sends it: the source in its own words, and what it fired. */
+const trigger = (input: {
+  readonly id: string
+  readonly name: string
+  readonly type: string
+  readonly summary: string
+  readonly enabled: boolean
+  readonly fires: number
+  readonly lastFiredAt: number | null
+  readonly file: string | null
+}) => ({
+  id: input.id,
+  name: input.name,
+  source: { type: input.type, config: {} },
+  where: [],
+  action: { _tag: 'Wake' as const, threadId: 'thr-nightly' },
+  dedupKey: null,
+  rateLimit,
+  once: false,
+  enabled: input.enabled,
+  origin: input.file === null ? ('api' as const) : ('file' as const),
+  file: input.file,
+  createdBy: 'local',
+  createdAt: created,
+  updatedAt: created,
+  summary: input.summary,
+  fires: input.fires,
+  lastFiredAt: input.lastFiredAt,
+})
+
+const listed = [
+  trigger({
+    id: 'trg-nightly',
+    name: 'nightly sweep',
+    type: 'timer',
+    summary: 'every 60 minutes',
+    enabled: true,
+    fires: 3,
+    lastFiredAt: justNow,
+    file: null,
+  }),
+  trigger({
+    id: 'trg-pr',
+    name: 'pr review',
+    type: 'github.pr',
+    summary: 'PR astahmer/maocode#12',
+    enabled: false,
+    fires: 0,
+    lastFiredAt: null,
+    file: '~/.maocode/triggers.json',
+  }),
+]
+
+/** The terminal pairs itself on connect, so every scene answers that lease too, with a fixed id. */
+const lease = {
+  ok: true as const,
+  output: {
+    _tag: 'Opened' as const,
+    pairing: '33333333-4444-5555-6666-777777777777',
+    expiresAt: created + 300_000,
+    participant: 'owner',
+  },
+}
+
+export default defineScenes({
+  plugin: 'triggers',
+  scenes: [
+    {
+      id: 'triggers-empty',
+      label: 'No trigger yet: the row names both ways to make one',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'triggers.list', reply: { ok: true, output: [] } },
+        { operation: 'tui.pair', reply: lease },
+      ],
+    },
+    {
+      id: 'triggers-loading',
+      label: 'Reading the triggers',
+      state: 'loading',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'tui.pair', reply: lease }],
+    },
+    {
+      id: 'triggers-error',
+      label: 'The read failed',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'triggers.list', reply: { ok: false, error: 'TriggersStorageFailure: database is locked — check the SQLite file' } },
+        { operation: 'tui.pair', reply: lease },
+      ],
+    },
+    {
+      id: 'triggers-populated',
+      label: 'One enabled trigger that fired, and one disabled trigger a config file declares',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'triggers.list', reply: { ok: true, output: listed } },
+        { operation: 'tui.pair', reply: lease },
+      ],
+    },
+  ],
+})
