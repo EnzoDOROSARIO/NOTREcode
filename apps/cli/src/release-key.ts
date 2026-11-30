@@ -19,8 +19,9 @@ import { cliErrors } from './errors.ts'
  * The base64 Ed25519 public key the release workflow signs `SHA256SUMS` with.
  *
  * Needs the owner: this is the placeholder, not a key. `node tooling/release-sign/main.ts keygen` prints a seed (into
- * `secrets.MAOCODE_RELEASE_SIGNING_KEY`) and the public half to paste here in its place. Until it is replaced,
- * `mao upgrade` refuses every release, and says exactly that.
+ * `secrets.MAOCODE_RELEASE_SIGNING_KEY`) and the public half to paste here in its place. Until it is replaced, a
+ * signature can prove nothing, so `mao upgrade` refuses every release — and says why, pointing at `--allow-unsigned`,
+ * which is the one thing that gets past the placeholder (the verdict is reported as unsigned, never as verified).
  */
 const placeholderKey = 'REPLACE-WITH-THE-RELEASE-PUBLIC-KEY'
 
@@ -97,12 +98,14 @@ export const verifyReleaseSums = (input: {
         'not_applied',
       )
     }
-    if (placeholder(publicKey))
+    if (placeholder(publicKey)) {
+      if (input.allowUnsigned) return 'unsigned' as const
       return yield* cliErrors.failure(
         'this mao carries no maocode release key, so no release can be verified (apps/cli/src/release-key.ts holds the placeholder)',
-        'Nothing was installed. `node tooling/release-sign/main.ts keygen` prints the key the release is signed with; the owner pastes its public half into the constant. To install this release anyway, pass `--allow-unsigned`.',
+        "Nothing was installed. To install this release anyway, pass `--allow-unsigned`. The release key is the owner's step: `node tooling/release-sign/main.ts keygen` prints the public half that replaces the placeholder constant, and until it does, every `mao upgrade` on a released binary needs the flag.",
         'not_applied',
       )
+    }
     if (!(yield* signedBy({ sums: input.sums, signature: signature.value, publicKey }))) {
       if (input.allowUnsigned) return 'unsigned' as const
       return yield* cliErrors.failure(
