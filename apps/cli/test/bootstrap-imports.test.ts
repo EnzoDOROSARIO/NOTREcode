@@ -23,15 +23,17 @@ const read = (root: string, name: string): Effect.Effect<SourceFile, unknown, Fi
     return { path: name, text: yield* fs.readFileString(path.join(root, name)) }
   })
 
-/** A group's files: the named ones, or every source of a directory when the group is one. */
-const group = (root: string, files: ReadonlyArray<string>, directory?: string) =>
+/** Every source of one directory, the way a bootstrap folder groups its files. */
+const directory = (root: string, folder: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const entries =
-      directory === undefined ? files : (yield* fs.glob('**/*.ts', { root: path.join(root, directory) })).toSorted().map(name => `${directory}/${name}`)
-    return yield* Effect.forEach(entries, name => read(root, name))
+    const names = (yield* fs.glob('**/*.ts', { root: path.join(root, folder) })).toSorted()
+    return yield* Effect.forEach(names, name => read(root, `${folder}/${name}`))
   })
+
+/** The named files of one group. */
+const named = (root: string, files: ReadonlyArray<string>) => Effect.forEach(files, name => read(root, name))
 
 /** This checkout: the scan reads the tree that holds the test, like every other boundary check. */
 const checkout = Effect.map(Effect.service(Path.Path), path => path.resolve(import.meta.dirname, '..', '..', '..'))
@@ -48,21 +50,21 @@ describe('the bootstrap imports no plugin', () => {
   it.effect('the entry names a library or nothing: the supervisor daemon comes from a generated table', () =>
     Effect.gen(function* () {
       const root = yield* checkout
-      assert.deepStrictEqual(yield* crossings(root, group(root, entry)), [])
+      assert.deepStrictEqual(yield* crossings(root, named(root, entry)), [])
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.effect('the last-known-good path names a library or nothing, so a broken build still falls back', () =>
     Effect.gen(function* () {
       const root = yield* checkout
-      assert.deepStrictEqual(yield* crossings(root, group(root, lastKnownGood, lastKnownGood)), [])
+      assert.deepStrictEqual(yield* crossings(root, directory(root, lastKnownGood)), [])
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.effect('`mao setup` names a library, a contract or an operation by id, never a plugin entry', () =>
     Effect.gen(function* () {
       const root = yield* checkout
-      assert.deepStrictEqual(yield* crossings(root, group(root, setup)), [])
+      assert.deepStrictEqual(yield* crossings(root, named(root, setup)), [])
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

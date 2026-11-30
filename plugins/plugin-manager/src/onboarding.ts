@@ -168,14 +168,6 @@ const isDone = (step: OnboardingStep, output: Schema.Json) => {
   return step.check.anyOf === undefined ? isPresent(value) : step.check.anyOf.some(expected => sameJson(expected, value))
 }
 
-/** Replaces `{{key}}` in every string of a JSON value. */
-const fillTemplate = (value: Schema.Json, answers: Readonly<Record<string, string>>): Schema.Json => {
-  if (typeof value === 'string') return value.replace(/\{\{(\w+)\}\}/gu, (whole, key: string) => answers[key] ?? whole)
-  if (isArray(value)) return value.map(item => fillTemplate(item, answers))
-  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fillTemplate(item, answers)]))
-  return value
-}
-
 /** A `choicesFrom` output: strings as they are, objects by their `id`. */
 const choicesOf = (value: Schema.Json): ReadonlyArray<string> =>
   isArray(value) ? value.flatMap(item => (typeof item === 'string' ? [item] : isRecord(item) && typeof item['id'] === 'string' ? [item['id']] : [])) : []
@@ -315,7 +307,6 @@ export class Onboarding {
   static readonly valueAt = valueAt
   static readonly isPresent = isPresent
   static readonly isDone = isDone
-  static readonly fillTemplate = fillTemplate
   static readonly evaluateStep = evaluateStep
   static readonly stepKey = stepKey
   static readonly essentialFirst = essentialFirst

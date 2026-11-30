@@ -1,4 +1,4 @@
-import { Onboarding, onboardingSkip, onboardingStatus, type OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager'
+import { fillTemplate, onboardingSkip, onboardingStatus, type OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
 import { Effect, Option, Schema, Stdio } from 'effect'
 import { Prompt } from 'effect/cli'
 import { callerOf } from '../caller.ts'
@@ -71,7 +71,7 @@ const runAction = (calls: StepCalls, step: OnboardingStepStatus, answers: Readon
   Effect.gen(function* () {
     const action = step.action
     if (action === null) return { step: keyOf(step), outcome: 'left', message: 'no action: follow the hint' } satisfies StepOutcome
-    const result = yield* Effect.result(calls.invokeEncoded(action.operation, Onboarding.fillTemplate(action.input, answers)))
+    const result = yield* Effect.result(calls.invokeEncoded(action.operation, fillTemplate(action.input, answers)))
     if (result._tag === 'Success')
       return { step: keyOf(step), outcome: 'ran', message: describeRun(action.label, answers, result.success) } satisfies StepOutcome
     const failure = cliErrors.renderError(result.failure)

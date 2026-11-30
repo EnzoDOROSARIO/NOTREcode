@@ -27,11 +27,6 @@
       "reason": "The secrets exposure renders its columns through @maocode/mcp's renderer; a pure formatter that belongs in the core."
     },
     {
-      "file": "apps/cli/src/commands/setup.ts",
-      "specifier": "@maocode/plugin-manager",
-      "reason": "The onboarding operations (Onboarding, onboardingStatus, onboardingSkip) are exported from the plugin's root, not from its contracts subpath: chunk 3 adds them to `@maocode/plugin-manager/contracts`."
-    },
-    {
       "file": "apps/cli/src/context-env.ts",
       "specifier": "@maocode/runs/scope",
       "reason": "RunScope is the context variable a nested `mao` call inherits from the run that spawned it; the tag lives beside the run engine."
