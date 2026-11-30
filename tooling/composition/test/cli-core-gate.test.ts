@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { CompositionImports } from '../imports.ts'
 import { CompositionWorkspace } from '../workspace.ts'
 
 /**
@@ -70,6 +71,36 @@ describe('the plugin set the CLI core names by hand', () => {
           distribution.core.filter(name => plugins.has(name) && !distribution.packages.includes(name)),
           [],
           'a plugin the core names is one the distribution ships',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // reason: reads and parses every CLI source once more (124 files) and reads the distribution's core
+  it.effect(
+    'the CLI reaches a plugin through a generated table, or from a package the distribution calls core',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const allow = yield* CompositionWorkspace.allowlist(root)
+        const context = yield* CompositionWorkspace.context(root)
+        const files = yield* CompositionWorkspace.sources(root)
+        const distribution = yield* fs
+          .readFileString(path.join(root, allow.manifest))
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
+        // A `*.gen.ts` table is the one place a plugin module may be named: a build writes it from the distribution, so a
+        // release with another plugin set has another table and this client is unchanged. Every other file that reaches a
+        // plugin's runtime code names a package the distribution must call core — the plugins a boot cannot defer.
+        const handWritten = files.filter(file => !file.path.endsWith('.gen.ts'))
+        assert.isAbove(handWritten.length, 100, 'the scan reads every hand-written CLI source')
+        assert.deepStrictEqual(
+          CompositionImports.cross({ files: handWritten, context })
+            .filter(crossing => !distribution.core.includes(crossing.packageName))
+            .map(CompositionImports.describe),
+          [],
+          'a hand-written file names a plugin package the distribution does not call core: move the command to the owning plugin (its `maocode.cli` rows and a `./cli/*` module) so a generated table loads it, or record in packages/runtime/distribution.json why the core itself must name it',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
