@@ -1,4 +1,4 @@
-> Status (2026-11-29): **D's first half landed** (`map --fix`); D2 (sorted review pins) and E's timeout scale are open.
+> Status (2026-11-30): **D2's rule landed** (`sorted-pin`); the sort window that marks and sorts the grant lists is open, as is E's timeout scale.
 
 ## Progress
 
@@ -9,15 +9,16 @@
 | C recordings and screenshots | landed | `apps/cli/test/scrub.ts`, `apps/web/test/screenshot-write.ts` |
 | E1 affected tests (amended) | landed | `tooling/land/selection.ts`, `tooling/land/test/selection.test.ts` |
 | **D1 `map --fix`** | **landed 2026-11-29** | `verification/src/scratch/feature-map.ts` (`FeatureMap.fix`, `FeatureMap.todo`, `unwrap`), `node --run map`, `verification/test/feature-map.test.ts`, `verification/test/feature-map-fix.system.test.ts` (a real jj conflict in a scratch repo, resolved by regenerating) |
-| D2 sorted review pins (`// pin:` marker + `sorted-pin` rule + the sort pass) | **open** | nothing: no rule in `tooling/antislop/maocode/index.mjs`, no marker in `packages/runtime/src/exposure.ts` |
+| D2a `sorted-pin` rule | **landed 2026-11-30** | `tooling/antislop/maocode/index.mjs` (`sorted-pin`, `pinnedEntries`, `leadingComments`, `sorter`), fixtures `fixtures/{bad,good}/sorted-pin.ts`, `node --run lint:repo-rules` (17 bad, 13 good) |
+| D2b the sort window (marker + one-time sort of the grant lists) | **open** | nothing marked: no `// pin: sorted` in `packages/runtime/src/exposure.ts` |
 | E2 timeout scale (`MAOCODE_TIMEOUT_SCALE`) | **open** | `vitest.config.ts` has a fixed `testTimeout: 10_000` |
 
-**Resume here (2026-11-29):** D1 landed; the land tool's map gate now has a real fixer (`tooling/land/gates.ts` used to print
-a hint for a command that did not exist). Next, in this order: (1) D2, as its own landing window — sorting
+**Resume here (2026-11-30):** D1 landed, and D2's rule with it; the land tool's map gate now has a real fixer (`tooling/land/gates.ts` used to print
+a hint for a command that did not exist). Next, in this order: (1) D2b, the sort window, as its own landing window — sorting
 `packages/runtime/src/exposure.ts` (348 permission lines) plus the four `remote-coverage.test.ts` lists, `guest-exposure.test.ts`
 and the `no-node-imports.test.ts` lists reorders every grant at once, so it is a conflict magnet itself while stacks are in
-flight, and the rule has no autofix until Oxlint supports one from a JS plugin (check `context.report({ fix })` against the
-installed 1.95 first; if unsupported, the rule reports the offending pair and a person moves it); (2) E2, the timeout scale
+flight (the rule it needs is landed; Oxlint 1.95 does run a JS plugin's autofix when the rule declares `meta.fixable: 'code'`,
+so the window is `oxlint --fix` once the markers are in); (2) E2, the timeout scale
 of §E2, whose load reader must go through `Host`. D1's decisions are at the bottom of this file.
 
 Two findings from D1 worth keeping:
@@ -114,7 +115,7 @@ Yes, with the pnpm *model* (regenerate from source, never merge text), not a jj 
 | A regen | flash-1 | NEW `tooling/regen/{main.ts,generated.ts,README.md}`, `tooling/regen/test/regen.test.ts`; EDIT `package.json` (`regen` script), `docs/src/main.ts` (`reference` mode), `docs/src/reference.ts` (drop count lines), `packages/sdk/src/generate.ts` (one id per line), `docs/reference/*`, `packages/sdk/src/generated/operations.ts`, `.gitignore` + `docs/src/catalog.ts` (catalog.json leaves VCS), `docs/README.md` decision 3, `.github/workflows/ci.yml` (`regen --check`) |
 | B land | flash-2 | NEW `tooling/land/{main.ts,jj.ts,gates.ts,queue.ts,README.md}`, `tooling/land/test/*.test.ts`; EDIT `package.json` (`land` script). Imports `tooling/regen/generated.ts` from A (stub the list if A has not landed) |
 | C recordings | flash-3 | EDIT `apps/cli/test/harness.ts` (`recordOutput`), NEW `apps/cli/test/scrub.ts` + test; NEW `apps/web/test/screenshot-write.ts` shared by `dev-session.ts`, `served-ui.system.test.ts`, `server-clients.system.test.ts`; EDIT `verification/src/scratch/drive.ts` L212; the run-event race fix in the CLI chat renderer (find owner first, see C4) |
-| D pins | flash-4 | EDIT `verification/src/scratch/{feature-map.ts,main.ts}` (`map --fix`), NEW `tooling/antislop/maocode/rules/sorted-pin.yml` (+ fixture), EDIT `.oxlintrc.json` only if the rule lives there; sort pass over `exposure.ts`, `remote-coverage.test.ts`, `guest-exposure.test.ts`, `no-node-imports.test.ts` (sort only, no membership change) |
+| D pins | flash-4 | EDIT `verification/src/scratch/{feature-map.ts,main.ts}` (`map --fix`), the `sorted-pin` rule in `tooling/antislop/maocode/index.mjs` (+ fixtures; landed 2026-11-30), `maocode/sorted-pin` in `.oxlintrc.json` at the sort window; sort pass over `exposure.ts`, `remote-coverage.test.ts`, `guest-exposure.test.ts`, `no-node-imports.test.ts` (sort only, no membership change) |
 | E timeouts + affected tests | after B | EDIT `vitest.config.ts`, NEW `tooling/land/affected.ts`; one helper for per-test timeouts (see E2) |
 
 **Never touch:** `apps/web/src/**`, `VISION.md`, any membership of an exposure group (D sorts, never adds or removes).
@@ -245,10 +246,12 @@ from the registry (they are pure registry data); for an unmapped namespace, appe
 stays a gate, only the typing goes. Do not pad columns (padding makes every widened cell rewrite the whole table); if the
 format check requires padding, compute it in `--fix`.
 
-D2. `sorted-pin` rule (ast-grep in `tooling/antislop/maocode/`): an array literal preceded by a `// pin:` marker comment must be
-sorted within each comment-delimited block. Add the marker and sort `clientOperations`, `adminOperations`, `uiOperations`,
-`guestOperations` (`exposure.ts`), the four lists in `remote-coverage.test.ts`, `guest` in `guest-exposure.test.ts`,
-`adapters`/`processReaders` in `no-node-imports.test.ts`. Pure reorder: test that `new Set(before)` equals `new Set(after)`.
+D2. `sorted-pin` rule (`tooling/antislop/maocode/index.mjs`, an Oxlint JS plugin, not ast-grep): an array or object literal
+whose leading statement carries a `// pin: sorted` comment must be in byte order; the rule names the first pair out of order
+and fixes it with `oxlint --fix` unless a comment inside the span explains an entry (Oxlint 1.95 supports a JS plugin fix
+through `meta.fixable: 'code'`). D2a, the rule, landed 2026-11-30; D2b, the sort window, adds the marker and sorts
+`clientOperations`, `adminOperations`, `uiOperations`, `guestOperations` (`exposure.ts`), the four lists in
+`remote-coverage.test.ts`, `guest` in `guest-exposure.test.ts`, `adapters`/`processReaders` in `no-node-imports.test.ts`. Pure reorder: test that `new Set(before)` equals `new Set(after)`.
 Autofix is the sort.
 
 D3. Classification (the decision table; executor implements only D1, D2):
