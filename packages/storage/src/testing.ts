@@ -1,6 +1,6 @@
 import { Effect, Exit, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { migrate, transaction } from './index.ts'
+import { migrate, type Migration, transaction } from './index.ts'
 
 /**
  * An implementation broke the driver contract outright: the case fails with what it saw, so a driver that is not
@@ -42,6 +42,28 @@ const createTable = (sql: SqlClient.SqlClient) =>
   sql`CREATE TABLE IF NOT EXISTS conformance_items (id INTEGER PRIMARY KEY, label TEXT, amount REAL, bytes BLOB)`.pipe(Effect.asVoid)
 
 /**
+ * A two-migration batch on a table of its own, for the cases that need a batch to stop partway: 001 creates the table
+ * without `IF NOT EXISTS`, so applying it a second time fails loudly instead of hiding a rollback that never happened,
+ * and 002 writes a row before running a statement no schema can run (unless `repair` keeps it to the row). Disposable:
+ * the table belongs to no plugin, and every case runs on a database its caller opened fresh.
+ */
+const migrationBatch = (sql: SqlClient.SqlClient, options: { readonly repair: boolean }): ReadonlyArray<Migration> => [
+  {
+    id: '001-table',
+    run: sql`CREATE TABLE conformance_migrations (id INTEGER PRIMARY KEY, label TEXT)`.pipe(Effect.asVoid),
+  },
+  {
+    id: '002-row',
+    run: options.repair
+      ? sql`INSERT INTO conformance_migrations (id, label) VALUES (${1}, ${'applied'})`.pipe(Effect.asVoid)
+      : sql`INSERT INTO conformance_migrations (id, label) VALUES (${1}, ${'applied'})`.pipe(
+          Effect.andThen(sql`INSERT INTO conformance_absent (id) VALUES (${1})`),
+          Effect.asVoid,
+        ),
+  },
+]
+
+/**
  * What every driver behind `@maocode/storage` must do the same, because plugins write one SQL dialect and rely on
  * migrations, transactions and value types behaving identically: the SQLite drivers (Node, Bun, Durable Objects), an
  * in-memory driver, or a third party's. Run the cases on each driver and require the same observation from all.
@@ -55,6 +77,17 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
         const first = yield* migrate({ plugin: 'conformance', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
         const second = yield* migrate({ plugin: 'conformance', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
         return { first, second }
+      }),
+  },
+  {
+    name: 'a migration batch applies in order, once',
+    run: sql =>
+      Effect.gen(function* () {
+        const migrations = migrationBatch(sql, { repair: true })
+        const first = yield* migrate({ plugin: 'conformance-batch', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        const second = yield* migrate({ plugin: 'conformance-batch', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        const rows = yield* sql`SELECT id FROM conformance_migrations`
+        return { first, second, rows: rows.length }
       }),
   },
   {
