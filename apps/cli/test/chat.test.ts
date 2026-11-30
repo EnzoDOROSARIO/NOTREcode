@@ -149,7 +149,7 @@ describe.concurrent('chat', () => {
 
         // The hint's other path: approve from another shell. That process resumes the turn on the plugins it pinned.
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
-        const runId = /^([0-9a-f-]{36}) +waitingApproval +agent\.turn/m.exec(listed.output)?.[1] ?? ''
+        const runId = /^([0-9a-f-]{8,36}) +waitingApproval +agent\.turn/m.exec(listed.output)?.[1] ?? ''
         assert.notStrictEqual(runId, '', listed.output)
         const rest = dirs.file('rest.json')
         yield* dirs.writeFile(rest, JSON.stringify([{ text: ['Done after approval.'] }]))
