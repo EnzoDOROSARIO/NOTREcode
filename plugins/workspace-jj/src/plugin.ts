@@ -9,6 +9,7 @@ import { makeGit } from './git.ts'
 import { makeJj } from './jj.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { workspaceLeftovers } from './leftovers.ts'
+import { shellTrailerContributions } from './shell-trailers.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
 import { pullRequestPanel } from './ui-metadata.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
@@ -89,6 +90,14 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         environment: Object.assign({}, options.environment, options.git?.environment),
         timeoutMs: options.git?.timeoutMs ?? options.timeoutMs ?? 60_000,
       })
+      const store = makeStore(sql)
+      // The jj config files that tag a commit made in an agent's own shell: one directory per generation, removed with it,
+      // and never inside a workspace, where a commit would snapshot it. A machine that cannot make one keeps every other
+      // workspace operation: only the trailer is off.
+      const trailerConfigs = yield* Effect.acquireRelease(
+        fs.makeTempDirectory({ prefix: 'maocode-shell-trailers-' }).pipe(Effect.orElseSucceed(() => undefined)),
+        directory => (directory === undefined ? Effect.void : fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore)),
+      )
       const pullRequests =
         options.pullRequests === undefined
           ? undefined
@@ -99,7 +108,7 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
             }
       return [
         ...workspaceContributions({
-          store: makeStore(sql),
+          store,
           recipes: makeRecipeStore(sql),
           jj,
           git,
@@ -112,6 +121,8 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
           setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
           pullRequests,
         }),
+        // A command an agent runs itself gets the environment that makes jj stamp its own commit trailer.
+        ...shellTrailerContributions({ store, jj, fs, path, directory: trailerConfigs }),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...workspaceLeftovers,
         ...jjWorkspaceLeftovers({ jj, fs, path }),
