@@ -132,9 +132,22 @@ const writeLedger = (file: string, entries: ReadonlyArray<typeof LedgerRow.Type>
   })
 
 /**
+ * Who started this daemon: the person whose terminal ran the command, named by the login its environment holds (`USER`,
+ * else `LOGNAME`). Never the starter's pid: that process exits as soon as the terminal does, which is the whole point of
+ * a shared server, so a pid owner would read as a gone owner while the daemon still serves. A daemon is started by a
+ * terminal and serves no thread or run, so it records the person and its own pid, and `null` when the environment names
+ * no login (a systemd unit, a bare `env -i`): nobody is claimed then, rather than a guessed identity.
+ */
+const daemonStarter = (host: HostShape) =>
+  Effect.map(host.env, env => {
+    const login = env['USER'] ?? env['LOGNAME']
+    return login === undefined || login.trim() === '' ? null : { id: login.trim(), kind: 'human' }
+  })
+
+/**
  * Records this daemon in the ownership ledger before it serves anything: a daemon a person never started by hand is
- * exactly the process a leftover has to name, and `leftovers.remove` takes its id once it is gone. The owner is the
- * daemon's own pid — nobody is waiting for it — so a scan lists the row only when that pid is dead.
+ * exactly the process a leftover has to name, and `leftovers.remove` takes its id once it is gone. It names the person
+ * whose CLI started it and the daemon's own pid, so a scan lists the row only when that pid is dead.
  */
 const ownDaemon = (options: { readonly home: string; readonly title: string }) =>
   Effect.gen(function* () {
@@ -151,7 +164,7 @@ const ownDaemon = (options: { readonly home: string; readonly title: string }) =
       title: options.title,
       detail: `${daemonCommand(host)} in ${options.home}`,
       startedAt: at,
-      owner: { thread: null, by: null, test: false, pid: host.pid, since: at },
+      owner: { thread: null, by: yield* daemonStarter(host), test: false, pid: host.pid, since: at },
       pid: host.pid,
       command: daemonCommand(host),
       path: null,
