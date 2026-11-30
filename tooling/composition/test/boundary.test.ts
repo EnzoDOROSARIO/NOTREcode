@@ -137,6 +137,31 @@ describe('composition boundary', () => {
     30_000,
   )
 
+  // reason: reads and parses every CLI source once more, for the four specifiers a presentation helper must never be
+  it.effect(
+    'the CLI kebabs, names, renders and reads fields through the core, never through a plugin',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const files = yield* CompositionWorkspace.sources(root)
+        assert.isAbove(files.length, 100, 'the scan reads every CLI source')
+        // `mao mcp serve` is the plugin's own surface, and a generated table names plugin commands by design.
+        const judged = files.filter(file => file.path !== 'apps/cli/src/commands/mcp.ts' && !file.path.endsWith('.gen.ts'))
+        const presentation = new Set(['kebab', 'cli-naming', 'render', 'schema-fields'].map(helper => `@maocode/mcp/${helper}`))
+        assert.deepStrictEqual(
+          judged.flatMap(file =>
+            CompositionImports.of(file)
+              .filter(entry => presentation.has(entry.specifier))
+              .map(entry => `${entry.from}:${entry.line} ${entry.specifier}`),
+          ),
+          [],
+          'import it from @maocode/cli-plugin/<helper>: kebab, cli-naming, render and schema-fields are CLI presentation, not a plugin’s runtime code',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
   // reason: reads the workspace manifests and imports the runtime's registry (every built-in entry module) once
   it.effect(
     'the distribution names the shipped plugin packages, and the registry reads its built-in set from its default profile',
