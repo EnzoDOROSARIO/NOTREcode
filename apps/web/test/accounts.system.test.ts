@@ -106,8 +106,10 @@ describe('Settings › Accounts', () => {
               // Copy writes exactly the line the row shows, and says so.
               const line = yield* Effect.promise(() => page.locator('#accounts-login-claude-1').innerText())
               yield* Effect.promise(() => page.locator('#accounts-copy-claude-1').click())
-              assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText())), line)
+              // The label turns to Copied once the write resolved: reading the clipboard before that races the write.
+              yield* seeText(page, '#accounts-copy-claude-1', 'Copied')
               assert.strictEqual(yield* Effect.promise(() => page.locator('#accounts-copy-claude-1').innerText()), 'Copied')
+              assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText())), line)
 
               assert.isTrue(yield* orderOf(page, '#accounts-copy-claude-1', '#accounts-check-claude-1'), 'Copy precedes Check again in the Tab order')
               assert.strictEqual(yield* Effect.promise(() => page.locator('#accounts-auth-claude-1').getAttribute('data-auth')), 'unchecked')
