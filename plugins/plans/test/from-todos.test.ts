@@ -105,12 +105,13 @@ describe('plans.fromTodos', () => {
       yield* writeTodos(kernel, thread.id)
       const draft: PlanDefinition = yield* kernel.invoke(plansFromTodos, { threadId: thread.id }).pipe(withInvocation(alice))
       const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: draft }).pipe(withInvocation(alice))
-      assert.deepInclude(started, { threadId: thread.id, title: draft.title, state: 'completed', steps: 3 })
-      const detail = yield* kernel.invoke(plansGet, { threadId: thread.id }).pipe(withInvocation(alice))
-      assert.deepStrictEqual(
-        detail.plan?.steps.map(entry => entry.state),
-        ['passed', 'passed', 'passed'],
+      assert.deepInclude(
+        started,
+        { threadId: thread.id, title: draft.title, state: 'waiting', currentStep: draft.steps[0]?.key, steps: 3 },
+        'the started draft parks on its first step until a recorded check proves it',
       )
+      const detail = yield* kernel.invoke(plansGet, { threadId: thread.id }).pipe(withInvocation(alice))
+      assert.strictEqual(detail.plan?.steps[0]?.state, 'waiting')
     }),
   )
 
