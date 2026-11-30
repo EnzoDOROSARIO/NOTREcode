@@ -9,11 +9,11 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Drafts · 2 ───────────────────────────────────────────────────────────────────────────┐              │
+│              │ / filter                                                                               │              │
 │              │ › ▤ A sweep a night 45 characters · seq 0                                              │              │
 │              │   ▤ Parser notes    63 characters · seq 0                                              │              │
 │              │                                                                                        │              │
-│              │                                                                                        │              │
-│              │ [⏎] Read  [n] New draft  [x] Remove twice  [esc] close                                 │              │
+│              │ [⏎] Read  [n] New draft  [x] Remove twice  [/] filter  [esc] close                     │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

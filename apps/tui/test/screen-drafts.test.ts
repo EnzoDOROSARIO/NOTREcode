@@ -67,7 +67,7 @@ describe('the drafts screen', () => {
         assert.include(shown.text, '▤ A sweep a night', 'the most recently edited draft opens the list')
         assert.include(shown.text, '▤ Parser notes')
         assert.include(shown.text, 'characters · seq ', 'each row says how big the draft is and its log position')
-        assert.include(shown.text, '[⏎] Read  [n] New draft  [x] Remove twice  [esc] close', 'every key the screen answers is in the footer')
+        assert.include(shown.text, '[⏎] Read  [n] New draft  [x] Remove twice  [/] filter  [esc] close', 'every key the screen answers is in the footer')
         yield* snapshot('drafts', shown)
 
         // Enter shows the picked draft's text, as `drafts.get` answers it: no CRDT, no bytes, just what it says.

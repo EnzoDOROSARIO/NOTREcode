@@ -36,11 +36,35 @@ const order = (left: Schema.Schema.Type<typeof Draft>, right: Schema.Schema.Type
 const detailOf = (draft: Schema.Schema.Type<typeof Draft>) =>
   [`${draft.characters} characters`, `seq ${draft.seq}`, ...(draft.thread === null ? [] : [`thread ${draft.thread}`])].join(' · ')
 
+/** A hint row: what the list has instead of a draft, and the key that changes that. It carries no id, so no key reads it. */
+const hint = (key: string, label: string, detail: string): ScreenRow => ({ key, label, detail, data: {} })
+
+const draftRows = (drafts: ReadonlyArray<Schema.Schema.Type<typeof Draft>>): ReadonlyArray<ScreenRow> =>
+  drafts.map(draft => ({ key: draft.id, label: `▤ ${draft.title}`, detail: detailOf(draft), data: { draftId: draft.id } }))
+
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const drafts = ScreenSpecs.decode(DraftList, output).drafts.toSorted(order)
   // No draft at all: one row names the key that creates the first one, instead of an empty list whose own keys do nothing.
-  if (drafts.length === 0) return [{ key: 'empty', label: 'No draft yet', detail: 'press n to create one', data: {} }]
-  return drafts.map(draft => ({ key: draft.id, label: `▤ ${draft.title}`, detail: detailOf(draft), data: { draftId: draft.id } }))
+  if (drafts.length === 0) return [hint('empty', 'No draft yet', 'press n to create one')]
+  return draftRows(drafts)
+}
+
+/**
+ * The query's own rows: the same drafts and the same ids, because `drafts.list` applies `search` in storage and before its
+ * `limit`, so a draft past the newest page is reached without reading the page. An answer that holds none says a query
+ * matched nothing, which is not the empty installation's sentence above.
+ */
+const searchRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const drafts = ScreenSpecs.decode(DraftList, output).drafts.toSorted(order)
+  if (drafts.length === 0) return [hint('no-match', 'No draft matches', 'esc clears the filter')]
+  return draftRows(drafts)
+}
+
+/** The id a row's keys act on; a hint row names no draft, so it says what to do instead. */
+const draftIdOf = (row: ScreenRow, verb: 'read' | 'remove'): string => {
+  if (row.key === 'empty') throw new Error(`there is no draft to ${verb} yet: press n to create one`)
+  if (row.key === 'no-match') throw new Error(`no draft matches the filter: press esc to clear it, then pick one`)
+  return keyOf(row)
 }
 
 /** A draft is text: the result view shows the whole body under the line that says where it was read. */
@@ -52,25 +76,25 @@ const documentText = (output: Schema.Json): string => {
 const removedText = (output: Schema.Json): string => `removed ${ScreenSpecs.decode(Removed, output).removed.title}`
 
 /**
- * The shared drafts this installation keeps: `/drafts` lists them, Enter shows the selected draft's text, `n` creates one
+ * The shared drafts this installation keeps: `/drafts` lists them, `/` narrows that same list through `drafts.list`'s own
+ * `search` (so a draft past the newest fifty is one query away), Enter shows the selected draft's text, `n` creates one
  * from the text typed into its form and `x` removes one after a second press, because a removed draft is gone with its
- * log. Co-editing one draft with another person stays where the carets and merges are visible, in the web composer.
+ * log. Every key acts on a filtered row as on any other, by the id the read returned. Co-editing one draft with another
+ * person stays where the carets and merges are visible, in the web composer.
  */
 const draftsScreen: ScreenSpec = {
   id: 'drafts',
   title: 'Drafts',
   slash: 'drafts',
   load: { operation: 'drafts.list', input: () => ({}) },
+  filter: { operation: 'drafts.list', input: query => ({ search: query }), rows: searchRows },
   rows,
   actions: [
     {
       key: 'return',
       label: 'Read',
       operation: 'drafts.get',
-      input: row => {
-        if (row.key === 'empty') throw new Error('there is no draft to read yet: press n to create one')
-        return { draftId: keyOf(row) }
-      },
+      input: row => ({ draftId: draftIdOf(row, 'read') }),
       confirm: false,
       after: 'result',
       format: documentText,
@@ -87,10 +111,7 @@ const draftsScreen: ScreenSpec = {
       key: 'x',
       label: 'Remove',
       operation: 'drafts.remove',
-      input: row => {
-        if (row.key === 'empty') throw new Error('there is no draft to remove yet: press n to create one')
-        return { draftId: keyOf(row), confirm: true }
-      },
+      input: row => ({ draftId: draftIdOf(row, 'remove'), confirm: true }),
       confirm: true,
       after: 'result',
       format: removedText,

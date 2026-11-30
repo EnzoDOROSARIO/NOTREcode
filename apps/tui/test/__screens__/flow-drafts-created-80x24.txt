@@ -4,11 +4,11 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Drafts · 3 ─────────────────────────────────────────────────────────────┐ │
+│ │ / filter                                                                 │ │
 │ │ › ▤ Draft from the terminal, one sweep… 43 characters · seq 0            │ │
 │ │   ▤ A sweep a night                     45 characters · seq 0            │ │
 │ │   ▤ Parser notes                        63 characters · seq 0            │ │
-│ │                                                                          │ │
-│ │ [⏎] Read  [n] New draft  [x] Remove twice  [esc] close                   │ │
+│ │ [⏎] Read  [n] New draft  [x] Remove twice  [/] filter  [esc] close       │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │
