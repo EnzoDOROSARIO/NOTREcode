@@ -98,6 +98,7 @@ describe('local profile', () => {
               'plans',
               'handoff',
               'reviews',
+              'workflows',
               'agent-mail',
               'thread-notify',
               'skills',
