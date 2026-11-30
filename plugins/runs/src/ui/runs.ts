@@ -24,7 +24,8 @@ import { RunSummary, runsList } from '../contracts.ts'
  * URL key (`trace`, `apps/web/src/web/url-state.ts`), never through `location`: the shell owns the address bar.
  *
  * One read keeps its reason and adds one step (golden rule 4): a list the kernel could not resolve or refused says the
- * runs plugin is off and prints the command that turns it back on, and any other failure points at Refresh.
+ * runs plugin is off and prints the command that turns it back on, any other failure points at Refresh, and a trace
+ * that failed to open names its run so `mao runs show <id>` reads it without the row.
  */
 
 /** The run's newest stored trace, if the tracing plugin kept one: the `trace` URL key the traces view opens. */
@@ -48,6 +49,9 @@ const listStep = (description: string): string =>
   description.startsWith('ResolutionError') || (description.startsWith('OperationDenied') && description.includes('runs.list'))
     ? runsOff
     : 'Refresh to try again'
+
+/** A trace that failed to open still names its run, so the run is read on the CLI without the panel's row in hand. */
+const traceStep = (runId: string): string => `read the run with \`mao runs show ${runId === '' ? '<id>' : runId}\``
 
 export const RunsMessage = UiSchema.TaggedEnum({
   Loaded: { rows: Schema.Array(RunSummary) },
@@ -132,6 +136,8 @@ const RunsModel = Schema.Struct({
   /** The failure exactly as the operation described it, and the one step that follows it. */
   error: Schema.String,
   step: Schema.String,
+  /** The run whose trace is being opened: a trace that fails still names it. */
+  opening: Schema.String,
   busy: Schema.Boolean,
 })
 
@@ -199,19 +205,19 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) =>
 )
 
 export const RunsNoDeps = RunsDef.make({
-  init: $ => $.set({ rows: [], query: '', notice: '', error: '', step: '', busy: false }).run(LoadRuns.make()),
+  init: $ => $.set({ rows: [], query: '', notice: '', error: '', step: '', opening: '', busy: false }).run(LoadRuns.make()),
   update: {
     Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '', step: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, step: listStep(message) }),
     TypedQuery: ($, { value }) => $.evolve({ query: value }),
-    ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '', step: '' }).run(LoadRunTrace.make({ runId })),
+    ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '', step: '', opening: runId }).run(LoadRunTrace.make({ runId })),
     OpenedTrace: ($, { traceId }) => $.evolve({ busy: false, notice: '' }).emit(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: traceId } })),
     TraceAbsent: ($, { runId }) =>
       $.evolve({
         busy: false,
         notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${runId}.)`,
       }),
-    TraceFailed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    TraceFailed: ($, { message }) => $.evolve({ busy: false, error: message, step: traceStep($.model.opening) }),
     Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make()),
   },
   view: (h, model) => {
