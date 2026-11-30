@@ -67,7 +67,10 @@ describe('the landing queue file', () => {
   it('replaces the known paths when a retry names its own', () => {
     const text = 'alpha apps/a.test.ts apps/b.test.ts\nbeta\n'
     const parsed = FleetQueue.parse(FleetQueue.enqueue(text, { workspace: 'alpha', tests: ['apps/c.test.ts'] }))
-    assert.deepEqual(parsed.entries.map(entry => entry.workspace), ['beta', 'alpha'])
+    assert.deepEqual(
+      parsed.entries.map(entry => entry.workspace),
+      ['beta', 'alpha'],
+    )
     assert.deepEqual(parsed.entries[1]?.tests, ['apps/c.test.ts'])
   })
 
