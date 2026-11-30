@@ -36,7 +36,13 @@
  * `/threads` read and kills what it started. No wall-clock assertion lives here or in the test: the numbers are written
  * down, and the test checks that the three milestones arrive in order and that the marker was read in both modes.
  */
-import { Result, Schema } from 'effect'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host } from '@maocode/host'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, type Scope, Stdio, Stream } from 'effect'
+import { sharedServerSlots } from '../src/shared-server/attach.ts'
+import { type ServerFile, ServerFile as ServerFileSchema } from '../src/shared-server/slot.ts'
 
 /** The prompt the REPL draws before its runtime exists (`repl-loop.ts`, `commands/repl.ts`). */
 const promptText = 'mao › '
@@ -137,6 +143,9 @@ export const milestonesOf = (frames: ReadonlyArray<Frame>, workload: Workload): 
   return { promptMs, echoMs, resultMs: result?.atMs ?? null }
 }
 
+/** The transcript a refusal quotes: enough to see what the terminal printed instead of the marker row. */
+const tailOf = (frames: ReadonlyArray<Frame>): string => plain(frames.map(frame => frame.text).join('')).slice(-2_000)
+
 /** Which installation a cell measures. `local` boots its own runtime behind the prompt; `ready` attaches to a daemon. */
 export const modes = ['local', 'ready'] as const
 type Mode = (typeof modes)[number]
@@ -235,7 +244,147 @@ export const parsePlan = (argv: ReadonlyArray<string>, node: string): Result.Res
     } satisfies BenchPlan
   })
 
-/** What one sample measures. Times are milliseconds from the spawn of the terminal, not from the prompt. */
+/** The pty a person would type into: Python allocates it and copies the pipe this process writes, as `test/pty.ts` does. */
+const ptyRunner = 'import os, pty, sys\npty.spawn(["/bin/sh", "-c", sys.argv[1]])\nos._exit(0)\n'
+
+const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
+
+const encoder = new TextEncoder()
+
+/** A platform failure is a refusal with the recipe: an artifact that cannot start measures nothing. */
+const asRefusal = <A, R>(effect: Effect.Effect<A, unknown, R>, what: string): Effect.Effect<A, Refusal, R> =>
+  Effect.mapError(effect, error => (error instanceof BenchRefusal ? error : refused(`${what}: ${error instanceof Error ? error.message : String(error)}`)))
+
+/** A process this bench started, killed and waited for: nothing a sample started outlives it. */
+const stop = (handle: ChildProcessSpawner.ChildProcessHandle) =>
+  handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.andThen(handle.exitCode.pipe(Effect.ignore, Effect.timeoutOption('10 seconds'))))
+
+/**
+ * One CLI in a pty, recorded frame by frame, with a queue for what a person types. The clock starts before the spawn, so
+ * the first frame's offset already carries the process's own startup cost.
+ */
+const terminalOf = (options: { readonly plan: BenchPlan; readonly project: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const started = yield* Clock.currentTimeNanos
+    const frames = yield* Ref.make<ReadonlyArray<Frame>>([])
+    const keys = yield* Queue.unbounded<Uint8Array>()
+    const line = `exec ${quote(options.plan.node)} ${quote(options.plan.mao)} repl`
+    const handle = yield* spawner.spawn(
+      ChildProcess.make('python3', ['-c', ptyRunner, line], {
+        cwd: options.project,
+        env: options.env,
+        extendEnv: true,
+        stdin: 'pipe',
+        killSignal: 'SIGKILL',
+      }),
+    )
+    yield* Stream.fromQueue(keys).pipe(Stream.run(handle.stdin), Effect.forkScoped)
+    const record = (text: string) =>
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeNanos
+        yield* Ref.update(frames, all => [...all, { atMs: Number(at - started) / 1_000_000, text }])
+      })
+    for (const stream of [handle.stdout, handle.stderr]) yield* stream.pipe(Stream.decodeText(), Stream.runForEach(record), Effect.forkScoped)
+    return { handle, frames, type: (text: string) => Queue.offer(keys, encoder.encode(text)) }
+  }).pipe(Effect.mapError(error => refused(`the terminal could not start: ${String(error)}`)))
+
+/** The slot a home's daemon published, once one exists: `server.json` lands last, after the router listens. */
+const slotOf = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = path.join(home, 'servers')
+    const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))
+    const decoded = yield* Effect.forEach(
+      names.filter(name => name !== 'key'),
+      name =>
+        fs.readFileString(path.join(directory, name, 'server.json')).pipe(
+          Effect.map(text => Schema.decodeUnknownOption(Schema.fromJsonString(ServerFileSchema))(text)),
+          Effect.orElseSucceed(() => Option.none<ServerFile>()),
+        ),
+      { concurrency: 'unbounded' },
+    )
+    return decoded.flatMap(Option.toArray)[0]
+  })
+
+/** How to ask a daemon about itself: the slot's address and the token the terminal would have read. */
+type DaemonTarget = { readonly url: string; readonly token: string }
+
+/** Live sessions on a daemon right now, or `undefined` when it does not answer. */
+const sessionsOf = (target: DaemonTarget): Effect.Effect<number | undefined> =>
+  sharedServerSlots.daemonInfo(target).pipe(Effect.map(Option.map(info => info.sessions)), Effect.map(Option.getOrUndefined))
+
+/**
+ * The daemon a dwelling sample attaches to: started here, adopted only once it answers `server.info`, and killed by the
+ * scope of the sample that started it. Nothing here ever reads the owner's daemon: the home is the caller's scratch one.
+ */
+const startDaemon = (options: { readonly plan: BenchPlan; readonly project: string; readonly home: string }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const handle = yield* spawner.spawn(
+      ChildProcess.make(options.plan.node, [options.plan.mao, 'server', 'run'], {
+        cwd: options.project,
+        // Long idle windows: the sample's own teardown ends the daemon, never a timer inside it.
+        env: {
+          MAOCODE_HOME: options.home,
+          MAOCODE_SHARED_SERVER_IDLE_MS: '600000',
+          MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '600000',
+          MAOCODE_SHARED_SERVER_GRACE_MS: '200',
+        },
+        extendEnv: true,
+        stdin: 'ignore',
+        killSignal: 'SIGKILL',
+      }),
+    )
+    // The daemon's own words: a start that fails says why here, and a refusal quotes them instead of guessing.
+    const printed = yield* Ref.make('')
+    yield* handle.stderr.pipe(
+      Stream.decodeText(),
+      Stream.runForEach(text => Ref.update(printed, seen => (seen + text).slice(-4_000))),
+      Effect.forkScoped,
+    )
+    const adopted = yield* asRefusal(
+      Effect.gen(function* () {
+        // The slot this daemon wrote, not just any slot: a killed daemon leaves its `server.json` behind, and adopting
+        // that file would spend the whole ready cell asking a dead address.
+        const ownPid = Number(handle.pid)
+        const slot = yield* slotOf(options.home).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found !== undefined && found.pid === ownPid }),
+          // A daemon that died while starting answers with its exit and what it printed, not with the clock.
+          Effect.raceFirst(
+            Effect.flatMap(handle.exitCode, code =>
+              Effect.flatMap(Ref.get(printed), text =>
+                Effect.fail(refused(`the daemon exited ${Number(code)} before it published a slot; it printed: ${JSON.stringify(text)}`)),
+              ),
+            ),
+          ),
+          Effect.timeoutOption('120 seconds'),
+        )
+        const published = Option.getOrUndefined(slot)
+        if (published === undefined)
+          return yield* Effect.fail(refused(`the daemon wrote no server.json for pid ${ownPid}; it printed: ${JSON.stringify(yield* Ref.get(printed))}`))
+        const token = yield* fs.readFileString(path.join(options.home, 'servers', `${published.build}-${published.envKey}`, 'token'))
+        const target = { url: published.url, token: token.trim() }
+        // Ready is `server.info` answering, not `server.json` existing: the file a dead daemon left is not a server.
+        const ready = yield* sessionsOf(target).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: sessions => sessions !== undefined }),
+          Effect.timeoutOption('120 seconds'),
+        )
+        if (Option.isNone(ready))
+          return yield* Effect.fail(
+            refused(`the daemon never answered server.info, so it was never ready; it printed: ${JSON.stringify(yield* Ref.get(printed))}`),
+          )
+        return { handle, target }
+      }),
+      'the shared daemon could not be readied',
+    ).pipe(Effect.onError(() => stop(handle)))
+    return adopted
+  })
+
+/** What one sample measured. Times are milliseconds from the spawn of the terminal, not from the prompt. */
 export interface Sample {
   readonly mode: Mode
   readonly promptMs: number
@@ -245,6 +394,142 @@ export interface Sample {
   readonly sessions: number
 }
 
+interface SampleOptions {
+  readonly plan: BenchPlan
+  readonly home: string
+  readonly mode: Mode
+  readonly timeout?: Duration.Input
+}
+
+/**
+ * One sample: the terminal starts, the queued read goes in at once, and the session is read until the marker row lands.
+ * A milestone that never arrives is a refusal with the transcript tail — an unfinished session is not a fast one.
+ */
+const sampleOf = (
+  options: SampleOptions,
+): Effect.Effect<Sample, Refusal, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path | Scope.Scope> =>
+  asRefusal(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const workload = workloadOf(options.plan.marker)
+      const project = yield* fs.realPath(options.plan.project).pipe(Effect.mapError(() => refused(`the project ${options.plan.project} cannot be resolved`)))
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          // A `ready` sample's daemon is up and answering before this terminal starts: attaching to a ready daemon is a
+          // different claim from starting one, and the two must never be reported as one column.
+          const daemon = options.mode === 'ready' ? yield* startDaemon({ plan: options.plan, project, home: options.home }) : undefined
+          if (daemon !== undefined) yield* Effect.addFinalizer(() => stop(daemon.handle))
+          // The `PATH` the terminal needs to find `node` comes from this process: `Host` is the one service that lists
+          // the environment, because Effect has none.
+          const inherited = yield* (yield* Host).env
+          const terminal = yield* terminalOf({
+            plan: options.plan,
+            project,
+            // The `MAOCODE_*` set is what splits a shared-server slot (`shared-server/environment.ts`): the daemon and
+            // the terminal must agree on it, so nothing but the home is set here — the project is the terminal's cwd.
+            env: {
+              HOME: options.home,
+              MAOCODE_HOME: options.home,
+              MAOCODE_SHARED_SERVER: options.mode === 'ready' ? 'attach' : 'off',
+              PATH: inherited['PATH'] ?? '/usr/bin:/bin',
+            },
+          })
+          yield* Effect.addFinalizer(() => stop(terminal.handle))
+          // Queued before the prompt exists: the keys wait in the pty, so this measures prompt → answer, not typing.
+          yield* terminal.type(`${workload.typed}\n`)
+          const settled = yield* Ref.get(terminal.frames).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: frames => milestonesOf(frames, workload).resultMs !== null }),
+            // A terminal that died before answering is a refusal with its exit, not a sample that waits out the clock.
+            Effect.raceFirst(
+              Effect.flatMap(terminal.handle.exitCode, code =>
+                Effect.fail(refused(`${options.mode} · the terminal exited ${Number(code)} before the read answered`)),
+              ),
+            ),
+            Effect.timeoutOption(options.timeout ?? '120 seconds'),
+          )
+          if (Option.isNone(settled)) {
+            const frames = yield* Ref.get(terminal.frames)
+            return yield* Effect.fail(
+              refused(`${options.mode} · the ${workload.typed} read never answered; the terminal printed: ${JSON.stringify(tailOf(frames))}`),
+            )
+          }
+          const milestones = milestonesOf(settled.value, workload)
+          const promptMs = milestones.promptMs
+          const echoMs = milestones.echoMs
+          const resultMs = milestones.resultMs
+          if (promptMs === null || echoMs === null || resultMs === null)
+            return yield* Effect.fail(refused(`${options.mode} · a milestone went missing between the prompt and its answer`))
+          if (resultMs < promptMs || echoMs < promptMs) return yield* Effect.fail(refused(`${options.mode} · the answer was read before the prompt it answers`))
+          // The attachment is the cell's own claim: a terminal that quietly ran in-process here is a `local` boot wearing
+          // the other mode's name, and it would be written down as the cost of attaching to a ready daemon.
+          let sessions = 0
+          if (daemon !== undefined) {
+            // The session is held while the terminal is open, so this is the attach this very sample made.
+            const attached = yield* sessionsOf(daemon.target).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: count => count !== undefined && count > 0 }),
+              Effect.timeoutOption('30 seconds'),
+            )
+            sessions = Option.getOrUndefined(attached) ?? 0
+            if (sessions < 1)
+              return yield* Effect.fail(
+                refused(
+                  `${options.mode} · the terminal never attached: the daemon reported ${sessions} sessions while the read answered; the terminal printed: ${JSON.stringify(tailOf(settled.value))}`,
+                ),
+              )
+          }
+          return { mode: options.mode, promptMs, echoMs, resultMs, sessions }
+        }),
+      )
+    }),
+    `${options.mode} · the sample could not run`,
+  )
+
+/**
+ * The marker thread the read finds: one CLI invocation before any sample, so both modes read the same row and the
+ * seeding cost is in neither of them. `MAOCODE_SHARED_SERVER=off` keeps it out of the daemon a sample is about to use.
+ */
+const seedMarker = (options: {
+  readonly plan: BenchPlan
+  readonly home: string
+}): Effect.Effect<void, Refusal, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope> =>
+  asRefusal(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const child = yield* spawner.spawn(
+        ChildProcess.make(options.plan.node, [options.plan.mao, 'threads', 'new', options.plan.marker], {
+          cwd: options.plan.project,
+          env: { HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_SHARED_SERVER: 'off' },
+          extendEnv: true,
+          stdin: 'ignore',
+          killSignal: 'SIGKILL',
+        }),
+      )
+      const [stdout, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], {
+        concurrency: 2,
+      })
+      if (Number(exitCode) !== 0 || !stdout.includes(options.plan.marker))
+        return yield* Effect.fail(refused(`seeding the marker thread failed (exit ${Number(exitCode)}): ${JSON.stringify(stdout.slice(-500))}`))
+    }),
+    'the marker thread could not be seeded',
+  )
+
+/**
+ * Every sample of one plan: the marker seeded once, then each mode's samples one after another — one at a time on
+ * purpose, since each sample measures a machine on which nothing else from this bench is running.
+ */
+export const measure = (options: {
+  readonly plan: BenchPlan
+  readonly home: string
+}): Effect.Effect<ReadonlyArray<Sample>, Refusal, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path | Scope.Scope> =>
+  Effect.gen(function* () {
+    yield* seedMarker(options)
+    const samples: Array<Sample> = []
+    for (const mode of options.plan.modes)
+      for (let run = 0; run < options.plan.runs; run++) samples.push(yield* sampleOf({ plan: options.plan, home: options.home, mode }))
+    return samples
+  })
+
+/** The p50 and p90 of a column, on the convention `bench/generated-table.ts` uses: a sorted index, never an average. */
 const percentile = (samples: ReadonlyArray<number>, q: number): number => {
   const sorted = [...samples].toSorted((left, right) => left - right)
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN
@@ -303,3 +588,25 @@ export const table = (rows: ReadonlyArray<Row>): string => {
   )
   return [header, ...body].join('\n')
 }
+
+const program = Effect.gen(function* () {
+  const host = yield* Host
+  const argv = yield* (yield* Stdio.Stdio).args
+  const plan = yield* Result.match(parsePlan(argv, host.execPath), {
+    onFailure: refusal => Effect.fail(refusal),
+    onSuccess: Effect.succeed,
+  })
+  const home = (yield* host.env)['MAOCODE_HOME'] ?? ''
+  if (home.length === 0)
+    return yield* Effect.fail(
+      new BenchRefusal({
+        message: 'MAOCODE_HOME is not set, so the samples would run on the owner’s installation',
+        hint: `Point MAOCODE_HOME at a scratch directory before running this bench: MAOCODE_HOME=/tmp/rfo-home ${usage}`,
+      }),
+    )
+  yield* Console.log(`artifact ${plan.mao} behind ${plan.node} · project ${plan.project} · ${plan.runs} samples per mode · marker ${plan.marker}`)
+  const samples = yield* Effect.scoped(measure({ plan, home }))
+  yield* Console.log(table(rowsOf(samples)))
+})
+
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
