@@ -44,6 +44,12 @@ const describe = (error: unknown): string =>
     },
   })
 
+/** A step of a `Steps` action whose earlier attempt already finished it, so this attempt does not run it again. */
+type SkippedStep = { readonly step: number; readonly attempt: number }
+
+/** What a `Steps` action produced, and the steps it skipped because an earlier attempt of the firing ran them. */
+type StepOutcome = { readonly result: Json; readonly skipped: ReadonlyArray<SkippedStep> }
+
 /** The step journal of one firing: what its earlier attempt finished, and where this attempt records its own steps. */
 interface StepJournal {
   /** The attempt this fire makes: 1 for a first fire, n+1 for the retry of a firing that failed n attempts. */
@@ -52,6 +58,10 @@ interface StepJournal {
   readonly done: ReadonlyMap<number, { readonly output: Json; readonly attempt: number }>
   readonly record: (step: { readonly index: number; readonly outcome: 'succeeded' | 'failed'; readonly output: Json }) => Effect.Effect<void>
 }
+
+/** Why a fire did not run some of its steps: they finished in an earlier attempt of the same firing. */
+const skippedReason = (why: string, skipped: ReadonlyArray<SkippedStep>): string =>
+  skipped.length === 0 ? why : `${why}; ${skipped.map(entry => `step ${entry.step} skipped (done in attempt ${entry.attempt})`).join('; ')}`
 
 export interface Pipeline {
   readonly handle: (input: {
@@ -173,11 +183,12 @@ export const makePipeline = (options: {
     context: Json,
     produced: (subject: string) => Effect.Effect<void>,
     journal: StepJournal,
-  ): Effect.Effect<Json, unknown, Kernel> =>
+  ): Effect.Effect<StepOutcome, unknown, Kernel> =>
     action._tag !== 'Steps'
-      ? actStep(trigger, action, context, produced)
+      ? Effect.map(actStep(trigger, action, context, produced), result => ({ result, skipped: [] }))
       : Effect.gen(function* () {
           const outputs: Array<Json> = []
+          const skipped: Array<SkippedStep> = []
           // Steps run in order: each one sees the earlier outputs, so they cannot be batched.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const [index, step] of action.steps.entries()) {
@@ -185,6 +196,7 @@ export const makePipeline = (options: {
             if (finished !== undefined) {
               // A step an earlier attempt succeeded is not run again: its recorded output feeds the steps after it.
               outputs.push(finished.output)
+              skipped.push({ step: index + 1, attempt: finished.attempt })
               continue
             }
             const output = yield* actStep(trigger, step, { ...Template.objectOf(context), steps: outputs }, produced).pipe(
@@ -198,7 +210,10 @@ export const makePipeline = (options: {
             )
             outputs.push(output)
           }
-          return { steps: outputs } satisfies Json
+          return {
+            result: (skipped.length === 0 ? { steps: outputs } : { steps: outputs, skipped }) satisfies Json,
+            skipped,
+          }
         })
 
   const handle: Pipeline['handle'] = input =>
@@ -292,7 +307,7 @@ export const makePipeline = (options: {
       const outcome = yield* act(trigger, trigger.action, context, produced, journal).pipe(withInvocation(invocation), Effect.result)
       const fire: Fire =
         outcome._tag === 'Success'
-          ? { ...base, outcome: 'fired', reason: why, dedupKey, depth, result: outcome.success }
+          ? { ...base, outcome: 'fired', reason: skippedReason(why, outcome.success.skipped), dedupKey, depth, result: outcome.success.result }
           : { ...base, outcome: 'failed', reason: `${why}; the ${trigger.action._tag} action failed: ${describe(outcome.failure)}`, dedupKey, depth }
       const settled = yield* settle(fire)
       if (fire.outcome === 'fired' && trigger.once && mode === 'live') yield* options.disabled(trigger)
