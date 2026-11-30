@@ -11,9 +11,11 @@
     "./notification": "./src/notification.ts",
     "./route": "./src/route.ts",
     "./assets-source": "./src/assets-source.ts",
-    "./embedded-assets": "./src/embedded-assets.ts"
+    "./embedded-assets": "./src/embedded-assets.ts",
+    "./tui/browsers": "./src/tui/browsers.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
@@ -21,5 +23,21 @@
     "@maocode/transport": "workspace:*",
     "effect": "catalog:",
     "uqr": "0.1.3"
+  },
+  "maocode": {
+    "id": "web-app",
+    "tui": [
+      {
+        "screen": "browsers",
+        "title": "Browsers",
+        "slash": "browsers",
+        "module": "./tui/browsers",
+        "operations": [
+          "web.sessions",
+          "web.extend",
+          "web.revoke"
+        ]
+      }
+    ]
   }
 }
