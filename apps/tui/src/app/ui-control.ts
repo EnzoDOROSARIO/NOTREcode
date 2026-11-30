@@ -41,6 +41,9 @@ export class TuiItems {
 
   /** The rows of the open screen, by the screen's own id: what `tui.screen.act` names as `row`. */
   static readonly screen = (id: string): string => `screen:${id}`
+
+  /** The keys of the open screen: what `tui.screen.act` names as `key`, read instead of guessed. */
+  static readonly screenKeys = 'screen.keys'
 }
 
 /** The overlay the terminal has open, as an id: the palette, a screen, the keys. `None` is no overlay at all. */
@@ -53,6 +56,20 @@ const screenOf = (model: Model): string =>
 
 const rows = (list: string, ids: ReadonlyArray<string>, selected?: string | null) =>
   ids.map(id => (selected === undefined ? { id, list } : { id, list, selected: id === selected }))
+
+/**
+ * The keys of the open screen, by the key it answers: a driver reads them off the frame instead of guessing from the
+ * screen's pixels, and the action waiting on its second press is the selected one, so what an act armed is visible too.
+ */
+const screenKeys = (screen: Extract<Model['overlay'], { readonly _tag: 'Screen' }>) => {
+  const spec = ScreenRegistry.of(screen.id)
+  if (spec === undefined) return []
+  return rows(
+    TuiItems.screenKeys,
+    spec.actions.map(action => action.key),
+    screen.confirming?.action ?? null,
+  )
+}
 
 /**
  * The rows of the open screen, by the key it answers: a driver names one to act on it (`tui.screen.act`) and reads back the
@@ -96,7 +113,7 @@ const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
       TuiItems.pastes,
       model.pastes.map((_, index) => String(index)),
     ),
-    ...(model.overlay._tag === 'Screen' ? screenRows(model.overlay) : []),
+    ...(model.overlay._tag === 'Screen' ? [...screenKeys(model.overlay), ...screenRows(model.overlay)] : []),
   ],
   composerLength: model.composer.text.length,
   islands: { 'tui.composer': { caret: model.composer.caret, anchor: model.composer.anchor ?? null } },
