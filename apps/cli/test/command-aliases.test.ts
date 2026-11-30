@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { aliasTableOf, commandAliases } from '../src/command-aliases.ts'
+import { aliasDerivations, aliasTableOf, commandAliases, declaredAliases, declaredPaths, levelsOf } from '../src/command-aliases.ts'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
@@ -100,6 +100,39 @@ describe('one alias table, built from declarations', () => {
     assert.deepStrictEqual(table.expand(['t', 'l', '--limit', '3']), ['threads', 'list', '--limit', '3'])
     // A word that is no command word at its position ends the walk: it is that command's own argument.
     assert.deepStrictEqual(table.expand(['tool', 'threads.list']), ['tool', 'threads.list'])
+  })
+})
+
+/**
+ * The levels every start reads are a file, not a derivation: `node --run regen` resolves them once
+ * (`tooling/regen/alias-levels.ts` → `command-aliases.gen.ts`) and a boot reads the table. The declarations stay the one
+ * source — what they build and what the file holds are the same levels — and a plugin that adds a command or a letter
+ * without regenerating is a red `regen --check`, never a table that quietly differs from the build.
+ */
+describe('the alias levels are written at build time, read at boot', () => {
+  // Read while this module is evaluated, before any test in this file builds a table of its own.
+  const derivationsAtImport = aliasDerivations.count
+
+  it('the generated levels are exactly what the declarations build', async () => {
+    const { declaredLevels } = await import('../src/command-aliases.gen.ts')
+    assert.deepStrictEqual(declaredLevels, levelsOf({ paths: declaredPaths, declared: declaredAliases({}) }))
+  })
+
+  it('a command and its letter added without regenerating are a stale table: the check has something to fail on', async () => {
+    const { declaredLevels } = await import('../src/command-aliases.gen.ts')
+    const grown = levelsOf({
+      paths: [...declaredPaths, ['inbox', 'archive']],
+      declared: [...declaredAliases({}), { path: 'inbox archive', alias: 'a' }],
+    })
+    assert.notDeepStrictEqual(grown, declaredLevels)
+    // And the extra level is where the command sits, with the letters of its siblings intact.
+    assert.deepStrictEqual(grown.find(level => level.prefix === 'inbox')?.words, [['archive', 'a']])
+  })
+
+  it('importing the module derives no level: boot reads the table instead of building it', () => {
+    assert.strictEqual(derivationsAtImport, 0)
+    assert.isTrue(commandAliases.declared.length > 0)
+    assert.isTrue(commandAliases.declaredOnly.children('').length > 0)
   })
 })
 
