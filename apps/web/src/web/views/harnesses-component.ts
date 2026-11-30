@@ -110,6 +110,17 @@ const styles = {
     paddingInline: 2,
     backgroundColor: 'bg-raised',
   }),
+  planRow: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    borderColor: 'border',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderRadius: 'md',
+    paddingBlock: 1,
+    paddingInline: 1.5,
+  }),
   notice: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'pre-wrap' }),
   machines: css.class({ display: 'flex', flexDirection: 'column', gap: 2, marginBlockStart: '2' }),
 }
@@ -172,6 +183,18 @@ const readPanel = (client: Kernel, options: { readonly refresh: boolean }) =>
     Effect.map(([plan, machines]) => HarnessesMessage.Loaded({ plan, fleet: machines.fleet, fleetError: machines.fleetError })),
     Effect.catch(error => failed(error)),
   )
+
+/** Who installs a CLI, in the person's words: the owner the plan read from the resolved path, never a guess. */
+const ownerLabels = {
+  npm: 'npm',
+  brew: 'Homebrew',
+  nix: 'Nix',
+  binary: 'its standalone installer',
+  manual: 'a manual step',
+} satisfies Record<HarnessUpdateTarget['installOwner'], string>
+
+/** The move one row would make: what it reports now, and what its installer would leave behind. */
+const versionMove = (target: HarnessUpdateTarget) => `${target.fromVersion ?? 'an unread version'} → ${target.targetVersion ?? 'the target version'}`
 
 const outcomeLine = (report: HarnessUpdateReport) =>
   report.outcomes
@@ -353,6 +376,9 @@ const confirmedTargets = (plan: HarnessUpdatePlan, confirming: string) =>
 const confirmBlock = (h: H, model: typeof HarnessesModel.Type, plan: HarnessUpdatePlan) => {
   const targets = confirmedTargets(plan, model.confirming)
   if (targets.length === 0) return null
+  // The rows this confirmation leaves alone, listed beside the ones it changes: their own installer owns them, so the
+  // step a person runs is the whole of what this panel can offer.
+  const staying = plan.targets.filter(target => target.state === 'manual')
   return h.div
     .attr('id', 'harnesses-confirm')
     .class(styles.confirm)
@@ -364,15 +390,46 @@ const confirmBlock = (h: H, model: typeof HarnessesModel.Type, plan: HarnessUpda
             ? `Update ${providerLabels[targets[0]?.provider ?? 'claude']}? This runs one installer on this machine.`
             : `Update ${targets.length} CLIs? This runs one installer per CLI, one at a time.`,
         ),
+      // Every row this press would change: the move, who installs it, the exact argv, and how to undo it.
       ...targets.map(target =>
         h.div
-          .class(styles.facts)
+          .attr('id', `harnesses-confirm-row-${target.provider}`)
+          .class(styles.planRow)
           .children(
-            h.pre.class(styles.argv).children(target.argv.join(' ')),
+            h.div
+              .class(styles.rowHead)
+              .children(
+                h.span.attr('id', `harnesses-confirm-move-${target.provider}`).children(`${providerLabels[target.provider]} ${versionMove(target)}`),
+                h.span.attr('id', `harnesses-confirm-owner-${target.provider}`).class(styles.hint).children(`installed by ${ownerLabels[target.installOwner]}`),
+              ),
+            h.pre.attr('id', `harnesses-confirm-argv-${target.provider}`).class(styles.argv).children(target.argv.join(' ')),
             h.span.class(styles.hint).children(target.effects),
             h.span.class(styles.hint).children(target.rollback),
           ),
       ),
+      staying.length === 0
+        ? null
+        : h.div
+            .attr('id', 'harnesses-confirm-staying')
+            .class(styles.planRow)
+            .children(
+              h.p
+                .class(styles.hint)
+                .children(
+                  staying.length === 1
+                    ? `1 row stays manual: maocode does not drive its installer.`
+                    : `${staying.length} rows stay manual: maocode does not drive their installers.`,
+                ),
+              ...staying.map(target =>
+                h.div
+                  .attr('id', `harnesses-confirm-manual-${target.provider}`)
+                  .class(styles.facts)
+                  .children(
+                    h.span.children(`${providerLabels[target.provider]} · ${ownerLabels[target.installOwner]}`),
+                    h.span.class(styles.hint).children(target.hint),
+                  ),
+              ),
+            ),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedConfirm() })
           .attr('id', 'harnesses-confirm-yes')
