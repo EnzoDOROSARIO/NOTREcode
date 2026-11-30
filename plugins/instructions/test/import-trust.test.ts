@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, Ref, Schema } from 'effect'
-import { type InstructionEntry, type InstructionsOptions, instructionsList, instructionsPlugin, instructionsResolve } from '../src/index.ts'
+import { type InstructionEntry, instructionsList, instructionsResolve } from '../src/contracts.ts'
+import { type InstructionsOptions, instructionsPlugin } from '../src/plugin.ts'
 import { platform, tree } from './fixtures.ts'
 
 /** A trust store the fixture cannot read, which is what a person sees as a corrupt `trust.json`. */
