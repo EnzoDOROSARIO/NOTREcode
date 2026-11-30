@@ -150,14 +150,22 @@ const queryOf = (text: string): string | null => (/^\/[^\s/]*$/u.test(text) ? te
 /** Whether the completion list shows: the composer holds `/word` (no argument yet), it has focus, nothing covers it. */
 const isOpen = (model: Model) => model.overlay._tag === 'None' && model.focus === 'composer' && !model.slash.dismissed && queryOf(model.composer.text) !== null
 
-/** The rows matching what follows the slash: the exact name, names starting with it, then fuzzy matches. */
+/**
+ * The rows matching what follows the slash: the exact name, names starting with it, then fuzzy matches. A loose match
+ * is only offered below a name the typed word names or starts, because Enter runs the picked row: `/traces` on a server
+ * with no `traces` screen is a subsequence of `threads.access`, so it stays an unknown command instead of a row.
+ */
 const rows = (model: Model): ReadonlyArray<SlashRow> => {
-  return rankByLabel(
+  const query = queryOf(model.composer.text) ?? ''
+  const ranked = rankByLabel(
     allRows(model),
-    queryOf(model.composer.text) ?? '',
+    query,
     row => row.name,
     row => row.name,
   )
+  const typed = query.toLowerCase()
+  if (typed === '' || ranked.some(row => row.name.toLowerCase().startsWith(typed))) return ranked
+  return []
 }
 
 /** `/name rest` typed in full: the row it names and its argument. `//text` is a message starting with `/`, not a command. */
