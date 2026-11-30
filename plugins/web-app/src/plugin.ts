@@ -824,7 +824,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
               const at = yield* now
               const found = yield* store.findSession(input.id)
               // An ended session is the implementation's refusal to name, not an approval question.
-              if (found === null) return Verdict.allow
+              if (found === null || found.revokedAt !== null || found.expiresAt <= at) return Verdict.allow
               const proposed = Math.max(found.expiresAt, at + input.days * dayMillis)
               const ceiling = found.createdAt + settings.sessionMaxDays * dayMillis
               return proposed > ceiling
