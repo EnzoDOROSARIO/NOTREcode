@@ -381,6 +381,9 @@ export const adminOperations: ReadonlyArray<string> = [
   // plugin may do; both are @admin, not a default client read. Following the log reads the same output.
   'processes.logs',
   'processes.follow',
+  // Stopping every process and the supervisor they run under is the widest form of the stop above: one call ends all the
+  // work this installation was doing, so it is the owner's.
+  'processes.shutdown',
   'plugins.permissions',
   // Running the project's declared checks executes its commands in the thread's workspace: the same decision as
   // starting a process, above. The Results card's "Run again" is the owner's action.
@@ -429,6 +432,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'devices.confirm',
   'devices.revoke',
   'relay.status',
+  // Pairing this installation into another one makes it that installation's device and hands its operations a paired
+  // peer's reach: the same decision as `devices.pair`, seen from the side joining rather than the side admitting.
+  'relay.pair',
   // Minting a browser login, listing and revoking browser sessions, and the servers this installation signs into: @admin.
   'web.login',
   'web.sessions',
@@ -442,11 +448,13 @@ export const adminOperations: ReadonlyArray<string> = [
   'web.accessRequests',
   'web.approveAccess',
   'web.denyAccess',
-  // The same family through the pairing protocol: an offer mints a device grant, and the requests/decide pair is the
-  // owner admitting a helper. `pairing.accept` stays ungrouped like `mao join`: it runs on the joining machine.
+  // The same family through the pairing protocol: an offer mints a device grant, the requests/decide pair is the owner
+  // admitting a helper, and `pairing.accept` — like `relay.pair` — decides that this machine joins a link, so it is the
+  // owner's too: a `@tools` token must not join this installation to someone else's.
   'pairing.offer',
   'pairing.requests',
   'pairing.decide',
+  'pairing.accept',
   // Who is connected, from which address and host, and which threads they touch: @admin (rule 11).
   'server.clients',
   'server.activity',

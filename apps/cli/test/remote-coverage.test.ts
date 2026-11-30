@@ -292,12 +292,14 @@ describe('remote coverage', () => {
       'devices.revoke',
       'devices.confirm',
       'relay.status',
+      'relay.pair',
       'pairing.offer',
       'pairing.requests',
       'pairing.decide',
+      // Joining a link decides whom this machine trusts as much as admitting a device does. `mao join` itself runs in the
+      // joining machine's own kernel, so it needs no transport grant; a `@tools` token joining one does, and must not.
+      'pairing.accept',
     ])
-    // `mao join` and `pairing.accept` run on the machine that joins another installation, so they stay ungrouped.
-    assert.notInclude(deviceManagement, 'pairing.accept')
     for (const operation of deviceManagement)
       assert.notInclude(exposureOf(['@default']), operation, `${operation} manages who reaches this installation, so @default must not serve it`)
   })
