@@ -1,4 +1,5 @@
 import { definePlugin } from '@maocode/kernel'
+import type { DelegationOptions } from '@maocode/delegation'
 import { Effect, Redacted, Schema } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
@@ -32,6 +33,15 @@ const TriggersConfig = Schema.Struct({
   ).annotate({ description: '`POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`.' }),
 })
 
+/**
+ * `HandbackAdvice.modes`, as a runtime list for the settings registry: its keys and values are the plugin's own modes, so
+ * a mode added there fails `typecheck` here. A built-in entry may not import the plugin's value
+ * (`test/builtin-imports.test.ts`: the boot chunk would pay for the whole plugin whatever entry it enables).
+ */
+const handbackAdviceModes = Object.values({ off: 'off', decide: 'decide' } as const satisfies {
+  readonly [Mode in NonNullable<DelegationOptions['handbackAdvice']>]: Mode
+})
+
 const DelegationConfig = Schema.Struct({
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
   maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))).annotate({
@@ -55,6 +65,20 @@ const DelegationConfig = Schema.Struct({
       }),
     }),
   ).annotate({ description: 'How the children of one agent.delegate call are spaced: each starts once the previous one answered. On by default.' }),
+  /**
+   * What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the
+   * `decide.ask` seam and resumes the child once. Off by default: one judge call per completed child the rule cannot
+   * name, plus the resumed turn.
+   */
+  handbackAdvice: Schema.optionalKey(Schema.Literals(handbackAdviceModes)).annotate({
+    description:
+      'What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the `decide.ask` seam and resumes the child once, or `off`. Off by default (`off`), because it spends tokens on one judge call per completed child the rule cannot name, plus the resumed turn.',
+  }),
+  /** Whether every settled child reaches its coordinator as a `child-settled` context entry. Off by default. */
+  injectSettled: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Describe every child that settled to its coordinator as a `child-settled` entry on `agent.context.inject`, so its next step reads that the child finished. Off by default: it adds prompt tokens at the moment the coordinator wakes, and `delegation.report` already carries the same results.',
+  }),
 })
 
 /**

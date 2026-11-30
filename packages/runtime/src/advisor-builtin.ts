@@ -1,6 +1,16 @@
+import type { AdvisorOptions } from '@maocode/advisor'
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
+
+/**
+ * `AutoConsultMode`, as a runtime list for the settings registry: its keys and values are the plugin's own modes, so a
+ * mode added there fails `typecheck` here. A built-in entry may not import the plugin's value (`test/builtin-imports.test.ts`:
+ * the boot chunk would pay for the whole plugin whatever entry it enables).
+ */
+const autoConsultModes = Object.values({ off: 'off', 'repeated-failure': 'repeated-failure' } as const satisfies {
+  readonly [Mode in NonNullable<AdvisorOptions['autoConsult']>]: Mode
+})
 
 const AdvisorConfig = Schema.Struct({
   /** The model `advisor.ask` calls when its input names none. */
@@ -12,6 +22,19 @@ const AdvisorConfig = Schema.Struct({
   /** Output tokens the advisor may spend on one answer. Default 2000. */
   maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32_000 }))).annotate({
     description: 'Output tokens the advisor may spend on one answer. Default 2000.',
+  }),
+  /**
+   * `repeated-failure` asks the advisor once per turn when the same tool fails twice in a row, and hands its answer to
+   * the next step. Off by default: the consult spends tokens on a second model on its own.
+   */
+  autoConsult: Schema.optionalKey(Schema.Literals(autoConsultModes)).annotate({
+    description:
+      'Ask the advisor once per turn while the same tool keeps failing, and hand its answer to the next step: `repeated-failure`, or `off`. Off by default (`off`), because a consult spends tokens on a second model on its own.',
+  }),
+  /** How long one automatic consult may take before the step hears nothing. Default 30000. */
+  consultTimeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 600_000 }))).annotate({
+    description:
+      'How long one automatic consult may take (100–600000) before the step hears nothing. Default 30000. Only read when `autoConsult` is on. Off by default with it: the consult it bounds spends tokens.',
   }),
 })
 
