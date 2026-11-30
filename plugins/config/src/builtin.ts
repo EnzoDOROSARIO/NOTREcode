@@ -2,7 +2,7 @@ import { builtin, type BuiltinPlugin } from '@maocode/runtime'
 import { Schema } from 'effect'
 
 /** `plugins.builtin.config.config`: read on every export, so a change applies live. */
-export const ConfigPluginSettings = Schema.Struct({
+const ConfigPluginSettings = Schema.Struct({
   shareMaxBytes: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_048_576 })).annotate({
       description: 'Largest export, in share-string characters, that config.export also returns as a pasteable mao1. string.',

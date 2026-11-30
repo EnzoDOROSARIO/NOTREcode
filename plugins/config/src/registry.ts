@@ -11,7 +11,7 @@ type JsonSchema = { readonly [key: string]: Schema.Json }
  * `builtin-config` (the strongest layer holding the plugin's `config` object replaces the others whole).
  */
 /** `installation-first`: the person's own file wins over what a repository suggests (`profile.default`). */
-export type MergeRule = 'override' | 'stricter' | 'concat' | 'builtin-config' | 'installation-first'
+type MergeRule = 'override' | 'stricter' | 'concat' | 'builtin-config' | 'installation-first'
 
 export interface SettingDefinition {
   readonly info: SettingInfo
