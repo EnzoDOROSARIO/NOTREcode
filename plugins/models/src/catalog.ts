@@ -85,6 +85,29 @@ export type SnapshotRow = readonly [
   cachedInputPerMillion: number | null,
 ]
 
+/**
+ * Rows for the models this package's own catalogs offer and models.dev does not carry: the legacy ids an upstream keeps
+ * serving while its pricing page has moved on. They live here and not in `catalog-snapshot.ts`, because
+ * `node --run models:snapshot` rewrites that file from models.dev and a refresh would drop whatever was added to it. A
+ * snapshot row for the same id wins over one of these, so a refreshed models.dev always refreshes these numbers too.
+ * Each is `[id, context window, maximum output, input, output, cached input]` in the units a snapshot row uses, with the
+ * page and the day it was read.
+ */
+const publishedRows: ReadonlyArray<SnapshotRow> = [
+  // https://platform.claude.com/docs/en/about-claude/pricing and .../models/overview (read 2026-11-30):
+  // $15 in / $75 out / $1.50 cache read per million tokens, 200K context, 32K maximum output.
+  ['anthropic/claude-opus-4-1', 200_000, 32_000, 15_000_000, 75_000_000, 1_500_000],
+  // https://platform.openai.com/docs/models/gpt-5-codex (read 2026-11-30, off the current pricing page):
+  // $1.25 in / $10 out / $0.125 cached per million tokens, 400 000 context, 128 000 maximum output.
+  ['openai/gpt-5-codex', 400_000, 128_000, 1_250_000, 10_000_000, 125_000],
+  // https://api-docs.deepseek.com/quick_start/pricing/ (read 2026-11-30) now lists only `deepseek-flash` and
+  // `deepseek-v4-pro`: the legacy ids keep the peak rates `deepseek.ts` recorded from that page on 2026-11-29
+  // ($0.28 / $0.42 / $0.028). Their windows are the ones OpenRouter routes for the same model
+  // (`openrouter/deepseek/deepseek-chat`, 163 840 tokens; `openrouter/deepseek/deepseek-r1-0528`, 32 000 output).
+  ['deepseek/deepseek-chat', 163_840, 16_000, 280_000, 420_000, 28_000],
+  ['deepseek/deepseek-reasoner', 163_840, 32_000, 280_000, 420_000, 28_000],
+]
+
 /** The bundled rows as a catalog. The generator writes all three prices or none. */
 const rowsOfSnapshot = (rows: ReadonlyArray<SnapshotRow>): ReadonlyMap<string, CatalogRow> =>
   new Map(
@@ -200,7 +223,9 @@ const create = (options: CatalogOptions) =>
   Effect.gen(function* () {
     const load = yield* Effect.cached(
       Effect.gen(function* () {
-        const snapshot = rowsOfSnapshot((yield* Effect.promise(() => import('./catalog-snapshot.ts'))).catalogSnapshot.rows)
+        const generated = (yield* Effect.promise(() => import('./catalog-snapshot.ts'))).catalogSnapshot.rows
+        // A published row fills a model models.dev misses; a snapshot row for the same id wins over it.
+        const snapshot = rowsOfSnapshot([...publishedRows, ...generated])
         if (Option.isNone(options.sql)) return snapshot
         const stored = yield* storedRows(options.sql.value)
         return stored.size === 0 ? snapshot : new Map([...snapshot, ...stored])
