@@ -104,6 +104,7 @@
     "@maocode/web-app": "workspace:*",
     "@maocode/web-tools": "workspace:*",
     "@maocode/webmcp": "workspace:*",
+    "@maocode/workflows": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -328,6 +328,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.servers",
   "web.sessions",
   "webmcp.page",
+  "workflows.run",
 ]
 
 export type Text = { readonly _tag: "Text"; readonly text: string }
@@ -556,6 +557,7 @@ export type Island = { readonly _tag: "Island"; readonly module: string }
 export type Frame = { readonly _tag: "Frame"; readonly path: string }
 export type RequestsItem = { readonly id: string; readonly name: string | null; readonly userAgent: string | null; readonly address: string | null; readonly host: string; readonly matchCode: string; readonly createdAt: number; readonly expiresAt: number }
 export type WebExtendOutput = { readonly id: string; readonly participant: Participant2; readonly createdAt: number; readonly lastSeenAt: number | null; readonly expiresAt: number; readonly revokedAt: number | null; readonly userAgent: string | null; readonly address: string | null; readonly idleAt?: number }
+export type StepsItem5 = { readonly id: string; readonly prompt: string; readonly agent?: string; readonly dependsOn?: ReadonlyArray<string> }
 
 export interface ExposedOperations {
   readonly "activity.list": { readonly kind: "query"; readonly input: { readonly since?: string; readonly kinds?: ReadonlyArray<string>; readonly thread?: string; readonly project?: string; readonly level?: "warn" | "error"; readonly limit?: number }; readonly output: { readonly entries: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly at: number; readonly level: "info" | "warn" | "error"; readonly title: string; readonly detail: string | null; readonly thread: string | null; readonly project: string | null; readonly inspect: string | null }>; readonly kinds: ReadonlyArray<{ readonly kind: string; readonly state: "ok" | "unavailable" | "failed" | "withheld"; readonly count: number; readonly message: string | null }> } }
@@ -885,4 +887,5 @@ export interface ExposedOperations {
   readonly "web.servers": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly servers: ReadonlyArray<{ readonly name: string; readonly url: string }> } }
   readonly "web.sessions": { readonly kind: "query"; readonly input: { readonly includeRevoked?: boolean }; readonly output: { readonly sessions: ReadonlyArray<WebExtendOutput> } }
   readonly "webmcp.page": { readonly kind: "query"; readonly input: { readonly origin: string }; readonly output: { readonly allowed: boolean; readonly reason: string; readonly operations: boolean; readonly pageActions: boolean; readonly reads: boolean; readonly surface: Surface; readonly origins: ReadonlyArray<string> } }
+  readonly "workflows.run": { readonly kind: "mutation"; readonly input: { readonly steps: readonly [StepsItem5, ...ReadonlyArray<StepsItem5>]; readonly concurrency?: number }; readonly output: { readonly steps: ReadonlyArray<{ readonly id: string; readonly state: "done" | "failed" | "skipped"; readonly thread: string | null; readonly answer: string | null; readonly reason: string | null }> } }
 }

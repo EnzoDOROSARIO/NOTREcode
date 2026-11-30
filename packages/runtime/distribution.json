@@ -95,6 +95,7 @@
     "@maocode/web-app",
     "@maocode/web-tools",
     "@maocode/webmcp",
+    "@maocode/workflows",
     "@maocode/workspace-jj"
   ],
   "profile": {
@@ -128,6 +129,7 @@
           "carrier-iroh": {},
           "backlog": {},
           "best-of": {},
+          "workflows": {},
           "agent-browser": {},
           "integration-queue": {},
           "cache": {},

@@ -37,6 +37,7 @@ import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
 import { cacheBuiltin } from './cache-builtin.ts'
 import { agentBrowserBuiltin } from './agent-browser-builtin.ts'
 import { bestOfBuiltin } from './best-of-builtin.ts'
+import { workflowsBuiltin } from './workflows-builtin.ts'
 import { handoffBuiltin } from './handoff-builtin.ts'
 import { advisorBuiltin } from './advisor-builtin.ts'
 import { webToolsBuiltin } from './web-tools-builtin.ts'
@@ -684,6 +685,8 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   cacheBuiltin(),
   // Off by default: one batch spends N model turns and N workspaces on one task, and picks nothing on its own.
   bestOfBuiltin(),
+  // On by default: a workflow runs only when someone asks for one, and nothing starts on its own.
+  workflowsBuiltin(),
   // Off by default: a thread browser is a process and machine time the installation chooses to spend, and the isolation
   // the plan owes (OS sandbox, egress and portal grants) is not proven. It observes threads.archive and threads.purge.
   agentBrowserBuiltin(),

@@ -80,6 +80,7 @@ type PluginModules = {
   '@maocode/web-app': typeof import('@maocode/web-app')
   '@maocode/web-tools': typeof import('@maocode/web-tools')
   '@maocode/webmcp': typeof import('@maocode/webmcp')
+  '@maocode/workflows': typeof import('@maocode/workflows')
 }
 
 /** A plugin package the core may load: one key of the generated table. */
@@ -163,6 +164,7 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/web-app': () => import('@maocode/web-app'),
   '@maocode/web-tools': () => import('@maocode/web-tools'),
   '@maocode/webmcp': () => import('@maocode/webmcp'),
+  '@maocode/workflows': () => import('@maocode/workflows'),
 }
 
 /** One plugin package's root module, loaded only when the built-in entry that needs it is enabled. */
