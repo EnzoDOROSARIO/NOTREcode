@@ -54,8 +54,9 @@ export const codexProbe: Check = {
 }
 
 /**
- * The repository path of the opt-in script this check spawns, named once so the check, `plans/17` and
- * `verification/test/periodic-scripts.system.test.ts` cannot drift from the file it points at.
+ * The repository path of the opt-in script these checks spawn, named once so the checks, `plans/17` and
+ * `verification/test/periodic-scripts.system.test.ts` cannot drift from the file it points at. One script, one opt-in per
+ * CLI: each turn is its own check.
  */
 export const claudeTurnScript = 'plugins/agent-runtimes/test/smoke.ts'
 
@@ -85,5 +86,25 @@ export const claudeRuntimeTurn: Check = {
     }),
 }
 
-/** Both CLIs the harness wraps are probed for the same reason: a subscription refusal must not look like a code bug. */
-export const cliChecks = (): ReadonlyArray<Check> => [claudeProbe, codexProbe, claudeRuntimeTurn]
+/** C4: the same integration on the Codex CLI, which reports no plan windows, so only the turn's outcome is asserted. */
+export const codexRuntimeTurn: Check = {
+  id: 'agent-runtimes/codex-turn',
+  title: 'A thread turn runs on the real Codex CLI',
+  cost: 'tokens',
+  ledger: 'C4',
+  requires: { binaries: ['codex'], note: 'needs the Codex CLI, signed in' },
+  run: context =>
+    Effect.gen(function* () {
+      const directory = yield* Commands.tempDirectory('maocode-verify-codex-turn-')
+      const result = yield* Commands.run({
+        command: (yield* Host).execPath,
+        args: [claudeTurnScript],
+        cwd: context.repoRoot,
+        env: { MAOCODE_SMOKE_CODEX: '1', MAOCODE_SMOKE_WORKSPACE: directory },
+        timeoutMs: 180_000,
+      })
+      yield* Checks.requireThat(result.exitCode === 0, `the Codex turn exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
+      yield* Checks.requireThat(result.stdout.includes('"state": "completed"'), 'the turn did not reach completed', Checks.quote(result.stdout))
+      return Checks.passed('a real Codex turn reached completed with its output posted', Checks.quote(result.stdout, 6))
+    }),
+}

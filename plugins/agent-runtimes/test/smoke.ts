@@ -1,17 +1,18 @@
 /**
- * Opt-in smoke test against the real Claude Code CLI. It spends the user's subscription, so it never runs under
- * vitest: set MAOCODE_SMOKE_CLAUDE=1 and run `node plugins/agent-runtimes/test/smoke.ts`. MAOCODE_SMOKE_WORKSPACE picks the
- * workspace (default: the current directory); MAOCODE_CLAUDE_BIN picks the binary (default: `claude` on PATH).
+ * Opt-in smoke test against a real CLI. It spends the user's subscription, so it never runs under vitest: set
+ * MAOCODE_SMOKE_CLAUDE=1 for one Claude Code turn, or MAOCODE_SMOKE_CODEX=1 for one Codex turn, and run
+ * `node plugins/agent-runtimes/test/smoke.ts`. MAOCODE_SMOKE_WORKSPACE picks the workspace (default: the current
+ * directory); MAOCODE_CLAUDE_BIN / MAOCODE_CODEX_BIN pick the binary (default: `claude` / `codex` on PATH).
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { Kernel, definePlugin, type Plugin } from '@maocode/kernel'
+import { Kernel, contribute, definePlugin, type Plugin } from '@maocode/kernel'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Config, ConfigProvider, Console, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
-import { claudeCodeRuntime } from '../src/index.ts'
+import { claudeCodeRuntime, codexRuntime } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -29,39 +30,53 @@ const textOf = (messages: ReadonlyArray<{ readonly parts: ReadonlyArray<{ readon
     .flatMap(part => (part._tag === 'Text' && part.text !== undefined ? [part.text] : []))
     .join('\n')
 
-const main = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-smoke-claude-' })
-  const workspace = yield* Config.String('MAOCODE_SMOKE_WORKSPACE').pipe(Config.withDefault((yield* Path.Path).resolve('.')))
-  const binary = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_CLAUDE_BIN')))
-  const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))
-  const runtime = local({
-    project: null,
-    pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins,
-      builtin({ id: 'agent-loop', description: 'Native agent loop.', enabledByDefault: true, config: NoConfig, plugins: () => [agentLoopPlugin()] }),
-      builtin({ id: 'tools', description: 'File and shell tools.', enabledByDefault: true, config: NoConfig, plugins: () => [tools] }),
-    ],
-    plugins: [claudeCodeRuntime(binary === undefined ? {} : { binary })],
-  })
-  const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
-  yield* Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const thread = yield* kernel.invoke(threadsCreate, { title: 'claude code smoke' })
-    yield* kernel.invoke(messagesSend, {
-      thread: thread.id,
-      parts: [{ _tag: 'Text', text: 'Reply with exactly the word pong and use no tools.' }],
+const main = (agent: 'claude-code' | 'codex') =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: `maocode-smoke-${agent}-` })
+    const workspace = yield* Config.String('MAOCODE_SMOKE_WORKSPACE').pipe(Config.withDefault((yield* Path.Path).resolve('.')))
+    const binary = Option.getOrUndefined(yield* Config.option(Config.String(agent === 'codex' ? 'MAOCODE_CODEX_BIN' : 'MAOCODE_CLAUDE_BIN')))
+    const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))
+    const runtime = local({
+      project: null,
+      pluginLoad: 'off',
+      builtins: [
+        ...builtinPlugins,
+        builtin({ id: 'agent-loop', description: 'Native agent loop.', enabledByDefault: true, config: NoConfig, plugins: () => [agentLoopPlugin()] }),
+        builtin({ id: 'tools', description: 'File and shell tools.', enabledByDefault: true, config: NoConfig, plugins: () => [tools] }),
+      ],
+      plugins: agent === 'codex' ? [codexRuntime(binary === undefined ? {} : { binary })] : [claudeCodeRuntime(binary === undefined ? {} : { binary })],
     })
-    const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
-    const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 100 })
-    yield* Console.log(JSON.stringify({ runId: run.runId, state: run.state, thread: thread.id, text: textOf(page.messages) }, null, 2))
-    if (run.state !== 'completed') return yield* Effect.die(new Error(`the smoke run ended ${run.state}, not completed`))
-  }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
-})
+    const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
+    yield* Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const thread = yield* kernel.invoke(threadsCreate, { title: `${agent} smoke` })
+      yield* kernel.invoke(messagesSend, {
+        thread: thread.id,
+        parts: [{ _tag: 'Text', text: 'Reply with exactly the word pong and use no tools.' }],
+      })
+      const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent, wait: true })
+      const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 100 })
+      yield* Console.log(JSON.stringify({ agent, runId: run.runId, state: run.state, thread: thread.id, text: textOf(page.messages) }, null, 2))
+      if (run.state !== 'completed') return yield* Effect.die(new Error(`the smoke run ended ${run.state}, not completed`))
+    }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+  })
+
+/** The one opt-in each turn needs, and whether it is set. */
+const optedIn = (name: string) =>
+  Config.String(name).pipe(
+    Config.withDefault(''),
+    Effect.map(value => value === '1'),
+  )
 
 Effect.gen(function* () {
-  if ((yield* Config.String('MAOCODE_SMOKE_CLAUDE').pipe(Config.withDefault(''))) !== '1')
-    return yield* Console.log('Skipped: set MAOCODE_SMOKE_CLAUDE=1 to run one real Claude Code turn (it spends your subscription).')
-  yield* main
+  const claude = yield* optedIn('MAOCODE_SMOKE_CLAUDE')
+  const codex = yield* optedIn('MAOCODE_SMOKE_CODEX')
+  if (!claude && !codex) {
+    yield* Console.log('Skipped: set MAOCODE_SMOKE_CLAUDE=1 to run one real Claude Code turn (it spends your subscription).')
+    yield* Console.log('Skipped: set MAOCODE_SMOKE_CODEX=1 to run one real Codex turn (it spends your subscription).')
+    return
+  }
+  if (claude) yield* main('claude-code')
+  if (codex) yield* main('codex')
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), NodeRuntime.runMain)
