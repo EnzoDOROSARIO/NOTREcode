@@ -1,0 +1,188 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { expect } from 'vitest'
+import { Gates } from '../../land/gates.ts'
+import { Check } from '../main.ts'
+
+/**
+ * `node --run check` runs the three checks a change needs — typecheck, then lint on the change, then the tests the change
+ * reaches — and stops at the first red, because the next check's output is noise when the one before it is broken.
+ *
+ * The workspace fixture below declares its three steps as package.json scripts, so the tool spawns `node --run typecheck`
+ * and friends exactly as it does in this repository, against a script that prints one line and exits with the code the
+ * test chose. That is the whole contract: which steps, in what order, whether the run stops, and which code it exits with.
+ */
+
+const tool = new URL('../main.ts', import.meta.url).pathname
+
+/** `--json`'s report, decoded rather than asserted: a field the program stops printing fails here by name. */
+const Report = Schema.fromJsonString(
+  Schema.Struct({
+    outcomes: Schema.Array(Schema.Struct({ step: Schema.String, status: Schema.String, exit: Schema.Int })),
+  }),
+)
+
+/** A step that passes, printing one line nobody mistakes for another step's. */
+const green = (label: string) => `console.log(${JSON.stringify(label)})\n`
+
+/** A step that fails: two lines on stderr, and the code the run must exit with. */
+const red = (label: string, code: number) =>
+  `console.error(${JSON.stringify(label)})\nconsole.error('a second line the summary does not repeat')\nprocess.exitCode = ${code}\n`
+
+type StepName = 'typecheck' | 'lint:changed' | 'test:select'
+
+/**
+ * A scratch jj workspace whose three steps are fixture scripts, and the tool run inside it: `jj root` is what tells the
+ * tool where the workspace's `package.json` is, so the fixture is a real jj workspace and not just a directory.
+ */
+const scratch = (input: { readonly steps: Readonly<Partial<Record<StepName, string>>> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped()
+    // jj reads `JJ_CONFIG` in place of the user's own files: a scratch workspace never needs this machine's identity.
+    const config = path.join(root, 'jj-config.toml')
+    yield* fs.writeFileString(config, 'user.name = "Check Changed"\nuser.email = "check-changed@example.invalid"\n')
+    const env = { JJ_CONFIG: config }
+    const jj = (args: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const result = yield* Gates.runCommand({ command: 'jj', args, cwd: root, env, timeout: '20 seconds' })
+        expect(result.code, result.stderr).toBe(0)
+        return result.stdout.trim()
+      })
+    yield* jj(['git', 'init'])
+    for (const [name, source] of Object.entries(input.steps)) {
+      yield* fs.writeFileString(path.join(root, `${name.replace(':', '-')}.ts`), source)
+    }
+    yield* fs.writeFileString(
+      path.join(root, 'package.json'),
+      `${JSON.stringify(
+        {
+          name: 'check-fixture',
+          private: true,
+          type: 'module',
+          scripts: Object.fromEntries(Object.keys(input.steps).map(name => [name, `node ${name.replace(':', '-')}.ts`])),
+        },
+        null,
+        2,
+      )}\n`,
+    )
+    return {
+      root,
+      run: (...args: ReadonlyArray<string>) => Gates.runCommand({ command: 'node', args: [tool, ...args], cwd: root, env, timeout: '60 seconds' }),
+    }
+  })
+
+/** The script names the fixture declares: the same three steps, in the order the tool must run them. */
+const allSteps = (script: (name: StepName) => string): Readonly<Partial<Record<StepName, string>>> => ({
+  typecheck: script('typecheck'),
+  'lint:changed': script('lint:changed'),
+  'test:select': script('test:select'),
+})
+
+it('runs typecheck, then lint on the change, then the tests a change selects, in that order', () => {
+  expect(
+    Check.steps({
+      scripts: { typecheck: 'node t.ts', 'lint:changed': 'node l.ts', 'test:select': 'node s.ts' },
+      changed: [],
+      vitest: '/repo/node_modules/.bin/vitest',
+    }),
+  ).toEqual([
+    { name: 'typecheck', command: ['node', '--run', 'typecheck'] },
+    { name: 'lint:changed', command: ['node', '--run', 'lint:changed'] },
+    { name: 'tests', command: ['node', '--run', 'test:select', '--', '--run'] },
+  ])
+})
+
+it('falls back to vitest over the changed paths when the package declares no `test:select`', () => {
+  expect(
+    Check.steps({
+      scripts: { typecheck: 'node t.ts', 'lint:changed': 'node l.ts' },
+      changed: ['packages/x/src/a.ts', 'plugins/y/b.ts'],
+      vitest: '/repo/node_modules/.bin/vitest',
+    }),
+  ).toEqual([
+    { name: 'typecheck', command: ['node', '--run', 'typecheck'] },
+    { name: 'lint:changed', command: ['node', '--run', 'lint:changed'] },
+    { name: 'tests', command: ['/repo/node_modules/.bin/vitest', 'related', 'packages/x/src/a.ts', 'plugins/y/b.ts', '--run'] },
+  ])
+})
+
+it('skips the fallback when there is no changed path to select a test from', () => {
+  const steps = Check.steps({ scripts: { typecheck: 'node t.ts', 'lint:changed': 'node l.ts' }, changed: [], vitest: '/repo/node_modules/.bin/vitest' })
+  expect(steps[2]).toEqual({ name: 'tests', command: [], skip: 'nothing changed, so nothing to select tests from' })
+})
+
+it.live(
+  'stops at the first red: the third step never spawns and the run exits with the code the second step returned',
+  () =>
+    Effect.gen(function* () {
+      const { run } = yield* scratch({
+        steps: allSteps(name => (name === 'lint:changed' ? red('one lint error in src/a.ts', 1) : green(`ran ${name}`))),
+      })
+      const result = yield* run()
+      expect(result.stdout).toContain('ok typecheck')
+      expect(result.stdout).toContain('red lint:changed: one lint error in src/a.ts')
+      expect(result.stdout).not.toContain('ran test:select')
+      expect(result.code).toBe(1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
+
+it.live(
+  "exits with the red step's own code, not a fixed one",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      // A workspace without `test:select` whose own vitest is a script that prints its argv and exits 2: the fallback's
+      // command is proven end to end, and so is the run's exit code, which `node --run` would have collapsed to 1.
+      const { root, run } = yield* scratch({ steps: allSteps(name => green(`ran ${name}`)) })
+      yield* fs.writeFileString(path.join(root, 'changed.ts'), 'export const changed = 1\n')
+      yield* fs.writeFileString(
+        path.join(root, 'package.json'),
+        `${JSON.stringify({ name: 'check-fixture', private: true, type: 'module', scripts: { typecheck: 'node typecheck.ts', 'lint:changed': 'node lint-changed.ts' } })}\n`,
+      )
+      const vitest = path.join(root, 'node_modules/.bin/vitest')
+      yield* fs.makeDirectory(path.dirname(vitest), { recursive: true })
+      yield* fs.writeFileString(vitest, '#!/bin/sh\necho "vitest $@"\nexit 2\n')
+      yield* fs.chmod(vitest, 0o755)
+      const result = yield* run()
+      expect(result.stdout).toContain('vitest related')
+      expect(result.stdout).toContain('changed.ts')
+      expect(result.stdout).toContain('red tests: vitest related')
+      expect(result.code).toBe(2)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
+
+it.live(
+  'says ok to each of the three steps and exits 0 when all of them pass',
+  () =>
+    Effect.gen(function* () {
+      const { run } = yield* scratch({ steps: allSteps(name => green(`ran ${name}`)) })
+      const result = yield* run()
+      expect(result.stdout).toMatch(/ok typecheck \d+\.\d s/u)
+      expect(result.stdout).toMatch(/ok lint:changed \d+\.\d s/u)
+      expect(result.stdout).toMatch(/ok tests \d+\.\d s/u)
+      expect(result.code).toBe(0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
+
+it.live(
+  '--json prints the three outcomes, the steps after a red marked skipped',
+  () =>
+    Effect.gen(function* () {
+      const { run } = yield* scratch({
+        steps: allSteps(name => (name === 'lint:changed' ? red('one lint error', 1) : green(`ran ${name}`))),
+      })
+      const result = yield* run('--json')
+      const report = Schema.decodeUnknownSync(Report)(result.stdout)
+      expect(report.outcomes.map(outcome => `${outcome.step} ${outcome.status}`)).toEqual(['typecheck ok', 'lint:changed red', 'tests skipped'])
+      expect(report.outcomes[1]?.exit).toBe(1)
+      expect(result.code).toBe(1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
