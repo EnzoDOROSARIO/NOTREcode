@@ -174,6 +174,47 @@ describe('notification routing', () => {
     }),
   )
 
+  it.effect('ranks a narrower namespace above a broader one, and keeps every other precedence step where it was', () =>
+    Effect.sync(() => {
+      const base = { kind: 'runs.failure.tools', subject: { kind: 'run', id: 'r1' }, channel: 'desktop', device: 'phone' } as const
+      const stored = (patch: Partial<RuleRecord>): RuleRecord => ({
+        kind: '*',
+        subject: null,
+        channel: '*',
+        decision: 'muted',
+        device: null,
+        updatedAt: 1,
+        ...patch,
+      })
+      // Depth is the only thing the namespace adds: two rules naming the same namespace still go to the newest.
+      assert.deepStrictEqual(
+        PreferenceRules.decide({ ...base, rules: [stored({ kind: 'runs.*', decision: 'enabled' }), stored({ kind: 'runs.*', updatedAt: 2 })] }),
+        { decision: 'muted', reason: 'mute' },
+      )
+      // A deeper namespace outranks a shallower one, and a global `*` stays the widest of every wildcard.
+      assert.deepStrictEqual(
+        PreferenceRules.decide({
+          ...base,
+          rules: [stored({ kind: '*' }), stored({ kind: 'runs.*' }), stored({ kind: 'runs.failure.*', decision: 'enabled' })],
+        }),
+        { decision: 'enabled', reason: 'preference' },
+      )
+      // An exact kind outranks the narrowest wildcard that covers it.
+      assert.deepStrictEqual(
+        PreferenceRules.decide({ ...base, rules: [stored({ kind: 'runs.failure.*', decision: 'enabled' }), stored({ kind: 'runs.failure.tools' })] }),
+        { decision: 'muted', reason: 'mute' },
+      )
+      // A channel the device cannot use is a fact, not a preference: a wildcard `unavailable` still suppresses.
+      assert.deepStrictEqual(
+        PreferenceRules.decide({
+          ...base,
+          rules: [stored({ kind: 'runs.failure.*', decision: 'enabled' }), stored({ kind: 'runs.*', decision: 'unavailable' })],
+        }),
+        { decision: 'unavailable', reason: 'permission' },
+      )
+    }),
+  )
+
   it.effect('silences interruptions for a mute while the in-app record still reaches the person', () =>
     scenario({}, ({ route, store }) =>
       Effect.gen(function* () {
