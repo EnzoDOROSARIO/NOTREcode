@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
-import { describeError } from '@maocode/web-plugin/errors'
+import { explainError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
 
@@ -79,7 +79,7 @@ export class LoadElsewhere extends Command.Service<LoadElsewhere>()('runs-island
           Effect.flatMap(value => Schema.decodeUnknownEffect(ElsewhereReport)(value)),
           Effect.match({
             onSuccess: report => ElsewhereMessage.Loaded({ answer: answerOf(report) }),
-            onFailure: error => ElsewhereMessage.Failed({ message: unmet(describeError(error)) }),
+            onFailure: error => ElsewhereMessage.Failed({ message: unmet(explainError(error)) }),
           }),
         )
     }),
@@ -100,10 +100,10 @@ const answerOf = (report: ElsewhereReport): ElsewhereAnswer => ({
 })
 
 /** A runs plugin that predates the operation is a notice naming the update, not an error with no way out. */
-const unmet = (description: string): string =>
-  description.includes('runs.elsewhere') && (description.startsWith('ResolutionError') || description.startsWith('OperationDenied'))
+const unmet = (explained: { text: string; tag: string }): string =>
+  explained.text.includes('runs.elsewhere') && (explained.tag === 'ResolutionError' || explained.tag === 'OperationDenied')
     ? 'This installation’s runs plugin does not answer `runs.elsewhere` yet: update it, then Check now.'
-    : description
+    : explained.text
 
 const styles = {
   filter: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),

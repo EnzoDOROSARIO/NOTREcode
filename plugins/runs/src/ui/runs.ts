@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
-import { describeError } from '@maocode/web-plugin/errors'
+import { explainError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { RunSummary, runsList } from '../contracts.ts'
 
@@ -35,8 +35,8 @@ const TracesOfRun = Schema.Struct({ traces: Schema.Array(Schema.Struct({ traceId
 const runLimit = 50
 
 /** The server answers an operation no loaded plugin serves like an unexposed one, so the tracing plugin is simply off. */
-const tracingOff = (description: string) =>
-  description.startsWith('ResolutionError') || (description.startsWith('OperationDenied') && description.includes('traces.list'))
+const tracingOff = ({ tag, message }: { tag: string; message: string }) =>
+  tag === 'ResolutionError' || (tag === 'OperationDenied' && message.includes('traces.list'))
 
 /** The one command that loads the runs plugin again: its own read is what the list failed to reach. */
 const runsOff = 'the runs plugin is off: turn it on with `mao plugins enable runs`'
@@ -45,8 +45,8 @@ const runsOff = 'the runs plugin is off: turn it on with `mao plugins enable run
  * What a failed list offers next: the turn-on command when the kernel could not resolve or refused `runs.list`, the
  * panel's own Refresh button for a read that merely failed. Never the reason alone (golden rule 4).
  */
-const listStep = (description: string): string =>
-  description.startsWith('ResolutionError') || (description.startsWith('OperationDenied') && description.includes('runs.list'))
+const listStep = ({ tag, message }: { tag: string; message: string }): string =>
+  tag === 'ResolutionError' || (tag === 'OperationDenied' && message.includes('runs.list'))
     ? runsOff
     : 'Refresh to try again'
 
@@ -55,14 +55,14 @@ const traceStep = (runId: string): string => `read the run with \`mao runs show 
 
 export const RunsMessage = UiSchema.TaggedEnum({
   Loaded: { rows: Schema.Array(RunSummary) },
-  Failed: { message: Schema.String },
+  Failed: { message: Schema.String, tag: Schema.String },
   TypedQuery: { value: Schema.String },
   ClickedOpen: { runId: Schema.String },
   /** The run has a stored trace: the shell opens it in Settings › Traces. */
   OpenedTrace: { traceId: Schema.String },
   /** Tracing was off while the run ran, or the store dropped that trace. */
   TraceAbsent: { runId: Schema.String },
-  TraceFailed: { message: Schema.String },
+  TraceFailed: { message: Schema.String, tag: Schema.String },
   Refreshed: {},
 })
 
@@ -79,7 +79,10 @@ export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns'
         client.invoke(runsList, { limit: runLimit }).pipe(
           Effect.match({
             onSuccess: rows => RunsMessage.Loaded({ rows }),
-            onFailure: error => RunsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => {
+              const explained = explainError(error)
+              return RunsMessage.Failed({ message: explained.text, tag: explained.tag })
+            },
           }),
         )
     }),
@@ -101,8 +104,8 @@ export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/L
             onSuccess: result =>
               result.traces[0] === undefined ? RunsMessage.TraceAbsent({ runId }) : RunsMessage.OpenedTrace({ traceId: result.traces[0].traceId }),
             onFailure: error => {
-              const description = describeError(error)
-              return tracingOff(description) ? RunsMessage.TraceAbsent({ runId }) : RunsMessage.TraceFailed({ message: description })
+              const explained = explainError(error)
+              return RunsMessage.TraceFailed({ message: explained.text, tag: explained.tag })
             },
           }),
         )
@@ -208,7 +211,10 @@ export const RunsNoDeps = RunsDef.make({
   init: $ => $.set({ rows: [], query: '', notice: '', error: '', step: '', opening: '', busy: false }).run(LoadRuns.make()),
   update: {
     Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '', step: '' }),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message, step: listStep(message) }),
+    Failed: ($, { message, tag }) => {
+      const step = listStep({ message, tag })
+      return $.evolve({ busy: false, error: step === runsOff ? message.split(' — ')[0] : message, step })
+    },
     TypedQuery: ($, { value }) => $.evolve({ query: value }),
     ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '', step: '', opening: runId }).run(LoadRunTrace.make({ runId })),
     OpenedTrace: ($, { traceId }) => $.evolve({ busy: false, notice: '' }).emit(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: traceId } })),
@@ -217,7 +223,13 @@ export const RunsNoDeps = RunsDef.make({
         busy: false,
         notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${runId}.)`,
       }),
-    TraceFailed: ($, { message }) => $.evolve({ busy: false, error: message, step: traceStep($.model.opening) }),
+    TraceFailed: ($, { message, tag }) =>
+      tracingOff({ message, tag })
+        ? $.evolve({
+            busy: false,
+            notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${$.model.opening}.)`,
+          })
+        : $.evolve({ busy: false, error: message, step: traceStep($.model.opening) }),
     Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make()),
   },
   view: (h, model) => {
