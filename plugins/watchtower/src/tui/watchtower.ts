@@ -49,6 +49,13 @@ const sinceReport = (commits: number, sinceAt: number | null): string => {
 const changesUnavailable = 'changes unavailable'
 
 /**
+ * What Enter answers while the count is unknown: the diff is measured against scans and a report, so a map with no
+ * source to compare has no changes to show, and “nothing moved” would claim a comparison nobody ran. The one press that
+ * makes a diff measurable is `s`, and the `return` after it reads what it found.
+ */
+const changesNeedScan = `${changesUnavailable}: press s to scan, then ⏎ reads what moved`
+
+/**
  * Whether the diff has anything to compare. It measures the newest scan against the last recorded report, so a map nobody
  * scanned yet has no count to add to any row: the screen skips that read rather than print the zero a reader would take
  * for “nothing moved”. Decoded rather than trusted, because a predicate that threw would take the screen down with it.
@@ -139,10 +146,12 @@ const sourceLines = (source: Schema.Schema.Type<typeof WatchDiff>['sources'][num
 
 /**
  * What Enter shows: the commits and detected features per project since the last recorded report, and the feature-map
- * statuses that moved. Before the first report everything scanned counts as new, which the first line says.
+ * statuses that moved. Before the first report everything scanned counts as new, which the first line says. A diff with
+ * no source measured nothing, so it answers with what makes one instead of the zero it would invent.
  */
 const diffText = (output: Schema.Json): string => {
   const diff = ScreenSpecs.decode(WatchDiff, output)
+  if (diff.sources.length === 0) return changesNeedScan
   const header = diff.sinceAt === null ? 'no report recorded yet: everything scanned so far counts as new' : `since the report recorded on ${day(diff.sinceAt)}`
   const changed = diff.sources.filter(source => source.commits.length > 0 || source.featuresAdded.length > 0)
   const statuses = diff.statusChanges.map(change => `${change.featureId} / ${change.projectId}: ${change.before} → ${change.after}`)
@@ -183,7 +192,12 @@ const watchtowerScreen: ScreenSpec = {
       key: 'return',
       label: 'Changes since the report',
       operation: 'watchtower.diff',
-      input: () => ({}),
+      // A row that says the count is unavailable has nothing to open: the press refuses with the way to get one, rather
+      // than printing the zero that row exists to avoid.
+      input: row => {
+        if (row.key === 'watchtower:changes-unavailable') throw new Error(changesNeedScan)
+        return {}
+      },
       confirm: false,
       after: 'result',
       format: diffText,
