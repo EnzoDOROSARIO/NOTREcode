@@ -1,0 +1,287 @@
+import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlFiles } from '@effect/ui/html'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import type { PageSummary, SpaceSummary } from '../src/contracts.ts'
+import {
+  LoadSpaces,
+  LoadTree,
+  maxMediaBytes,
+  OpenPage,
+  type PageMedia,
+  PageMediaText,
+  PutMedia,
+  RemoveMedia,
+  SpacesMessage,
+  SpacesNoDeps,
+} from '../src/ui/spaces.ts'
+
+/**
+ * The Spaces panel's media (`plans/work/plugin-ui.md`, VISION §5.24): an Attach button and a file dropped on the open
+ * page both store the file as an artifact the page holds (`spaces.media.put`), a file over the artifact store's limit is
+ * refused with that limit and never leaves the browser, the media the body names draw through their read handle (a video
+ * through the route that answers `Range`), Remove edits the line out after a second press and deletes no bytes, and a
+ * rendered preview of the draft sits beside the editor.
+ *
+ * Scenes drive the component one press at a time; the operations themselves are proved over a real kernel in
+ * `media.test.ts`, and on the running app in `apps/web/test/spaces-media.system.test.ts`.
+ */
+
+/** One space as `spaces.list` answers it; the fixtures only vary what the panel draws. */
+const space = (over: Partial<SpaceSummary> = {}): SpaceSummary => ({
+  id: 'sp-launch',
+  slug: 'launch',
+  title: 'Launch',
+  scope: { kind: 'team', ref: null },
+  createdBy: 'alice',
+  createdAt: 1_700_000_000_000,
+  updatedAt: 1_700_000_100_000,
+  ...over,
+})
+
+/** One page as `spaces.get` answers it: metadata and the path, never the body. */
+const page = (id: string, path: string, title: string, over: Partial<PageSummary> = {}): PageSummary => ({
+  id,
+  spaceId: 'sp-launch',
+  parentId: null,
+  slug: path.slice(path.lastIndexOf('/') + 1),
+  title,
+  path,
+  position: 0,
+  draftId: `draft-${id}`,
+  createdBy: 'alice',
+  createdAt: 1_700_000_000_000,
+  updatedAt: 1_700_000_050_000,
+  ...over,
+})
+
+const launch = space()
+const plan = page('pg-plan', 'launch/plan', 'Plan')
+
+/** A PNG of `bytes` bytes: the eight-byte signature a browser sniffs, then filler, so the size is the one tested. */
+const pngFile = (name: string, bytes = 10 * 1024): File => {
+  const data = new Uint8Array(bytes)
+  data.set([137, 80, 78, 71, 13, 10, 26, 10], 0)
+  return new File([data], name, { type: 'image/png' })
+}
+
+/** One media as `artifacts.get` resolves it for the panel: the facts a row shows and the handle that serves it. */
+const media = (over: Partial<PageMedia> = {}): PageMedia => ({
+  uri: 'artifact:sha256:ab12',
+  name: 'logo.png',
+  mediaType: 'image/png',
+  size: 10 * 1024,
+  src: '/artifacts/sha256:ab12?token=tok',
+  missing: false,
+  ...over,
+})
+
+/** A page body whose last line is the media line `spaces.media.put` appends. */
+const bodyWith = (line: string, text = 'Ship the launch.') => `${text}\n\n${line}\n`
+
+/** The open page, one tree and one space, as every scene below starts: the same three reads the panel makes. */
+const opened = (text: string, options: { readonly media?: ReadonlyArray<PageMedia> } = {}) =>
+  Effect.gen(function* () {
+    const scene = yield* HtmlScene.make(SpacesNoDeps, {})
+    return scene
+      .resolve(LoadSpaces, SpacesMessage.LoadedSpaces({ spaces: [launch] }))
+      .resolve(LoadTree, SpacesMessage.LoadedTree({ space: launch, pages: [plan] }))
+      .click(Locator.attr('data-page-open', 'launch/plan'))
+      .expectExact(OpenPage.make({ page: 'launch/plan' }))
+      .resolve(OpenPage, SpacesMessage.OpenedPage({ page: plan, text, version: 7, rev: 3, media: options.media ?? [] }))
+  })
+
+describe('Spaces panel: media and preview', () => {
+  it.effect('scene: Attach opens the picker, and a 10 KB PNG becomes one media row with a thumbnail', () =>
+    Effect.gen(function* () {
+      const file = pngFile('logo.png')
+      const stored = media()
+      const scene = yield* opened('Ship the launch.\n')
+      scene
+        // An open page with no media line says so, and names the button that adds one.
+        .expect(Locator.attr('data-media-empty'))
+        .toExist()
+        .click(Locator.attr('data-page-attach'))
+        .expectHas(HtmlFiles.Pick.make({ multiple: false }))
+        .resolve(HtmlFiles.Pick, { opened: true, files: [file] })
+        // The bytes are the page's: `spaces.media.put` takes the file under the page it was attached to.
+        .expectHas(PutMedia.make({ page: 'launch/plan', file }))
+        .resolve(
+          PutMedia,
+          SpacesMessage.AttachedMedia({
+            name: 'logo.png',
+            text: bodyWith(`![logo.png](${stored.uri})`),
+            version: 8,
+            rev: 4,
+            media: [stored],
+          }),
+        )
+        .expect(Locator.attr('data-media'))
+        .toHaveCount(1)
+        // The thumbnail is the read handle the plugin serves, never a `data:` URL carried in the Model.
+        .expect(Locator.attr('data-media-thumb'))
+        .toHaveAttribute('src', stored.src)
+        .expect(Locator.attr('data-media', stored.uri))
+        .toHaveText(/logo\.png · image\/png · 10 KB/)
+        .expect(Locator.attr('data-spaces-notice'))
+        .toHaveText(/Attached logo\.png: the page is at revision 4/)
+        .expect(Locator.attr('data-media-empty'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a file dropped on the open page attaches exactly as a picked one', () =>
+    Effect.gen(function* () {
+      const file = pngFile('diagram.png')
+      const stored = media({ uri: 'artifact:sha256:cd34', name: 'diagram.png', src: '/artifacts/sha256:cd34?token=tok' })
+      const scene = yield* opened('Ship the launch.\n')
+      scene
+        .drop(Locator.attr('data-spaces-page', 'launch/plan'), { files: [file] })
+        .expectHas(PutMedia.make({ page: 'launch/plan', file }))
+        .resolve(
+          PutMedia,
+          SpacesMessage.AttachedMedia({
+            name: 'diagram.png',
+            text: bodyWith(`![diagram.png](${stored.uri})`),
+            version: 8,
+            rev: 4,
+            media: [stored],
+          }),
+        )
+        .expect(Locator.attr('data-media', stored.uri))
+        .toExist()
+        .expect(Locator.attr('data-media-thumb'))
+        .toHaveAttribute('src', stored.src)
+    }),
+  )
+
+  it.effect('scene: a file over the limit is refused with that limit, and never leaves the browser', () =>
+    Effect.gen(function* () {
+      const tooBig = pngFile('huge.png', maxMediaBytes + 1024 * 1024)
+      const scene = yield* opened('Ship the launch.\n')
+      scene
+        .click(Locator.attr('data-page-attach'))
+        .expectHas(HtmlFiles.Pick.make({ multiple: false }))
+        .resolve(HtmlFiles.Pick, { opened: true, files: [tooBig] })
+        // Nothing is stored: the refusal happens before a byte is read, and it names the limit and the setting.
+        .expectNone()
+        .expect(Locator.attr('data-spaces-error'))
+        .toHaveText(PageMediaText.tooLarge('huge.png', tooBig.size))
+        .expect(Locator.attr('data-spaces-error'))
+        .toHaveText(/over the 20\.0 MB one media may hold/)
+        .expect(Locator.attr('data-spaces-error'))
+        .toHaveText(/plugins\.builtin\.artifacts\.config\.maxBytes/)
+        .expect(Locator.attr('data-media'))
+        .toHaveCount(0)
+      assert.strictEqual(
+        PageMediaText.tooLarge('x.wav', 1024 * 1024),
+        'x.wav is 1.0 MB, over the 20.0 MB one media may hold. Attach a smaller file, or raise plugins.builtin.artifacts.config.maxBytes.',
+      )
+    }),
+  )
+
+  it.effect('scene: Remove asks first, then writes the body without the line, and deletes no bytes', () =>
+    Effect.gen(function* () {
+      const stored = media()
+      const body = bodyWith(`![logo.png](${stored.uri})`)
+      const scene = yield* opened(body, { media: [stored] })
+      scene
+        .expect(Locator.attr('data-media'))
+        .toHaveCount(1)
+        .click(Locator.attr('data-media-remove', stored.uri))
+        // One press names the media; nothing is written yet, and no delete operation exists to call.
+        .expect(Locator.attr('data-media-remove-confirm', stored.uri))
+        .toHaveText(/the bytes stay held by the page until the page itself goes/)
+        .expectNone()
+        .click(Locator.attr('data-media-remove-confirm-yes', stored.uri))
+        .expectHas(RemoveMedia.make({ page: 'launch/plan', text: 'Ship the launch.\n', baseVersion: 7 }))
+        .resolve(RemoveMedia, SpacesMessage.RemovedMedia({ text: 'Ship the launch.\n', version: 8, rev: 4, media: [] }))
+        .expect(Locator.attr('data-media'))
+        .toHaveCount(0)
+        .expect(Locator.attr('data-media-empty'))
+        .toExist()
+        .expect(Locator.attr('data-spaces-notice'))
+        .toHaveText(/The bytes stay held by the page until the page goes/)
+        .expect(Locator.attr('data-media-remove-confirm', stored.uri))
+        .toBeAbsent()
+      // Removing is one body edit: the line goes, the rest of the page and every other line stay.
+      assert.strictEqual(PageMediaText.without(body, stored.uri), 'Ship the launch.\n')
+      assert.strictEqual(
+        PageMediaText.without(`${bodyWith(`![logo.png](${stored.uri})`)}![second](artifact:sha256:ee)\n`, stored.uri),
+        'Ship the launch.\n\n![second](artifact:sha256:ee)\n',
+      )
+    }),
+  )
+
+  it.effect('scene: Preview draws the draft as Markdown, with the page media drawn through its read handle', () =>
+    Effect.gen(function* () {
+      const stored = media()
+      const text = bodyWith(`![logo.png](${stored.uri})`, '## Plan\n\nShip it.')
+      const scene = yield* opened(text, { media: [stored] })
+      scene
+        // A body is characters until the reader asks for the preview: the read stays one escaped block.
+        .expect(Locator.attr('data-page-preview'))
+        .toBeAbsent()
+        // The read stays one escaped block: its text is the characters, `![…](artifact:…)` included.
+        .expect(Locator.attr('data-page-text'))
+        .toHaveText(/## Plan[\s\S]*Ship it\.[\s\S]*!\[logo\.png\]\(artifact:sha256:ab12\)/)
+        .click(Locator.attr('data-page-preview-toggle'))
+        .expect(Locator.attr('data-page-preview'))
+        .toExist()
+        .expect(Locator.attr('data-page-preview-toggle'))
+        .toHaveAttribute('aria-pressed', 'true')
+        // The heading is a heading now, and the media line draws the handle: `artifact:` is not a URL a browser fetches.
+        .expect(Locator.attr('data-page-preview'))
+        .toHaveText(/Plan[\s\S]*Ship it\./)
+        .expect(Locator.attr('data-preview-image'))
+        .toHaveAttribute('src', stored.src)
+        .click(Locator.attr('data-page-preview-toggle'))
+        .expect(Locator.attr('data-page-preview'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-page-preview-toggle'))
+        .toHaveAttribute('aria-pressed', 'false')
+    }),
+  )
+
+  it.effect('scene: a page with a video draws a player, and a media whose bytes are gone says so', () =>
+    Effect.gen(function* () {
+      const clip = media({
+        uri: 'artifact:sha256:ff99',
+        name: 'demo.mp4',
+        mediaType: 'video/mp4',
+        size: 2 * 1024 * 1024,
+        src: '/artifacts/sha256:ff99?token=tok',
+      })
+      const gone = media({ uri: 'artifact:sha256:0000', name: 'old.png', mediaType: '', size: 0, src: '', missing: true })
+      const scene = yield* opened(bodyWith(`![demo.mp4](${clip.uri})![old.png](${gone.uri})`), { media: [clip, gone] })
+      scene
+        // A video plays from the read handle, which answers `Range`: seeking never downloads the whole file again.
+        .expect(Locator.attr('data-media-video'))
+        .toHaveAttribute('src', clip.src)
+        .expect(Locator.attr('data-media-video'))
+        .toHaveAttribute('controls', '')
+        .expect(Locator.attr('data-media', gone.uri))
+        .toHaveText(/The bytes this line names are gone/)
+        .expect(Locator.attr('data-media-thumb'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('the pieces a save or a rewind uses: which media a body names, and which rows it keeps', () =>
+    Effect.sync(() => {
+      const stored = media()
+      const body = `# Plan\n\n![logo.png](${stored.uri})\n\n![logo.png](${stored.uri})\n`
+      // One row per media, in body order, however many lines point at it.
+      assert.deepStrictEqual(PageMediaText.refs(body), [{ uri: stored.uri, alt: 'logo.png' }])
+      assert.deepStrictEqual(PageMediaText.kept(body, [stored, media({ uri: 'artifact:sha256:beef' })]), [stored])
+      assert.deepStrictEqual(PageMediaText.kept('nothing here\n', [stored]), [])
+      // The preview parses the handle, never the `artifact:` URI a Markdown parser refuses.
+      assert.strictEqual(PageMediaText.previewSource(`![a](${stored.uri})`, [stored]), `![a](${stored.src})`)
+      assert.strictEqual(PageMediaText.previewSource(`![a](${stored.uri})`, []), '![a]()')
+      assert.isDefined(PageMediaText.previewDocument(PageMediaText.previewSource(body, [stored])))
+      // A body outside the vocabulary (raw HTML) refuses the preview instead of breaking the panel.
+      assert.isUndefined(PageMediaText.previewDocument('<b>bold</b>\n'))
+    }),
+  )
+})
