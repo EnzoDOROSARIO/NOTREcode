@@ -50,6 +50,26 @@ describe('startup budgets', () => {
   })
 })
 
+/** The three commands plans/17 T7 names, and the metric each one records under: the row is the before/after history. */
+const generatedMetrics = ['mao --help, warm start', 'mao ops, warm start', 'mao __complete -- ops describe th, warm start']
+
+describe('startup budgets: the generated-command scenarios (plans/17 T7)', () => {
+  it('records `--help`, `ops` and a nested completion, one metric per command', () => {
+    expect(StartupBudgets.generated.map(scenario => scenario.metric)).toEqual(generatedMetrics)
+  })
+
+  it('passes each command through exactly as a shell would type it', () => {
+    expect(StartupBudgets.generated.map(scenario => scenario.args)).toEqual([['--help'], ['ops'], ['__complete', '--', 'ops', 'describe', 'th']])
+  })
+
+  it('gates none of them: plans/03 states no budget for one command, so its row is recorded only', () => {
+    const fixture = StartupBudgets.generated.map(scenario => StartupBudgets.judge({ metric: scenario.metric, runtime: 'node', median: 90, unit: 'ms' }))
+    expect(fixture.map(verdict => verdict.over)).toEqual([false, false, false])
+    expect(fixture.map(verdict => verdict.budget)).toEqual([undefined, undefined, undefined])
+    expect(fixture.map(verdict => verdict.line)).toEqual(generatedMetrics.map(metric => `${metric} · node bundle: median 90 ms no budget (recorded)`))
+  })
+})
+
 describe('startup budget samples', () => {
   it('takes the median of an even number of samples as the mean of the middle two', () => {
     expect(StartupBudgets.median([48, 52, 60, 40])).toBe(50)

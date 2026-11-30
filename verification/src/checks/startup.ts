@@ -16,6 +16,10 @@ import { Commands } from '../command.ts'
  * comes from `/usr/bin/time` (`peak memory footprint` on macOS, `Maximum resident set size` on Linux), and the idle REPL
  * is sampled at prompt + 3 s — boot work keeps running after the prompt (`bench/perf-budgets-2026-11-25/rss.ts`).
  *
+ * `plans/17` T7's three commands are measured the same way, per artifact, and gated on nothing: `--help`, `ops` and a nested
+ * completion (`__complete -- ops describe th`) are what a generated-command change could slow, and `plans/03` states no
+ * budget per command, so their medians in this same JSONL row are the before/after history a change is read against.
+ *
  * Which numbers are gated, and why: `plans/03`'s memory rows name a ceiling per artifact, so both artifacts are held to
  * theirs. The warm-start row is `< 50 ms` for the Bun binary (`plans/17` T1) and the Node bundle is recorded as over it
  * (`plans/17` T2: 71.1 ms on the one recorded run, whose row states load 80.29/68.33/44.80, so an upper bound no idle
@@ -62,6 +66,13 @@ export interface Verdict extends Measurement {
   readonly line: string
 }
 
+/** One command whose startup cost a generated-command change could move: `plans/17` T7's three, arg for arg. */
+export interface GeneratedCommand {
+  /** The scenario name in the row, the report and a verdict line. */
+  readonly metric: string
+  readonly args: ReadonlyArray<string>
+}
+
 const ordered = (values: ReadonlyArray<number>) => values.toSorted((left, right) => left - right)
 
 /**
@@ -81,6 +92,17 @@ export class StartupBudgets {
     node: { versionPeakMb: 45, threadsListPeakMb: 65, idleMb: 80 },
     bun: { warmStartMs: 50, versionPeakMb: 70, threadsListPeakMb: 90, idleMb: 115 },
   }
+
+  /**
+   * `plans/17` T7: what an added generated command may not cost. These three are the surfaces a command table grows into
+   * (the help screen, the registry listing and a nested completion), measured on both artifacts and held to no budget:
+   * plans/03 states none per command, so each row is recorded as history and a change is read against it.
+   */
+  static readonly generated: ReadonlyArray<GeneratedCommand> = [
+    { metric: 'mao --help, warm start', args: ['--help'] },
+    { metric: 'mao ops, warm start', args: ['ops'] },
+    { metric: 'mao __complete -- ops describe th, warm start', args: ['__complete', '--', 'ops', 'describe', 'th'] },
+  ]
 
   /**
    * The comparator: a budget is an upper bound stated as `< n`, so a median at the budget is already over it. The line
@@ -156,6 +178,8 @@ interface Measured {
   readonly version: Scenario
   readonly threadsList: Scenario
   readonly idle: { readonly readyMedianMs: number; readonly footprintMedianMb: number; readonly rssMedianMb: number }
+  /** `plans/17` T7's three commands, in `StartupBudgets.generated` order: a median each, held to no budget. */
+  readonly generated: ReadonlyArray<{ readonly metric: string; readonly medianMs: number }>
 }
 
 /** How many runs a budget is judged on, and how many of them are thrown away first: warm means a primed cache. */
@@ -165,6 +189,12 @@ const warmupRuns = 3
 const peakSamples = 3
 /** Boot work keeps running after the prompt (measured 2026-11-25), so the idle sample waits it out. */
 const idleSettle = '3 seconds'
+/**
+ * The T7 commands are three more spawns per run per artifact, and none of them is gated: ten samples after two warm-ups
+ * already settles a median well inside the 10–20 % the machine's load moves it, and the check keeps the runner's 300 s.
+ */
+const generatedRuns = 10
+const generatedWarmups = 2
 
 const cpuModel = (options: { readonly platform: string; readonly repoRoot: string }) =>
   Effect.gen(function* () {
@@ -186,10 +216,10 @@ const loadAverage = () =>
 
 export const startupBudgetCheck: Check = {
   id: 'startup/budgets',
-  title: 'Warm start, `threads list` and idle-REPL memory stay inside plans/03 for the Node bundle and the Bun binary',
+  title: "Warm start, `threads list` and idle-REPL memory stay inside plans/03 for both artifacts, with plans/17 T7's three commands recorded beside them",
   cost: 'none',
   slow: true,
-  ledger: 'T1',
+  ledger: 'T1, T7',
   requires: {
     platforms: ['darwin', 'linux'],
     note: 'builds the CLI (Bun compiles the binary when it is on PATH) and boots it 60 times per artifact',
@@ -230,12 +260,17 @@ export const startupBudgetCheck: Check = {
       const primed = yield* Commands.run({ command: node, args: [path.join(dist, 'mao.mjs'), 'threads', 'new', 'bench'], cwd: project, env })
       yield* Checks.requireThat(primed.exitCode === 0, `threads new exited ${primed.exitCode}`, Checks.tail(primed.stdout, primed.stderr))
 
-      const timeScenario = (options: { readonly artifact: Artifact; readonly args: ReadonlyArray<string> }) =>
+      const timeScenario = (options: {
+        readonly artifact: Artifact
+        readonly args: ReadonlyArray<string>
+        readonly sampleRuns?: number
+        readonly warmups?: number
+      }) =>
         Effect.gen(function* () {
           const run = (args: ReadonlyArray<string>) =>
             Effect.timed(Commands.run({ command: options.artifact.command[0] ?? '', args: [...options.artifact.command.slice(1), ...args], cwd: project, env }))
-          yield* Effect.forEach(Array.from({ length: warmupRuns }), () => run(options.args), { discard: true })
-          const samples = yield* Effect.forEach(Array.from({ length: runs }), () => run(options.args))
+          yield* Effect.forEach(Array.from({ length: options.warmups ?? warmupRuns }), () => run(options.args), { discard: true })
+          const samples = yield* Effect.forEach(Array.from({ length: options.sampleRuns ?? runs }), () => run(options.args))
           for (const [, result] of samples)
             yield* Checks.requireThat(
               result.exitCode === 0,
@@ -342,6 +377,11 @@ export const startupBudgetCheck: Check = {
           const versionPeakMb = yield* peakScenario({ artifact, args: ['--version'] })
           const threadsMs = yield* timeScenario({ artifact, args: ['threads', 'list'] })
           const threadsPeakMb = yield* peakScenario({ artifact, args: ['threads', 'list'] })
+          const generated = yield* Effect.forEach(StartupBudgets.generated, scenario =>
+            timeScenario({ artifact, args: scenario.args, sampleRuns: generatedRuns, warmups: generatedWarmups }).pipe(
+              Effect.map(medianMs => ({ metric: scenario.metric, medianMs })),
+            ),
+          )
           // Two idle probes at a time: each sample is its own process and its own pid, and twenty settle windows in
           // sequence would not fit the runner's bound.
           const idles = yield* Effect.forEach(Array.from({ length: runs }), () => probeIdle(artifact), { concurrency: 2 })
@@ -354,6 +394,7 @@ export const startupBudgetCheck: Check = {
               footprintMedianMb: round(StartupBudgets.median(idles.map(idle => idle.footprintMb))),
               rssMedianMb: round(StartupBudgets.median(idles.map(idle => idle.rssMb))),
             },
+            generated,
           } satisfies Measured
         })
 
@@ -371,6 +412,8 @@ export const startupBudgetCheck: Check = {
           judged('mao threads list, peak memory', each.runtime, each.threadsList.peakMb, 'MB', budget.threadsListPeakMb),
           judged('mao repl, time to prompt', each.runtime, each.idle.readyMedianMs, 'ms'),
           judged('mao repl idle memory', each.runtime, each.idle.footprintMedianMb, 'MB', budget.idleMb),
+          // plans/17 T7's three, ungated: plans/03 states no budget for one command, so these are the history only.
+          ...each.generated.map(command => judged(command.metric, each.runtime, command.medianMs, 'ms')),
         )
       }
       const misses = StartupBudgets.misses(verdicts)
@@ -405,7 +448,7 @@ export const startupBudgetCheck: Check = {
         })
       const gated = verdicts.filter(verdict => verdict.budget !== undefined)
       return Checks.passed(
-        `${gated.length} budget(s) held on ${artifacts.length} artifact(s) (${artifacts.map(artifact => StartupBudgets.names[artifact.runtime]).join(', ')}), ${runs} runs each, recorded in ${path.relative(context.repoRoot, results)}`,
+        `${gated.length} budget(s) held on ${artifacts.length} artifact(s) (${artifacts.map(artifact => StartupBudgets.names[artifact.runtime]).join(', ')}), ${runs} runs each, plus ${StartupBudgets.generated.length} ungated generated-command medians on ${generatedRuns} runs, recorded in ${path.relative(context.repoRoot, results)}`,
         evidence,
       )
     }),
