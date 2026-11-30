@@ -12,8 +12,13 @@ import { byCodeUnit } from './code-unit-order.ts'
  * table (`CommandEntry.alias`), a group declares its own beside its summary (`commandGroupAliases`), and a plugin
  * declares its own on its manifest row (`PluginCliCommand.alias`), while a generated command's verb takes its first
  * letter from the operation's group (`exposed/plan.ts` derives it, only where that letter is unique among the group's
- * verbs). This module builds the one table those declarations add up to, and refuses a contradictory one loudly
+ * verbs). This module reads the one table those declarations add up to, and refuses a contradictory one loudly
  * (`CommandAliasConflict`): adding a sibling can never silently change or repoint an existing alias.
+ *
+ * The levels themselves are build data: `node --run regen` walks the declared paths once
+ * (`tooling/regen/alias-levels.ts`) and writes them into `command-aliases.gen.ts`, which this module reads at import. A
+ * boot therefore applies the letters to a table it already has instead of rebuilding it, and a plugin that declares a
+ * command or a letter without regenerating is a red `regen --check`, not a table that quietly differs from the build.
  */
 
 /** One alias: the word it abbreviates (`threads`, `threads list`), and the single letter that spells it. */
