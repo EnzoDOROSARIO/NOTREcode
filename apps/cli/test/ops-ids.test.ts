@@ -209,7 +209,9 @@ portals.extend
 portals.link
 portals.list
 portals.open
+portals.publish
 portals.ticket
+portals.unpublish
 presence.get
 presets.apply
 presets.install
