@@ -38,6 +38,8 @@ project whose remote normalises to a key the roster does not name is refused, wi
 `team.policy {team, joinPolicy}` names who may join: `invite` (only a minted code, what a roster written before this
 version reads as), `request` (a signed request an admin answers — the default a new team is signed with) or `open`
 (anyone holding the link). The policy travels inside the signed roster, so every member reads the same one from the owner.
+It is stored and signed only: `team.join` still requires a minted code, so `request` and `open` are enforced once the join
+flows that answer them land.
 
 Each member carries a `person` (`Roster.personOf`): the participant did the installation acts for, which is why one
 person's laptop and server are two installations and one person. `team.join {url, code, person?}` declares it, and
@@ -169,11 +171,12 @@ The caller's installation did comes from the signed federation request, never fr
 
 ## Storage
 
-Six tables, created by the first call: `teams` (roster metadata plus the signature over the current version, `repos` as a
+Five tables, created by the first call: `teams` (roster metadata plus the signature over the current version, `repos` as a
 JSON array and `join_policy`), `team_members` (one row per member, ordered by `joined_at`, with the `person` it acts for),
 `team_invites` (`code_hash`, `team`, `expires_at`, `used_at`), `team_visibility` (one level per
-`(team, project|thread, key)`), `team_grants` (one capability per `(team, thread, grantee)` with its signed invitation)
-and `team_comments` (one row per comment, keyed by the owner-keyed thread id). The three roster v2 columns are added by
+`(team, project|thread, key)`) and `team_comments` (one row per comment, keyed by the owner-keyed thread id). A level is a
+preset of the rights `threads.share` grants, so the grants themselves live in the federation store, not here: migration
+`003-team-shares` drops the `team_grants` copy nothing read. The three roster v2 columns are added by
 migration `004-team-roster-v2` as nullable: a row written before it keeps `NULL`, which reads as `[repoKey]`, `invite` and
 the member's own participant. A member rebuilds the roster from its rows, so a signature that does not verify is a refusal, never a silent
 rewrite.

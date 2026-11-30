@@ -233,14 +233,15 @@ export const teamRepos = defineOperation({
 })
 
 /**
- * How a team takes new members. The settings travel in the signed roster, so every member reads the same policy from the
- * owner; the join flows that answer `request` and `open` build on it.
+ * How a team takes new members. The setting travels in the signed roster, so every member reads the same policy from the
+ * owner. Nothing enforces it yet: `team.join` still requires a minted code, so `request` and `open` are stored and signed
+ * only, and are enforced once the join flows that answer them land.
  */
 export const teamPolicy = defineOperation({
   id: 'team.policy',
   kind: 'mutation',
   description:
-    'Sets who may join a team this installation owns: `invite` (only a minted code), `request` (a signed request an admin answers) or `open` (anyone holding the link). Bumps the roster version and re-signs it. Runs only when the user asked.',
+    'Sets who may join a team this installation owns: `invite` (only a minted code), `request` (a signed request an admin answers) or `open` (anyone holding the link). Stored and signed only: `team.join` still needs a minted code, so `request` and `open` are enforced once the join flows land. Bumps the roster version and re-signs it. Runs only when the user asked.',
   input: Schema.Struct({ team, joinPolicy: TeamJoinPolicy.annotate({ description: '`invite`, `request` or `open`.' }) }),
   output: SignedRoster,
   error: TeamFailure,
