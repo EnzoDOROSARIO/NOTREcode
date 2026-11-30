@@ -1,0 +1,11 @@
+{
+  "provider": "deepseek",
+  "status": 429,
+  "source": {
+    "body": "https://api-docs.deepseek.com/quick_start/error_codes",
+    "headers": null,
+    "read": "2026-11-30"
+  },
+  "headers": {},
+  "body": null
+}

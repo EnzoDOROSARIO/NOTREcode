@@ -1,0 +1,25 @@
+{
+  "provider": "openai",
+  "status": 429,
+  "source": {
+    "body": "https://platform.openai.com/docs/guides/error-codes",
+    "headers": "https://platform.openai.com/docs/guides/rate-limits",
+    "read": "2026-11-30"
+  },
+  "headers": {
+    "retry-after": "20",
+    "x-ratelimit-limit-requests": "60",
+    "x-ratelimit-limit-tokens": "150000",
+    "x-ratelimit-remaining-requests": "0",
+    "x-ratelimit-remaining-tokens": "0",
+    "x-ratelimit-reset-requests": "1s",
+    "x-ratelimit-reset-tokens": "6m0s"
+  },
+  "body": {
+    "error": {
+      "message": "You are sending requests too quickly.",
+      "type": "rate_limit_error",
+      "code": "slow_down"
+    }
+  }
+}
