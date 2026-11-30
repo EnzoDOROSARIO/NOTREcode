@@ -80,7 +80,8 @@ const keys = (open: { readonly palette: boolean; readonly picker: boolean; reado
     Stream.flatMap((event): Stream.Stream<ShellMessage> => {
       if (isMod(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        return Stream.make(ShellMessage.PressedShortcut())
+        // What had the focus when the palette opened: closing it gives the caret back there, not to the composer.
+        return Stream.make(ShellMessage.PressedShortcut({ from: event.target instanceof HTMLElement ? event.target.id : '' }))
       }
       if (event.key === 'Escape' && (open.palette || open.picker || open.sidebar)) {
         event.preventDefault()

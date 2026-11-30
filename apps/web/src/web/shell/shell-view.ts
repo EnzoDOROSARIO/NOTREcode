@@ -14,6 +14,7 @@ import { iconMasks } from '../icons.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import { viewer } from '../viewer.ts'
 import { maxPending } from '../views/attachments.ts'
+import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
 import { pickerChannel } from '../views/picker-facts.ts'
 import {
@@ -204,14 +205,17 @@ export const makeShellView = (options: ShellViewOptions) => {
       // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
       headerSlot: (): Content | null =>
         threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}` }),
-      commands: (): Content =>
-        ShellChrome.button(h, {
+      commands: (): Content => {
+        const id = scopedId('open-palette')
+        // The button names itself as the palette's launcher: Cancel and Escape put the focus back on it (WW6).
+        return ShellChrome.button(h, {
           label: 'Commands',
           icon: 'search',
           variant: 'iconHeader',
-          onClick: ShellMessage.OpenedPalette(),
-          id: scopedId('open-palette'),
-        }),
+          onClick: ShellMessage.OpenedPalette({ from: id }),
+          id,
+        })
+      },
       // The first-run checklist sits on the empty page of the current New thread tab only; another machine's browser
       // gets the one line naming the command only the host can run, and only while the installation has work left.
       onboarding: (): Content | null => {
@@ -464,6 +468,8 @@ export const makeShellView = (options: ShellViewOptions) => {
             .class(shellStyles.main)
             .attr('data-empty', empty ? 'true' : 'false')
             .children(
+              // One line while the page is not connected: what the drop costs, and the way back (WW6).
+              connectionNotice(h, model.status),
               webmcpStrip(h, model),
               layoutView(h, model.panels, {
                 wrap: toPanels,

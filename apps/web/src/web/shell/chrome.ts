@@ -1,7 +1,7 @@
 import { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import type { BudgetMetric } from '@maocode/budgets/contracts'
-import { classes, srOnly } from '../design/common.ts'
+import { classes } from '../design/common.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { css } from '../design/css.ts'
 import { scopedId } from '../id-scope.ts'
@@ -262,12 +262,14 @@ const appControls = <M>(h: Html.H<M>, model: ShellModel, options: { readonly com
       id: 'open-settings',
       className: width,
     }).attr('title', 'Settings'),
+    // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
+    // under the panel header is the one place that says it in words (WW6).
     h.span
       .attr('id', 'connection')
       .class(connectionDot(model.status))
       .attr('data-status', model.status)
       .attr('title', `Connection ${model.status}`)
-      .children(h.span.class(srOnly).children(model.status)),
+      .attr('aria-hidden', 'true'),
   ]
 }
 

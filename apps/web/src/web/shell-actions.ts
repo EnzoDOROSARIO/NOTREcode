@@ -564,7 +564,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     title: 'Open the command palette',
     description: 'Opens the command palette (⌘K), with `query` typed into it when given.',
     input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
-    run: call => [call.m.OpenedPalette(), ...(call.input.query === undefined ? [] : [call.m.PaletteTyped({ value: call.input.query })])],
+    run: call => [call.m.OpenedPalette({ from: '' }), ...(call.input.query === undefined ? [] : [call.m.PaletteTyped({ value: call.input.query })])],
   }),
   action({
     name: 'palette.tool',
@@ -572,7 +572,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description:
       'Opens the palette on the generated form of one exposed operation, for the user to fill in and run. To run an operation yourself, call its own tool instead.',
     input: Schema.Struct({ operation: Schema.String }),
-    run: call => [call.m.OpenedPalette(), call.m.PaletteRan({ action: { _tag: 'OpenTool', operation: call.input.operation } })],
+    run: call => [call.m.OpenedPalette({ from: '' }), call.m.PaletteRan({ action: { _tag: 'OpenTool', operation: call.input.operation } })],
   }),
   action({
     name: 'overlays.dismiss',

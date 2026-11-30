@@ -152,6 +152,20 @@ const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } 
   }),
 )
 
+/**
+ * Gives the focus back where the palette took it from: the control that opened it while it is still mounted (the person
+ * changed their mind, nothing ran), else the current thread's composer. Both are selectors the shell already draws, so a
+ * panel that went away leaves the caret in the thread the chrome acts on rather than on the page's body.
+ */
+const ReturnFocus = Command.make('ReturnFocus', { args: { launcher: Schema.String, fallback: Schema.String } }, ({ launcher, fallback }) =>
+  Effect.sync(() => {
+    const opened = launcher === '' ? null : document.getElementById(launcher)
+    const element = opened ?? document.querySelector(fallback)
+    if (element instanceof HTMLElement) element.focus()
+    return ShellMessage.MovedFocus()
+  }),
+)
+
 const loadingSettings = (): ReadonlyArray<ShellCommand> => [LoadSettings.make({}), LoadPluginManager.make({})]
 
 /**
@@ -183,9 +197,19 @@ const openThreadFrom = (model: ShellModel, threadId: string, title: string): She
 const focusComposer = (model: ShellModel) => MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })
 const focusChip = (model: ShellModel) => MoveFocus.make({ selector: ShellRead.inCurrent(model, '#model-chip') })
 
-const closePalette = (model: ShellModel): ShellStep => step({ ...model, palette: paletteInitial }, [focusComposer(model)])
+/** Cancel or Escape: the focus goes back to the control the palette was opened from, and only then to the composer. */
+const closePalette = (model: ShellModel): ShellStep =>
+  step({ ...model, palette: paletteInitial, paletteFocus: '' }, [
+    ReturnFocus.make({ launcher: model.paletteFocus, fallback: ShellRead.inCurrent(model, '#message-draft') }),
+  ])
 
-const openPalette = (model: ShellModel): ShellModel => ({ ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, {}) })
+/** Opens the palette over the page, remembering what had the focus: `from` is that control's id (`''` for a command). */
+const openPalette = (model: ShellModel, from: string): ShellModel => ({
+  ...model,
+  picker: pickerInitial,
+  palette: Palette.seeded(model.palette, {}),
+  paletteFocus: from,
+})
 
 /** What a thread panel asked the shell for (`main.ts`'s `onOut` for `threads`). */
 const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): ShellModel => {
@@ -193,7 +217,8 @@ const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): 
     case 'OpenDraft':
       return { ...model, draftPanelRequest: { draftId: out.draftId, title: out.title } }
     case 'PaletteAsked':
-      return openPalette(model)
+      // The composer asked for it: closing goes back to what the person types in.
+      return openPalette(model, '')
     case 'Open':
       return {
         ...model,
@@ -397,11 +422,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, picker: pickerInitial, threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [focusChip(model)])
       }
       case 'OpenedPalette':
-        return step(model.palette.open ? model : openPalette(model))
+        return step(model.palette.open ? model : openPalette(model, message.from))
       case 'ClosedPalette':
         return closePalette(model)
       case 'PressedShortcut':
-        return model.palette.open ? closePalette(model) : step(openPalette(model))
+        return model.palette.open ? closePalette(model) : step(openPalette(model, message.from))
       case 'DismissedOverlays':
         if (model.palette.open) return closePalette(model)
         return model.picker.open ? step({ ...model, picker: pickerInitial }, [focusChip(model)]) : step(model)
@@ -535,6 +560,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       settingsTab: state.settings === '' ? 'general' : state.settings,
       agentChoices: {},
       palette: paletteInitial,
+      paletteFocus: '',
       paletteRequest: null,
       pageRun: null,
       picker: pickerInitial,

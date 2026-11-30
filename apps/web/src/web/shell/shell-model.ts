@@ -57,6 +57,8 @@ export const ShellModel = Schema.Struct({
   /** The agent and model each thread runs with, chosen in the picker; absent means the installation default. */
   agentChoices: Schema.Record(Schema.String, Schema.Struct({ id: Schema.String, model: Schema.String })),
   palette: PaletteState,
+  /** The id of the control the palette was opened from: Cancel and Escape give it the focus back while it is mounted. */
+  paletteFocus: Schema.String,
   /** The kernel write a palette row asked for; a subscription runs it once and reports back. */
   paletteRequest: Schema.NullOr(PaletteAction),
   /** The shell action a palette row ran (`shell-actions.ts`); a subscription dispatches its Messages once. */
@@ -131,9 +133,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PickerRan: { key: Schema.String },
   PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo) },
   PickerFailed: { message: Schema.String },
-  OpenedPalette: {},
+  /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */
+  OpenedPalette: { from: Schema.String },
   ClosedPalette: {},
-  PressedShortcut: {},
+  /** ⌘K: `from` is the focused control, so closing returns the focus to it (the composer, a button). */
+  PressedShortcut: { from: Schema.String },
   DismissedOverlays: {},
   PaletteTyped: { value: Schema.String },
   PaletteRan: { action: PaletteAction },
