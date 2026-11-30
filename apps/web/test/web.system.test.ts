@@ -162,8 +162,9 @@ describe('maocode web app', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
       // One Node dev process (runtime + SQLite + Vite), one Chromium and eight scripted turns over two pages. Every wait
-      // above is a DOM signal, so this deadline only bounds a hung run; measured ~5 s.
-      25_000,
+      // above is a DOM signal, so this deadline only bounds a hung run. Measured 21 s alone on the Linux lander (2026-11-30):
+      // 3 s session boot, 9 s for the first page while Vite transforms it cold, 9 s of steps; a loaded gate host needs room.
+      90_000,
     )
   })
 })
