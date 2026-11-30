@@ -1,13 +1,13 @@
 import { contributeUi } from '@maocode/docklayout/contracts'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
-import { Clock, Effect, Path, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { AgentPlanOptions, NoThread, operations, type PlanView, todosGet, todosWrite } from './contracts.ts'
 import { PlanProgress, type PlanWrite } from './progress.ts'
 import { makePlanStore, migrations } from './store.ts'
+import { planStepChip } from './ui-metadata.ts'
 
 const exposures = exposeTools({
   name: 'agent-plan',
@@ -37,15 +37,9 @@ const exposures = exposeTools({
   ],
 })
 
-/** The `ui/` folder next to `src/`, served to the page through `ui.module`. */
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
-})
-
 /**
- * Plans per thread over SQLite, plus the pinned-step chip in the thread header (an Effect UI module under `ui/`). Setup
- * needs the entry point's `SqlClient` and `Path`.
+ * Plans per thread over SQLite, plus the pinned-step chip in the thread header (an Effect UI island from
+ * `./ui-metadata.ts`). Setup needs the entry point's `SqlClient`.
  */
 export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>
   definePlugin({
@@ -88,25 +82,9 @@ export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>
           return viewOf(threadId, writes, yield* store.count(threadId), yield* Clock.currentTimeMillis)
         })
 
-      const ui =
-        settings.pinnedStep === false
-          ? []
-          : [
-              yield* serveUiFolder({ plugin: 'agent-plan', root: yield* uiRoot }),
-              contributeUi({
-                plugin: 'agent-plan',
-                entries: [
-                  {
-                    _tag: 'SlotItem',
-                    plugin: 'agent-plan',
-                    slot: 'thread.header.actions',
-                    id: 'agent-plan.pinned-step',
-                    title: 'Plan',
-                    source: { _tag: 'Module', path: 'ui/pinned-step.js' },
-                  },
-                ],
-              }),
-            ]
+      // The pinned step is off by this installation's setting, and a kernel without the layout plugin skips it
+      // (`contributeUi` is guarded): the plans and their tools still load.
+      const ui = settings.pinnedStep === false ? [] : [contributeUi({ plugin: 'agent-plan', entries: [planStepChip] })]
 
       return [
         contribute(todosWrite).impl({

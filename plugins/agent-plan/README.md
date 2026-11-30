@@ -15,7 +15,7 @@ The thread defaults to the caller's scope (an agent's own thread); otherwise `No
 
 ## UI: the pinned step
 
-A `SlotItem` in `thread.header.actions` (`contributeUi`), source `ui/pinned-step.js`: an Effect UI module on the plugin UI API (`api.html`, `api.ui.Command`), not an iframe. The slot passes `{ threadId }`; `init` runs a `todos.get` Command, opening the chip reloads it. The chip is a 44 px button with `aria-expanded`; the list is an ordered list with status labels for screen readers, at most 92 vw wide on a phone. It renders nothing while the thread has no plan or the plan is done and closed. Served by `serveUiFolder` through `ui.module`.
+A `SlotItem` in `thread.header.actions` (`contributeUi`), source `{ _tag: 'Island', module: '@maocode/agent-plan/ui/plan' }` ([`src/ui-metadata.ts`](src/ui-metadata.ts)): an Effect UI island the page loads from this package's `./ui/plan` export the first time the header draws it, so none of it rides the entry chunk. The slot passes `{ threadId }`; `init` runs a `todos.get` Command, and opening the chip runs it again. The chip is a 44 px button with `aria-expanded`; the list is an ordered list with a status label per step for screen readers, and a phone keeps the counter in the pill while the list keeps the steps. It renders nothing while the thread has no plan or the plan is done and closed. Proof: [`apps/web/test/agent-plan-chip.effect.test.ts`](../../apps/web/test/agent-plan-chip.effect.test.ts) and [`apps/web/test/plan-step.system.test.ts`](../../apps/web/test/plan-step.system.test.ts) (screenshots in [`apps/web/artifacts/plan-step/`](../../apps/web/artifacts/plan-step/)).
 
 ## Configuration (`plugins.builtin.agent-plan.config`)
 
@@ -42,4 +42,4 @@ On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`ma
 
 ## Provenance
 
-`src/progress.ts` ports `src/plan-progress.ts`; `ui/pinned-step.js` reimplements `src/plan-pin.tsx` and `src/plan-steps.tsx` (React) as an Effect UI module; `src/contracts.ts` carries the plan shapes. MIT, `@dshfiles/agent-plan` 0.1.0, astahmer/dshfiles. Upstream registers no tools, so its compat import (`dsh-agent-plan`) is an empty plugin and cannot clash.
+`src/progress.ts` ports `src/plan-progress.ts`; `src/ui/plan.ts` reimplements `src/plan-pin.tsx` and `src/plan-steps.tsx` (React) as an Effect UI island; `src/contracts.ts` carries the plan shapes. MIT, `@dshfiles/agent-plan` 0.1.0, astahmer/dshfiles. Upstream registers no tools, so its compat import (`dsh-agent-plan`) is an empty plugin and cannot clash.
