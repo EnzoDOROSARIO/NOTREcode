@@ -1,22 +1,22 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ prompts.save ───────────────────────────────────────────────────────────┐ │
+│ │ json · 878 B                                                             │ │
 │ │ {                                                                        │ │
 │ │   "kind": "applied",                                                     │ │
 │ │   "revision": <time>,                                             │ │
 │ │   "prompts": [                                                           │ │
-│ │     {                                                                    │ │
-│ │       "id": "<id>",                      │ │
-│ │       "revision": "<id>",                │ │
-│ │       "title": "Check the changelog before tagging.",                    │ │
-│ │       "text": "Check the changelog before tagging.",                     │ │
-│ │       "updatedAt": <time>                                         │ │
-│ │     },                                                                   │ │
-│ │     {                                                                    │ │
-│ │       "id": "<id>",                      │ │
-│ │       "revision": "<id>",                │ │
-│ │       "title": "Review the diff before merging.",                        │ │
-│ │       "text": "Review the diff before merging.\nCheck the edge cases a   │ │
-│ │ test would catch.",                                                      │ │
+│ │     {…5 keys},                                                           │ │
+│ │     {…5 keys},                                                           │ │
+│ │     {…5 keys}                                                            │ │
+│ │   ]                                                                      │ │
+│ │ }                                                                        │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
 │ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │
