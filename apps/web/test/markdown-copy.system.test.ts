@@ -54,6 +54,15 @@ describe('Markdown code blocks and tables in the web app', () => {
             yield* seeText(page, '[data-copy-status]', 'Copied')
             yield* seeText(page, `button${copy}`, 'Copied')
             yield* paths.shoot(page, `markdown/${viewport.name}-02-copied.png`)
+
+            // Only the button copies: a click on the code itself is how a person selects the part they want.
+            yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.writeText('untouched')))
+            yield* Effect.promise(() => page.locator('[data-markdown-code] pre code').first().click())
+            assert.strictEqual(
+              yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText())),
+              'untouched',
+              'a click on the code leaves the clipboard alone',
+            )
             yield* complete()
 
             // A wide table scrolls in its own frame: the page does not widen, and the frame carries the fade at its edge.
