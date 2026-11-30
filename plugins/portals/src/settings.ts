@@ -18,6 +18,20 @@ export const PortalsOptions = Schema.Struct({
   }),
   /** Contribute the status-bar count of this thread's open portals. Default true. */
   panel: Schema.optionalKey(Schema.Boolean).annotate({ description: "Contribute the status-bar count of this thread's open portals. Default true." }),
+  /**
+   * The public-link tunnel `portals.publish` runs. Unset — the default — leaves public links off: nothing leaves this
+   * machine until a person names the command that exposes a portal.
+   */
+  publish: Schema.optionalKey(
+    Schema.Struct({
+      command: Schema.optionalKey(
+        Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)).annotate({
+          description:
+            'The command `portals.publish` runs to expose a portal, with `{url}` replaced by its `http://127.0.0.1:<port>`, for example `cloudflared tunnel --url {url}`. Unset: public links are off.',
+        }),
+      ),
+    }),
+  ),
 })
 export type PortalsOptions = typeof PortalsOptions.Type
 
@@ -25,6 +39,8 @@ export interface PortalsSettings {
   readonly defaultTtlSeconds: number
   readonly maxTtlSeconds: number
   readonly panel: boolean
+  /** The tunnel command template, or `undefined` while public links are off. */
+  readonly publishCommand: string | undefined
 }
 
 export const portalsDefaults = {
@@ -37,4 +53,5 @@ export const settingsOf = (options: PortalsOptions): PortalsSettings => ({
   defaultTtlSeconds: options.defaultTtlSeconds ?? portalsDefaults.defaultTtlSeconds,
   maxTtlSeconds: options.maxTtlSeconds ?? portalsDefaults.maxTtlSeconds,
   panel: options.panel ?? portalsDefaults.panel,
+  publishCommand: options.publish?.command,
 })

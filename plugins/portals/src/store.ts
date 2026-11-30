@@ -57,6 +57,10 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE INDEX portal_events_by_thread ON portal_events (thread_id, at DESC, id DESC)`),
     ),
   },
+  {
+    id: '005-portals-public-url',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE portals ADD COLUMN public_url TEXT`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -66,6 +70,7 @@ const Row = Schema.Struct({
   port: Schema.Int,
   process: Schema.NullOr(Schema.String),
   title: Schema.String,
+  public_url: Schema.NullOr(Schema.String),
   created_at: Schema.Int,
   expires_at: Schema.Int,
   closed_at: Schema.NullOr(Schema.Int),
@@ -103,6 +108,7 @@ export interface NewPortal {
   readonly port: number
   readonly process: string | null
   readonly title: string
+  readonly publicUrl: string | null
   readonly createdAt: number
   readonly expiresAt: number
   readonly closedAt: number | null
@@ -127,6 +133,7 @@ const storedOf = (row: Row): NewPortal => ({
   port: row.port,
   process: row.process,
   title: row.title,
+  publicUrl: row.public_url,
   createdAt: row.created_at,
   expiresAt: row.expires_at,
   closedAt: row.closed_at,
@@ -154,7 +161,7 @@ const eventOf = (row: EventRow): PortalEvent => ({
   bytesOut: row.bytes_out,
 })
 
-const selected = 'id, thread_id, owner, port, process, title, created_at, expires_at, closed_at'
+const selected = 'id, thread_id, owner, port, process, title, public_url, created_at, expires_at, closed_at'
 const selectedEvent = 'id, portal_id, thread_id, at, kind, participant, carrier, streams, bytes_in, bytes_out'
 
 export const makePortalsStore = (sql: SqlClient.SqlClient) => {
@@ -162,8 +169,8 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
   const eventColumns = sql.literal(selectedEvent)
 
   const insert = (portal: NewPortal) =>
-    sql`INSERT INTO portals (id, thread_id, owner, port, process, title, created_at, expires_at, closed_at)
-      VALUES (${portal.id}, ${portal.thread}, ${portal.owner}, ${portal.port}, ${portal.process}, ${portal.title}, ${portal.createdAt}, ${portal.expiresAt}, ${portal.closedAt})`.pipe(
+    sql`INSERT INTO portals (id, thread_id, owner, port, process, title, public_url, created_at, expires_at, closed_at)
+      VALUES (${portal.id}, ${portal.thread}, ${portal.owner}, ${portal.port}, ${portal.process}, ${portal.title}, ${portal.publicUrl}, ${portal.createdAt}, ${portal.expiresAt}, ${portal.closedAt})`.pipe(
       Effect.asVoid,
       Effect.mapError(storageFailure),
     )
@@ -185,8 +192,9 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
+  /** A closed portal keeps no public URL: the tunnel is stopped with it, so the list never offers a dead link. */
   const close = (input: { readonly id: string; readonly at: number }) =>
-    sql`UPDATE portals SET closed_at = COALESCE(closed_at, ${input.at}) WHERE id = ${input.id} RETURNING ${columns}`.pipe(
+    sql`UPDATE portals SET closed_at = COALESCE(closed_at, ${input.at}), public_url = NULL WHERE id = ${input.id} RETURNING ${columns}`.pipe(
       Effect.flatMap(decodeRows),
       Effect.map(rows => one(rows, input.at)),
       Effect.mapError(storageFailure),
@@ -194,6 +202,14 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
 
   const extend = (input: { readonly id: string; readonly expiresAt: number; readonly now: number }) =>
     sql`UPDATE portals SET expires_at = ${input.expiresAt} WHERE id = ${input.id} RETURNING ${columns}`.pipe(
+      Effect.flatMap(decodeRows),
+      Effect.map(rows => one(rows, input.now)),
+      Effect.mapError(storageFailure),
+    )
+
+  /** Record (or forget, with `null`) the URL a tunnel printed; every other field of the portal stays. */
+  const publish = (input: { readonly id: string; readonly publicUrl: string | null; readonly now: number }) =>
+    sql`UPDATE portals SET public_url = ${input.publicUrl} WHERE id = ${input.id} RETURNING ${columns}`.pipe(
       Effect.flatMap(decodeRows),
       Effect.map(rows => one(rows, input.now)),
       Effect.mapError(storageFailure),
@@ -213,7 +229,7 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
-  return { insert, byId, list, close, extend, recordEvent, events }
+  return { insert, byId, list, close, extend, publish, recordEvent, events }
 }
 
 export type PortalsStore = ReturnType<typeof makePortalsStore>

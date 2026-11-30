@@ -32,6 +32,8 @@ export const Portal = Schema.Struct({
   /** The `processes.list` name the port was resolved through, or `null` when the port was given. */
   process: Schema.NullOr(Schema.String),
   title: Schema.String,
+  /** The URL a tunnel printed for this portal (`portals.publish`), `null` while it has no public link. */
+  publicUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
   createdAt: Millis,
   expiresAt: Millis,
   closedAt: Schema.NullOr(Millis),
@@ -50,8 +52,8 @@ export const PortalListed = Schema.Struct({
 })
 export type PortalListed = typeof PortalListed.Type
 
-/** What the audit trail records: a portal opened, closed, extended, found expired, connected to, or refused. */
-export const PortalEventKind = Schema.Literals(['opened', 'closed', 'extended', 'expired', 'connected', 'refused'])
+/** What the audit trail records: a portal opened, closed, extended, published, unpublished, found expired, connected to, or refused. */
+export const PortalEventKind = Schema.Literals(['opened', 'closed', 'extended', 'published', 'unpublished', 'expired', 'connected', 'refused'])
 export type PortalEventKind = typeof PortalEventKind.Type
 
 /** How a viewer reached the owner (chunks C/E fill it; the plugin's own events leave it `null`). */
@@ -178,6 +180,26 @@ export const portalsLink = defineOperation({
   error: PortalsError,
 })
 
+export const portalsPublish = defineOperation({
+  id: 'portals.publish',
+  kind: 'mutation',
+  description:
+    'Publish an open portal at a public URL by running the tunnel command `portals.publish.command` (for example `cloudflared tunnel --url {url}`); the URL is recorded on the portal and in the audit trail, and `portals.close`, expiry or `portals.unpublish` stops the tunnel. Off until that command is set. Runs only when the user asked.',
+  input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)), confirm: Schema.Literal(true) }),
+  output: Portal,
+  error: PortalsError,
+})
+
+export const portalsUnpublish = defineOperation({
+  id: 'portals.unpublish',
+  kind: 'mutation',
+  description:
+    'Stop the tunnel of a published portal and forget its public URL; the portal itself stays open for its thread readers. Closing or expiring the portal stops the tunnel too. Needs `confirm: true`. Runs only when the user asked.',
+  input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)), confirm: Schema.Literal(true) }),
+  output: Portal,
+  error: PortalsError,
+})
+
 export const portalsAudit = defineOperation({
   id: 'portals.audit',
   kind: 'query',
@@ -228,6 +250,8 @@ export const operations = [
   portalsList,
   portalsTicket,
   portalsLink,
+  portalsPublish,
+  portalsUnpublish,
   portalsAudit,
   portalsConnect,
   portalsAttach,
