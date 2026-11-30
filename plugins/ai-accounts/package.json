@@ -10,6 +10,7 @@
     "./harness": "./src/harness.ts",
     "./notification": "./src/notification.ts",
     "./options": "./src/options.ts",
+    "./cli/provision": "./src/cli/provision.ts",
     "./tui/harnesses": "./src/tui/harnesses.ts"
   },
   "dependencies": {
@@ -35,6 +36,83 @@
   },
   "maocode": {
     "id": "ai-accounts",
+    "cli": [
+      {
+        "path": [
+          "accounts",
+          "provision",
+          "plan"
+        ],
+        "summary": "Plan one account onto another enrolled machine: a pasted API key is sealed into that machine's secret store under the alias --as names, a subscription login is never copied (--transfer relay has the target sign in itself). Answers the plan and the digest to approve; nothing leaves this machine.",
+        "module": "./cli/provision",
+        "export": "planCommand",
+        "operations": [
+          "accounts.provision.plan"
+        ],
+        "capabilities": [],
+        "json": "ProvisionReceipt {receipt, account, provider, credentialKind, transfer, target{kind,deviceId}, targetLabel, destination{kind,alias?}, state, digest, note, createdAt, expiresAt, approvedAt, approvedBy, sentAt, receivedAt, revokedAt, revokedReason}"
+      },
+      {
+        "path": [
+          "accounts",
+          "provision",
+          "approve"
+        ],
+        "summary": "The owner's one approval of a provisioning plan, bound to the digest the plan answered. Human-only: an agent is refused, and the refusal names the command the person runs.",
+        "module": "./cli/provision",
+        "export": "approveCommand",
+        "operations": [
+          "accounts.provision.approve"
+        ],
+        "capabilities": [],
+        "json": "ProvisionReceipt"
+      },
+      {
+        "path": [
+          "accounts",
+          "provision",
+          "send"
+        ],
+        "summary": "Release one approved provisioning, sealed to the receiving machine's key and handed to the provisioning transport; re-checks the policy, the approval and the target's enrollment first.",
+        "module": "./cli/provision",
+        "export": "sendCommand",
+        "operations": [
+          "accounts.provision.send"
+        ],
+        "capabilities": [],
+        "json": "ProvisionReceipt"
+      },
+      {
+        "path": [
+          "accounts",
+          "provision",
+          "list"
+        ],
+        "summary": "Every provisioning receipt: which account was planned for which machine, how it travels, where it lands, what state it reached and who approved it. Never a credential.",
+        "module": "./cli/provision",
+        "export": "listCommand",
+        "operations": [
+          "accounts.provision.list"
+        ],
+        "capabilities": [],
+        "json": "{receipts: ProvisionReceipt[]}"
+      },
+      {
+        "path": [
+          "accounts",
+          "provision",
+          "revoke"
+        ],
+        "summary": "Withdraw a provisioning before it arrives: a planned or approved one never leaves this machine, a sent one is dropped and its approval stops counting.",
+        "module": "./cli/provision",
+        "export": "revokeCommand",
+        "operations": [
+          "accounts.provision.revoke"
+        ],
+        "capabilities": [],
+        "json": "ProvisionReceipt"
+      }
+    ],
     "tui": [
       {
         "screen": "harnesses",

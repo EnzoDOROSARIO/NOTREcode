@@ -1,6 +1,21 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Caller, type CallerShape, CliFailure, CliSettings, Confirm, type ConfirmOptions, failure, Output, type OutputShape, Server, type ServerShape } from '@maocode/cli-plugin'
-import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import {
+  Caller,
+  type CallerShape,
+  type CliCommand,
+  CliFailure,
+  CliSettings,
+  type CliSettingsShape,
+  Confirm,
+  type ConfirmOptions,
+  failure,
+  Output,
+  type OutputShape,
+  Server,
+  type ServerShape,
+} from '@maocode/cli-plugin'
+import { contribute, definePlugin, type Invocation, type KernelShape, WireError, withInvocation } from '@maocode/kernel'
 import { devicesList } from '@maocode/relay/contracts'
 import { Config, Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { accountsAdd } from '../src/contracts.ts'
@@ -69,7 +84,12 @@ const never = failure('the command opens nothing here', 'None.')
 const callerFor = (kernel: KernelShape, who: Invocation): CallerShape => ({
   remote: false,
   invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(who), Effect.mapError(rendered)),
-  invokeTyped: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(who)),
+  // The operation's own refusal stays typed, as the CLI's caller keeps it: only the kernel's own errors are rendered.
+  invokeTyped: (operation, input) =>
+    kernel.invoke(operation, input).pipe(
+      withInvocation(who),
+      Effect.mapError(error => (Schema.is(WireError)(error) ? rendered(error) : error)),
+    ),
   invokeEncoded: () => Effect.fail(never),
   stream: () => Stream.fail(never),
   streamEncoded: () => Stream.fail(never),
@@ -90,18 +110,26 @@ const capture = Effect.gen(function* () {
 
 type Captured = Effect.Success<typeof capture>
 
+/** The invocation's rendering settings: a pipe measures no width, a terminal does. */
+const settingsOf = (options: { readonly json: boolean; readonly width?: number | undefined }): CliSettingsShape => {
+  const settings = { json: options.json, quiet: false, verbose: false, color: false }
+  return options.width === undefined ? settings : { ...settings, width: options.width }
+}
+
 /** `asks nobody`: a command that needs a person's answer is driven by its `--confirm` flag, never by a prompt here. */
 const asked: (options: ConfirmOptions) => Effect.Effect<boolean, CliFailure> = () => Effect.fail(never)
 const noServer: ServerShape = { invoke: () => Effect.fail(never) }
 
 /** One command's run over `caller`, with stdout collected and `--json` off unless the test asks for it. */
 const run = (options: {
-  readonly command: { readonly run: (input: { args: unknown; flags: unknown; usage: string; prepared: unknown }) => Effect.Effect<void, unknown> }
+  readonly command: CliCommand
   readonly caller: CallerShape
   readonly out: Captured
   readonly args?: unknown
   readonly flags?: unknown
   readonly json?: boolean
+  /** Columns the human layout may use; omitted is what a pipe reports (nothing measured). */
+  readonly width?: number
 }) =>
   options.command
     .run({ args: options.args ?? {}, flags: options.flags ?? {}, usage: 'mao accounts provision', prepared: undefined })
@@ -110,11 +138,19 @@ const run = (options: {
       Effect.provideService(Output, options.out.shape),
       Effect.provideService(Confirm, asked),
       Effect.provideService(Server, noServer),
-      Effect.provideService(CliSettings, { json: options.json === true, quiet: false, verbose: false, color: false }),
+      Effect.provideService(CliSettings, settingsOf({ json: options.json === true, width: options.width })),
+      Effect.scoped,
+      Effect.provide(NodeServices.layer),
       Effect.asVoid,
     )
 
-/** Puts a placeholder where a recording would otherwise keep a value only this run had (a receipt, a digest, a lifetime). */
+/**
+ * Where a recording would otherwise keep a value only this run had, it keeps a placeholder of the same length instead:
+ * a receipt and a digest are columns in the table, so a shorter placeholder would move every cell after it.
+ */
+const scrubbed = { receipt: `prv_${'0'.repeat(16)}`, digest: '0'.repeat(64) }
+
+/** Puts such a placeholder in the text. */
 const replace = (text: string, from: string | undefined, to: string) => (from === undefined || from === '' ? text : text.split(from).join(to))
 
 /** Every receipt this installation holds, read the way the owner reads them: newest first. */
@@ -142,18 +178,25 @@ describe('mao accounts provision', () => {
   it.effect('lists the plan as a table and as JSON, and never prints the secret', () =>
     Effect.gen(function* () {
       const { kernel, account } = yield* provisionKernel
-      const out = yield* capture
-      yield* run({ command: planCommand, caller: callerFor(kernel, owner), out, args: { account }, flags: { to: laptop.id, as: 'MISTRAL_API_KEY' } })
+      const planning = yield* capture
+      yield* run({ command: planCommand, caller: callerFor(kernel, owner), out: planning, args: { account }, flags: { to: laptop.id, as: 'MISTRAL_API_KEY' } })
       const [planned] = (yield* receiptsOf(kernel)).receipts
 
-      yield* run({ command: listCommand, caller: callerFor(kernel, owner), out })
-      const table = yield* out.text
+      const wide = yield* capture
+      yield* run({ command: listCommand, caller: callerFor(kernel, owner), out: wide, width: 200 })
+      const table = yield* wide.text
       const rows = table.split('\n')
-      assert.match(rows[0] ?? '', /receipt/u)
-      assert.match(rows[0] ?? '', /state/u)
+      assert.match(rows[0] ?? '', /^RECEIPT\s+STATE\s+ACCOUNT\s+TRANSFER\s+LANDS\s+TARGET\s+EXPIRES$/u)
       assert.strictEqual(rows.filter(row => row.includes(planned?.receipt ?? '')).length, 1)
       assert.include(table, 'proposed')
       assert.notInclude(table, sentinel)
+
+      // A terminal too narrow for the columns stacks each receipt as `label  value` instead of cutting an id.
+      const narrow = yield* capture
+      yield* run({ command: listCommand, caller: callerFor(kernel, owner), out: narrow })
+      const stacked = yield* narrow.text
+      assert.match(stacked, /^RECEIPT\s+prv_/u)
+      assert.include(stacked, 'STATE    proposed')
 
       const json = yield* capture
       yield* run({ command: listCommand, caller: callerFor(kernel, owner), out: json, json: true })
@@ -225,10 +268,11 @@ describe('mao accounts provision', () => {
       const { kernel, account } = yield* provisionKernel
       const planned = yield* capture
       const planning = { account, to: laptop.id, as: 'MISTRAL_API_KEY' }
-      yield* run({ command: planCommand, caller: callerFor(kernel, owner), planned, args: { account }, flags: { to: laptop.id, as: 'MISTRAL_API_KEY' } })
+      yield* run({ command: planCommand, caller: callerFor(kernel, owner), out: planned, args: { account }, flags: { to: laptop.id, as: 'MISTRAL_API_KEY' } })
       const [receipt] = (yield* receiptsOf(kernel)).receipts
       const listed = yield* capture
-      yield* run({ command: listCommand, caller: callerFor(kernel, owner), out: listed })
+      // A person's terminal is wider than a pipe: the recording shows the table, and the narrow layout has its own test.
+      yield* run({ command: listCommand, caller: callerFor(kernel, owner), out: listed, width: 120 })
       const refused = yield* capture
       const denial = yield* run({
         command: approveCommand,
@@ -256,30 +300,22 @@ describe('mao accounts provision', () => {
         [`mao accounts provision revoke ${receipt?.receipt} --confirm`, yield* withdrawn.text],
       ] as const
       const text = replace(
-        replace(
-          replace(
-            session
-              .map(([command, body]) => `$ ${command}\n${body}`)
-              .join('\n\n'),
-            receipt?.receipt,
-            '<receipt>',
-          ),
-          receipt?.digest,
-          '<digest>',
-        ),
-        receipt === undefined ? undefined : new Date(receipt.expiresAt).toISOString(),
-        '<expires>',
+        replace(session.map(([command, body]) => `$ ${command}\n${body}`).join('\n\n'), receipt?.receipt, scrubbed.receipt),
+        receipt?.digest,
+        scrubbed.digest,
       )
 
-      assert.include(text, 'planned <receipt>')
+      assert.include(text, `planned ${scrubbed.receipt} (proposed)`)
       assert.include(text, 'error: an agent may not approve a provisioning')
-      assert.include(text, 'revoked <receipt>')
+      assert.include(text, `revoked ${scrubbed.receipt}`)
       assert.notInclude(text, sentinel)
       const enabled = yield* Config.option(Config.String('MAOCODE_SCREENSHOTS'))
       if (enabled._tag === 'None' || enabled.value !== '1') return
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      yield* fs.writeFileString(path.resolve(import.meta.dirname, '..', 'artifacts', 'provision-cli.txt'), `${text}\n`)
-    }),
+      const file = path.resolve(import.meta.dirname, '..', 'artifacts', 'provision-cli.txt')
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+      yield* fs.writeFileString(file, `${text}\n`)
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
