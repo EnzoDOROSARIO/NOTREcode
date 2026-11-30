@@ -26,8 +26,8 @@ const minutes = 60_000
 const note = 'note'
 const build = 'build'
 
-/** The reason `build` gives, short enough to read in one wrapped row at 80 columns. */
-const buildReason = 'the history database is locked'
+/** The reason `build` gives, short enough to stay on one wrapped row at 80 columns. */
+const buildReason = 'build history is locked'
 
 /** A seeded entry, aged from the scan's own clock: `2m ago` stays `2m ago` however long the test runs. */
 type Seed = Omit<ActivityEntry, 'at'> & { readonly ageMs: number }
@@ -165,7 +165,8 @@ describe('the activity level result beside an unreadable kind', () => {
         assert.include(wide.text, '! build failed')
         yield* record('activity-partial-errors', wide)
 
-        yield* term.press('escape', 'ctrl+q')
+        // Esc closes the result, Esc the screen, and ctrl+q ends the run: the same two steps a person takes out of a view.
+        yield* term.press('escape', 'escape', 'ctrl+q')
         yield* Fiber.join(tui)
       }),
     90_000,

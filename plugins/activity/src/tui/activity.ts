@@ -55,6 +55,28 @@ const projectName = (path: string) =>
     .filter(part => part.length > 0)
     .at(-1) ?? path
 
+type Kind = Schema.Schema.Type<typeof KindReport>
+
+/** A kind's state as a row reads it: one glyph and the kind's own key, so a monochrome terminal sees it too. */
+const reportLabel = (kind: Kind) => `! ${kind.kind} ${kind.state}`
+
+/** Why a kind is not readable, in the words the operation gave: a report is never a dead end. */
+const reportReason = (kind: Kind) => kind.message ?? 'this kind could not be read'
+
+/** Every kind that did not answer `ok`, in the configured order: one entry never hides the others' reports. */
+const unreadKinds = (kinds: ReadonlyArray<Kind>) => kinds.filter(kind => kind.state !== 'ok')
+
+/**
+ * The kinds that did not answer, as one compact section after the result's own rows: one line per kind, its reason
+ * included (`! build failed · Reading build activity failed: …`). Empty when every kind answered, so an all-ok result is
+ * exactly the rows it matched, and a source failure never adds a row to the count the header states.
+ */
+const reportLines = (kinds: ReadonlyArray<Kind>): ReadonlyArray<string> => {
+  const unread = unreadKinds(kinds)
+  if (unread.length === 0) return []
+  return ['', `${unread.length} kind${unread.length === 1 ? '' : 's'} not read`, ...unread.map(kind => `${reportLabel(kind)} · ${reportReason(kind)}`)]
+}
+
 /**
  * One row per entry, in the order `activity.list` merged them (newest first), then one row per kind that could not be
  * read: an unreadable kind is reported, never hidden, exactly as the operation reports it.
@@ -75,15 +97,13 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       .join(' · '),
     data: { kind: entry.kind, thread: entry.thread },
   }))
-  const unread: ReadonlyArray<ScreenRow> = timeline.kinds
-    .filter(kind => kind.state !== 'ok')
-    .map(kind => ({
-      key: `kind:${kind.kind}`,
-      label: `! ${kind.kind} ${kind.state}`,
-      detail: kind.message ?? `this kind could not be read`,
-      section: 'not read',
-      data: { kind: kind.kind, thread: null },
-    }))
+  const unread: ReadonlyArray<ScreenRow> = unreadKinds(timeline.kinds).map(kind => ({
+    key: `kind:${kind.kind}`,
+    label: reportLabel(kind),
+    detail: reportReason(kind),
+    section: 'not read',
+    data: { kind: kind.kind, thread: null },
+  }))
   return [...entries, ...unread]
 }
 
@@ -97,13 +117,13 @@ const fullLines = (entry: Schema.Schema.Type<typeof Entry>): ReadonlyArray<strin
 const nothingText = (kinds: ReadonlyArray<Schema.Schema.Type<typeof KindReport>>) =>
   `nothing in the last ${windowPhrase} · ${kinds.map(kind => `${kind.kind} ${kind.state}`).join(', ')}`
 
-/** The entries a minimum level left, with the count the header states. */
+/** The entries a minimum level left, with the count the header states, then the kinds that never answered. */
 const levelText = (level: 'warn' | 'error') => (output: Schema.Json) => {
   const timeline = ScreenSpecs.decode(Timeline, output)
   const count = timeline.entries.length
   if (count === 0) return nothingText(timeline.kinds)
   const header = `${level === 'error' ? 'errors' : 'warn or above'}, last ${windowPhrase} · ${count} ${count === 1 ? 'entry' : 'entries'}`
-  return [header, ...timeline.entries.flatMap(entry => ['', ...fullLines(entry)])].join('\n')
+  return [header, ...timeline.entries.flatMap(entry => ['', ...fullLines(entry)]), ...reportLines(timeline.kinds)].join('\n')
 }
 
 /** Every entry of one kind in full: what Enter on a row reads, and the detail a row's one line leaves out. */
