@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { openStorage, type StorageDriver, StorageDriverUnknown } from '@maocode/storage'
+import { openStorage, type StorageDriver, StorageDriverAmbiguous, StorageDriverUnknown } from '@maocode/storage'
 import { sqliteDriver } from '@maocode/storage-sqlite'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -75,6 +75,17 @@ describe('two drivers claim the configured id', () => {
       assert.isTrue(backwards.refused, 'the reversed registration order must refuse the same way')
       assert.strictEqual(first.count, 0, 'a refused selection opens no driver')
       assert.strictEqual(second.count, 0, 'a refused selection opens no driver')
+      if (!forwards.refused || !backwards.refused) return
+      assert.instanceOf(forwards.error, StorageDriverAmbiguous)
+      assert.strictEqual(forwards.error.driver, 'sqlite')
+      assert.strictEqual(forwards.error.registrations, 2)
+      assert.include(forwards.error.hint, 'sqlite')
+      assert.include(forwards.error.hint, 'storageDrivers')
+      // The same id and the same count: which driver registered first changes nothing about the refusal.
+      assert.instanceOf(backwards.error, StorageDriverAmbiguous)
+      assert.strictEqual(backwards.error.driver, forwards.error.driver)
+      assert.strictEqual(backwards.error.registrations, forwards.error.registrations)
+      assert.strictEqual(backwards.error.hint, forwards.error.hint)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
