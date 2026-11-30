@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Read the upstream source ───────────────────────────┐
+│/ search              ││                                                      │
+│● Read the upstream s…││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ References · 2 ─────────────────────────────────────────────────────────┐ │
+│ │ › ○ upstream directory · /tmp/maocode-tui-refs/src/upstream              │ │
+│ │   ○ vendor   directory · /tmp/maocode-tui-refs/src/vendor/api            │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [a] Attach  [d] Detach  [x] Remove twice  [esc] close                    │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>           esc close · ↑↓ move · a Attach
