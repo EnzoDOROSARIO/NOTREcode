@@ -1,9 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, type KernelShape } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { temporaryDatabase, withDatabaseFile } from '@maocode/kernel-test/database'
+import { node } from '@maocode/storage-sqlite/node'
 import { Effect, Layer, PubSub, Ref, Schema, Stream } from 'effect'
-import { triggersCheck, triggersPlugin, triggersSource, triggersSources } from '../src/index.ts'
+import { triggersCheck, triggersCreate, triggersFire, triggersPlugin, triggersSource, triggersSources } from '../src/index.ts'
+import { as } from './harness.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
 const database = temporaryDatabase('maocode.sqlite')
@@ -85,14 +87,16 @@ const fixtureHost = (host: Host) =>
   })
 
 /**
- * One plugin reload as the host records it: the history entry first (stamped `at`), then the outcome. `seq` and the
- * history id are the same number here, so a test can name either.
+ * One plugin reload as the host records it: the history entry first (stamped `at`), then the outcome. The history id
+ * outlives the process; `seq` counts from 1 again in a new one, so resetting `published` is what a restart looks like.
+ * While `published` is not reset, `seq` and the history id are the same number, so a test can name either.
  */
 const publish = (host: Host, at: number, outcome: (entry: number) => Outcome) =>
   Effect.gen(function* () {
-    const id = yield* Ref.updateAndGet(host.published, previous => previous + 1)
+    const id = (yield* Ref.get(host.history)).length + 1
     yield* Ref.update(host.history, entries => [...entries, { id, at, manifest: `manifest-${id}`, files: {}, status: 'good' as const }])
-    yield* PubSub.publish(host.outcomes, { seq: id, outcome: outcome(id) })
+    const seq = yield* Ref.updateAndGet(host.published, previous => previous + 1)
+    yield* PubSub.publish(host.outcomes, { seq, outcome: outcome(id) })
   })
 
 /** The event at `index`, so a short stream fails the assertion that asked for it instead of the index access. */
@@ -103,6 +107,18 @@ const at = <A>(events: ReadonlyArray<A>, index: number): A => {
 }
 
 const plugins = (host: Host) => [triggersPlugin({ reconcileInterval: '1 day', restartDelay: '1 day' }), fixtureHost(host)]
+
+/** One process lifetime on `filename`, with the fixture host's outcomes. A second call is a restart. */
+const overStore = (filename: string, host: Host) =>
+  Effect.flatMap(Layer.build(Layer.mergeAll(node({ filename }), NodeServices.layer)), services =>
+    makeKernel(plugins(host)).pipe(Effect.provideContext(services)),
+  )
+
+/** The dedup key of a source event: a watched plugin outcome always names one. */
+const keyOf = (event: { readonly key: string | null }): string => {
+  if (event.key === null) throw new Error('a plugin outcome fires with a key of its own')
+  return event.key
+}
 
 const collect = (
   kernel: KernelShape,
@@ -163,7 +179,7 @@ describe('the plugin source', () => {
       const events = yield* collect(kernel, { on: ['Reverted'] }, { cursor: null, createdAt: 1_000_000 }, 2)
       assert.deepStrictEqual(
         events.map(event => event.key),
-        ['plugin:2', 'plugin:3'],
+        ['plugin:2:3:2', 'plugin:3:4:3'],
         'the Reloaded outcome is not watched',
       )
       const first = at(events, 0)
@@ -183,7 +199,7 @@ describe('the plugin source', () => {
       const events = yield* collect(kernel, { on: ['Reverted'] }, { cursor: null, createdAt: 1_000_000 }, 1)
       assert.deepStrictEqual(
         events.map(event => event.key),
-        ['plugin:2'],
+        ['plugin:2:3:2'],
         'the outcome from before the trigger is a baseline, not a fire',
       )
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
@@ -203,7 +219,7 @@ describe('the plugin source', () => {
       const restarted = yield* collect(kernel, { on: ['Reverted'] }, { cursor: first.cursor ?? null, createdAt }, 1)
       assert.deepStrictEqual(
         restarted.map(event => event.key),
-        ['plugin:3'],
+        ['plugin:3:4:3'],
         'the replayed outcomes are already handled',
       )
 
@@ -213,7 +229,7 @@ describe('the plugin source', () => {
       const fresh = yield* collect(kernel, { on: ['Reverted'] }, { cursor: { seq: 9, entry: 3 }, createdAt }, 1)
       assert.deepStrictEqual(
         fresh.map(event => event.key),
-        ['plugin:4'],
+        ['plugin:4:5:4'],
       )
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
   )
@@ -236,8 +252,40 @@ describe('the plugin source', () => {
       const events = yield* collect(kernel, { on: ['Reloaded', 'Reverted'], plugin: '@maocode/web' }, { cursor: null, createdAt: 1_000_000 }, 2)
       assert.deepStrictEqual(
         events.map(event => event.key),
-        ['plugin:2', 'plugin:3'],
+        ['plugin:2:2:2', 'plugin:3:4:3'],
       )
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
+  )
+
+  it.effect('a restarted process that numbers its outcomes from 1 again still fires the newer one', () =>
+    withDatabaseFile('plugin-restart.db', filename =>
+      Effect.gen(function* () {
+        const host = yield* makeHost
+        const createdAt = 1_000_000
+        const first = yield* overStore(filename, host)
+        const trigger = yield* as(
+          first.invoke(triggersCreate, {
+            name: 'a plugin went back to a previous version',
+            source: { type: 'plugin', config: { on: ['Reverted'] } },
+            action: { _tag: 'Invoke', operation: 'plugins.history', input: {} },
+          }),
+        )
+
+        yield* publish(host, createdAt + 10, reverted('the process that saw it first', ['@maocode/web']))
+        const handled = at(yield* collect(first, { on: ['Reverted'] }, { cursor: null, createdAt }, 1), 0)
+        const fired = yield* as(first.invoke(triggersFire, { id: trigger.id, key: keyOf(handled) }))
+        assert.strictEqual(fired.outcome, 'fired', 'the first process fires the outcome it saw')
+
+        // A restart: the outcome numbering starts over while the history entry keeps climbing, so the same sequence
+        // number now names another outcome — deduping on it alone would swallow every outcome after a restart.
+        yield* Ref.set(host.published, 0)
+        const next = yield* overStore(filename, host)
+        yield* publish(host, createdAt + 20, reverted('the process after the restart', ['@maocode/web']))
+        const event = at(yield* collect(next, { on: ['Reverted'] }, { cursor: handled.cursor ?? null, createdAt }, 1), 0)
+        assert.notStrictEqual(keyOf(event), keyOf(handled))
+        const again = yield* as(next.invoke(triggersFire, { id: trigger.id, key: keyOf(event) }))
+        assert.strictEqual(again.outcome, 'fired', 'a new process fires its outcome instead of deduping it against the old one')
+      }),
+    ),
   )
 })
