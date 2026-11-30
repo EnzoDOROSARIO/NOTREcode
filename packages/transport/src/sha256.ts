@@ -26,73 +26,139 @@ const rotateRight = (value: number, bits: number) => (value >>> bits) | (value <
 /** Typed-array reads are `| undefined` under `noUncheckedIndexedAccess`; every index below is in range by construction. */
 const at = (words: Uint32Array, index: number): number => words[index] ?? 0
 
-const digest = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19])
+/** The initial hash: the fractional parts of the square roots of the first eight primes (FIPS 180-4 §5.3.3). */
+const initial = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+
+const hex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+
+const block = 64
+
+const word = (bytes: Uint8Array, offset: number): number =>
+  (((bytes[offset] ?? 0) << 24) | ((bytes[offset + 1] ?? 0) << 16) | ((bytes[offset + 2] ?? 0) << 8) | (bytes[offset + 3] ?? 0)) >>> 0
+
+/** One 64-byte block into `hash` (FIPS 180-4 §6.2.2). */
+const compress = (hash: Uint32Array, bytes: Uint8Array) => {
+  const words = new Uint32Array(64)
+  for (let index = 0; index < 16; index++) words[index] = word(bytes, index * 4)
+  for (let index = 16; index < 64; index++) {
+    const first = at(words, index - 15)
+    const second = at(words, index - 2)
+    const s0 = rotateRight(first, 7) ^ rotateRight(first, 18) ^ (first >>> 3)
+    const s1 = rotateRight(second, 17) ^ rotateRight(second, 19) ^ (second >>> 10)
+    words[index] = (at(words, index - 16) + s0 + at(words, index - 7) + s1) >>> 0
+  }
+  let a = at(hash, 0)
+  let b = at(hash, 1)
+  let c = at(hash, 2)
+  let d = at(hash, 3)
+  let e = at(hash, 4)
+  let f = at(hash, 5)
+  let g = at(hash, 6)
+  let h = at(hash, 7)
+  for (let index = 0; index < 64; index++) {
+    const sum1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25)
+    const choice = (e & f) ^ (~e & g)
+    const first = (h + sum1 + choice + at(constants, index) + at(words, index)) >>> 0
+    const sum0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22)
+    const majority = (a & b) ^ (a & c) ^ (b & c)
+    const second = (sum0 + majority) >>> 0
+    h = g
+    g = f
+    f = e
+    e = (d + first) >>> 0
+    d = c
+    c = b
+    b = a
+    a = (first + second) >>> 0
+  }
+  hash[0] = (at(hash, 0) + a) >>> 0
+  hash[1] = (at(hash, 1) + b) >>> 0
+  hash[2] = (at(hash, 2) + c) >>> 0
+  hash[3] = (at(hash, 3) + d) >>> 0
+  hash[4] = (at(hash, 4) + e) >>> 0
+  hash[5] = (at(hash, 5) + f) >>> 0
+  hash[6] = (at(hash, 6) + g) >>> 0
+  hash[7] = (at(hash, 7) + h) >>> 0
+}
+
+/** Bytes written as 8 big-endian words, the digest's wire order. */
+const wordsOf = (hash: Uint32Array): Uint8Array => {
+  const out = new Uint8Array(32)
+  const view = new DataView(out.buffer)
+  for (let index = 0; index < 8; index++) view.setUint32(index * 4, at(hash, index))
+  return out
+}
+
+/** A hash over bytes fed in chunks: `update` any number of times, `digest` once. */
+export interface Sha256Hasher {
+  /** Feeds the next bytes. */
+  readonly update: (chunk: Uint8Array) => void
+  /** The digest of everything fed so far; repeatable, it never changes the state. */
+  readonly digest: () => Uint8Array
+  /** The same digest as lowercase hex. */
+  readonly digestHex: () => string
+}
+
+/**
+ * SHA-256 over bytes too large to hold at once — a backup streams a file through this while it reads it. Pure
+ * TypeScript, so a chunk boundary is the only state there is: `sha256Hasher().update(a).update(b)` is `sha256(a ++ b)`
+ * at any split, which `sha256.test.ts` pins against WebCrypto.
+ */
+const sha256Hasher = (): Sha256Hasher => {
+  const state = Uint32Array.from(initial)
+  const held = new Uint8Array(block)
+  let buffered = 0
+  let total = 0
+  const update = (chunk: Uint8Array) => {
+    total += chunk.length
+    let offset = 0
+    if (buffered > 0) {
+      const take = Math.min(block - buffered, chunk.length)
+      held.set(chunk.subarray(0, take), buffered)
+      buffered += take
+      offset = take
+      if (buffered < block) return
+      compress(state, held)
+      buffered = 0
+    }
+    for (; offset + block <= chunk.length; offset += block) compress(state, chunk.subarray(offset, offset + block))
+    if (offset < chunk.length) {
+      held.set(chunk.subarray(offset))
+      buffered = chunk.length - offset
+    }
+  }
+  const digest = () => {
+    // One block of padding: 0x80, zeros, then the 64-bit big-endian length. A backup stays far below 2^53 bits.
+    const tail = new Uint8Array(buffered < 56 ? block : block * 2)
+    tail.set(held.subarray(0, buffered))
+    tail[buffered] = 0x80
+    const view = new DataView(tail.buffer)
+    view.setUint32(tail.length - 8, Math.floor((total * 8) / 0x100000000))
+    view.setUint32(tail.length - 4, (total * 8) >>> 0)
+    const hash = state.slice()
+    for (let offset = 0; offset < tail.length; offset += block) compress(hash, tail.subarray(offset, offset + block))
+    return wordsOf(hash)
+  }
+  return { update, digest, digestHex: () => hex(digest()) }
+}
+
+/**
+ * The hash of bytes too large to hold at once — a backup reads a file through `Sha256.hasher()` and digsests it once.
+ * One entry point, so this module stays two plain hashes and not a bag of helpers.
+ */
+export class Sha256 {
+  static readonly hasher = sha256Hasher
+}
 
 /** The SHA-256 digest of `bytes`, pure TypeScript. */
 export const sha256 = (bytes: Uint8Array): Uint8Array => {
-  // One block of padding: 0x80, zeros, then the 64-bit big-endian length. A UI fingerprint stays far below 2^53 bits.
-  const paddedLength = Math.ceil((bytes.length + 9) / 64) * 64
-  const padded = new Uint8Array(paddedLength)
-  padded.set(bytes)
-  padded[bytes.length] = 0x80
-  const view = new DataView(padded.buffer)
-  view.setUint32(paddedLength - 8, Math.floor((bytes.length * 8) / 0x100000000))
-  view.setUint32(paddedLength - 4, (bytes.length * 8) >>> 0)
-
-  const words = new Uint32Array(64)
-  const hash = digest.slice()
-  for (let offset = 0; offset < paddedLength; offset += 64) {
-    for (let index = 0; index < 16; index++) words[index] = view.getUint32(offset + index * 4)
-    for (let index = 16; index < 64; index++) {
-      const first = at(words, index - 15)
-      const second = at(words, index - 2)
-      const s0 = rotateRight(first, 7) ^ rotateRight(first, 18) ^ (first >>> 3)
-      const s1 = rotateRight(second, 17) ^ rotateRight(second, 19) ^ (second >>> 10)
-      words[index] = (at(words, index - 16) + s0 + at(words, index - 7) + s1) >>> 0
-    }
-    let a = at(hash, 0)
-    let b = at(hash, 1)
-    let c = at(hash, 2)
-    let d = at(hash, 3)
-    let e = at(hash, 4)
-    let f = at(hash, 5)
-    let g = at(hash, 6)
-    let h = at(hash, 7)
-    for (let index = 0; index < 64; index++) {
-      const sum1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25)
-      const choice = (e & f) ^ (~e & g)
-      const first = (h + sum1 + choice + at(constants, index) + at(words, index)) >>> 0
-      const sum0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22)
-      const majority = (a & b) ^ (a & c) ^ (b & c)
-      const second = (sum0 + majority) >>> 0
-      h = g
-      g = f
-      f = e
-      e = (d + first) >>> 0
-      d = c
-      c = b
-      b = a
-      a = (first + second) >>> 0
-    }
-    hash[0] = (at(hash, 0) + a) >>> 0
-    hash[1] = (at(hash, 1) + b) >>> 0
-    hash[2] = (at(hash, 2) + c) >>> 0
-    hash[3] = (at(hash, 3) + d) >>> 0
-    hash[4] = (at(hash, 4) + e) >>> 0
-    hash[5] = (at(hash, 5) + f) >>> 0
-    hash[6] = (at(hash, 6) + g) >>> 0
-    hash[7] = (at(hash, 7) + h) >>> 0
-  }
-  const out = new Uint8Array(32)
-  const outView = new DataView(out.buffer)
-  for (let index = 0; index < 8; index++) outView.setUint32(index * 4, at(hash, index))
-  return out
+  const hasher = sha256Hasher()
+  hasher.update(bytes)
+  return hasher.digest()
 }
 
 /** What a browser, Node or workerd exposes as `crypto.subtle`: only `digest` is used here. */
 export type SubtleDigest = Pick<SubtleCrypto, 'digest'>
-
-const hex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 
 const encoder = new TextEncoder()
 

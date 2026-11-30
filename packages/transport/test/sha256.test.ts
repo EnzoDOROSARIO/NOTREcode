@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { sha256, sha256Hex } from '../src/sha256.ts'
+import { sha256, Sha256, sha256Hex } from '../src/sha256.ts'
 
 /**
  * The NIST SHA-256 test vectors (the FIPS 180-4 examples), then the padding boundaries a hand-written implementation
@@ -40,6 +40,24 @@ describe('sha256', () => {
       }
     }),
   )
+
+  it('hashes the same at any chunk boundary', () => {
+    const bytes = new Uint8Array(1_000_000).map((_, index) => index % 251)
+    const expected = hex(sha256(bytes))
+    for (const split of [1, 7, 63, 64, 65, 1_000, 65_536, 999_999]) {
+      const hasher = Sha256.hasher()
+      for (let offset = 0; offset < bytes.length; offset += split) hasher.update(bytes.subarray(offset, offset + split))
+      assert.strictEqual(hasher.digestHex(), expected, `chunks of ${split}`)
+    }
+    // Empty updates are what a read at the end of a file produces.
+    const hasher = Sha256.hasher()
+    hasher.update(new Uint8Array(0))
+    hasher.update(bytes.subarray(0, 200_000))
+    hasher.update(new Uint8Array(0))
+    hasher.update(bytes.subarray(200_000))
+    assert.strictEqual(hasher.digestHex(), expected, 'empty updates change nothing')
+    assert.strictEqual(hasher.digestHex(), expected, 'the digest is repeatable')
+  })
 
   it.effect('hashes as lowercase hex with or without WebCrypto', () =>
     Effect.gen(function* () {
