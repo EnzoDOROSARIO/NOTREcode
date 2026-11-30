@@ -20,8 +20,11 @@ const Listed = Schema.Struct({ references: Schema.Array(Reference), attached: Sc
 
 const Removed = Schema.Struct({ removed: Schema.Boolean })
 
-/** What a row's keys read: the reference's name, and the thread this list was read for. */
-const RowKey = Schema.Struct({ name: Schema.String, thread: Schema.NullOr(Schema.String) })
+/** What a row's keys read: the reference the row names and the thread this list was read for, or the empty state. */
+const RowKey = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('reference'), name: Schema.String, thread: Schema.NullOr(Schema.String) }),
+  Schema.Struct({ kind: Schema.Literal('empty') }),
+])
 
 const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
 
@@ -32,13 +35,23 @@ const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
  */
 let listedFor: string | null = null
 
-const nameOf = (row: ScreenRow): string => {
-  if (row.key === 'empty') throw new Error('there is no saved reference yet: save one with `mao references save <name> <dir-or-git-url>`')
-  return keyOf(row).name
+/** A saved reference's row key: namespaced, so a reference named `empty` never collides with the empty state's row. */
+const rowKeyOf = (name: string): string => `reference:${name}`
+
+/**
+ * The saved reference a row names. A saved reference may itself be called `empty` (`ReferenceName` allows it), so the row
+ * keys are namespaced and the empty state is a variant of the row data: neither reads as the other.
+ */
+const referenceOf = (row: ScreenRow) => {
+  const key = keyOf(row)
+  if (key.kind === 'empty') throw new Error('there is no saved reference yet: save one with `mao references save <name> <dir-or-git-url>`')
+  return key
 }
 
+const nameOf = (row: ScreenRow): string => referenceOf(row).name
+
 const threadOf = (row: ScreenRow): string => {
-  const { thread } = keyOf(row)
+  const { thread } = referenceOf(row)
   if (thread === null) throw new Error('no thread is open: open one from the sidebar first, then a attaches the reference to it and d detaches it')
   return thread
 }
@@ -59,14 +72,14 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
         key: 'empty',
         label: 'No saved reference yet',
         detail: 'mao references save <name> <dir-or-git-url>',
-        data: { name: '', thread: listedFor },
+        data: { kind: 'empty' },
       },
     ]
   return listed.references.map(reference => ({
-    key: reference.name,
+    key: rowKeyOf(reference.name),
     label: `${listed.attached.includes(reference.name) ? '●' : '○'} ${reference.name}`,
     detail: detailOf(reference),
-    data: { name: reference.name, thread: listedFor },
+    data: { kind: 'reference', name: reference.name, thread: listedFor },
   }))
 }
 

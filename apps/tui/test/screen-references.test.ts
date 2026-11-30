@@ -134,8 +134,8 @@ describe('the references screen', () => {
         )
         assert.deepStrictEqual(
           rowsOf(shortened).map(row => row.key),
-          ['vendor'],
-          'the removed reference left the screen and the other one stayed',
+          ['reference:vendor'],
+          'the removed reference left the screen and the other one stayed, under its namespaced key',
         )
 
         // The last one goes too, through the same two presses: an installation with nothing saved says how to save one.
