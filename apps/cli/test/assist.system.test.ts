@@ -173,7 +173,17 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         // Awaits the host command's finalizers, the temporary home's removal among them.
         yield* helped.stop
         assert.isFalse(yield* fs.exists(temporaryHome), 'the one-liner’s installation is deleted when the session ends')
-        assert.deepStrictEqual(yield* fs.readDirectory(opened.host.home), [], 'the host’s own home is never written')
+        // The harness records the scratch home in its own ledger before the host runs; nothing else may appear there.
+        assert.deepStrictEqual(yield* fs.readDirectory(opened.host.home), ['leftovers'], 'the host’s own home is never written')
+        assert.deepStrictEqual(yield* fs.readDirectory(path.join(opened.host.home, 'leftovers')), ['owners.json'])
+        const ledger = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ kind: Schema.String }))))(
+          yield* fs.readFileString(path.join(opened.host.home, 'leftovers', 'owners.json')),
+        )
+        assert.deepStrictEqual(
+          ledger.map(row => row.kind),
+          ['scratch'],
+          'the host home’s ledger holds only the harness’s own scratch row',
+        )
         assert.isTrue(yield* fs.exists(file), 'the helper keeps what it needs while its own side still runs')
         yield* assisting.send('q')
         yield* awaitStatus(assisting, 'credentials are removed')
