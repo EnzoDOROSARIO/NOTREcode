@@ -128,15 +128,22 @@ describe('the drafts screen filter', () => {
           'the fifty newest drafts and the row that says more exist',
         )
         assert.include(listed.text, '[/] filter', 'the footer names the key that narrows the list')
-        assert.strictEqual(rows(page).at(-1)?.key, 'more', 'the last row is the hint, not a draft')
-        assert.include(page.text, 'more drafts than shown', 'the list says drafts exist past the page it drew')
-        assert.include(page.text, '/ narrows to any of them', 'and names the key that reaches any of them')
+        const recent = rows(page).at(-1)
+        assert.strictEqual(recent?.key, 'more', 'the last row is the hint, not a draft')
+        assert.strictEqual(recent?.label, 'more drafts than shown', 'it says drafts exist past the page it drew')
+        assert.strictEqual(recent?.detail, '/ narrows to any of them', 'and names the key that reaches any of them')
         assert.strictEqual(
           rows(page).filter(row => row.label.startsWith('▤')).length,
           50,
           'the page still draws the fifty newest drafts, the hint takes the next row',
         )
         assert.include(page.text, 'Drafts · 51', 'the header counts the rows it drew: fifty drafts and the hint')
+
+        // The hint row sits past the window the box draws at 80x24, so seeing it is what moving the cursor to the last row
+        // does: a person who keeps pressing down reaches the line that tells them the list is a page, not the store.
+        yield* term.press(...Array.from({ length: 50 }, () => 'down'))
+        const last = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('more drafts than shown'), 'the hint row drawn')
+        assert.include(last.text, '/ narrows to any of them', 'the hint names the key that reaches the drafts past the page')
 
         const narrowed = yield* narrow(term, frames, token)
         assert.strictEqual(rows(narrowed).length, 1, 'the query narrows the list to the one draft it matches')

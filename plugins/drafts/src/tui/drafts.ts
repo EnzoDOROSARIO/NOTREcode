@@ -39,31 +39,46 @@ const detailOf = (draft: Schema.Schema.Type<typeof Draft>) =>
 /** A hint row: what the list has instead of a draft, and the key that changes that. It carries no id, so no key reads it. */
 const hint = (key: string, label: string, detail: string): ScreenRow => ({ key, label, detail, data: {} })
 
+/** How many drafts the page draws; the load asks for one past it, so the row after them can say more exist. */
+const page = 50
+
 const draftRows = (drafts: ReadonlyArray<Schema.Schema.Type<typeof Draft>>): ReadonlyArray<ScreenRow> =>
   drafts.map(draft => ({ key: draft.id, label: `▤ ${draft.title}`, detail: detailOf(draft), data: { draftId: draft.id } }))
+
+/**
+ * One page of drafts, and a last row saying more exist when the read answered one past it: a list that silently stopped at
+ * fifty read as the whole store, and the draft it left out was only reachable by guessing a query. Nothing is listed twice
+ * and no draft is dropped from reach — `/` narrows to any of them, in storage and before the limit.
+ */
+const paged = (drafts: ReadonlyArray<Schema.Schema.Type<typeof Draft>>): ReadonlyArray<ScreenRow> => {
+  const shown = draftRows(drafts.slice(0, page))
+  return drafts.length > page ? [...shown, hint('more', 'more drafts than shown', '/ narrows to any of them')] : shown
+}
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const drafts = ScreenSpecs.decode(DraftList, output).drafts.toSorted(order)
   // No draft at all: one row names the key that creates the first one, instead of an empty list whose own keys do nothing.
   if (drafts.length === 0) return [hint('empty', 'No draft yet', 'press n to create one')]
-  return draftRows(drafts)
+  return paged(drafts)
 }
 
 /**
  * The query's own rows: the same drafts and the same ids, because `drafts.list` applies `search` in storage and before its
  * `limit`, so a draft past the newest page is reached without reading the page. An answer that holds none says a query
- * matched nothing, which is not the empty installation's sentence above.
+ * matched nothing, which is not the empty installation's sentence above. A query answering more than one page says so the
+ * same way the unfiltered list does.
  */
 const searchRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const drafts = ScreenSpecs.decode(DraftList, output).drafts.toSorted(order)
   if (drafts.length === 0) return [hint('no-match', 'No draft matches', 'esc clears the filter')]
-  return draftRows(drafts)
+  return paged(drafts)
 }
 
 /** The id a row's keys act on; a hint row names no draft, so it says what to do instead. */
 const draftIdOf = (row: ScreenRow, verb: 'read' | 'remove'): string => {
   if (row.key === 'empty') throw new Error(`there is no draft to ${verb} yet: press n to create one`)
   if (row.key === 'no-match') throw new Error(`no draft matches the filter: press esc to clear it, then pick one`)
+  if (row.key === 'more') throw new Error(`more drafts than one page: press / to narrow, then ${verb} a row`)
   return keyOf(row)
 }
 
@@ -76,18 +91,19 @@ const documentText = (output: Schema.Json): string => {
 const removedText = (output: Schema.Json): string => `removed ${ScreenSpecs.decode(Removed, output).removed.title}`
 
 /**
- * The shared drafts this installation keeps: `/drafts` lists them, `/` narrows that same list through `drafts.list`'s own
- * `search` (so a draft past the newest fifty is one query away), Enter shows the selected draft's text, `n` creates one
- * from the text typed into its form and `x` removes one after a second press, because a removed draft is gone with its
- * log. Every key acts on a filtered row as on any other, by the id the read returned. Co-editing one draft with another
- * person stays where the carets and merges are visible, in the web composer.
+ * The shared drafts this installation keeps: `/drafts` lists them a page of fifty at a time, with a last row saying more
+ * exist, `/` narrows that same list through `drafts.list`'s own `search` (so a draft past the page is one query away),
+ * Enter shows the selected draft's text, `n` creates one from the text typed into its form and `x` removes one after a
+ * second press, because a removed draft is gone with its log. Every key acts on a filtered row as on any other, by the id
+ * the read returned. Co-editing one draft with another person stays where the carets and merges are visible, in the web
+ * composer.
  */
 const draftsScreen: ScreenSpec = {
   id: 'drafts',
   title: 'Drafts',
   slash: 'drafts',
-  load: { operation: 'drafts.list', input: () => ({}) },
-  filter: { operation: 'drafts.list', input: query => ({ search: query }), rows: searchRows },
+  load: { operation: 'drafts.list', input: () => ({ limit: page + 1 }) },
+  filter: { operation: 'drafts.list', input: query => ({ search: query, limit: page + 1 }), rows: searchRows },
   rows,
   actions: [
     {
