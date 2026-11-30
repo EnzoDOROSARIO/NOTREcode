@@ -50,7 +50,7 @@ export interface StorageOpenOptions {
  * registers one under a unique id and callers select it with `storage.driver`.
  */
 export interface StorageDriver {
-  /** The id `storage.driver` names (`sqlite`). */
+  /** The id `storage.driver` names (`sqlite`). Unique among the drivers a profile loads: `openStorage` refuses two. */
   readonly id: string
   readonly open: (options: StorageOpenOptions) => Layer.Layer<SqlClient.SqlClient, unknown>
 }
@@ -62,19 +62,34 @@ export class StorageDriverUnknown extends Schema.TaggedError<StorageDriverUnknow
   hint: Schema.String,
 }) {}
 
+/** More than one loaded driver advertises the configured id, so which one opened would depend on registration order. */
+export class StorageDriverAmbiguous extends Schema.TaggedError<StorageDriverAmbiguous>()('StorageDriverAmbiguous', {
+  driver: Schema.String,
+  registrations: Schema.Int,
+  hint: Schema.String,
+}) {}
+
 /**
  * The layer that opens the configured driver, resolved once: `storage.driver` (else `sqlite`) among the drivers the
- * profile loaded, opened with that driver's own options. Boot fails clearly instead of guessing when the id is unknown.
+ * profile loaded, opened with that driver's own options. Boot fails clearly instead of guessing: an id no driver claims
+ * names the ones the profile has, and an id several drivers claim refuses rather than taking whichever registered first.
  */
 export const openStorage = (options: {
   readonly drivers: ReadonlyArray<StorageDriver>
   readonly filename: string
   readonly settings?: StorageSettings | undefined
   readonly readonly?: boolean | undefined
-}): Effect.Effect<Layer.Layer<SqlClient.SqlClient, unknown>, StorageDriverUnknown> =>
+}): Effect.Effect<Layer.Layer<SqlClient.SqlClient, unknown>, StorageDriverUnknown | StorageDriverAmbiguous> =>
   Effect.gen(function* () {
     const id = options.settings?.driver ?? 'sqlite'
-    const driver = options.drivers.find(candidate => candidate.id === id)
+    const claiming = options.drivers.filter(candidate => candidate.id === id)
+    if (claiming.length > 1)
+      return yield* new StorageDriverAmbiguous({
+        driver: id,
+        registrations: claiming.length,
+        hint: `${claiming.length} loaded drivers advertise storage.driver '${id}', so the one that opened would depend on registration order. Keep one driver with id '${id}' and drop the other from runtimeProfile({ storageDrivers }), or give the other driver its own id.`,
+      })
+    const driver = claiming[0]
     if (driver === undefined)
       return yield* new StorageDriverUnknown({
         driver: id,
