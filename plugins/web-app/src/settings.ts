@@ -92,7 +92,7 @@ export const resolveWebAppOptions = (options: WebAppOptions): ResolvedWebAppOpti
   publicUrl: options.publicUrl,
   servers: options.servers ?? [],
   loginTtlSeconds: options.loginTtlSeconds ?? webAppDefaults.loginTtlSeconds,
-  sessionDays: options.sessionDays ?? Math.min(webAppDefaults.sessionDays, options.sessionMaxDays ?? webAppDefaults.sessionMaxDays),
+  sessionDays: Math.min(options.sessionDays ?? webAppDefaults.sessionDays, options.sessionMaxDays ?? webAppDefaults.sessionMaxDays),
   sessionMaxDays: options.sessionMaxDays ?? webAppDefaults.sessionMaxDays,
   sessionIdleHours: options.sessionIdleHours ?? webAppDefaults.sessionIdleHours,
   requestTtlSeconds: options.requestTtlSeconds ?? webAppDefaults.requestTtlSeconds,

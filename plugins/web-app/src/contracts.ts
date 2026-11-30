@@ -18,6 +18,7 @@ const Bounded = (max: number) => Schema.String.check(Schema.isMinLength(1), Sche
  */
 export const GuestPrefix = Schema.String.check(
   Schema.isPattern(/^guest:[a-z0-9_]{1,64}$/u, { message: 'a guest participant prefix, like guest:inv_0123456789abcdef' }),
+  Schema.makeFilter((prefix) => prefix !== 'guest:chat' || 'guest:chat is reserved for chat guests: pick another invitation id'),
 )
 
 /** A `secret:ALIAS` reference, the only spelling a stored credential may take. */
