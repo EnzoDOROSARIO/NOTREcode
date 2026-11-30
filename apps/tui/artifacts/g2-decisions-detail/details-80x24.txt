@@ -1,6 +1,13 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ decisions.recent ───────────────────────────────────────────────────────┐ │
-│ │ 4 verdicts · newest first                                                │ │
+│ │ 4 verdicts · the one Enter was pressed on first                          │ │
+│ │                                                                          │ │
+│ │ ? ask · fixture.spend                                                    │ │
+│ │   contribution: guard-fixture/ask-spend                                  │ │
+│ │   reason: spends money: a person answers                                 │ │
+│ │   correlation id: c-7-ask                                                │ │
+│ │                                                                          │ │
+│ │ ───── the rest of the ring, refusals first ─────                         │ │
 │ │                                                                          │ │
 │ │ ✗ deny · fixture.publish                                                 │ │
 │ │   contribution: guard-fixture/no-agent-publish                           │ │
@@ -9,14 +16,7 @@
 │ │ ask them to run the publish themselves and paste the output back         │ │
 │ │   correlation id: c-6-refusal                                            │ │
 │ │                                                                          │ │
-│ │ ? ask · fixture.spend                                                    │ │
-│ │   contribution: guard-fixture/ask-spend                                  │ │
-│ │   reason: spends money: a person answers                                 │ │
-│ │   correlation id: c-7-ask                                                │ │
-│ │                                                                          │ │
 │ │ · defer · fixture.rotate                                                 │ │
-│ │   contribution: guard-fixture/wait-rotate                                │ │
-│ │   correlation id: c-8-defer                                              │ │
 │ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │

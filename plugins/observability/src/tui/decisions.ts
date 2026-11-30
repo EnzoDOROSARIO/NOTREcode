@@ -5,8 +5,9 @@ import { Schema } from 'effect'
 /**
  * The guard verdicts the decision ring kept: what an operation asked, which contribution refused it and why. Newest
  * first inside each verdict, so the last thing the harness refused is the first row. Read-only: a decision is a record
- * of what a guard already decided, never something the terminal can take back. `⏎` reads the same verdicts as full text,
- * so the whole reason a guard gave stays readable past the row a compact list can hold.
+ * of what a guard already decided, never something the terminal can take back. `⏎` reads the whole ring as full text,
+ * opened on the row it was pressed on, so the whole reason a guard gave stays readable past the row a compact list can
+ * hold and the verdict under the cursor is the first thing read.
  */
 
 const Verdict = Schema.Union([
@@ -30,6 +31,16 @@ const Recent = Schema.Struct({
 })
 
 type Entry = Schema.Schema.Type<typeof Recent>['entries'][number]
+
+/** What a row's keys read: the sequence of the verdict it shows. */
+const RowKey = Schema.Struct({ sequence: Schema.Int })
+
+/**
+ * The verdict Enter was pressed on. `decisions.recent` answers the whole ring, never the row that asked for it, and the
+ * result's `format` reads only that answer, so the action records here which entry the person picked: one screen is open
+ * at a time, and the press that reads the ring is the press that names the row.
+ */
+let picked = 0
 
 const mark = (entry: Entry) => (entry.verdict._tag === 'Deny' ? '✗' : entry.verdict._tag === 'Ask' ? '?' : '·')
 
@@ -55,13 +66,13 @@ const ordered = (entries: ReadonlyArray<Entry>): ReadonlyArray<Entry> =>
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const newestFirst = ordered(ScreenSpecs.decode(Recent, output).entries)
   if (newestFirst.length === 0)
-    return [{ key: 'empty', label: 'No decision yet', detail: 'a guard records one when it refuses a call', section: 'deny', data: {} }]
+    return [{ key: 'empty', label: 'No decision yet', detail: 'a guard records one when it refuses a call', section: 'deny', data: { sequence: 0 } }]
   return newestFirst.map(entry => ({
     key: `decision:${entry.sequence}`,
     label: `${mark(entry)} ${entry.operationId}`,
     detail: why(entry),
     section: entry.verdict._tag.toLowerCase(),
-    data: {},
+    data: { sequence: entry.sequence },
   }))
 }
 
@@ -74,17 +85,31 @@ const entryLines = (entry: Entry): ReadonlyArray<string> => [
   `  correlation id: ${entry.correlationId}`,
 ]
 
+/** The line between the verdict Enter was pressed on and the ring it was read from. */
+const REST_OF_RING = '───── the rest of the ring, refusals first ─────'
+
+const count = (entries: ReadonlyArray<Entry>) => `${entries.length} ${entries.length === 1 ? 'verdict' : 'verdicts'}`
+
 /**
- * The same verdicts as full text, one block per entry: nothing is cut, so a reason longer than a row wraps here instead
- * of ending in an ellipsis, and the correlation id stays the one the call was recorded with. The result view scrolls it,
- * which is what makes the whole ring's fifty readable.
+ * The whole ring as full text, opened on the verdict Enter was pressed on: nothing is cut, so a reason longer than a row
+ * wraps here instead of ending in an ellipsis, and the correlation id stays the one the call was recorded with. The rest of
+ * the ring follows under a divider, in the same order the rows were drawn in, so the picked entry is read first without
+ * hiding what a guard decided around it. The result view scrolls it, which is what makes all fifty readable.
  */
 const details = (output: Schema.Json): string => {
   const entries = ordered(ScreenSpecs.decode(Recent, output).entries)
   if (entries.length === 0) return 'no decision yet: a guard records one when it refuses a call'
-  return [`${entries.length} ${entries.length === 1 ? 'verdict' : 'verdicts'} · newest first`, ...entries.flatMap(entry => ['', ...entryLines(entry)])].join(
-    '\n',
-  )
+  const chosen = entries.find(entry => entry.sequence === picked)
+  // The ring dropped the entry between the row and this read (a restart seeds a fresh one): say so, and list what is left.
+  if (chosen === undefined)
+    return [`${count(entries)} · newest first · the verdict you picked has left the ring`, ...entries.flatMap(entry => ['', ...entryLines(entry)])].join('\n')
+  const rest = entries.filter(entry => entry.sequence !== chosen.sequence)
+  return [
+    `${count(entries)} · the one Enter was pressed on first`,
+    '',
+    ...entryLines(chosen),
+    ...(rest.length === 0 ? [] : ['', REST_OF_RING, ...rest.flatMap(entry => ['', ...entryLines(entry)])]),
+  ].join('\n')
 }
 
 /** The last guard verdicts, refusals first: which operation, which contribution, and the reason it gave. */
@@ -100,8 +125,12 @@ const decisionsScreen: ScreenSpec = {
       key: 'return',
       label: 'Details',
       operation: decisionsRecent.id,
-      // The whole ring, not the picked row: `decisions.recent` is a list read, and the same bound the screen loads.
-      input: () => ({ limit: 50 }),
+      // The whole ring, not the picked row: `decisions.recent` is a list read, and the same bound the screen loads. The row
+      // says which entry to open the page on.
+      input: row => {
+        picked = ScreenSpecs.decode(RowKey, row.data).sequence
+        return { limit: 50 }
+      },
       confirm: false,
       after: 'result',
       format: details,
