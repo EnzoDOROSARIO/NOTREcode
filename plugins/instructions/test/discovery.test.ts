@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
 import { TestClock } from 'effect/testing'
-import { describeReason } from '../src/index.ts'
+import { describeReason } from '../src/explain.ts'
 import { instructions, platform, tree, write } from './fixtures.ts'
 
 const names = (root: string, paths: ReadonlyArray<string>) => paths.map(file => file.slice(root.length + 1))

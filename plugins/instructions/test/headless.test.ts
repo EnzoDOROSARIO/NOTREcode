@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { Effect } from 'effect'
-import { instructionsList, instructionsPlugin, instructionsResolve } from '../src/index.ts'
+import { instructionsList, instructionsResolve } from '../src/contracts.ts'
+import { instructionsPlugin } from '../src/plugin.ts'
 
 /** A kernel with nothing but the instructions plugin: no `FileSystem`, no `Path`, as on a Worker or a Durable Object. */
 const headless = makeKernel([instructionsPlugin({ home: '/nonexistent-home', globalRoots: [] })])

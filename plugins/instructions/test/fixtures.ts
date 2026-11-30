@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
-import { type InstructionsOptions, instructionsList, instructionsPlugin, instructionsResolve, type ResolveInput } from '../src/index.ts'
+import { instructionsList, instructionsResolve, type ResolveInput } from '../src/contracts.ts'
+import { type InstructionsOptions, instructionsPlugin } from '../src/plugin.ts'
 
 export const platform = NodeServices.layer
 
