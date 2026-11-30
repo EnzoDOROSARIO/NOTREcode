@@ -90,11 +90,11 @@ describe('admitting a mention', () => {
   it('admits the first mention, then refuses the next one after a scripted turn spent 20 of a 10-token cap', () => {
     const limits = { bindingPerDay: 200_000, speakerPerDay: 10 }
     const before = [bindingRow(0, limits.bindingPerDay), speakerRow(first, 0, limits.speakerPerDay)]
-    expect(ChatBudget.admission({ statuses: before, binding, speaker: first }).admitted).toBe(true)
+    expect(ChatBudget.admission({ statuses: before, binding, thread, speaker: first }).admitted).toBe(true)
 
     // The scripted turn ran and `usage.record` counted its 20 tokens: the cap is 10, so nothing is left.
     const after = [bindingRow(20, limits.bindingPerDay), speakerRow(first, 20, limits.speakerPerDay)]
-    const refused = refusal(ChatBudget.admission({ statuses: after, binding, speaker: first }))
+    const refused = refusal(ChatBudget.admission({ statuses: after, binding, thread, speaker: first }))
     expect(refused.reason).toBe('speaker')
     expect(refused.spent).toBe(20)
     expect(refused.limit).toBe(10)
@@ -107,6 +107,7 @@ describe('admitting a mention', () => {
       ChatBudget.admission({
         statuses: [bindingRow(20, 200_000), speakerRow(first, 20, 10)],
         binding,
+        thread,
         speaker: first,
         hint,
       }),
@@ -117,25 +118,25 @@ describe('admitting a mention', () => {
 
   it('lets a second speaker in on the binding cap after the first hits their own', () => {
     const statuses = [bindingRow(500, 200_000), speakerRow(first, 50_000, 50_000), speakerRow(second, 0, 50_000)]
-    expect(ChatBudget.admission({ statuses, binding, speaker: first }).admitted).toBe(false)
-    expect(ChatBudget.admission({ statuses, binding, speaker: second }).admitted).toBe(true)
+    expect(ChatBudget.admission({ statuses, binding, thread, speaker: first }).admitted).toBe(false)
+    expect(ChatBudget.admission({ statuses, binding, thread, speaker: second }).admitted).toBe(true)
   })
 
   it('refuses once the binding itself is spent, whichever speaker asks', () => {
     const statuses = [bindingRow(200_000, 200_000), speakerRow(second, 0, 50_000)]
-    const refused = refusal(ChatBudget.admission({ statuses, binding, speaker: second }))
+    const refused = refusal(ChatBudget.admission({ statuses, binding, thread, speaker: second }))
     expect(refused.reason).toBe('binding')
     expect(refused.hint).toContain('resets')
   })
 
   it('reserves the turn it is about to start, so two admissions cannot overspend together', () => {
     const statuses = [bindingRow(6, 10), speakerRow(second, 0, 50_000)]
-    expect(ChatBudget.admission({ statuses, binding, speaker: second }).admitted).toBe(true)
-    expect(ChatBudget.admission({ statuses, binding, speaker: second, reserve: 4 }).admitted).toBe(false)
+    expect(ChatBudget.admission({ statuses, binding, thread, speaker: second }).admitted).toBe(true)
+    expect(ChatBudget.admission({ statuses, binding, thread, speaker: second, reserve: 4 }).admitted).toBe(false)
   })
 
   it('refuses instead of admitting when the budget seam is not served', () => {
-    const refused = refusal(ChatBudget.admission({ statuses: [], binding, speaker: first }))
+    const refused = refusal(ChatBudget.admission({ statuses: [], binding, thread, speaker: first }))
     expect(refused.reason).toBe('not-served')
     expect(refused.hint).toContain('budgets')
   })
@@ -145,11 +146,11 @@ describe('the kill switch', () => {
   it('refuses every mention while paused, then admits again after resume', () => {
     const statuses = [bindingRow(0, 200_000), speakerRow(first, 0, 50_000)]
     const paused = ChatBudget.pause([], binding)
-    const refused = refusal(ChatBudget.admission({ statuses, binding, speaker: first, paused }))
+    const refused = refusal(ChatBudget.admission({ statuses, binding, thread, speaker: first, paused }))
     expect(refused.reason).toBe('paused')
     expect(refused.hint).toContain('resume')
 
-    expect(ChatBudget.admission({ statuses, binding, speaker: first, paused: ChatBudget.resume(paused, binding) }).admitted).toBe(true)
+    expect(ChatBudget.admission({ statuses, binding, thread, speaker: first, paused: ChatBudget.resume(paused, binding) }).admitted).toBe(true)
   })
 
   it('pauses and resumes idempotently, and only the binding asked about', () => {
@@ -163,7 +164,7 @@ describe('the kill switch', () => {
 
   it('outranks a budget that still has room, so a paused binding spends nothing', () => {
     const statuses = [bindingRow(0, 200_000), speakerRow(first, 0, 50_000)]
-    const decision = ChatBudget.admission({ statuses, binding, speaker: first, paused: ChatBudget.pause([], binding) })
+    const decision = ChatBudget.admission({ statuses, binding, thread, speaker: first, paused: ChatBudget.pause([], binding) })
     expect(refusal(decision).reason).toBe('paused')
   })
 })

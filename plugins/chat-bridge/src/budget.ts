@@ -143,13 +143,16 @@ export class ChatBudget {
 
   /**
    * Whether this mention may start a turn: not while paused, not without the budgets that judge it, and not once the
-   * binding or the speaker has spent its cap. `reserve` is the tokens this turn may spend, so two mentions admitted
-   * together cannot overspend the cap; at the cap nothing is left and the mention is refused.
+   * binding or the speaker has spent its cap. The binding's row is the one counting `thread` — the binding's own
+   * maocode thread, never another binding's — and the speaker's row is the one counting `speaker`. `reserve` is the
+   * tokens this turn may spend, so two mentions admitted together cannot overspend the cap; at the cap nothing is left
+   * and the mention is refused.
    */
   static admission(input: {
     readonly statuses: ReadonlyArray<SpentRow>
     readonly binding: string
     readonly speaker: string
+    readonly thread: string
     readonly paused?: ReadonlyArray<string>
     /** The owner's own words for a spend refusal, instead of the default hint. */
     readonly hint?: string
@@ -158,7 +161,7 @@ export class ChatBudget {
     const binding = input.binding
     if (ChatBudget.isPaused(input.paused ?? [], binding)) return refusal({ reason: 'paused', spent: null, limit: null, hint: messages.paused(binding) })
 
-    const bindingRow = ChatBudget.row(input.statuses, ChatBudget.bindingId(binding))
+    const bindingRow = ChatBudget.row(input.statuses, ChatBudget.bindingId(binding), input.thread)
     const speakerRow = ChatBudget.row(input.statuses, ChatBudget.speakerBudgetId(binding), input.speaker)
     if (bindingRow === undefined || speakerRow === undefined)
       return refusal({ reason: 'not-served', spent: null, limit: null, hint: messages.notServed(binding) })
@@ -209,7 +212,10 @@ export class ChatBudget {
       .slice(0, slugLimit)
   }
 
-  /** The row for one budget id, and for a subject when the budget has no subject of its own (each speaker counts alone). */
+  /**
+   * The row for one budget id, and for a subject when the budget has no subject of its own (each speaker counts alone).
+   * A subject given is the only subject read: a row counting another thread is not this binding's spend.
+   */
   private static row(statuses: ReadonlyArray<SpentRow>, id: string, subject?: string): SpentRow | undefined {
     return statuses.find(row => row.id === id && (subject === undefined || row.subject === subject || row.subject === null))
   }
