@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { commandGroups, commandTable } from '../command-table.ts'
-import { contributedRoots } from '../contributed-index.ts'
+import { contributedEntries, contributedRoots } from '../contributed-index.ts'
 import { type Generated, generatedCommands } from './commands.ts'
 import type { ManifestInspection } from './manifest.ts'
 
@@ -10,6 +10,16 @@ const handWrittenPaths = new Set([...commandTable.map(entry => entry.path), ...O
  * counting it as hand-written made its bare form an unknown command instead of loading the generated table.
  */
 const handWrittenRoots = new Set([...commandTable.map(entry => entry.path.split(' ')[0] ?? ''), 'op'])
+/**
+ * The command paths that answer without the generated table: the hand-written rows and the rows a plugin's manifest
+ * declares (`contributedIndex`), both data this process holds before any boot. A group key is not one: `mao threads
+ * --help` lists the generated verbs below `threads`, and `drop` is both a command and a group.
+ */
+const declaredPaths = new Set([...commandTable.map(entry => entry.path), 'op', ...contributedEntries.map(entry => entry.path)])
+const declaredLeaf = (words: ReadonlyArray<string>) => {
+  const path = words.join(' ')
+  return declaredPaths.has(path) && commandGroups[path] === undefined
+}
 /** The boolean global settings an argv may start with before its command words. */
 export const leadingSettings: ReadonlySet<string> = new Set(['--json', '--quiet', '-q', '--no-color'])
 
@@ -52,6 +62,18 @@ export const needsCurrent = (args: ReadonlyArray<string>) => {
 const helpRequested = (args: ReadonlyArray<string>) => args.includes('--help') || args.includes('-h')
 
 /**
+ * Whether a `--help` has to read the table: the root's help lists the groups a generated command opens, `--all` lists
+ * every path below them, a hand-written group's help lists the generated verbs under it (`mao threads --help`), and a
+ * command only the table knows has only the table to document it. A declared leaf command's own help is the parser's
+ * document: `mao status --help` read the manifest, and planned all 271 operations from the snapshot, for nothing.
+ */
+const helpNeedsGenerated = (args: ReadonlyArray<string>) => {
+  if (args.includes('--all')) return true
+  const { words } = commandWords(args)
+  return words.length === 0 || !declaredLeaf(words)
+}
+
+/**
  * The generated commands for this invocation, from the per-project manifest. When it must be current and is stale (or
  * missing), the full runtime boots once to rebuild it (`tools.list`), then the command runs as usual.
  */
@@ -86,14 +108,15 @@ const groupOf = (args: ReadonlyArray<string>) => {
  * For one argv (`runCli`); `current` for a caller that lists every command (`mao guide commands`, the REPL's `/help`).
  * An argv that needs no current table never reaches a generated command (`needsCurrent`), so it reads no manifest at all;
  * only completing an argument does, for the id lists of generated commands. `--help` reads the cached manifest without
- * refreshing it: a help call boots no runtime and writes nothing (not even a missing manifest).
+ * refreshing it, and only where the table is what gets documented (`helpNeedsGenerated`): a help call boots no runtime
+ * and writes nothing (not even a missing manifest).
  */
 export const generatedFor = {
   args: (args: ReadonlyArray<string>, inspected?: ManifestInspection) => {
     const current = needsCurrent(args)
     const group = groupOf(args)
     if (args[0] === '__complete') return load({ current, group: current ? group : undefined, inspected })
-    if (helpRequested(args) || current) return load({ current, group, inspected })
+    if (current || (helpRequested(args) && helpNeedsGenerated(args))) return load({ current, group, inspected })
     return Effect.succeed(generatedCommands.none)
   },
   current: load({ current: true }),
