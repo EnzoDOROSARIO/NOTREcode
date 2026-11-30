@@ -14,8 +14,8 @@
 │ │   runs.list                      Runs, most recently updated first, fil… │ │
 │ │   Open Side chat                 /side · threads.side.open               │ │
 │ │   Open Subscriptions             /subscriptions · threads.subscriptions  │ │
+│ │   Open Pull requests             /pr · thread.pullRequest.list           │ │
 │ │   Why is startup slow on Linux?  thread                                  │ │
-│ │   Open Federation                /federation · shares.list               │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
