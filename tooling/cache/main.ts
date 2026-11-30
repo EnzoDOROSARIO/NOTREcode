@@ -2,7 +2,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@maocode/host'
-import { Config, Console, Effect, FileSystem, Layer, Path, Schema, Stdio } from 'effect'
+import { Config, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { audit, type AuditOutcome, type AuditRow, exitCodeOf } from './audit.ts'
@@ -13,6 +13,7 @@ import {
   enrollKey,
   generateMachineKey,
   readSignerFile,
+  type SignerFile,
   signerFileOf,
   signerOf,
   trustedKeysFile,
@@ -80,8 +81,10 @@ const signerFor = (
   Effect.gen(function* () {
     if (config.signer !== '' && config.seed !== '') return Stores.signerFromSeed({ name: config.signer, seed: config.seed }) satisfies Signer
     const file = config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile
-    const stored = yield* readSignerFile(file).pipe(Effect.orElseSucceed(() => undefined))
-    return stored === undefined ? undefined : signerOf(stored.value)
+    // `readSignerFile` answers `None` when the machine has no key file, which is the normal state on CI and on a fresh
+    // checkout: that is "nothing is signed", not a crash.
+    const stored = yield* readSignerFile(file).pipe(Effect.orElseSucceed(() => Option.none<SignerFile>()))
+    return Option.isNone(stored) ? undefined : signerOf(stored.value)
   })
 
 const contextOf = (args: ReadonlyArray<string>) =>
