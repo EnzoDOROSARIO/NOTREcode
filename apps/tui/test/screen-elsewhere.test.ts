@@ -44,31 +44,34 @@ const type = (start: Model, text: string): Model => {
   return next
 }
 
-/** What this installation already knows, as `runs.elsewhere` answers it without a probe: no network call was made. */
+const sharedThread = { owner: 'Ada', threadId: threadResource, title: 'Fix the watcher race', state: 'running', updatedAt: 0 }
+
+/**
+ * What this installation already knows, in the shape `runs.elsewhere` really answers (`ElsewhereReport`, decoded by the
+ * operation's own schema in the screen): a paired server, a peer that did not answer, one shared thread, no probe.
+ */
 const cached: Schema.Json = {
-  probed: false,
-  rows: [
-    { kind: 'server', label: 'vps', detail: 'http://10.0.0.4:7340', state: 'idle' },
-    {
-      kind: 'machine',
-      label: 'studio · astahmer',
-      detail: 'did:key:z6Mkpeer, last seen 2 h ago',
-      state: 'unreachable',
-      hint: 'Run `mao pairing list` on that machine and reopen the app.',
-    },
-    { kind: 'thread', label: 'Fix the watcher race', detail: 'Ada · team', state: 'running', thread: threadResource },
-  ],
+  servers: [{ name: 'vps' }],
+  machines: null,
+  workers: null,
+  shared: [sharedThread],
+  team: null,
+  runs: null,
+  unreachable: [{ name: 'studio', reason: 'Run `mao pairing list` on that machine and reopen the app.' }],
 }
 
-/** The same three sources after `p`: the slow machine answered, with the run it is on. */
+/** The same sources once a probe answered: the run the studio machine is on joins the shared thread. */
 const probed: Schema.Json = {
-  probed: true,
-  rows: [
-    { kind: 'server', label: 'vps', detail: 'http://10.0.0.4:7340', state: 'idle' },
-    { kind: 'machine', label: 'studio · astahmer', detail: 'did:key:z6Mkpeer', state: 'running', hint: 'A turn is running there.' },
-    { kind: 'thread', label: 'Fix the watcher race', detail: 'Ada · team', state: 'running', thread: threadResource },
-  ],
+  servers: [{ name: 'vps' }],
+  machines: null,
+  workers: null,
+  shared: [sharedThread],
+  team: null,
+  runs: [{ owner: 'studio', threadId: 'mao://z6Mkpeer/thread/t-9', title: 'Probe the watcher', state: 'running', updatedAt: 0 }],
+  unreachable: [],
 }
+
+const nothing: Schema.Json = { servers: null, machines: null, workers: null, shared: null, team: null, runs: null, unreachable: [] }
 
 /** The frame the view really draws for a model, as the terminal shows it. */
 const frameOf = (start: Model): string => Canvas.toPlainText(view(start, darkTheme).screen)
@@ -103,13 +106,13 @@ describe('the elsewhere screen', () => {
     )
     assert.deepStrictEqual(
       screen.overlay.rows.map(row => row.label),
-      ['○ vps', '✗ studio · astahmer', '▶ Fix the watcher race'],
+      ['· vps', '✗ studio', '▶ Fix the watcher race'],
     )
     assert.include(screen.overlay.rows[1]?.detail ?? '', 'Run `mao pairing list`', 'a silent machine names the next step')
 
     const frame = frameOf(screen)
     assert.include(frame, 'Elsewhere · servers · 3', 'the title names the section Tab is in and the source count')
-    assert.include(frame, '✗ studio · astahmer')
+    assert.include(frame, '✗ studio')
     assert.include(frame, '[p] Probe  [esc] close', 'p is the one press that spends time on the network')
   })
 
@@ -125,7 +128,7 @@ describe('the elsewhere screen', () => {
 
     const text = command.format?.(probed) ?? ''
     assert.include(text, 'probed · 3 sources · 2 running', 'the result says it probed, how many sources answered and how many run')
-    assert.include(text, '▶ studio · astahmer', 'the machine that did not answer before is running a turn now')
+    assert.include(text, '▶ Probe the watcher · studio', 'the run the probe found is listed with the machine it runs on')
     const result = Update.apply(asked.model, {
       _tag: 'ScreenActionDone',
       id: 'elsewhere',
@@ -151,11 +154,11 @@ describe('the elsewhere screen', () => {
   })
 
   it('with nothing to report, one row says what the next press does', () => {
-    const empty = screenWith({ probed: false, rows: [] })
+    const empty = screenWith(nothing)
     if (empty.overlay._tag !== 'Screen') return expect.fail('the screen overlay is open')
     assert.strictEqual(empty.overlay.rows.length, 1)
     assert.strictEqual(empty.overlay.rows[0]?.label, 'Nothing runs elsewhere')
-    assert.include(empty.overlay.rows[0]?.detail ?? '', 'p probes')
+    assert.include(empty.overlay.rows[0]?.detail ?? '', 'mao servers list', 'the empty row names where the places come from')
     const frame = frameOf(empty)
     assert.include(frame, 'Nothing runs elsewhere')
     assert.include(frame, '[p] Probe')

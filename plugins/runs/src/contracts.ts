@@ -760,6 +760,91 @@ export const ElsewhereReport = Schema.Struct({
 })
 export type ElsewhereReport = typeof ElsewhereReport.Type
 
+/**
+ * One place a client draws from an `ElsewhereReport`: the web panel and the TUI screen both read the operation's own
+ * answer through this, so neither can drift into a shape the operation never returns. `state` says only what the report
+ * knows: a place nothing probed is `unknown`, never `idle`.
+ */
+export interface ElsewherePlace {
+  readonly kind: 'server' | 'machine' | 'worker' | 'thread' | 'team'
+  /** Unique within one report: the source, then the name the source gives it. */
+  readonly id: string
+  readonly label: string
+  readonly detail: string
+  readonly state: 'running' | 'idle' | 'unknown' | 'unreachable'
+  readonly hint: string | null
+  /** The thread a row opens, `null` on a place nobody opens a thread on. */
+  readonly thread: string | null
+  /** How many runs the report counts there. */
+  readonly runs: number
+}
+
+const settledRunStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled', 'paused']
+
+const threadPlace = (kind: 'thread' | 'team', source: string, row: typeof ElsewhereThread.Type): ElsewherePlace => {
+  const active = row.state !== null && !settledRunStates.includes(row.state)
+  return {
+    kind,
+    id: `${source}:${row.owner}:${row.threadId}`,
+    label: row.title ?? row.threadId,
+    detail: row.owner,
+    state: row.state === null ? 'unknown' : active ? 'running' : 'idle',
+    hint: null,
+    thread: row.threadId,
+    runs: active ? 1 : 0,
+  }
+}
+
+/** Every place an `ElsewhereReport` names, grouped by source in a fixed order: servers, machines, workers, then threads. */
+export const elsewherePlaces = (report: ElsewhereReport): ReadonlyArray<ElsewherePlace> => [
+  ...(report.servers ?? []).map((server): ElsewherePlace => ({
+    kind: 'server',
+    id: `server:${server.name}`,
+    label: server.name,
+    detail: 'paired server · mao servers list',
+    state: 'unknown',
+    hint: null,
+    thread: null,
+    runs: 0,
+  })),
+  ...(report.machines ?? []).map((machine): ElsewherePlace => ({
+    kind: 'machine',
+    id: `machine:${machine.peerId}`,
+    label: machine.peerId,
+    detail: `${machine.kind} · ${machine.machineId} · mao harness peers`,
+    state: 'unknown',
+    hint: null,
+    thread: null,
+    runs: 0,
+  })),
+  ...report.unreachable.map((peer): ElsewherePlace => ({
+    kind: 'machine',
+    id: `unreachable:${peer.name}`,
+    label: peer.name,
+    detail: 'did not answer',
+    state: 'unreachable',
+    hint: peer.reason,
+    thread: null,
+    runs: 0,
+  })),
+  ...(report.workers ?? []).map((worker): ElsewherePlace => ({
+    kind: 'worker',
+    id: `worker:${worker.id}`,
+    label: worker.id,
+    detail: `${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
+    state: worker.outstanding > 0 ? 'running' : 'idle',
+    hint: null,
+    thread: null,
+    runs: worker.outstanding,
+  })),
+  ...(report.shared ?? []).map(row => threadPlace('thread', 'shared', row)),
+  ...(report.team ?? []).map(row => threadPlace('team', 'team', row)),
+  ...(report.runs ?? []).map(row => threadPlace('thread', 'run', row)),
+]
+
+/** Whether the report asked any peer: until a probe answers, `runs` is `null` and every place is this installation's view. */
+export const elsewhereProbed = (report: ElsewhereReport): boolean => report.runs !== null
+
 export const runsElsewhere = defineOperation({
   id: 'runs.elsewhere',
   kind: 'query',

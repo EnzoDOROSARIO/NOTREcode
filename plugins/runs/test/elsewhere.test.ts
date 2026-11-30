@@ -4,7 +4,7 @@ import { contribute, defineOperation, definePlugin, makeKernel, Verdict } from '
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { Effect, Layer, Ref, Schema } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
-import { runsElsewhere } from '../src/contracts.ts'
+import { elsewherePlaces, elsewhereProbed, runsElsewhere } from '../src/contracts.ts'
 import { runsPlugin } from '../src/index.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes: the runs plugin journals through it. */
@@ -129,6 +129,18 @@ describe('runs.elsewhere', () => {
           assert.isNull(report.runs)
           assert.deepStrictEqual(report.unreachable, [])
           assert.deepStrictEqual(yield* Ref.get(requests), [])
+
+          // The rows both clients draw come from this very answer: a server nothing probed is `unknown`, never idle, and a
+          // worker with outstanding requests is running.
+          assert.isFalse(elsewhereProbed(report))
+          assert.deepStrictEqual(
+            elsewherePlaces(report).map(place => [place.id, place.state, place.runs]),
+            [
+              ['server:linux', 'unknown', 0],
+              ['server:studio', 'unknown', 0],
+              ['worker:builder', 'running', 2],
+            ],
+          )
         }),
       ).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
     15_000,

@@ -1,3 +1,4 @@
+import { type ElsewherePlace, ElsewhereReport, elsewherePlaces, elsewhereProbed } from '@maocode/runs/contracts'
 import { Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
@@ -9,22 +10,10 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
  *
  * The rows group by source, because a person looking for a running turn asks "on which machine" before "which thread",
  * and Enter opens the thread a shared-thread row names. The screen is listed only while the connection offers its one
- * read, `runs.elsewhere`: the runs plugin serves it, not the shell that draws the rows.
+ * read, `runs.elsewhere`: the runs plugin serves it, not the shell that draws the rows. Its answer is the operation's
+ * own `ElsewhereReport`, read through `elsewherePlaces` like the web panel reads it.
  */
 
-/** One place something runs: what it is, what it is doing, and how to unblock it when it cannot be asked. */
-const ElsewhereRow = Schema.Struct({
-  kind: Schema.Literals(['server', 'machine', 'worker', 'thread', 'team']),
-  label: Schema.String,
-  detail: Schema.String,
-  state: Schema.Literals(['running', 'idle', 'unknown', 'unreachable']),
-  /** What the person does next: a hint is shown for a row that cannot answer for itself. */
-  hint: Schema.optionalKey(Schema.String),
-  /** The thread resource a shared-thread row names, which Enter opens; absent on every other kind of row. */
-  thread: Schema.optionalKey(Schema.String),
-})
-
-const Elsewhere = Schema.Struct({ probed: Schema.Boolean, rows: Schema.Array(ElsewhereRow) })
 const ThreadKey = Schema.Struct({ thread: Schema.String })
 
 /** The section a row belongs to, named for the source that answered: a server, a machine, a worker, a thread, a team. */
@@ -34,22 +23,26 @@ const sections = {
   worker: 'workers',
   thread: 'threads',
   team: 'teams',
-} satisfies Record<typeof ElsewhereRow.Type.kind, string>
+} satisfies Record<ElsewherePlace['kind'], string>
 
 /** One glyph per state, so a monochrome terminal reads it too: running, idle, not known, cannot be reached. */
-const marks = { running: '▶', idle: '○', unknown: '·', unreachable: '✗' } satisfies Record<typeof ElsewhereRow.Type.state, string>
+const marks = { running: '▶', idle: '○', unknown: '·', unreachable: '✗' } satisfies Record<ElsewherePlace['state'], string>
 
 /** The source's own words when it gave none: a row never claims more than what answered. */
-const describe = (row: typeof ElsewhereRow.Type): string => (row.hint === undefined ? row.detail : `${row.detail} — ${row.hint}`)
+const describe = (row: ElsewherePlace): string => (row.hint === null ? row.detail : `${row.detail} — ${row.hint}`)
+
+const placesOf = (output: Schema.Json) => {
+  const report = ScreenSpecs.decode(ElsewhereReport, output)
+  return { places: elsewherePlaces(report), probed: elsewhereProbed(report) }
+}
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
-  const elsewhere = ScreenSpecs.decode(Elsewhere, output)
-  const listed = elsewhere.rows.map(row => ({
-    key: row.thread === undefined ? `${row.kind}:${row.label}` : `thread:${row.thread}`,
+  const listed = placesOf(output).places.map(row => ({
+    key: row.thread === null ? row.id : `thread:${row.thread}`,
     label: `${marks[row.state]} ${row.label}`,
     detail: describe(row),
     section: sections[row.kind],
-    data: row.thread === undefined ? {} : { thread: row.thread },
+    data: row.thread === null ? {} : { thread: row.thread },
   }))
   if (listed.length > 0) return listed
   // Nothing known yet: one row says the press that finds out, and where the sources come from.
@@ -57,7 +50,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     {
       key: 'empty',
       label: 'Nothing runs elsewhere',
-      detail: 'p probes the machines you paired and the servers in your config · mao pairing list · mao servers list',
+      detail: 'no server, paired machine, fleet worker or shared thread is known here · mao servers list · mao harness peers',
       section: 'nowhere',
       data: {},
     },
@@ -66,11 +59,11 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 
 /** The same answer in the wide view `p` opens: how many sources answered, how many run, and each one's own words. */
 const probeText = (output: Schema.Json): string => {
-  const elsewhere = ScreenSpecs.decode(Elsewhere, output)
-  if (elsewhere.rows.length === 0) return 'nothing runs elsewhere: no server, paired machine, fleet worker or shared thread answered'
-  const running = elsewhere.rows.filter(row => row.state === 'running').length
-  const counted = `${elsewhere.rows.length} ${elsewhere.rows.length === 1 ? 'source' : 'sources'} · ${running} running`
-  return [`${elsewhere.probed ? 'probed' : 'cached'} · ${counted}`, ...elsewhere.rows.map(row => `${marks[row.state]} ${row.label} · ${describe(row)}`)].join(
+  const elsewhere = placesOf(output)
+  if (elsewhere.places.length === 0) return 'nothing runs elsewhere: no server, paired machine, fleet worker or shared thread answered'
+  const running = elsewhere.places.filter(row => row.state === 'running').length
+  const counted = `${elsewhere.places.length} ${elsewhere.places.length === 1 ? 'source' : 'sources'} · ${running} running`
+  return [`${elsewhere.probed ? 'probed' : 'cached'} · ${counted}`, ...elsewhere.places.map(row => `${marks[row.state]} ${row.label} · ${describe(row)}`)].join(
     '\n',
   )
 }

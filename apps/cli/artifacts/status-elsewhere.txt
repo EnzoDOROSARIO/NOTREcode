@@ -14,7 +14,7 @@ Model & approvals
   model     offline/default — nothing answers yet
   approvals ask: a change waits for you
 
-· nothing runs here · elsewhere not checked (mao status --peers)
+· nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
 
 Elsewhere
   server linux · mao servers list

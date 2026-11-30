@@ -58,7 +58,7 @@ nothing elsewhere
     Filter places
     <input data-elsewhere-filter>
   <p data-elsewhere-empty>
-    Nothing runs elsewhere: `mao status --peers` and Check now ask your servers, paired machines and fleet workers once, and a shared thread shows up here as its peer reports it.
+    Nothing runs elsewhere that this installation knows of: `mao servers list` and `mao harness peers` show the places it pairs, and a shared thread shows up here as its peer reports it.
   <div>
     <button data-elsewhere-probe>
       Check now

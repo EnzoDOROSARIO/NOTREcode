@@ -8,6 +8,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
+import { ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
 
 /**
  * The "Running elsewhere" panel (batch T, §2.1 of the team plan): what runs on the servers I reach, the machines I
@@ -22,9 +23,9 @@ import { Effect, Schema } from 'effect'
  * shell gives it a palette row and a panel kind from the plugin's own `ui-metadata.ts` (`contributeUi`), never a line in
  * `apps/web`.
  *
- * The operation is reached by id through `invokeById` and the answer is decoded with the fields this view draws, so the
- * panel keeps working on a kernel whose runs plugin predates `runs.elsewhere`: what answers nothing is a notice naming
- * the update, never a broken panel. Navigating to a thread uses the island's one upward event
+ * The operation is reached by id through `invokeById` and its own `ElsewhereReport` is decoded, then turned into rows by
+ * `elsewherePlaces` — the same reading the TUI draws — so the panel keeps working on a kernel whose runs plugin predates
+ * `runs.elsewhere`: what answers nothing is a notice naming the update, never a broken panel. Navigating to a thread uses the island's one upward event
  * (`IslandEvents.OpenPanel`) and the thread URL key, never `location`: the shell owns the address bar.
  */
 
@@ -48,7 +49,7 @@ export const ElsewhereRow = Schema.Struct({
 })
 export type ElsewhereRow = typeof ElsewhereRow.Type
 
-/** `runs.elsewhere`'s answer: every place it knows about, and whether the peers were actually asked. */
+/** The panel's reading of `runs.elsewhere`: every place it knows about, and whether the peers were actually asked. */
 export const ElsewhereAnswer = Schema.Struct({
   rows: Schema.Array(ElsewhereRow),
   /** `true` once a probe ran: `false` is a local read, and the panel says so rather than reading a silence as idle. */
@@ -75,15 +76,28 @@ export class LoadElsewhere extends Command.Service<LoadElsewhere>()('runs-island
       const client = yield* KernelClient
       return ({ probe }: { readonly probe: boolean }) =>
         client.invokeById('runs.elsewhere', { probe }).pipe(
-          Effect.flatMap(value => Schema.decodeUnknownEffect(ElsewhereAnswer)(value)),
+          Effect.flatMap(value => Schema.decodeUnknownEffect(ElsewhereReport)(value)),
           Effect.match({
-            onSuccess: answer => ElsewhereMessage.Loaded({ answer }),
+            onSuccess: report => ElsewhereMessage.Loaded({ answer: answerOf(report) }),
             onFailure: error => ElsewhereMessage.Failed({ message: unmet(describeError(error)) }),
           }),
         )
     }),
   )
 }
+
+const answerOf = (report: ElsewhereReport): ElsewhereAnswer => ({
+  rows: elsewherePlaces(report).map(place => ({
+    id: place.id,
+    title: place.label,
+    kind: place.kind,
+    state: place.state,
+    thread: place.thread,
+    runs: place.runs,
+    hint: place.hint,
+  })),
+  probed: elsewhereProbed(report),
+})
 
 /** A runs plugin that predates the operation is a notice naming the update, not an error with no way out. */
 const unmet = (description: string): string =>
@@ -214,7 +228,7 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
                   .attr('data-elsewhere-empty', '')
                   .class(settingsNote)
                   .children(
-                    'Nothing runs elsewhere: `mao status --peers` and Check now ask your servers, paired machines and fleet workers once, and a shared thread shows up here as its peer reports it.',
+                    'Nothing runs elsewhere that this installation knows of: `mao servers list` and `mao harness peers` show the places it pairs, and a shared thread shows up here as its peer reports it.',
                   )
             : []
           : h.ul

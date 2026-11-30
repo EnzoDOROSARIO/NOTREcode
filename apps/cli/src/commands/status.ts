@@ -379,7 +379,10 @@ export const runStatus = (target: RemoteTarget) =>
                 color: settings.color,
                 // This machine is idle, which says nothing about the others: unless a probe reported what runs
                 // elsewhere, the line names the check it did not do rather than implying a quiet world.
-                word: elsewhere === null || elsewhere.runs === null ? 'nothing runs here · elsewhere not checked (mao status --peers)' : 'nothing runs here',
+                word:
+                  elsewhere === null || elsewhere.runs === null
+                    ? 'nothing runs here · elsewhere not checked (mao servers list, mao harness peers)'
+                    : 'nothing runs here',
               }),
             )
 

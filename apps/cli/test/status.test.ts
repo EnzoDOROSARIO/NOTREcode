@@ -93,7 +93,7 @@ describe('mao status', () => {
         // Nothing runs here: no empty section, one line, so an installation doing nothing still fits a screen. The
         // line says what it did not check: this installation names nowhere else, and nothing else was probed.
         assert.notInclude(status.stdout, 'Activity')
-        assert.match(status.stdout, /^· nothing runs here · elsewhere not checked \(mao status --peers\)$/mu)
+        assert.match(status.stdout, /^· nothing runs here · elsewhere not checked \(mao servers list, mao harness peers\)$/mu)
       }),
     20_000,
   )
@@ -143,7 +143,7 @@ describe('mao status', () => {
         const idle = yield* status(['status'])
         assert.isTrue(idle.success, idle.output)
         assert.notInclude(idle.stdout, 'Activity')
-        assert.match(idle.stdout, /^· nothing runs here · elsewhere not checked \(mao status --peers\)$/mu)
+        assert.match(idle.stdout, /^· nothing runs here · elsewhere not checked \(mao servers list, mao harness peers\)$/mu)
 
         yield* dirs.write('notes.txt', 'hello world\n')
         const turn = yield* status(['-p', 'change hello', '--output-format', 'json'], yield* withScript(dirs, editScript, 'edit.json'))
@@ -251,7 +251,7 @@ describe('mao status', () => {
         const alone = yield* mao(['status'])
         assert.isTrue(alone.success, alone.output)
         assert.notInclude(alone.stdout, 'Elsewhere')
-        assert.match(alone.stdout, /^· nothing runs here · elsewhere not checked \(mao status --peers\)$/mu)
+        assert.match(alone.stdout, /^· nothing runs here · elsewhere not checked \(mao servers list, mao harness peers\)$/mu)
         const fresh = decodeStatus((yield* mao(['status', '--json'])).stdout)
         // No server is named, which is a fact; `runs` is `null`, which is the different fact that nothing was checked.
         assert.deepStrictEqual(fresh.elsewhere?.servers, [])
