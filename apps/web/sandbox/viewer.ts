@@ -25,6 +25,8 @@ const layout = `<style>
   #viewer { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100dvh; background: var(--mao-color-bg, #fafafa); color: var(--mao-color-fg, #171717); }
   @media (max-width: 767px) { #viewer { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } }
   /* A plugin page's features: one row per declared feature, its proofs under it (plans/sandbox.md §5B). */
+  /* The rows a filter writes into, in their own box: a keystroke replaces what it holds and never the input above it. */
+  #scene-results { display: flex; flex-direction: column; gap: 0.5rem; }
   #scene-features { display: flex; flex-direction: column; gap: 0.75rem; margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid rgba(128, 128, 128, 0.3); }
   #scene-features-title { margin: 0; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
   #scene-features [data-feature] { display: flex; flex-direction: column; gap: 0.25rem; }
@@ -238,10 +240,28 @@ const readFeatures = (plugin: string) => {
   )
 }
 
+/** The rows a filter selects: one group per plugin, or the one line saying nothing matched and how to get back. */
+const rowsOf = (named: string | undefined, query: string, search: string): ReadonlyArray<Node> => {
+  const listed = grouped(index).filter(plugin => named === undefined || plugin.plugin === named)
+  const matched = Scenes.search(listed, search)
+  return matched.length === 0
+    ? [element('p', { id: 'scene-search-empty', class: styles.empty }, [`No scene matches “${search}”. Clear the filter to see all of them.`])]
+    : matched.map(plugin => group(plugin, query))
+}
+
+/**
+ * Redraws only the rows a keystroke selects. The input keeps its value and its focus, and the scene keeps the mount it has:
+ * a filter reads the list, so it may never replace the field a person is typing into or close the scene they are looking at.
+ */
+const redrawRows = (query: string, search: string) => {
+  const container = viewer.querySelector('#scene-results')
+  if (container !== null) container.replaceChildren(...rowsOf(Plugins.named(query), query, search))
+}
+
 /**
  * The list on the left: a filter over ids, labels and plugin names, then one group per plugin. A `?plugin=` link narrows
  * the list to that plugin and adds its features under its scenes, so one page is one plugin's whole sandbox. A filter
- * nothing matches empties the list and says how to get back, so a search never strands the page.
+ * nothing matches empties the rows and says how to get back, so a search never strands the page.
  */
 const sidebar = (query: string) => {
   const named = Plugins.named(query)
@@ -255,7 +275,7 @@ const sidebar = (query: string) => {
   })
   search.addEventListener('input', () => {
     current = { ...current, search: search.value }
-    draw()
+    redrawRows(current.query, search.value)
   })
   const aside = element(
     'aside',
@@ -264,14 +284,9 @@ const sidebar = (query: string) => {
       ? [element('h1', { class: styles.title }, ['Scenes']), search]
       : [element('h1', { id: 'scene-plugin-title', class: styles.title }, [named]), search],
   )
-  const listed = grouped(index).filter(plugin => named === undefined || plugin.plugin === named)
-  const results = Scenes.search(listed, current.search)
-  const groups = results.map(plugin => group(plugin, query))
-  if (groups.length === 0)
-    aside.append(
-      element('p', { id: 'scene-search-empty', class: styles.empty }, [`No scene matches “${current.search}”. Clear the filter to see all of them.`]),
-    )
-  else aside.append(...groups)
+  const results = element('div', { id: 'scene-results' })
+  results.append(...rowsOf(named, query, current.search))
+  aside.append(results)
   if (named !== undefined) {
     if (featureReadings.get(named) === undefined) readFeatures(named)
     aside.append(featuresPanel(named))
