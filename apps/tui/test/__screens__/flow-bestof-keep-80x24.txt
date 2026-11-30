@@ -1,0 +1,24 @@
+┌─ threads 3 ──────────┐┌─ the parser drops the last line ─────────────────────┐
+│/┌─ bestof.discard ─────────────────────────────────────────────────────────┐ │
+│ │ kept candidate 1 · 0 workspaces removed, 1 refused                       │ │
+│ │ ✗ candidate 2 · shared workspace: this attempt has no workspace of its   │ │
+│●│ own to remove                                                            │ │
+│ │ land the kept attempt with `mao workspaces integrate --thread <its       │ │
+│ │ thread>`                                                                 │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>  esc back · ↑↓ scroll

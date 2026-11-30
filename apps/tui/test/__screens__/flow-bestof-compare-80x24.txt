@@ -1,0 +1,24 @@
+┌─ threads 3 ──────────┐┌─ the parser drops the last line ─────────────────────┐
+│/┌─ bestof.compare ─────────────────────────────────────────────────────────┐ │
+│ │ Fix the failing parser test. · 2 attempts · ranked, nothing decided      │ │
+│ │ 1. candidate 1 · completed · no diffstat · checks not run                │ │
+│●│ 2. candidate 2 · completed · no diffstat · checks not run                │ │
+│ │ #1 candidate 1 · checks not run, run completed, no diffstat, 0 micros    │ │
+│ │ over 1 call                                                              │ │
+│ │ #2 candidate 2 · checks not run, run completed, no diffstat, 0 micros    │ │
+│ │ over 1 call                                                              │ │
+│ │ candidate 1 ranks first · K on its row keeps it, and the second press    │ │
+│ │ discards the others                                                      │ │
+│ │ 2 of 2 attempts finished; 0 passed their checks. Candidate 0 ranks first │ │
+│ │ on that evidence. Nothing is merged: land the chosen attempt with        │ │
+│ │ workspaces.integrate, or discard the rest with best-of.discard.          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>  esc back · ↑↓ scroll

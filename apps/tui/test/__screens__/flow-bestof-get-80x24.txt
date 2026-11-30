@@ -1,0 +1,24 @@
+┌─ threads 3 ──────────┐┌─ the parser drops the last line ─────────────────────┐
+│/┌─ bestof.get ─────────────────────────────────────────────────────────────┐ │
+│ │ Fix the failing parser test. · <id> · open                           │ │
+│ │ started <at> on thread <id>  │ │
+│●│ · base shared: every attempt works in the coordinator’s workspace        │ │
+│ │ 1. candidate 1 · run <id> · the batch’s model · no workspace of its  │ │
+│ │ own                                                                      │ │
+│ │ 2. candidate 2 · run <id> · the batch’s model · no workspace of its  │ │
+│ │ own                                                                      │ │
+│ │ c compares the attempts side by side; K keeps the one under the cursor,  │ │
+│ │ after a second press                                                     │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>  esc back · ↑↓ scroll
