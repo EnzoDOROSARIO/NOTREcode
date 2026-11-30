@@ -43,6 +43,7 @@ Durable runs: a run body survives crashes and restarts, skips the activities it 
 | `runs.fork`                    | mutation     | `{ runId, through }`: a "what if" branch: a new run on the current plugins whose first `through` journaled steps are copied (answered from the journal, not repeated) and whose rest runs live. The kind's `fork` hook (`runKind({ fork })`, `runs.forkInput`) decides the new input; an agent turn continues in a `threads.fork` of its thread. `mao runs fork <run> --through n`.     |
 | `runs.prune`                   | mutation     | `{ runIds? \| olderThanDays? (default 30) + keepLatest? (default 0), confirm: true }`: deletes settled runs (no saga pending) with their journal, records and child runs, keeping the `keepLatest` most recently updated settled ones; refuses a run still live or parked. The artifacts plugin releases what they held. `mao runs prune --older-than-days 30 --keep-latest 100 --yes`. |
 | `runs.storage`                 | query        | `{ runs, settled, heldArtifacts, heldBytes }`: run rows (children included), settled top-level runs `runs.prune` could delete, and the artifacts run records hold with their bytes (added by the artifacts plugin's `around`; zero without it). `mao runs storage`.                                                                                                                     |
+| `runs.simulate`                | query        | `{ workflow, seed, faults? }`: one built-in workflow (`saga`, `deploy`) run against an in-memory journal under virtual time, with the seed deciding the crash or duplicate-signal schedule; returns the trace, the journal and the outcome, the same byte for byte on every call ([below](#simulating-a-workflow-from-a-seed)).                                                         |
 
 ## Usage
 
@@ -375,6 +376,32 @@ A passing run is kept in
 4. **A falsification prints** the seed, the shrunk schedule, the writes before each crash, the broken invariant and
    Effect's own `Replay:` token: pass the token back as `Arbitrary.checkEffect(…, { replay })` to reproduce the shrink
    path exactly. Shrinking is Effect's `Arbitrary` (a port of fast-check's shrinkers), not a second test engine.
+
+## Simulating a workflow from a seed
+
+`runs.simulate` asks the fault suite's question of a model of the journal instead of a real one: one built-in workflow
+run against an in-memory journal, no kernel boot, no database, no clock. Virtual time starts at zero and each step
+advances it (an activity's scripted duration, a timer's wait, a signal's arrival), so the answer is data and it costs
+milliseconds — a person can paste a seed into a report and an agent re-runs it byte for byte.
+
+- **The workflows** are data: `saga` is the fault suite's own scenario below (two activities around the named event `go`,
+  then two timers), `deploy` is provision, cool down, smoke test, promote.
+- **The seed** decides the schedule and nothing else does: which journal write never happens (`crash`, drawn from the
+  run's own activity commits — the windows where a crash can repeat or lose a side effect), when each named event
+  arrives, and, for `signal`, that every signal arrives twice (at-least-once delivery).
+- **The lifecycle is the real one**: every transition goes through `RunLifecycle` (the XState machine of
+  `src/run-machine.ts`), and the run's output is computed from the journal, never from the simulator's memory. A crash
+  ends a lifetime and the next one boots from the persisted snapshot, so the interrupted activity executes again with
+  its idempotency key, reconciles, and commits once — the trace names it `reconciled` and the journal holds one commit.
+- **What a caller reads**: `trace` (virtual millis, lifetime, kind, name, outcome), `journal` (every write in order),
+  `crashes` (the write that never landed), `signals` (deliveries, duplicates marked `delivered: false`), the run's
+  `state`, `reason` and `output`, and `virtualMillis`. A crash costs the re-run of the step it interrupted, so a
+  recovered run's virtual time is never shorter than the crash-free one's; its end and its writes are identical.
+- **`plugins/runs/test/simulate.test.ts`** proves the three claims: one seed's trace is identical byte for byte, seeds 7
+  and 8 crash before different commits and both end exactly like the run without faults, and a duplicate signal wakes
+  the run once (the second wake is refused).
+
+`runs.replay` remains the other half: a real run, from its real journal, with every step answered from it.
 
 ## Open
 

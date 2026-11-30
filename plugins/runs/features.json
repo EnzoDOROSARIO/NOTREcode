@@ -242,6 +242,31 @@
       ]
     },
     {
+      "id": "simulate-a-workflow",
+      "title": "Simulate a workflow from a seed",
+      "summary": "runs.simulate runs one durable workflow against an in-memory journal under virtual time: the real lifecycle machine, scripted side effects, and a seed that picks the crash point and the duplicate signals, so the answer is a step trace, the journal and the end of the schedule rather than a pass or a fail. The same seed gives the same trace byte for byte, a crash changes the trace but never the end, and nothing is persisted or read from a clock. runs.replay is the other half: a real run, from its real journal.",
+      "surfaces": ["agent", "server"],
+      "operations": ["runs.simulate"],
+      "vision": ["7.13"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/simulate.test.ts",
+          "test": "the same seed gives the same trace, byte for byte"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/simulate.test.ts",
+          "test": "two seeds crash at different writes and both end exactly like the crash-free run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/simulate.test.ts",
+          "test": "a duplicate signal wakes the run once and is refused after that"
+        }
+      ]
+    },
+    {
       "id": "timeline",
       "title": "See what a run did",
       "summary": "runs.timeline renders the inspector: lifecycle states, approvals, activities with attempts, skips and failures, the saga, waits, signals and child runs with offsets and durations. A step that fails the same way again and again is one line with a count instead of N, and its failures stay apart by kind: a non-zero exit code, a failure that recorded nothing and a denial are never folded together. runs.inspect joins that journal with the span trees that drove it and the verdicts and usage they met; runs.watch streams lifecycle and activity events and resumes after a cursor without gaps.",
