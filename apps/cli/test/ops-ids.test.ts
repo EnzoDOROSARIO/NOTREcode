@@ -1,7 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { contractRows } from '../src/contract-loaders.gen.ts'
+import { runtimeContracts } from '../src/contracts.ts'
 import { runCliIn, scratch } from './harness.ts'
+
+const root = new URL('../../../', import.meta.url)
+
+const Packages = Schema.fromJsonString(Schema.Struct({ packages: Schema.Array(Schema.String) }))
+const Dependencies = Schema.fromJsonString(Schema.Struct({ dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) }))
 
 /**
  * Today's `mao ops list --json`, recorded before the contract table became generated: `mao ops` lists the operations this
@@ -374,7 +381,9 @@ workspaces.snapshot
 workspaces.stack
 workspaces.stackDrop
 workspaces.stackLand
-workspaces.status`.trim().split('\n')
+workspaces.status`
+  .trim()
+  .split('\n')
 
 const Listed = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })))
 
@@ -391,5 +400,38 @@ describe('the ids `mao ops` lists', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     // One in-process registry run; measured alone at load 37: 1.1 s.
     15_000,
+  )
+})
+
+describe('the generated contract table', () => {
+  it.effect('every listed id comes from a generated row or the runtime, and no hand-written registry remains', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const project = yield* path.fromFileUrl(root)
+      // The point of `tooling/plugin-contracts`: `mao ops` reads a table generated from the distribution, not a list of
+      // static plugin imports in the CLI.
+      assert.isFalse(
+        yield* fs.exists(path.join(project, 'apps/cli/src/registry.ts')),
+        'apps/cli/src/registry.ts is back: the table is apps/cli/src/contract-loaders.gen.ts (tooling/plugin-contracts)',
+      )
+      const rows = yield* Effect.forEach(contractRows, row =>
+        Effect.map(
+          Effect.promise(() => row.operations()),
+          operations => ({ package: row.package, ids: operations.map(operation => operation.id) }),
+        ),
+      )
+      assert.deepStrictEqual([...rows.flatMap(row => row.ids), ...runtimeContracts.map(operation => operation.id)].sort(), recordedIds)
+
+      // A row is an import: a package the build does not ship, or one the CLI does not declare, fails at run time.
+      const shipped = new Set(Schema.decodeUnknownSync(Packages)(yield* fs.readFileString(path.join(project, 'packages/runtime/distribution.json'))).packages)
+      const declared = new Set(
+        Object.keys(Schema.decodeUnknownSync(Dependencies)(yield* fs.readFileString(path.join(project, 'apps/cli/package.json'))).dependencies ?? {}),
+      )
+      for (const row of rows) {
+        assert.isTrue(shipped.has(row.package), `${row.package} is in the contract table and not in packages/runtime/distribution.json`)
+        assert.isTrue(declared.has(row.package), `${row.package} is in the contract table and apps/cli/package.json does not declare it`)
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
