@@ -9,7 +9,7 @@ import { Effect, Option, Schema } from 'effect'
 import { runsApprove, runsReject, runsResume, runsRetry } from '@maocode/runs/contracts'
 import type { PaletteAction } from './palette.ts'
 import { describeError } from '../errors.ts'
-import { resumedNote, resumedRunNote } from './budgets-component.ts'
+import { resumedNote, resumedRunNote } from './budget-notes.ts'
 import type { PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 
 /**
