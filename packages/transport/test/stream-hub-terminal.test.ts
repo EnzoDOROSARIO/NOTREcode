@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { OperationFailed, type WireError } from '@maocode/kernel'
-import { Cause, Deferred, Effect, Exit, Option, Queue, Ref, Stream } from 'effect'
+import { Cause, Deferred, Effect, Exit, Fiber, Option, Queue, Ref, Stream } from 'effect'
 import { makeStreamHub, type SharedElement, StreamConsumerLagged } from '../src/stream-hub.ts'
 
 /** One encoded element as the hub fans it out: the output, the resume cursor it carries and that output as JSON. */
@@ -10,20 +10,24 @@ const broke = (): WireError => new OperationFailed({ operationId: 'test.watch', 
 
 /**
  * One upstream run per subscription: the hub reads `source` once per run, and the test pushes to, ends or fails the
- * queue of the run it took, so every step follows real progress instead of a sleep.
+ * queue of the run it took, so every step follows real progress instead of a sleep. `closed` says how each run ended:
+ * the hub must interrupt a run it abandons, and let one whose queue ended finish on its own.
  */
 const upstream = Effect.gen(function* () {
   const runs = yield* Ref.make(0)
   const opened = yield* Queue.unbounded<Queue.Queue<SharedElement, WireError | Cause.Done>>()
+  const closed = yield* Queue.unbounded<'ended' | 'failed' | 'interrupted'>()
   const source = Stream.unwrap(
     Effect.gen(function* () {
       const queue = yield* Queue.unbounded<SharedElement, WireError | Cause.Done>()
       yield* Ref.update(runs, count => count + 1)
       yield* Queue.offer(opened, queue)
-      return Stream.fromQueue(queue)
+      return Stream.fromQueue(queue).pipe(
+        Stream.onExit(exit => Queue.offer(closed, Exit.isFailure(exit) ? (Cause.hasInterruptsOnly(exit.cause) ? 'interrupted' : 'failed') : 'ended')),
+      )
     }),
   )
-  return { runs, opened, source }
+  return { runs, opened, closed, source }
 })
 
 /** Lets the fibers of the hub run until `probe` holds: a bounded spin on real progress, never a fixed wait. */
@@ -34,6 +38,16 @@ const settleUntil = (probe: Effect.Effect<boolean>) =>
       yield* Effect.yieldNow
     }
     return false
+  })
+
+/** The next element a consumer received, or none within the bound: an assertion failure instead of a hung take. */
+const next = <A>(queue: Queue.Queue<A>): Effect.Effect<Option.Option<A>> =>
+  Effect.gen(function* () {
+    for (let turn = 0; turn < 1_000; turn += 1) {
+      if ((yield* Queue.size(queue)) > 0) return Option.some(yield* Queue.take(queue))
+      yield* Effect.yieldNow
+    }
+    return Option.none<A>()
   })
 
 describe('a shared source that ended', () => {
@@ -150,6 +164,51 @@ describe('a shared source that ended', () => {
       yield* Queue.offer(second, element(3))
       assert.strictEqual(yield* Queue.take(cSaw), 3, 'the new run delivers to the watcher that attached after the failure')
       yield* Deferred.succeed(gate, undefined)
+    }),
+  )
+
+  it.effect('a live key still shares one run, and the run the hub abandons is interrupted', () =>
+    Effect.gen(function* () {
+      const hub = yield* makeStreamHub()
+      const feed = yield* upstream
+      const watch = Effect.gen(function* () {
+        const delivered = yield* Ref.make<string | undefined>(undefined)
+        return hub.subscribe({ key: 'feed', operationId: 'test.watch', source: feed.source, delivered })
+      })
+
+      // A run whose queue ends finishes on its own: the hub does not interrupt what already stopped.
+      const saw = yield* Queue.unbounded<number>()
+      const firstLife = yield* Effect.forkScoped((yield* watch).pipe(Stream.runForEach(value => Queue.offer(saw, Number(value.output)))))
+      const first = yield* Queue.take(feed.opened)
+      yield* Queue.offer(first, element(1))
+      assert.deepStrictEqual(Option.getOrNull(yield* next(saw)), 1, 'the only watcher of a fresh key reads the element')
+      yield* Queue.end(first)
+      yield* Fiber.await(firstLife)
+      assert.strictEqual(yield* Queue.take(feed.closed), 'ended', 'the run whose queue ended is not interrupted')
+
+      // Two watchers on the same live key share one run: the retirement of an ended entry did not cost sharing.
+      const secondSaw = yield* Queue.unbounded<number>()
+      const thirdSaw = yield* Queue.unbounded<number>()
+      const second = yield* Effect.forkScoped((yield* watch).pipe(Stream.runForEach(value => Queue.offer(secondSaw, Number(value.output)))))
+      const third = yield* Effect.forkScoped((yield* watch).pipe(Stream.runForEach(value => Queue.offer(thirdSaw, Number(value.output)))))
+      const live = yield* Queue.take(feed.opened)
+      yield* Queue.offer(live, element(2))
+      assert.deepStrictEqual(Option.getOrNull(yield* next(secondSaw)), 2, 'the first watcher of the live key reads the element')
+      assert.deepStrictEqual(Option.getOrNull(yield* next(thirdSaw)), 2, 'the second watcher of the live key reads the same element')
+      assert.strictEqual(yield* Ref.get(feed.runs), 2, 'the two watchers of a live key share one run')
+
+      // Both leave without ending the source: the hub interrupts the run nobody reads any more.
+      yield* Fiber.interrupt(second)
+      yield* Fiber.interrupt(third)
+      assert.strictEqual(yield* Queue.take(feed.closed), 'interrupted', 'the abandoned run is interrupted, not left reading')
+
+      // A watcher arriving after that reads a run of its own.
+      const fourthSaw = yield* Queue.unbounded<number>()
+      yield* Effect.forkScoped((yield* watch).pipe(Stream.runForEach(value => Queue.offer(fourthSaw, Number(value.output)))))
+      assert.isTrue(yield* settleUntil(Effect.map(Ref.get(feed.runs), count => count === 3)), 'a watcher attaching after the abandoned run starts a third run')
+      const arrived = yield* Queue.take(feed.opened)
+      yield* Queue.offer(arrived, element(3))
+      assert.deepStrictEqual(Option.getOrNull(yield* next(fourthSaw)), 3, 'the new run delivers to the watcher that attached after it')
     }),
   )
 })
