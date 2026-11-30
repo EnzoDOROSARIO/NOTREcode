@@ -223,13 +223,26 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
           const target = ready.find(row => row.writable && (writeTo === undefined ? row.id === report.writeTo : row.id === writeTo))
           if (target === undefined) {
             const blocked = report.backends.filter(row => row.state !== 'ready' && row.next !== null)
+            // A backend named in the config that cannot be written (the Windows Credential Manager row is unsupported
+            // everywhere): the hint names the stores that do work here, so the next command is one that succeeds.
+            const working = report.backends.filter(row => row.state === 'ready' && row.writable).map(row => row.id)
+            const named = writeTo === undefined ? undefined : report.backends.find(row => row.id === writeTo)
+            const remedy =
+              working.length === 0
+                ? 'No store here can be written'
+                : `Store the key in a store that works here instead: ${working.join(', ')} (\`mao config set secret-stores.writeTo ${working[0]}\`)`
             return yield* Effect.fail(
               new SecretBackendFailure({
                 backend: writeTo ?? 'none',
-                message: writeTo === undefined ? 'no secret store is ready to write to' : `${writeTo} is not ready to write to`,
+                message:
+                  writeTo === undefined
+                    ? 'no secret store is ready to write to'
+                    : named === undefined
+                      ? `${writeTo} is not a backend this machine has, so a new key cannot be stored there`
+                      : `${writeTo} is ${named.state}, so a new key cannot be stored there`,
                 hint:
                   writeTo !== undefined
-                    ? `Run \`mao secrets backends\` to see ${writeTo}'s state and the command that fixes it, or set secret-stores.writeTo to another backend.`
+                    ? `${remedy}. Run \`mao secrets backends\` to see ${writeTo}'s state and the command that fixes it.`
                     : blocked.length === 0
                       ? 'Enable a secret store plugin (secret-stores registers the plain file store on every platform).'
                       : `Make a store usable first: ${blockedHint(blocked.map(row => ({ backend: row.id, next: row.next ?? '' })))}.`,
