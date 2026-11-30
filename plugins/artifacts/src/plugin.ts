@@ -70,11 +70,21 @@ const blobFailure = (error: BlobStoreFailure) =>
 const notFound = (id: string) =>
   new ArtifactNotFound({ id, hint: 'List what is stored with artifacts.list; a removed or pruned artifact has to be attached again.' })
 
-/** Where a bucket-backed installation writes its objects and the credential variables, when setup cannot use it. */
-const s3ConfigHint = (kind: 's3' | 'r2') =>
-  kind === 'r2'
-    ? 'Set plugins.builtin.artifacts.config.r2: { "accountId": "<account id>", "bucket": "<bucket>", "accessKeyId": "secret:<ALIAS>", "secretAccessKey": "secret:<ALIAS>" } (or "endpoint" for another S3-compatible store) and export MAOCODE_SECRET_<ALIAS> on the server, then retry. The filesystem store stays the default.'
-    : 'Set plugins.builtin.artifacts.config.s3: { "endpoint": "<S3 endpoint>", "region": "<region>", "bucket": "<bucket>", "accessKeyId": "secret:<ALIAS>", "secretAccessKey": "secret:<ALIAS>" } and export MAOCODE_SECRET_<ALIAS> on the server, then retry. The filesystem store stays the default.'
+/**
+ * Where a bucket-backed installation writes its objects and the credentials it references, when setup cannot use it: the
+ * block as one `mao config set` command, and each credential as a `secret:` reference whose value `mao secrets set`
+ * stores. One template for both stores: the `r2` preset's account id stands where the `s3` endpoint does.
+ */
+const s3ConfigHint = (kind: 's3' | 'r2') => {
+  const accessKeyId = `${kind.toUpperCase()}_ACCESS_KEY_ID`
+  const secretAccessKey = `${kind.toUpperCase()}_SECRET_ACCESS_KEY`
+  const block = JSON.stringify(
+    kind === 'r2'
+      ? { accountId: '<account id>', bucket: '<bucket>', accessKeyId: `secret:${accessKeyId}`, secretAccessKey: `secret:${secretAccessKey}` }
+      : { endpoint: '<S3 endpoint>', bucket: '<bucket>', accessKeyId: `secret:${accessKeyId}`, secretAccessKey: `secret:${secretAccessKey}` },
+  )
+  return `Store the two credentials this bucket references (\`mao secrets set ${accessKeyId}\` and \`mao secrets set ${secretAccessKey}\`: each value is prompted for, never a flag), then write plugins.builtin.artifacts.config.${kind} with \`mao config set artifacts.${kind} '${block}'\`, then retry. A value can also come from MAOCODE_SECRET_<ALIAS> in the server's environment. The filesystem store stays the default.`
+}
 
 const aliasOf = (ref: string) => (ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref).toUpperCase()
 
