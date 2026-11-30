@@ -320,6 +320,63 @@ describe('a run row', () => {
     )
   })
 
+  /** The action one key runs: a row-level key's refusal is the hint a person reads under the list. */
+  const keyed = (key: string) => {
+    const action = runsScreen.actions.find(candidate => candidate.key === key)
+    if (action === undefined) throw new Error(`the runs screen offers no ${key}`)
+    return action
+  }
+
+  /** The sentence a key refuses a row with: a key that acted instead of naming the next step fails the test. */
+  const refusal = (key: string, row: NonNullable<ReturnType<typeof runsScreen.rows>[number]>) => {
+    try {
+      keyed(key).input(row)
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+    return `${key} acted on ${row.label} instead of naming the step that works`
+  }
+
+  it('sends a waiting run to cancel or to its approval card, never from one key to the other', () => {
+    const rows = runsScreen.rows([
+      run({}),
+      run({
+        runId: 'run-approval',
+        threadId: 'ab12cd34-0000-4000-8000-000000000000',
+        state: 'waitingApproval',
+        pendingWait: null,
+        pendingApproval: { key: 'approval:1', reason: 'ship the release notes' },
+      }),
+    ])
+    const [waiting, approval] = rows
+    if (waiting === undefined || approval === undefined) throw new Error('both rows are listed')
+
+    // Neither key may send a person to the other one: `p` refused a waiting run by naming `u`, which refused it too.
+    const pauseWaiting = refusal('p', waiting)
+    const resumeWaiting = refusal('u', waiting)
+    assert.notMatch(pauseWaiting, /\bu\b/u, 'p cannot send a waiting run to u, which refuses it as well')
+    assert.notMatch(resumeWaiting, /p pauses/u, 'u cannot send a waiting run to p, which refuses it as well')
+    assert.include(pauseWaiting, 'x twice', 'p names the one key that stops a waiting run')
+    assert.include(resumeWaiting, 'x twice', 'so does u')
+
+    // A run parked on an approval is unblocked by the card, not by a key of this screen, and the hint names its thread.
+    const pauseApproval = refusal('p', approval)
+    const resumeApproval = refusal('u', approval)
+    assert.notMatch(pauseApproval, /\bu\b/u, 'p cannot send an approval wait to u')
+    assert.notMatch(resumeApproval, /p pauses/u, 'u cannot send an approval wait to p')
+    for (const hint of [pauseApproval, resumeApproval]) {
+      assert.include(hint, 'answer the approval card in thread ab12cd34', 'the hint names the thread whose card decides it')
+      assert.include(hint, 'x twice', 'and the key that cancels the wait')
+    }
+
+    // A run with no thread cannot name one: the hint still names the card, without inventing an id.
+    const [orphan] = runsScreen.rows([
+      run({ runId: 'run-orphan', state: 'waitingApproval', pendingWait: null, pendingApproval: { key: 'approval:2', reason: 'ship' } }),
+    ])
+    if (orphan === undefined) throw new Error('the orphan row is listed')
+    assert.include(refusal('p', orphan), 'answer the approval card in its thread', 'no thread, no id: the card is still the step')
+  })
+
   it('answers every key on the row that names no run with what starts one', () => {
     const [empty] = runsScreen.rows([])
     assert.strictEqual(empty?.label, '○ no runs recorded')
