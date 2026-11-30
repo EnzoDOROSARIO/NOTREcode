@@ -39,8 +39,6 @@
   "plugins/ai-accounts exports": 44,
   "plugins/ai-accounts types": 1,
   "plugins/artifacts exports": 1,
-  "plugins/assist exports": 10,
-  "plugins/assist types": 13,
   "plugins/budgets exports": 4,
   "plugins/carrier-lan exports": 1,
   "plugins/code-intel exports": 0,
