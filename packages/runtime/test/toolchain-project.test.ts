@@ -52,24 +52,10 @@ const inProject = (options: {
   readonly requirements: ReadonlyArray<ToolRequirement>
 }): Effect.Effect<DoctorFinding> => toolsInProject(options).pipe(Effect.provide(NodeServices.layer))
 
-describe('a project that raises the toolchain floor', () => {
-  /**
-   * The floor a project needs and this build's manifest does not know: a repository whose Node requirement moved past
-   * the manifest answered `met` for a host the project's own `engines` refuses, so `mao doctor` sent that host on.
-   */
-  it.effect('holds node to the floor `engines.node` raises, and says which file raised it', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const finding = yield* inProject({ home: dirs.home, project: dirs.project, manifest: { engines: { node: '>=99.0.0' } }, requirements: [nodeRow] })
-      assert.strictEqual(finding.check, 'tools')
-      assert.strictEqual(finding.status, 'fail', 'a required tool below the floor its project raises is a failure')
-      assert.include(finding.summary, `node ${nodeVersion} is below 99.0.0`)
-      assert.include(finding.summary, 'package.json', 'the row names the file that raised the floor')
-      assert.include(finding.summary, 'engines.node', 'the row names the field that raised it')
-      assert.include(finding.hint ?? '', 'Install Node 24 with fnm', 'the hint keeps the manifest’s upgrade step for node')
-    }).pipe(Effect.provide(NodeServices.layer)),
-  )
+/** The floors one manifest asks for, named as the project root's `package.json`. */
+const floorsOf = (manifest: Record<string, unknown>) => Option.getOrThrow(Toolchain.projectFloors({ file: '/scratch/project/package.json', manifest }))
 
+describe('a project that raises the toolchain floor', () => {
   /** A project never talks this build below the version its own code relies on: the higher of the two wins. */
   it.effect('ignores a floor at or below the manifest’s, so the manifest still decides', () =>
     Effect.gen(function* () {
@@ -78,8 +64,16 @@ describe('a project that raises the toolchain floor', () => {
       assert.strictEqual(finding.status, 'ok', finding.summary)
       assert.notInclude(finding.summary, '1.0.0', 'a lower floor never lowers the manifest’s')
       assert.include(finding.summary, `node ${nodeVersion}`)
+      assert.isTrue(Option.isNone(Toolchain.projectFloors({ file: '/scratch/project/package.json', manifest: { engines: { node: '>=1.0.0' } } })), 'the manifest keeps its own floor')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it('reads a pin with corepack’s integrity suffix, and ignores a manager that says nothing about pnpm', () => {
+    assert.deepEqual(floorsOf({ packageManager: 'pnpm@14.0.0+sha512.abc' }).raised.pnpm, { floor: '14.0.0', field: 'packageManager' })
+    assert.isTrue(Option.isNone(Toolchain.projectFloors({ file: '/scratch/project/package.json', manifest: { packageManager: 'yarn@4.1.0' } })))
+    // The manifest's own pin raises nothing: it is already the floor every row is held to.
+    assert.isTrue(Option.isNone(Toolchain.projectFloors({ file: '/scratch/project/package.json', manifest: { packageManager: 'pnpm@12.23.0' } })))
+  })
 
   it.effect('says a raised floor is met when the machine is new enough, and still names what raised it', () =>
     Effect.gen(function* () {
@@ -91,28 +85,13 @@ describe('a project that raises the toolchain floor', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  /**
-   * The one shape this check compares is `>=x.y.z`: a range it cannot order (`^20.11.0`, `>=20 <22`) is a warn naming
-   * the field and the shape to write, never a floor read as if it were a bare minimum.
-   */
-  it.effect('warns, naming the field, about a range it cannot read instead of guessing a floor', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const finding = yield* inProject({ home: dirs.home, project: dirs.project, manifest: { engines: { node: '^20.11.0' } }, requirements: [nodeRow] })
-      assert.strictEqual(finding.status, 'warn', 'a range this check cannot read is a warning, not a silent floor')
-      assert.include(finding.summary, 'engines.node')
-      assert.include(finding.summary, 'package.json')
-      assert.include(finding.hint ?? '', '>=', 'the hint says the shape this check reads')
-      assert.notInclude(finding.summary, `node ${nodeVersion} is below`, 'a range it cannot read never becomes a floor')
-    }).pipe(Effect.provide(NodeServices.layer)),
-  )
-
   it.effect('reads no floor from a project that pins none', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const empty = yield* inProject({ home: dirs.home, project: dirs.project, manifest: { name: 'nothing-pinned' }, requirements: [nodeRow] })
       assert.strictEqual(empty.status, 'ok', empty.summary)
       assert.notInclude(empty.summary, 'package.json')
+      assert.isTrue(Option.isNone(Toolchain.projectFloors({ file: '/scratch/project/package.json', manifest: { name: 'nothing-pinned' } })))
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

@@ -1,6 +1,7 @@
 import { boundedOutput } from '@maocode/kernel/bounded-output'
-import { Duration, Effect, FileSystem, Option, type PlatformError, type Scope } from 'effect'
+import { Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError, type Scope } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import { RuntimeConfig } from './config.ts'
 import type { DoctorFinding } from './doctor-contracts.ts'
 
 /**
@@ -31,6 +32,41 @@ export interface ToolRow extends ToolRequirement {
   /** The version it printed, for example `2.56.0`; `null` when nothing was read. */
   readonly version: string | null
 }
+
+/** A floor one project raises above this build's manifest, and the `package.json` field that asks for it. */
+export interface RaisedFloor {
+  /** The oldest release the project works with, `major.minor.patch`. */
+  readonly floor: string
+  /** The field that asks for it: `engines.node` or `packageManager`. */
+  readonly field: string
+}
+
+/**
+ * The floors one project raises over this build's manifest: `engines.node` and `packageManager` of the `package.json` the
+ * project root carries. A project may only raise a floor: its manifest never talks this build below the version this
+ * build's own code relies on.
+ */
+export interface ProjectFloors {
+  /** The `package.json` the floors were read from, so a finding can name the file. */
+  readonly file: string
+  /** `tool → floor` for the tools it lifts above the manifest; empty when it asks for nothing higher. */
+  readonly raised: Readonly<Record<string, RaisedFloor>>
+}
+
+/**
+ * The two `package.json` fields that ask for a floor. Every other field of a manifest is not this check's business, and
+ * `engines` may carry other tools (`pnpm`, `npm`) that this build does not read.
+ */
+const ManifestFloors = Schema.Struct({
+  engines: Schema.optionalKey(Schema.Struct({ node: Schema.optionalKey(Schema.String) })),
+  packageManager: Schema.optionalKey(Schema.String),
+})
+
+/** The one shape of `engines.node` this check orders: `>=` and a full version. A range is not a floor. */
+const atLeast = /^>=\s*(\d+\.\d+\.\d+)$/u
+
+/** `pnpm@x.y.z`, and corepack's `+<integrity>` suffix on the same pin. `^x.y.z` or a bare `x` is not a floor. */
+const pnpmPin = /^pnpm@(\d+\.\d+\.\d+)(?:\+.+)?$/u
 
 /** `major.minor.patch` and nothing else: a banner's suffix (`2.43.0.windows.1`) and a leading `v` are not the floor. */
 const versionPattern = /(?:^|[^\d.])(\d+\.\d+\.\d+)/u
@@ -72,6 +108,73 @@ const describe = (row: ToolRow): string => {
 }
 
 const absentOptional = (row: ToolRow): boolean => statusOf(row) === 'missing' && !row.required
+
+/**
+ * The floors one manifest asks for, decoded once at the boundary: the tools it lifts above this build's own floors.
+ * `none` when the manifest names no floor at all, and for input that is not an object — a `package.json` this check
+ * cannot read is no floor, not a version.
+ */
+const floorsIn = (deps: { readonly file: string; readonly manifest: unknown }): Option.Option<ProjectFloors> => {
+  const manifest = Option.getOrUndefined(Schema.decodeUnknownOption(ManifestFloors)(deps.manifest))
+  if (manifest === undefined) return Option.none()
+  const raised: Record<string, RaisedFloor> = {}
+  const ask = (tool: string, field: string, value: string | undefined, pattern: RegExp): void => {
+    if (value === undefined) return
+    const floor = pattern.exec(value)?.[1]
+    if (floor === undefined) return
+    // Only a floor above the manifest's is a raise: a project never talks this build below what its own code relies on.
+    const minimum = Toolchain.requirements.find(requirement => requirement.tool === tool)?.minimum
+    if (minimum !== undefined && Toolchain.compareVersions(floor, minimum) > 0) raised[tool] = { floor, field }
+  }
+  ask('node', 'engines.node', manifest.engines?.node, atLeast)
+  // Another manager's pin says nothing about pnpm: a yarn or bun project has no pnpm floor to raise.
+  ask('pnpm', 'packageManager', manifest.packageManager?.startsWith('pnpm@') === true ? manifest.packageManager : undefined, pnpmPin)
+  if (Object.keys(raised).length === 0) return Option.none()
+  return Option.some({ file: deps.file, raised })
+}
+
+/**
+ * The floors the project root carries in its `package.json`, read through the `FileSystem` this process has: a project
+ * that pins no floor, or has no manifest, answers `none` and the manifest decides alone.
+ */
+const readProjectFloors = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly project: string }): Effect.Effect<Option.Option<ProjectFloors>> =>
+  Effect.gen(function* () {
+    const file = deps.path.join(deps.project, 'package.json')
+    if (!(yield* deps.fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return Option.none<ProjectFloors>()
+    const text = yield* deps.fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+    return floorsIn({ file, manifest: Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(text)) })
+  })
+
+/**
+ * The floors this runtime's project raises. The project comes from the config a boot provides, so the doctor's `tools`
+ * check applies them without a caller handing it a path; a host without that service (a Worker, a browser, a test that
+ * reads a row list) answers no project floors, and the manifest decides alone.
+ */
+const currentProjectFloors: Effect.Effect<Option.Option<ProjectFloors>> = Effect.gen(function* () {
+  const config = yield* Effect.serviceOption(RuntimeConfig)
+  const project = Option.flatMap(config, each => Option.fromNullishOr(each.project))
+  if (Option.isNone(project)) return Option.none<ProjectFloors>()
+  const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
+  const path = yield* Effect.serviceOption(Path.Path)
+  if (Option.isNone(fs) || Option.isNone(path)) return Option.none<ProjectFloors>()
+  return yield* readProjectFloors({ fs: fs.value, path: path.value, project: project.value })
+})
+
+/** The manifest with a project's floors applied: a floor raises a row's minimum, and never lowers one. */
+const withProjectFloors = (
+  requirements: ReadonlyArray<ToolRequirement>,
+  floors: Option.Option<ProjectFloors>,
+): ReadonlyArray<ToolRequirement> =>
+  Option.match(floors, {
+    onNone: () => requirements,
+    onSome: project =>
+      requirements.map(requirement => {
+        const raised = project.raised[requirement.tool]
+        return raised === undefined || Toolchain.compareVersions(raised.floor, requirement.minimum) <= 0
+          ? requirement
+          : { ...requirement, minimum: raised.floor }
+      }),
+  })
 
 /** A process that did not print a version within this long is not the tool's version: it hangs, and the check moves on. */
 const probeTimeout = Duration.seconds(5)
@@ -188,17 +291,26 @@ export class Toolchain {
   }
 
   /**
+   * The floors a project's `package.json` raises over this build's manifest: `engines.node` (`>=x.y.z`) for node and
+   * `packageManager` (`pnpm@x.y.z`) for pnpm, decoded once at the boundary. `none` when the manifest names no floor, or
+   * names one at or below this build's own.
+   */
+  static readonly projectFloors = (deps: { readonly file: string; readonly manifest: unknown }): Option.Option<ProjectFloors> => floorsIn(deps)
+
+  /**
    * The `tools` finding of a report, from the rows a machine answered: `ok` when every tool that matters meets its
    * floor, `fail` when one this build needs is missing or old, `warn` for an optional one. Each problem's hint names the
    * reason the floor exists and the upgrade path, because a version warning with no next step is a dead end (AGENTS.md
    * 4).
    */
-  static readonly finding = (rows: ReadonlyArray<ToolRow>): DoctorFinding => {
+  static readonly finding = (rows: ReadonlyArray<ToolRow>, project?: ProjectFloors | undefined): DoctorFinding => {
     const problems = rows.filter(isProblem)
+    const raised = project === undefined ? [] : Object.entries(project.raised)
     if (problems.length === 0) {
       const recent = rows.filter(row => statusOf(row) === 'met').map(row => `${row.tool} ${row.version ?? ''}`)
       const absent = rows.filter(absentOptional).map(row => `${row.tool} is not installed`)
-      const said = `${joinList(recent)} meet the minimums this build needs`
+      const lifted = raised.length === 0 ? '' : ` (package.json raises ${joinList(raised.map(([tool, floor]) => `${tool} to ${floor.floor} via ${floor.field}`))})`
+      const said = `${joinList(recent)} meet the minimums this build needs${lifted}`
       return { check: 'tools', status: 'ok', summary: absent.length === 0 ? said : `${said} (${absent.join(', ')})`, hint: null }
     }
     return {
@@ -218,9 +330,10 @@ export class Toolchain {
   /**
    * The `tools` finding of this machine: each manifest row probed with its own `--version`, four at a time, from a
    * scratch directory that pins no `packageManager`, so the answer is the tool this machine has and never the project
-   * `mao doctor` was started in. A host with no process service (a Worker, a browser, the workerd deployment) answers
-   * `skipped` instead of calling every tool missing: the toolchain there is baked into the image or absent, and there is
-   * nothing to upgrade at runtime.
+   * `mao doctor` was started in. Each row is held to the higher of the manifest's floor and the one the project this
+   * runtime acts on raises in its `package.json`. A host with no process service (a Worker, a browser, the workerd
+   * deployment) answers `skipped` instead of calling every tool missing: the toolchain there is baked into the image or
+   * absent, and there is nothing to upgrade at runtime.
    */
   static readonly read = (deps: {
     readonly spawner: Option.Option<ProcessSpawner>
@@ -238,10 +351,11 @@ export class Toolchain {
         Effect.scoped(
           Effect.gen(function* () {
             const cwd = yield* scratchDirectory
-            const rows = yield* Effect.forEach(deps.requirements ?? Toolchain.requirements, requirement => probe(spawner, requirement, cwd), {
+            const floors = yield* currentProjectFloors
+            const rows = yield* Effect.forEach(withProjectFloors(deps.requirements ?? Toolchain.requirements, floors), requirement => probe(spawner, requirement, cwd), {
               concurrency: 4,
             })
-            return Toolchain.finding(rows)
+            return Toolchain.finding(rows, Option.getOrUndefined(floors))
           }),
         ),
     })
