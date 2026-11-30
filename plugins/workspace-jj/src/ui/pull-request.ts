@@ -37,6 +37,14 @@ const refused = (threadId: string, message: string, hint: string) => PullRequest
 /** A failure that is not the operation's own refusal keeps the page's one line for it. */
 const failed = (threadId: string, error: unknown) => PullRequestMessage.Failed({ threadId, message: describeError(error) })
 
+/**
+ * The pair a person confirmed, kept as its own value: the thread it publishes on, the title as it will be sent (trimmed)
+ * and the body byte for byte. Review takes it, the confirmation draws it, and Confirm sends exactly it — never the draft,
+ * which stays free to change behind it.
+ */
+const Reviewed = Schema.Struct({ thread: Schema.String, title: Schema.String, body: Schema.String })
+type Reviewed = typeof Reviewed.Type
+
 export const PullRequestMessage = UiSchema.TaggedEnum({
   Loaded: { threadId: Schema.String, pullRequests: Schema.Array(PullRequestSummary) },
   Refused: { threadId: Schema.String, message: Schema.String, hint: Schema.String },
@@ -46,6 +54,8 @@ export const PullRequestMessage = UiSchema.TaggedEnum({
   TypedTitle: { title: Schema.String },
   TypedBody: { body: Schema.String },
   ClickedReview: {},
+  /** Back from the confirmation to the draft it came from: nothing is sent, and no typing is lost. */
+  ClickedBack: {},
   ClickedConfirm: {},
   Opened: { pullRequest: PullRequestSummary },
 })
@@ -154,6 +164,27 @@ const styles = {
     borderRadius: 'md',
   }),
   hint: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xs', lineHeight: 'code', overflowWrap: 'anywhere' }),
+  review: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  reviewTitle: css.class({ fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
+  preview: css.class({
+    margin: 0,
+    minHeight: '1.5rem',
+    maxHeight: '40vh',
+    overflowY: 'auto',
+    paddingBlock: 0.75,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    fontSize: 'sm',
+    fontFamily: 'mono',
+    lineHeight: 'code',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  }),
 }
 
 const PullRequestModel = Schema.Struct({
@@ -163,8 +194,8 @@ const PullRequestModel = Schema.Struct({
   refusal: Schema.NullOr(Refusal),
   /** The title and body form is showing. */
   composing: Schema.Boolean,
-  /** The confirmation is showing: nothing has left the machine yet. */
-  confirming: Schema.Boolean,
+  /** The pair Review took, while the confirmation shows it: nothing has left the machine yet. */
+  reviewed: Schema.NullOr(Reviewed),
   title: Schema.String,
   body: Schema.String,
   notice: Schema.String,
@@ -243,8 +274,8 @@ const formView = PullRequestDef.fragment((h, model: PullRequestModel) =>
     ),
 )
 
-/** The confirmation says who will see it: a pull request is public to everyone with repository access. */
-const confirmView = PullRequestDef.fragment((h, model: PullRequestModel) =>
+/** The confirmation says who will see it, and shows the pair Review took: a pull request is public to everyone with repository access. */
+const confirmView = PullRequestDef.fragment((h, reviewed: Reviewed, busy: boolean) =>
   h.div
     .attr('data-pull-request-confirm', '')
     .attr('role', 'alertdialog')
@@ -256,16 +287,23 @@ const confirmView = PullRequestDef.fragment((h, model: PullRequestModel) =>
         .children(
           `Everyone with access to the repository sees this pull request: it carries the branch and its commits, and it cannot be closed or deleted from here.`,
         ),
-      h.p.class(styles.facts).children(model.title.trim() === '' ? 'A title is required.' : `Title: ${model.title.trim()}`),
+      // The snapshot as text, and only as text: no field here can change what Confirm sends.
+      h.div
+        .class(styles.review)
+        .children(
+          h.div.class(styles.field).children('Title', h.p.attr('data-pull-request-confirm-title', '').class(styles.reviewTitle).children(reviewed.title)),
+          h.div.class(styles.field).children('Body', h.pre.attr('data-pull-request-confirm-body', '').class(styles.preview).children(reviewed.body)),
+        ),
       h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy || model.title.trim() === '' }, onPress: PullRequestMessage.ClickedConfirm() })
+        Button(h, { props: { type: 'button', disabled: busy }, onPress: PullRequestMessage.ClickedConfirm() })
           .attr('data-pull-request-action', 'confirm')
           .class(buttonClasses.primarySm)
           .children('Open pull request'),
-        Button(h, { props: { type: 'button' }, onPress: PullRequestMessage.Cancelled() })
-          .attr('data-pull-request-action', 'cancel')
+        // Back to the draft, not away from it: the typing is still there to change.
+        Button(h, { props: { type: 'button' }, onPress: PullRequestMessage.ClickedBack() })
+          .attr('data-pull-request-action', 'back')
           .class(buttonClasses.secondarySm)
-          .children('Cancel'),
+          .children('Back'),
       ),
     ),
 )
@@ -277,7 +315,7 @@ export const PullRequestNoDeps = PullRequestDef.make({
       pullRequests: [],
       refusal: null,
       composing: false,
-      confirming: false,
+      reviewed: null,
       title: '',
       body: '',
       notice: '',
@@ -286,29 +324,49 @@ export const PullRequestNoDeps = PullRequestDef.make({
     }).run(LoadPullRequest.make()),
   update: {
     Loaded: ($, { threadId, pullRequests }) => $.evolve({ threadId, pullRequests, busy: false, error: '', refusal: null }),
-    Refused: ($, { threadId, message, hint }) => $.evolve({ threadId, busy: false, confirming: false, error: '', refusal: { message, hint } }),
-    Failed: ($, { threadId, message }) => $.evolve({ threadId, busy: false, confirming: false, error: message }),
+    // A refusal after a confirm hands the draft back, fields and all: the retry costs no typing.
+    Refused: ($, { threadId, message, hint }) =>
+      $.evolve({
+        threadId,
+        busy: false,
+        composing: $.model.title !== '' || $.model.body !== '',
+        reviewed: null,
+        error: '',
+        refusal: { message, hint },
+      }),
+    Failed: ($, { threadId, message }) =>
+      $.evolve({ threadId, busy: false, composing: $.model.title !== '' || $.model.body !== '', reviewed: null, error: message }),
     ClickedCompose: $ =>
       // One branch, one open pull request: the operation refuses a second, so the panel does not offer the form either.
       $.model.pullRequests.some(pullRequest => pullRequest.state === 'open')
         ? $.evolve({})
-        : $.evolve({ composing: true, confirming: false, notice: '', refusal: null, error: '' }),
-    Cancelled: $ => $.evolve({ composing: false, confirming: false }),
+        : $.evolve({ composing: true, reviewed: null, notice: '', refusal: null, error: '' }),
+    Cancelled: $ => $.evolve({ composing: false, reviewed: null }),
     TypedTitle: ($, { title }) => $.evolve({ title }),
     TypedBody: ($, { body }) => $.evolve({ body }),
-    ClickedReview: $ => $.evolve({ confirming: true }),
-    ClickedConfirm: $ => {
-      const threadId = $.model.threadId
+    // Review takes the pair and hands it to the confirmation: the document that publishes is this snapshot, so a
+    // keystroke after it cannot change what Confirm sends.
+    ClickedReview: $ => {
       const title = $.model.title.trim()
-      if (threadId === '' || title === '') return $.evolve({ confirming: false })
-      return $.evolve({ busy: true, confirming: false, notice: '', error: '' }).run(OpenPullRequest.make({ thread: threadId, title, body: $.model.body }))
+      const threadId = $.model.threadId
+      if (title === '' || threadId === '') return $.evolve({})
+      return $.evolve({ reviewed: { thread: threadId, title, body: $.model.body }, notice: '', refusal: null, error: '' })
+    },
+    ClickedBack: $ => $.evolve({ reviewed: null }),
+    ClickedConfirm: $ => {
+      const reviewed = $.model.reviewed
+      // Confirm publishes what was reviewed, once: with no snapshot there is nothing to send.
+      if (reviewed === null) return $.evolve({})
+      return $.evolve({ busy: true, composing: false, reviewed: null, notice: '', error: '' }).run(
+        OpenPullRequest.make({ thread: reviewed.thread, title: reviewed.title, body: reviewed.body }),
+      )
     },
     Opened: ($, { pullRequest }) => {
       const known = $.model.pullRequests
       return $.evolve({
         busy: false,
         composing: false,
-        confirming: false,
+        reviewed: null,
         title: '',
         body: '',
         refusal: null,
@@ -321,6 +379,7 @@ export const PullRequestNoDeps = PullRequestDef.make({
   view: (h, model) => {
     const refusal = model.refusal
     const pullRequests = model.pullRequests
+    const reviewed = model.reviewed
     const open = pullRequests.some(pullRequest => pullRequest.state === 'open')
     return h.section
       .attr('id', 'pull-request-panel')
@@ -366,8 +425,10 @@ export const PullRequestNoDeps = PullRequestDef.make({
                 .children('Open pull request'),
             )
           : [],
-        model.composing ? formView(h, model) : [],
-        model.confirming ? confirmView(h, model) : [],
+        // One step at a time: the draft, or the snapshot it was reviewed into, never both.
+        model.composing && reviewed === null ? formView(h, model) : [],
+        // The confirmation replaces the form rather than sitting beside it: nothing editable is left to change the pair.
+        reviewed === null ? [] : confirmView(h, reviewed, model.busy),
       )
   },
 })

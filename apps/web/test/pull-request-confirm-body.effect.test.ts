@@ -25,6 +25,16 @@ const typedTitle = '  Publish the thread change  '
 /** A distinctive multiline body: blank line, list, a trailing sentence, nothing a form would normalize. */
 const body = ['What this change does:', '', '- it shows the body that will publish', '- it keeps the draft when GitHub refuses'].join('\n')
 
+/** What GitHub answers once the reviewed pair publishes: its number, its own title and branch. */
+const openedPull = {
+  number: 7,
+  title: 'Publish the thread change',
+  url: 'https://github.com/example/project/pull/7',
+  state: 'open' as const,
+  head: 'topic',
+  base: 'main',
+}
+
 /** The panel as it opens: its one read answered with no pull request, so it offers the form. */
 const opened = () =>
   Effect.gen(function* () {
@@ -33,6 +43,9 @@ const opened = () =>
   })
 
 const action = (name: string) => Locator.attr('data-pull-request-action', name)
+
+/** The body the confirmation shows: its own text, read without the whitespace collapse `toHaveText` applies. */
+const bodyPreview = Locator.attr('data-pull-request-confirm-body')
 
 /** The form filled with the pair every case reviews: the title with its slack, the exact multiline body. */
 const drafted = <S extends { click(target: string | Locator.Locator): S; type(locator: Locator.Locator, value: string): S }>(s: S): S => {
@@ -48,8 +61,9 @@ describe('Pull request confirmation', () => {
       const s = drafted(yield* opened())
       s.click(action('review'))
       // The confirmation is the snapshot, as text: the title without the slack around it, the body byte for byte.
+      // `toHaveText` collapses whitespace, so the body is read as its own text: its blank line and line breaks survive.
       s.expect(Locator.attr('data-pull-request-confirm-title')).toHaveText('Publish the thread change')
-      s.expect(Locator.attr('data-pull-request-confirm-body')).toHaveText(body)
+      assert.strictEqual(Locator.textOf(s.get(bodyPreview)), body)
       // Who sees it is still said before anything leaves the machine.
       s.expect(Locator.attr('data-pull-request-confirm')).toHaveText(/Everyone with access to the repository sees this pull request/)
       // Nothing is editable any more: no form, and no field inside the confirmation to change the pair with.
@@ -102,9 +116,10 @@ describe('Pull request confirmation', () => {
       s.type(Locator.attr('id', 'pull-request-body'), changed)
       s.click(action('review'))
       // A second review is its own snapshot: what the confirmation shows is what Confirm then invokes.
-      s.expect(Locator.attr('data-pull-request-confirm-body')).toHaveText(changed)
+      assert.strictEqual(Locator.textOf(s.get(bodyPreview)), changed)
       s.click(action('confirm'))
       s.expectExact(OpenPullRequest.make({ thread, title: 'Publish the thread change', body: changed }))
+      s.resolve(OpenPullRequest, PullRequestMessage.Opened({ pullRequest: openedPull }))
     }),
   )
 
