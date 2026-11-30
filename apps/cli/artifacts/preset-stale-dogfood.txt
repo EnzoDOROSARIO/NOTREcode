@@ -1,0 +1,257 @@
+$ mao presets catalog   # <scratch>/presets.json holds quiet-desk: agent-loop on, web-tools off
+[
+  {
+    "name": "essentials",
+    "version": "1.0.0",
+    "description": "The smallest recipe: the agent loop, with no optional plugin switched on.",
+    "plugins": [
+      "agent-loop"
+    ],
+    "applied": false,
+    "source": "builtin"
+  },
+  {
+    "name": "daily",
+    "version": "1.0.0",
+    "description": "Day-to-day coding: the agent loop, as essentials leaves it; add a model account, tools and a workspace with `mao setup`.",
+    "plugins": [
+      "agent-loop"
+    ],
+    "applied": false,
+    "source": "builtin"
+  },
+  {
+    "name": "team",
+    "version": "1.0.0",
+    "description": "A shared installation: the agent loop, plus threads, durable runs and the attention inbox.",
+    "plugins": [
+      "agent-loop",
+      "threads",
+      "runs",
+      "inbox"
+    ],
+    "applied": false,
+    "source": "builtin"
+  },
+  {
+    "name": "review-first",
+    "version": "1.0.0",
+    "description": "Nothing lands unreviewed: every run ends in a review a human decides, and a turn that stops on a failing project check keeps going once with what failed.",
+    "plugins": [
+      "agent-loop",
+      "reviews",
+      "project-checks"
+    ],
+    "applied": false,
+    "source": "builtin"
+  },
+  {
+    "name": "offline",
+    "version": "1.0.0",
+    "description": "No network: web fetch and search and the transports that dial another machine are off, and turns answer on the offline model until a real one is configured.",
+    "plugins": [
+      "agent-loop",
+      "web-tools",
+      "carrier-lan",
+      "carrier-iroh",
+      "discovery",
+      "relay"
+    ],
+    "applied": false,
+    "source": "builtin"
+  },
+  {
+    "name": "quiet-desk",
+    "version": "1.0.0",
+    "description": "Web tools off; the agent loop as it is.",
+    "plugins": [
+      "agent-loop",
+      "web-tools"
+    ],
+    "applied": false,
+    "source": "installation"
+  }
+]
+
+$ mao presets preview --name quiet-desk
+{
+  "preset": "quiet-desk",
+  "version": "1.0.0",
+  "description": "Web tools off; the agent loop as it is.",
+  "scope": "installation",
+  "items": [
+    {
+      "kind": "plugin",
+      "id": "agent-loop",
+      "action": "unchanged",
+      "detail": "plugin agent-loop (builtin), enabled",
+      "operation": "plugins.enable",
+      "reason": null
+    },
+    {
+      "kind": "plugin",
+      "id": "web-tools",
+      "action": "change",
+      "detail": "plugin web-tools (builtin), disabled",
+      "operation": "plugins.enable",
+      "reason": null
+    }
+  ],
+  "installed": false,
+  "warnings": []
+}
+
+$ mao presets install-preview --name quiet-desk   # the plan an apply takes: it carries the token
+{
+  "preset": {
+    "name": "quiet-desk",
+    "version": "1.0.0",
+    "description": "Web tools off; the agent loop as it is.",
+    "plugins": [
+      "agent-loop",
+      "web-tools"
+    ],
+    "token": "<token>"
+  },
+  "items": [
+    {
+      "kind": "plugin",
+      "id": "web-tools",
+      "action": "change",
+      "detail": "plugin web-tools (builtin), disabled",
+      "operation": "plugins.enable",
+      "reason": null
+    }
+  ],
+  "skipped": [
+    {
+      "kind": "plugin",
+      "id": "agent-loop",
+      "action": "unchanged",
+      "detail": "plugin agent-loop (builtin), enabled",
+      "operation": "plugins.enable",
+      "reason": null
+    }
+  ],
+  "warnings": []
+}
+
+$ mao plugins configure web-tools '{"fetch":{"maxBytes":2097152}}'   # one mentioned plugin, changed independently
+configured web-tools
+  <scratch>/config.json: plugins.builtin.web-tools.config = {"fetch":{"maxBytes":2097152}}
+  generation 3 (no plugin changed)
+
+$ mao presets apply --name quiet-desk --token <token> --yes   # the preview above is stale now
+error: quiet-desk changed since the preview
+hint: Nothing was written. Preview it again and apply the token that plan returned: `mao presets catalog` then `mao presets preview <name>`; another caller previews with presets.installPreview.
+
+$ mao plugins info web-tools   # nothing was written: the switch and the config are as they were
+● Web search and fetch (web-tools) 0.1.0
+Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo).
+kind      builtin
+status    enabled
+source    builtin
+exposes   web.fetch, web.search, web.providers
+uses      net, secrets
+installation config: enabled default, config {"fetch":{"maxBytes":2097152}}
+project config: enabled default
+config    {"fetch":{"maxBytes":2097152}}; schema: mao plugins info web-tools --json
+
+$ mao presets install-preview --name quiet-desk   # the fresh plan, as the refusal asks
+{
+  "preset": {
+    "name": "quiet-desk",
+    "version": "1.0.0",
+    "description": "Web tools off; the agent loop as it is.",
+    "plugins": [
+      "agent-loop",
+      "web-tools"
+    ],
+    "token": "<token>"
+  },
+  "items": [
+    {
+      "kind": "plugin",
+      "id": "web-tools",
+      "action": "change",
+      "detail": "plugin web-tools (builtin), disabled",
+      "operation": "plugins.enable",
+      "reason": null
+    }
+  ],
+  "skipped": [
+    {
+      "kind": "plugin",
+      "id": "agent-loop",
+      "action": "unchanged",
+      "detail": "plugin agent-loop (builtin), enabled",
+      "operation": "plugins.enable",
+      "reason": null
+    }
+  ],
+  "warnings": []
+}
+
+$ mao presets apply --name quiet-desk --token <token> --yes
+{
+  "pack": "quiet-desk",
+  "installed": [],
+  "enabled": [
+    "agent-loop"
+  ],
+  "configured": [],
+  "items": [
+    {
+      "kind": "plugin",
+      "id": "agent-loop",
+      "action": "unchanged",
+      "detail": "plugin agent-loop (builtin), enabled",
+      "operation": "plugins.enable",
+      "reason": null
+    },
+    {
+      "kind": "plugin",
+      "id": "web-tools",
+      "action": "change",
+      "detail": "plugin web-tools (builtin), disabled",
+      "operation": "plugins.enable",
+      "reason": null
+    }
+  ],
+  "unmapped": [],
+  "files": [
+    {
+      "file": "<scratch>/config.json",
+      "change": "plugins.builtin.web-tools.enabled = false"
+    },
+    {
+      "file": "<scratch>/packs/installed/quiet-desk.json",
+      "change": "2 items recorded"
+    },
+    {
+      "file": "<scratch>/packs/before/installation.json",
+      "change": "config files before the pack recorded"
+    }
+  ],
+  "generation": {
+    "generation": 3,
+    "added": [],
+    "removed": [
+      "web-tools"
+    ],
+    "changed": []
+  },
+  "record": "<scratch>/packs/installed/quiet-desk.json"
+}
+
+$ mao plugins info web-tools   # the fresh plan applied, and the edit made since stayed
+○ Web search and fetch (web-tools)
+Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo).
+kind      builtin
+status    disabled
+source    builtin
+exposes   web.*
+uses      net, secrets
+installation config: enabled false, config {"fetch":{"maxBytes":2097152}}
+project config: enabled default
+config    {"fetch":{"maxBytes":2097152}}; schema: mao plugins info web-tools --json
