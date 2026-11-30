@@ -66,8 +66,12 @@ describe('a worker holds the machine awake while it works', () => {
       live(
         Effect.gen(function* () {
           const worker = yield* joinedAndRun({})
-          assert.deepStrictEqual(worker.holds, ['a command running on this worker (fleet.exec)'])
-          assert.strictEqual(worker.releases, 1)
+          // The daemon first reaps what an earlier epoch left, under its own hold, before it serves the command.
+          assert.deepStrictEqual(worker.holds, [
+            'reaping what an old epoch left on this worker (fleet.moveCleanup)',
+            'a command running on this worker (fleet.exec)',
+          ])
+          assert.strictEqual(worker.releases, 2)
         }),
       ),
     15_000,

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Clock, Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schedule } from 'effect'
 import { makeMoveCleanup } from '../src/move-cleanup.ts'
 
 /**
@@ -58,17 +58,7 @@ const alive = (pid: number) => Effect.flatMap(Host, host => host.isAlive(pid))
 
 /** Waits until the operating system no longer lists the pid, or the budget runs out: no fixed sleep. */
 const waitDead = (pid: number) =>
-  Effect.gen(function* () {
-    const deadline = (yield* Clock.currentTimeMillis) + 5_000
-    const loop = (): Effect.Effect<void> =>
-      Effect.gen(function* () {
-        if (!(yield* alive(pid))) return
-        if ((yield* Clock.currentTimeMillis) >= deadline) return
-        yield* Effect.sleep('25 millis')
-        return yield* loop()
-      })
-    return yield* loop()
-  })
+  alive(pid).pipe(Effect.repeat({ while: living => living, schedule: Schedule.spaced('25 millis') }), Effect.timeoutOption('5 seconds'), Effect.asVoid)
 
 const stop = (pid: number) =>
   Effect.sync(() => {
