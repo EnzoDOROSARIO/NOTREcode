@@ -35,17 +35,27 @@ export const parseMentions = (text: string): ReadonlyArray<string> => {
 }
 
 /**
- * The candidates a text mentions, deduplicated by id. A token matches a candidate id exactly or a display name
- * case-insensitively, so `@bob` and `@Bob` both reach `{ id: 'bob', name: 'Bob' }`. A token nobody matches is ignored:
- * a typo must not create a phantom inbox.
+ * The candidates a text mentions, deduplicated by id. A token names a candidate by its exact id first, and only then by
+ * a display name case-insensitively, so `@bob` and `@Bob` both reach `{ id: 'bob', name: 'Bob' }` while a participant
+ * whose display name happens to spell another participant's id can never steal that mention. Among several candidates
+ * sharing a display name the first one wins, so one token never fans out. A token nobody matches is ignored: a typo
+ * must not create a phantom inbox.
  */
 export const resolveMentions = (options: { readonly text: string; readonly candidates: ReadonlyArray<MentionCandidate> }): ReadonlyArray<MentionCandidate> => {
   const tokens = parseMentions(options.text)
   if (tokens.length === 0) return []
+  // Built once, in candidate order, first entry winning: an exact id is a different lookup from a display name, and
+  // merging them let candidate order decide which participant a collision reaches.
+  const byId = new Map<string, MentionCandidate>()
+  const byDisplayName = new Map<string, MentionCandidate>()
+  for (const entry of options.candidates) {
+    if (!byId.has(entry.id)) byId.set(entry.id, entry)
+    const displayName = (entry.name ?? entry.id).toLowerCase()
+    if (!byDisplayName.has(displayName)) byDisplayName.set(displayName, entry)
+  }
   const matched = new Map<string, MentionCandidate>()
   for (const token of tokens) {
-    const lower = token.toLowerCase()
-    const candidate = options.candidates.find(entry => entry.id === token || (entry.name ?? entry.id).toLowerCase() === lower)
+    const candidate = byId.get(token) ?? byDisplayName.get(token.toLowerCase())
     if (candidate !== undefined && !matched.has(candidate.id)) matched.set(candidate.id, candidate)
   }
   return [...matched.values()]
