@@ -6,6 +6,7 @@ import {
   type ExternalProtocol,
   type ExternalRateLimitWindow,
 } from '@maocode/agent-runtime-contracts'
+import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
 import { opencodeProtocol } from './protocol-opencode.ts'
 import { vibeProtocol } from './protocol-vibe.ts'
@@ -317,32 +318,40 @@ export const codexProtocol: ExternalProtocol = {
   parseLine: codexEvents,
 }
 
-/** The five protocol adapters this package ships; a distribution registers its own beside them. */
-export const builtinProtocols: ReadonlyArray<ExternalProtocol> = [claudeCodeProtocol, codexProtocol, opencodeProtocol, copilotProtocol, vibeProtocol]
+/** The protocol adapters this package ships; a distribution registers its own beside them. */
+export const builtinProtocols: ReadonlyArray<ExternalProtocol> = [
+  claudeCodeProtocol,
+  codexProtocol,
+  codexAppServerProtocol,
+  opencodeProtocol,
+  copilotProtocol,
+  vibeProtocol,
+]
 
 /**
- * The Codex app-server, registered beside the five but not in them: its turns run on one process per thread
- * (`codexAppServerThread`), while `runExternalProcess` drives one process per turn and waits for its exit, which an
- * app-server never gives. A profile selects it by naming `codex-app-server`.
+ * The Codex app-server's per-thread runner, beside the descriptor `builtinProtocols` carries: a turn of this protocol
+ * runs on one process per thread (`codexAppServerThread`), while `runExternalProcess` drives one process per turn and
+ * waits for its exit, which an app-server never gives. A profile selects the protocol by naming `codex-app-server`.
  */
-export { codexAppServerProtocol, codexAppServerThread, type CodexAppServerSession } from './protocol-codex-app-server.ts'
+export { codexAppServerProtocol }
+export { codexAppServerThread, type CodexAppServerSession } from './protocol-codex-app-server.ts'
 
 /**
  * The protocols a boot resolves, which `externalAgentPlugin` reads here instead of holding a list of its own. A
- * `Context.Reference` whose default is the five adapters, so a runtime loaded from a plugin file needs no new service
+ * `Context.Reference` whose default is the built-in adapters, so a runtime loaded from a plugin file needs no new service
  * and a provider adds its own with a layer over this one (the same shape as `Host` in `@maocode/host`): forgetting the
- * layer still resolves the five, never an empty registry.
+ * layer still resolves the built-ins, never an empty registry.
  */
 export const Protocols = Context.Reference<ReadonlyArray<ExternalProtocol>>('@maocode/agent-runtimes/Protocols', {
   defaultValue: () => builtinProtocols,
 })
 
-/** The five adapters as a layer, named where a boot assembles its runtimes; a distribution provides its own instead. */
+/** The built-in adapters as a layer, named where a boot assembles its runtimes; a distribution provides its own instead. */
 export const protocolsLayer: Layer.Layer<never> = Layer.succeed(Protocols, builtinProtocols)
 
 /**
  * Adds `extra` to the boot's protocols: `Layer.mergeAll(platform, withProtocols([mine]))`. Without a layer over it, the
- * base is the default above, so a provider that supplies only its own protocol keeps the five as well.
+ * base is the default above, so a provider that supplies only its own protocol keeps the built-ins as well.
  */
 export const withProtocols = (extra: ReadonlyArray<ExternalProtocol>): Layer.Layer<never> =>
   Layer.effect(
