@@ -87,6 +87,24 @@ describe('generated commands render like the hand-written ones they replaced', (
   )
 })
 
+/**
+ * The review of `round` waiting for a decision, read out of `mao review list`'s blocks: the id alone on the block's first
+ * line, the thread under it, and the status line that says which round it is.
+ */
+const pendingReview = (output: string, round: number) => {
+  for (const block of output.split('\n\n')) {
+    const id = /^(\S+-r\d+)$/mu.exec(block)?.[1]
+    const thread = /^\s+thread\s+(\S+)$/mu.exec(block)?.[1]
+    const status = /^\s+status\s+(.*)$/mu.exec(block)?.[1]
+    if (id === undefined || thread === undefined || status?.startsWith(`pending, round ${round},`) !== true) continue
+    return { id, thread: firstId(thread) }
+  }
+  return { id: '<none>', thread: '<none>' }
+}
+
+/** The id alone on the first line of a block, which is how `envelopes create` names what it made. */
+const firstLine = (output: string): string => output.split('\n')[0] ?? ''
+
 /** Read a file, then edit it: a turn that parks on the edit's approval unless `--yes`. */
 const editScript = JSON.stringify([
   { text: ['Reading.'], toolCalls: [{ name: 'fs_read', params: { path: 'notes.txt' } }] },
@@ -214,20 +232,21 @@ describe('the second wave of retired commands prints what the hand-written ones 
 
         const turn = yield* mao(dirs, ['-p', 'add a greeting file', '--output-format', 'json'], env)
         assert.include(turn.stdout, 'error_waiting_review')
-        const review = /^(\S+-r1)\tpending/mu.exec((yield* mao(dirs, ['review', 'list'], env)).stdout)?.[1] ?? '<none>'
-        const reviewThread = firstId((yield* mao(dirs, ['review', 'list'], env)).stdout.split('\t').slice(-1)[0] ?? '')
+        const listed = pendingReview((yield* mao(dirs, ['review', 'list'], env)).stdout, 1)
+        const review = listed.id
+        const reviewThread = listed.thread
         yield* check('review-show', ['review', 'show', review])
         yield* mao(dirs, ['review', 'comment', review, 'greeting.txt:1', 'Capitalize it'], env)
         yield* check('review-show-commented', ['review', 'show', review])
         yield* check('review-changes', ['review', 'changes', review, '--text', 'Use title case.'])
-        const second = /^(\S+-r2)\tpending/mu.exec((yield* mao(dirs, ['review', 'list'], env)).stdout)?.[1] ?? '<none>'
+        const second = pendingReview((yield* mao(dirs, ['review', 'list'], env)).stdout, 2).id
         yield* check('review-accept', ['review', 'accept', second])
         yield* check('review-show-accepted', ['review', 'show', second])
         yield* check('review-reject-decided', ['review', 'reject', second, '--reason', 'too late'])
         yield* check('review-show-missing', ['review', 'show', 'no-such-review'])
 
         const envelope = yield* mao(dirs, ['envelopes', 'create', '--thread', reviewThread, '--op', 'fs.write', '--path', 'src/**', '--max-calls', '3'], env)
-        const envelopeId = envelope.stdout.split('\t')[0] ?? '<none>'
+        const envelopeId = firstLine(envelope.stdout)
         yield* check('envelopes-show', ['envelopes', 'show', envelopeId])
         yield* check('envelopes-revoke', ['envelopes', 'revoke', envelopeId])
         yield* check('envelopes-show-revoked', ['envelopes', 'show', envelopeId])

@@ -1,11 +1,13 @@
 $ mao review show <id>-r2
-review <id>-r2  accepted  (human, round 2)
-run <id>  thread <id>  agent default
+<id>-r2
+status       accepted  (human, round 2)
+run          <id>
+thread       <id>  agent default
 
 Added greeting.txt.
 
-changes (tool-calls): 1 files
-modified	greeting.txt	+0 -0
+changes (tool-calls): 1 file
+modified  greeting.txt  +0 -0
 
 decided by local
 

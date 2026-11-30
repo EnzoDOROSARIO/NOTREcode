@@ -1,3 +1,9 @@
 $ mao envelopes show <id>
-<id>	until <time>	fs.write	src/**	0/3 uses	thread <id>	approved by local
+<id>
+state    active until <time>
+allows   fs.write
+paths    src/**
+uses     0 of 3 calls
+scope    thread <id>
+approved by  local
 

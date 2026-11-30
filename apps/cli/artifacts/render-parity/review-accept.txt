@@ -1,3 +1,4 @@
 $ mao review accept <id>-r2
-<id>-r2	accepted
+<id>-r2
+status       accepted
 
