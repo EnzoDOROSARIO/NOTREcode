@@ -115,7 +115,21 @@ const scrim = (page: Page) =>
     }),
   )
 
-describe('WebKit', () => {
+/**
+ * A host without Playwright's WebKit build cannot launch the engine at all: the suite skips there and its name says the
+ * install step (`pnpm exec playwright install webkit`), rather than failing on a missing executable.
+ */
+const webkitInstalled = await Effect.runPromise(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return yield* fs.exists(webkit.executablePath())
+  }).pipe(
+    Effect.orElseSucceed(() => false),
+    Effect.provide(platform),
+  ),
+)
+
+describe.skipIf(!webkitInstalled)('WebKit (skipped when missing: pnpm exec playwright install webkit)', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'sends on Enter, keeps Shift+Enter a newline, and opens and closes the phone drawer by touch',
