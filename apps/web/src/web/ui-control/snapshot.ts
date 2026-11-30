@@ -16,6 +16,8 @@ export interface WebShellFace {
   readonly picker: { readonly open: boolean }
   /** The Settings dialog; its section list pushes past the dialog on a phone. */
   readonly settings: { readonly isOpen: boolean }
+  /** Whether the Settings dialog fills the window: its Expand button's state (`page.settings.expand`). */
+  readonly settingsExpanded: boolean
   /** The `?` sheet. */
   readonly shortcuts: { readonly open: boolean }
   /** The thread drawer, drawn on a phone only. */
@@ -34,6 +36,10 @@ interface WebThreadTab {
     readonly busy: boolean
     readonly pending: ReadonlyArray<unknown>
     readonly starters: ReadonlyArray<{ readonly id: string }>
+    /** The tool calls the reader opened: each is a `tools` row, selected (`page.timeline.tool.toggle`). */
+    readonly expanded: ReadonlyArray<string>
+    /** The seq of the page before the oldest loaded message, or null once the thread's first message is loaded. */
+    readonly earlier: number | null
   }
   readonly reviewCard: { readonly review: { readonly id: string; readonly status: string } | null }
   readonly runControl: { readonly runId: string; readonly pendingApproval: { readonly key: string } | null }
@@ -54,7 +60,19 @@ export class WebItems {
   static readonly approvals = 'approvals'
   static readonly reviews = 'reviews'
   static readonly runs = 'runs'
+  /** The tool rows the reader opened; `selected` is the row's expanded state. */
+  static readonly tools = 'tools'
+  /** The timeline's own rows: `earlier`, while a page before the loaded ones is left to read. */
+  static readonly timeline = 'timeline'
+  /** The Settings dialog's rows: `expand`, whose `selected` is the dialog's size. */
+  static readonly settings = 'settings'
 }
+
+/** The timeline row that reads the page before the loaded ones (`page.timeline.earlier`). */
+export const earlierRow = 'earlier'
+
+/** The Settings row that is the dialog's Expand button (`page.settings.expand`). */
+const settingsSizeRow = 'expand'
 
 /** The overlay ids the page opens, as `UiSnapshot.overlays` names them. */
 export class WebOverlays {
@@ -80,6 +98,9 @@ const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
 const rows = (list: string, ids: ReadonlyArray<string>, selected?: string): ReadonlyArray<UiListItem> =>
   ids.map(id => (selected === undefined ? { id, list } : { id, list, selected: id === selected }))
 
+/** A row that carries its own state in `selected`: a tool row's expanded flag, the dialog's size. */
+const marked = (list: string, id: string, selected: boolean): UiListItem => ({ id, list, selected })
+
 /**
  * What the focused thread tab shows, as rows: the attached files, the starter tasks of the new-thread page, and the gate
  * waiting on a person. `null` when no thread tab is focused -- the new-thread page's own rows still count.
@@ -102,6 +123,10 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...(runControl.pendingApproval === null ? [] : rows(WebItems.approvals, [runControl.pendingApproval.key])),
     ...(review === null || (review.status !== 'pending' && review.status !== 'reviewing') ? [] : rows(WebItems.reviews, [review.id])),
     ...(threadView.busy && runControl.runId !== '' ? rows(WebItems.runs, [runControl.runId]) : []),
+    // The tool rows the reader opened: a driver reads a row's expanded state off `selected`, and toggles it by `callId`.
+    ...threadView.expanded.map(callId => marked(WebItems.tools, callId, true)),
+    // "Show earlier messages" is drawn while a page before the loaded ones is left; the rows it draws are not addressable.
+    ...(threadView.earlier === null ? [] : rows(WebItems.timeline, [earlierRow])),
   ]
 }
 
@@ -119,7 +144,12 @@ export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: nu
     place: { _tag: 'web', url: place.url, route: place.route },
     overlays: overlaysOf(model),
     focus: model.currentPanel === '' ? null : model.currentPanel,
-    items: [...rows(WebItems.tabs, tabIds, model.currentPanel), ...threadRows(focused)],
+    items: [
+      ...rows(WebItems.tabs, tabIds, model.currentPanel),
+      ...threadRows(focused),
+      // The dialog's Expand button: `selected` when it fills the window, so a driver reads the size and asks for the other.
+      ...(model.settings.isOpen ? [marked(WebItems.settings, settingsSizeRow, model.settingsExpanded)] : []),
+    ],
     composerLength: focused?.threadView.draft.length ?? 0,
     // An island's state lands with its migration to Effect UI (`plans/30-effect-ui.md`): until then the frame names no
     // island, and a driver reads the layout from the layout's own actions.

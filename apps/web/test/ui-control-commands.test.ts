@@ -141,6 +141,7 @@ describe('the web command catalog', () => {
       'palette.open',
       'panel.open',
       'picker.open',
+      'settings.expand',
       'settings.open',
       'settings.profiles',
       'settings.section',
@@ -148,6 +149,8 @@ describe('the web command catalog', () => {
       'shortcuts.open',
       'thread.new',
       'thread.open',
+      'timeline.earlier',
+      'timeline.tool.toggle',
       'zen.toggle',
     ]
     const layoutTools = [

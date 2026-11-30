@@ -2,7 +2,7 @@ import { commandInput, defineUiCommand, type UiCommand, type UiSnapshot } from '
 import { Schema } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
 import type { ShellAction } from '../shell-actions.ts'
-import { WebItems, WebOverlays } from './snapshot.ts'
+import { WebItems, WebOverlays, earlierRow } from './snapshot.ts'
 
 /**
  * The web surface's commands (golden rule 12): every action the page offers, declared once as data with the authority
@@ -22,6 +22,9 @@ const Composer = 'composer.length'
 
 /** Whether one of the frame's lists has a row: what a `when` may read, and nothing else. */
 const listed = (list: string) => (snapshot: UiSnapshot) => snapshot.items.some(item => item.list === list)
+
+/** Whether the frame shows one row of a list, by its id. */
+const shows = (list: string, id: string) => (snapshot: UiSnapshot) => snapshot.items.some(item => item.list === list && item.id === id)
 
 /** The focused thread tab, or `null` on the new-thread page: the shell's `currentPanel`. */
 const focused = (snapshot: UiSnapshot) => snapshot.focus !== null && snapshot.items.some(item => item.list === WebItems.tabs && item.id === snapshot.focus)
@@ -45,6 +48,8 @@ const specs = {
   'settings.tab': { affects: [Overlays, Tabs] },
   'settings.profiles': { affects: [Overlays] },
   'settings.section': { affects: [Overlays] },
+  // Settings' Expand button: the dialog must be open, and the frame says whether it already fills the window.
+  'settings.expand': { affects: ['settings.expanded'], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.settings) },
   'approval.approve': { affects: [`items.${WebItems.approvals}`], when: listed(WebItems.approvals) },
   'approval.reject': { affects: [`items.${WebItems.approvals}`], when: listed(WebItems.approvals) },
   'review.accept': { affects: [`items.${WebItems.reviews}`], when: listed(WebItems.reviews) },
@@ -53,9 +58,18 @@ const specs = {
   'composer.type': { affects: [Composer], when: focused },
   'composer.starter': { affects: [Composer], when: listed(WebItems.starters) },
   'composer.send': { affects: [Composer, Attachments, `items.${WebItems.runs}`] },
+  // "Send now" interrupts the running turn and sends the draft: it needs a run to interrupt and text to send.
+  'composer.sendnow': {
+    affects: [Composer, Attachments, `items.${WebItems.runs}`],
+    when: snapshot => listed(WebItems.runs)(snapshot) && snapshot.composerLength > 0,
+  },
   'composer.pickfiles': { affects: [Attachments], when: focused },
   'composer.attach': { affects: [Attachments], when: focused },
   'composer.removeattachment': { affects: [Attachments], when: listed(WebItems.attachments) },
+  // A tool row's head: it opens on the focused thread, and the frame lists the open ones (`items.tools`).
+  'timeline.tool.toggle': { affects: [`items.${WebItems.tools}`], when: focused },
+  // "Show earlier messages": the frame carries the row only while a page before the loaded ones is left to read.
+  'timeline.earlier': { affects: [`items.${WebItems.timeline}`], when: shows(WebItems.timeline, earlierRow) },
   'budget.resume': { affects: [`items.${WebItems.runs}`] },
   'wake.open': { affects: [Overlays], when: focused },
   'run.interrupt': { affects: [`items.${WebItems.runs}`], when: listed(WebItems.runs) },

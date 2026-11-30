@@ -341,6 +341,24 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: query => (query.canSend ? [{ label: 'Send the message', keywords: 'submit post reply', input: empty }] : []),
   }),
   action({
+    name: 'composer.sendnow',
+    title: 'Interrupt the turn and send now',
+    description:
+      "Sends the focused thread's message box at once: it interrupts the running turn and posts the draft to it (⌘/Ctrl+Enter, the lightning button beside the seat). Run only when the user asked.",
+    input: Schema.Struct({ text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (!thread.threadView.busy || thread.runControl.runId === '') return 'The focused thread runs no turn: page.composer.send posts the draft instead.'
+      const draft = call.input.text ?? thread.threadView.draft
+      if (draft.trim() === '') return 'The message box is empty: pass `text`, or run page.composer.type first.'
+      return toThreadView(call, [
+        ...(call.input.text === undefined ? [] : [ThreadViewMessage.UpdatedDraft({ value: call.input.text })]),
+        ThreadViewMessage.SubmittedNow(),
+      ])
+    },
+  }),
+  action({
     name: 'composer.pickfiles',
     title: 'Attach files',
     description: "Opens the browser's file chooser for the focused thread's message box, as Attach files does; the files are the user's choice.",
@@ -382,6 +400,29 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (call.input.index >= thread.threadView.pending.length)
         return `No attached file at index ${call.input.index}: ${thread.threadView.pending.length} attached.`
       return toThreadView(call, [ThreadViewMessage.RemovedFile({ index: call.input.index })])
+    },
+  }),
+  action({
+    name: 'timeline.tool.toggle',
+    webmcpLocal: true,
+    title: 'Open or close a tool call',
+    description:
+      "Opens the tool call `callId` to its input and result, or closes it again, as the row's head does. `commands()` lists the open rows as `items.tools`.",
+    input: Schema.Struct({ callId: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.ToggledTool({ callId: call.input.callId })])
+    },
+  }),
+  action({
+    name: 'timeline.earlier',
+    webmcpLocal: true,
+    title: 'Show earlier messages',
+    description: 'Shows the messages before the ones the focused thread holds, as its "Show earlier messages" row does; nothing is sent.',
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.ShowedEarlier()])
     },
   }),
   action({
@@ -473,6 +514,19 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: noInput,
     run: call => [call.m.OpenedSettingsTab()],
     palette: () => [{ label: 'Open settings as a tab', keywords: 'settings panel tab dock', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'settings.expand',
+    webmcpLocal: true,
+    title: 'Expand Settings',
+    description:
+      'Expands the Settings dialog to the whole window, or restores its size with `expanded: false`; with no argument it does what the dialog’s Expand button does. The frame reads the size as the `settings` row `expand`.',
+    input: Schema.Struct({ expanded: Schema.optionalKey(Schema.Boolean) }),
+    run: call => {
+      if (!call.model.settings.isOpen) return 'Settings is not open: run page.settings.open first.'
+      const expanded = call.input.expanded ?? !call.model.settingsExpanded
+      return expanded === call.model.settingsExpanded ? [] : [call.m.ToggledSettingsSize()]
+    },
   }),
   action({
     name: 'zen.toggle',
@@ -584,5 +638,9 @@ export const paletteless: Readonly<Record<string, string>> = {
   'composer.starter': 'starter tasks are listed on the empty thread itself',
   'composer.attach': 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
   'composer.removeattachment': 'each attached file has its own × button in the tray',
+  'composer.sendnow': 'the message box has its own interrupt-and-send button, and ⌘/Ctrl+Enter',
+  'timeline.tool.toggle': 'each tool row’s head is the toggle',
+  'timeline.earlier': 'the timeline lists its own Show earlier messages row',
+  'settings.expand': 'the Settings dialog has its own Expand button',
   'settings.section': 'the palette lists each island’s Settings row, which runs it',
 }
