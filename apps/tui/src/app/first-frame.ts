@@ -157,7 +157,6 @@ const firstFrameBytes = (options: {
  * with it which rows this terminal may paint. Nothing a server drew is ever a local start's rows.
  */
 export class FirstFrame {
-  static readonly read = readFirstFrame
   static readonly remember = rememberThreads
   /** Puts the first frame on the terminal; a size or a cache it cannot read still paints. */
   static readonly paint = (options: {

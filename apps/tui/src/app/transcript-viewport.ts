@@ -143,8 +143,6 @@ export class TranscriptViewport {
 
   static readonly selected = (state: ViewportState): string | null => state.selected
 
-  static readonly total = totalOf
-
   /** The rows drawn in a `height`-row window, top first. */
   static readonly visible = (state: ViewportState, height: number, blocks: ReadonlyArray<ViewportBlock>): ReadonlyArray<DrawnRow> => {
     const window = geometry(state, height, blocks)

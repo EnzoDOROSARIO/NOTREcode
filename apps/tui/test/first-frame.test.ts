@@ -94,19 +94,28 @@ describe('the first frame', () => {
           const server = 'https://x.example'
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
-          // A fresh installation has no cache: the frame still comes, without rows.
-          yield* FirstFrame.paint({ home, env: {}, color: 'none', mouse: false, target: server }).pipe(Effect.provideService(Terminal.Terminal, term.terminal))
-          assert.include(term.output.join(''), 'connecting to that server')
-          assert.strictEqual(yield* FirstFrame.read({ home, env: {}, target: server }), undefined)
+          /** The frame a start at `target` paints: the only way in, since the cache is this paint's own business. */
+          const painted = (target: string | undefined) =>
+            Effect.gen(function* () {
+              const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+              yield* FirstFrame.paint({ home, env: {}, color: 'none', mouse: false, target }).pipe(Effect.provideService(Terminal.Terminal, term.terminal))
+              return term.output.join('')
+            })
+          // A fresh installation has no cache: the frame still comes, and it carries no row it was never given.
+          const first = yield* painted(server)
+          assert.include(first, 'connecting to that server')
+          assert.notInclude(first, earlier.title)
 
           yield* FirstFrame.remember({ home, env: {}, target: server, threads: [earlier] })
-          assert.strictEqual((yield* FirstFrame.read({ home, env: {}, target: server }))?.threads[0]?.title, earlier.title)
+          assert.include(yield* painted(server), earlier.title, 'the next start at that server paints what it drew')
+
+          yield* FirstFrame.remember({ home, env: {}, target: undefined, threads: [earlier] })
+          assert.include(yield* painted(undefined), earlier.title, 'so does the next local start')
 
           // A cache another version wrote, or half of one, is not a start that fails: it reads as no cache at all.
           const file = path.join(home, 'tui', 'first-frame.json')
           yield* fs.writeFileString(file, '{"version":2,"at":0,"threads":[]}')
-          assert.strictEqual(yield* FirstFrame.read({ home, env: {}, target: undefined }), undefined)
+          assert.notInclude(yield* painted(undefined), earlier.title, 'a cache this version cannot read is no cache')
         }).pipe(Effect.scoped),
       30_000,
     )

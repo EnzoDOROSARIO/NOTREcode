@@ -93,7 +93,6 @@ describe('tui transcript viewport', () => {
     assert.deepStrictEqual(view(TranscriptViewport.make(), 10, thread), ['a@0', 'a@1'])
     assert.deepStrictEqual(view(TranscriptViewport.make(), 0, thread), [])
     assert.deepStrictEqual(view(TranscriptViewport.make(), 5, []), [])
-    assert.strictEqual(TranscriptViewport.total(thread), 2)
   })
 
   it('picks the row at the anchor source offset, not a row shifted by the wrap above it', () => {

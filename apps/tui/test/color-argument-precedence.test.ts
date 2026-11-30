@@ -104,7 +104,7 @@ const colorSgr = (bytes: string) => {
  */
 const captures = (home: string): Effect.Effect<string, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
-    yield* FirstFrame.remember({ home, env: {}, threads: [drawn] })
+    yield* FirstFrame.remember({ home, env: {}, target: undefined, threads: [drawn] })
     const width = Math.max(...rows.map(row => label(row).length)) + 2
     const parts: Array<string> = [
       '--color precedence, as the standalone `mao tui` parser resolves it (the last --color wins; auto reads TERM again)',
@@ -121,7 +121,7 @@ const captures = (home: string): Effect.Effect<string, never, FileSystem.FileSys
         env: row.env,
         color: parsed.options.color,
         mouse: mouseEnabled({ flag: parsed.options.mouse, setting: undefined, env: row.env }),
-        channel: 'local' as const,
+        target: undefined,
       }
       yield* FirstFrame.paint(options).pipe(Effect.provideService(Terminal.Terminal, term.terminal))
       const bytes = term.output.join('')

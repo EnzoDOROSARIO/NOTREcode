@@ -175,7 +175,6 @@ const cleared = (model: Model): Model =>
   model.drafts.walk === undefined && model.drafts.search === undefined ? model : { ...model, drafts: { slots: model.drafts.slots } }
 
 export class PromptHistory {
-  static readonly limit = limit
   static readonly prompts = prompts
   static readonly walking = walking
   static readonly searching = searching
