@@ -85,7 +85,7 @@ export const SearchHit = Schema.Struct({
 })
 export type SearchHit = typeof SearchHit.Type
 
-export const SearchAttempt = Schema.Struct({ provider: Schema.String, error: Schema.String })
+const SearchAttempt = Schema.Struct({ provider: Schema.String, error: Schema.String })
 
 export const SearchResult = Schema.Struct({
   query: Schema.String,
