@@ -5,15 +5,24 @@
 // `plans/work/cli-wrap-tools.v2026-11-27.md:28` maps for the rest). No real Codex call, so no subscription is spent.
 //
 // Every answer carries what the server actually received: `threads` is how many `thread/start` requests it saw,
-// `resumes` the `thread/resume` ones, `turn` the turn number and `pid` this process, so a test proves from the events
-// the runtime posts that two turns shared one process and one thread. `--fake-crash` exits 1 after the first item of a
-// turn, the way a sandbox or a state directory stops the real server mid-turn.
+// `resumes` the `thread/resume` ones, `turn` the turn number, `approval`/`sandbox` the policy the thread was opened
+// with and `pid` this process, so a test proves from the events the runtime posts that two turns shared one process and
+// one thread. `--fake-crash` exits 1 after the first item of a turn, the way a sandbox or a state directory stops the
+// real server mid-turn. `--fake-approval` asks `item/commandExecution/requestApproval` mid-turn and finishes the turn
+// only once the client answers, the way the real server under an approval policy does.
 const argv = process.argv.slice(2)
 
 const crashes = argv.includes('--fake-crash')
+const asksApproval = argv.includes('--fake-approval')
 
 /** The log of what this process was asked, as the answers below report it. */
-const seen = { threads: 0, resumes: 0, turns: 0 }
+const seen = { threads: 0, resumes: 0, turns: 0, approval: 'unset', sandbox: 'unset' }
+
+/** Requests this process sent and has no answer to yet, by id. */
+const pending = new Map()
+
+/** The approval request id, so an answer to any other id is not mistaken for it. */
+const approvalRequestId = 9
 
 const write = message => process.stdout.write(`${JSON.stringify(message)}\n`)
 
@@ -21,25 +30,17 @@ const notify = (method, params) => write({ method, params })
 
 const completedItem = (threadId, turnId, item) => notify('item/completed', { threadId, turnId, item })
 
-const runTurn = (id, params) => {
-  seen.turns += 1
-  const threadId = String(params.threadId)
-  const turnId = `turn_${seen.turns}`
-  const prompt = (params.input ?? [])
-    .filter(part => part.type === 'text')
-    .map(part => part.text)
-    .join('\n')
-  write({ id, result: { turn: { id: turnId, status: 'inProgress' } } })
-  notify('item/started', { threadId, turnId, item: { id: `item_${seen.turns}_0`, type: 'agentMessage', text: '' } })
-  completedItem(threadId, turnId, {
-    id: `item_${seen.turns}_1`,
-    type: 'agentMessage',
-    text: `prompt:${prompt} thread:${threadId} threads:${seen.threads} resumes:${seen.resumes} turn:${seen.turns} pid:${process.pid}`,
-  })
-  if (crashes) {
-    process.stderr.write('fake codex app-server: sandbox setup failed\n')
-    process.exit(1)
-  }
+/** The thread policy the client asked for, which one answer reports back. */
+const rememberPolicy = params => {
+  seen.approval = params?.approvalPolicy ?? 'unset'
+  seen.sandbox = params?.sandbox ?? 'unset'
+}
+
+const report = (threadId, prompt) =>
+  `prompt:${prompt} thread:${threadId} threads:${seen.threads} resumes:${seen.resumes} turn:${seen.turns} approval:${seen.approval} sandbox:${seen.sandbox} pid:${process.pid}`
+
+const finishTurn = (threadId, turnId, prompt, decision) => {
+  completedItem(threadId, turnId, { id: `item_${seen.turns}_1`, type: 'agentMessage', text: `${report(threadId, prompt)} decision:${decision}` })
   completedItem(threadId, turnId, {
     id: `item_${seen.turns}_2`,
     type: 'commandExecution',
@@ -58,9 +59,44 @@ const runTurn = (id, params) => {
   })
 }
 
+const runTurn = (id, params) => {
+  seen.turns += 1
+  const threadId = String(params.threadId)
+  const turnId = `turn_${seen.turns}`
+  const prompt = (params.input ?? [])
+    .filter(part => part.type === 'text')
+    .map(part => part.text)
+    .join('\n')
+  write({ id, result: { turn: { id: turnId, status: 'inProgress' } } })
+  notify('item/started', { threadId, turnId, item: { id: `item_${seen.turns}_0`, type: 'agentMessage', text: '' } })
+  if (asksApproval) {
+    // The turn stops here until the client decides: a server that waits for an approval nobody answers hangs the turn.
+    pending.set(approvalRequestId, answer => finishTurn(threadId, turnId, prompt, answer))
+    // An `id` as well as a `method`: the client answers this one, and the turn waits until it does.
+    write({
+      id: approvalRequestId,
+      method: 'item/commandExecution/requestApproval',
+      params: { threadId, turnId, itemId: `item_${seen.turns}_2`, reason: 'fake codex app-server: run ls in the workspace' },
+    })
+    return
+  }
+  if (crashes) {
+    process.stderr.write('fake codex app-server: sandbox setup failed\n')
+    process.exit(1)
+  }
+  finishTurn(threadId, turnId, prompt, 'none')
+}
+
 const handle = line => {
   if (line.trim() === '') return
   const message = JSON.parse(line)
+  if (message.method === undefined && pending.has(message.id)) {
+    // An answer to a request this process sent: `{ decision }` for an approval, whatever else it said spelled out.
+    const settle = pending.get(message.id)
+    pending.delete(message.id)
+    settle(message.result?.decision ?? `unreadable:${JSON.stringify(message)}`)
+    return
+  }
   if (message.method === 'initialize') {
     write({ id: message.id, result: { userAgent: 'fake-codex-app-server/0.1.0' } })
     return
@@ -68,6 +104,7 @@ const handle = line => {
   if (message.method === 'initialized') return
   if (message.method === 'thread/start') {
     seen.threads += 1
+    rememberPolicy(message.params)
     const threadId = `thr_${seen.threads}`
     write({ id: message.id, result: { thread: { id: threadId } } })
     notify('thread/started', { threadId })
@@ -75,6 +112,7 @@ const handle = line => {
   }
   if (message.method === 'thread/resume') {
     seen.resumes += 1
+    rememberPolicy(message.params)
     write({ id: message.id, result: { thread: { id: message.params.threadId } } })
     return
   }

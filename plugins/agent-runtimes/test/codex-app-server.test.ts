@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { ExternalEvent } from '@maocode/agent-runtime-contracts'
 import { Effect, FileSystem, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { codexAppServerProtocol, codexAppServerThread, type CodexAppServerSession } from '../src/protocols.ts'
+import { builtinProtocols, codexAppServerProtocol, codexAppServerThread, type CodexAppServerSession } from '../src/protocols.ts'
 
 /**
  * The recorded shapes of `codex app-server` (`plugins/ai-accounts/src/drivers.ts:328`,
@@ -84,6 +84,33 @@ describe('codex app-server: one process per thread', () => {
       assert.deepStrictEqual(events[0], { _tag: 'Session', sessionId: 'thr_stored' })
       assert.match(textsOf(events).join('\n'), /thread:thr_stored threads:0 resumes:1 turn:1/)
       assert.strictEqual(session.threadId, 'thr_stored')
+    }),
+  )
+
+  live("opens the thread with an approval policy that never asks and the thread's sandbox", () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf()
+      const started = yield* eventsOfTurn(session, 'first')
+      // The server reports the policy it was opened with: under Codex's own default the first command asks.
+      assert.match(textsOf(started).join('\n'), /approval:never sandbox:workspace-write/)
+      const resumed = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const again = yield* serverOf({ threadId: 'thr_stored' })
+          return yield* eventsOfTurn(again, 'again')
+        }),
+      )
+      // A resumed thread carries the same policy: the server would ask on this process too.
+      assert.match(textsOf(resumed).join('\n'), /approval:never sandbox:workspace-write/)
+    }),
+  )
+
+  live('answers the approval request the server sends, so the turn settles', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf({ mode: ['--fake-approval'] })
+      const events = yield* eventsOfTurn(session, 'listed')
+      // The server only finishes the turn once it has the client's decision, and the decision is a decline.
+      assert.deepStrictEqual(tagsOf(events), ['Session', 'Text', 'ToolCall', 'ToolResult', 'Usage'])
+      assert.match(textsOf(events).join('\n'), /decision:decline/)
     }),
   )
 
@@ -168,6 +195,14 @@ describe('codex app-server protocol', () => {
     assert.isTrue(Option.isNone(codexAppServerProtocol.parseLine(JSON.stringify({ method: 'item/started', params: {} }))))
     assert.isTrue(Option.isNone(codexAppServerProtocol.parseLine('Warning: something')))
     assert.isTrue(Option.isNone(codexAppServerProtocol.parseLine('')))
+  })
+
+  it('is one of the protocols a boot resolves, so a profile can name it', () => {
+    // `protocols.ts` promises a profile selects it by naming `codex-app-server`: the registry reads this list.
+    assert.include(
+      builtinProtocols.map(protocol => protocol.id),
+      'codex-app-server',
+    )
   })
 
   it('names the server it launches', () => {
