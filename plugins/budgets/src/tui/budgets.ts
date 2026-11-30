@@ -58,11 +58,26 @@ const rowOf = (status: Schema.Schema.Type<typeof BudgetStatus>, amount: (value: 
     ...(status.overrides === 0 ? [] : [`${status.overrides} override`]),
   ].join(' · '),
   section: status.state,
-  data: { id: status.id, subject: status.subject },
+  data: { id: status.id, subject: status.subject, runId: null },
 })
 
+/**
+ * The runs one budget holds, as rows under it (`plans/ui-parity.md` T2.1): each names the run, how the budget stopped it,
+ * and the budget and spend again, because resuming one spends — the row a person is about to resume has to say what it
+ * costs without them reading back up the list.
+ */
+const heldRows = (status: Schema.Schema.Type<typeof BudgetStatus>, amount: (value: number) => string): ReadonlyArray<ScreenRow> =>
+  status.held.map(held => ({
+    key: `${status.id}#${held.runId}`,
+    label: `  ↻ ${held.runId.slice(0, 8)}`,
+    detail: `${status.id} · ${amount(status.spent)} / ${amount(status.limit)}${units[status.metric]} · ${status.percent}% · ${held.mode}`,
+    section: status.state,
+    // The same budget input as the row above: `budgets.resume` resumes every run the budget holds.
+    data: { id: status.id, subject: status.subject },
+  }))
+
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
-  ScreenSpecs.decode(Schema.Array(BudgetStatus), output).map(status => rowOf(status, amounts[status.metric]))
+  ScreenSpecs.decode(Schema.Array(BudgetStatus), output).flatMap(status => [rowOf(status, amounts[status.metric]), ...heldRows(status, amounts[status.metric])])
 
 /** What resuming did, or the next step when the budget held nothing. */
 const resumeText = (output: Schema.Json): string => {
@@ -77,7 +92,13 @@ const resumeText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
-/** Every budget with its spend and what is left, fullest first: `u` resumes the runs one held. */
+/** The budget a row belongs to: a held run's row acts on the budget that holds it, the same operation the web calls. */
+const budgetOf = (row: ScreenRow) => {
+  const key = keyOf(row)
+  return key.subject === null ? { id: key.id } : { id: key.id, subject: key.subject }
+}
+
+/** Every budget with its spend and what is left, fullest first, and the runs it holds under it: `r` resumes them. */
 const budgetsScreen: ScreenSpec = {
   id: 'budgets',
   title: 'Budgets',
@@ -86,13 +107,20 @@ const budgetsScreen: ScreenSpec = {
   rows,
   actions: [
     {
+      key: 'r',
+      label: 'Resume held',
+      operation: 'budgets.resume',
+      input: budgetOf,
+      // Resuming spends: the first press arms the key with the budget and its spend on screen, the second runs it.
+      confirm: true,
+      after: 'result',
+      format: resumeText,
+    },
+    {
       key: 'u',
       label: 'Resume',
       operation: 'budgets.resume',
-      input: row => {
-        const key = keyOf(row)
-        return key.subject === null ? { id: key.id } : { id: key.id, subject: key.subject }
-      },
+      input: budgetOf,
       confirm: false,
       after: 'result',
       format: resumeText,

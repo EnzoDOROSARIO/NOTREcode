@@ -8,7 +8,7 @@
 │ │   ! turn-budget 61.1k / 70.0k tokens · 87% · 8.9k left                   │ │
 │ │   ● daily       $2.0900 / $4.0000 · 52% · $1.9100 left                   │ │
 │ │                                                                          │ │
-│ │ [u] Resume  [esc] close                                                  │ │
+│ │ [r] Resume held twice  [u] Resume  [esc] close                           │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │
