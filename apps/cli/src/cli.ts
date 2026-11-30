@@ -1463,11 +1463,10 @@ const unknownCommand = (word: string) => {
 
 /** `cli.defaultInterface` from the installation's config.json, read without booting; anything unreadable means the REPL. */
 const defaultInterface = Effect.gen(function* () {
-  const { loadInstallation, runtimePaths } = yield* Effect.promise(() => import('@maocode/runtime'))
-  const paths = yield* runtimePaths({ project: null })
-  const installation = yield* loadInstallation({ home: paths.home })
-  return installation.value.cli?.defaultInterface ?? 'repl'
-}).pipe(Effect.orElseSucceed(() => 'repl' as const))
+  const env = yield* Effect.flatMap(Host, host => host.env)
+  const setting = yield* Effect.promise(() => import('./shared-server/setting.ts'))
+  return yield* setting.readDefaultInterface({ env })
+})
 
 const rootHandler = (config: {
   readonly prompt: Option.Option<string>
@@ -1989,6 +1988,7 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
      * answers it even then, and a command a plugin contributes (`mao budgets set`) answers for its own plugin.
      */
     const entry = declaredCommand(words)
+    if (entry?.interactive === true && !asksForHelp) return generated
     const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
     const known = isKnownLine(words, paths)
     if (known && !handWrittenForAPlugin) return generated
@@ -2087,7 +2087,13 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     // file read, not a boot.
     const bare = bareCommand(typed)
     const knownBare = bare?.length === 1 && visibleCommands.some(entry => entry.path === bare[0])
-    const cached = knownBare ? { paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined } : yield* cachedGenerated
+    // No command word (bare `mao`, `mao -c`) or an interactive one (`mao tui --color none`): nothing the manifest holds
+    // changes what opens, and the flags after the word are that command's own.
+    const typedWords = typedCommandWords(typed)
+    const opensInteractive =
+      typedWords !== undefined && (typedWords.length === 0 || visibleCommands.some(entry => entry.interactive === true && entry.path === typedWords[0]))
+    const skipsManifest = knownBare || opensInteractive
+    const cached = skipsManifest ? { paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined } : yield* cachedGenerated
     const known = expandAliases(typed, commandAliases.build({ derived: cached.aliases ?? [], paths: cached.paths, config: shortcuts }))
     yield* refuseMistypedCommand({ args: known, generated: Effect.succeed(cached) })
     const generated = yield* generatedFor.args(known, cached.manifest)

@@ -26,14 +26,24 @@ export const installationHome = (env: Readonly<Record<string, string | undefined
 
 const ConfigFile = Schema.fromJsonString(Schema.Struct({ cli: Schema.optionalKey(CliFileSettings) }))
 
-const sharedServerIn = (text: string): string | undefined => {
-  const decoded = Schema.decodeUnknownOption(ConfigFile)(text)
-  if (Option.isNone(decoded)) {
-    // A config file that does not decode never keeps the REPL from starting; the runtime reports it when one boots.
-    return undefined
-  }
-  return decoded.value.cli?.sharedServer
-}
+/** The file's `cli` settings; a config file that does not decode never keeps a surface from starting (the runtime reports it). */
+const cliSettingsIn = (text: string) => Option.getOrUndefined(Schema.decodeUnknownOption(ConfigFile)(text))?.cli
+
+/**
+ * `cli.defaultInterface` from `<home>/config.json`, read without importing the runtime: bare `mao` asks before it draws
+ * anything. An absent, unreadable or undecodable file means the REPL.
+ */
+export const readDefaultInterface = (options: {
+  readonly env: Readonly<Record<string, string | undefined>>
+}): Effect.Effect<'repl' | 'tui', never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = installationHome(options.env, path)
+    if (home === undefined) return 'repl' as const
+    const text = yield* fs.readFileString(path.join(home, 'config.json'))
+    return cliSettingsIn(text)?.defaultInterface ?? 'repl'
+  }).pipe(Effect.orElseSucceed(() => 'repl' as const))
 
 /**
  * This installation's mode: `<home>/config.json` read without booting a runtime, with `MAOCODE_SHARED_SERVER` winning.
@@ -56,5 +66,5 @@ export const readSharedServerSetting = (options: {
         () => Effect.succeed(undefined),
       ),
     )
-    return sharedServerMode({ env: env['MAOCODE_SHARED_SERVER'], file: text === undefined ? undefined : sharedServerIn(text) })
+    return sharedServerMode({ env: env['MAOCODE_SHARED_SERVER'], file: text === undefined ? undefined : cliSettingsIn(text)?.sharedServer })
   })

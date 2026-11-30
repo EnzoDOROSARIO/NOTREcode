@@ -40,6 +40,11 @@ export interface CommandEntry {
   /** Generated from an exposed operation (`exposed/plan.ts`), never written in this file. */
   readonly generated?: true
   /** The plugin owning this static command contribution. */
+  /**
+   * An interactive surface no plugin owns (`repl`, `tui`): the pre-boot off-plugin lookup and the cached manifest are
+   * skipped for it, because nothing it opens with depends on which plugins this installation has on.
+   */
+  readonly interactive?: true
   readonly plugin?: string
   /**
    * How this command reaches another installation, or why it cannot leave this process. A command that calls operations
@@ -181,6 +186,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'repl',
     featured: true,
+    interactive: true,
     summary: 'Open the interactive REPL even when stdin is not a terminal (line mode).',
     target: ops(...turnOperations, 'agent.interrupt', 'context.compact', 'agents.list', 'models.list', 'runtime.info'),
     json: 'not applicable (interactive)',
@@ -212,6 +218,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'tui',
     featured: true,
+    interactive: true,
     summary:
       'The full-screen terminal UI: threads, the timeline, approvals, the palette of every exposed operation. `cli.defaultInterface: tui` makes bare `mao` open it.',
     target: local('Full-screen terminal UI over the kernel operations'),
