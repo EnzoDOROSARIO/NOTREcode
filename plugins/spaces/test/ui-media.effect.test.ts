@@ -80,12 +80,21 @@ const media = (over: Partial<PageMedia> = {}): PageMedia => ({
 /** A page body whose last line is the media line `spaces.media.put` appends. */
 const bodyWith = (line: string, text = 'Ship the launch.') => `${text}\n\n${line}\n`
 
-/** The open page, one tree and one space, as every scene below starts: the same three reads the panel makes. */
-const opened = (text: string, options: { readonly media?: ReadonlyArray<PageMedia> } = {}) =>
+/**
+ * The open page, one tree and one space, as every scene below starts: the same three reads the panel makes.
+ * `mediaMaxBytes` is what `LoadSpaces` read from `artifacts.maxBytes`, left out when the panel takes the default.
+ */
+const opened = (text: string, options: { readonly media?: ReadonlyArray<PageMedia>; readonly mediaMaxBytes?: number } = {}) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(SpacesNoDeps, {})
     return scene
-      .resolve(LoadSpaces, SpacesMessage.LoadedSpaces({ spaces: [launch] }))
+      .resolve(
+        LoadSpaces,
+        SpacesMessage.LoadedSpaces({
+          spaces: [launch],
+          ...(options.mediaMaxBytes === undefined ? {} : { mediaMaxBytes: options.mediaMaxBytes }),
+        }),
+      )
       .resolve(LoadTree, SpacesMessage.LoadedTree({ space: launch, pages: [plan] }))
       .click(Locator.attr('data-page-open', 'launch/plan'))
       .expectExact(OpenPage.make({ page: 'launch/plan' }))
@@ -164,20 +173,89 @@ describe('Spaces panel: media and preview', () => {
         .click(Locator.attr('data-page-attach'))
         .expectHas(HtmlFiles.Pick.make({ multiple: false }))
         .resolve(HtmlFiles.Pick, { opened: true, files: [tooBig] })
-        // Nothing is stored: the refusal happens before a byte is read, and it names the limit and the setting.
+        // Nothing is stored: the refusal happens before a byte is read, and it names the limit and the command that raises it.
         .expectNone()
         .expect(Locator.attr('data-spaces-error'))
-        .toHaveText(PageMediaText.tooLarge('huge.png', tooBig.size))
+        .toHaveText(PageMediaText.tooLarge('huge.png', tooBig.size, maxMediaBytes))
         .expect(Locator.attr('data-spaces-error'))
         .toHaveText(/over the 20\.0 MB one media may hold/)
         .expect(Locator.attr('data-spaces-error'))
-        .toHaveText(/plugins\.builtin\.artifacts\.config\.maxBytes/)
+        .toHaveText(/raise it with `mao config set artifacts\.maxBytes 20971520`/)
         .expect(Locator.attr('data-media'))
         .toHaveCount(0)
       assert.strictEqual(
-        PageMediaText.tooLarge('x.wav', 1024 * 1024),
-        'x.wav is 1.0 MB, over the 20.0 MB one media may hold. Attach a smaller file, or raise plugins.builtin.artifacts.config.maxBytes.',
+        PageMediaText.tooLarge('x.wav', 1024 * 1024, maxMediaBytes),
+        'x.wav is 1.0 MB, over the 20.0 MB one media may hold. Attach a smaller file, or raise it with `mao config set artifacts.maxBytes 20971520`.',
       )
+    }),
+  )
+
+  it.effect('scene: the limit is the artifact store’s configured one, so a file it allows reaches spaces.media.put', () =>
+    Effect.gen(function* () {
+      // 50 MiB configured (`mao config set artifacts.maxBytes 52428800`): the browser keeps no number of its own.
+      const configured = 50 * 1024 * 1024
+      const file = pngFile('big.png', 30 * 1024 * 1024)
+      const stored = media({ uri: 'artifact:sha256:beef', name: 'big.png', size: file.size })
+      const scene = yield* opened('Ship the launch.\n', { mediaMaxBytes: configured })
+      scene
+        .click(Locator.attr('data-page-attach'))
+        .expectHas(HtmlFiles.Pick.make({ multiple: false }))
+        .resolve(HtmlFiles.Pick, { opened: true, files: [file] })
+        // 30 MiB is over the store's default, never over the one this installation set.
+        .expectHas(PutMedia.make({ page: 'launch/plan', file }))
+        .expect(Locator.attr('data-spaces-error'))
+        .toHaveText('')
+        .resolve(PutMedia, SpacesMessage.AttachedMedia({ name: 'big.png', text: bodyWith(`![big.png](${stored.uri})`), version: 8, rev: 4, media: [stored] }))
+        .expect(Locator.attr('data-media', stored.uri))
+        .toHaveText(/big\.png · image\/png · 30\.0 MB/)
+      // A file past the configured limit is still refused, and the words carry the limit the panel read.
+      assert.strictEqual(
+        PageMediaText.tooLarge('take.wav', 60 * 1024 * 1024, configured),
+        'take.wav is 60.0 MB, over the 50.0 MB one media may hold. Attach a smaller file, or raise it with `mao config set artifacts.maxBytes 52428800`.',
+      )
+    }),
+  )
+
+  it.effect('scene: an Attach keeps the typing the page has not saved, and adds the media line under it', () =>
+    Effect.gen(function* () {
+      const file = pngFile('logo.png')
+      const stored = media()
+      const scene = yield* opened('Ship the launch.\n')
+      const typed = 'Ship the launch.\nAnd tell the team.\n'
+      scene
+        .type(Locator.attr('data-page-draft'), typed)
+        .click(Locator.attr('data-page-attach'))
+        .expectHas(HtmlFiles.Pick.make({ multiple: false }))
+        .resolve(HtmlFiles.Pick, { opened: true, files: [file] })
+        .expectHas(PutMedia.make({ page: 'launch/plan', file }))
+        .resolve(PutMedia, SpacesMessage.AttachedMedia({ name: 'logo.png', text: bodyWith(`![logo.png](${stored.uri})`), version: 8, rev: 4, media: [stored] }))
+        // The read is the page's whole new text; the box keeps the sentence nobody saved, with the one line the attach added.
+        .expect(Locator.attr('data-page-text'))
+        .toHaveText(/^Ship the launch\.[\s\S]*logo\.png/)
+        .expect(Locator.attr('data-page-draft'))
+        .toHaveValue(`${typed}\n![logo.png](${stored.uri})\n`)
+        .expect(Locator.attr('data-spaces-notice'))
+        .toHaveText(/Attached logo\.png: the page is at revision 4/)
+    }),
+  )
+
+  it.effect('scene: Remove takes the line out of the draft the person is writing, not out of the saved text', () =>
+    Effect.gen(function* () {
+      const stored = media()
+      const body = bodyWith(`![logo.png](${stored.uri})`)
+      const without = 'Ship the launch.\n\nAnd tell the team.\n'
+      const scene = yield* opened(body, { media: [stored] })
+      scene
+        .type(Locator.attr('data-page-draft'), `${body}And tell the team.\n`)
+        .click(Locator.attr('data-media-remove', stored.uri))
+        .click(Locator.attr('data-media-remove-confirm-yes', stored.uri))
+        // The write carries the draft minus the line: the unsaved sentence is in it, so the save keeps it.
+        .expectExact(RemoveMedia.make({ page: 'launch/plan', text: without, baseVersion: 7 }))
+        .resolve(RemoveMedia, SpacesMessage.RemovedMedia({ text: without, version: 8, rev: 4, media: [] }))
+        .expect(Locator.attr('data-page-draft'))
+        .toHaveValue(without)
+        .expect(Locator.attr('data-spaces-notice'))
+        .toHaveText(/The bytes stay held by the page until the page goes/)
     }),
   )
 
