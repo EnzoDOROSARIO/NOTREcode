@@ -548,9 +548,16 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Canvas.put(screen, inner.x, inner.y, Text.fit(line, inner.width), style)
       }
       const rows: ReadonlyArray<Row<number>> = overlay.rows.map((row, index) => ({ key: row.key, label: row.label, detail: row.detail, action: index }))
-      drawList(screen, list, rows, overlay.index, theme, hits, 'overlay', '', overlay.loading ? 'loading…' : 'nothing yet')
+      // An empty list says what fills it: the screen's own sentence names the key or command, where a kept query that
+      // matched nothing keeps the list's own line instead of promising that nothing exists yet.
+      const narrowed = overlay.query.text.trim() !== ''
+      const emptyLine = overlay.loading ? 'loading…' : spec?.empty !== undefined && !narrowed ? spec.empty : 'nothing yet'
+      drawList(screen, list, rows, overlay.index, theme, hits, 'overlay', '', emptyLine)
       const footer = rect.y + rect.height - 2
-      const actions = (spec?.actions ?? []).map(action => `[${ScreenSpecs.keyLabel(action.key)}] ${action.label}${action.confirm ? ' twice' : ''}`).join('  ')
+      // With no row to act on, the footer offers only the keys that run without one (a create form, a wider read); a key
+      // that reads the picked row has nothing to read, so it is not promised.
+      const offered = overlay.rows.length === 0 ? (spec?.actions ?? []).filter(action => action.input.length === 0) : (spec?.actions ?? [])
+      const actions = offered.map(action => `[${ScreenSpecs.keyLabel(action.key)}] ${action.label}${action.confirm ? ' twice' : ''}`).join('  ')
       const footerText = overlay.filtering
         ? 'type to narrow · enter keeps it · esc clears'
         : overlay.confirming !== null
