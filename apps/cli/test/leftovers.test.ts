@@ -74,7 +74,7 @@ const projectRepo = (dirs: Scratch) =>
 
 describe('mao leftovers on a clean installation', () => {
   live(
-    'prints `No leftovers.` first, with no blank lines from the kinds that have nothing to report',
+    'prints `✓ nothing left over` first, with no blank lines from the kinds that have nothing to report',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -82,7 +82,7 @@ describe('mao leftovers on a clean installation', () => {
         assert.isTrue(empty.success, empty.output)
         // The kind lines' dimmed message goes to stderr; a terminal shows both streams in order.
         const lines = empty.output.split('\n')
-        assert.strictEqual(lines[0], 'No leftovers.', empty.output)
+        assert.strictEqual(lines[0], '✓ nothing left over', empty.output)
         // A kind with a null message used to render its `  {message}` status template as two spaces: one blank line each.
         assert.deepStrictEqual(
           lines.filter(line => line.trim() === '' && line !== ''),
@@ -117,7 +117,7 @@ describe('mao leftovers: preview and removal', () => {
 
         // The default grace period is 7 days: a workspace archived a minute ago is not a leftover yet.
         const waiting = yield* transcript.run(['leftovers'])
-        assert.include(waiting.stdout, 'No leftovers.')
+        assert.include(waiting.stdout, '✓ nothing left over')
 
         const preview = yield* transcript.run(['leftovers', '--older-than-days', '0'])
         assert.isTrue(preview.success, preview.output)
@@ -137,15 +137,15 @@ describe('mao leftovers: preview and removal', () => {
         transcript.lines.length = 0
         const removed = yield* transcript.run(['leftovers', 'remove', `workspace:${thread}`, '--older-than-days', '0', '--yes'])
         assert.isTrue(removed.success, removed.output)
-        assert.include(removed.stdout, 'removed')
-        assert.include(removed.stdout, 'Workspace forgotten and its folder deleted.')
+        assert.include(removed.output, 'removed')
+        assert.include(removed.output, 'Workspace forgotten and its folder deleted.')
         assert.isFalse(yield* fs.exists(path), 'a removal deletes the workspace folder')
         const stale = yield* transcript.run(['leftovers', 'remove', `workspace:${thread}`, '--older-than-days', '0', '--yes'])
         assert.isTrue(stale.success, 'a stale id is an outcome, not a failure')
-        assert.include(stale.stdout, 'kept')
-        assert.include(stale.stdout, 'Not a current leftover')
+        assert.include(stale.output, 'kept')
+        assert.include(stale.output, 'Not a current leftover')
         const after = yield* transcript.run(['leftovers', '--older-than-days', '0'])
-        assert.include(after.stdout, 'No leftovers.')
+        assert.include(after.stdout, '✓ nothing left over')
         const list = yield* transcript.run(['workspaces', 'list'])
         assert.include(list.stdout, 'no thread workspaces yet')
 
