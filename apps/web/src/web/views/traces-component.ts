@@ -7,7 +7,7 @@ import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceS
 import { Context, Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { describeError } from '../errors.ts'
+import { describeError, explainError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl, TraceStatus } from '../url-state.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
@@ -147,11 +147,11 @@ const listTraces = (client: Context.Service.Shape<typeof KernelClient>) =>
     Effect.map(result => TracesMessage.Loaded({ traces: result.traces })),
     // The server reports an operation no loaded plugin serves like an unexposed one (so callers cannot probe): tracing is off.
     Effect.catch(error => {
-      const description = describeError(error)
+      const explained = explainError(error)
       return Effect.succeed(
-        description.startsWith('ResolutionError') || (description.startsWith('OperationDenied') && description.includes('traces.list'))
+        explained.tag === 'ResolutionError' || (explained.tag === 'OperationDenied' && explained.text.includes('traces.list'))
           ? TracesMessage.Off()
-          : TracesMessage.Failed({ message: description }),
+          : TracesMessage.Failed({ message: explained.text }),
       )
     }),
   )
