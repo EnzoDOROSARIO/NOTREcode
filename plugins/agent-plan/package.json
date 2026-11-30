@@ -7,20 +7,25 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./tui/plan": "./src/tui/plan.ts"
+    "./tui/plan": "./src/tui/plan.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/plan": "./src/ui/plan.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "happy-dom": "catalog:"
+    "@effect/platform-node": "catalog:"
   },
   "maocode": {
     "id": "agent-plan",
