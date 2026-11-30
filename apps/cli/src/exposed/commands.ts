@@ -3,7 +3,7 @@ import { Effect, Option } from 'effect'
 import { commandGroupAlias, commandGroups } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { remoteFlags, targetOf } from '../remote-flags.ts'
-import type { CliRequirements } from '../runtime.ts'
+import type { CliRequirements, SharedRuntimeShape } from '../runtime.ts'
 import { jsonShape, summaryOf } from './description.ts'
 import type { GeneratedCommand } from './plan.ts'
 import type { FieldSpec } from '@maocode/mcp/schema-fields'
@@ -11,6 +11,12 @@ import type { FieldSpec } from '@maocode/mcp/schema-fields'
 /** The generated commands one `mao` invocation parses with (empty: only the hand-written tree). */
 export interface Generated {
   readonly commands: ReadonlyArray<GeneratedCommand>
+  /**
+   * The runtime a boot left open to write a stale manifest, when this invocation booted one: `runCli` provides it as
+   * `SharedRuntime`, so the command it was read for runs on that kernel instead of booting a second one. Absent for a
+   * read that booted nothing (help, completion) and for `generatedFor.current`, whose callers close the boot at once.
+   */
+  readonly runtime?: SharedRuntimeShape | undefined
 }
 
 const noGenerated: Generated = { commands: [] }

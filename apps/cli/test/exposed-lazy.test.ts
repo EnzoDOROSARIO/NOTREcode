@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Cause, ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Ref, Stdio, Stream, Terminal } from 'effect'
+import { Cause, ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { runCli } from '../src/cli.ts'
 import { cliErrors } from '../src/errors.ts'
 import { generatedFor, needsCurrent } from '../src/exposed/load.ts'
@@ -115,7 +115,7 @@ const run = (dirs: Scratch, args: ReadonlyArray<string>): Effect.Effect<Ran, nev
     }).pipe(Effect.provide(buffered.layer)),
   )
 
-const live = (name: string, test: (dirs: Scratch) => Effect.Effect<void, unknown, FileSystem.FileSystem>) =>
+const live = (name: string, test: (dirs: Scratch) => Effect.Effect<void, unknown, FileSystem.FileSystem | Scope.Scope>) =>
   it.live(name, () => Effect.flatMap(scratch, test).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 60_000)
 
 describe('a hand-written command never loads the exposed-operation manifest', () => {

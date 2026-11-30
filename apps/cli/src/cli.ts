@@ -11,7 +11,7 @@ import { helpTiers } from './help-tiers.ts'
 import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
 import { remoteFlags, targetOf } from './remote-flags.ts'
-import type { CliRequirements } from './runtime.ts'
+import { type CliRequirements, SharedRuntime } from './runtime.ts'
 import { Output } from './output.ts'
 import { CliSettings, leadingOptions, type SettingsEnvironment, settingsFromArgs } from './settings.ts'
 import { version, versionLabel } from './version.ts'
@@ -2232,93 +2232,99 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     const known = expandAliases(typed, commandAliases.build({ derived: cached.aliases ?? [], paths: cached.paths, config: shortcuts }))
     yield* refuseMistypedCommand({ args: known, generated: Effect.succeed(cached) })
     const generated = yield* generatedFor.args(known, cached.manifest)
-    // A boot may have made a table the cache did not have; expand again so its words and their letters parse either way.
-    const invocation = commandAliases.table({ generated, config: shortcuts })
-    const args = expandAliases(typed, invocation)
-    // What this installation's configuration could not apply, said once, with the command that fixes it: a shortcut is a
-    // person's setting, so a bad one warns and the command runs rather than stopping the CLI.
-    for (const refused of invocation.refused)
-      yield* Effect.flatMap(Output, out =>
-        out.status(
-          `warning: the shortcut "${refused.key}" is ignored: ${refused.reason}. Fix it with \`mao config unset cli.shortcuts\`, or set the table again without it: \`mao config set cli.shortcuts '{"s":"status"}'\`.`,
-        ),
-      )
-    // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
-    // An argv that booted nothing (`--help`) still reads the built-in snapshot, which is no project's own table.
-    const fromSnapshot = cached.manifest?.fromSnapshot === true && !needsCurrent(args)
-    yield* refuseMistypedCommand({
-      args,
-      generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true, fromSnapshot }),
-    })
-    // A group whose plugin is off has no command behind it: say so (and how to turn the plugin on) before the parser reads
-    // the word as a prompt or prints the root help. The table this process holds decides, so a served group never reaches
-    // this refusal.
-    yield* refuseUnservedGroup({ args, generated })
-    const words = typedCommandWords(args)
-    const paths = [...handWrittenPaths, ...generatedPathsOf(generated)]
-    const unknownBelowACommand = words !== undefined && words.length > 1 && isKnownCommand([words[0] ?? ''], paths) && !isKnownCommand(words, paths)
-    const runArgs = unknownBelowACommand ? args.filter(arg => arg !== '--help' && arg !== '-h') : args
-    const only = rootWord(args, generated)
-    // `mao --help` prints the everyday commands and names the groups; a group's own help is that group's. Nothing here
-    // boots: the generated plan is the cached manifest.
-    const request = helpTiers.request(runArgs)
-    if (request?.kind === 'everyday') return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated, aliases: invocation })))
-    // `--all` is the parser's own root document (its flags, its `--json` shape and one line per top-level word) and this
-    // tier: the paths below a group, and the groups a plugin here has off, each with the command that turns it on. The
-    // declarations name who owns a gated word, so this reads files and boots nothing.
-    const all =
-      request?.kind === 'all'
-        ? helpTiers.all({
-            entries: commandTable,
-            generated,
-            gated: yield* Effect.forEach([...helpTiers.unservedGroups({ entries: commandTable, groups: commandGroups, generated })].sort(), word =>
-              Effect.map(offOwnerOf([word]), owner => ({ word, plugin: owner?.plugin })),
-            ),
-          })
-        : undefined
-    if (args[0] === '__complete') {
-      const words = args[1] === '--' ? args.slice(2) : args.slice(1)
-      const parsers = yield* contributedTree.parsers(words[0])
-      const command = makeCli(generated, undefined, parsers, false, invocation)
-      const module = yield* Effect.promise(() => import('./commands/completions.ts'))
-      // The letters this installation configured are offered beside the declared ones: both parse, so both complete.
-      return yield* module.completions.printCandidates({
-        command,
-        words,
-        generated,
-        letters: path => invocation.children(path.join(' ')).flatMap(child => (child.alias === undefined ? [] : [child.alias])),
+    // The boot that wrote a stale manifest keeps its runtime for this command (`SharedRuntime`): one boot, not two.
+    const rest = Effect.gen(function* () {
+      // A boot may have made a table the cache did not have; expand again so its words and their letters parse either way.
+      const invocation = commandAliases.table({ generated, config: shortcuts })
+      const args = expandAliases(typed, invocation)
+      // What this installation's configuration could not apply, said once, with the command that fixes it: a shortcut is a
+      // person's setting, so a bad one warns and the command runs rather than stopping the CLI.
+      for (const refused of invocation.refused)
+        yield* Effect.flatMap(Output, out =>
+          out.status(
+            `warning: the shortcut "${refused.key}" is ignored: ${refused.reason}. Fix it with \`mao config unset cli.shortcuts\`, or set the table again without it: \`mao config set cli.shortcuts '{"s":"status"}'\`.`,
+          ),
+        )
+      // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
+      // An argv that booted nothing (`--help`) still reads the built-in snapshot, which is no project's own table.
+      const fromSnapshot = cached.manifest?.fromSnapshot === true && !needsCurrent(args)
+      yield* refuseMistypedCommand({
+        args,
+        generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true, fromSnapshot }),
       })
-    }
-    const parsers = yield* contributedTree.parsers(only)
-    const command = makeCli(generated, only, parsers, false, invocation)
-    const out = yield* Output
-    const formatter = CliOutput.defaultFormatter({ colors: settings.color })
-    // A bare command whose required argument is missing prints its help first (golden rule 11): the reader sees what to
-    // pass, then the usage failure. `--help` on the same tree is the one renderer for that help.
-    const printHelp = (path: ReadonlyArray<string>) => Command.runWith(command, { version: versionLabel })([...path, '--help']).pipe(Effect.ignore)
-    return yield* Command.runWith(command, { version: versionLabel })(runArgs).pipe(
-      Effect.catchIf(CliError.isCliError, error => {
-        if (error._tag !== 'ShowHelp') return Effect.fail(cliErrors.failure(error.message, 'Run `mao --help`.', 'invalid_value'))
-        if (error.errors.length === 0) return Effect.void
-        // A parse error is a `missing_required` failure like the handlers' own, so the one branch below prints its help.
-        return Effect.flatMap(fromParseError(error), Effect.fail)
-      }),
-      // Generated handlers report missing input themselves (`mao context needs <thread-id>`): same help, same exit code.
-      // A missing argument the parser caught arrives here as the same failure, so the help is printed in one place only.
-      Effect.catchIf(
-        (error): error is CliFailure => error._tag === 'CliFailure' && error.code === 'missing_required',
-        error => {
-          const bare = bareCommand(args)
-          if (bare === undefined) return Effect.fail(error)
-          const usage = `mao ${bare.join(' ')}`
-          // A group with a `list` verb runs it when called bare, so `mao handoff` reports `mao handoff list needs …`.
-          const missingArgument = error.message.startsWith(`${usage} needs `) || error.message.startsWith(`${usage} list needs `)
-          return missingArgument ? Effect.ignore(printHelp(bare)).pipe(Effect.andThen(Effect.fail(error))) : Effect.fail(error)
-        },
-      ),
-      Effect.provide(Layer.mergeAll(presenterFor(out, all), CliOutput.layer(formatter), CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] }))),
-      Effect.provideService(CliOutput.Formatter, formatter),
-    )
+      // A group whose plugin is off has no command behind it: say so (and how to turn the plugin on) before the parser reads
+      // the word as a prompt or prints the root help. The table this process holds decides, so a served group never reaches
+      // this refusal.
+      yield* refuseUnservedGroup({ args, generated })
+      const words = typedCommandWords(args)
+      const paths = [...handWrittenPaths, ...generatedPathsOf(generated)]
+      const unknownBelowACommand = words !== undefined && words.length > 1 && isKnownCommand([words[0] ?? ''], paths) && !isKnownCommand(words, paths)
+      const runArgs = unknownBelowACommand ? args.filter(arg => arg !== '--help' && arg !== '-h') : args
+      const only = rootWord(args, generated)
+      // `mao --help` prints the everyday commands and names the groups; a group's own help is that group's. Nothing here
+      // boots: the generated plan is the cached manifest.
+      const request = helpTiers.request(runArgs)
+      if (request?.kind === 'everyday') return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated, aliases: invocation })))
+      // `--all` is the parser's own root document (its flags, its `--json` shape and one line per top-level word) and this
+      // tier: the paths below a group, and the groups a plugin here has off, each with the command that turns it on. The
+      // declarations name who owns a gated word, so this reads files and boots nothing.
+      const all =
+        request?.kind === 'all'
+          ? helpTiers.all({
+              entries: commandTable,
+              generated,
+              gated: yield* Effect.forEach([...helpTiers.unservedGroups({ entries: commandTable, groups: commandGroups, generated })].sort(), word =>
+                Effect.map(offOwnerOf([word]), owner => ({ word, plugin: owner?.plugin })),
+              ),
+            })
+          : undefined
+      if (args[0] === '__complete') {
+        const words = args[1] === '--' ? args.slice(2) : args.slice(1)
+        const parsers = yield* contributedTree.parsers(words[0])
+        const command = makeCli(generated, undefined, parsers, false, invocation)
+        const module = yield* Effect.promise(() => import('./commands/completions.ts'))
+        // The letters this installation configured are offered beside the declared ones: both parse, so both complete.
+        return yield* module.completions.printCandidates({
+          command,
+          words,
+          generated,
+          letters: path => invocation.children(path.join(' ')).flatMap(child => (child.alias === undefined ? [] : [child.alias])),
+        })
+      }
+      const parsers = yield* contributedTree.parsers(only)
+      const command = makeCli(generated, only, parsers, false, invocation)
+      const out = yield* Output
+      const formatter = CliOutput.defaultFormatter({ colors: settings.color })
+      // A bare command whose required argument is missing prints its help first (golden rule 11): the reader sees what to
+      // pass, then the usage failure. `--help` on the same tree is the one renderer for that help.
+      const printHelp = (path: ReadonlyArray<string>) => Command.runWith(command, { version: versionLabel })([...path, '--help']).pipe(Effect.ignore)
+      return yield* Command.runWith(command, { version: versionLabel })(runArgs).pipe(
+        Effect.catchIf(CliError.isCliError, error => {
+          if (error._tag !== 'ShowHelp') return Effect.fail(cliErrors.failure(error.message, 'Run `mao --help`.', 'invalid_value'))
+          if (error.errors.length === 0) return Effect.void
+          // A parse error is a `missing_required` failure like the handlers' own, so the one branch below prints its help.
+          return Effect.flatMap(fromParseError(error), Effect.fail)
+        }),
+        // Generated handlers report missing input themselves (`mao context needs <thread-id>`): same help, same exit code.
+        // A missing argument the parser caught arrives here as the same failure, so the help is printed in one place only.
+        Effect.catchIf(
+          (error): error is CliFailure => error._tag === 'CliFailure' && error.code === 'missing_required',
+          error => {
+            const bare = bareCommand(args)
+            if (bare === undefined) return Effect.fail(error)
+            const usage = `mao ${bare.join(' ')}`
+            // A group with a `list` verb runs it when called bare, so `mao handoff` reports `mao handoff list needs …`.
+            const missingArgument = error.message.startsWith(`${usage} needs `) || error.message.startsWith(`${usage} list needs `)
+            return missingArgument ? Effect.ignore(printHelp(bare)).pipe(Effect.andThen(Effect.fail(error))) : Effect.fail(error)
+          },
+        ),
+        Effect.provide(
+          Layer.mergeAll(presenterFor(out, all), CliOutput.layer(formatter), CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] })),
+        ),
+        Effect.provideService(CliOutput.Formatter, formatter),
+      )
+    })
+    return yield* generated.runtime === undefined ? rest : Effect.provideService(rest, SharedRuntime, generated.runtime)
   }).pipe(
     Effect.provideService(Logger.LogToStderr, true),
     Effect.provideService(CliSettings, settings),
@@ -2346,6 +2352,8 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       )
     }
     return yield* command.pipe(
+      // The runtime a boot handed this command closes when the command ends: the fork lives in this scope.
+      Effect.scoped,
       Effect.provideService(ConfigProvider.ConfigProvider, injected),
       // Diagnostics stay diagnostics, and normal CLI output never shows INFO records (boot progress, plugin chatter):
       // a WARN carries the recovery command when a person must act.
