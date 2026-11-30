@@ -1,3 +1,4 @@
+/* oxlint-disable antislop/no-export-bag -- CLI entry points and the source-selection seam are independent boundaries. */
 import type { KernelShape } from '@maocode/kernel'
 import { SecretAlias, SecretProvider } from '@maocode/runtime-contracts/secret-backends'
 import { makeNodeHttpServer } from '@maocode/transport'

@@ -1,3 +1,4 @@
+/* oxlint-disable antislop/no-unknown-returns -- The generated entry returns an unvalidated module, checked by the CLI entry point. */
 export const supervisorEntryOf = (table: ReadonlyMap<string, () => Promise<unknown>>) => {
   const load = table.get('supervisor')
   if (load === undefined)
