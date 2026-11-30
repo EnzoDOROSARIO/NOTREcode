@@ -47,21 +47,19 @@ export const ResolveInput = Schema.Struct({
 })
 export type ResolveInput = typeof ResolveInput.Type
 
-export const ResolveOutput = Schema.Struct({
+const ResolveOutput = Schema.Struct({
   workspaceRoot: Schema.String,
   /** Outermost first: global roots, then the workspace root down to `cwd`, then nested directories by depth. Imports follow their importer. */
   documents: Schema.Array(InstructionDocument),
 })
-export type ResolveOutput = typeof ResolveOutput.Type
 
-export const InstructionStatus = Schema.Union([
+const InstructionStatus = Schema.Union([
   Schema.TaggedStruct('Loaded', {}),
   /** Has `applyTo` patterns and no touched path matched them. */
   Schema.TaggedStruct('NotApplicable', {}),
   /** Exists or was referenced but did not load; `recovery` says what to change. */
   Schema.TaggedStruct('Skipped', { problem: Schema.String, recovery: Schema.String }),
 ])
-export type InstructionStatus = typeof InstructionStatus.Type
 
 export const InstructionEntry = Schema.Struct({
   path: Schema.String,
@@ -79,14 +77,13 @@ export const InstructionEntry = Schema.Struct({
 })
 export type InstructionEntry = typeof InstructionEntry.Type
 
-export const ListOutput = Schema.Struct({
+const ListOutput = Schema.Struct({
   workspaceRoot: Schema.String,
   /** Every document considered, in resolve order, loaded or not. */
   entries: Schema.Array(InstructionEntry),
   /** Notes that belong to no single entry, such as a cut import cycle. */
   diagnostics: Schema.Array(Schema.String),
 })
-export type ListOutput = typeof ListOutput.Type
 
 export class InstructionsError extends Schema.TaggedError<InstructionsError>()('InstructionsError', {
   message: Schema.String,
