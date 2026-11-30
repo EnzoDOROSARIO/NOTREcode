@@ -41,8 +41,17 @@ export class Picker {
     readonly models: ReadonlyArray<ModelInfo>
     readonly query: string
   }): ReadonlyArray<PickerRow> {
-    const query = input.query.trim().toLowerCase()
-    const matches = (row: PickerRow) => query === '' || row.label.toLowerCase().includes(query)
+    const terms = input.query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(term => term !== '')
+    // The search reads the words a row draws (`picker-component.ts`: its label, then its description), so a query can
+    // name an agent and its model, or a model and the "no account" next to it. Every term must land somewhere.
+    const matches = (row: PickerRow) => {
+      const shown = `${row.label} ${row.description}`.toLowerCase()
+      return terms.every(term => shown.includes(term))
+    }
     const agents = input.agents.map((agent): PickerRow => ({
       key: `agent:${agent.id}`,
       kind: 'agent',
