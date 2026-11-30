@@ -2,21 +2,98 @@
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
-const isWide = (code: number): boolean =>
-  (code >= 0x1100 && code <= 0x115f) ||
-  (code >= 0x2e80 && code <= 0x303e) ||
-  (code >= 0x3041 && code <= 0x33ff) ||
-  (code >= 0x3400 && code <= 0x4dbf) ||
-  (code >= 0x4e00 && code <= 0x9fff) ||
-  (code >= 0xa000 && code <= 0xa4cf) ||
-  (code >= 0xac00 && code <= 0xd7a3) ||
-  (code >= 0xf900 && code <= 0xfaff) ||
-  (code >= 0xfe30 && code <= 0xfe4f) ||
-  (code >= 0xff00 && code <= 0xff60) ||
-  (code >= 0xffe0 && code <= 0xffe6) ||
-  (code >= 0x1f300 && code <= 0x1f64f) ||
-  (code >= 0x1f900 && code <= 0x1f9ff) ||
-  (code >= 0x20000 && code <= 0x3fffd)
+/**
+ * The BMP ranges Unicode 16.0.0 gives `East_Asian_Width` `W` (wide) or `F` (fullwidth), sorted and inclusive: the pairs
+ * the binary search below reads. Source: EastAsianWidth-16.0.0.txt, 2024-04-30
+ * (https://www.unicode.org/Public/16.0.0/ucd/EastAsianWidth.txt), every `W` or `F` range clipped to U+0000–U+FFFF —
+ * the same ranges `test/fixtures/east-asian-width.ts` checks against. `A` (ambiguous) code points are deliberately
+ * absent: a terminal in its default setting draws those in one column.
+ */
+const wideBmpSpans: ReadonlyArray<readonly [start: number, end: number]> = [
+  [0x1100, 0x115f],
+  [0x231a, 0x231b],
+  [0x2329, 0x232a],
+  [0x23e9, 0x23ec],
+  [0x23f0, 0x23f0],
+  [0x23f3, 0x23f3],
+  [0x25fd, 0x25fe],
+  [0x2614, 0x2615],
+  [0x2630, 0x2637],
+  [0x2648, 0x2653],
+  [0x267f, 0x267f],
+  [0x268a, 0x268f],
+  [0x2693, 0x2693],
+  [0x26a1, 0x26a1],
+  [0x26aa, 0x26ab],
+  [0x26bd, 0x26be],
+  [0x26c4, 0x26c5],
+  [0x26ce, 0x26ce],
+  [0x26d4, 0x26d4],
+  [0x26ea, 0x26ea],
+  [0x26f2, 0x26f3],
+  [0x26f5, 0x26f5],
+  [0x26fa, 0x26fa],
+  [0x26fd, 0x26fd],
+  [0x2705, 0x2705],
+  [0x270a, 0x270b],
+  [0x2728, 0x2728],
+  [0x274c, 0x274c],
+  [0x274e, 0x274e],
+  [0x2753, 0x2755],
+  [0x2757, 0x2757],
+  [0x2795, 0x2797],
+  [0x27b0, 0x27b0],
+  [0x27bf, 0x27bf],
+  [0x2b1b, 0x2b1c],
+  [0x2b50, 0x2b50],
+  [0x2b55, 0x2b55],
+  [0x2e80, 0x2e99],
+  [0x2e9b, 0x2ef3],
+  [0x2f00, 0x2fd5],
+  [0x2ff0, 0x303e],
+  [0x3041, 0x3096],
+  [0x3099, 0x30ff],
+  [0x3105, 0x312f],
+  [0x3131, 0x318e],
+  [0x3190, 0x31e5],
+  [0x31ef, 0x321e],
+  [0x3220, 0x3247],
+  [0x3250, 0xa48c],
+  [0xa490, 0xa4c6],
+  [0xa960, 0xa97c],
+  [0xac00, 0xd7a3],
+  [0xf900, 0xfaff],
+  [0xfe10, 0xfe19],
+  [0xfe30, 0xfe52],
+  [0xfe54, 0xfe66],
+  [0xfe68, 0xfe6b],
+  [0xff01, 0xff60],
+  [0xffe0, 0xffe6],
+]
+
+/** Whether `code` falls inside one of the sorted `wideBmpSpans`, in `log2(59)` comparisons. */
+const inWideBmpSpan = (code: number): boolean => {
+  let low = 0
+  let high = wideBmpSpans.length - 1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    const [start, end] = wideBmpSpans[middle] ?? [0, 0]
+    if (code < start) high = middle - 1
+    else if (code > end) low = middle + 1
+    else return true
+  }
+  return false
+}
+
+/**
+ * Two columns in a terminal: the BMP table above, then the supplementary windows this renderer draws as emoji (their
+ * glyphs are two columns wide whatever their code point) and the CJK ideograph planes.
+ */
+const isWide = (code: number): boolean => {
+  if (code < 0x1100) return false
+  if (code <= 0xffff) return inWideBmpSpan(code)
+  return (code >= 0x1f300 && code <= 0x1f64f) || (code >= 0x1f900 && code <= 0x1f9ff) || (code >= 0x20000 && code <= 0x3fffd)
+}
 
 /** Columns one grapheme takes: 0 for control and combining-only clusters, 2 for wide (CJK, emoji), else 1. */
 const graphemeWidth = (grapheme: string): number => {
