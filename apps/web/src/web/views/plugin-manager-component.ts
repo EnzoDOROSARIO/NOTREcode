@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { HistoryEntry, pluginsHistory } from '@maocode/plugin-host/contracts'
+import { HistoryEntry, pluginsHistory, pluginsRevert, ReloadOutcome } from '@maocode/plugin-host/contracts'
 import {
   type FileChange,
   type GenerationChange,
@@ -50,6 +50,8 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   ReceivedDetail: { detail: PluginDetail },
   /** Every plugin version this installation tried; the open sheet shows the ones of its plugin file. */
   LoadedVersions: { entries: Schema.Array(HistoryEntry) },
+  /** Serve the recorded version `to` of the open plugin's file again. */
+  Revert: { to: Schema.Number },
   Closed: {},
   /** Text typed into the field at `path` of the config (a property, a list item, a record entry). */
   EditedAt: { path: Schema.Array(Schema.String), text: Schema.String },
@@ -104,6 +106,23 @@ const changeNotice = (verb: string, files: ReadonlyArray<FileChange>, generation
   ].join(' · ')
 }
 
+/** What a revert did: the version now serving and the generation it loaded as, or why it was refused. */
+const revertNotice = (id: string, outcome: ReloadOutcome): string => {
+  switch (outcome._tag) {
+    case 'Reverted':
+      return [
+        `Reverted ${outcome.plugins.length === 0 ? id : outcome.plugins.join(', ')} to version ${outcome.entry}`,
+        `generation ${outcome.generation}`,
+      ].join(' · ')
+    case 'Kept':
+      return `Kept the version that serves: ${outcome.reason}`
+    case 'Reloaded':
+      return `Reloaded version ${outcome.entry} as generation ${outcome.generation}`
+    case 'Unchanged':
+      return 'Nothing changed.'
+  }
+}
+
 const failed = (error: unknown) => Effect.succeed(PluginManagerMessage.Failed({ message: describeError(error) }))
 
 export class LoadPlugins extends Command.Service<LoadPlugins>()('plugin-manager-island/LoadPlugins', {
@@ -150,6 +169,23 @@ export class LoadPluginVersions extends Command.Service<LoadPluginVersions>()('p
       return () =>
         client.invoke(pluginsHistory, {}).pipe(
           Effect.map(entries => PluginManagerMessage.LoadedVersions({ entries })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** Serve a recorded version of a plugin file again, writing its files back so it also survives a restart. */
+export class RevertPluginVersion extends Command.Service<RevertPluginVersion>()('plugin-manager-island/RevertPluginVersion', {
+  args: { id: Schema.String, to: Schema.Number, restoreFiles: Schema.Boolean },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (args: { readonly id: string; readonly to: number; readonly restoreFiles: boolean }) =>
+        client.invoke(pluginsRevert, { to: args.to, restoreFiles: args.restoreFiles }).pipe(
+          Effect.map(outcome => PluginManagerMessage.Changed({ notice: revertNotice(args.id, outcome), open: args.id })),
           Effect.catch(failed),
         )
     }),
@@ -330,6 +366,7 @@ type ManagerService =
   | LoadPlugins
   | LoadPluginDetail
   | LoadPluginVersions
+  | RevertPluginVersion
   | SetPluginEnabled
   | ConfigurePlugin
   | InstallPlugin
@@ -1013,8 +1050,36 @@ const configView = PluginManagerDef.fragment((h, model: PluginManagerModel, deta
   ]
 })
 
-/** One recorded version of the plugin's file: its content, when it was tried, what became of it. */
-const versionRow = PluginManagerDef.fragment((h, detail: PluginDetail, entry: HistoryEntry) => {
+/** The serving version has nothing to go back to; any other offers the revert, or its second click. */
+const versionActions = PluginManagerDef.fragment((h, model: PluginManagerModel, entry: HistoryEntry) =>
+  entry.status === 'active'
+    ? h.span.class(styles.meta).children('Serving')
+    : model.confirming === `revert:${entry.id}`
+      ? h.div.class(styles.toolbar).children(
+          h.span
+            .class(styles.warning)
+            .children(`Revert to version ${entry.id}? Its files are written back to disk, and the reverted version serves every caller.`),
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.Revert({ to: entry.id }) })
+            .attr('id', `plugin-revert-confirm-${entry.id}`)
+            .class(buttonClasses.primarySm)
+            .children('Revert'),
+          Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.CancelledConfirm() })
+            .attr('id', `plugin-revert-cancel-${entry.id}`)
+            .class(buttonClasses.secondarySm)
+            .children('Cancel'),
+        )
+      : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.AskedConfirm({ what: `revert:${entry.id}` }) })
+          .attr('id', `plugin-revert-${entry.id}`)
+          .attr('aria-label', `Revert to version ${entry.id}`)
+          .class(buttonClasses.secondarySm)
+          .children('Revert'),
+)
+
+/**
+ * One recorded version of the plugin's file: its content, when it was tried, what became of it, and the revert to it —
+ * which asks first, because reverting changes what every caller of the plugin's operations gets.
+ */
+const versionRow = PluginManagerDef.fragment((h, model: PluginManagerModel, detail: PluginDetail, entry: HistoryEntry) => {
   const content = entry.files[detail.source] ?? ''
   return h.li
     .key(String(entry.id))
@@ -1032,7 +1097,7 @@ const versionRow = PluginManagerDef.fragment((h, detail: PluginDetail, entry: Hi
             .class(classes(styles.meta, truncate))
             .children([content.slice(0, 7), whenText(entry.at), entry.reason ?? ''].filter(part => part !== '').join(' · ')),
         ),
-      entry.status === 'active' ? h.span.class(styles.meta).children('Serving') : [],
+      versionActions(h, model, entry),
     )
 })
 
@@ -1048,7 +1113,7 @@ const versionsView = PluginManagerDef.fragment((h, model: PluginManagerModel, de
             .attr('id', 'plugin-versions-empty')
             .class(settingsNote)
             .children('No versions recorded: this installation keeps them for plugin files, and this plugin is not one.')
-        : h.ul.class(styles.list).children(versions.map(entry => versionRow(h, detail, entry))),
+        : h.ul.class(styles.list).children(versions.map(entry => versionRow(h, model, detail, entry))),
     )
 })
 
@@ -1223,6 +1288,10 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       ),
     AskedConfirm: ($, { what }) => $.evolve({ confirming: what }),
     CancelledConfirm: $ => $.evolve({ confirming: '' }),
+    Revert: ($, { to }) =>
+      $.model.detail === null
+        ? $
+        : $.evolve({ busy: true, confirming: '', error: '' }).run(RevertPluginVersion.make({ id: $.model.detail.id, to, restoreFiles: true })),
     Remove: $ => ($.model.detail === null ? $ : $.evolve({ busy: true, confirming: '' }).run(RemovePlugin.make({ id: $.model.detail.id }))),
     PreviewPack: ($, { name, source, update }) => $.evolve({ busy: true, confirming: '', error: '' }).run(PreviewPack.make({ name, source, update })),
     ReceivedPlan: ($, { plan, name, source, update }) => $.evolve({ busy: false, packPlan: plan, packTarget: { name, source, update } }),
@@ -1252,6 +1321,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
           installSource: '',
           installPath: '',
           installGrant: [],
+          confirming: '',
           packPlan: null,
           packSource: '',
           selected: sheet,
@@ -1307,6 +1377,7 @@ export const PluginManager = PluginManagerNoDeps.pipe(
     LoadPlugins.layer,
     LoadPluginDetail.layer,
     LoadPluginVersions.layer,
+    RevertPluginVersion.layer,
     SetPluginEnabled.layer,
     ConfigurePlugin.layer,
     InstallPlugin.layer,
