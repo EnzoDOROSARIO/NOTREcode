@@ -120,10 +120,10 @@ describe('mao plugins, packs and setup', () => {
 
         const listArgs = ['plugins', 'list']
         const listed = yield* mao(...listArgs)
-        assert.match(listed.stdout, /● greeter\s+installed\s+1\.0\.0\s+enabled$/mu)
-        assert.match(listed.stdout, /○ tracing\s+builtin\s+\S+\s+disabled$/mu)
+        assert.match(listed.stdout, /● greeter\s+installed\s+1\.0\.0\s+.*Greets people/u)
+        assert.match(listed.stdout, /○ tracing\s+builtin\s+\S+\s+disabled(?: |$)/mu)
         // `web` holds settings only: a neutral row that says so in words, never a red failure.
-        assert.match(listed.stdout, /· web\s+builtin\s+\S+\s+settings only$/mu)
+        assert.match(listed.stdout, /· web\s+builtin\s+\S+\s+settings only(?: |$)/mu)
         assert.notMatch(listed.stdout, /✕ web\s+builtin/u)
         yield* record('plugins-list', listArgs, listed)
         const json = JSON.parse((yield* mao('--json', 'plugins', 'list', 'greet')).stdout)
@@ -169,8 +169,11 @@ describe('mao plugins, packs and setup', () => {
 })
 
 describe('mao plugins list on a pipe', () => {
-  /** One row: the glyph, the id, where the plugin comes from, its version and the state in words. */
-  const row = /^[●·○✕◌] (\S+) +(\S+) +(\S+) +(enabled|disabled|settings only|failed|pending)$/u
+  /**
+   * One row: the glyph, the id, where the plugin comes from, its version, the state in words and, when the frame leaves
+   * room for it, what the plugin does.
+   */
+  const row = /^[●·○✕◌] (\S+) +(\S+) +(\S+) +(enabled|disabled|settings only|failed|pending)(?: .*)?$/u
   /** A continuation line belongs to the row above it: a requirement, a diagnostic or the setup step left to run. */
   const continuation = /^ {4}\S/u
 
@@ -190,10 +193,12 @@ describe('mao plugins list on a pipe', () => {
           assert.isAtMost(line.length, 80, `a row fits a pipe's 80 columns: ${line}`)
           assert.match(line, row, `a row names its state in words: ${line}`)
         }
-        assert.match(listed.stdout, /^○ tracing +builtin +\S+ +disabled$/mu, `tracing is off by default: ${listed.stdout}`)
+        assert.match(listed.stdout, /^○ tracing +builtin +\S+ +disabled(?: |$)/mu, `tracing is off by default: ${listed.stdout}`)
+        // The row says what the plugin does, cut to the room left and marked with `…`: the rest is `mao plugins info`.
+        assert.match(listed.stdout, /enabled .+…$/mu, `a description wider than the row is cut: ${listed.stdout}`)
 
-        // Nothing a row leaves out is lost to a script: the id is whole in both, and the description only the JSON keeps
-        // is still the operation's own field.
+        // Nothing a row leaves out is lost to a script: the id is whole in both, and the description a row cuts is
+        // whole in `--json`, which is the read the row came from.
         const json = JSON.parse((yield* mao('--json', 'plugins', 'list')).stdout)
         const byId = new Map(json.map((plugin: { readonly id: string; readonly description: string; readonly source: string }) => [plugin.id, plugin]))
         for (const line of rows) {
@@ -210,7 +215,7 @@ describe('mao plugins list on a pipe', () => {
         const enabled = yield* mao('plugins', 'enable', 'tracing')
         assert.isTrue(enabled.success, enabled.output)
         assert.include(enabled.stdout, '+tracing')
-        assert.match((yield* mao('plugins', 'list')).stdout, /^● tracing +builtin +\S+ +enabled$/mu)
+        assert.match((yield* mao('plugins', 'list')).stdout, /^● tracing +builtin +\S+ +enabled(?: |$)/mu)
 
         const again = yield* mao('plugins', 'enable', 'tracing')
         assert.isTrue(again.success, again.output)
@@ -222,7 +227,7 @@ describe('mao plugins list on a pipe', () => {
         const disabled = yield* mao('plugins', 'disable', 'tracing')
         assert.isTrue(disabled.success, disabled.output)
         assert.include(disabled.stdout, '-tracing')
-        assert.match((yield* mao('plugins', 'list')).stdout, /^○ tracing +builtin +\S+ +disabled$/mu)
+        assert.match((yield* mao('plugins', 'list')).stdout, /^○ tracing +builtin +\S+ +disabled(?: |$)/mu)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     // Seven in-process boots of the full CLI profile on one scratch home.
     120_000,
