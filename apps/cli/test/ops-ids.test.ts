@@ -210,6 +210,7 @@ portals.link
 portals.list
 portals.open
 portals.publish
+portals.route
 portals.ticket
 portals.unpublish
 presence.get
@@ -222,6 +223,10 @@ processes.follow
 processes.list
 processes.logs
 processes.restart
+processes.scratchDeclare
+processes.scratchList
+processes.scratchPark
+processes.scratchRestore
 processes.shutdown
 processes.start
 processes.stop
