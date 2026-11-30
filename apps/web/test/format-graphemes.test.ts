@@ -12,8 +12,7 @@ const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\
 
 const ellipses = (text: string): number => [...text].filter(character => character === '…').length
 
-const clusters = (text: string): Array<string> =>
-  Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text), part => part.segment)
+const clusters = (text: string): Array<string> => Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text), part => part.segment)
 
 /** Every cut ends on a whole cluster, carries one ellipsis and no broken pair. */
 const assertWhole = (text: string, max: number): void => {
@@ -49,8 +48,8 @@ describe('a title cut at 60 characters', () => {
 
 describe('a tool summary cut at its budget', () => {
   it('never detaches a combining accent from its base letter', () => {
-    // `é` here is `e` plus U+0301: 78 letters put the base letter in the last free slot and the accent past it.
-    const summary = Format.summarizeInput({ text: `${'a'.repeat(78)}é tail` })
+    // `e\u0301` here is `e` plus U+0301: 78 letters put the base letter in the last free slot and the accent past it.
+    const summary = Format.summarizeInput({ text: `${'a'.repeat(78)}e\u0301 tail` })
     assert.strictEqual(summary, `${'a'.repeat(78)}…`)
     assertWhole(summary, 80)
   })

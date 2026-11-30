@@ -29,9 +29,25 @@ const scalar = (value: Json): string => {
   return JSON.stringify(value)
 }
 
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+/**
+ * `line` up to `max - 1` UTF-16 units, ending on a whole grapheme cluster so an astral emoji or a base letter with its
+ * combining accent never arrives half cut, then the ellipsis that takes the last unit.
+ */
+const cutWhole = (line: string, max: number): string => {
+  let end = 0
+  for (const part of segmenter.segment(line)) {
+    const next = end + part.segment.length
+    if (next > max - 1) break
+    end = next
+  }
+  return `${line.slice(0, end)}…`
+}
+
 const clip = (text: string, max: number): string => {
   const line = text.replace(/\s+/g, ' ').trim()
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+  return line.length > max ? cutWhole(line, max) : line
 }
 
 /** One line for a tool's arguments: a lone field's value, else `key value` pairs, cut at `max` characters. */
