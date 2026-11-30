@@ -53,9 +53,6 @@ const refusal = (input: Omit<Refusal, 'admitted'>): Refusal => ({ admitted: fals
 
 const admitted: Admission = { admitted: true }
 
-/** A binding already spelled as a budget id, short enough that its `.speaker` suffix still fits in the 64 characters. */
-const canonicalBinding = /^[a-z0-9][a-z0-9._-]{0,49}$/
-
 /** Characters of the slug a hashed id keeps: 34 + `-` + 16 leaves the speaker budget exactly 64. */
 const slugLimit = 34
 
@@ -84,12 +81,12 @@ export class ChatBudget {
   static readonly ceilings: Ceilings = { bindingPerDay: 200_000, speakerPerDay: 50_000 }
 
   /**
-   * The binding's own cap: `chat.<binding>` when the binding is already a budget id, else `chat.<slug>-<digest>` of the
-   * raw id. Two bindings never share an id: a slug alone would (`Discord:Guild 7 / General` and
-   * `discord-guild-7-general`), and so would two ids differing only past the slug's cut.
+   * The binding's own cap: `chat.<slug>-<digest>` of the raw id. Two bindings never share an id: a slug alone would
+   * (`Discord:Guild 7 / General` and `discord-guild-7-general`), and so would two ids differing only past the slug's
+   * cut. The digest is also what keeps a binding spelled as another binding's own id (`chat.<slug>-<digest>`) from
+   * naming that binding's budget.
    */
   static bindingId(binding: string): string {
-    if (canonicalBinding.test(binding)) return `chat.${binding}`
     return `chat.${ChatBudget.slug(binding)}-${digestOf(binding)}`
   }
 

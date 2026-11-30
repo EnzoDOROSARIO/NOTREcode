@@ -23,9 +23,11 @@ const refusal = (decision: ReturnType<typeof ChatBudget.admission>) => {
 }
 
 describe('naming one binding', () => {
-  it('keeps the canonical id it was given', () => {
-    expect(ChatBudget.bindingId(canonical)).toBe('chat.discord-guild-7-general')
-    expect(ChatBudget.speakerBudgetId(canonical)).toBe('chat.discord-guild-7-general.speaker')
+  it('starts from the canonical binding’s slug, then hashes so its id cannot pass for another', () => {
+    const id = ChatBudget.bindingId(canonical)
+    expect(id.startsWith('chat.discord-guild-7-general-')).toBe(true)
+    expect(ChatBudget.speakerBudgetId(canonical)).toBe(`${id}.speaker`)
+    expect(ChatBudget.speakerBudgetId(canonical).length).toBeLessThanOrEqual(64)
   })
 
   it('gives a binding that is not canonical an id of its own, not the canonical binding’s', () => {

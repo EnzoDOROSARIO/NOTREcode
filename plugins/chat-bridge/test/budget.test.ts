@@ -42,7 +42,7 @@ describe('the budgets chat.bind creates', () => {
     const documents = ChatBudget.documents({ binding, thread, owner })
     expect(documents).toEqual([
       {
-        id: 'chat.discord-guild-7-general',
+        id: expect.stringMatching(/^chat\.discord-guild-7-general-[0-9a-f]{16}$/),
         scope: 'thread',
         subject: thread,
         metric: 'tokens',
@@ -52,7 +52,7 @@ describe('the budgets chat.bind creates', () => {
         notify: owner,
       },
       {
-        id: 'chat.discord-guild-7-general.speaker',
+        id: expect.stringMatching(/^chat\.discord-guild-7-general-[0-9a-f]{16}\.speaker$/),
         scope: 'participant',
         metric: 'tokens',
         window: 'day',
@@ -69,8 +69,8 @@ describe('the budgets chat.bind creates', () => {
   })
 
   it('names each budget after the binding, so a speaker cap cannot be shared across bindings', () => {
-    expect(ids.binding).toBe('chat.discord-guild-7-general')
-    expect(ids.speaker).toBe('chat.discord-guild-7-general.speaker')
+    expect(ids.binding.startsWith('chat.discord-guild-7-general-')).toBe(true)
+    expect(ids.speaker).toBe(`${ids.binding}.speaker`)
     expect(ChatBudget.speakerBudgetId('another-binding')).not.toBe(ids.speaker)
   })
 
