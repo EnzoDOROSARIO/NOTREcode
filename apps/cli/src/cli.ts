@@ -873,19 +873,6 @@ const mcp = (generated: Generated) =>
     ]),
   )
 
-const acp = Command.make(
-  'acp',
-  {
-    agent: agentFlag,
-    model: modelFlag,
-  },
-  config =>
-    run(
-      () => import('./commands/acp.ts'),
-      module => module.acp.serve({ agent: Option.getOrUndefined(config.agent), model: Option.getOrUndefined(config.model) }),
-    ),
-).pipe(described('acp'))
-
 const tool = Command.make(
   'tool',
   {
@@ -1519,7 +1506,6 @@ const builders = [
   ['portals', (generated: Generated) => portals(generated)],
   ['logs', () => logs],
   ['mcp', (generated: Generated) => mcp(generated)],
-  ['acp', (generated: Generated) => generatedCommands.attach(generated, acp)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['federation', (generated: Generated) => federation(generated)],
   ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
