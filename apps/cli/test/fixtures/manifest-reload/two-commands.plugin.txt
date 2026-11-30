@@ -1,0 +1,38 @@
+// The same plugin file as `one-command.plugin.txt`, after a person adds a second exposed query: `greet.cheer` is the
+// operation the hot reload is expected to turn into a `mao greet cheer` command (plans/17 T8).
+import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Schema } from 'effect'
+
+const say = defineOperation({
+  id: 'greet.say',
+  kind: 'query',
+  description: 'Says hello.',
+  input: Schema.Struct({}),
+  output: Schema.String,
+})
+
+const cheer = defineOperation({
+  id: 'greet.cheer',
+  kind: 'query',
+  description: 'Cheers out loud.',
+  input: Schema.Struct({}),
+  output: Schema.String,
+})
+
+export default definePlugin({
+  id: 'greet',
+  version: '1.0.0',
+  operations: [say, cheer],
+  setup: Effect.succeed([
+    contribute(say).impl({ name: 'greet', run: () => Effect.succeed('hello') }),
+    contribute(cheer).impl({ name: 'greet', run: () => Effect.succeed('hip hip') }),
+    exposeTools({
+      name: 'greet',
+      entries: [
+        { _tag: 'Tool', operation: 'greet.say' },
+        { _tag: 'Tool', operation: 'greet.cheer' },
+      ],
+    }),
+  ]),
+})
