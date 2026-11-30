@@ -1,9 +1,9 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { type DiffFile, type DiffLine } from '@maocode/reviews/contracts'
 import { ThreadDiff, reviewsThreadComment, reviewsThreadDiff } from '@maocode/reviews/thread-diff'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
@@ -18,7 +18,8 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * panels read their own change set.
  *
  * `n` and `N` walk the selected file's hunks, scoped to the panel: the section handles the keydown of anything focused
- * inside it, which is this runtime's form of Foldkit's `OnKeyDownPreventDefault` (`views/thread-list-body.ts`). Split is
+ * inside it, which is this runtime's form of Foldkit's `OnKeyDownPreventDefault` (`views/thread-list-body.ts`), and the
+ * hunk a key moved to is revealed inside this pane's own scroll lane (`RevealHunk`), focus left where it was. Split is
  * a wide-screen reading — the toggle is not drawn under 768 px (DESIGN.md, "Phone"), where one panel is one column — and
  * a split row drawn at 390 px (a window narrowed after the toggle) folds its read-only aside away, leaving one column
  * with the line a comment anchors on.
@@ -359,6 +360,8 @@ const ReviewModel = Schema.Struct({
   layout: Schema.Literals(['unified', 'split']),
   /** The hunk the keys move inside the selected file. */
   hunk: Schema.Int,
+  /** How many times `n`/`N` moved the hunk: the reveal follows it, so a reload or a file switch never scrolls a lane. */
+  reveal: Schema.Int,
   editing: Schema.NullOr(Editor),
   draft: Schema.String,
   note: Schema.String,
@@ -589,6 +592,60 @@ const folderView = ReviewDef.fragment((h, model: ReviewModel, folder: Folder, pr
   ),
 )
 
+/**
+ * The lane a pane scrolls in, read from the hunks: the nearest ancestor that scrolls vertically. A Reveal moves that one
+ * element's `scrollTop` and nothing else, so a key in a docked pane never scrolls the window and the Review pane beside it
+ * keeps its own place.
+ */
+const laneOf = (from: Element): HTMLElement | null => {
+  for (let node = from.parentElement; node !== null; node = node.parentElement) {
+    if (!(node instanceof HTMLElement)) continue
+    const overflowY = getComputedStyle(node).overflowY
+    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 1) return node
+  }
+  return null
+}
+
+/** A revealed header keeps this much room from the lane's edge, so a hunk never reads as cut off by the border. */
+const revealMargin = 8
+
+/** Brings one hunk's header inside the lane: the smallest scroll that shows it whole, with no motion and no focus move. */
+const revealHunk = (element: Element, hunk: number): void => {
+  const header = element.querySelector(`[data-hunk="${hunk}"]`)?.firstElementChild
+  if (header === null || header === undefined) return
+  const lane = laneOf(element)
+  if (lane === null) return
+  const laneBox = lane.getBoundingClientRect()
+  const headerBox = header.getBoundingClientRect()
+  // Only the two edges that are out of sight move the lane, so a header already in view leaves it alone.
+  const delta =
+    headerBox.top < laneBox.top + revealMargin
+      ? headerBox.top - laneBox.top - revealMargin
+      : headerBox.bottom > laneBox.bottom - revealMargin
+        ? headerBox.bottom - laneBox.bottom + revealMargin
+        : 0
+  if (delta === 0) return
+  lane.scrollTop += delta
+}
+
+/**
+ * Reveals the active hunk once `n`/`N` moved it: a mount follows its args, and the panel's `reveal` counter grows only on
+ * a key, so loading the change set, switching files or a comment that reloads it never jumps the reviewer's place. The
+ * focus stays where the keydown landed: this reads the layout, it never focuses anything.
+ */
+const RevealHunk = Mount.make('ReviewRevealHunk', { args: { hunk: Schema.Int, reveal: Schema.Int } }, (element: Element, args, changes) =>
+  Effect.gen(function* () {
+    let moved = args.reveal
+    yield* Stream.runForEach(changes, next =>
+      Effect.sync(() => {
+        if (next.reveal <= moved) return
+        moved = next.reveal
+        revealHunk(element, next.hunk)
+      }),
+    )
+  }).pipe(Effect.as(Component.noop)),
+)
+
 /** The diff of the selected file: a unified/split toggle, then its hunks in the order `n` walks them. */
 const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, file: FileRow) =>
   h.div
@@ -628,6 +685,7 @@ const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
             .attr('aria-label', 'Diff hunks')
             .attr('tabindex', '0')
             .class(styles.hunks)
+            .onMount(RevealHunk({ hunk: model.hunk, reveal: model.reveal }).pipe(Mount.map(() => Component.noop)))
             .children(...file.hunks.map((hunk, index) => hunkView(h, model, file, hunk, index, diff))),
       ...strandedComments(diff, file).map(comment => commentView(h, comment)),
     ),
@@ -655,7 +713,7 @@ const noteView = ReviewDef.fragment((h, id: string, text: string) => h.p.attr('d
 
 const ReviewNoDeps = ReviewDef.make({
   init: $ =>
-    $.set({ threadId: '', diff: null, file: '', layout: 'unified', hunk: 0, editing: null, draft: '', note: '', error: '', busy: false }).run(
+    $.set({ threadId: '', diff: null, file: '', layout: 'unified', hunk: 0, reveal: 0, editing: null, draft: '', note: '', error: '', busy: false }).run(
       LoadThreadDiff.make(),
     ),
   update: {
@@ -668,7 +726,7 @@ const ReviewNoDeps = ReviewDef.make({
     ToggledLayout: ($, { layout }) => $.evolve({ layout }),
     MovedHunk: ($, { delta }) => {
       const count = $.model.diff?.files.find(file => file.path === $.model.file)?.hunks.length ?? 0
-      return count === 0 ? $.evolve({}) : $.evolve({ hunk: ((($.model.hunk + delta) % count) + count) % count })
+      return count === 0 ? $.evolve({}) : $.evolve({ hunk: ((($.model.hunk + delta) % count) + count) % count, reveal: $.model.reveal + 1 })
     },
     OpenedEditor: ($, { file, line, side }) => $.evolve({ editing: { file, line, side }, draft: '', error: '' }),
     ClosedEditor: $ => $.evolve({ editing: null, draft: '' }),
