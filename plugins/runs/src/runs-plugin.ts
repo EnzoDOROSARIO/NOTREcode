@@ -75,6 +75,7 @@ import { type Journal, makeJournal, migrations, type ProjectScope, type RunRow, 
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
 import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
+import { runsSimulate, simulateRuns } from './simulate.ts'
 import { elsewherePanel, runsPanel } from './ui-metadata.ts'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
@@ -1599,6 +1600,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsForkInput,
       runsPrune,
       runsStorage,
+      runsSimulate,
       runsDrive,
       runsBody,
     ],
@@ -1860,6 +1862,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           name: 'journal',
           run: () => Effect.map(journal.size, size => ({ runs: size.runs, settled: size.settled, heldArtifacts: 0, heldBytes: 0 })),
         }),
+        // The seeded simulator (runs.simulate): pure, so it takes nothing from this setup.
+        ...simulateRuns,
         // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
         ...runLeftovers,
         // Its activity kind: contributed only when the activity plugin is in the generation too.
