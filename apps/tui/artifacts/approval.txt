@@ -1,6 +1,7 @@
 ┌─ threads 1 ──────────┐┌─ Say hello ──────────────────────────────────────────┐
 │/ search              ││ you                                                  │
 │● Say hello           ││  Say hello                                           │
+│                      ││  ── Model scripted/default ──                        │
 │                      ││                                                      │
 │                      ││ default                                              │
 │                      ││  Hello from the agent.                               │
@@ -13,12 +14,11 @@
 │                      ││  ▸ demo.touch name=notes.txt              ⏸ approval │
 │                      ││                                                      │
 │                      ││ ⏸ Approval needed                                    │
-│                      ││ default wants to run demo.touch: agent default       │
+│                      ││ The agent wants to run demo.touch — agent default    │
 │                      ││ asks before every change                             │
 │                      ││ [a] approve  [r] reject  [esc] later                 │
-│                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ⏸ approval  default  pair <lease>     a approve · r reject · esc later
+ local  ⏸ approval  default · scripted/default  pair <lease>         a approve
