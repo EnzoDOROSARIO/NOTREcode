@@ -77,9 +77,13 @@ const detailText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
+/** What a key on the row that names what publishes the first task says: there is no task on it to act on yet. */
+const publishFirst = 'publish a backlog item as a task first: `mao tool backlog.create title="…"`, then `mao tool tasks.publish item=<id>`'
+
 /** What `c` sends, or why this row takes no claim: a refusal reads as the next step, never as a dead end. */
 const claimInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
+  if (key.task === '') throw new Error(`nothing to claim yet: ${publishFirst}`)
   if (key.state === 'completed') throw new Error('that task is done: a claim on it would have nothing left to contribute; publish another item instead')
   if (key.state === 'cancelled') throw new Error('that task was withdrawn: nobody claims it any more; publish another item instead')
   return { task: key.task }
@@ -88,6 +92,7 @@ const claimInput = (row: ScreenRow): Schema.Json => {
 /** What `v` sends, or why this row cannot be verified: a task with no contribution has nothing to check. */
 const verifyInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
+  if (key.task === '') throw new Error(`nothing to verify yet: ${publishFirst}`)
   if (key.state === 'completed') throw new Error('that task already passed its verification: publish another item to check the work again')
   if (key.state === 'cancelled') throw new Error('that task was withdrawn: nothing verifies it now; publish another item instead')
   if (key.contributions === 0)

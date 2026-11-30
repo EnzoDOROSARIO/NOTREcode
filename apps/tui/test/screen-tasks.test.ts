@@ -35,6 +35,9 @@ const shows = (seen: Seen, operation: string) => seen.model.overlay._tag === 'Op
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
+/** The sentence the screen answers a key with, under its list (an empty string while it has nothing to say). */
+const errorOf = (seen: Seen): string => (seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'tasks' ? seen.model.overlay.error : '')
+
 /** The task-collab built-in is off by default, like the backlog it needs: both are enabled for this installation only. */
 const config = {
   plugins: {
@@ -169,5 +172,45 @@ describe('the tasks screen', () => {
       }),
     // Boots a runtime with SQLite, publishes a task and runs one reviewer turn: about 3 s here, more on a loaded machine.
     60_000,
+  )
+
+  live(
+    'refuses `c` and `v` on the row that says nothing is published, with the command that publishes the first task',
+    () =>
+      Effect.gen(function* () {
+        // The screen's own placeholder row: both plugins on, no backlog item published as a task yet.
+        const home = yield* scratchHome(config)
+        const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+        yield* Effect.addFinalizer(() => connection.close)
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
+        yield* frameMatching(frames, settled, 'the ready runtime')
+
+        yield* term.type('/tasks')
+        yield* frameMatching(frames, seen => seen.text.includes('/tasks') && seen.model.focus === 'composer', 'the /tasks row')
+        yield* term.press('return')
+        const empty = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('○ no tasks published'), 'the empty board')
+        assert.include(empty.text, 'publish a backlog item as a task', 'the row names what publishes the first task')
+
+        // `c` on that row names no task, so the claim is refused with the command that publishes one — not with the
+        // `tasks.claim` input Schema's own complaint about an empty string.
+        yield* term.type('c')
+        const refused = yield* frameMatching(frames, seen => errorOf(seen).includes('nothing to claim yet'), 'the claim refusal')
+        assert.include(errorOf(refused), 'mao tool backlog.create', 'the refusal names the command that starts a task')
+        assert.notInclude(errorOf(refused), 'Expected a value with a length', 'the Schema error is not what a person reads')
+
+        // `v` asks first, then refuses the same way: nothing contributed to, nothing to verify.
+        yield* term.type('v')
+        yield* frameMatching(frames, seen => seen.text.includes('any key cancels'), 'the verify confirmation')
+        yield* term.type('v')
+        const unverifiable = yield* frameMatching(frames, seen => errorOf(seen).includes('nothing to verify yet'), 'the verify refusal')
+        assert.include(errorOf(unverifiable), 'mao tool backlog.create', 'the refusal names the command that starts a task')
+
+        yield* term.press('escape', 'ctrl+q')
+      }),
+    // Boots a runtime with SQLite and opens one screen: about 2 s here, more on a loaded machine.
+    30_000,
   )
 })
