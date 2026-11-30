@@ -126,6 +126,17 @@ describe('attachments reach the model', () => {
       assert.deepStrictEqual(parts.slice(1), ['text:second', 'file:image/gif:R0lGODlhAQABAAAAACw='])
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live('an image whose reference advertises a generic type is sent as the stored image', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const prompts: Array<Prompt.Prompt> = []
+      const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { maxImagesPerRequest: 1 }, providers: [scripted({ vision: true, prompts })] })
+      const image = yield* kernel.invoke(artifactsPut, { base64: pngBase64, name: 'screen.png' })
+      yield* run(kernel, withRef(image.uri, 'application/octet-stream', 'screen.png'))
+      assert.deepStrictEqual(userParts(prompts[0]!), ['text:look', `file:image/png:${pngBase64}`])
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })
 
 const event = (type: string, data: Readonly<Record<string, Schema.Json>>) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
