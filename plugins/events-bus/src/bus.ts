@@ -79,7 +79,7 @@ export interface EventBusShape {
 
 export class EventBus extends Context.Service<EventBus, EventBusShape>()('maocode/events-bus/EventBus') {}
 
-export const defaultCapacity = 1_024
+const defaultCapacity = 1_024
 const defaultBatchSize = 256
 
 interface Entry {
@@ -187,7 +187,7 @@ const inProcess = (options: InProcessOptions = {}) =>
     return shape
   })
 
-export interface TransportOptions extends InProcessOptions {
+interface TransportOptions extends InProcessOptions {
   readonly transport: BusTransport
   /** How often the transport's retention runs. Default one minute. */
   readonly pruneEveryMs?: number | undefined

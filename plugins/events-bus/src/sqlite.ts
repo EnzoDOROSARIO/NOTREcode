@@ -19,7 +19,7 @@ const migrations: ReadonlyArray<Migration> = [
   },
 ]
 
-export interface SqliteRetention {
+interface SqliteRetention {
   /** Rows kept, newest first. Default 10 000. */
   readonly maxRows?: number | undefined
   /** Rows older than this are dropped. Default one hour. */
@@ -133,7 +133,7 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
     return transport
   })
 
-export interface SqliteBusOptions extends InProcessOptions, SqliteTransportOptions {
+interface SqliteBusOptions extends InProcessOptions, SqliteTransportOptions {
   readonly pruneEveryMs?: number | undefined
   /** Records one read returns from the follower. Default 256. */
   readonly batchSize?: number | undefined
