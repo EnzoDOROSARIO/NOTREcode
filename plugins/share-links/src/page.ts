@@ -25,7 +25,7 @@ export type ShareInclude = 'text' | 'text-and-tool-names'
 /** The two part kinds a page may read; every other kind is matched by `_tag` alone and dropped. */
 type ProjectablePart = MessagePart
 
-export interface ProjectableMessage {
+interface ProjectableMessage {
   readonly author: { readonly id: string }
   readonly at: number
   readonly parts: ReadonlyArray<ProjectablePart>
