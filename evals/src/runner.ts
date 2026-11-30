@@ -48,7 +48,7 @@ export interface EvalOptions {
   readonly timeoutMs: number
 }
 
-export const EvalResult = Schema.Struct({
+const EvalResult = Schema.Struct({
   task: Schema.String,
   category: Schema.String,
   mode: Schema.Literals(evalModes),
@@ -71,7 +71,7 @@ export const EvalResult = Schema.Struct({
   /** Workspace operations that actually ran, whether called directly or from a program. */
   operationCalls: Schema.Int,
 })
-export type EvalResult = typeof EvalResult.Type
+type EvalResult = typeof EvalResult.Type
 
 export const EvalReport = Schema.Struct({
   startedAt: Schema.String,
@@ -94,7 +94,7 @@ const dollarsPerMillion = (input: number, output: number, cachedInput: number): 
   cachedInputPerMillion: Math.round(cachedInput * 1_000_000),
 })
 
-export class UnknownTask extends Schema.TaggedError<UnknownTask>()('UnknownTask', { tasks: Schema.Array(Schema.String), hint: Schema.String }) {}
+class UnknownTask extends Schema.TaggedError<UnknownTask>()('UnknownTask', { tasks: Schema.Array(Schema.String), hint: Schema.String }) {}
 
 /** The dry run is costed at DeepSeek chat prices so the two modes compare in dollars too. */
 const dryPrice = dollarsPerMillion(0.28, 0.42, 0.028)
@@ -278,7 +278,7 @@ const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 const round = (value: number) => Math.round(value).toLocaleString('en-US')
 
 /** The markdown summary: totals per mode, then every task side by side. */
-export const summarize = (report: EvalReport) => {
+const summarize = (report: EvalReport) => {
   const modes = evalModes.filter(mode => report.results.some(result => result.mode === mode))
   const perMode = modes.map(mode => {
     const results = report.results.filter(result => result.mode === mode)

@@ -18,7 +18,7 @@ interface TaskWorkspace {
   readonly node: (args: ReadonlyArray<string>) => Effect.Effect<number>
 }
 
-export const taskCategories = ['multi-file-edit', 'fix-test', 'refactor', 'aggregation'] as const
+const taskCategories = ['multi-file-edit', 'fix-test', 'refactor', 'aggregation'] as const
 type TaskCategory = (typeof taskCategories)[number]
 
 export interface EvalTask {
