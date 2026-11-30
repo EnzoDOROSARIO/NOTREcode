@@ -7,7 +7,7 @@ import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { sharedServerSlots } from '../shared-server/attach.ts'
-import type { ServerFile, SlotPaths } from ../shared-server/slot.ts
+import type { ServerFile, SlotPaths } from '../shared-server/slot.ts'
 
 /**
  * `mao logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file
