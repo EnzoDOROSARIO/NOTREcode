@@ -18,6 +18,8 @@
     "test": "vitest run --project unit --project system",
     "test:unit": "vitest run --project unit",
     "test:system": "vitest run --project system",
+    "test:record": "vitest run --project unit --experimental.recordDependencies",
+    "test:select": "node tooling/test-select/main.ts",
     "test:acceptance": "vitest run --project acceptance",
     "test:quarantine": "vitest run --project quarantine --passWithNoTests",
     "test:remote": "node tooling/test-remote/main.ts",

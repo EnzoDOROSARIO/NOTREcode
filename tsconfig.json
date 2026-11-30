@@ -36,6 +36,7 @@
     "tooling/typecheck",
     "tooling/test-leaks",
     "tooling/test-remote",
+    "tooling/test-select",
     "vitest.config.ts"
   ]
 }

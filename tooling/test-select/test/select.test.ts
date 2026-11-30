@@ -36,16 +36,6 @@ const moduleFile = (name: string, value: number) => `export const ${name} = (): 
 const testFile = (name: string) =>
   `import { expect, it } from 'vitest'\nimport { ${name} } from './${name}.ts'\n\nit('${name}', () => {\n  expect(${name}()).toBeGreaterThan(0)\n})\n`
 
-interface Fixture {
-  readonly root: string
-  /** Write one file of the fixture project. */
-  readonly write: (relative: string, contents: string) => Effect.Effect<void>
-  /** Open a new jj change, so the next edits are the only diff the selection sees. */
-  readonly next: Effect.Effect<void>
-  /** The recording run: the whole `unit` project, which writes what every file loaded. */
-  readonly record: Effect.Effect<void>
-}
-
 const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -76,6 +66,8 @@ const build = Effect.gen(function* () {
   yield* fs.symlink(path.join(repo, 'node_modules/vitest'), path.join(root, 'node_modules/vitest'))
   yield* jj(['git', 'init'])
   yield* jj(['describe', '-m', 'base'])
+  // The base change holds the whole fixture; every case opens a new change on top of it, so `@-` is the base.
+  yield* jj(['new'])
   const next = jj(['new'])
   const record = Effect.gen(function* () {
     const result = yield* Gates.runCommand({
@@ -87,8 +79,11 @@ const build = Effect.gen(function* () {
     })
     expect(result.code, `the recording run: ${result.stdout}${result.stderr}`).toBe(0)
   })
-  return { root, write, next, record } satisfies Fixture
+  return { root, write, next, record }
 })
+
+/** The scratch repository this file shares: `write` one fixture file, `next` a jj change, `record` the runtime map. */
+type Fixture = Effect.Success<typeof build>
 
 let fixture: Fixture
 

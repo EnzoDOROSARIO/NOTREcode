@@ -1,0 +1,142 @@
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host, layerNode } from '@maocode/host'
+import { Config, Console, Effect, FileSystem, Layer, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { type Selection, select, TestSelectFailed } from './select.ts'
+
+/**
+ * `node --run test:select [--base <rev>] [--json] [--run]`: the `unit` test files a change has to run, answered from
+ * Vitest's record of what each file loaded. `--run` hands them to `vitest run`; a change no record can carry (a
+ * toolchain file, a file added or deleted, no record) runs the whole `unit` project instead.
+ */
+
+const usage = [
+  'node tooling/test-select/main.ts [--base <rev>] [--json] [--run]',
+  '',
+  "`node --run test:select`: the unit test files this checkout's change has to run, from the record of what every test",
+  'file loaded (`vitest.config.ts`, `experimental.recordDependencies`). `node --run test:record` writes that record by',
+  'running the whole unit project.',
+  '',
+  '--base <rev>  the revision the change is read against (default: `@-` in a jj workspace, `HEAD` in a git checkout;',
+  '              the environment variable MAOCODE_TEST_SELECT_BASE wins over that default)',
+  '--json        print the selection as JSON instead of one line per test file',
+  '--run         run what it selected with `vitest run` (or the whole unit project when it selected a full run)',
+  '--help        print this',
+  '',
+  'A full run is the answer when the change touches a toolchain file (vitest.config.ts, a package.json, pnpm-lock.yaml,',
+  'pnpm-workspace.yaml, tsconfig*.json, .node-version, tooling/vitest/), adds or deletes a file, or when this checkout has',
+  'no record: no import graph can see those, so nothing may be carried.',
+].join('\n')
+
+class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
+  override readonly [Runtime.errorExitCode] = 2
+  override readonly [Runtime.errorReported] = false
+}
+
+/** Built up flag by flag while the arguments are read, so its fields stay writable. */
+interface Options {
+  base?: string | undefined
+  json: boolean
+  run: boolean
+  help: boolean
+}
+
+/** `--base <rev>`, `--base=<rev>`, `--json`, `--run`, `--help`; anything else is a usage error, never a silent default. */
+const options = (args: ReadonlyArray<string>): Effect.Effect<Options, UsageError> =>
+  Effect.gen(function* () {
+    const parsed: Options = { json: false, run: false, help: false }
+    for (let index = 0; index < args.length; index += 1) {
+      const arg = args[index] ?? ''
+      if (arg === '--base') {
+        const value = args[index + 1]
+        if (value === undefined) return yield* unknown('--base needs a revision')
+        parsed.base = value
+        index += 1
+      } else if (arg.startsWith('--base=')) parsed.base = arg.slice('--base='.length)
+      else if (arg === '--json') parsed.json = true
+      else if (arg === '--run') parsed.run = true
+      else if (arg === '--help') parsed.help = true
+      else return yield* unknown(arg)
+    }
+    return parsed
+  })
+
+const unknown = (arg: string) =>
+  new UsageError({
+    message: `test-select: unknown argument \`${arg}\``,
+    hint: 'Run `node --run test:select --help` for the three flags it takes: --base, --json and --run.',
+  })
+/** Why the whole project runs, in the user's words, and what to do about it. */
+const reason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
+  switch (selection.reason) {
+    case 'toolchain':
+      return `${selection.paths.join(', ')} decides which files run, so nothing can be carried.`
+    case 'added':
+      return `${selection.paths.join(', ')} is new: no record can name a test file that loaded it.`
+    case 'deleted':
+      return `${selection.paths.join(', ')} is gone, and every record that read it is stale.`
+    case 'no-record':
+      return 'this checkout has no record yet (node_modules/.vitest), so nothing can answer for it.'
+  }
+}
+
+/** What a person reads, and what a `$(...)` in a shell can hand to `vitest`: one path per line. */
+const summary = (selection: Selection) =>
+  selection._tag === 'Full'
+    ? [
+        `test-select: the whole unit project runs — ${reason(selection)}`,
+        selection.reason === 'no-record'
+          ? 'Record the map once with `node --run test:record`, or run `node --run test:select --run`.'
+          : 'Run the whole project: `node --run test:select --run`.',
+      ].join('\n')
+    : [
+        `test-select: ${String(selection.files.length)} unit test file(s) from the records (${String(selection.recorded)} recorded, ${String(selection.unrecorded.length)} without a record)`,
+        ...selection.files,
+      ].join('\n')
+
+/** `vitest run` over what was selected, inheriting the terminal, so a reader sees the run itself. */
+const run = (input: { readonly root: string; readonly selection: Selection }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const files = input.selection._tag === 'Selected' ? [...input.selection.files] : []
+      const handle = yield* spawner.spawn(
+        ChildProcess.make('node', [path.join(input.root, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit', ...files], {
+          cwd: input.root,
+          stdin: 'inherit',
+          stdout: 'inherit',
+          stderr: 'inherit',
+        }),
+      )
+      return Number(yield* handle.exitCode)
+    }),
+  )
+
+const program = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const flags = yield* options(yield* (yield* Stdio.Stdio).args)
+  if (flags.help) return yield* Console.log(usage)
+  const root = path.resolve(import.meta.dirname, '../..')
+  // A jj workspace has no git working copy for Vitest's own provider to read, and `@-` is the change it would look for.
+  const base =
+    flags.base ??
+    ((yield* Config.String('MAOCODE_TEST_SELECT_BASE').pipe(Config.withDefault(''))) || undefined) ??
+    (Option.getOrElse(yield* Effect.option(fs.exists(path.join(root, '.jj'))), () => false) ? '@-' : 'HEAD')
+  const selection = yield* select({ base, cwd: root })
+  yield* Console.log(flags.json ? JSON.stringify(selection) : summary(selection))
+  if (flags.run) yield* (yield* Host).setExitCode(yield* run({ root, selection }))
+})
+
+/** One line naming what went wrong, one naming the recovery; both errors report themselves, so the runtime prints once. */
+const reported = (error: TestSelectFailed | UsageError) => Effect.andThen(Console.error(`${error.message}\n${error.hint}`), Effect.fail(error))
+
+NodeRuntime.runMain(
+  program.pipe(
+    Effect.catchTag('TestSelectFailed', reported),
+    Effect.catchTag('UsageError', reported),
+    Effect.provide(Layer.mergeAll(NodeServices.layer, layerNode)),
+  ),
+)
