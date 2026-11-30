@@ -73,7 +73,13 @@ const styles = {
   age: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   /**
    * The evidence a row carries: it wraps inside the row, and past a few lines it scrolls in its own block, never with
-   * the page (`apps/web/DESIGN.md`, "Phone" 4).
+   * the page (`apps/web/DESIGN.md`, "Phone" 4). `overscroll-behavior: contain` is what keeps `End` and `Home` inside it.
+   *
+   * A block that overflows is a scroll region the browser hands a tab stop to — and one that fits is skipped, which is
+   * exactly the rule this row wants: a short row adds nothing to tab order but its decisions. A stop is only usable when
+   * it is named, so the well is a `group` labelled by its row's title (`partId` and the view below): a reader hears which
+   * notification they are in before they scroll it. The reading keys move the evidence alone; no key decides anything,
+   * because the two buttons the row carries stay the only way to answer it.
    */
   evidence: css.class({
     margin: 0,
@@ -87,6 +93,12 @@ const styles = {
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   touch: css.class({ phone: { minHeight: '44px', minWidth: '44px' } }),
 }
+
+/**
+ * The one id a row's parts share: an inbox id is data (it may hold anything a producer chose), so it is folded into the
+ * characters an HTML id allows before the well can name the title it belongs to.
+ */
+const partId = (item: InboxItem, part: string) => `inbox-${part}-${item.id.replace(/[^\w-]/gu, '-')}`
 
 /**
  * What a row asks of the person reading it: one word, taken from the kind, never from `needsYou` — a failed run needs
@@ -226,7 +238,7 @@ export const NotificationInboxNoDeps = Definition.make({
                   .class(styles.headLine)
                   .children(
                     h.span.attr('data-part', 'mark').attr('aria-hidden', 'true').class(styles.mark).class(marks[item.kind]),
-                    h.span.attr('data-part', 'title').class(styles.title).children(item.title),
+                    h.span.attr('id', partId(item, 'title')).attr('data-part', 'title').class(styles.title).children(item.title),
                   ),
                 h.div
                   .attr('data-part', 'meta')
@@ -239,7 +251,14 @@ export const NotificationInboxNoDeps = Definition.make({
                       .children(Format.relativeTime({ now, at: item.createdAt })),
                   ),
               ),
-            h.p.attr('data-part', 'evidence').class(styles.evidence).children(bodyFor(item, actions)),
+            // The evidence is a scroll well of its own, named by the row it belongs to: a reader tabbing through a phone's
+            // inbox hears which notification they are reading before they scroll it.
+            h.p
+              .attr('data-part', 'evidence')
+              .attr('role', 'group')
+              .attr('aria-labelledby', partId(item, 'title'))
+              .class(styles.evidence)
+              .children(bodyFor(item, actions)),
             // Only the decisions the row carries as data: a surface never invents an answer for it.
             actions.length === 0
               ? []
