@@ -9,6 +9,7 @@ import { SqlClient } from 'effect/sql'
 import { childSettled } from './child-settled.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
 import { agentChildren, agentDelegate, type Child, type ChildStatus, DelegationFailure, DelegationRefused, delegationReport, operations } from './contracts.ts'
+import { firstModelResponse, makeStagger, type StaggerOptions } from './stagger.ts'
 import { subagentsPanel } from './ui-metadata.ts'
 
 export interface DelegationOptions {
@@ -17,13 +18,14 @@ export interface DelegationOptions {
   /** Children one thread may have unreported at once. Default 6. */
   readonly maxChildren?: number
   /**
-   * Wait between starting two children of one `agent.delegate` call, so their first model calls do not all race the
-   * provider's prompt cache at the same instant: the first child starts the prefix, the next ones read it warm. Default
-   * 3000; 0 turns it off. Only a batch of two or more is spaced; a singleton never waits. The wait is interruptible: a
-   * cancelled `agent.delegate` stops it, forgets the children it never started (they no longer count against
-   * `maxChildren`), and the children already started keep their trigger and report.
+   * How the children of one `agent.delegate` call are spaced: the first starts at once and each next one as soon as the
+   * previous one's first model response arrived, so the provider has cached the batch's prefix by then and every later
+   * sibling reads it warm. Bounded by `maxWaitMs`, and on by default (it saves tokens and spends none). Only a batch of
+   * two or more is spaced; a singleton never waits. The wait is interruptible: a cancelled `agent.delegate` stops it,
+   * forgets the children it never started (they no longer count against `maxChildren`), and the children already started
+   * keep their trigger and report.
    */
-  readonly staggerMillis?: number
+  readonly stagger?: StaggerOptions
   /**
    * Describe every child that settled to its coordinator as a `child-settled` entry on `agent.context.inject`, so the
    * coordinator's next model step reads that the child finished without polling `agent.children`. Default false: it adds
@@ -129,7 +131,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       const maxDepth = options.maxDepth ?? 2
       const maxChildren = options.maxChildren ?? 6
-      const staggerMillis = Math.max(0, options.staggerMillis ?? 3_000)
+      const stagger = yield* makeStagger(options.stagger)
       const injectSettled = options.injectSettled ?? false
       const handbackAdvice = options.handbackAdvice ?? 'off'
       const storage = (what: string) => (cause: unknown) =>
@@ -259,12 +261,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const trigger = yield* kernel.invoke(triggersCreate, triggerSpec(runIds)).pipe(Effect.mapError(failure('triggers.create')))
           yield* sql`UPDATE delegations SET trigger_id = ${trigger.id} WHERE ${sql.in('run_id', runIds)}`.pipe(Effect.mapError(storage('record delegation')))
           const starts = Effect.gen(function* () {
+            // The child whose first model response the batch is waiting for before it starts the next one.
+            let previous: string | undefined
             // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast starts with a stagger
-            for (const [index, entry] of pending.entries()) {
-              // Children start in task order, one `staggerMillis` after the previous: the first pays the cold prefix and every
-              // later sibling reads that same cache entry warm. A singleton (index 0 only) never waits.
-              if (index > 0 && staggerMillis > 0) yield* Effect.sleep(`${staggerMillis} millis`)
+            for (const entry of pending) {
+              // Children start in task order: the first pays the cold prefix, and every later sibling starts once the
+              // previous child's first model response is in, so it reads that same cache entry warm. A singleton never
+              // waits; `maxWaitMs` releases a sibling when the response is slower than the window.
+              if (previous !== undefined) {
+                yield* stagger.waitFor(previous)
+                yield* stagger.forget(previous)
+              }
               const child = entry.child
+              yield* stagger.track(child.runId)
               yield* kernel
                 .invokeEncoded('agent.run', {
                   threadId: child.threadId,
@@ -287,7 +296,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   // A cancel lands between starts, never inside one: a run is either recorded as started or never asked for.
                   Effect.uninterruptible,
                 )
+              const started = children.at(-1)
+              if (started === undefined) continue
+              // An `agent.run` that chose its own run id is tracked under that one: the batch reads the response it sends.
+              if (started.runId !== child.runId) {
+                yield* stagger.forget(child.runId)
+                yield* stagger.track(started.runId)
+              }
+              previous = started.runId
             }
+            if (previous !== undefined) yield* stagger.forget(previous)
           })
           // A batch cancelled or failed mid-way: no run will report for the children that never started, so their rows go
           // (an unreported row holds a maxChildren slot forever) and the trigger watches only the runs that did start.
@@ -497,6 +515,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),
+        // Releases a batch: a child's first model response is what makes its prefix a warm cache entry for its siblings.
+        firstModelResponse(stagger),
         // Off by default: it adds prompt bytes where `delegation.report` already carries the same results.
         ...(injectSettled ? [childSettled({ sql, result: lastResult })] : []),
         // Its panel: one coordinator thread's children, with Open (that child's thread) and Stop (its run, behind a
