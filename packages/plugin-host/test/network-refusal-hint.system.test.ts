@@ -13,7 +13,11 @@ layer(platform, { excludeTestServices: true })('network refusal', it => {
         const wrapper = path.join(root, 'unshare')
         yield* fs.copyFile(path.join(import.meta.dirname, '../../host/test/fixtures/fake-unshare.sh'), wrapper)
         yield* fs.chmod(wrapper, 0o755)
-        const { host } = yield* isolatedWorkspace({ id: 'refused-hint', grant: emptyGrant, isolation: { network: { denyWrapper: [wrapper, '--user', '--map-root-user', '--net'] } } })
+        const { host } = yield* isolatedWorkspace({
+          id: 'refused-hint',
+          grant: emptyGrant,
+          isolation: { network: { denyWrapper: [wrapper, '--user', '--map-root-user', '--net'] } },
+        })
         const outcome = yield* expectTag(yield* host.reload, 'Kept')
         assert.include(outcome.reason, 'cannot create a user namespace here')
         assert.include(outcome.reason, 'apparmor_restrict_unprivileged_userns')

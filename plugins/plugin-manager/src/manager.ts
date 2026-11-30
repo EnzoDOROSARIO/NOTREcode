@@ -1,4 +1,4 @@
-import { denyNetworkWrapper, Host } from '@maocode/host'
+import { Host, resolveNetworkWrapper } from '@maocode/host'
 import type { ConformanceReport } from '@maocode/conformance/report'
 import { type GenerationInfo, Kernel, type KernelShape } from '@maocode/kernel'
 import {
@@ -1058,7 +1058,8 @@ export const makeManager = (options: ManagerOptions) =>
       const collected = yield* collect
       const network = collected.config.plugins.isolationNetwork
       const host = yield* Host
-      const wrapper = network.denyWrapper === null ? yield* denyNetworkWrapper(host.platform) : Option.some(network.denyWrapper)
+      const resolved = network.denyWrapper === null ? yield* resolveNetworkWrapper(host.platform) : { _tag: 'Wrapped' as const, prefix: network.denyWrapper }
+      const wrapper = resolved._tag === 'Wrapped' ? Option.some(resolved.prefix) : Option.none<ReadonlyArray<string>>()
       const program = Option.getOrElse(wrapper, (): ReadonlyArray<string> => [])[0]
       const present = program !== undefined && (!path.isAbsolute(program) || (yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))))
       const lacking = collected.known.filter(known => {
@@ -1077,12 +1078,16 @@ export const makeManager = (options: ManagerOptions) =>
       }
       return {
         sandbox: present ? 'available' : 'unavailable',
-        detail: present ? wrapper.pipe(Option.getOrElse((): ReadonlyArray<string> => [])).join(' ') : `no network sandbox was found for ${host.platform}`,
+        detail: present
+          ? wrapper.pipe(Option.getOrElse((): ReadonlyArray<string> => [])).join(' ')
+          : resolved._tag === 'Refused' && !network.allowUnenforced
+            ? resolved.refusal.reason
+            : `no network sandbox was found for ${host.platform}`,
         allowUnenforced: network.allowUnenforced,
         refused,
         ok,
         choices: ok ? [] : [...refused, 'allowUnenforced'],
-        hint: isolationHint(),
+        hint: resolved._tag === 'Refused' && !network.allowUnenforced ? `${resolved.refusal.hint} ${isolationHint()}` : isolationHint(),
       } satisfies IsolationStatus
     })
 

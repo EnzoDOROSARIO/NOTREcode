@@ -124,4 +124,6 @@ export const resolveNetworkWrapper = Effect.fn('network-deny wrapper resolve')(f
 })
 
 export const denyNetworkWrapper = (platform: string, candidates?: ReadonlyArray<ReadonlyArray<string>>) =>
-  Effect.map(resolveNetworkWrapper(platform, candidates), resolved => resolved._tag === 'Wrapped' ? Option.some(resolved.prefix) : Option.none<ReadonlyArray<string>>())
+  Effect.map(resolveNetworkWrapper(platform, candidates), resolved =>
+    resolved._tag === 'Wrapped' ? Option.some(resolved.prefix) : Option.none<ReadonlyArray<string>>(),
+  )

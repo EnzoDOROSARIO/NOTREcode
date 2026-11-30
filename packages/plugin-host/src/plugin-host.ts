@@ -18,8 +18,8 @@ import {
   Stream,
   SubscriptionRef,
 } from 'effect'
-import { denyNetworkWrapper, Host, unshareName } from '@maocode/host'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Host, type NetworkSandboxRefused, probeNetworkWrapper, refusedWrapper, resolveNetworkWrapper, unshareName } from '@maocode/host'
+import { ChildProcessSpawner } from 'effect/process'
 import * as Digest from 'effect/crypto/Digest'
 import { importClosure } from './closure.ts'
 import { type PluginEvent, pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
@@ -109,9 +109,6 @@ export interface IsolationOptions {
   /** How children not granted `net` lose the network; see the README's isolation section. */
   readonly network?: IsolationNetwork
 }
-
-/** What a host with a `unshare` that exists but cannot create a user namespace reports, probe or switch. */
-const unshareRefusedReason = 'unshare cannot create a user namespace here (unprivileged user namespaces are restricted)'
 
 export interface IsolationNetwork {
   /** Command prefix that denies the network to the command after it. Absent or null: `denyNetworkWrapper` for this platform. */
@@ -325,17 +322,18 @@ export const makePluginHost = (options: PluginHostOptions) =>
 
     const networkDenial = (network: IsolationNetwork) =>
       Effect.gen(function* () {
-        const spawnerHere = Option.getOrThrow(spawner)
         const allowUnenforced = network.allowUnenforced ?? false
         const configured = network.denyWrapper
         const unconfigured = configured === undefined || configured === null
-        // A host whose sandbox exists and still cannot run is rare and platform-specific: the GitHub runner restricts
-        // unprivileged user namespaces, so `unshare` fails there and macOS's `sandbox-exec` works. Tests that assert what
-        // such a host does set `MAOCODE_TEST_NETWORK_SANDBOX=refused` instead of wrapping a fake binary in every fixture.
+        const unavailable = (refusal: NetworkSandboxRefused) =>
+          ({ _tag: 'Unavailable', reason: refusal.reason, hint: refusal.hint, allowUnenforced }) satisfies NetworkDenial
         if (unconfigured && (yield* host.env)['MAOCODE_TEST_NETWORK_SANDBOX'] === 'refused')
-          return { _tag: 'Unavailable', reason: unshareRefusedReason, allowUnenforced } satisfies NetworkDenial
-        const prefix = unconfigured ? yield* denyNetworkWrapper(host.platform).pipe(Effect.provideService(FileSystem.FileSystem, fs)) : Option.some(configured)
-        const [program, ...rest] = Option.getOrElse(prefix, () => [])
+          return unavailable(refusedWrapper(unshareName, 'MAOCODE_TEST_NETWORK_SANDBOX=refused'))
+        const resolved = unconfigured
+          ? yield* resolveNetworkWrapper(host.platform).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+          : { _tag: 'Wrapped' as const, prefix: configured }
+        if (resolved._tag === 'Refused') return unavailable(resolved.refusal)
+        const [program, ...rest] = resolved._tag === 'Wrapped' ? resolved.prefix : []
         if (program === undefined)
           return {
             _tag: 'Unavailable',
@@ -346,21 +344,9 @@ export const makePluginHost = (options: PluginHostOptions) =>
           } satisfies NetworkDenial
         if (path.isAbsolute(program) && !(yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))))
           return { _tag: 'Unavailable', reason: `the network-deny wrapper ${program} does not exist`, allowUnenforced } satisfies NetworkDenial
-        // Existing is not working: Linux's `unshare --user` exists everywhere and still fails with "unshare: write failed
-        // /proc/self/uid_map: Operation not permitted" wherever unprivileged user namespaces are restricted (Ubuntu 23.10+
-        // AppArmor, the GitHub Actions runner). Probing it here refuses honestly instead of failing every isolated plugin.
-        if (path.basename(program) === unshareName) {
-          const ran = Effect.scoped(
-            Effect.flatMap(spawnerHere.spawn(ChildProcess.make(program, [...rest, 'true'], { stdin: 'ignore' })), child => child.exitCode),
-          ).pipe(Effect.orElseSucceed(() => 'spawn failed'))
-          const outcome = yield* Effect.timeoutOption(ran, '5 seconds')
-          // Zero is the only answer that keeps the wrapper: a refusal writes why to stderr and exits 1.
-          if (!(Option.isSome(outcome) && Number(outcome.value) === 0))
-            return {
-              _tag: 'Unavailable',
-              reason: unshareRefusedReason,
-              allowUnenforced,
-            } satisfies NetworkDenial
+        if (!unconfigured) {
+          const refusal = yield* probeNetworkWrapper([program, ...rest])
+          if (Option.isSome(refusal)) return unavailable(refusal.value)
         }
         return { _tag: 'Wrapped', prefix: [program, ...rest] } satisfies NetworkDenial
       })

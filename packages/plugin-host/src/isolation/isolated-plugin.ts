@@ -64,7 +64,7 @@ export interface IsolationSettings {
 export type NetworkDenial =
   | { readonly _tag: 'Wrapped'; readonly prefix: readonly [string, ...Array<string>] }
   /** No wrapper here; `allowUnenforced` runs the child with the network anyway, otherwise it is refused. */
-  | { readonly _tag: 'Unavailable'; readonly reason: string; readonly allowUnenforced: boolean }
+  | { readonly _tag: 'Unavailable'; readonly reason: string; readonly hint?: string; readonly allowUnenforced: boolean }
 
 interface RunContext {
   /** `around`'s `next` or `impl`'s `previous`, encoded in and out. */
@@ -122,7 +122,9 @@ const commandFor = (options: { readonly settings: IsolationSettings; readonly ro
     return yield* new IsolatedPluginFault({
       plugin: options.plugin,
       reason: `it is not granted network access and this host cannot take it away: ${denial.reason}`,
-      hint: `Grant it the network (mao plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
+      hint:
+        denial.hint ??
+        `Grant it the network (mao plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
     })
   })
 

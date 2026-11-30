@@ -221,7 +221,7 @@ layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('isolated 
         const { host } = yield* isolatedWorkspace({ id: 'refused-wrap', grant: emptyGrant, isolation: { network: { denyWrapper: [refused] } } })
         const outcome = yield* expectTag(yield* host.reload, 'Kept')
         assert.include(outcome.reason, 'not granted network access')
-        assert.include(outcome.reason, 'unshare cannot create a user namespace here')
+        assert.include(outcome.reason, 'cannot create a user namespace here')
         assert.include(outcome.reason, 'allowUnenforced', 'the reason carries the recovery hint')
       }),
     ),
