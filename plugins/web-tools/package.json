@@ -9,7 +9,8 @@
     "./contracts": "./src/contracts.ts",
     "./config": "./src/config.ts",
     "./markdown": "./src/html-markdown.ts",
-    "./address-guard": "./src/address-guard.ts"
+    "./address-guard": "./src/address-guard.ts",
+    "./pinned-lookup": "./src/pinned-lookup.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

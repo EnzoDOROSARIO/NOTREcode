@@ -112,6 +112,10 @@ const redirectStatuses = new Set([301, 302, 303, 307, 308])
 /**
  * One bounded download: redirects followed by hand so every hop passes the guard, then `content-length` first and a
  * stream that fails past `maxBytes`, all under one deadline.
+ *
+ * `http` is the client the guard's answer was built for. The runtime passes one whose resolver dials the address the
+ * guard approved (`pinnedHttp`), so a name that answers public to the guard and private to the dial is refused instead
+ * of connected; a host with no resolver keeps the platform client's guard-then-fetch order.
  */
 const fetchUrl = (options: {
   readonly url: URL

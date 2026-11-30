@@ -5,6 +5,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { runsFork, runsPrune, runsStorage } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage'
 import { allowListOf, checkUrl } from '@maocode/web-tools/address-guard'
+import { guardedLookup, type NodeLookup } from '@maocode/web-tools/pinned-lookup'
 import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Result, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
@@ -55,6 +56,12 @@ export interface ArtifactsPluginOptions extends ArtifactsOptions {
   readonly localParticipant?: Participant | undefined
   /** Name resolution for the URL address guard. Without DNS, non-allowlisted hostnames are refused. */
   readonly dns?: Layer.Layer<Dns.Dns> | undefined
+  /**
+   * Builds the HTTP client a URL source downloads through, dialing the address the guard approved instead of resolving
+   * the name a second time. The Node runtime passes the `node:http` client with `guardedLookup`, built from this
+   * plugin's own `allowHosts`; a host with no resolver leaves it out and keeps the guard-then-fetch order.
+   */
+  readonly pinnedHttp?: ((lookup: NodeLookup) => Layer.Layer<HttpClient.HttpClient>) | undefined
   /** Resolves the `store: 's3'` and `store: 'r2'` credential references. Given by the runtime's Secrets; those stores fail setup without it. */
   readonly resolveSecret?: ResolveSecret | undefined
 }
@@ -279,6 +286,13 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const handles = makeHandles({ key: yield* Effect.orDie(Mac.key(Mac.hmacSha256, keyBytes)), mac })
       const dns = options.dns === undefined ? yield* Effect.serviceOption(Dns.Dns) : Option.some(Context.get(yield* Layer.build(options.dns), Dns.Dns))
       const allow = allowListOf(settings.allowHosts)
+      // The URL download dials what the guard approved: the pin resolves through the same `Dns` instance the guard used
+      // and answers with a checked address, so a rebinding name cannot hand the socket an address nobody validated. The
+      // store keeps the generation's own client; only the guarded download changes.
+      const sourceHttp =
+        options.pinnedHttp !== undefined && Option.isSome(dns)
+          ? Context.get(yield* Layer.build(options.pinnedHttp(guardedLookup({ allow, dns: dns.value }))), HttpClient.HttpClient)
+          : http
       const guardUrl = (url: URL) =>
         !settings.allowPrivateUrls &&
         Option.isNone(dns) &&
@@ -385,7 +399,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           maxBytes: settings.maxBytes,
           localSource,
           guardUrl,
-          http,
+          http: sourceHttp,
           maxRedirects: settings.maxRedirects,
           fetchTimeoutSeconds: settings.fetchTimeoutSeconds,
         })

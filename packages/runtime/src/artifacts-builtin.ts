@@ -24,6 +24,9 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
     manifest: { name: 'Artifacts', requires: { plugins: ['threads'] }, capabilities: { operations: ['artifacts.*'], permissions: ['fs', 'net'] } },
     load: async config => {
       const { artifactsPlugin } = await loadPlugin('@maocode/artifacts')
+      // A Node host can dial the address the guard approved (`node:http` with a guarded resolver); a host without one
+      // keeps the guard-then-fetch order of the platform client.
+      const { layerNodeHttpOptions } = await import('@effect/platform-node/NodeHttpClient')
       return [
         definePlugin({
           id: 'artifacts',
@@ -43,6 +46,8 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
               // Only the installation's own identity reads `path` sources anywhere; token, relay and MCP callers are remote.
               localParticipant: (yield* RuntimeConfig).participant,
               dns: nodeDns,
+              // The guarded download dials the address `nodeDns` resolved for the guard, never a second answer.
+              pinnedHttp: lookup => layerNodeHttpOptions({ lookup }),
               // `store: 'r2'` keeps its credentials as references; they resolve here, server-side, never in config.
               resolveSecret: ref => secrets.resolve(ref),
             }).setup
