@@ -70,7 +70,7 @@ const pack: PackSummary = {
   readme: null,
 }
 
-const loaded = (plugins: ReadonlyArray<PluginSummary>, v1Ui: ReadonlyArray<string> = []) => PluginManagerMessage.Loaded({ plugins, packs: [pack], v1Ui })
+const loaded = (plugins: ReadonlyArray<PluginSummary>) => PluginManagerMessage.Loaded({ plugins, packs: [pack] })
 
 const openedRow = HtmlLocator.role('button', { name: 'Greeter details' })
 const times = Locator.attr('id', 'plugin-config-times')
@@ -95,19 +95,6 @@ describe('Settings › Plugins on Effect UI', () => {
         .resolve(LoadPlugins, loaded([summary({ id: 'inbox', status: 'disabled' }), summary({ id: 'tracing', status: 'disabled' })]))
         .expect(Locator.attr('data-plugin', 'inbox'))
         .toHaveAttribute('data-status', 'disabled')
-    }),
-  )
-
-  it.effect('scene: a plugin whose UI module is on the removed v1 API says its UI no longer loads, with the guide that moves it to v2', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
-      s.resolve(LoadPlugins, loaded([summary({ id: 'inbox' }), summary({ id: 'legacy-panel' })], ['legacy-panel']))
-        .expect(Locator.attr('data-v1-ui', 'legacy-panel'))
-        .toHaveText('UI no longer loads: it uses the removed v1 UI API · Move it to v2')
-        .expect(HtmlLocator.role('link', { name: 'Move it to v2' }))
-        .toHaveAttribute('href', 'https://github.com/astahmer/maocode/blob/main/docs/guide/plugin-author.md#4b-user-interface-panels-and-slots')
-        .expect(Locator.attr('data-v1-ui', 'inbox'))
-        .toBeAbsent()
     }),
   )
 

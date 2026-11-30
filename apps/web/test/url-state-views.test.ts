@@ -135,7 +135,7 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the plugin search and the plugin sheet Settings › Plugins has open', () =>
     Effect.gen(function* () {
       const manager = yield* Story.make(PluginManagerNoDeps, {})
-      manager.resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [], v1Ui: [] }))
+      manager.resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [] }))
       manager.send(PluginManagerMessage.Typed({ value: 'git' }))
       assert.include(search(), 'pluginsQ=git')
       manager
@@ -154,7 +154,7 @@ describe('a view writes the choice it owns to the URL', () => {
       globalThis.history.replaceState(null, '', '/?pluginsQ=git&plugin=goals')
       const reloaded = yield* Story.make(PluginManagerNoDeps, {})
       reloaded
-        .resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [], v1Ui: [] }))
+        .resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [] }))
         .resolve(LoadPluginDetail, PluginManagerMessage.Failed({ message: 'Disconnected: retry' }))
       assert.strictEqual(reloaded.model.query, 'git')
       assert.strictEqual(reloaded.model.selected, 'goals')

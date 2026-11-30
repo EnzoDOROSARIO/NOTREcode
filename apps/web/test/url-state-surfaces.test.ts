@@ -237,7 +237,7 @@ const plugins = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(PluginManagerNoDeps, {})
-        panel = panel.resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [], v1Ui: [] }))
+        panel = panel.resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [] }))
         choose = () => {
           panel = panel.send(PluginManagerMessage.Typed({ value: 'git' }))
         }

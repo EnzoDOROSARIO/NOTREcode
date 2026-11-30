@@ -21,7 +21,6 @@ import {
   pluginsList,
   pluginsRemove,
 } from '@maocode/plugin-manager/contracts'
-import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -41,7 +40,7 @@ import { type Shape, SettingShape } from './setting-shape.ts'
  * UI on the new generation itself) (`plans/30-effect-ui.md`, phase 1).
  */
 export const PluginManagerMessage = UiSchema.TaggedEnum({
-  Loaded: { plugins: Schema.Array(PluginSummary), packs: Schema.Array(PackSummary), v1Ui: Schema.Array(Schema.String) },
+  Loaded: { plugins: Schema.Array(PluginSummary), packs: Schema.Array(PackSummary) },
   Typed: { value: Schema.String },
   Toggled: { id: Schema.String, enabled: Schema.Boolean },
   Opened: { id: Schema.String },
@@ -102,17 +101,6 @@ const changeNotice = (verb: string, files: ReadonlyArray<FileChange>, generation
   ].join(' · ')
 }
 
-/**
- * The plugins whose UI is a `Module` on the removed v1 plugin UI API (no `version: 2`): the page refuses it when it
- * loads, and the list says so with the guide that moves it to the plugin UI API v2.
- */
-const v1UiPlugins = (contributions: ReadonlyArray<UiContribution>): ReadonlyArray<string> => [
-  ...new Set(contributions.filter(entry => entry.source._tag === 'Module' && entry.source.version !== 2).map(entry => entry.plugin)),
-]
-
-/** The guide section a v1 module's author follows to move it to the plugin UI API v2. */
-const migrationGuide = 'https://github.com/astahmer/maocode/blob/main/docs/guide/plugin-author.md#4b-user-interface-panels-and-slots'
-
 const failed = (error: unknown) => Effect.succeed(PluginManagerMessage.Failed({ message: describeError(error) }))
 
 export class LoadPlugins extends Command.Service<LoadPlugins>()('plugin-manager-island/LoadPlugins', {
@@ -124,8 +112,8 @@ export class LoadPlugins extends Command.Service<LoadPlugins>()('plugin-manager-
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        Effect.all([client.invoke(pluginsList, {}), client.invoke(packsList, {}), client.invoke(uiContributions, {})], { concurrency: 'unbounded' }).pipe(
-          Effect.map(([plugins, packs, contributions]) => PluginManagerMessage.Loaded({ plugins, packs, v1Ui: v1UiPlugins(contributions) })),
+        Effect.all([client.invoke(pluginsList, {}), client.invoke(packsList, {})], { concurrency: 'unbounded' }).pipe(
+          Effect.map(([plugins, packs]) => PluginManagerMessage.Loaded({ plugins, packs })),
           Effect.catch(failed),
         )
     }),
@@ -323,8 +311,6 @@ type ManagerService = LoadPlugins | LoadPluginDetail | SetPluginEnabled | Config
 const PluginManagerModel = Schema.Struct({
   plugins: Schema.Array(PluginSummary),
   packs: Schema.Array(PackSummary),
-  /** The plugins whose UI uses the removed v1 plugin UI API, so it no longer loads. */
-  v1Ui: Schema.Array(Schema.String),
   query: Schema.String,
   /** The plugin whose info sheet is open; `''` shows the list. */
   selected: Schema.String,
@@ -502,8 +488,6 @@ const styles = {
   text: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, gap: 0.25 }),
   name: css.class({ fontSize: 'md', fontWeight: 'medium' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  v1: css.class({ color: 'warning-ink', fontSize: 'xs' }),
-  v1Link: css.class({ color: 'inherit', textDecoration: 'underline', phone: { display: 'inline-flex', alignItems: 'center', minHeight: '44px' } }),
   switch: css.class({
     flex: 'none',
     width: '18px',
@@ -623,17 +607,6 @@ const switchView = PluginManagerDef.fragment((h, model: PluginManagerModel, plug
     .on('click', () => PluginManagerMessage.Toggled({ id: plugin.id, enabled: plugin.status === 'disabled' })),
 )
 
-/** "Its UI no longer loads", with the guide that moves the plugin to v2: on its row and in its sheet. */
-const v1Notice = PluginManagerDef.fragment((h, id: string) =>
-  h.span
-    .class(styles.v1)
-    .attr('data-v1-ui', id)
-    .children(
-      'UI no longer loads: it uses the removed v1 UI API · ',
-      h.a.attr('href', migrationGuide).attr('target', '_blank').attr('rel', 'noreferrer').class(styles.v1Link).children('Move it to v2'),
-    ),
-)
-
 const rowView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin: PluginSummary) =>
   h.li
     .key(plugin.id)
@@ -667,7 +640,6 @@ const rowView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin:
                     .filter(part => part !== '')
                     .join(' · '),
                 ),
-              ...(model.v1Ui.includes(plugin.id) ? [v1Notice(h, plugin.id)] : []),
             ),
         ),
       switchView(h, model, plugin),
@@ -1017,7 +989,6 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
         ),
       detail.missing.map(requirement => h.p.class(styles.warning).attr('role', 'alert').children(`Needs ${requirement.id}: ${requirement.fix}`)),
       detail.diagnostics.map(line => h.p.class(styles.warning).children(line)),
-      model.v1Ui.includes(detail.id) ? v1Notice(h, detail.id) : [],
       detail.steps.length === 0
         ? []
         : h.section
@@ -1067,7 +1038,6 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     return $.set({
       plugins: [],
       packs: [],
-      v1Ui: [],
       query: PageUrl.read().pluginsQ,
       selected: opened,
       detail: null,
@@ -1088,7 +1058,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     }).run(LoadPlugins.make(), ...(opened === '' ? [] : [LoadPluginDetail.make({ id: opened })]))
   },
   update: {
-    Loaded: ($, { plugins, packs, v1Ui }) => $.evolve({ plugins, packs, v1Ui, busy: false }),
+    Loaded: ($, { plugins, packs }) => $.evolve({ plugins, packs, busy: false }),
     Typed: ($, { value }) => {
       PageUrl.write({ pluginsQ: value.trim() === '' ? null : value })
       return $.evolve({ query: value })
