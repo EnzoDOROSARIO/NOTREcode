@@ -1,6 +1,6 @@
 import type { CliSyntax } from '@maocode/cli-plugin'
 import type { ContributedValues } from './contributed.ts'
-import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
+import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
 import { Config, Effect, Option, Schema } from 'effect'
 import { Argument, Flag } from 'effect/cli'
 import { cliErrors } from './errors.ts'

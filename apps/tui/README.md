@@ -220,7 +220,7 @@ After moving the theme onto the shared tokens (2026-11-26), the TUI still draws 
 
 ## Palette operations
 
-An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@maocode/mcp/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `mao <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Rows rank by what was typed: an exact label first, then labels starting with it, then labels containing it, then fuzzy matches on label and detail (`rankByLabel` in [src/app/fuzzy.ts](src/app/fuzzy.ts)), so `runs.kinds` picks `runs.kinds` and not a longer fuzzy hit such as `runs.diffRecords`. Proof: [test/operations.test.ts](test/operations.test.ts).
+An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@maocode/runtime-contracts/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `mao <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Rows rank by what was typed: an exact label first, then labels starting with it, then labels containing it, then fuzzy matches on label and detail (`rankByLabel` in [src/app/fuzzy.ts](src/app/fuzzy.ts)), so `runs.kinds` picks `runs.kinds` and not a longer fuzzy hit such as `runs.diffRecords`. Proof: [test/operations.test.ts](test/operations.test.ts).
 
 ## Hook for `mao tui`
 

@@ -4,7 +4,7 @@ import type { ExposedOperation } from './manifest.ts'
 import { jsonShape, summaryOf } from './description.ts'
 import type { CliVerdict } from '@maocode/runtime-contracts/cli-naming'
 import { kebab } from '@maocode/runtime-contracts/kebab'
-import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
+import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
 
 /** One positional argument of a generated command. */
 interface PositionalSpec {

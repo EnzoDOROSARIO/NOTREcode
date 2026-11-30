@@ -11,7 +11,7 @@ import { ContentHash } from '@maocode/kernel/hash'
 import { exposedPlan } from '../src/exposed/plan.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { generatedInput } from '../src/exposed/call.ts'
-import { fieldsOf } from '@maocode/mcp/schema-fields'
+import { fieldsOf } from '@maocode/runtime-contracts/schema-fields'
 import { type CliResult, recordOutput, runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
 
 const exposed = (operation: string, inputSchema: Schema.Json, extra: Partial<ExposedOperation> = {}): ExposedOperation => ({

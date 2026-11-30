@@ -7,7 +7,7 @@ import type { CliRequirements } from '../runtime.ts'
 import type { SharedRuntimeShape } from '../shared-runtime.ts'
 import { jsonShape, summaryOf } from './description.ts'
 import type { GeneratedCommand } from './plan.ts'
-import type { FieldSpec } from '@maocode/mcp/schema-fields'
+import type { FieldSpec } from '@maocode/runtime-contracts/schema-fields'
 
 /** The generated commands one `mao` invocation parses with (empty: only the hand-written tree). */
 export interface Generated {

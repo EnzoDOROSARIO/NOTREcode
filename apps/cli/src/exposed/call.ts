@@ -15,7 +15,7 @@ import { readInput } from '../stdin.ts'
 import { version } from '../version.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from './narrow.ts'
 import type { GeneratedCommand } from './plan.ts'
-import type { FieldSpec } from '@maocode/mcp/schema-fields'
+import type { FieldSpec } from '@maocode/runtime-contracts/schema-fields'
 
 const InputObject = Schema.Record(Schema.String, Schema.Unknown)
 type InputObject = typeof InputObject.Type

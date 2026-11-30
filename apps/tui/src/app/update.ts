@@ -1,7 +1,7 @@
 import type { AgentEvent } from '@maocode/agent-loop/contracts'
 import { InboxActions } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
+import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
 import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
@@ -665,7 +665,7 @@ type SkeletonValue = string | number | boolean | ReadonlyArray<never> | Record<s
 
 /**
  * The operation's input as JSON to edit, prefilled from its schema with the fields the CLI flags and the web form come
- * from (`@maocode/mcp/schema-fields`): each required field with an empty value of its type, the destructive opt-in set,
+ * from (`@maocode/runtime-contracts/schema-fields`): each required field with an empty value of its type, the destructive opt-in set,
  * and the thread in hand in the field that names it (`thread`, `threadId`) — a form never asks for an id the sidebar
  * already shows.
  */

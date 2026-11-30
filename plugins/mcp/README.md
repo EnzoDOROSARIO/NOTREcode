@@ -79,7 +79,7 @@ A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
 { _tag: 'Tool', operation: 'runs.kinds', render: { _tag: 'Text', lines: [{ each: '', lines: ['{kind}\t{description}'], empty: 'no run kind registered' }] } }
 ```
 
-[src/schema-fields.ts](src/schema-fields.ts) (`@maocode/mcp/schema-fields`) derives the fields of an input JSON Schema
+[packages/runtime-contracts/src/schema-fields.ts](../../packages/runtime-contracts/src/schema-fields.ts) (`@maocode/runtime-contracts/schema-fields`) derives the fields of an input JSON Schema
 (scalars, choices, repeated arrays, dotted nested objects, JSON for the rest, the destructive opt-in): the CLI's flags,
 the web palette's form and the TUI's prefilled input all come from it.
 

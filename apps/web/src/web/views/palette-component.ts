@@ -1,6 +1,6 @@
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import type { FieldSpec } from '@maocode/mcp/schema-fields'
+import type { FieldSpec } from '@maocode/runtime-contracts/schema-fields'
 import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
 import { Duration, Effect, Schema } from 'effect'
 import { classes, inlineError, truncate } from '../design/common.ts'

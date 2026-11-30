@@ -63,9 +63,7 @@ describe('web bundle budget', () => {
           initialModules.filter(
             id =>
               /\/views\/(palette-tools-body|draft-component|draft-sync)\.ts$/u.test(id) ||
-              /\/plugins\/(mcp\/src\/(render|schema-fields)|plugin-manager\/src\/contracts|config\/src\/contracts|backlog\/src\/contracts|drafts\/src\/contracts)\.ts$/u.test(
-                id,
-              ) ||
+              /\/(packages\/runtime-contracts\/src\/(render|schema-fields)|plugins\/(plugin-manager|config|backlog|drafts)\/src\/contracts)\.ts$/u.test(id) ||
               /\/node_modules\/(yjs|lib0)\//u.test(id),
           ),
           [],

@@ -1333,6 +1333,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../storage
