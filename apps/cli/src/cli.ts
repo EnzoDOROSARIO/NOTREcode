@@ -1399,6 +1399,10 @@ const root = {
     Argument.withDescription('With -p: the prompt (- or omitted: read stdin). On a terminal: the first REPL message.'),
   ),
   print: Flag.Boolean('print').pipe(Flag.withAlias('p'), Flag.withDefault(false), Flag.withDescription('Headless: run one turn and print the result.')),
+  detach: Flag.Boolean('detach').pipe(
+    Flag.withDefault(false),
+    Flag.withDescription('With -p: submit the turn to the running shared server and exit, printing the thread id (`mao serve` starts one).'),
+  ),
   outputFormat: Flag.Literals('output-format', outputFormats).pipe(Flag.withDefault('text'), Flag.withDescription('-p output: text | json | stream-json.')),
   continueLast: Flag.Boolean('continue').pipe(
     Flag.withAlias('c'),
@@ -1450,6 +1454,7 @@ const defaultInterface = Effect.gen(function* () {
 const rootHandler = (config: {
   readonly prompt: Option.Option<string>
   readonly print: boolean
+  readonly detach: boolean
   readonly outputFormat: (typeof outputFormats)[number]
   readonly continueLast: boolean
   readonly resume: Option.Option<string>
@@ -1469,12 +1474,19 @@ const rootHandler = (config: {
         'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
         'invalid_value',
       )
+    if (config.detach && !config.print)
+      return yield* cliErrors.failure(
+        '--detach only applies to a one-shot prompt',
+        'Run `mao -p "<prompt>" --detach`; `mao` on its own opens the REPL.',
+        'invalid_value',
+      )
     if (config.print)
       return yield* run(
         () => import('./commands/headless.ts'),
         module =>
           module.runHeadless({
             prompt,
+            detach: config.detach,
             outputFormat: config.outputFormat,
             continueLast: config.continueLast,
             resume: Option.getOrUndefined(config.resume),

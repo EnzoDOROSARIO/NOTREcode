@@ -31,6 +31,8 @@ export interface HeadlessOptions {
   readonly agent: string | undefined
   readonly model: string | undefined
   readonly yes: boolean
+  /** Hand the one turn to the running shared server and exit instead of running it in this process (`--detach`). */
+  readonly detach: boolean
   /** Sets the thread's approval mode (`approvals.setMode`) before the turn. */
   readonly permissionMode: PermissionMode | undefined
   readonly workspace: boolean
@@ -204,6 +206,17 @@ export const runHeadless = (options: HeadlessOptions) => {
     return Effect.fail(cliErrors.failure('--workspace creates a workspace with a new thread', 'Drop -c/--resume, or drop --workspace.', 'invalid_value'))
   return Effect.gen(function* () {
     const prompt = yield* readPrompt(options.prompt)
+    // `--detach`: the turn outlives this command, so it needs no runtime here, only the server's door (`shared-server/detach.ts`).
+    if (options.detach) {
+      const detached = yield* Effect.promise(() => import('../shared-server/detach.ts'))
+      return yield* detached.detachTurn({
+        prompt,
+        thread: options.resume,
+        continueLast: options.continueLast,
+        agent: options.agent,
+        model: options.model,
+      })
+    }
     const schema = options.jsonSchema === undefined ? undefined : yield* loadSchema(options.jsonSchema)
     return yield* withCliRuntime(
       ({ kernel, project }) =>
