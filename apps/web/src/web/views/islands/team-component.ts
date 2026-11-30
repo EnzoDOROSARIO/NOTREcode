@@ -18,6 +18,7 @@ import {
   teamRemove,
   teamVisibility,
 } from '@maocode/team/contracts'
+import { PluginUrl } from '@maocode/web-plugin/url'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -30,9 +31,10 @@ import { PageUrl } from '../../url-state.ts'
 
 /**
  * The Team panel (`plans/team-space.md`, chunk E): the signed roster with its roles, the threads of every teammate this
- * installation may see (`team.feed`), their comments, the level that shows a thread or its project, and the invite code
- * a teammate pastes. An installation may hold several teams, so the panel picks one (`?team=`, the choice a link
- * carries); a row says when someone watches it now, and a pasted team link joins one through `team.join`. An Effect UI
+ * installation may see (`team.feed`), their comments, the level that shows a thread or its project, and the one invite
+ * link a teammate pastes. An installation may hold several teams, so the panel picks one (`p.team.picked`, its own
+ * parameter, the choice a link carries); a row says when someone watches it now, and a pasted team link joins one
+ * through `team.join`. An Effect UI
  * island (`effect-ui/island.ts`): it reads and writes through `team.*` on the page's connection, opens a feed row's
  * thread through the island's one upward event, and never sees a transcript.
  */
@@ -41,13 +43,19 @@ import { PageUrl } from '../../url-state.ts'
 const threadKind = 'thread'
 
 /**
- * The owner's did a team id carries: `mao://<owner key>/team/<uuid>` holds the key without its `did:key:` prefix
- * (`federation/resources.ts`), so the creator's row reads as the owner, not a member.
+ * `mao://<owner key>/team/<uuid>` split in two: the owner's key as the id holds it (no `did:key:` prefix,
+ * `federation/resources.ts`) and the team's uuid, which is what an invite link is written from.
  */
-const ownerOf = (team: string): string => {
-  const key = team.split('/')[2] ?? ''
-  return key.startsWith('did:key:') ? key : `did:key:${key}`
+const partsOf = (team: string) => {
+  const [owner = '', , id = ''] = team.replace(/^mao:\/\//u, '').split('/')
+  return { owner: owner.replace(/^did:key:/u, ''), id }
 }
+
+/**
+ * The owner's did a team id carries: `mao://<owner key>/team/<uuid>` holds the key without its `did:key:` prefix, so
+ * the creator's row reads as the owner, not a member.
+ */
+const ownerOf = (team: string): string => `did:key:${partsOf(team).owner}`
 
 /** The run state of a feed row, in one phrase: what the owner's installation is doing right now. */
 const runOf = (row: TeamFeedRow): string => (row.run === null ? 'idle' : `running · ${row.run.status}`)
@@ -73,6 +81,33 @@ const parseLink = (text: string): { readonly url: string; readonly code: string 
   return { url, code }
 }
 
+/**
+ * The two parameters this panel owns, declared once (`PluginUrl.declare`, namespaced `p.team.<name>`): the team it shows
+ * and the teammate whose rows it keeps. They are the island's own, not the page's, so a Team panel never has to agree
+ * with the page — or with another panel — on a page-global name.
+ */
+const TeamUrlParams = PluginUrl.declare({ picked: Schema.String, owner: Schema.String })
+
+/** What the address bar carries for this panel: the team it shows and the owner whose rows it keeps, `''` for none. */
+const urlParamsOf = () => {
+  const carried = PluginUrl.read({ plugin: 'team', params: TeamUrlParams, search: PageUrl.search() })
+  return { picked: carried['picked'] ?? '', owner: carried['owner'] ?? '' }
+}
+
+/** Writes the pick: a default is no parameter at all, so a link carries only what a person chose. */
+const writeUrl = (values: { readonly picked?: string; readonly owner?: string }): void => {
+  PageUrl.write(PluginUrl.patch({ plugin: 'team', values }))
+}
+
+/**
+ * The invite link a teammate pastes into "Join with a link": the team's id, the address this installation answers at
+ * (`at`) and the single-use code (`#code`). The code alone joined nothing: `team.join` needs the owner's address with it.
+ */
+const inviteLink = (invited: { readonly team: string; readonly code: string }, served: string): string => {
+  const { owner, id } = partsOf(invited.team)
+  return `mao://${owner}/team/${id}?at=${served}#code=${invited.code}`
+}
+
 const TeamVisibilityLevel = Schema.Literals(['private', 'team', 'steerable'])
 
 const Invite = Schema.Struct({ team: Schema.String, code: Schema.String, expiresAt: Schema.Int })
@@ -86,9 +121,10 @@ export const TeamMessage = UiSchema.TaggedEnum({
     problems: Schema.Array(TeamFeedProblem),
   },
   Invited: { team: Schema.String, code: Schema.String, expiresAt: Schema.Int },
-  Copied: { code: Schema.String },
+  /** The whole invite link, which is what a teammate pastes: the team, this installation's address and the code. */
+  Copied: { link: Schema.String },
   ClickedInvite: { team: Schema.String },
-  ClickedCopy: { code: Schema.String },
+  ClickedCopy: { link: Schema.String },
   ClickedFilter: { owner: Schema.String },
   /** The team the panel shows: several teams per installation, one open at a time (`?team=`). */
   ClickedTeam: { team: Schema.String },
@@ -176,18 +212,18 @@ export class JoinWithLink extends Command.Service<JoinWithLink>()('team-island/J
   )
 }
 
-/** The code onto the clipboard, for pasting in chat. */
+/** The invite link onto the clipboard, for pasting in chat: the whole line "Join with a link" accepts. */
 export class CopyCode extends Command.Service<CopyCode>()('team-island/CopyCode', {
-  args: { code: Schema.String },
+  args: { link: Schema.String },
   success: TeamMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(({ code }: { readonly code: string }): Effect.Effect<TeamMessage> =>
-      copyText(code).pipe(
+    Effect.succeed(({ link }: { readonly link: string }): Effect.Effect<TeamMessage> =>
+      copyText(link).pipe(
         Effect.flatMap(copied =>
           copied
-            ? Effect.succeed<TeamMessage>(TeamMessage.Copied({ code }))
-            : Effect.succeed<TeamMessage>(TeamMessage.Failed({ message: 'Could not copy the invite code — select it and copy it by hand.' })),
+            ? Effect.succeed<TeamMessage>(TeamMessage.Copied({ link }))
+            : Effect.succeed<TeamMessage>(TeamMessage.Failed({ message: 'Could not copy the invite link — select it and copy it by hand.' })),
         ),
       ),
     ),
@@ -324,7 +360,8 @@ const styles = {
   /** Who watches a row right now: a dot and a count, never the names. */
   watching: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   dot: css.class({ display: 'inline-block', width: '8px', height: '8px', borderRadius: 'full', backgroundColor: 'accent', flexShrink: 0 }),
-  join: css.class({
+  /** A link line a person pastes or copies: the block wraps on a phone, so the button keeps its own row. */
+  paste: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
@@ -345,9 +382,9 @@ const TeamModel = Schema.Struct({
   commentsOf: Schema.String,
   comments: Schema.Array(TeamComment),
   draft: Schema.String,
-  /** The owner whose rows are shown; `''` means every teammate. */
+  /** The owner whose rows are shown (`p.team.owner`); `''` means every teammate. */
   filter: Schema.String,
-  /** The team the panel shows (`?team=`); `''` means the first one this installation is in. */
+  /** The team the panel shows (`p.team.picked`); `''` means the first one this installation is in. */
   selected: Schema.String,
   /** What sits in the join field, unparsed. */
   link: Schema.String,
@@ -484,17 +521,7 @@ const teamView = TeamDef.fragment((h, model: TeamModel, team: TeamView) =>
           )
         : [],
       model.invite !== null && model.invite.team === team.signed.roster.team
-        ? h.div
-            .attr('data-invite-code', model.invite.code)
-            .class(styles.actions)
-            .children(
-              h.span.class(styles.facts).children(`Paste it to your teammate before ${moment(model.invite.expiresAt)}.`),
-              h.input.attr('readonly', '').attr('aria-label', 'Invite code').value(model.invite.code).class(styles.code),
-              Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedCopy({ code: model.invite.code }) })
-                .attr('data-action', 'copy-code')
-                .class(buttonClasses.secondarySm)
-                .children('Copy'),
-            )
+        ? inviteView(h, { link: inviteLink(model.invite, PageUrl.served()), expiresAt: model.invite.expiresAt })
         : [],
     ),
 )
@@ -574,11 +601,33 @@ const watchingView = (h: H, row: TeamRow) =>
           .children(h.span.class(styles.dot).attr('aria-hidden', 'true'), `${row.watchers} watching`),
       ]
 
+/**
+ * The invite as the one line a teammate pastes: the whole link (team, this installation's address and the code) is what
+ * "Join with a link" accepts, so the code alone is never what is copied. The address is the page's own, so the hint says
+ * which address the teammate will call.
+ */
+const inviteView = (h: H, invite: { readonly link: string; readonly expiresAt: number }) =>
+  h.div
+    .attr('data-invite-code', invite.link)
+    .class(styles.paste)
+    .children(
+      h.span.class(styles.facts).children(`Paste it to your teammate before ${moment(invite.expiresAt)}.`),
+      h.input.attr('readonly', '').attr('aria-label', 'Invite link').value(invite.link).class(styles.code),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedCopy({ link: invite.link }) })
+          .attr('data-action', 'copy-code')
+          .class(buttonClasses.secondarySm)
+          .children('Copy'),
+      ),
+      // The address is this page's own: the teammate calls it, so it has to be one they reach.
+      h.p.class(settingsNote).children('The link names the address this page answers at: copy it from the address your teammate reaches you at.'),
+    )
+
 /** The link a teammate sent, and the one button that joins it: `team.join` answers the roster the owner signed. */
 const joinView = (h: H, model: TeamModel) =>
   h.div
     .attr('data-join', '')
-    .class(styles.join)
+    .class(styles.paste)
     .children(
       h.label.class(styles.comment).children(
         'Join with a link',
@@ -613,8 +662,9 @@ const shownOf = (teams: ReadonlyArray<TeamView>, selected: string): TeamView | u
   teams.find(candidate => candidate.signed.roster.team === selected) ?? teams[0]
 
 export const TeamNoDeps = TeamDef.make({
-  init: $ =>
-    $.set({
+  init: $ => {
+    const url = urlParamsOf()
+    return $.set({
       teams: [],
       rows: [],
       problems: [],
@@ -622,30 +672,35 @@ export const TeamNoDeps = TeamDef.make({
       commentsOf: '',
       comments: [],
       draft: '',
-      filter: PageUrl.read().teamOwner,
-      selected: PageUrl.read().team,
+      filter: url.owner,
+      selected: url.picked,
       link: '',
       pending: null,
       copied: '',
       notice: '',
       error: '',
       busy: false,
-    }).run(LoadTeam.make()),
+    }).run(LoadTeam.make())
+  },
   update: {
     Loaded: ($, { teams, rows, problems }) => $.evolve({ teams, rows, problems, busy: false, error: '' }),
     Invited: ($, { team, code, expiresAt }) =>
       $.evolve({ invite: { team, code, expiresAt }, busy: false, error: '', notice: 'Invite code minted: it works once and is shown here only.' }),
-    Copied: ($, { code }) => $.evolve({ copied: code, notice: 'Invite code copied.' }),
+    Copied: ($, { link }) => $.evolve({ copied: link, notice: 'Invite link copied.' }),
     ClickedInvite: ($, { team }) => $.evolve({ busy: true, error: '', notice: '' }).run(InviteCode.make({ team })),
-    ClickedCopy: ($, { code }) => $.run(CopyCode.make({ code })),
+    ClickedCopy: ($, { link }) => $.run(CopyCode.make({ link })),
     ClickedFilter: ($, { owner }) => {
-      PageUrl.write({ teamOwner: owner === '' ? null : owner })
+      writeUrl({ owner })
       return $.evolve({ filter: owner })
     },
-    FilteredByUrl: ($, { owner }) => $.evolve({ filter: owner, selected: PageUrl.read().team }),
+    FilteredByUrl: ($, { owner }) => {
+      const url = urlParamsOf()
+      return $.evolve({ filter: owner, selected: url.picked })
+    },
+    // A team's rows are its own: the owner the previous team was narrowed to is cleared, or the new one looks empty.
     ClickedTeam: ($, { team }) => {
-      PageUrl.write({ team })
-      return $.evolve({ selected: team })
+      writeUrl({ picked: team, owner: '' })
+      return $.evolve({ selected: team, filter: '' })
     },
     Linked: ($, { text }) => $.evolve({ link: text, error: '' }),
     Joining: $ => {
@@ -655,7 +710,7 @@ export const TeamNoDeps = TeamDef.make({
     },
     // A join opens the team it landed in, so the panel shows the roster that just arrived, and the link keeps it.
     Joined: ($, { team, name }) => {
-      PageUrl.write({ team })
+      writeUrl({ picked: team })
       return $.evolve({ busy: false, link: '', selected: team, notice: `Joined ${name}.` }).run(LoadTeam.make())
     },
     // The one upward event an island has: the shell opens the row's thread in its own panel.
@@ -694,7 +749,7 @@ export const TeamNoDeps = TeamDef.make({
       'teamUrl',
       typeof window === 'undefined'
         ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => TeamMessage.FilteredByUrl({ owner: PageUrl.read().teamOwner }))),
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => TeamMessage.FilteredByUrl({ owner: urlParamsOf().owner }))),
     ),
   ],
   view: (h, model) => {
