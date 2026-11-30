@@ -55,7 +55,7 @@ On by default (`mao plugins disable presence` turns it off). The entry cost is o
 
 ## UI: the watching chip
 
-A `SlotItem` in `thread.header.actions` (`contributeUi`), source `ui/watching.js`: a Foldkit module on the plugin UI API, served by `serveUiFolder` through `ui.module`. The slot passes `{ threadId }`; `init` sends `presence.watch { via: 'web', session }` (a random session per chip, so two tabs are two leases of one person), and each answer schedules the next heartbeat after `heartbeatMillis`. Each answer is the whole view, so the chip needs no subscription. Alone on a thread it renders nothing; otherwise up to three initials avatars, `+N`, and "N watching" in a 44 px button whose list names each watcher with kind, channel and "away 20s" when stale. Max 92 vw wide on a phone.
+A `SlotItem` in `thread.header.actions` (`contributeUi`), source `ui/watching.js`: an Effect UI module on the plugin UI API v2, served by `serveUiFolder` through `ui.module`. The slot passes `{ threadId }`; `init` sends `presence.watch { via: 'web', session }` (a random session per chip, so two tabs are two leases of one person), and each answer schedules the next heartbeat after `heartbeatMillis`. Each answer is the whole view, so the chip needs no subscription. Alone on a thread it renders nothing; otherwise up to three initials avatars, `+N`, and "N watching" in a 44 px button whose list names each watcher with kind, channel and "away 20s" when stale. Max 92 vw wide on a phone.
 
 ## Tests
 

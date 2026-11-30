@@ -87,8 +87,8 @@ empty environment) and read files.
 6. **Deterministic output.** Sorted everywhere, scratch paths scrubbed to `<home>`, and Shiki's per-line 500 ms
    tokenizing limit turned off (`astro.config.mjs`): on a loaded machine it cut highlighting short and two builds
    differed. Two builds of the same content now write the same bytes, search index included.
-7. **The profile builder is plain DOM, not Foldkit.** It is a docs island with no app shell, server state or routing;
-   it imports only `profile-builder.ts` (no Effect), so the page stays small. The product UI rule (Foldkit) applies to
+7. **The profile builder is plain DOM, not Effect UI.** It is a docs island with no app shell, server state or routing;
+   it imports only `profile-builder.ts` (no Effect), so the page stays small. The product UI rule (Effect UI) applies to
    `apps/web`.
 8. **One page, two modes.** The static site cannot apply anything; `mao setup --web` serves the same build and only
    adds the API. The apply path is `config.import` / `profiles.import` / `profiles.use` through the kernel, so it

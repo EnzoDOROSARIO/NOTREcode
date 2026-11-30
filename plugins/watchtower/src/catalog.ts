@@ -1069,7 +1069,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 80,
     patterns: [/\bweb (ui|app|server)\b/i, /^serve\b/i, /\bapps\/web\b/i, /^web\b/i],
     curated: {
-      maocode: yes('Foldkit web UI (apps/web): threads, run control, plugins, palette, phone width, installable PWA (`public/manifest.webmanifest`, `sw.js`)'),
+      maocode: yes(
+        'Effect UI web UI (apps/web): threads, run control, plugins, palette, phone width, installable PWA (`public/manifest.webmanifest`, `sw.js`)',
+      ),
       t3code: yes('apps/web'),
       opencode: yes('packages/web, `serve`'),
       dsh: yes('DSH web GUI'),

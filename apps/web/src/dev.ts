@@ -150,7 +150,7 @@ export interface DevOptions {
 
 /**
  * One dev session: the runtime's server profile (threads, runs, usage, decisions, models, agent loop, the demo tool)
- * on the transport, and Vite for the Foldkit UI. The page reads the transport URL and its token from injected meta
+ * on the transport, and Vite for the Effect UI page. The page reads the transport URL and its token from injected meta
  * tags and connects directly: a Vite proxy logs a reset on every live reload and adds a hop.
  *
  * The installation lives under `.runtime/home` unless `--home` says otherwise, so the dev app never touches a real

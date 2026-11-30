@@ -146,15 +146,14 @@ export default definePlugin({
 
 1. **A panel kind** is a dockable view. The user opens it from any group's menu ("New Scratchpad"), as many times as
    they like; each instance keeps its own model and shares nothing with another tab of the same kind. `multiple: false`
-   makes it a singleton. A v1 body's `State` is also saved with the layout and checked against its Schema on restore; an
-   Effect UI island keeps its model in the page, so it starts fresh after a reload — keep what must outlive the page in
-   the kernel (an operation of your plugin), not in the model.
+   makes it a singleton. An Effect UI island keeps its model in the page, so it starts fresh after a reload — keep what
+   must outlive the page in the kernel (an operation of your plugin), not in the model.
 2. **A slot item** goes into a named place the shell draws: `thread.header.actions`, `thread.composer.accessories`,
    `timeline.card:<tool>` (under a tool row of that tool), `sidebar.sections`, `statusbar.items`, `settings.sections`
    (one Settings tab per item, titled by `title`) and `palette.actions`. Order items with `before` / `after` / `rank`.
 3. **The body** (`ui/note.js`) is a prebuilt ES module whose default export receives the plugin UI API and returns what
-   the page draws. The entry declares the version it is written for — `source: { _tag: 'Module', path: 'ui/note.js',
-   version: 2 }` — because the page has to know before it calls the factory whether to load Effect UI. The v2 API hands
+   the page draws. The entry declares the plugin UI API it is written for — `source: { _tag: 'Module', path: 'ui/note.js',
+   version: 2 }`, the only one there is; the page refuses a module without it before reading the file. The API hands
    over the namespaces the module draws with, since the module itself bundles no framework (it arrives over `data:`, so
    it cannot import one):
 
@@ -213,20 +212,11 @@ export default api => {
    api.ui.Command.Service()('scratchpad/Load', { args: {}, success: Message }) {}`, a `Load.toLayer(...)` whose function
    calls `api.invoke` or `api.params`, and `Component.provide([…])` on the component the factory returns.
 
-   **v1 is deprecated.** The page is Effect UI. A `Module` entry with no `version` still gets the v1 API —
-   `api.hosted({ State, Message, Input, init, update, render })`, `api.defineView`, `api.defineMessageUnion`,
-   `api.Command`, `api.Mount` — and the page draws that body through a v1 host it loads only for such a module, while
-   Settings › Plugins marks the plugin "uses the v1 UI API". The host goes away after a deprecation window
-   ([plans/31-deferred.md](../../plans/31-deferred.md#owner-delegated-decisions-2026-11-29)): declare `version: 2` and
-   answer `{ component, events }`. A module that still has to run on an older page answers both shapes; an older page has
-   no `api.version`:
-
-   ```js
-   export default api =>
-     api.version === 2
-       ? { component: Note(api), events: NoteEvents(api) }
-       : api.hosted({ /* … the same view on the v1 API … */ })
-   ```
+   **The v1 API is removed.** A `Module` entry without `version: 2` — a body that answers
+   `api.hosted({ State, Message, Input, init, update, render })` — no longer loads: its panel says the plugin's UI module
+   uses the removed v1 plugin UI API, and Settings › Plugins says the plugin's UI no longer loads, with a link here. Move
+   it by declaring `version: 2` on the entry and returning `{ component, events }` as above; the v1 `api.defineView`,
+   `api.defineMessageUnion`, `api.Command`, `api.Mount` and `api.hosted` are gone.
 
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
    a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input

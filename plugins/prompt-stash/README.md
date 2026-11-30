@@ -52,7 +52,7 @@ program.pipe(Effect.provide(node({ filename: 'maocode.sqlite' })), Effect.scoped
 ## Not migrated
 
 1. **Prompt history** (`prompt_history_search`): it reads `@dshfiles/session-search`'s derived index instead of storing a copy. Its maocode equivalent is a query over the threads/messages store, not state of this plugin; it is left out rather than vendoring a second index.
-2. **Client halves** (composer actions, the saved-prompt dialog, the local-library fallback and its migration machine, draft attachment retention): the maocode web UI is a Foldkit plugin placed by a Bundle. The operations are the whole data path a future Bundle needs.
+2. **Client halves** (composer actions, the saved-prompt dialog, the local-library fallback and its migration machine, draft attachment retention): the maocode web UI is an Effect UI plugin whose views are components. The operations are the whole data path a future component needs.
 3. **Settings** (`promptHistory`, `historyRetention`, `historyMaxChars`) configure the history read, which is not here. Only the library bounds are configuration (`PromptStashOptions`).
 
 ## Tests

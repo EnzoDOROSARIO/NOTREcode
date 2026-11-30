@@ -67,7 +67,7 @@ const clientRow = (pkg: DshPackage): ReadonlyArray<SkippedRow> =>
         kind: 'client',
         name: file.slice(pkg.root.length + 1),
         reason:
-          'React client half (DSH slots, settings pages, composer actions): not mounted. maocode web is Foldkit; React islands in a docklayout panel are not built (dsh-compat README, Gaps 1)',
+          'React client half (DSH slots, settings pages, composer actions): not mounted. maocode web is Effect UI; React islands in a docklayout panel are not built (dsh-compat README, Gaps 1)',
       },
     ],
   })

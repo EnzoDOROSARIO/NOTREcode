@@ -71,7 +71,7 @@ The notification names the participant id only. A token or `secret:` value never
 
 ## Web UI: the status-bar chip and the Clients panel
 
-Both are Foldkit modules on the plugin UI API v1 (the API presence's watching chip uses), served from this plugin's
+Both are Effect UI modules on the plugin UI API v2 (the API presence's watching chip uses), served from this plugin's
 `ui/` folder through `ui.module`:
 
 1. `ui/clients-chip.js` (`statusbar.items`): `<remote> remote · <activeTurns> running` while a remote session is

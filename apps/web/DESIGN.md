@@ -143,10 +143,8 @@ a control the user is about to press.
 | `contrast` | pure white / black, borders at full ink  | deep cobalt       | low vision, bright rooms: text reaches 7:1, not 4.5:1   |
 
 Status colors stay the default's (inks deepened in `contrast`). Every theme passes the same contrast checks
-(`packages/design/test/preset.test.ts` loops over every theme and scheme). The Foldkit Plus widgets repaint with every
-theme too: `src/web/foldkit-theme.ts` holds one knob set per theme (its accent and surface are the tokens above,
-converted to OKLCH), and the one sheet names each set under the same `data-theme` the preset reads, so a dialog, a tab
-and a switch are the theme's accent beside the views. `test/theme-tokens.test.ts` checks each set against the tokens.
+(`packages/design/test/preset.test.ts` loops over every theme and scheme), and `test/theme-tokens.test.ts` keeps raw
+color literals out of the web app.
 
 ## Radius and elevation
 
@@ -195,8 +193,8 @@ states; a view that needs another variant adds it there, not inline.
 | Input, textarea, select | one height per size, `bg-raised` + `border-strong`, 16 px text on a phone (no zoom)                                                                                                               | placeholder `fg-subtle`, focus ring, invalid (`danger` border + message below), disabled                                                                |
 | Checkbox / switch       | checkbox: native control with accent-color; switch (settings): `role=switch` button, 32 × 18 track in `accent` when on, the label row is the 32 px (44 phone) target                              | checked, focus, disabled                                                                                                                                |
 | Menu / popover          | `bg-raised`, `popover` elevation, `lg` radius, rows 32 (44 phone)                                                                                                                                 | highlighted row `bg-active`, checked mark, disabled                                                                                                     |
-| Dialog / sheet          | Foldkit Plus Dialog; sheet slides from the right on desktop, from the bottom on a phone                                                                                                           | open, leaving, focus trapped and returned                                                                                                               |
-| Tabs                    | Foldkit Plus Tabs; underline indicator in `fg`, labels `fg-muted` → `fg`                                                                                                                          | hover, selected, focus                                                                                                                                  |
+| Dialog / sheet          | `@effect/ui-kit` Dialog; sheet slides from the right on desktop, from the bottom on a phone                                                                                                       | open, leaving, focus trapped and returned                                                                                                               |
+| Tabs                    | `role=tablist` buttons; underline indicator in `fg`, labels `fg-muted` → `fg`                                                                                                                     | hover, selected, focus                                                                                                                                  |
 | Toast                   | bottom-right (bottom-center on a phone), `bg-inverse`                                                                                                                                             | enter/exit 200 ms, pause on hover                                                                                                                       |
 | Badge / chip            | neutral, accent, success, warning, danger; 20 tall, `xs` text                                                                                                                                     | —                                                                                                                                                       |
 | Kbd                     | mono `xs`, `bg-muted`, hairline, 4 radius                                                                                                                                                         | —                                                                                                                                                       |
@@ -210,7 +208,7 @@ states; a view that needs another variant adds it there, not inline.
 | Empty / loading / error | one title (`md` 500), one line, one action; loading is a skeleton row, not a spinner wall; error in `danger-subtle` with the recovery                                                             | —                                                                                                                                                       |
 | Four states             | unknown: the word, its `fg-subtle` mark and a Retry, never a blank box or a `0`; loading: `Ui.loadingRows` with `aria-busy`; empty: `Ui.emptyState`; failure: `Ui.errorNotice`                    | unknown, loading, empty, failure                                                                                                                        |
 
-| Tooltip | native `title` for now; a styled one waits for Foldkit Plus Tooltip | — |
+| Tooltip | native `title` for now | — |
 | Readout | the context meter: a 14 px ring filled to the share, the figure in mono `2xs` beside it; no border, a surface only on hover or open | low (accent), high (warning), full (danger) |
 | Model chip | ghost control: chip icon + model name in `sm`, truncates at 240 px (160 on a phone); not a mono pill | hover, open (`bg-active`) |
 

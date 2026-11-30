@@ -208,9 +208,8 @@ describe('web styles', () => {
       30_000,
     )
 
-    // The button classes are shared: a Foldkit view passes one to `attributes: { button: [h.Class(…)] }` and an Effect
-    // UI component uses one as its `class`, so both draw the same button. The extractor folds a `css.class` call into the
-    // one atomic stylesheet at build time, and its scan of the sources is what proves these classes fold at all: nothing
+    // The button classes are shared: every Effect UI component uses one as its `class`, so all draw the same button. The
+    // extractor folds a `css.class` call into the one atomic stylesheet at build time, and its scan of the sources is what proves these classes fold at all: nothing
     // imports them yet (each view's own migration chunk swaps its recipe for one), so no view would render broken to
     // show a call the extractor left unfolded — and a class it leaves unfolded ships no rule.
     it(

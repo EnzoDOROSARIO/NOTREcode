@@ -1,14 +1,11 @@
 import { css } from '@maocode/design/css'
 
 /**
- * The button as YumCSS classes, beside `ButtonStyles` (DESIGN.md, "Components"): the same variants, the same tokens, but
- * a plain class string instead of a Foldkit Plus recipe, so a Foldkit view (`attributes: { button: [h.Class(…)] }`) and
- * an Effect UI component (`class: buttonClasses.primarySm`) draw the same button while the UI moves. One entry per
- * `ButtonStyles` key; swapping a view's `style: ButtonStyles.x` for `h.Class(buttonClasses.x)` is the whole change.
+ * The button as YumCSS classes (DESIGN.md, "Components"): one plain class string per variant and size, which an Effect UI
+ * component uses as its `class` (`class: buttonClasses.primarySm`).
  *
- * Sizes follow what the recipe renders today (xs 24 / sm 28 / md 36), and the phone condition lifts every one to the
- * 44 px target. Nothing is imported from `ui/button.ts`: that module loads Foldkit Plus at module scope, and these
- * classes must not pull a framework into an Effect UI island's chunk, so the press treatment is declared here.
+ * Sizes are xs 24 / sm 28 / md 36, and the phone condition lifts every one to the 44 px target. The press treatment is
+ * declared here, so the classes pull no framework into a component's chunk.
  */
 const press = {
   transitionProperty: 'background-color, color, border-color, transform, opacity',
