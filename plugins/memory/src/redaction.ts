@@ -30,7 +30,7 @@ export interface RedactionResult {
 }
 
 /** Literals shorter than this would redact ordinary words. */
-export const minRedactionLiteralLength = 6
+const minRedactionLiteralLength = 6
 
 /**
  * Redacts caller-supplied literals, known credential shapes, bearer tokens, `key=value` assignments and tokenized
