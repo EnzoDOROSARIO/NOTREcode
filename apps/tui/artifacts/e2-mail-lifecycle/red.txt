@@ -1,0 +1,67 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90m/Users/astahmer/wt/ge18-dogfood-mail-times[39m
+
+[90mstdout[2m | apps/tui/test/mail-lifecycle.test.ts[2m > [22m[2mthe times a mail passed through its life[2m > [22m[2mnames queued and delivered in the detail, then read once a turn of its thread read it
+[22m[39m[08:24:59.683] ERROR (#1): Error [AssertionError]: the detail names when the message was accepted, in UTC: expected '┌─ threads 1 ──────────┐┌─ the parser…' to include 'queued 2026-11-30T07:24:59.586Z'
+    at [90m/Users/astahmer/wt/ge18-dogfood-mail-times/[39mapps/tui/test/mail-lifecycle.test.ts:85:16 {
+  actual: [32m'┌─ threads 1 ──────────┐┌─ the parser drops the last line ─────────────────────┐\n'[39m +
+    [32m'│/┌─ agents.mail ────────────────────────────────────────────────────────────┐ │\n'[39m +
+    [32m'│●│ delivered · local → thread:5607cc70-a14b-417a-bc6a-515e88774dc5          │ │\n'[39m +
+    [32m'│ │ message 554ecfee-2f73-4a2d-8472-f841836c24b7                             │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │ please triage the flaky test                                             │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │                                                                          │ │\n'[39m +
+    [32m'│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘\n'[39m +
+    [32m'│ └──────────────────────────────────────────────────────────────────────────┘─┐\n'[39m +
+    [32m'│                      ││                                                      │\n'[39m +
+    [32m'└──────────────────────┘└──────────────────────────────────────────────────────┘\n'[39m +
+    [32m' local  ✓ done  default · scripted/default  pair <lease>  esc back · ↑↓ scroll'[39m,
+  expected: [90mundefined[39m,
+  showDiff: [33mfalse[39m,
+  operator: [32m'strictEqual'[39m,
+  [cause]: [90mundefined[39m
+}
+
+ [31m❯[39m [30m[42m unit [49m[39m apps/tui/test/mail-lifecycle.test.ts [2m([22m[2m1 test[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 564[2mms[22m[39m
+   [31m❯[39m the times a mail passed through its life [2m(1)[22m
+[31m     [31m×[31m names queued and delivered in the detail, then read once a turn of its thread read it[39m[33m 563[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[42m unit [49m[39m apps/tui/test/mail-lifecycle.test.ts[2m > [22mthe times a mail passed through its life[2m > [22mnames queued and delivered in the detail, then read once a turn of its thread read it
+[31m[1mAssertionError[22m: the detail names when the message was accepted, in UTC: expected '┌─ threads 1 ──────────┐┌─ the parser…' to include 'queued 2026-11-30T07:24:59.586Z'[39m
+[36m [2m❯[22m apps/tui/test/mail-lifecycle.test.ts:[2m85:16[22m[39m
+    [90m 83|[39m         const before = yield* frameMatching(frames, inRead, 'the messa…
+    [90m 84|[39m
+    [90m 85|[39m         assert.include(before.text, `queued ${stamp(sent.createdAt)}`,…
+    [90m   |[39m                [31m^[39m
+    [90m 86|[39m         assert.include(before.text, `delivered ${stamp(sent.deliveredA…
+    [90m 87|[39m         assert.notMatch(before.text, /read \d{4}-\d{2}-\d{2}T\d{2}:\d{…
+[90m [2m❯[22m ~effect/Effect/successCont node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:[2m1498:28[22m[39m
+[90m [2m❯[22m ~effect/Effect/evaluate node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/core.ts:[2m586:30[22m[39m
+[90m [2m❯[22m FiberImpl.runLoop node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:[2m711:43[22m[39m
+[90m [2m❯[22m FiberImpl.evaluate node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:[2m637:23[22m[39m
+[90m [2m❯[22m FiberImpl.evaluate node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:[2m626:29[22m[39m
+[90m [2m❯[22m node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:[2m1226:17[22m[39m
+[90m [2m❯[22m Timeout._onTimeout node_modules/.pnpm/effect@4.1.5/node_modules/effect/src/internal/effect.ts:[2m6440:39[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m   Start at [22m 08:24:58
+[2m   Duration [22m 1.39s[2m (tests 49%, import 27%, transform 16%, setup 7%)[22m
+

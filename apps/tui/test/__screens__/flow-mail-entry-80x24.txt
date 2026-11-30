@@ -1,13 +1,12 @@
-┌─ threads 1 ──────────┐┌─ the parser drops the last line ────────── ↑ 3 ──────┐
+┌─ threads 1 ──────────┐┌─ the parser drops the last line ────────── ↑ 4 ──────┐
 │/┌─ agents.mail ────────────────────────────────────────────────────────────┐ │
 │ │ read · local → thread:<id>               │ │
 │ │ message <id>                             │ │
+│ │ queued <time>                                          │ │
+│ │ delivered <time>                                       │ │
+│ │ read <time>                                            │ │
 │ │                                                                          │ │
 │ │ please triage the flaky test                                             │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
@@ -21,4 +20,4 @@
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ✓ done  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
+ local  ✓ done  default · scripted/default  pair <lease>  esc back · ↑↓ scroll

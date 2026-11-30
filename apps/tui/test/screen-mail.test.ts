@@ -15,10 +15,14 @@ import { frameMatching } from './screen-frames.ts'
  * thread it lands in.
  */
 
-/** Mails are minted per run: the snapshots keep the frame's shape, with ids folded to `<id>`. */
+/**
+ * Mails are minted per run: the snapshots keep the frame's shape, with ids folded to `<id>` and the lifecycle stamps to
+ * `<time>` (the exact instants are asserted in `mail-lifecycle.test.ts`, which reads them from the mail itself).
+ */
 const clean = (text: string) =>
   text
     .replace(/●/gu, ' ')
+    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
     .replace(/[0-9a-f]{6,}[0-9a-f-]*…/gu, '<id>…')
 
@@ -114,10 +118,14 @@ describe('the mail screen', () => {
         assert.include(read.text, 'read', 'the prompt reached the message, so it is read')
         yield* snapshot('mail-read', read)
 
-        // Enter reads it: the body, the state, and the message it answers.
+        // Enter reads it: the body, the state, the message it answers, and when it passed each state of its life
+        // (`mail-lifecycle.test.ts` asserts the instants themselves; here the frame carries the shape).
         yield* term.press('return')
         const entry = yield* frameMatching(frames, seen => inRead(seen, 'read'), 'the message')
         assert.include(entry.text, mailBody, 'the body is the message, not an envelope')
+        for (const line of ['queued <time>', 'delivered <time>', 'read <time>']) {
+          assert.include(clean(entry.text), line, `the detail names ${line}`)
+        }
         yield* snapshot('mail-entry', entry)
 
         // `r` answers it through the form the operation declares, the original message already named.
