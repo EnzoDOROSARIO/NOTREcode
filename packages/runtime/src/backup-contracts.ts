@@ -8,7 +8,30 @@ export class BackupFailed extends Schema.TaggedError<BackupFailed>()('BackupFail
   hint: Schema.String,
 }) {}
 
-export const BackupFile = Schema.Struct({ path: Schema.String, bytes: Schema.Int, sha256: Schema.String })
+/**
+ * A manifest path is relative to the home (`home/…`) or the data directory (`data/…`), and a restore joins it onto
+ * that target: an absolute path or a `..` segment would place the file somewhere else entirely. The manifest decode
+ * refuses one, so a crafted archive fails with `ArchiveInvalid` before any target is planned. Both separators are
+ * read as separators, because a `path.join` on Windows resolves `home\\..\\x` too.
+ */
+const withinTarget = (path: string) => {
+  const prefix = /^(?:home|data)\//.exec(path)?.[0]
+  if (prefix === undefined) return false
+  const rest = path.slice(prefix.length)
+  return rest !== '' && rest.split(/[\\/]/).every(segment => segment !== '' && segment !== '.' && segment !== '..')
+}
+
+const BackupPath = Schema.String.pipe(
+  Schema.check(
+    Schema.makeFilter<string>(path =>
+      withinTarget(path)
+        ? undefined
+        : `${path} would be restored outside the home: a manifest path starts with \`home/\` or \`data/\` and has no \`..\` segment`,
+    ),
+  ),
+)
+
+export const BackupFile = Schema.Struct({ path: BackupPath, bytes: Schema.Int, sha256: Schema.String })
 export type BackupFile = typeof BackupFile.Type
 
 export const Skipped = Schema.Struct({ path: Schema.String, reason: Schema.String })
