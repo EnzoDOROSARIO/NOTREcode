@@ -143,14 +143,19 @@
     {
       "id": "polyfill-switch",
       "title": "Turn the browser polyfill on or off from Settings",
-      "summary": "The plugin contributes its polyfill switch as a page module in `settings.sections`, and the section disappears once the plugin is gone.",
+      "summary": "The plugin contributes its polyfill switch as an Effect UI island in `settings.sections`, and the section disappears once the plugin is gone.",
       "surfaces": ["web"],
       "operations": ["webmcp.page"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/webmcp/test/webmcp.test.ts",
-          "test": "the plugin contributes its polyfill switch as a page module in settings.sections, and nothing once it is gone"
+          "test": "the plugin contributes its polyfill switch as an island in settings.sections, and nothing once it is gone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/webmcp/test/ui.effect.test.ts",
+          "test": "a browser that has not opted in is offered the switch, and flipping it opts in"
         },
         {
           "kind": "screenshot",

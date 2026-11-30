@@ -12,19 +12,23 @@
     "./reads": "./src/reads.ts",
     "./polyfill": "./src/polyfill.ts",
     "./driver": "./src/driver.ts",
-    "./devtools": "./src/devtools.ts"
+    "./devtools": "./src/devtools.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/settings": "./src/ui/settings.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "@mcp-b/global": "6.2.0",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/kernel-test": "workspace:*",
-    "happy-dom": "catalog:"
+    "@maocode/kernel-test": "workspace:*"
   }
 }
