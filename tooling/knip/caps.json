@@ -9,7 +9,7 @@
   "deploy dependencies": 3,
   "deploy exports": 9,
   "deploy types": 1,
-  "docs exports": 11,
+  "docs exports": 3,
   "evals exports": 0,
   "evals types": 0,
   "packages/conformance devDependencies": 1,
