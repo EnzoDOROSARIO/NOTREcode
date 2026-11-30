@@ -19,9 +19,13 @@ const keyboardExit = `${esc}<u${esc}>4;0m`
 const enterSequence = (options: { readonly mouse: boolean }): string =>
   `${esc}?1049h${esc}?25l${esc}?2004h${keyboardEnter}${options.mouse ? `${esc}?1000h${esc}?1002h${esc}?1006h` : ''}${esc}2J`
 
-/** Undoes `enterSequence`: the shell gets its screen, cursor and modes back. */
+/**
+ * Undoes `enterSequence`: the shell gets its screen, cursor and modes back. The leading `?2026l` ends a synchronized
+ * update teardown did not open: a frame brackets itself in mode 2026 in one write, but a write that stopped between the
+ * two bytes leaves it open, and a terminal holds everything after it until the reset arrives.
+ */
 const exitSequence = (options: { readonly mouse: boolean }): string =>
-  `${keyboardExit}${options.mouse ? `${esc}?1006l${esc}?1002l${esc}?1000l` : ''}${esc}?2004l${esc}0m${esc}?25h${esc}?1049l`
+  `${esc}?2026l${keyboardExit}${options.mouse ? `${esc}?1006l${esc}?1002l${esc}?1000l` : ''}${esc}?2004l${esc}0m${esc}?25h${esc}?1049l`
 
 /** Unchanged cells shorter than this between two changed runs are rewritten instead of paying a cursor move. */
 const mergeGap = 4
