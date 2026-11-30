@@ -39,7 +39,7 @@ describe('palette operations', () => {
           yield* term.press('escape')
           yield* frames.until(seen => seen.model.overlay._tag === 'None')
 
-          // runs.kinds has a Text render: the result reads like `mao runs kinds`, not JSON.
+          // runs.kinds has a Table render: the result reads like `mao runs kinds`, not JSON.
           yield* term.press('ctrl+p')
           yield* frames.until(seen => seen.model.overlay._tag === 'Palette')
           yield* term.type('runs.kinds')
@@ -48,7 +48,8 @@ describe('palette operations', () => {
           yield* term.press('return')
           const result = yield* frames.until(seen => seen.model.overlay._tag === 'OpResult')
           const text = result.model.overlay._tag === 'OpResult' ? result.model.overlay.text : ''
-          assert.include(text, 'agent.turn\tOne native agent turn')
+          assert.match(text, /^KIND +DESCRIPTION$/mu)
+          assert.match(text, /^agent\.turn +One native agent turn/mu)
           assert.notInclude(text, '"kind"')
         }).pipe(Effect.scoped),
       // Boots a local runtime with the agent loop and the scripted model.
