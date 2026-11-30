@@ -328,8 +328,9 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           if (!options.thread.startsWith('mao://') || !options.participant.startsWith('did:key:') || operations.length === 0) return
           const kernel = yield* Kernel
           if (Option.isNone(yield* Effect.option(kernel.operation('capabilities.grant')))) return
-          // Renewing or narrowing a share revokes the capability it replaces first, so the wider one never outlives it.
-          yield* unsignShare({ thread: options.thread })
+          // Renewing or narrowing a share revokes the capability it replaces first, so the wider one never outlives it;
+          // it names the grantee, because the other peers' capabilities on the same thread stay live.
+          yield* unsignShare({ thread: options.thread, participant: options.participant })
           yield* kernel
             .invokeEncoded('capabilities.grant', {
               resource: options.thread,
