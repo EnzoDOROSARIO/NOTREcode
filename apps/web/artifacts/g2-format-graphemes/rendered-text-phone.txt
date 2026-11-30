@@ -1,0 +1,5 @@
+{
+  "sidebar": "",
+  "rowTitle": null,
+  "toolSummary": "printf 'graphemes ok\\\\n' # aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+}
