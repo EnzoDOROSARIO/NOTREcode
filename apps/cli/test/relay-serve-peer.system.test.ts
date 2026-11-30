@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
 import { serveRelay } from '@maocode/relay/node'
-import { Effect, FileSystem, Path, Queue, Stream } from 'effect'
+import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
@@ -16,6 +16,23 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  */
 
 const entry = new URL('../src/main.ts', import.meta.url)
+
+/** The one message B seeds: a phrase no other file, log line or relay frame carries by accident. */
+const marker = 'seeded on B, read from A over one relay'
+
+/** B is the person at the served installation, A the one reading: two participant ids only one side has. */
+const ownerOfB = 'owner-b'
+
+/** The slice of `mao threads messages --json` this test reads, decoded rather than asserted. */
+const Page = Schema.Struct({
+  messages: Schema.Array(
+    Schema.Struct({
+      thread: Schema.String,
+      author: Schema.Struct({ id: Schema.String }),
+      parts: Schema.Array(Schema.Struct({ _tag: Schema.String, text: Schema.optionalKey(Schema.String) })),
+    }),
+  ),
+})
 
 interface Installation {
   readonly home: string
@@ -128,16 +145,31 @@ const serve = (installation: Installation) =>
 
 describe('two real mao serve processes federate through one relay', () => {
   it.live(
-    'B publishes the relay address `relay status` prints, A pairs with it there and both list each other',
+    'B publishes the relay address `relay status` prints, A pairs with it there and reads the thread B shared',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-relay-serve-peer-' })
-        const relay = yield* serveRelay({})
-        const participant = { id: 'local', kind: 'human' }
-        const a = yield* installationOf({ root, name: 'a', relayUrl: relay.wsUrl, publicUrl: `http://127.0.0.1:${yield* freePort}`, port: yield* freePort, participant })
-        const b = yield* installationOf({ root, name: 'b', relayUrl: relay.wsUrl, publicUrl: `http://127.0.0.1:${yield* freePort}`, port: yield* freePort, participant })
+        /** Every frame the loopback relay forwarded, as the relay itself can read it. */
+        const frames: Array<{ readonly from: 'host' | 'client'; readonly text: string }> = []
+        const relay = yield* serveRelay({ tap: frame => frames.push(frame) })
+        const a = yield* installationOf({
+          root,
+          name: 'a',
+          relayUrl: relay.wsUrl,
+          publicUrl: `http://127.0.0.1:${yield* freePort}`,
+          port: yield* freePort,
+          participant: { id: 'local', kind: 'human' },
+        })
+        const b = yield* installationOf({
+          root,
+          name: 'b',
+          relayUrl: relay.wsUrl,
+          publicUrl: `http://127.0.0.1:${yield* freePort}`,
+          port: yield* freePort,
+          participant: { id: ownerOfB, kind: 'human' },
+        })
 
         // The address a serving installation behind NAT has to publish: `relay status` prints it before anything serves.
         const status = yield* mao({ installation: b, args: ['relay', 'status', '--json'] })
@@ -149,7 +181,7 @@ describe('two real mao serve processes federate through one relay', () => {
           JSON.stringify({
             server: { host: '127.0.0.1', port: b.port, tokens: [] },
             federation: { enabled: true, publicUrl: peerUrl },
-            participant,
+            participant: { id: ownerOfB, kind: 'human' },
             plugins: { builtin: { relay: { enabled: true, config: { url: relay.wsUrl } } } },
           }),
         )
@@ -170,8 +202,60 @@ describe('two real mao serve processes federate through one relay', () => {
         const listed = yield* mao({ installation: b, args: ['devices', 'list'] })
         assert.strictEqual(listed.exitCode, 0, listed.stderr)
         assert.include(listed.stdout, '\tlaptop-a\t')
+
+        // B's own record names the relay address, and nothing else: this installation published no direct URL.
+        const identityB = yield* mao({ installation: b, args: ['federation', 'id'] })
+        assert.strictEqual(identityB.exitCode, 0, identityB.stderr)
+        const [didB, recordUrlB] = identityB.stdout.trim().split('\n')
+        assert.match(didB ?? '', /^did:key:z[1-9A-HJ-NP-Za-km-z]+$/)
+        assert.strictEqual(recordUrlB, peerUrl, 'B publishes the relay address, not its loopback transport')
+
+        // The seeded resource: a thread on B, one message carrying a marker only B's store holds.
+        const created = yield* mao({ installation: b, args: ['threads', 'new', 'behind one relay'] })
+        assert.strictEqual(created.exitCode, 0, created.stderr)
+        const threadId = created.stdout.split('\n')[0] ?? assert.fail(created.stdout)
+        const sent = yield* mao({ installation: b, args: ['threads', 'send', threadId, marker] })
+        assert.strictEqual(sent.exitCode, 0, sent.stderr)
+
+        // A grants nothing to B; B grants A's participant a read of its thread, handed over as an invitation.
+        const ensured = yield* mao({ installation: a, args: ['ops', 'run', 'identities.ensure', '{"name":"local"}'] })
+        assert.strictEqual(ensured.exitCode, 0, ensured.stderr)
+        const participantOfA = /"did":\s*"([^"]+)"/.exec(ensured.stdout)?.[1] ?? assert.fail(ensured.stdout)
+        const shared = yield* mao({ installation: b, args: ['share', threadId, '--with', participantOfA] })
+        assert.strictEqual(shared.exitCode, 0, shared.stderr)
+        const invitation = shared.stdout.split('\n')[0] ?? assert.fail(shared.stdout)
+        const accepted = yield* mao({ installation: a, args: ['accept', invitation] })
+        assert.strictEqual(accepted.exitCode, 0, accepted.stderr)
+        const [resource, acceptedUrl] = accepted.stdout.trim().split('\n')
+        assert.match(resource ?? '', /^mao:\/\/[1-9A-HJ-NP-Za-km-z]+\/thread\/[0-9a-f-]{36}$/)
+        assert.strictEqual(acceptedUrl, peerUrl, 'the invitation A stored names the relay address it can reach')
+
+        // The read itself: A's own installation has no route to B, so this exchange only happens through the relay.
+        const framesBefore = frames.length
+        const clientsBefore = (yield* relay.connections).client
+        const read = yield* mao({ installation: a, args: ['threads', 'messages', resource ?? '', '--json'] })
+        assert.strictEqual(read.exitCode, 0, read.stderr)
+        const page = Schema.decodeUnknownSync(Schema.fromJsonString(Page))(read.stdout)
+        const messages = page.messages
+        assert.deepStrictEqual(
+          messages.map(message => [message.thread, message.author.id, message.parts]),
+          [[resource, ownerOfB, [{ _tag: 'Text', text: marker }]]],
+          "A reads B's seeded message under the resource id, written by B's own participant",
+        )
+        assert.isAbove(frames.length, framesBefore, 'the relay carried the exchange')
+        assert.isAbove((yield* relay.connections).client, clientsBefore, 'A opened a fresh relay channel to read it')
+        assert.isAbove(yield* relay.rooms, 0)
+        assert.notInclude(frames.map(frame => frame.text).join('\n'), marker, 'the relay forwards ciphertext only')
+
+        // A's side stays a reader: the resource is still hosted on B and A stored no thread of its own.
+        const resolved = yield* mao({ installation: a, args: ['ops', 'run', 'resources.resolve', JSON.stringify({ resource: resource ?? '' })] })
+        assert.strictEqual(resolved.exitCode, 0, resolved.stderr)
+        assert.match(resolved.stdout, /"_tag":\s*"Remote"/)
+        assert.include(resolved.stdout, didB ?? 'missing B did', 'A resolves the resource to B, not to a local copy')
+        const local = yield* mao({ installation: a, args: ['threads', 'show', threadId] })
+        assert.notStrictEqual(local.exitCode, 0, 'the read added no local copy of the thread')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Two `mao serve` processes from source, four CLI processes, each booting a runtime on its own home.
+    // Two `mao serve` processes from source and eight CLI processes, each booting a runtime on its own home (~45 s).
     120_000,
   )
 })
