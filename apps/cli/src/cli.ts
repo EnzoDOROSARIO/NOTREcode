@@ -735,7 +735,6 @@ const secrets = (generated: Generated) =>
     ),
   ).pipe(described('secrets'), generatedCommands.withGenerated(generated, 'secrets', secretVerbs))
 
-
 const portalLink = Argument.String('link').pipe(
   Argument.withDescription('The `mao-portal:…` link the owner installation printed (`mao portals link <id>` there).'),
 )
