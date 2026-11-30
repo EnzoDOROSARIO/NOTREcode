@@ -42,8 +42,8 @@ export interface LeakLookup {
   /** Pids present before this run started: another run's leftovers are not this run's leak. */
   readonly known?: ReadonlySet<number> | undefined
   /**
-   * Homes that appeared after this run started: a pid that names one leaked even while the directory still exists,
-   * because the run that made it is over and nothing it left should still be running.
+   * Directories that appeared after this run started: a pid that names one of them, or a home below one, leaked even
+   * while the directory still exists, because the run that made it is over and nothing it left should still be running.
    */
   readonly createdByRun?: ReadonlySet<string> | undefined
 }
@@ -55,23 +55,34 @@ export class TestLeakScanFailed extends Schema.TaggedError<TestLeakScanFailed>()
 }) {}
 
 const pathSeparator = /[\\/]/u
-const leadingSeparators = /^[\\/]+/u
 const processLine = /^\s*(\d+)\s+(.+?)\s*$/u
 const homeFlag = /--home(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/gu
 const prefixLiteral = /prefix:\s*['"`]([^'"`$]*)/gu
 
-const firstSegment = (child: string, parent: string): string | undefined => {
-  if (child === parent) return undefined
-  if (!child.startsWith(parent)) return undefined
-  const rest = child.slice(parent.length).replace(leadingSeparators, '')
-  return rest === '' ? undefined : rest.split(pathSeparator)[0]
+const pathSegments = (path: string): ReadonlyArray<string> => path.split(pathSeparator).filter(segment => segment !== '')
+
+/**
+ * True when `child` is `parent` or lies below it, comparing whole path segments: `/tmp-old` is not below `/tmp` however
+ * much text the two share, and a root spelled with either separator still matches.
+ */
+const isBelow = (child: string, parent: string): boolean => {
+  const below = pathSegments(parent)
+  const segments = pathSegments(child)
+  return segments.length >= below.length && below.every((segment, index) => segments[index] === segment)
 }
 
-const lastSegment = (child: string) =>
-  child
-    .split(pathSeparator)
-    .filter(segment => segment !== '')
-    .at(-1) ?? ''
+/** The first segment `child` adds below `parent`, and `undefined` when it adds none. */
+const firstSegment = (child: string, parent: string): string | undefined =>
+  isBelow(child, parent) ? pathSegments(child)[pathSegments(parent).length] : undefined
+
+/** True when `home` is a directory this run created, or sits below one: a live daemon names the `home` child of it. */
+const namedByRun = (created: ReadonlySet<string> | undefined, home: string): boolean => {
+  if (created === undefined) return false
+  for (const entry of created) if (isBelow(home, entry)) return true
+  return false
+}
+
+const lastSegment = (child: string) => pathSegments(child).at(-1) ?? ''
 
 const readText = (file: string) =>
   Effect.gen(function* () {
@@ -230,7 +241,7 @@ export class TestLeaks {
       if (lookup.known?.has(named.pid) === true) continue
       for (const home of TestLeaks.homesNamed(named.command)) {
         if (!TestLeaks.isTestTemporaryHome({ home, roots: lookup.roots, prefixes: lookup.prefixes })) continue
-        const createdByThisRun = lookup.createdByRun?.has(home) ?? false
+        const createdByThisRun = namedByRun(lookup.createdByRun, home)
         if (!createdByThisRun && !lookup.gone(home)) continue
         const key = `${named.pid}:${home}`
         if (seen.has(key)) continue
