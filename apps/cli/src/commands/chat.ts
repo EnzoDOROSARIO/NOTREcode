@@ -1,7 +1,7 @@
 import { runtimeInfo } from '@maocode/runtime'
 import { runsList } from '@maocode/runs/contracts'
 import { threadsCreate, threadsGet } from '@maocode/threads/contracts'
-import { workspacesGet } from '@maocode/workspace-jj/contracts'
+import { workspacesCreate, workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Effect } from 'effect'
 import { Socket } from 'effect/socket'
 import { callerOf } from '../caller.ts'
@@ -116,16 +116,19 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
       options.thread === 'new' ? (yield* calls.invoke(threadsCreate, created)).id : (yield* calls.invoke(threadsGet, { thread: options.thread })).id
 
     if (options.workspace) {
-      const workspace = yield* calls
-        .invoke(workspacesGet, { thread: threadId })
-        .pipe(
-          Effect.catch(() =>
-            cliErrors.failure(
-              `thread ${threadId} was created without a JJ workspace`,
-              'Enable the workspace built-in (plugins.builtin.workspace) or create one with `mao ops run workspaces.create`. The thread itself exists and is usable.',
-            ),
+      // A runtime this command did not boot (the one that wrote the command manifest, or the REPL's) has no auto-workspace
+      // contribution, so a new thread may arrive without one: create it here instead of failing a workspace the user asked for.
+      const fetched = calls.invoke(workspacesGet, { thread: threadId })
+      const workspace = yield* (
+        options.thread === 'new' ? fetched.pipe(Effect.catch(() => calls.invoke(workspacesCreate, { thread: threadId, project }))) : fetched
+      ).pipe(
+        Effect.catch(() =>
+          cliErrors.failure(
+            `thread ${threadId} was created without a JJ workspace`,
+            'Enable the workspace built-in (plugins.builtin.workspace) or create one with `mao ops run workspaces.create`. The thread itself exists and is usable.',
           ),
-        )
+        ),
+      )
       yield* out.status(`workspace ${workspace.path}`)
     }
 
