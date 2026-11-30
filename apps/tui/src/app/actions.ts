@@ -160,6 +160,31 @@ const closeScreen = dispatchAction({
   },
 })
 
+/**
+ * Narrows the open screen by a query, without a keyboard: the same read `/` and the filter line's keystrokes start, so a
+ * driver reads the rows a query keeps instead of pushing key events into a terminal it does not own. It leaves the line
+ * itself alone, so the caller can act on the rows it kept (`tui.screen.act`) rather than being asked for an Enter it
+ * cannot press. A read of the screen it names: nothing outside this terminal changes.
+ */
+const filterScreen = dispatchAction({
+  name: 'tui.screen.filter',
+  title: 'Narrow the open screen’s rows',
+  description:
+    'Narrows the rows of the screen this terminal has open by a query, exactly as typing it into that screen’s filter line does (`memory.search`, `traces.list` with an error filter), and loads the answer. An empty query asks the load again, which brings the whole list back, as Escape on the line does. It names the screen it filters, so it never narrows one the caller did not mean; types nothing into the composer and sends nothing.',
+  input: Schema.Struct({
+    screen: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(64)),
+    query: Schema.String.check(Schema.isMaxLength(512)),
+  }),
+  messages: (input, model) => {
+    if (model.overlay._tag !== 'Screen') return 'this terminal shows no screen: `tui.screen.open` opens one, and its filter narrows from there'
+    if (model.overlay.id !== input.screen) return `the ${input.screen} screen is not open: this terminal shows ${model.overlay.id}`
+    const spec = ScreenRegistry.of(input.screen)
+    if (spec?.filter === undefined)
+      return `the ${spec?.title ?? input.screen} screen declares no filter: \`/\` narrows only a screen that declares one, so open the one you meant with \`tui.screen.open\``
+    return [{ _tag: 'ScreenFilter', screen: input.screen, query: input.query }]
+  },
+})
+
 /** Opens one thread the sidebar already lists, the same as choosing its row. */
 const selectThread = dispatchAction({
   name: 'tui.thread.select',
@@ -312,6 +337,7 @@ const setPanes = dispatchAction({
 const tuiActions: ReadonlyArray<TuiAction> = [
   openScreen,
   closeScreen,
+  filterScreen,
   selectThread,
   renameThreadCommand,
   archiveThreadCommand,

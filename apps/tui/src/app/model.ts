@@ -382,6 +382,8 @@ export type Msg =
   | { readonly _tag: 'Notice'; readonly text: string }
   /** A paired agent asked for a screen (`tui.screen.open`); the registry refused an id this connection does not offer. */
   | { readonly _tag: 'ScreenOpen'; readonly id: string }
+  /** A paired agent narrowed the open screen by a query (`tui.screen.filter`): the same read `/` starts. */
+  | { readonly _tag: 'ScreenFilter'; readonly screen: string; readonly query: string }
   /** A paired agent chose a thread, or `null` for a new one: the row a person would have picked in the sidebar. */
   | { readonly _tag: 'ThreadSelect'; readonly id: string | null }
   /** A paired agent typed into the composer, appended at the caret; never sent. */

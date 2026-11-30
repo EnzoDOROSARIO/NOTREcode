@@ -148,6 +148,8 @@ const threads = `items.${TuiItems.threads}`
 const specs = {
   'tui.screen.open': { affects: ['place', 'overlays'] },
   'tui.screen.close': { affects: ['place', 'overlays'], when: covered },
+  // The screen's own rows narrow; the place and the overlays stay where they are.
+  'tui.screen.filter': { affects: ['items'] },
   'tui.thread.select': { affects: ['place', threads] },
   'tui.thread.rename': { affects: [threads] },
   'tui.thread.archive': { affects: [threads] },

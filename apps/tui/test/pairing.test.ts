@@ -108,6 +108,7 @@ describe('an agent driving the paired terminal', () => {
             [
               'tui.screen.open',
               'tui.screen.close',
+              'tui.screen.filter',
               'tui.thread.select',
               'tui.thread.rename',
               'tui.thread.archive',

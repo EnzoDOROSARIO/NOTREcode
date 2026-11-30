@@ -1469,6 +1469,14 @@ const update = (model: Model, msg: Msg): Next => {
       return stay({ ...model, connection: 'failed', error: msg.message })
     case 'ScreenOpen':
       return openScreen(model, msg.id)
+    // A filter as a command: the read a keystroke starts, with the line left to the screen's keys, since a caller has no
+    // Enter to press before acting on the rows the query kept.
+    case 'ScreenFilter': {
+      const overlay = model.overlay
+      return overlay._tag === 'Screen' && overlay.id === msg.screen
+        ? narrowScreen(model, overlay, { text: msg.query, caret: msg.query.length }, false)
+        : stay(model)
+    }
     case 'ThreadSelect':
       return msg.id === null || model.threads.some(thread => thread.id === msg.id)
         ? openThread(model, msg.id)
