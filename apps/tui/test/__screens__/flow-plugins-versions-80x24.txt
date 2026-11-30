@@ -1,5 +1,5 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/┌─ Plugins · enabled · 80 ─────────────────────────────────────────────────┐ │
+│/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
 │ │   ○ DSH compatibility    builtin · no version · 1 op                     │ │
 │ │   ○ Policies             builtin · no version · 1 op                     │ │
 │ │   ○ References           builtin · no version · 1 op                     │ │

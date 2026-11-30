@@ -1,5 +1,5 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/┌─ Plugins · enabled · 81 ─────────────────────────────────────────────────┐ │
+│/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
 │ │   ● Agent plan           builtin · 0.1.0 · 2 ops                         │ │
 │ │   ○ Project checks       builtin · no version · 1 op                     │ │
 │ │   ● Self-improve         builtin · 0.1.0 · 8 ops                         │ │

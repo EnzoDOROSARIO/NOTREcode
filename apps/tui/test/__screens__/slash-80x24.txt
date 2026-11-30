@@ -8,7 +8,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      │┌─ commands 72 ────────────────────────────────────────┐
+│                      │┌─ commands 73 ────────────────────────────────────────┐
 │                      ││› /new           New thread: the next message creates…│
 │                      ││  /threads       Threads of this project in the sideb…│
 │                      ││  /search        Search threads by title and full text│
