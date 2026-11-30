@@ -1,6 +1,8 @@
-> Status (2026-11-29): **landed**. Phase 2 of [30-effect-ui.md](../30-effect-ui.md): a `Module` body may declare `version: 2`
-> and answer with an Effect UI component; v1 Foldkit `hosted` bodies stay for every first-party module that has not moved.
-> Progress and "Resume here" at the bottom.
+> Status (2026-11-30): **superseded, history only**. Phase 2 of [30-effect-ui.md](../30-effect-ui.md) landed 2026-11-29
+> as written below; on 2026-11-30 the owner's pre-release rule removed the coexistence it describes. The plugin UI API
+> now has one version: a `Module` source has no `version` key and every module's default export answers
+> `{ component, events }` ([docs/guide/plugin-author.md §4b](../../docs/guide/plugin-author.md#4b-user-interface-panels-and-slots)).
+> Nothing below is current.
 
 # Plan: the plugin UI API v2 (a `Module` body may be an Effect UI component)
 
@@ -22,7 +24,7 @@ A `Module` body is prebuilt ES module text in a plugin's `ui/` folder, read over
    module has to match: a module built for both reads `api.version === 2` and falls back to `api.hosted({...})`, which
    is exactly today's v1 page.
 
-So the version *is* declared, once, in the contribution (`source: { _tag: 'Module', path: 'ui/x.js', version: 2 }`),
+So the version *is* declared, once, in the contribution (`source: { _tag: 'Module', path: 'ui/x.js' }`),
 because the page must know before it calls the factory whether to load Effect UI's chunks and hand over the namespaces.
 `api.version === 2` then tells a module built for both hosts which shape to return, and the page keeps working with a
 module that answers the other shape.

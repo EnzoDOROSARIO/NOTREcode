@@ -1,4 +1,4 @@
-# Settings › Secrets on the plugin UI API v2 — evidence
+# Settings › Secrets on the plugin UI API — evidence
 
 Captured 2026-11-29 on one scripted scratch instance (`node verification/src/scratch/main.ts`, `--evidence
 verification/evidence/secrets-settings`), commit `2b20f12f`. One `up` … one `down` covers both cells; no provider, no
@@ -17,7 +17,7 @@ the screenshots carry no part of it.
 Limits, stated rather than faked:
 
 - The `Remove` question (`Remove the stored key for secret:WEB_DEV_TOKEN from env?`) is proven by
-  `packages/runtime/test/secrets-ui-v2.test.ts` (`asks before it removes a stored key, and keeps it when the person says
+  `packages/runtime/test/secrets-ui.test.ts` (`asks before it removes a stored key, and keeps it when the person says
   no`), not by a second screenshot: opening the section twice leaves the dialog on the section, so a `--role
   'tab:Secrets'` step matches nothing there.
 - A dark cell is not captured. One cell state only (`light / default`): run `mao config set web.theme

@@ -71,14 +71,14 @@ The notification names the participant id only. A token or `secret:` value never
 
 ## Web UI: the status-bar chip and the Clients panel
 
-Both are Effect UI modules on the plugin UI API v2 (the API presence's watching chip uses), served from this plugin's
+Both are Effect UI modules on the plugin UI API (the API presence's watching chip uses), served from this plugin's
 `ui/` folder through `ui.module`:
 
 1. `ui/clients-chip.js` (`statusbar.items`): `<remote> remote · <activeTurns> running` while a remote session is
    connected or an agent turn runs; a click lists every session (who, what client, where, since, the calls in flight).
    It renders nothing for a process that serves no server or a token without `@admin` — a denial is not an error in the
    status bar — and stops asking in those cases. Otherwise it asks `server.clients` on a timer (`pollMillis`, default 3 s;
-   v1 module bodies have no stream invoke, so the `server.activity` subscription serves CLI and agent followers).
+   plugin UI modules have no stream invoke, so the `server.activity` subscription serves CLI and agent followers).
 2. `ui/clients-panel.js` (`PanelKind` `server-clients.clients`, "Clients"): one row per session with who, the client's
    name and host plus the address it comes from, since when, and the in-flight operations with the thread each touches;
    a History tab reads `server.history`, and two instances keep their own tab. A denied token gets the recovery line

@@ -94,8 +94,8 @@ Each `Tool` entry may carry ([plugins/mcp/README.md](../../plugins/mcp/README.md
 A plugin adds UI as data, next to its operations, and ships the code in its own `ui/` folder. The web app needs no
 change: it lists the declarations (`ui.contributions`), loads each body the first time it is shown (through the
 `ui.module` operation, so it also works over the relay) and draws it. The worked example is [`hello-panel/`](hello-panel/),
-two plugin UI API v2 bodies, proved by
-[hello-panel/test/ui-v2.test.ts](hello-panel/test/ui-v2.test.ts) and, in a real browser,
+two Effect UI bodies, proved by
+[hello-panel/test/ui.test.ts](hello-panel/test/ui.test.ts) and, in a real browser,
 [apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts):
 
 ```ts
@@ -107,8 +107,8 @@ import { Effect, Path } from 'effect'
 /**
  * A plugin that adds UI and nothing else: a `scratchpad.note` panel kind (open it from any group's menu, as many
  * times as you like, each with its own text) and a `statusbar.items` entry. Both are prebuilt modules in `ui/`,
- * served from this folder by `serveUiFolder`; the web app needs no change to show them. Each body declares the plugin
- * UI API v2, so it draws an Effect UI component and the page mounts it as an island.
+ * served from this folder by `serveUiFolder`; the web app needs no change to show them. Each body draws an Effect UI
+ * component through the plugin UI API, and the page mounts it as an island.
  */
 export default definePlugin({
   id: 'scratchpad',
@@ -127,7 +127,7 @@ export default definePlugin({
             id: 'scratchpad.note',
             title: 'Scratchpad',
             icon: 'panel',
-            source: { _tag: 'Module', path: 'ui/note.js', version: 2 },
+            source: { _tag: 'Module', path: 'ui/note.js' },
           },
           {
             _tag: 'SlotItem',
@@ -135,7 +135,7 @@ export default definePlugin({
             slot: 'statusbar.items',
             id: 'scratchpad.status',
             title: 'Scratchpad',
-            source: { _tag: 'Module', path: 'ui/status.js', version: 2 },
+            source: { _tag: 'Module', path: 'ui/status.js' },
           },
         ],
       }),
@@ -152,10 +152,8 @@ export default definePlugin({
    `timeline.card:<tool>` (under a tool row of that tool), `sidebar.sections`, `statusbar.items`, `settings.sections`
    (one Settings tab per item, titled by `title`) and `palette.actions`. Order items with `before` / `after` / `rank`.
 3. **The body** (`ui/note.js`) is a prebuilt ES module whose default export receives the plugin UI API and returns what
-   the page draws. The entry declares the plugin UI API it is written for — `source: { _tag: 'Module', path: 'ui/note.js',
-   version: 2 }`, the only one there is; the page refuses a module without it before reading the file. The API hands
-   over the namespaces the module draws with, since the module itself bundles no framework (it arrives over `data:`, so
-   it cannot import one):
+   the page draws (`source: { _tag: 'Module', path: 'ui/note.js' }`). The API hands over the namespaces the module draws
+   with, since the module itself bundles no framework (it arrives over `data:`, so it cannot import one):
 
    - `api.html` (`@effect/ui/html`): `Html.component({ name, model, message, events }).make({ init, update, view })` —
      the component, its Schema model, its message union and its events union.
@@ -174,7 +172,7 @@ export default definePlugin({
    instead of hard-coding a colour:
 
    ```js
-// A panel body, written for the plugin UI API v2: the page hands it the namespaces it draws with (`api.ui` for
+// A panel body, written for the plugin UI API: the page hands it the namespaces it draws with (`api.ui` for
 // `UiSchema`, `api.html` for `Html`) and it answers an Effect UI component plus the events it emits. The page mounts
 // that component as an island, one per open Scratchpad tab, so each tab keeps its own model in the page (a reload starts
 // empty: what must outlive the page belongs in an operation). The module bundles neither framework.
@@ -212,11 +210,8 @@ export default api => {
    api.ui.Command.Service()('scratchpad/Load', { args: {}, success: Message }) {}`, a `Load.toLayer(...)` whose function
    calls `api.invoke` or `api.params`, and `Component.provide([…])` on the component the factory returns.
 
-   **The v1 API is removed.** A `Module` entry without `version: 2` — a body that answers
-   `api.hosted({ State, Message, Input, init, update, render })` — no longer loads: its panel says the plugin's UI module
-   uses the removed v1 plugin UI API, and Settings › Plugins says the plugin's UI no longer loads, with a link here. Move
-   it by declaring `version: 2` on the entry and returning `{ component, events }` as above; the v1 `api.defineView`,
-   `api.defineMessageUnion`, `api.Command`, `api.Mount` and `api.hosted` are gone.
+   A default export that throws, or returns anything but `{ component, events }`, is refused when the body loads: its
+   panel names the plugin and the module, points here and keeps the module's own error as the cause.
 
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
    a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input
