@@ -33,9 +33,143 @@ const wrapped = (text: string, width: number, prefix: string, rest: string, base
     spans: [{ text: index === 0 ? prefix : rest, style: theme.muted }, ...inline(row, base, theme)],
   }))
 
+/** How a column lines its cells up, from the alignment row. */
+type Align = 'left' | 'center' | 'right'
+
+/** A GFM table read out of a paragraph: the header cells, their alignment, and the body rows. */
+interface Table {
+  readonly header: ReadonlyArray<string>
+  readonly align: ReadonlyArray<Align>
+  readonly rows: ReadonlyArray<ReadonlyArray<string>>
+}
+
+/** A GFM alignment row (`| --- | :--: | ---: |`): one dash or more per column, optional colons, nothing else. */
+const alignmentRow = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/u
+
+/** One table row as its cells, without the outer pipes. */
+const cells = (row: string): ReadonlyArray<string> =>
+  row
+    .trim()
+    .replace(/^\|/u, '')
+    .replace(/\|$/u, '')
+    .split('|')
+    .map(cell => cell.trim())
+
+const alignOf = (cell: string): Align => {
+  const left = cell.startsWith(':')
+  const right = cell.endsWith(':')
+  return left && right ? 'center' : right ? 'right' : 'left'
+}
+
+/** The table starting at `index` — a row of cells above an alignment row — and the index after its last body row. */
+const tableAt = (lines: ReadonlyArray<string>, index: number): { readonly table: Table; readonly next: number } | undefined => {
+  const header = lines[index] ?? ''
+  const alignment = lines[index + 1]
+  if (alignment === undefined || !header.includes('|') || !alignmentRow.test(alignment)) return undefined
+  const rows: Array<ReadonlyArray<string>> = []
+  let next = index + 2
+  while (next < lines.length && (lines[next] ?? '').includes('|')) {
+    rows.push(cells(lines[next] ?? ''))
+    next += 1
+  }
+  return { table: { header: cells(header), align: cells(alignment).map(alignOf), rows }, next }
+}
+
+/** Columns a run of spans covers: a wide character counts twice, the way the terminal paints it. */
+const cellsWidth = (spans: ReadonlyArray<Span>): number => spans.reduce((sum, span) => sum + Text.width(span.text), 0)
+
+/** One cell of `width` columns: its inline markup styled, truncated with `…` when it does not fit, else aligned. */
+const cellSpans = (text: string, width: number, align: Align, base: Style, theme: Theme): ReadonlyArray<Span> => {
+  const spans = inline(text, base, theme)
+  const display = spans.map(span => span.text).join('')
+  const used = Text.width(display)
+  if (used > width) return [{ text: Text.fit(display, width), style: base }]
+  const pad = width - used
+  const before = align === 'right' ? pad : align === 'center' ? Math.floor(pad / 2) : 0
+  const after = pad - before
+  return [...(before === 0 ? [] : [{ text: ' '.repeat(before), style: base }]), ...spans, ...(after === 0 ? [] : [{ text: ' '.repeat(after), style: base }])]
+}
+
+/** Drops the padding a row ends with, so a table draws no trailing spaces. */
+const trimmedEnd = (spans: ReadonlyArray<Span>): ReadonlyArray<Span> => {
+  const out = [...spans]
+  while (out.length > 0) {
+    const last = out.pop()
+    if (last === undefined) break
+    const text = last.text.replace(/\s+$/u, '')
+    if (text === '') continue
+    out.push({ ...last, text })
+    break
+  }
+  return out
+}
+
+/**
+ * A table as rows: the header, a rule under it, then the body, columns separated by a box character (ASCII when the
+ * theme has no color). A row is never wrapped — the widest column shrinks and its cells end in `…` — and a table wider
+ * than any shrink becomes one `key: value` block per row.
+ */
+const tableLines = (table: Table, width: number, theme: Theme): ReadonlyArray<Line> => {
+  const columns = table.header.length
+  const rows = table.rows.map(row => Array.from({ length: columns }, (_, index) => row[index] ?? ''))
+  const natural = Array.from({ length: columns }, (_, index) =>
+    Math.max(cellsWidth(inline(table.header[index] ?? '', theme.heading, theme)), ...rows.map(row => cellsWidth(inline(row[index] ?? '', theme.text, theme)))),
+  )
+  const widths = natural
+  const colored = theme.text.fg !== undefined
+  const vertical = colored ? '│' : '|'
+  const rule = colored ? '─' : '-'
+  const junction = colored ? '┼' : '+'
+  const line = (values: ReadonlyArray<string>, base: Style): Line => {
+    const spans: Array<Span> = []
+    values.forEach((value, index) => {
+      if (index > 0) spans.push({ text: ` ${vertical} `, style: theme.muted })
+      spans.push(...cellSpans(value, widths[index] ?? 1, table.align[index] ?? 'left', base, theme))
+    })
+    return { spans: trimmedEnd(spans) }
+  }
+  return [
+    line(table.header, theme.heading),
+    { spans: [{ text: widths.map(one => rule.repeat(one)).join(`${rule}${junction}${rule}`), style: theme.muted }] },
+    ...rows.map(row => line(row, theme.text)),
+  ]
+}
+
+/**
+ * A paragraph as rows: a GFM table inside it — a row of cells above an alignment row — draws as a table, the text
+ * around it as prose, with blank rows between them.
+ */
+const paragraphLines = (text: string, width: number, theme: Theme): ReadonlyArray<Line> => {
+  const source = text.split('\n')
+  const lines: Array<Line> = []
+  let prose: Array<string> = []
+  const flush = () => {
+    if (prose.length === 0) return
+    if (lines.length > 0) lines.push({ spans: [] })
+    lines.push(...wrapped(prose.join('\n'), width, '', '', theme.text, theme))
+    prose = []
+  }
+  let index = 0
+  while (index < source.length) {
+    const found = tableAt(source, index)
+    if (found === undefined) {
+      prose.push(source[index] ?? '')
+      index += 1
+      continue
+    }
+    flush()
+    if (lines.length > 0) lines.push({ spans: [] })
+    lines.push(...tableLines(found.table, width, theme))
+    index = found.next
+  }
+  flush()
+  return lines
+}
+
 /**
  * Markdown as terminal rows at `width` columns: headings bold, lists with markers, quotes with a bar, code blocks on a
- * shaded background with their language, never wrapped (a long code line is cut so columns stay aligned).
+ * shaded background with their language, never wrapped (a long code line is cut so columns stay aligned), and GFM tables
+ * as aligned columns under a header rule.
  */
 export const markdownLines = (source: string, width: number, theme: Theme): ReadonlyArray<Line> => {
   const lines: Array<Line> = []
@@ -43,7 +177,7 @@ export const markdownLines = (source: string, width: number, theme: Theme): Read
     if (index > 0) lines.push({ spans: [] })
     switch (block._tag) {
       case 'Paragraph':
-        lines.push(...wrapped(block.text, width, '', '', theme.text, theme))
+        lines.push(...paragraphLines(block.text, width, theme))
         return
       case 'Heading':
         lines.push(...wrapped(block.text, width, '', '', theme.heading, theme))
