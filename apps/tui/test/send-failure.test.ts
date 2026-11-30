@@ -123,7 +123,7 @@ const send = (connection: Local, tui: Driven) =>
     const answered = yield* deliver(connection, tui, commands)
     assert.deepStrictEqual(
       answered.map(msg => msg._tag),
-      ['Failed'],
+      ['SendFailed'],
       'the refusal is one banner, not a retry',
     )
   })
@@ -147,7 +147,7 @@ describe('a failed send', () => {
             const answered = yield* deliver(connection, tui, commands)
             assert.deepStrictEqual(
               answered.map(msg => msg._tag),
-              ['Failed'],
+              ['SendFailed'],
               'the refusal is one banner, not a retry',
             )
 
@@ -215,6 +215,41 @@ describe('a failed send', () => {
               tui.take().map(command => command._tag),
               ['SendAndRun'],
               'and Enter asks for it again',
+            )
+          }),
+        ),
+      20_000,
+    )
+
+    it.effect(
+      'gives the draft back only when the send itself failed, never for another command’s failure',
+      () =>
+        scene(['Ship the flaky watcher fix'], ({ thread, tui }) =>
+          // Nothing here waits on the kernel: the failure and the landing arrive as the Messages the runtime feeds.
+          Effect.sync(() => {
+            tui.type('hello')
+            tui.press('return')
+            assert.strictEqual(tui.model.composer.text, '', 'the composer clears while the send is out')
+            assert.deepStrictEqual(
+              tui.take().map(command => command._tag),
+              ['SendAndRun'],
+              'Enter asks the runtime to send the draft and start the turn',
+            )
+
+            // A command that has nothing to do with the send fails while it is in the air: the banner says so, and the
+            // prompt stays out, because the send this session owes the person is still the one being written.
+            tui.send({ _tag: 'Failed', message: 'the inbox read failed → run `mao doctor`' })
+            assert.strictEqual(tui.model.composer.text, '', 'another command’s failure gives no draft back')
+            assert.include(tui.model.error, 'the inbox read failed', 'the banner still names what failed')
+
+            // Then the send lands: the transcript holds the prompt, and nothing is left in the composer to send twice.
+            tui.send({ _tag: 'RunStarted', thread: thread.id, runId: 'run-1' })
+            assert.strictEqual(tui.model.composer.text, '', 'the send landed with the composer empty')
+            assert.isUndefined(DraftHistory.of(tui.model.drafts, thread.id), 'and no draft waits to be sent a second time')
+            assert.deepStrictEqual(
+              tui.take().map(command => command._tag),
+              [],
+              'nothing asked the runtime for a second send',
             )
           }),
         ),
