@@ -106,17 +106,30 @@ class TuiUiControlError extends Error {
   override readonly name = 'TuiUiControlError'
 }
 
+/** A refusal a binding states itself: its code, the sentence and the next step. A returned string is a `precondition`. */
+interface TuiRefusal {
+  readonly code: UiRefusalCode
+  readonly message: string
+  readonly hint: string
+}
+
 /** One command and the Messages a key press would send: the terminal's binding, next to its declaration. */
 interface TuiCommandBinding {
   readonly command: UiCommand
-  /** The Msgs a key press sends, or the text saying why the terminal refuses the input. */
-  readonly messages: (input: Schema.Json, model: Model) => ReadonlyArray<Msg> | string
+  /**
+   * The Msgs a key press sends, the text saying why the terminal refuses the input, or the refusal with its own code
+   * when the caller is what the binding turns on: whether an agent drives it decides what a person's key means.
+   */
+  readonly messages: (input: Schema.Json, model: Model, caller: UiCaller) => ReadonlyArray<Msg> | string | TuiRefusal
 }
 
 const opened = (snapshot: UiSnapshot) => snapshot.overlays.length === 0
 /** An overlay is open: what `tui.screen.close` closes. */
 const covered = (snapshot: UiSnapshot) => !opened(snapshot)
 const listed = (list: string) => (snapshot: UiSnapshot) => snapshot.items.some(item => item.list === list)
+
+/** Whether a binding refused with a code of its own, rather than answering with the Messages a press sends. */
+const refusedByBinding = (messages: ReadonlyArray<Msg> | string | TuiRefusal): messages is TuiRefusal => typeof messages === 'object' && 'code' in messages
 
 /** What one command adds to the action it binds: the state it moves, and the frame it needs. */
 interface TuiCommandSpec {
@@ -288,9 +301,9 @@ const keyBindingsOf = (): ReadonlyArray<TuiKeyBinding> => {
 const keyBindings = keyBindingsOf()
 
 /**
- * What `tui.screen.act` names: the screen it acts on, the key a row answers, the row itself (absent for the row the screen
- * is on) and the second press a `confirm` action needs. The call states the confirmation, so nothing confirms on a person's
- * behalf.
+ * What a screen act names: the screen it acts on, the key a row answers, the row itself (absent for the row the screen is
+ * on) and the second press. `confirm` is a person's own assertion: an action whose consequence is a person's decision is
+ * refused to an agent whichever shape it sends, so stating it buys an agent nothing.
  */
 const ScreenActInput = Schema.Struct({
   screen: Schema.String.check(Schema.isNonEmpty()),
@@ -312,9 +325,54 @@ const pressOfAction = (key: string): KeyPress => (key === 'return' ? { id: 'retu
  * One row of the open screen, acted on by the key that row answers: the screen's own keys (claim, verify, mute, revoke) as
  * a command, so a driver replays what a person presses instead of posting key events into the terminal. The key, its row
  * and its confirmation come from the screen's own declaration; a key or a row the screen does not offer is refused with
- * the ones it does, and a `confirm` action runs only when the call states the second press, exactly as a key press asks for
- * it first and does it second.
+ * the ones it does.
+ *
+ * A key whose consequence is a person's decision -- allowing a joiner, resuming a goal, resuming a held run, revoking a
+ * session, accepting a drop -- is refused to an agent with `authority`, whichever second press it asserts: the agent that
+ * was paired with this terminal may not answer what the person alone answers. `confirmed` is what `tui.screen.confirm`
+ * adds: the person's second press, taken as given.
  */
+const screenActMessages = (input: Schema.Json, model: Model, caller: UiCaller, confirmed: boolean): ReadonlyArray<Msg> | string | TuiRefusal => {
+  const act = Option.getOrUndefined(screenActOf(input))
+  if (act === undefined) return 'a screen act names the screen, the key and its row: send `{ screen, key, row }`'
+  const overlay = model.overlay
+  if (overlay._tag !== 'Screen') return 'this terminal shows no screen: `tui.screen.open` opens one, and its keys act from there'
+  if (overlay.id !== act.screen) return `the ${act.screen} screen is not open: this terminal shows ${overlay.id}`
+  const spec = ScreenRegistry.of(overlay.id)
+  if (spec === undefined) return `the ${overlay.id} screen has loaded no keys yet: read the frame again, then act`
+  const action = spec.actions.find(entry => entry.key === act.key)
+  if (action === undefined)
+    return `unknown key ${act.key} on the ${spec.title} screen: it answers ${spec.actions.map(entry => ScreenSpecs.keyLabel(entry.key)).join(', ')}`
+  if (overlay.filtering) return `the ${spec.title} screen is narrowing its rows: press enter to keep them, then act`
+  const listed = overlay.rows.map(row => row.key)
+  const index = act.row === undefined ? overlay.index : overlay.rows.findIndex(row => row.key === act.row)
+  if (act.row !== undefined && index === -1)
+    return `unknown row ${act.row} on the ${spec.title} screen: it lists ${listed.length === 0 ? 'no rows yet' : listed.join(', ')}`
+  const picked = overlay.rows[index]
+  if (picked === undefined && action.input.length > 0)
+    return `nothing to ${action.label.toLowerCase()} yet on the ${spec.title} screen: it lists no row, and \`${ScreenSpecs.keyLabel(action.key)}\` reads one`
+  const named = picked === undefined ? 'this screen' : picked.key
+  // A `confirm` key asks and then runs; a key the screen marks `human` runs once and is still the person's to answer.
+  if (action.confirm || action.human === true) {
+    // The second press is the person's: an agent that asserts it decides nothing, and the refusal names the press instead.
+    if (caller._tag === 'agent')
+      return {
+        code: 'authority',
+        message: `${action.label} on ${named} is a person's decision on the ${spec.title} screen, and its caller is an agent.`,
+        hint: `${action.confirm ? 'a person confirms this on the terminal' : 'a person decides this on the terminal'}: press \`${ScreenSpecs.keyLabel(action.key)}\`${action.confirm ? ' twice' : ''} in the ${spec.title} screen`,
+      }
+    if (action.confirm && !confirmed && act.confirm !== true)
+      return `${action.label} on ${named} changes something and takes a second press: run \`tui.screen.confirm\` as the person, or send this act again with \`confirm: true\``
+  }
+  // The Messages the press sends, moved onto the named row first: the update sees the keys a person would have pressed.
+  const distance = index - overlay.index
+  const moves = Array.from({ length: Math.abs(distance) }, () => press({ id: distance > 0 ? 'down' : 'up', text: '' }))
+  const key = pressOfAction(action.key)
+  // A `confirm` action asks on its first press and runs on the second, so the confirmed form sends the key twice.
+  return [...moves, press(key), ...(action.confirm ? [press(key)] : [])]
+}
+
+/** The command a driver runs without a person: it refuses every key whose consequence is one. */
 const screenActBinding = (): TuiCommandBinding => ({
   command: defineUiCommand({
     id: 'tui.screen.act',
@@ -325,34 +383,23 @@ const screenActBinding = (): TuiCommandBinding => ({
     // A screen's own keys act on the screen it opened: with no screen there, nothing here applies.
     when: snapshot => snapshot.overlays.some(overlay => overlay.kind === 'Screen'),
   }),
-  messages: (input, model) => {
-    const act = Option.getOrUndefined(screenActOf(input))
-    if (act === undefined) return 'a screen act names the screen, the key and its row: send `{ screen, key, row }`'
-    const overlay = model.overlay
-    if (overlay._tag !== 'Screen') return 'this terminal shows no screen: `tui.screen.open` opens one, and its keys act from there'
-    if (overlay.id !== act.screen) return `the ${act.screen} screen is not open: this terminal shows ${overlay.id}`
-    const spec = ScreenRegistry.of(overlay.id)
-    if (spec === undefined) return `the ${overlay.id} screen has loaded no keys yet: read the frame again, then act`
-    const action = spec.actions.find(entry => entry.key === act.key)
-    if (action === undefined)
-      return `unknown key ${act.key} on the ${spec.title} screen: it answers ${spec.actions.map(entry => ScreenSpecs.keyLabel(entry.key)).join(', ')}`
-    if (overlay.filtering) return `the ${spec.title} screen is narrowing its rows: press enter to keep them, then act`
-    const listed = overlay.rows.map(row => row.key)
-    const index = act.row === undefined ? overlay.index : overlay.rows.findIndex(row => row.key === act.row)
-    if (act.row !== undefined && index === -1)
-      return `unknown row ${act.row} on the ${spec.title} screen: it lists ${listed.length === 0 ? 'no rows yet' : listed.join(', ')}`
-    const picked = overlay.rows[index]
-    if (picked === undefined && action.input.length > 0)
-      return `nothing to ${action.label.toLowerCase()} yet on the ${spec.title} screen: it lists no row, and \`${ScreenSpecs.keyLabel(action.key)}\` reads one`
-    if (action.confirm && act.confirm !== true)
-      return `${action.label} on ${picked === undefined ? 'this screen' : picked.key} changes something and takes a second press: send this act again with \`confirm: true\``
-    // The Messages the press sends, moved onto the named row first: the update sees the keys a person would have pressed.
-    const distance = index - overlay.index
-    const moves = Array.from({ length: Math.abs(distance) }, () => press({ id: distance > 0 ? 'down' : 'up', text: '' }))
-    const key = pressOfAction(action.key)
-    // A `confirm` action asks on its first press and runs on the second, so the confirming call sends the key twice.
-    return [...moves, press(key), ...(action.confirm ? [press(key)] : [])]
-  },
+  messages: (input, model, caller) => screenActMessages(input, model, caller, false),
+})
+
+/**
+ * The confirmed form of the same key, for the person at the terminal: authority `human`, so an agent is refused with
+ * `authority` by the controller before any of it runs, and the second press a `confirm` key asks for is taken as given.
+ */
+const screenConfirmBinding = (): TuiCommandBinding => ({
+  command: defineUiCommand({
+    id: 'tui.screen.confirm',
+    label: "Confirm the picked row's key",
+    input: commandInput(ScreenActInput),
+    authority: 'human',
+    affects: ['overlays', 'items'],
+    when: snapshot => snapshot.overlays.some(overlay => overlay.kind === 'Screen'),
+  }),
+  messages: (input, model, caller) => screenActMessages(input, model, caller, true),
 })
 
 interface TuiUiControllerOptions {
@@ -367,9 +414,10 @@ interface TuiUiControllerOptions {
 /**
  * The commands a screen brings: they are the screen module's own declaration, so they are declared with the controller
  * rather than in `actions.ts`, which lists the actions this terminal declares itself. A screen's keys are therefore
- * runnable through the controller before they are listed as a tool of their own.
+ * runnable through the controller before they are listed as a tool of their own, and the ones a person alone answers are
+ * the confirmed form's `human` authority rather than a second shape the agent-facing command accepts.
  */
-const screenCommands = (): ReadonlyArray<TuiCommandBinding> => [screenActBinding()]
+const screenCommands = (): ReadonlyArray<TuiCommandBinding> => [screenActBinding(), screenConfirmBinding()]
 
 /** A controller over the terminal: the same order as the page -- decode, authority, `when`, Messages, one revision. */
 const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiController> =>
@@ -440,9 +488,11 @@ const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiContro
             `\`${id}\` does not apply to this frame (revision ${frame.revision}).`,
             `Bring the terminal to the state \`${id}\` declares first: \`commands()\` reports what this frame permits.`,
           )
-        const messages = binding.messages(decoded, options.model())
+        const messages = binding.messages(decoded, options.model(), caller)
         if (typeof messages === 'string')
           return yield* refuse(id, caller, input, 'precondition', messages, `\`commands()\` reports what revision ${frame.revision} permits.`)
+        // A binding that refuses with its own code: a person's decision an agent may not take is `authority`, not a frame.
+        if (refusedByBinding(messages)) return yield* refuse(id, caller, input, messages.code, messages.message, messages.hint)
         yield* options.dispatch(messages)
         const next = snapshotOf(options.model(), revisionBefore + 1)
         const findings = uiSnapshotFindings(next)
@@ -483,8 +533,10 @@ export class TuiControl {
     if (found === undefined) return undefined
     if (found.binding._tag === 'action' && !found.command.command.allows(snapshotOf(model, 0))) return undefined
     const input = inputOf(found.binding, key, model)
-    const messages = found.command.messages(input, model)
-    return typeof messages === 'string' ? undefined : { id: found.command.command.id, input, messages }
+    // A press is a person at their keyboard: a key that is nobody's decision resolves, and a refused one resolves to none.
+    const messages = found.command.messages(input, model, { _tag: 'human' })
+    if (typeof messages === 'string' || refusedByBinding(messages)) return undefined
+    return { id: found.command.command.id, input, messages }
   }
 
   /** The rows of the open palette, by key: what `tui.palette.run` may name. */

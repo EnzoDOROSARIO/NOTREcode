@@ -60,6 +60,12 @@ interface ScreenAction {
   readonly input: (row: ScreenRow) => Schema.Json
   /** The key must be pressed twice, once to ask and once to run: for operations that change something. */
   readonly confirm: boolean
+  /**
+   * The key runs a decision a person takes, even when it needs no second press (resuming a goal): a driver that is not the
+   * person at the terminal is refused it, exactly as a `confirm` key is. The confirmation and this flag are what
+   * `tui.screen.act` refuses to an agent, and what `tui.screen.confirm` (authority `human`) runs.
+   */
+  readonly human?: true
   /** After the operation answers: reload the screen, show its result, or open its input form. */
   readonly after: 'reload' | 'result' | 'form'
   /** The result view's lines, read from the operation's output: JSON as it came when absent. */
