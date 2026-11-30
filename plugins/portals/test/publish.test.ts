@@ -1,20 +1,39 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type ApprovalIssuerShape, type KernelShape, makeApprovalIssuer, makeKernel, withApproval, withInvocation } from '@maocode/kernel'
+import {
+  type ApprovalIssuerShape,
+  type Invocation,
+  type InvokeError,
+  type KernelShape,
+  makeApprovalIssuer,
+  makeKernel,
+  withApproval,
+  withInvocation,
+} from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Stream, type Scope } from 'effect'
 import { HttpServer } from 'effect/http'
 import { TestClock } from 'effect/testing'
-import { type PortalsError, type PortalRefusedReason, portalsClose, portalsList, portalsOpen, portalsPlugin } from '../src/index.ts'
+import {
+  type PortalsError,
+  type PortalRefusedReason,
+  portalsAudit,
+  portalsClose,
+  portalsList,
+  portalsOpen,
+  portalsPlugin,
+  portalsPublish,
+  portalsUnpublish,
+} from '../src/index.ts'
 
 /**
  * Public links (`portals.publish`): a configured tunnel command exposes an open portal at a public URL, the URL is
- * recorded on the portal and in the audit trail, and `portals.close` (or `portals.unpublish`) stops the tunnel again.
+ * recorded on the portal and in the audit trail, and `portals.unpublish` or `portals.close` stops the tunnel again.
  * A real loopback listener, a real SQLite file and a real child process: no mocks.
  */
 
@@ -38,14 +57,12 @@ const listenerPort = Effect.map(makeNodeHttpServer({ port: 0, host: '127.0.0.1' 
 
 const approvalIssuer: ApprovalIssuerShape = makeApprovalIssuer()
 
-/** `portals.publish` decoded as the test reads it: the portal, with the public URL the tunnel printed. */
-const PublishedPortal = Schema.Struct({ id: Schema.String, status: Schema.Literal('open'), publicUrl: Schema.NullOr(Schema.String) })
-
-const publish = (kernel: KernelShape, id: string) => {
-  const input = { id, confirm: true }
+/** A publication is a person's decision: the kernel only admits it with a grant from its own issuer. */
+const publish = (kernel: KernelShape, who: Invocation, id: string) => {
+  const input = { id, confirm: true as const }
   return kernel
-    .invokeEncoded('portals.publish', input)
-    .pipe(withInvocation(alice), withApproval(approvalIssuer.issue({ operationId: 'portals.publish', input, by: 'alice' })))
+    .invoke(portalsPublish, input)
+    .pipe(withInvocation(who), withApproval(approvalIssuer.issue({ operationId: portalsPublish.id, input, by: who.participant.id })))
 }
 
 /** Every process whose command line names the fixture: the tunnel, seen from the operating system. */
@@ -64,17 +81,23 @@ const tunnelProcesses = (script: string) =>
     return output.split('\n').filter(line => line.includes(script))
   })
 
-const assertRefused = (error: PortalsError | { readonly _tag: string }, reason: PortalRefusedReason) => {
+const assertRefused = (error: PortalsError | InvokeError, reason: PortalRefusedReason) => {
   if (error._tag !== 'PortalRefused') throw new Error(`expected PortalRefused, got ${error._tag}`)
-  assert.strictEqual((error as PortalsError & { reason: PortalRefusedReason }).reason, reason)
+  assert.strictEqual(error.reason, reason)
+  assert.isTrue(error.hint.length > 0, 'every refusal carries a recovery path')
+  return error
 }
 
 interface ScenarioOptions {
-  /** Overrides `portals.publish.command`; the default runs the fixture script with the portal's target. */
-  readonly command?: string | undefined
+  /** Omit `portals.publish.command`, the default installation: public links are off. */
+  readonly off?: true
 }
 
-const scenario = (title: string, body: (kernel: KernelShape, script: string) => Effect.Effect<void, unknown>, options: ScenarioOptions = {}) =>
+const scenario = (
+  title: string,
+  body: (kernel: KernelShape, script: string) => Effect.Effect<void, unknown, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>,
+  options: ScenarioOptions = {},
+) =>
   it.effect(
     title,
     () =>
@@ -87,10 +110,15 @@ const scenario = (title: string, body: (kernel: KernelShape, script: string) => 
         yield* TestClock.setTime(1_000_000)
         yield* Effect.gen(function* () {
           const kernel = yield* makeKernel(
-            [threadsPlugin, portalsPlugin({ owner: alice.participant, publish: { command: options.command ?? `"${process.execPath}" "${script}" {url}` } })],
-            {
-              approvalIssuer,
-            },
+            [
+              threadsPlugin,
+              portalsPlugin(
+                options.off === true
+                  ? { owner: alice.participant }
+                  : { owner: alice.participant, publish: { command: `"${process.execPath}" "${script}" {url}` } },
+              ),
+            ],
+            { approvalIssuer },
           )
           yield* body(kernel, script)
         }).pipe(Effect.provide(node({ filename: path.join(directory, 'publish.db') })))
@@ -106,19 +134,55 @@ describe('portals.publish', () => {
       const portal = yield* kernel.invoke(portalsOpen, { thread: thread.id, port }).pipe(withInvocation(alice))
       assert.deepStrictEqual(yield* tunnelProcesses(script), [], 'no tunnel runs before anyone publishes')
 
-      const published = yield* Schema.decodeUnknownEffect(PublishedPortal)(yield* publish(kernel, portal.id))
+      const published = yield* publish(kernel, alice, portal.id)
       assert.strictEqual(published.id, portal.id)
       assert.strictEqual(published.publicUrl, 'https://fake.example/abc', 'the tunnel’s own public URL is recorded on the portal')
       assert.strictEqual((yield* tunnelProcesses(script)).length, 1, 'the tunnel the command started is running')
 
       const listed = yield* kernel.invoke(portalsList, { thread: thread.id }).pipe(withInvocation(alice))
-      assert.isTrue(listed[0] !== undefined && 'publicUrl' in listed[0], 'portals.list shows the public URL')
-      assert.strictEqual(listed[0]?.publicUrl, 'https://fake.example/abc')
+      assert.strictEqual(listed[0]?.publicUrl, 'https://fake.example/abc', 'portals.list shows the public URL')
+      const audit = yield* kernel.invoke(portalsAudit, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.strictEqual(audit[0]?.kind, 'published', 'the audit trail records the publication')
 
       const closed = yield* kernel.invoke(portalsClose, { id: portal.id, confirm: true }).pipe(withInvocation(alice))
       assert.strictEqual(closed.status, 'closed')
       assert.isNull(closed.publicUrl, 'a closed portal keeps no public URL')
       assert.deepStrictEqual(yield* tunnelProcesses(script), [], 'closing the portal stops the tunnel process')
     }),
+  )
+
+  scenario('unpublish stops the tunnel and leaves the portal open for its thread', (kernel, script) =>
+    Effect.gen(function* () {
+      const port = yield* listenerPort
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(withInvocation(alice))
+      const portal = yield* kernel.invoke(portalsOpen, { thread: thread.id, port }).pipe(withInvocation(alice))
+      yield* publish(kernel, alice, portal.id)
+
+      const unpublished = yield* kernel.invoke(portalsUnpublish, { id: portal.id, confirm: true }).pipe(withInvocation(alice))
+      assert.strictEqual(unpublished.status, 'open', 'the portal itself stays open')
+      assert.isNull(unpublished.publicUrl)
+      assert.deepStrictEqual(yield* tunnelProcesses(script), [], 'unpublishing stops the tunnel process')
+      const audit = yield* kernel.invoke(portalsAudit, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.strictEqual(audit[0]?.kind, 'unpublished', 'the audit trail records it')
+
+      // The portal is publishable again: the tunnel map forgot the old child.
+      const again = yield* publish(kernel, alice, portal.id)
+      assert.strictEqual(again.publicUrl, 'https://fake.example/abc')
+      assert.strictEqual((yield* tunnelProcesses(script)).length, 1)
+      yield* kernel.invoke(portalsUnpublish, { id: portal.id, confirm: true }).pipe(withInvocation(alice))
+    }),
+  )
+
+  scenario(
+    'off until portals.publish.command is set',
+    kernel =>
+      Effect.gen(function* () {
+        const port = yield* listenerPort
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(withInvocation(alice))
+        const portal = yield* kernel.invoke(portalsOpen, { thread: thread.id, port }).pipe(withInvocation(alice))
+        const refused = yield* Effect.flip(publish(kernel, alice, portal.id))
+        assert.include(assertRefused(refused, 'invalid').message, 'portals.publish.command')
+      }),
+    { off: true },
   )
 })

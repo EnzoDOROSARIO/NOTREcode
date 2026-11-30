@@ -46,14 +46,17 @@ import {
   portalsLink,
   portalsList,
   portalsOpen,
+  portalsPublish,
   portalsTicket,
+  portalsUnpublish,
   operations,
 } from './contracts.ts'
 import { type PortalForwardRefused, forwardPortal } from './forward.ts'
 import { makePortalGateway, type PortalGatewayShape } from './gateway.ts'
 import { type PortalAnswer, serveMux } from './mux.ts'
+import { makePortalTunnels } from './publish.ts'
 import { PortalsOptions, type PortalsOptions as PortalsOptionsType, settingsOf } from './settings.ts'
-import { makePortalsStore, migrations, type NewPortalEvent } from './store.ts'
+import { makePortalsStore, migrations, type NewPortal, type NewPortalEvent } from './store.ts'
 
 /**
  * Portals (VISION §5.13): one local port of a thread owner's machine, reachable by everyone who may read the thread.
@@ -125,6 +128,7 @@ const listed = (portal: Portal, canManage: boolean): PortalListed =>
         thread: portal.thread,
         owner: portal.owner,
         title: portal.title,
+        publicUrl: portal.publicUrl ?? null,
         createdAt: portal.createdAt,
         expiresAt: portal.expiresAt,
         closedAt: portal.closedAt,
@@ -175,6 +179,22 @@ const exposures = exposeTools({
       title: 'Extend a portal’s lifetime',
       cli: { positional: ['portal'], flags: { ttlSeconds: 'ttl-seconds' }, capabilities: [] },
       render: { _tag: 'Text', lines: ['{id} now expires {expiresAt|time}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: portalsPublish.id,
+      destructive: true,
+      title: 'Publish a portal at a public URL',
+      cli: { positional: ['id'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ status: 'published {id}: {publicUrl}' }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: portalsUnpublish.id,
+      destructive: true,
+      title: 'Stop a portal’s public link',
+      cli: { positional: ['id'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ status: 'unpublished {id}; the portal stays open for its thread.' }] },
     },
     {
       _tag: 'Tool',
@@ -253,6 +273,8 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'portals', migrations })
       const store = makePortalsStore(sql)
+      /** The tunnel processes of published portals; they die with this generation and with their portal. */
+      const tunnels = yield* makePortalTunnels
       const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto))
       const random = Context.get(crypto, SecureRandom.SecureRandom)
       const now = options.now ?? Clock.currentTimeMillis
@@ -435,21 +457,21 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           yield* probeListening(port)
           const at = yield* now
           const id = yield* newPortalId
-          const portal: Portal = {
+          const stored = {
             id,
             thread: input.thread,
             owner: invocation.participant.id,
             port,
             process: input.process ?? null,
             title: input.title ?? `127.0.0.1:${port}`,
+            publicUrl: null,
             createdAt: at,
             expiresAt: at + ttlSeconds * 1_000,
             closedAt: null,
-            status: 'open',
-          }
-          yield* store.insert(portal)
+          } satisfies NewPortal
+          yield* store.insert(stored)
           yield* record({ portal: id, thread: input.thread, at, kind: 'opened', participant: invocation.participant.id, carrier: null })
-          return portal
+          return { ...stored, status: 'open' as const }
         }).pipe(Effect.withSpan('portal open'))
 
       const close = (input: { readonly id: string; readonly confirm: true }) =>
@@ -459,6 +481,8 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const at = yield* now
           const portal = yield* portalById(input.id, at)
           yield* requireRight(kernel, portal.thread, 'manage')
+          // A closed portal keeps no tunnel: stop it before the idempotent early return.
+          yield* tunnels.stop(portal.id)
           if (portal.closedAt !== null) return portal
           const closed = yield* store.close({ id: portal.id, at })
           if (closed === null) return yield* notFound(portal.id)
@@ -516,10 +540,10 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
         })
 
       /**
-       * The gateway only runs in the serving process: minting a ticket from a CLI process would open a listener that dies
-       * with the command. Refused there with the two paths that do work, instead of handing out a dead URL.
+       * The browser gateway and a published tunnel only run in the serving process: a short-lived command would hand out
+       * a URL whose listener (or child process) dies with it. Refused with the paths that do work, not a dead link.
        */
-      const requireServingProcess = () =>
+      const requireServingProcess = (what: string, hint: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const loaded = yield* kernel.operations
@@ -527,11 +551,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const info = yield* kernel.invokeEncoded('runtime.info', {}).pipe(Effect.orDie)
           const profile = typeof info === 'object' && info !== null && 'profile' in info ? info.profile : undefined
           if (profile === 'server') return
-          return yield* refused(
-            'invalid',
-            'the browser gateway only runs in `mao serve`, not in this command’s process',
-            'Start `mao serve` and open the portal from the web UI or an agent there (`mao portals ticket <id> --remote` from the CLI), or serve it on a paired installation with `mao portals attach <link>`.',
-          )
+          return yield* refused('invalid', `${what} only runs in \`mao serve\`, not in this command’s process`, hint)
         })
 
       const ticket = (input: { readonly id: string }) =>
@@ -545,7 +565,10 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               'the browser gateway is disabled on this installation',
               'Open the portal over the relay instead: `mao portals link <id>` prints the link `mao portals attach` uses.',
             )
-          yield* requireServingProcess()
+          yield* requireServingProcess(
+            'the browser gateway',
+            'Start `mao serve` and open the portal from the web UI or an agent there (`mao portals ticket <id> --remote` from the CLI), or serve it on a paired installation with `mao portals attach <link>`.',
+          )
           const portal = yield* portalById(input.id, at)
           yield* requireRight(kernel, portal.thread, 'read')
           yield* ensureOpen(portal, at, invocation.participant.id)
@@ -674,6 +697,62 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           return yield* Effect.raceFirst(closed, expiring)
         })
 
+      /**
+       * Expose an open portal through `portals.publish.command`: the tunnel's own URL is recorded on the row and audited,
+       * and the tunnel is watched, so closing, expiring or unpublishing it stops the child. Publishing twice is a no-op.
+       */
+      const publishPortal = (input: { readonly id: string; readonly confirm: true }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const at = yield* now
+          const command = settings.publishCommand
+          if (command === undefined)
+            return yield* refused(
+              'invalid',
+              'public links are off: portals.publish.command is not set',
+              'Set `portals.publish.command` in the portals plugin config, for example `cloudflared tunnel --url {url}`, then publish again. A tunnel command exposes the portal beyond this machine.',
+            )
+          const portal = yield* portalById(input.id, at)
+          yield* requireRight(kernel, portal.thread, 'manage')
+          yield* ensureOpen(portal, at, invocation.participant.id)
+          if (portal.publicUrl !== undefined && portal.publicUrl !== null) return portal
+          yield* requireServingProcess(
+            'a public link',
+            'Start `mao serve` and publish from there, or from an agent in that server: a tunnel started by a one-shot command stops when the command exits.',
+          )
+          const tunnel = yield* tunnels.start({
+            portal: portal.id,
+            command,
+            target: `http://127.0.0.1:${portal.port}`,
+            end: watchEnd(portal.id),
+          })
+          // A row that cannot take the URL must not leave a live tunnel behind that nothing can find again.
+          const published = yield* store.publish({ id: portal.id, publicUrl: tunnel.publicUrl, now: at }).pipe(Effect.onError(() => tunnels.stop(portal.id)))
+          if (published === null) {
+            yield* tunnels.stop(portal.id)
+            return yield* notFound(portal.id)
+          }
+          yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'published', participant: invocation.participant.id, carrier: null })
+          return published
+        }).pipe(Effect.withSpan('portal publish'))
+
+      /** Stop a portal's tunnel and forget its public URL; the portal itself stays open for its thread readers. */
+      const unpublishPortal = (input: { readonly id: string; readonly confirm: true }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const at = yield* now
+          const portal = yield* portalById(input.id, at)
+          yield* requireRight(kernel, portal.thread, 'manage')
+          yield* tunnels.stop(portal.id)
+          if (portal.publicUrl === undefined || portal.publicUrl === null) return portal
+          const cleared = yield* store.publish({ id: portal.id, publicUrl: null, now: at })
+          if (cleared === null) return yield* notFound(portal.id)
+          yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'unpublished', participant: invocation.participant.id, carrier: null })
+          return cleared
+        }).pipe(Effect.withSpan('portal unpublish'))
+
       const forwardRefusal = (error: PortalForwardRefused) => refused(error.reason === 'unreachable' ? 'not-listening' : 'invalid', error.message, error.hint)
 
       /** The local app's refusal, in the portal family's words: what the mux turns into a stream `Reset`. */
@@ -756,6 +835,8 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
         contribute(portalsAudit).impl({ name: 'sqlite-listen', strength: 'default', run: audit }),
         contribute(portalsTicket).impl({ name: 'gateway', strength: 'default', run: ticket }),
         contribute(portalsLink).impl({ name: 'installation', strength: 'default', run: link }),
+        contribute(portalsPublish).impl({ name: 'tunnel', strength: 'default', run: publishPortal }),
+        contribute(portalsUnpublish).impl({ name: 'tunnel', strength: 'default', run: unpublishPortal }),
         contribute(portalsConnect).impl({ name: 'sqlite-listen', strength: 'default', run: connect }),
         contribute(portalsAttach).impl({
           name: 'relay',
@@ -783,6 +864,15 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                   Verdict.ask(`extending a portal to ${input.ttlSeconds} s is past portals.maxTtlSeconds (${settings.maxTtlSeconds} s); a person must approve`),
                 )
               : Effect.succeed(Verdict.allow),
+        }),
+        // A public link is the one operation that leaves this machine: the tunnel command is a person's decision, so a
+        // configured publish asks before it starts. With no command set the call refuses anyway, so no approval is wasted.
+        contribute(portalsPublish).admit({
+          name: 'publish-approval',
+          guard: () =>
+            settings.publishCommand === undefined
+              ? Effect.succeed(Verdict.allow)
+              : Effect.succeed(Verdict.ask('publishing a portal runs the tunnel command and exposes it at a public URL; a person must approve')),
         }),
         whenLoaded(exposures),
         ...ui,
