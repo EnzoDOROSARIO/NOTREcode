@@ -5,8 +5,8 @@ expiry, a revoke and an audit trail. Amp Portals parity without a central server
 caller names a port and never a host, and the plugin composes with `members` and `processes` instead of assuming them.
 
 Off by default: a portal exposes a local server, so the built-in wiring is opt-in (`mao plugins enable portals`). Nothing
-is opened, forwarded or exposed unless someone asks. Public links (Amp's "Make Public For") are deferred and land as
-`portals.publish` later.
+is opened, forwarded or exposed unless someone asks, and a public link is one more ask: `portals.publish` runs a tunnel
+command you configured (`portals.publish.command`, unset by default).
 
 The operations, the SQLite store, the settings, the audit and the two carriers live here: the `mao serve` browser gateway
 and `mao portals attach` over the relay's `portal` channel. The web panel and the TUI slash command are a later chunk; the
@@ -22,6 +22,7 @@ contracts already name what they call (`portals.connect` is the single access ch
 | `port`      | The local TCP port on the owner's machine; always `127.0.0.1`.                                               |
 | `process`   | The `processes.list` name the port was resolved through, or `null` when the port was given.                  |
 | `title`     | What the portal carries; defaults to `127.0.0.1:<port>`.                                                     |
+| `publicUrl` | The URL a tunnel printed for it (`portals.publish`), `null` while the portal has no public link.             |
 | `createdAt` | Open time (epoch ms).                                                                                        |
 | `expiresAt` | Lifetime end (epoch ms).                                                                                     |
 | `closedAt`  | Set by `portals.close`; `null` while open.                                                                   |
@@ -47,16 +48,18 @@ Every operation checks the members guard's decision for the caller on the portal
 `threads.access` as that caller. Because the members policy follows `onBehalfOf`, an agent acting for a manager holds the
 manager's rights and none other; a guest on a browser holds the invitation's grant.
 
-| Operation         | Right on the thread  | Exposed as                                                       |
-| ----------------- | -------------------- | ---------------------------------------------------------------- |
-| `portals.open`    | `manage`             | tool, CLI `mao portals open`, palette (runs only when asked)     |
-| `portals.close`   | `manage`             | tool, CLI `mao portals close --confirm`, destructive             |
-| `portals.extend`  | `manage`             | tool, CLI `mao portals extend`                                   |
-| `portals.audit`   | `manage`             | tool, CLI `mao portals audit`                                    |
-| `portals.list`    | `read`               | tool, CLI `mao portals list`; `port`/`process` only for managers |
-| `portals.ticket`  | `read`               | tool, CLI `mao portals ticket` (browser gateway)                 |
-| `portals.link`    | `read`               | tool, CLI `mao portals link` (`mao-portal:<id>`)                 |
-| `portals.connect` | `read` as the viewer | internal: every carrier calls it, never offered as a tool        |
+| Operation           | Right on the thread  | Exposed as                                                       |
+| ------------------- | -------------------- | ---------------------------------------------------------------- |
+| `portals.open`      | `manage`             | tool, CLI `mao portals open`, palette (runs only when asked)     |
+| `portals.close`     | `manage`             | tool, CLI `mao portals close --confirm`, destructive             |
+| `portals.extend`    | `manage`             | tool, CLI `mao portals extend`                                   |
+| `portals.publish`   | `manage`             | tool, CLI `mao portals publish --confirm`, destructive           |
+| `portals.unpublish` | `manage`             | tool, CLI `mao portals unpublish --confirm`, destructive         |
+| `portals.audit`     | `manage`             | tool, CLI `mao portals audit`                                    |
+| `portals.list`      | `read`               | tool, CLI `mao portals list`; `port`/`process` only for managers |
+| `portals.ticket`    | `read`               | tool, CLI `mao portals ticket` (browser gateway)                 |
+| `portals.link`      | `read`               | tool, CLI `mao portals link` (`mao-portal:<id>`)                 |
+| `portals.connect`   | `read` as the viewer | internal: every carrier calls it, never offered as a tool        |
 
 1. **`portals.connect` is the single access check.** Carriers invoke it as the viewer participant (a device's did, a
    guest's `guest:<invite>:<n>`, a federated participant), so the members guard decides `read` on the portal's thread.
@@ -87,6 +90,8 @@ row-decode failures are `PortalStorageFailure` so a domain refusal never masquer
 ```
 portals.open     { thread, port?, process?, portName?, title?, ttlSeconds? } → Portal
 portals.close    { id, confirm: true }                                      → Portal   (idempotent on closed)
+portals.publish  { id, confirm: true }                                      → Portal   (records `publicUrl`)
+portals.unpublish { id, confirm: true }                                     → Portal   (stops the tunnel)
 portals.extend   { portal, ttlSeconds }                                     → Portal
 portals.list     { thread }                                                 → PortalListed[]
 portals.ticket   { id }                                                      → { url }  (60 s, single use)
@@ -118,21 +123,39 @@ portals.attach   { link, port? }                                             →
    every `mao_*` cookie and `authorization`, asks upstream for `accept-encoding: identity`, rewrites absolute
    `Location` back to the portal origin, and adds `X-Forwarded-*` plus `X-Mao-Portal-Viewer` (the kind, never the id).
 
+## Public links
+
+`portals.publish` exposes one open portal through the tunnel command in `portals.publish.command`: the command's
+`{url}` is replaced with that portal's own `http://127.0.0.1:<port>`, the child is started, and the first https URL it
+prints becomes the portal's `publicUrl` (recorded on the row, in `portals.list` and in the audit trail). Publishing is a
+person's decision twice over: the call needs `confirm: true`, and a configured publish asks for an approval before it
+starts (`Verdict.ask`). With no `portals.publish.command` the call refuses and names the setting. The command itself is
+never echoed in output, so a tunnel credential passed through it stays out of the transcript.
+
+1. **Never outlives its portal.** `portals.close`, `portals.unpublish` or the portal's expiry stops the child; a watcher
+   on `watchEnd` handles the expiry, the same signal every carrier watches. A closed portal forgets its URL, so the list
+   never offers a dead link.
+2. **Never outlives its process.** Every child is a child of the plugin generation's scope, and a one-shot command
+   process refuses to publish at all (its tunnel would die with it): publish from `mao serve` or an agent there.
+3. **Fails loud.** A command with no `{url}`, one that prints no URL within 30 s, or one that exits first refuses with
+   the recovery path instead of a `publicUrl` nothing serves.
+
 ## Audit
 
 `portal_events` keeps `portal, thread, at, kind, participant, carrier, streams, bytes_in, bytes_out`; `portals.audit`
-returns the newest 1000 for a thread. Kinds: `opened`, `closed`, `extended`, `expired`, `connected`, `refused`. This
+returns the newest 1000 for a thread. Kinds: `opened`, `closed`, `extended`, `published`, `unpublished`, `expired`, `connected`, `refused`. This
 chunk records the plugin's own events (`opened`, `closed`, `extended`, `expired`, and a `connected` that names the
 `carrier` the channel arrived on — `lan`, `iroh-direct`, `iroh-relayed` or `relay`); carriers fill `streams` and the byte
 counters. Spans are `portal open`, `portal close`, `portal extend`,
-`portal list`, `portal audit`, `portal ticket` and `portal connect`, with ids and counts only.
+`portal list`, `portal audit`, `portal ticket`, `portal publish`, `portal unpublish` and `portal connect`, with ids and counts only.
 
 ## Configuration (`plugins.builtin.portals.config`)
 
-| Key                 | Default  | Meaning                                                              |
-| ------------------- | -------- | -------------------------------------------------------------------- |
-| `defaultTtlSeconds` | `28800`  | Lifetime of a new portal (8 hours).                                  |
-| `maxTtlSeconds`     | `604800` | Longest lifetime and the `extend` bound before an approval (7 days). |
+| Key                 | Default     | Meaning                                                                                                                                                 |
+| ------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defaultTtlSeconds` | `28800`     | Lifetime of a new portal (8 hours).                                                                                                                     |
+| `maxTtlSeconds`     | `604800`    | Longest lifetime and the `extend` bound before an approval (7 days).                                                                                    |
+| `publish.command`   | unset (off) | Tunnel command `portals.publish` runs, `{url}` = the portal's loopback URL (for example `cloudflared tunnel --url {url}`). Unset: public links are off. |
 
 The host seams are not configuration: `reservedPorts` (the runtime's own listeners), `owner` (the installation owner
 participant, for the members-off fallback) and `now` (a test clock) are plugin options, filled by `portals-builtin.ts`.
@@ -164,6 +187,7 @@ Each guard was removed once to prove its test can fail (2026-11-26, this workspa
 | the members-off fallback              | a non-owner with members off is `members-off`       |
 | `port`/`process` stripped for readers | a reader without `manage` sees no port              |
 | the `maxTtlSeconds` admit guard       | `extend` past `maxTtlSeconds` is `ApprovalRequired` |
+| the close/expiry tunnel stop          | `portals.close` stops the tunnel process            |
 
 ## What is not built here
 
@@ -172,15 +196,14 @@ Each guard was removed once to prove its test can fail (2026-11-26, this workspa
 2. **No gateway yet.** `portals.ticket` mints the ticket; the listener, cookie and 302 are chunk E, wired by
    `packages/runtime/src/portals-builtin.ts`.
 3. **No web panel or TUI slash.** Chunk F.
-4. **No public links.** Deferred: a later `portals.publish`, approval-gated, through cloudflared or Tailscale Funnel.
-5. **No multi-port services file.** One portal per port in v1; an app's own proxy reaches its backend locally.
-6. **The wire protocol, mux and forwarder live in chunk B**, not here.
+4. **No multi-port services file.** One portal per port in v1; an app's own proxy reaches its backend locally.
+5. **The wire protocol, mux and forwarder live in chunk B**, not here.
 
 ## Provenance
 
 The behavior is modeled on [Amp Portals](https://ampcode.com/docs/orbs/portals) (authenticated per-port URLs scoped to
-thread access, explicit expiry) and its runner portals, reimplemented on maocode operations, the kernel's own approval
-issuer and the members guard; no central server and no public tunnel.
+thread access, explicit expiry) and its runner portals, reimplemented on maocode operations, the kernel's own approval issuer and the members guard; no central server, and a
+public link is opt-in through the person's own tunnel command.
 
 `pnpm exec vitest run plugins/portals/test/gateway.test.ts` proves the browser gateway end to end against a real HTTP app
 and real `fetch` calls: a guest ticket buys an `HttpOnly` cookie once (a second use is 401), the page reaches the local
@@ -190,3 +213,9 @@ went away answers 403 on its next request.
 `pnpm exec vitest run plugins/portals/test/attach.test.ts` proves attach over a real loopback relay and a real paired
 installation: the page of the owner's local app arrives through the portal channel, closing the portal ends the open
 channel and refuses a fresh attach, and revoking the viewer ends it with `revoked` and refuses a new one.
+
+`pnpm exec vitest run plugins/portals/test/publish.test.ts` proves a public link end to end with a real loopback
+listener, a real SQLite file and a real child process: the tunnel command is handed the portal's loopback URL and its
+printed `https://` URL is recorded, listed and audited; `portals.close` and `portals.unpublish` stop the process (seen
+through `ps`); unpublishing leaves the portal open and publishable again; and with no `portals.publish.command` the call
+refuses and names the setting.
