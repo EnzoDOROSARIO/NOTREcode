@@ -66,6 +66,19 @@ const codeTrees = [
 /** What `oxfmt --check` formats. */
 const formattedTrees = ['packages', 'plugins', 'apps', 'evals', 'verification', 'poc', 'tooling', 'plans', 'deploy', 'README.md', 'AGENTS.md'] as const
 
+/**
+ * The repository configuration every gate reads: the dependency set and the workspace catalogs, the workspace layout and
+ * the Node pin. None of them is a code tree, and every one of them decides what an installed toolchain is and what a gate
+ * therefore finds, so a move through one earns every keyed gate again.
+ */
+const rootConfig = ['package.json', 'pnpm-workspace.yaml', '.node-version'] as const
+
+/** What `node --run lint` reads on top of the code trees and `rootConfig`: the rule set and the unused-code config. */
+const lintConfig = [...rootConfig, '.oxlintrc.json', 'knip.jsonc'] as const
+
+/** What `oxfmt --check` reads on top of the formatted trees and `rootConfig`: the formatter's own configuration. */
+const fmtConfig = [...rootConfig, '.oxfmtrc.json'] as const
+
 /** What the generated outputs are generated from: a move that touches none of it leaves the tip's regeneration true. */
 const regeneratedFrom = ['packages', 'apps', 'plugins', 'docs', 'verification', 'tooling/regen', 'package.json', 'pnpm-lock.yaml'] as const
 
@@ -115,16 +128,22 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     command: ['node', '--run', 'typecheck:all'],
     timeout: '600 seconds',
     hint: 'Fix the type errors it printed.',
-    paths: codeTrees,
+    paths: [...codeTrees, ...rootConfig],
   },
   {
     name: 'lint',
     command: ['node', '--run', 'lint'],
     timeout: '900 seconds',
     hint: 'Fix the findings; never raise a cap in tooling/lint-ratchet/caps.json.',
-    paths: codeTrees,
+    paths: [...codeTrees, ...lintConfig],
   },
-  { name: 'fmt', command: ['node', '--run', 'fmt:check'], timeout: '300 seconds', hint: 'Run `node --run fmt`.', paths: formattedTrees },
+  {
+    name: 'fmt',
+    command: ['node', '--run', 'fmt:check'],
+    timeout: '300 seconds',
+    hint: 'Run `node --run fmt`.',
+    paths: [...formattedTrees, ...fmtConfig],
+  },
   ...(input.regen
     ? [
         {
@@ -132,7 +151,7 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
           command: ['node', '--run', 'regen', '--', '--check'],
           timeout: '900 seconds',
           hint: 'Run `node --run regen`, then land again; generated files are regenerated, never merged.',
-          paths: regeneratedFrom,
+          paths: [...regeneratedFrom, ...rootConfig],
         } satisfies Gate,
       ]
     : [
@@ -141,14 +160,14 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
           command: ['node', 'docs/src/main.ts', 'check'],
           timeout: '600 seconds',
           hint: 'Run `node --run docs:build`.',
-          paths: ['docs', 'apps', 'packages', 'tooling/docs'],
+          paths: ['docs', 'apps', 'packages', 'tooling/docs', ...rootConfig],
         } satisfies Gate,
         {
           name: 'sdk',
           command: ['node', '--run', 'sdk:gen', '--', '--check'],
           timeout: '300 seconds',
           hint: 'Run `node --run sdk:gen`.',
-          paths: ['packages', 'apps'],
+          paths: ['packages', 'apps', ...rootConfig],
         } satisfies Gate,
       ]),
   {
@@ -156,21 +175,21 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     command: ['node', 'verification/src/scratch/main.ts', 'map', '--check'],
     timeout: '600 seconds',
     hint: 'Run `node --run map -- --fix` for the registry columns, then fill the cells the fix stages as TODO by hand.',
-    paths: mapInputs,
+    paths: [...mapInputs, ...rootConfig],
   },
   {
     name: 'features',
     command: ['node', '--run', 'features:check'],
     timeout: '600 seconds',
     hint: 'A features.json names a file it cannot find: update it.',
-    paths: featuresInputs,
+    paths: [...featuresInputs, ...rootConfig],
   },
   {
     name: 'obvious',
     command: ['node', '--run', 'obvious:check'],
     timeout: '600 seconds',
     hint: 'Run `node --run obvious:check -- --update` or fix the surface it names.',
-    paths: obviousTrees,
+    paths: [...obviousTrees, ...rootConfig],
   },
 ]
 
