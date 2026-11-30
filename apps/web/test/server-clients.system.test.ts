@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { pageTools } from '@maocode/webmcp/driver'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
+import { pairedTools } from './paired-page.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
 /**
@@ -171,18 +171,18 @@ const pressControl = (control: ReturnType<Page['getByRole']>) =>
 
 /** The wider screen opens a panel from its group menu; a phone has no chooser in v1, so it uses the page action. */
 const openClientsPanel = (page: Page, viewport: Viewport) =>
-  Effect.promise(async () => {
-    if (viewport.width >= 768) {
-      await page.locator('[aria-label="Group actions"]').first().focus()
-      await page.keyboard.press('Enter')
-      await page.locator('[data-wb-open-kind="server-clients.clients"]').focus()
-      await page.keyboard.press('Enter')
-      return
-    }
-    const tools = pageTools(page)
-    await tools.ready(['page.layout.open'])
-    await tools.call('page.layout.open', { kind: 'server-clients.clients' })
-    await page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click()
+  Effect.gen(function* () {
+    if (viewport.width >= 768)
+      return yield* Effect.promise(async () => {
+        await page.locator('[aria-label="Group actions"]').first().focus()
+        await page.keyboard.press('Enter')
+        await page.locator('[data-wb-open-kind="server-clients.clients"]').focus()
+        await page.keyboard.press('Enter')
+      })
+    // A tab registers no tool until it is paired over WebMCP, so the phone pairs it first.
+    const tools = yield* pairedTools(page, viewport)
+    yield* tools.call('page.layout.open', { kind: 'server-clients.clients' })
+    yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click())
   })
 
 describe('web: server clients', () => {
