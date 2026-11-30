@@ -214,6 +214,14 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
       }).pipe(Effect.catchCause(cause => Effect.logDebug('dropped a language server message', { cause: String(cause) })))
     }
 
+    /** Releases one document on the server: `didClose` for a document this client opened, and the open entry goes. */
+    const closeDocument = (uri: string) =>
+      Effect.gen(function* () {
+        if (!open.has(uri)) return
+        yield* notify({ method: 'textDocument/didClose', params: { textDocument: { uri } } })
+        open.delete(uri)
+      })
+
     const stop = Effect.gen(function* () {
       dead = true
       yield* failAll(`the ${options.language} language server stopped`)
@@ -378,9 +386,40 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
 
     const filesChanged: LspClient['filesChanged'] = changes =>
       Effect.gen(function* () {
+        // A deleted file is a document the server may still have open, and it is closed first: the watch notification
+        // then describes a file the server has already let go of.
+        yield* Effect.forEach(
+          changes.filter(change => change.type === 3),
+          change => closeDocument(change.uri),
+          { discard: true },
+        )
         yield* notify({ method: 'workspace/didChangeWatchedFiles', params: { changes } })
-        for (const change of changes) if (change.type === 3) open.delete(change.uri)
       })
+
+    /**
+     * The end of a session: every document the client opened is closed before the server goes. A server keeps the text
+     * it was handed until `didClose`, and one killed with documents open checks a file nobody is editing any more.
+     * `shutdown` is the last frame it reads, so its answer proves the closes reached it before the kill; a server that
+     * does not answer is one this client cannot keep open, and the kill is what it gets.
+     */
+    const release = Effect.gen(function* () {
+      yield* Effect.forEach(
+        [...open.keys()],
+        uri =>
+          closeDocument(uri).pipe(
+            Effect.catchCause(cause =>
+              Effect.logDebug('could not close a document on the language server', { language: options.language, cause: String(cause) }),
+            ),
+          ),
+        { discard: true },
+      )
+      yield* request({ method: 'shutdown', params: null, timeoutMs: 500 }).pipe(
+        Effect.catchCause(cause => Effect.logDebug('language server did not answer shutdown', { language: options.language, cause: String(cause) })),
+      )
+      yield* notify({ method: 'exit', params: null }).pipe(
+        Effect.catchCause(cause => Effect.logDebug('could not send exit to the language server', { language: options.language, cause: String(cause) })),
+      )
+    })
 
     yield* request({
       method: 'initialize',
@@ -415,6 +454,9 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
       ),
     )
     yield* notify({ method: 'initialized', params: {} })
+    // Registered after the reader and writer fibers, so closing the scope runs it first, while the server still reads:
+    // a finalizer registered before them would run after those fibers were interrupted, with nobody to write the frames.
+    yield* Effect.addFinalizer(() => release)
 
     return { language: options.language, request, notify, diagnostics, symbols, sync, versionOf, rawDiagnostics, features, filesChanged }
   }).pipe(Effect.withSpan('language-server start', { attributes: { language: options.language } }))
