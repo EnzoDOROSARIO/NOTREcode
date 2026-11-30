@@ -18,9 +18,10 @@ import { Commands } from '../command.ts'
  *
  * Which numbers are gated, and why: `plans/03`'s memory rows name a ceiling per artifact, so both artifacts are held to
  * theirs. The warm-start row is `< 50 ms` for the Bun binary (`plans/17` T1) and the Node bundle is recorded as over it
- * (T2), which is also how VISION 16.7 words the claim ("hold only with the compiled binary"), so the Node bundle's warm
- * median is recorded from every run and gated on nothing. `mao threads list`'s wall time and the REPL's time to prompt
- * have no budget row: they are recorded every run so a regression shows in the history.
+ * (`plans/17` T2: 71.1 ms on the one recorded run, whose row states load 80.29/68.33/44.80, so an upper bound no idle
+ * machine has beaten yet), which is also how VISION 16.7 words the claim ("hold only with the compiled binary"), so the
+ * Node bundle's warm median is recorded from every run and gated on nothing. `mao threads list`'s wall time and the REPL's
+ * time to prompt have no budget row: they are recorded every run so a regression shows in the history.
  */
 
 /** The two runtimes a maocode install runs on: the Node bundle, and the compiled binary Bun produces from it. */
@@ -75,7 +76,8 @@ export class StartupBudgets {
   }
 
   static readonly budgets: Readonly<Record<Runtime, Budgets>> = {
-    // T2: the Node bundle's warm start is over the 50 ms target and no closer load measured it under; recorded, not gated.
+    // T2: the one recorded run puts the Node bundle's warm start at 71.1 ms against the 50 ms target under load
+    // 80.29/68.33/44.80, so that number is an upper bound no idle machine has beaten yet; recorded, not gated.
     node: { versionPeakMb: 45, threadsListPeakMb: 65, idleMb: 80 },
     bun: { warmStartMs: 50, versionPeakMb: 70, threadsListPeakMb: 90, idleMb: 115 },
   }
