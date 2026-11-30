@@ -49,7 +49,7 @@ Agents control the maocode web UI through [WebMCP](https://webmachinelearning.gi
 ## Driving a paired tab from the CLI and agents
 
 ```sh
-# In the tab you mean, click Pair WebMCP: the strip shows its pairing id.
+# In the tab you mean, click Pair WebMCP: the strip shows its pairing id (Copy pairing id copies it).
 mao page tools --remote --pairing <pairing-id>          # what that tab registered
 mao page call page.state --remote --pairing <pairing-id>
 mao page call page.layout.open --input '{"kind":"usage"}' --pairing <pairing-id> --server work
@@ -57,10 +57,11 @@ mao page call threads.create --input '{"title":"from mao page"}' --remote --pair
 mao page call tools.call --input '{"operation":"runs.list"}' --remote --pairing <pairing-id>
 ```
 
-1. **One implementation, every channel.** `page.tools` and `page.call` are operations, exposed with `exposeTools`: the same calls are the `mao page` verbs, the agent tools, the MCP tools and palette actions. The CLI needs an authenticated server (`--remote`, `--remote-url` or `--server`) and the exact pairing id; `--input` is one JSON object (`-` reads stdin), `{}` when omitted.
-2. **A refusal is a failure.** A decision, a page action that refuses its input, an expired pairing, a different participant: `page.call` fails with the channel's own text and a hint, and the CLI exits non-zero.
-3. **Revoke, expire, reconnect.** Revoke WebMCP in the strip, close the tab, change plugin generation or let the five minutes pass: the pairing is gone, and the next call says to pair again.
-4. **A person confirms every pairing (decided 2026-11-29).** The id exists only after someone clicks Pair WebMCP in that tab, so a script, a supervisor or an agent cannot pair a real profile on its own: unattended pairing on real profiles is rejected, and a short-lived scratch-only opt-in is deferred ([plans/31](../../plans/31-deferred.md#owner-delegated-decisions-2026-11-29)). With nobody at the browser, drive a scratch instance with Playwright (the `verify-maocode` skill's `shot` and `smoke`). `mao guide page` prints this flow.
+1. **The strip is a line, not a header.** In the tab you paired, the strip above the layout says `WebMCP paired · expires in 5 min` in one 44 px row on a phone, with `Copy pairing id` and `Hide`; on a wide screen it names the participant and the origin and keeps `Revoke WebMCP` in the row. `Hide` folds the strip into a chip and leaves the pairing alone, so a driver that needs one call does not keep a header block on screen to keep it; `Revoke WebMCP` is behind that chip, one press further from a mis-tap, and the chip keeps saying the tab is still paired.
+2. **One implementation, every channel.** `page.tools` and `page.call` are operations, exposed with `exposeTools`: the same calls are the `mao page` verbs, the agent tools, the MCP tools and palette actions. The CLI needs an authenticated server (`--remote`, `--remote-url` or `--server`) and the exact pairing id; `--input` is one JSON object (`-` reads stdin), `{}` when omitted.
+3. **A refusal is a failure.** A decision, a page action that refuses its input, an expired pairing, a different participant: `page.call` fails with the channel's own text and a hint, and the CLI exits non-zero.
+4. **Revoke, expire, reconnect.** Revoke WebMCP in the strip (on a phone, behind the chip `Hide` folds it into), close the tab, change plugin generation or let the five minutes pass: the pairing is gone, and the next call says to pair again.
+5. **A person confirms every pairing (decided 2026-11-29).** The id exists only after someone clicks Pair WebMCP in that tab, so a script, a supervisor or an agent cannot pair a real profile on its own: unattended pairing on real profiles is rejected, and a short-lived scratch-only opt-in is deferred ([plans/31](../../plans/31-deferred.md#owner-delegated-decisions-2026-11-29)). With nobody at the browser, drive a scratch instance with Playwright (the `verify-maocode` skill's `shot` and `smoke`). `mao guide page` prints this flow.
 
 ## What the reads do not prove
 
