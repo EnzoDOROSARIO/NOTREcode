@@ -19,7 +19,7 @@ export interface WebAsset {
 export type WebAssets = ReadonlyMap<string, WebAsset>
 
 /** A static file that cannot be served as itself: the build produced it wrong, so rebuilding is the recovery. */
-export class WebAssetsFailure extends Schema.TaggedError<WebAssetsFailure>()('WebAssetsFailure', {
+class WebAssetsFailure extends Schema.TaggedError<WebAssetsFailure>()('WebAssetsFailure', {
   message: Schema.String,
   hint: Schema.String,
 }) {}

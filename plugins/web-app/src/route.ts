@@ -23,7 +23,7 @@ export interface WebAppRouteOptions {
 }
 
 /** One file a plugin's `ui/` folder serves to a frame: its source and the type the route sends it as. */
-export interface PluginUiFile {
+interface PluginUiFile {
   readonly source: string
   readonly contentType: 'text/html' | 'text/javascript' | 'text/css'
 }
