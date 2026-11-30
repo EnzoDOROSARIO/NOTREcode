@@ -21,7 +21,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "memory", title: "Memory", slash: "memory", operations: ["memory.list","memory.search","memory.note","memory.forget"], load: () => import('@maocode/memory/tui/memory').then(module => module.default) },
   { screen: "decisions", title: "Decisions", slash: "decisions", operations: ["decisions.recent"], load: () => import('@maocode/observability/tui/decisions').then(module => module.default) },
   { screen: "traces", title: "Traces", slash: "traces", operations: ["traces.list","traces.get"], load: () => import('@maocode/observability/tui/traces').then(module => module.default) },
-  { screen: "policies", title: "Policies", slash: "policies", operations: ["policies.list","policies.check","policies.remove"], load: () => import('@maocode/policies/tui/policies').then(module => module.default) },
+  { screen: "references", title: "References", slash: "references", operations: ["references.list","references.attach","references.detach","references.remove"], load: () => import('@maocode/references/tui/references').then(module => module.default) },
   { screen: "devices", title: "Devices", slash: "devices", operations: ["devices.list","relay.status","devices.revoke"], load: () => import('@maocode/relay/tui/devices').then(module => module.default) },
   { screen: "review", title: "Review", slash: "review", operations: ["reviews.threadDiff","reviews.threadComment"], load: () => import('@maocode/reviews/tui/review').then(module => module.default) },
   { screen: "side-chat", title: "Side chat", slash: "side", operations: ["threads.side.open","threads.side.ask","threads.side.promote"], load: () => import('@maocode/side-chat/tui/side-chat').then(module => module.default) },
