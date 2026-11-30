@@ -104,24 +104,24 @@ describe('regen', () => {
     120_000,
   )
 
-  // The same registry boots as above, in check mode: the stale file is named, and so is the fix.
+  // The same registry boots as above, in check mode, on a file git carries: the reference pages are gitignored and
+  // every docs build rewrites them, so `check` never diffs them (`docs/src/main.ts` `staleTracked`).
   it.live(
-    '--check fails on a stale file and names it with the command that regenerates it',
+    '--check fails on a stale generated file and names it with the command that regenerates it',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const reference = path.join(path.resolve(import.meta.dirname, '..', '..', '..'), 'docs', 'reference')
+        const checkout = path.resolve(import.meta.dirname, '..', '..', '..')
         const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-stale-' })
-        const copied = path.join(scratch, 'docs', 'reference')
-        yield* fs.makeDirectory(copied, { recursive: true })
-        for (const file of yield* fs.readDirectory(reference)) if (file.endsWith('.md')) yield* fs.copyFile(path.join(reference, file), path.join(copied, file))
-        const operations = path.join(copied, 'operations.md')
-        yield* fs.writeFileString(operations, `${yield* fs.readFileString(operations)}\nhand edit\n`)
+        const target = path.join(scratch, 'packages', 'sdk', 'src', 'generated', 'operations.ts')
+        yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+        yield* fs.copyFile(path.join(checkout, 'packages', 'sdk', 'src', 'generated', 'operations.ts'), target)
+        yield* fs.writeFileString(target, `${yield* fs.readFileString(target)}\n// hand edit\n`)
 
-        const result = yield* regen(['--root', scratch, '--only', 'docs/reference', '--check'])
+        const result = yield* regen(['--root', scratch, '--only', 'packages/sdk', '--check'])
         assert.strictEqual(result.code, 1, result.output)
-        assert.match(result.output, /docs\/reference\/operations\.md/u)
+        assert.match(result.output, /packages\/sdk\/src\/generated\/operations\.ts/u)
         assert.include(result.output, 'node --run regen')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
