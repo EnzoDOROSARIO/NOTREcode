@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { pageTools, type ToolAnswer } from '@maocode/webmcp/driver'
+import { ToolAnswer } from '@maocode/webmcp/driver'
 import { Effect, Schema } from 'effect'
 import {
   centerGroup,
@@ -17,6 +17,7 @@ import {
   type Viewport,
   webmcpBrowser,
 } from './dev-session.ts'
+import { pairedTools } from './paired-page.ts'
 
 /**
  * The workbench in the real app: thread tabs per thread with live titles, a plugin's panel kind opened twice with
@@ -69,20 +70,37 @@ const panelsOf = (answer: ToolAnswer, kind: string) =>
     .filter(panel => panel.kind === kind)
     .map(panel => panel.id)
 
+type PageTools = Effect.Success<ReturnType<typeof pairedTools>>
+
+interface PairedAnswer {
+  readonly isError: boolean
+  readonly content: ReadonlyArray<{ readonly text: string }>
+  readonly structuredContent?: unknown
+}
+
 /**
- * Opens a kind through the page's `page.layout.open` tool (WebMCP, as an agent would; the group menu's click path is
- * covered by live-tabs, layout-store and phone-tabs) and waits until the new instance's body is drawn.
+ * A paired tool call's answer (`page.call`) as MCP's `CallToolResult`: the operation carries each text part without its
+ * `type`, which `ToolAnswer` requires, so the decode is the boundary and a change on either side fails here.
  */
-const openKind = (page: Page, kind: string) =>
+const answerOf = (answer: PairedAnswer): ToolAnswer => {
+  const parts = { content: answer.content.map(part => ({ type: 'text', text: part.text })), isError: answer.isError }
+  const full = answer.structuredContent === undefined ? parts : { ...parts, structuredContent: answer.structuredContent }
+  return Schema.decodeUnknownSync(ToolAnswer)(full)
+}
+
+/**
+ * Opens a kind through the `page.layout.open` action of a tab paired over WebMCP (as an agent would; the group menu's
+ * click path is covered by live-tabs, layout-store and phone-tabs) and waits until the new instance's body is drawn.
+ * The bridge registers a page's tools only once a tab is paired (`pairedTools`), so there is no tool to call before.
+ */
+const openKind = (page: Page, tools: PageTools, kind: string) =>
   Effect.gen(function* () {
-    const tools = pageTools(page)
-    yield* Effect.promise(() => tools.ready(['page.state', 'page.layout.open']))
-    const state = yield* Effect.promise(() => tools.call('page.state'))
+    const state = answerOf(yield* tools.call('page.state'))
     const before = panelsOf(state, kind)
     // Into the group holding the thread, as that group's menu did (the focused group may be a side dock).
     const main = groupsOf(state).find(group => group.panels.some(panel => panel.kind === 'thread'))
     const to = main === undefined ? {} : { to: { _tag: 'Center', group: main.id } }
-    const after = panelsOf(yield* Effect.promise(() => tools.call('page.layout.open', { kind, ...to })), kind)
+    const after = panelsOf(answerOf(yield* tools.call('page.layout.open', { kind, ...to })), kind)
     const id = after.find(candidate => !before.includes(candidate))
     assert.isDefined(id, `page.layout.open made a new ${kind} panel`)
     yield* Effect.promise(() => page.locator(`[data-wb-body="${id ?? ''}"] [data-scratchpad]`).waitFor())
@@ -115,15 +133,16 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
             yield* seeAttached(page, '[data-scratchpad-status="pinned"]')
             if (isPhone(viewport)) yield* pressKey(page, 'Escape')
 
-            // Two instances of the plugin's panel kind, each with its own text.
+            // Two instances of the plugin's panel kind. Opening one goes through the page's tools, which exist once
+            // this tab is paired: pair it here, as a person does from the app menu.
             if (!isPhone(viewport)) {
-              yield* openKind(page, 'scratchpad.note')
-              yield* fill(page, '[data-scratchpad]', 'first pad')
-              yield* openKind(page, 'scratchpad.note')
-              yield* fill(page, '[data-scratchpad]', 'second pad')
+              // The page's own tools exist once this tab is paired, as a person pairs one from the app menu.
+              const tools = yield* pairedTools(page, viewport)
+              yield* openKind(page, tools, 'scratchpad.note')
+              yield* openKind(page, tools, 'scratchpad.note')
               yield* shoot('01-two-scratchpads')
 
-              // Drag the second pad's tab onto the right edge of the group: a split, both texts kept.
+              // Drag the second pad's tab onto the right edge of the group: a split, one pad on each side.
               const tabs = page.locator(`${centerGroup} [data-wb-tab]`)
               const last = yield* Effect.promise(() => tabs.last().boundingBox())
               const group = yield* box(page, centerGroup)
@@ -136,10 +155,17 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
                 '[data-wb-overlay="right"]',
               )
               assert.strictEqual(yield* count(page, centerGroup), 2, 'the drop split the group')
-              const texts = yield* Effect.promise(() =>
-                page.locator('[data-scratchpad]').evaluateAll(nodes => nodes.map(node => (node instanceof HTMLTextAreaElement ? node.value : ''))),
-              )
-              assert.deepStrictEqual([...texts].sort(), ['first pad', 'second pad'], 'each pad keeps its own text in its own group')
+              const pads = panelsOf(answerOf(yield* tools.call('page.state')), 'scratchpad.note')
+              assert.lengthOf(pads, 2, 'two instances of the plugin kind, one per group')
+              // Both bodies are drawn at once, so each pad keeps the text typed into it. That text is the island's
+              // model (docs/guide/hello-panel/ui/note.js): it lives in the page, and a tab whose body leaves the DOM
+              // takes it along, which is why the two are typed after the split rather than before it.
+              const [firstPad = '', secondPad = ''] = pads
+              const padText = (id: string) => Effect.promise(() => page.locator(`[data-wb-body="${id}"] [data-scratchpad]`).inputValue())
+              yield* fill(page, `[data-wb-body="${firstPad}"] [data-scratchpad]`, 'first pad')
+              yield* fill(page, `[data-wb-body="${secondPad}"] [data-scratchpad]`, 'second pad')
+              assert.strictEqual(yield* padText(firstPad), 'first pad', 'each pad keeps its own text in its own group')
+              assert.strictEqual(yield* padText(secondPad), 'second pad', 'and the split pad its own')
               yield* shoot('02-split')
 
               // Keyboard: maximize and restore the focused group, then float and dock it.
@@ -155,7 +181,8 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
               yield* pressKey(page, 'Control+Alt+f')
               yield* Effect.promise(() => page.locator(`${centerGroup}[data-wb-floating]`).waitFor({ state: 'detached' }))
 
-              // The arrangement and the pads' texts come back after a reload.
+              // The arrangement comes back after a reload, with a fresh body per pad: the layout is the server's,
+              // the pads' text is the page's, and a reload starts it empty (the guide's note.js says so).
               yield* Effect.promise(() => page.locator('[data-wb-root][data-wb-saved="true"]').waitFor())
               yield* Effect.promise(() => page.reload())
               yield* seeAttached(page, '#thread-view [data-wb-root]:not([data-wb-loading])')
@@ -164,7 +191,12 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
               const restored = yield* Effect.promise(() =>
                 page.locator('[data-scratchpad]').evaluateAll(nodes => nodes.map(node => (node instanceof HTMLTextAreaElement ? node.value : ''))),
               )
-              assert.deepStrictEqual([...restored].sort(), ['first pad', 'second pad'], 'both texts restored')
+              assert.strictEqual(restored.length, 2, 'both pads came back after the reload')
+              assert.deepStrictEqual(
+                [...restored].filter(value => value !== ''),
+                [],
+                'a reload starts the pads empty',
+              )
             } else {
               // Phone: one panel at a time; the switcher lists every open panel.
               yield* seeAttached(page, '[data-wb-root][data-phone]')
