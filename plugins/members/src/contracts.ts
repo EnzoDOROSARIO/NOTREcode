@@ -108,7 +108,14 @@ export const MembershipRequest = Schema.Struct({
 })
 export type MembershipRequest = typeof MembershipRequest.Type
 
-export const ThreadGrant = Schema.Struct({ participant: Schema.String, rights: Schema.Array(Right), grantedBy: Schema.String, at: Millis })
+export const ThreadGrant = Schema.Struct({
+  participant: Schema.String,
+  rights: Schema.Array(Right),
+  grantedBy: Schema.String,
+  at: Millis,
+  /** When the grant stops standing (ms epoch). Absent or `null`: it stands until it is removed. */
+  until: Schema.optionalKey(Schema.NullOr(Millis)),
+})
 export type ThreadGrant = typeof ThreadGrant.Type
 
 export const ThreadAccess = Schema.Struct({
@@ -434,11 +441,12 @@ export const threadsShare = defineOperation({
   id: 'threads.share',
   kind: 'mutation',
   description:
-    "Without `with`: makes a thread shared, so every member of its organization gets what their role allows. With `with`: grants one participant explicit rights on it (default read and queue), also a non-member. The thread's creator, holders of `manage`, owners and admins. Runs only when the user asked.",
+    "Without `with`: makes a thread shared, so every member of its organization gets what their role allows. With `with`: grants one participant explicit rights on it (default read and queue), also a non-member. With `until`: the share and the capability behind it stop standing at that instant, at most seven days ahead. The thread's creator, holders of `manage`, owners and admins. Runs only when the user asked.",
   input: Schema.Struct({
     thread,
     with: Schema.optionalKey(Schema.NonEmptyString),
     rights: Schema.optionalKey(Schema.Array(Right).check(Schema.isMinLength(1))),
+    until: Schema.optionalKey(Millis.annotate({ description: 'When the share stops standing, in ms since the epoch; at most seven days ahead.' })),
   }),
   output: ThreadAccess,
   error: MembersFailure,
@@ -451,6 +459,69 @@ export const threadsUnshare = defineOperation({
     "Without `with`: makes a thread private: only its creator, owners, admins and explicit grants keep access, and other members' live subscriptions end. With `with`: removes that participant's grant. Same callers as threads.share. Runs only when the user asked.",
   input: Schema.Struct({ thread, with: Schema.optionalKey(Schema.NonEmptyString) }),
   output: ThreadAccess,
+  error: MembersFailure,
+})
+
+/** What a pending request asks for. `steer` asks for `queue` and `steer` on one thread, for a number of minutes. */
+export const ShareRequestKind = Schema.Literals(['steer'])
+export type ShareRequestKind = typeof ShareRequestKind.Type
+
+/** The minutes a request lasts when it does not say, and the longest anyone may ask for: a week, as a share may last. */
+export const requestMinutes = { default: 60, max: 7 * 24 * 60 } as const
+
+export const ShareRequest = Schema.Struct({
+  id: Schema.String,
+  thread: Schema.String,
+  kind: ShareRequestKind,
+  /** How long the rights asked for should last, in minutes. */
+  minutes: Schema.Int,
+  note: Schema.NullOr(Schema.String),
+  createdBy: Schema.String,
+  createdAt: Millis,
+  status: Schema.Literals(['pending', 'allowed', 'denied']),
+  decidedBy: Schema.NullOr(Schema.String),
+  decidedAt: Schema.NullOr(Millis),
+  /** The deadline the share the decision issued carries, once allowed. */
+  until: Schema.NullOr(Millis),
+})
+export type ShareRequest = typeof ShareRequest.Type
+
+export const threadsRequest = defineOperation({
+  id: 'threads.request',
+  kind: 'mutation',
+  description:
+    'Asks the managers of one thread for time-boxed rights on it: `steer` asks for read, queue and steer for `minutes` (default 60, at most a week). The ask waits until the thread’s creator or a holder of `manage` decides it with threads.decide. A caller that already holds the rights is refused. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread,
+    kind: Schema.optionalKey(ShareRequestKind.annotate({ description: 'What to ask for; `steer` is the only kind today.' })),
+    minutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+    note: Schema.optionalKey(Schema.String),
+  }),
+  output: ShareRequest,
+  error: MembersFailure,
+})
+
+export const threadsRequests = defineOperation({
+  id: 'threads.requests',
+  kind: 'query',
+  description:
+    'Requests waiting for a decision: on one thread or across every thread the caller manages, plus the ones it asked for itself. Decision makers are a thread’s creator and the holders of `manage` on it.',
+  input: Schema.Struct({ thread: Schema.optionalKey(thread) }),
+  output: Schema.Struct({ requests: Schema.Array(ShareRequest) }),
+  error: MembersFailure,
+})
+
+export const threadsDecide = defineOperation({
+  id: 'threads.decide',
+  kind: 'mutation',
+  description:
+    'Answers one request: `allow` issues the time-boxed share the request asked for (threads.share with an `until`), `allow: false` denies it. The thread’s creator, holders of `manage`, owners and admins decide; a request is decided once. Runs only when the user asked.',
+  input: Schema.Struct({
+    request: Schema.NonEmptyString,
+    allow: Schema.Boolean,
+    minutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)).annotate({ description: 'Overrides the minutes asked for.' })),
+  }),
+  output: ShareRequest,
   error: MembersFailure,
 })
 
@@ -483,4 +554,7 @@ export const operations = [
   threadsAccess,
   threadsShare,
   threadsUnshare,
+  threadsRequest,
+  threadsRequests,
+  threadsDecide,
 ] as const

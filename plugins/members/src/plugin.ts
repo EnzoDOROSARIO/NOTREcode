@@ -1,6 +1,6 @@
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
 import { EventBuses } from '@maocode/events-bus'
-import { Clock, Effect, Option, Ref, Schema, Semaphore } from 'effect'
+import { Clock, Effect, Option, Ref, Schema, Scope, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type AccessState, type CachedSnapshot, makeAccess } from './access.ts'
 import type { MembersOptions } from './config.ts'
@@ -16,8 +16,11 @@ import {
   membersInvitations,
   membersInvite,
   membersList,
+  threadsDecide,
   membersMe,
   membersRemove,
+  threadsRequest,
+  threadsRequests,
   membersUninvite,
   membersUpdate,
   operations,
@@ -40,7 +43,8 @@ import {
 } from './contracts.ts'
 import { exposures } from './exposures.ts'
 import { audienceLimit, audienceUnsupported, MembershipAudience, membersNotificationAudience, notificationAudienceExposure } from './notification-audience.ts'
-import { defaultOperationRights, Policy, type Snapshot } from './policy.ts'
+import { defaultOperationRights, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
+import { makeShareUntil, ShareUntil } from './share-until.ts'
 import { makeStore } from './store.ts'
 import { requestsContributions, requestsExposures } from './requests.ts'
 
@@ -115,11 +119,13 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       const state = yield* stateFor(sql)
       const store = yield* makeStore(sql)
+      const shares = yield* makeShareUntil({ sql, store })
       const installationOwners = new Set(options.owners ?? ['local'])
       const defaultVisibility = options.defaultVisibility ?? 'shared'
       const access = makeAccess({
         state,
-        store,
+        // Every decision reads a snapshot through the deadlines: a share past its deadline is gone before it decides.
+        store: { ...store, snapshot: shares.prune(store.snapshot) },
         installationOwners,
         defaultVisibility,
         cacheMillis: options.cacheMillis ?? defaultCacheMillis,
@@ -129,6 +135,34 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       /** Writes are serialized in this process, so two removals cannot both see a second owner. */
       const write = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(Effect.tap(effect, () => access.changed))
       const now = Clock.currentTimeMillis
+      /**
+       * A share's deadline ends the share even when nobody calls: the sweep wakes at the next deadline, takes the
+       * expired grants away and announces the change, so a live stream the share opened ends within one look. Started by
+       * the first time-boxed share, so an installation that never lends rights never runs it.
+       */
+      const sweepLookMillis = 30_000
+      const scope = yield* Scope.Scope
+      const sweeping = yield* Ref.make(false)
+      const startSweep = Ref.getAndSet(sweeping, true).pipe(
+        Effect.flatMap(already =>
+          already
+            ? Effect.void
+            : Effect.forkIn(
+                Effect.forever(
+                  Effect.gen(function* () {
+                    const at = yield* now
+                    const soonest = yield* shares.earliest
+                    yield* Effect.sleep(soonest === undefined ? sweepLookMillis : Math.min(Math.max(soonest - at, 1_000), sweepLookMillis))
+                    const taken = yield* shares
+                      .sweep(yield* now)
+                      .pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('the sweep of expired shares failed; the next look retries', { cause }), 0)))
+                    if (taken > 0) yield* access.changed
+                  }),
+                ),
+                scope,
+              ).pipe(Effect.asVoid),
+        ),
+      )
 
       const caller = Effect.map(CurrentInvocation, invocation => ({
         participant: invocation.participant,
@@ -332,9 +366,16 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
        * The capability that makes a share usable across installations: a peer's call arrives over the signed peer channel
        * carrying it, and the host refuses the call without it. Signed here (as `invites.claim` does) and accepted by the
        * peer from `peers.discover`. A bare thread id, a participant whose key lives here or an installation without
-       * federation needs none: the guards on this installation decide those calls locally.
+       * federation needs none: the guards on this installation decide those calls locally. A time-boxed share signs a
+       * capability that lives exactly as long as the share, so the peer's copy of it expires with the deadline.
        */
-      const signShare = (options: { readonly thread: string; readonly participant: string; readonly granted: ReadonlyArray<Right> }) =>
+      const signShare = (options: {
+        readonly thread: string
+        readonly participant: string
+        readonly granted: ReadonlyArray<Right>
+        readonly until: number | undefined
+        readonly at: number
+      }) =>
         Effect.gen(function* () {
           const operations = peerOperationsOf(options.granted)
           if (!options.thread.startsWith('mao://') || !options.participant.startsWith('did:key:') || operations.length === 0) return
@@ -348,7 +389,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               resource: options.thread,
               grantee: options.participant,
               operations: [...operations],
-              ttlMs: shareTtlMs,
+              ttlMs: ShareUntil.capabilityTtl({ until: options.until, now: options.at, standing: shareTtlMs }),
             })
             .pipe(
               Effect.mapError(() =>
@@ -360,6 +401,65 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               ),
             )
         })
+
+      /**
+       * One explicit grant on one thread, with the deadline that ends it when it has one: the grant row, the deadline
+       * beside it, and the capability that carries it to another installation. A grant without a deadline forgets the
+       * one an earlier share set, so sharing again never inherits an expiry nobody asked for.
+       */
+      const putShare = (options: {
+        readonly thread: string
+        readonly facts: ThreadFacts
+        readonly participant: string
+        readonly granted: ReadonlyArray<Right>
+        readonly until: number | undefined
+        readonly by: string
+        readonly at: number
+      }) =>
+        Effect.gen(function* () {
+          yield* store.putGrant({
+            thread: options.facts.id,
+            grant: { participant: options.participant, rights: [...options.granted], grantedBy: options.by, at: options.at, until: options.until ?? null },
+          })
+          if (options.until === undefined) yield* shares.forget({ thread: options.facts.id, participant: options.participant })
+          else {
+            yield* shares.remember([{ thread: options.facts.id, participant: options.participant, until: options.until }])
+            yield* startSweep
+          }
+          yield* signShare({
+            thread: options.thread,
+            participant: options.participant,
+            granted: options.granted,
+            until: options.until,
+            at: options.at,
+          })
+        })
+
+      /** What the caller may do on one thread, decided on the snapshot the deadlines already pruned. */
+      const rightsOn = (options: { readonly snapshot: Snapshot; readonly subject: string; readonly facts: ThreadFacts }) =>
+        Policy.threadRights({
+          snapshot: options.snapshot,
+          subject: options.subject,
+          installationOwners,
+          thread: options.facts,
+          defaultVisibility,
+        })
+
+      /**
+       * Whether the caller decides who gets what on this thread: exactly who may share it, which is narrower than the
+       * `manage` right a member's role already carries for renaming and archiving.
+       */
+      const decidesShares = (options: { readonly snapshot: Snapshot; readonly subject: string; readonly facts: ThreadFacts }) =>
+        Policy.decide({
+          snapshot: options.snapshot,
+          subject: options.subject,
+          installationOwners,
+          operation: 'threads.share',
+          right: 'manage',
+          thread: options.facts,
+          project: options.facts.project,
+          defaultVisibility,
+        }).allowed
 
       return [
         ...access.contributions,
@@ -828,6 +928,21 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const facts = yield* access.factsOf(input.thread)
                 if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
                 const at = yield* now
+                if (input.until !== undefined && input.with === undefined)
+                  return yield* failure(
+                    'invalid',
+                    `a deadline belongs to a share with someone, and ${facts.id} names none`,
+                    `Name the participant whose rights end: \`mao threads share ${facts.id} --with <participant> --until <ms>\`.`,
+                  )
+                if (input.until !== undefined) {
+                  const problem = ShareUntil.problem({ until: input.until, now: at })
+                  if (problem !== undefined)
+                    return yield* failure(
+                      'invalid',
+                      problem,
+                      `Pass the deadline as ms since the epoch, later than now and within seven days: \`mao threads share ${facts.id} --with <participant> --until ${at + 60 * 60_000}\`.`,
+                    )
+                }
                 if (input.with === undefined) yield* store.setVisibility({ thread: facts.id, visibility: 'shared', by: who.subject.id, at })
                 else if (input.with.includes('*') && !Policy.isGuestGrantPattern(input.with))
                   return yield* failure(
@@ -836,11 +951,15 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     "only an invitation's guest pattern may end in * (`guest:<inviteId>:*`); grant one participant's exact id otherwise",
                   )
                 else
-                  yield* store.putGrant({
-                    thread: facts.id,
-                    grant: { participant: input.with, rights: input.rights ?? ['read', 'queue'], grantedBy: who.subject.id, at },
+                  yield* putShare({
+                    thread: input.thread,
+                    facts,
+                    participant: input.with,
+                    granted: input.rights ?? ['read', 'queue'],
+                    until: input.until,
+                    by: who.subject.id,
+                    at,
                   })
-                if (input.with !== undefined) yield* signShare({ thread: input.thread, participant: input.with, granted: input.rights ?? ['read', 'queue'] })
                 return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
               }),
             ),
@@ -859,11 +978,112 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   yield* store.setVisibility({ thread: facts.id, visibility: 'private', by: who.subject.id, at })
                   // Private revokes every capability this installation signed for the thread, not only one grantee's.
                   yield* unsignShare({ thread: input.thread })
+                  yield* shares.forget({ thread: facts.id })
                 } else {
                   yield* store.removeGrant({ thread: facts.id, participant: input.with })
                   yield* unsignShare({ thread: input.thread, participant: input.with })
+                  yield* shares.forget({ thread: facts.id, participant: input.with })
                 }
                 return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
+              }),
+            ),
+        }),
+        contribute(threadsRequest).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const facts = yield* access.factsOf(input.thread)
+                if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
+                const rights = rightsOn({ snapshot: yield* access.current, subject: who.subject.id, facts })
+                if (rights.includes('steer'))
+                  return yield* failure(
+                    'invalid',
+                    `${who.subject.id} already steers ${facts.id}`,
+                    'Ask only for what you cannot do: you already run and steer agents there, so there is nothing to ask a manager for.',
+                  )
+                return yield* shares.requests.create({
+                  thread: facts.id,
+                  kind: input.kind ?? 'steer',
+                  minutes: ShareUntil.minutes(input.minutes),
+                  note: input.note,
+                  by: who.subject.id,
+                  at: yield* now,
+                })
+              }),
+            ),
+        }),
+        contribute(threadsRequests).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const who = yield* caller
+              const rows = yield* shares.requests.list(input.thread)
+              const snapshot = yield* access.current
+              /** The threads the caller decides on: a request on any other thread is not its business. */
+              const decided = yield* Effect.forEach(new Set(rows.map(row => row.thread)), thread =>
+                Effect.map(access.factsOf(thread), facts => ({
+                  thread,
+                  decides: facts !== undefined && decidesShares({ snapshot, subject: who.subject.id, facts }),
+                })),
+              )
+              const managed = new Set(decided.filter(entry => entry.decides).map(entry => entry.thread))
+              return { requests: rows.filter(row => row.createdBy === who.subject.id || managed.has(row.thread)) }
+            }),
+        }),
+        contribute(threadsDecide).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                const who = yield* caller
+                const request = yield* shares.requests.get(input.request)
+                if (request === undefined)
+                  return yield* failure(
+                    'not-found',
+                    `no request ${input.request}`,
+                    'List the requests waiting here with `mao threads requests`, or ask again with `mao threads request <thread>`.',
+                  )
+                if (request.status !== 'pending')
+                  return yield* failure(
+                    'conflict',
+                    `request ${request.id} was already ${request.status}`,
+                    'A request is decided once; ask again with `mao threads request <thread> --kind steer` if the rights are still needed.',
+                  )
+                const facts = yield* access.factsOf(request.thread)
+                if (facts === undefined)
+                  return yield* failure('not-found', `no thread ${request.thread}`, 'List threads with `mao threads list`; the thread may be gone.')
+                if (!decidesShares({ snapshot: yield* access.current, subject: who.subject.id, facts }))
+                  return yield* failure(
+                    'forbidden',
+                    `${who.subject.id} does not decide who shares ${facts.id}`,
+                    'Its creator, an owner or an admin decides, or a participant it was shared with `manage`: ask one of them.',
+                  )
+                const at = yield* now
+                if (!input.allow) {
+                  const denied = yield* shares.requests.decide({ id: request.id, by: who.subject.id, at, until: undefined })
+                  if (denied === undefined)
+                    return yield* failure('conflict', `request ${request.id} was decided meanwhile`, 'Read it again with `mao threads requests`.')
+                  return denied
+                }
+                const until = ShareUntil.deadline({ now: at, minutes: ShareUntil.minutes(input.minutes ?? request.minutes) })
+                yield* putShare({
+                  thread: request.thread,
+                  facts,
+                  participant: request.createdBy,
+                  granted: ['read', 'queue', 'steer'],
+                  until,
+                  by: who.subject.id,
+                  at,
+                })
+                const allowed = yield* shares.requests.decide({ id: request.id, by: who.subject.id, at, until })
+                if (allowed === undefined)
+                  return yield* failure('conflict', `request ${request.id} was decided meanwhile`, 'Read it again with `mao threads requests`.')
+                return allowed
               }),
             ),
         }),

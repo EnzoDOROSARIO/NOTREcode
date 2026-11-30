@@ -261,6 +261,10 @@ export const clientOperations: ReadonlyArray<string> = [
   'threads.access',
   'threads.share',
   'threads.unshare',
+  // A time-boxed ask for rights on one thread, answered by whoever may share it: the same decision as threads.share.
+  'threads.request',
+  'threads.requests',
+  'threads.decide',
   // A thread workspace's own state: what exists, and what a thread's workspace holds. Creating, integrating or removing
   // one writes a repository, so those stay @admin.
   'workspaces.list',
