@@ -1,0 +1,77 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { CompositionWorkspace } from '../workspace.ts'
+
+/**
+ * A distribution is an envelope, not a new format: shipped plugin packages, the plugin packages the CLI core names by
+ * hand, and a default profile in the profile format.
+ */
+const DistributionFile = Schema.Struct({
+  format: Schema.Literal('maocode.distribution'),
+  version: Schema.Literal(1),
+  packages: Schema.Array(Schema.String),
+  /**
+   * The plugin packages the `mao` core still names itself, rather than through a generated table: the ones a boot cannot
+   * defer. A distribution without it is invalid — a release that omits one ships a client whose own boot cannot run.
+   */
+  core: Schema.NonEmptyArray(Schema.String),
+  profile: Schema.Json,
+})
+
+/** One package manifest of the workspace, as this check needs it: the name its imports and declarations are written with. */
+const WorkspaceManifest = Schema.fromJsonString(Schema.Struct({ name: Schema.String }))
+
+/**
+ * Every package the workspace holds — `apps/*`, `packages/*` and `plugins/*` — by manifest name. A distribution names its
+ * core from this set, and a library of it (`@maocode/cli-plugin`) is as legitimate a core entry as a plugin.
+ */
+const workspacePackageNames = (root: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const names: Array<string> = []
+    for (const group of ['apps', 'packages', 'plugins']) {
+      for (const directory of yield* fs.readDirectory(path.join(root, group))) {
+        const file = path.join(root, group, directory, 'package.json')
+        if (!(yield* fs.exists(file))) continue
+        names.push((yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(WorkspaceManifest)))).name)
+      }
+    }
+    return new Set(names)
+  })
+
+describe('the plugin set the CLI core names by hand', () => {
+  // reason: reads every workspace manifest (apps, packages, plugins) and the distribution once
+  it.effect(
+    'the distribution declares the core packages, each one a package this workspace holds',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const allow = yield* CompositionWorkspace.allowlist(root)
+        const context = yield* CompositionWorkspace.context(root)
+        const distribution = yield* fs
+          .readFileString(path.join(root, allow.manifest))
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
+        // The core: the plugin packages the `mao` core still names itself. It is required and non-empty (the schema above
+        // decodes it), each name is a package this workspace holds, and a plugin among them is one the release ships —
+        // otherwise the client would name a package the distribution does not install.
+        const workspace = yield* workspacePackageNames(root)
+        const plugins = new Set(context.plugins.map(plugin => plugin.name))
+        assert.strictEqual(new Set(distribution.core).size, distribution.core.length, 'a core package appears once')
+        assert.deepStrictEqual(
+          distribution.core.filter(name => !workspace.has(name)),
+          [],
+          'the core names packages this workspace holds',
+        )
+        assert.deepStrictEqual(
+          distribution.core.filter(name => plugins.has(name) && !distribution.packages.includes(name)),
+          [],
+          'a plugin the core names is one the distribution ships',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})
