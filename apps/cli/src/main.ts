@@ -11,6 +11,7 @@
 import { enableCompileCache } from '@maocode/host/compile-cache'
 import { claimProcessName, titleProcess } from '@maocode/host/process-name'
 import { versionLabel } from './version.ts'
+import { supervisorEntryOf } from './supervisor-entry.ts'
 
 /** A system monitor shows `mao <command>` from the first millisecond, before the command's own module loads. */
 const titleFromArgs = (args: ReadonlyArray<string>): string => {
@@ -34,8 +35,7 @@ const isSupervisor = (module: unknown): module is { readonly runSupervisor: () =
 const startSupervisor = () =>
   import('./contributed-entries.gen.ts')
     .then(table => {
-      const load = table.contributedEntries.get('supervisor')
-      if (load === undefined) throw new Error('this build ships no supervisor daemon: no plugin declares the "supervisor" entry')
+      const load = supervisorEntryOf(table.contributedEntries)
       return load()
     })
     .then(module => {

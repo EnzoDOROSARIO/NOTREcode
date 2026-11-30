@@ -1897,7 +1897,7 @@ export const runMain = (args: ReadonlyArray<string>, options: RunCliOptions = {}
     const settings = settingsFromArgs(args, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
     // `--verbose` is read once, here, and before the command runs: a command renders its own failure where it happens
     // (`cliErrors.renderError`), so the renderer has to know the flag the printer holds.
-    cliErrors.printWith({ verbose: settings.verbose })
+    cliErrors.armInvocation({ verbose: settings.verbose })
     const out = yield* Output
     const exit = yield* Effect.exit(runCli(args, options))
     if (exit._tag === 'Success') return 0

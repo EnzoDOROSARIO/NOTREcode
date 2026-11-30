@@ -80,7 +80,7 @@ const isParseFailure = (value: unknown): boolean => chainOf(value).some(link => 
 
 /**
  * The plugin that serves one operation, as the exposed manifest's `origin` records it. The operation id is no source for
- * it: `agent.tools` belongs to the `delegation` plugin, and `mao plugins update agent` names nothing.
+ * it: `agent.tools` belongs to the `agent-loop` plugin, and `mao plugins update agent` names nothing.
  */
 interface OperationOrigin {
   readonly plugin: string
@@ -148,6 +148,10 @@ interface RenderOptions {
  * command runs, and every render of the process then prints the same shape. An option a caller passes still wins.
  */
 let invocation: RenderOptions = {}
+
+const armInvocation = (options: RenderOptions): void => {
+  invocation = { ...options }
+}
 
 const printing = (options: RenderOptions = {}): RenderOptions => ({ ...invocation, ...options })
 
@@ -346,6 +350,7 @@ const envelope = (error: CliFailure) => ({ schemaVersion: 1, ok: false, error: {
 
 /** One export for the boundary: build, detect, render and classify command failures. */
 export const cliErrors = {
+  armInvocation,
   envelope,
   exitCodeOf,
   failure,
