@@ -1,0 +1,123 @@
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel, makeKernel, OperationDenied } from '@maocode/kernel'
+import { Deferred, Effect, Exit, Layer, Option, PubSub, Queue, Ref, Stream } from 'effect'
+import { connect, type TransportClient } from '../src/client.ts'
+import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
+import { makeStreamHub, type SharedElement, StreamConsumerLagged } from '../src/stream-hub.ts'
+import { makeFixtures, sharedFeed } from './fixtures.ts'
+
+const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
+
+/**
+ * The same caller with two grants: the grant is part of the hub's key, so these two tokens are two reads of the feed.
+ * Both may call it, which leaves the grant — not the exposure — as the only thing separating them.
+ */
+const narrow: Authenticated = { ...alice, granted: new Set(['test.shared.feed']) }
+const wide: Authenticated = { ...alice, granted: new Set(['test.shared.feed', 'test.own.feed']) }
+
+const openTokens = new Map([
+  ['narrow-token', narrow],
+  ['wide-token', wide],
+])
+
+/** Bob is exposed nothing: a predicate over the participant, so the exposure itself is what refuses him. */
+const bob: Authenticated = { participant: { id: 'bob', kind: 'human' }, scope: { project: 'p1' } }
+const aliceOnly: Exposure = (operation, participant) => operation.id === 'test.shared.feed' && participant.id === 'alice'
+const refusedTokens = new Map([
+  ['alice-token', alice],
+  ['bob-token', bob],
+])
+
+const start = (options: { readonly tokens: ReadonlyMap<string, Authenticated>; readonly expose: Exposure }) =>
+  Effect.gen(function* () {
+    const fixtures = yield* makeFixtures
+    const kernel = yield* makeKernel([fixtures.plugin])
+    const server = yield* serve({ expose: options.expose, port: 0 }).pipe(
+      Effect.provideService(Kernel, kernel),
+      Effect.provide(layerStaticTokens(options.tokens)),
+    )
+    return { ...fixtures, server }
+  })
+
+/** One client's view of the shared feed, into the queue the test waits on. */
+const collector = (client: TransportClient, into: Queue.Queue<number>) => Stream.runForEach(client.stream(sharedFeed, {}), value => Queue.offer(into, value))
+
+/** Waits until the queue holds `count` elements: the subscribers deliver on their own fibers. */
+const atLeast = (queue: Queue.Queue<number>, count: number) =>
+  Effect.gen(function* () {
+    for (let turn = 0; turn < 2_000; turn += 1) {
+      if ((yield* Queue.size(queue)) >= count) return
+      yield* Effect.yieldNow
+    }
+    return yield* Effect.die(`only ${yield* Queue.size(queue)} of ${count} elements arrived`)
+  })
+
+/**
+ * Offers elements until every subscriber received one: the feed is live, so a subscriber that attached while it runs
+ * starts on the next element. Bounded, and driven by real progress rather than by a sleep.
+ */
+const untilEveryReceived = (bus: PubSub.PubSub<number>, queues: ReadonlyArray<Queue.Queue<number>>) =>
+  Effect.gen(function* () {
+    let next = 0
+    for (let turn = 0; turn < 200; turn += 1) {
+      const sizes = yield* Effect.forEach(queues, queue => Queue.size(queue))
+      if (sizes.every(size => size > 0)) return
+      next += 1
+      yield* PubSub.publish(bus, next)
+      yield* Effect.yieldNow
+    }
+    return yield* Effect.die('a subscriber never received an element')
+  })
+
+const exitError = <A, E>(exit: Exit.Exit<A, E>): E | undefined => (Exit.isFailure(exit) ? Option.getOrUndefined(Exit.findErrorOption(exit)) : undefined)
+
+describe('the stream hub authorizes each subscriber', () => {
+  it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor), { excludeTestServices: true })(it => {
+    it.effect('two callers whose grants differ on one fanout read enter the source twice, and the same grant shares the run', () =>
+      Effect.gen(function* () {
+        const installation = yield* start({ tokens: openTokens, expose: ['test.shared.feed', 'test.own.feed'] })
+        const narrowSeen = yield* Queue.unbounded<number>()
+        const wideSeen = yield* Queue.unbounded<number>()
+        const narrowClient = yield* connect(installation.server.wsUrl, { token: 'narrow-token' })
+        yield* Effect.forkScoped(collector(narrowClient, narrowSeen))
+        yield* Deferred.await(installation.shared.started)
+
+        const wideClient = yield* connect(installation.server.wsUrl, { token: 'wide-token' })
+        yield* Effect.forkScoped(collector(wideClient, wideSeen))
+        yield* untilEveryReceived(installation.shared.bus, [narrowSeen, wideSeen])
+        assert.strictEqual(yield* Ref.get(installation.shared.runs), 2, 'a different grant is a different read: the source ran once per caller')
+
+        // The trap: the same participant, scope and grant is one key by design, so this caller joins the first run.
+        const twinSeen = yield* Queue.unbounded<number>()
+        const twin = yield* connect(installation.server.wsUrl, { token: 'narrow-token' })
+        yield* Effect.forkScoped(collector(twin, twinSeen))
+        yield* untilEveryReceived(installation.shared.bus, [narrowSeen, wideSeen, twinSeen])
+        assert.strictEqual(yield* Ref.get(installation.shared.runs), 2, 'the same grant shares the run instead of opening a third')
+      }),
+    )
+
+    it.effect('a caller outside the exposure is refused before the source is entered again, while the first keeps receiving', () =>
+      Effect.gen(function* () {
+        const installation = yield* start({ tokens: refusedTokens, expose: aliceOnly })
+        const seen = yield* Queue.unbounded<number>()
+        const client = yield* connect(installation.server.wsUrl, { token: 'alice-token' })
+        yield* Effect.forkScoped(collector(client, seen))
+        yield* Deferred.await(installation.shared.started)
+        yield* PubSub.publish(installation.shared.bus, 1)
+        yield* atLeast(seen, 1)
+
+        // Bounded: a caller that attached instead of being refused would wait for an element, and this names that.
+        const outsider = yield* connect(installation.server.wsUrl, { token: 'bob-token' })
+        const attempt = yield* Stream.runDrain(outsider.stream(sharedFeed, {}).pipe(Stream.take(1))).pipe(Effect.timeout('5 seconds'), Effect.exit)
+        assert.instanceOf(exitError(attempt), OperationDenied, 'the caller outside the exposure is refused before it attaches')
+        assert.strictEqual(yield* Ref.get(installation.shared.runs), 1, 'the refused caller never entered the source')
+
+        yield* Queue.takeAll(seen)
+        yield* PubSub.publish(installation.shared.bus, 2)
+        yield* atLeast(seen, 1)
+        assert.deepStrictEqual(Array.from(yield* Queue.takeAll(seen)), [2], 'the caller already on the run kept receiving')
+      }),
+    )
+  })
+})
