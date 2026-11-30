@@ -8,6 +8,12 @@ import type { Output } from './output.ts'
 import type { Server } from './server.ts'
 
 export { Caller, type CallerShape } from './caller.ts'
+/**
+ * The cell primitives a command lays a row out with, measured in the cells a terminal draws rather than in
+ * `string.length`: a wide (CJK, emoji) grapheme takes two columns and a combining mark none. A command pads and cuts by
+ * these, so a column cannot drift; `./presentation` keeps its own copy for the package that may not import an app.
+ */
+export { cellWidth, padToWidth, truncateToWidth } from './cell-width.ts'
 export { Confirm, type ConfirmOptions } from './confirm.ts'
 export { CliFailure, type ErrorCode, errorCodes, failure } from './errors.ts'
 export { isoTime } from './format.ts'

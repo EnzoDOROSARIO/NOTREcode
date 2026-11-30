@@ -18,6 +18,7 @@ import {
   type Requirement,
 } from '@maocode/plugin-manager/contracts'
 import { Kernel } from '@maocode/kernel'
+import { cellWidth, padToWidth } from '@maocode/cli-plugin'
 import { Effect, Schema, Terminal } from 'effect'
 import { type Caller, withCaller } from '../caller.ts'
 import { confirm } from '../confirm.ts'
@@ -107,47 +108,6 @@ const stateWords = {
   pending: 'pending',
 } satisfies Record<PluginSummary['status'], string>
 
-const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-
-const isWide = (code: number): boolean =>
-  (code >= 0x1100 && code <= 0x115f) ||
-  (code >= 0x2e80 && code <= 0x303e) ||
-  (code >= 0x3041 && code <= 0x33ff) ||
-  (code >= 0x3400 && code <= 0x4dbf) ||
-  (code >= 0x4e00 && code <= 0x9fff) ||
-  (code >= 0xa000 && code <= 0xa4cf) ||
-  (code >= 0xac00 && code <= 0xd7a3) ||
-  (code >= 0xf900 && code <= 0xfaff) ||
-  (code >= 0xfe30 && code <= 0xfe4f) ||
-  (code >= 0xff00 && code <= 0xff60) ||
-  (code >= 0xffe0 && code <= 0xffe6) ||
-  (code >= 0x1f300 && code <= 0x1f64f) ||
-  (code >= 0x1f900 && code <= 0x1f9ff) ||
-  (code >= 0x20000 && code <= 0x3fffd)
-
-/** Columns one grapheme takes: 0 for control and combining-only clusters, 2 for wide (CJK, emoji), else 1. */
-const graphemeWidth = (grapheme: string): number => {
-  const code = grapheme.codePointAt(0) ?? 0
-  if (code < 0x20 || (code >= 0x7f && code < 0xa0)) return 0
-  if (code >= 0x300 && code <= 0x36f) return 0
-  if (grapheme.includes('\u{fe0f}')) return 2
-  return isWide(code) ? 2 : 1
-}
-
-const graphemes = (text: string): ReadonlyArray<string> =>
-  /^[\x20-\x7e]*$/u.test(text) ? text.split('') : Array.from(segmenter.segment(text), segment => segment.segment)
-
-/** Terminal columns `text` takes: graphemes, not code units, so a row is measured in the cells a terminal draws. */
-const textWidth = (text: string): number => {
-  if (/^[\x20-\x7e]*$/u.test(text)) return text.length
-  let width = 0
-  for (const grapheme of graphemes(text)) width += graphemeWidth(grapheme)
-  return width
-}
-
-/** Pads a cell to `width` columns and never cuts it: a row's identity starts the next cell where the one above it did. */
-const padTo = (text: string, width: number): string => `${text}${' '.repeat(Math.max(1, width - textWidth(text)))}`
-
 /**
  * How many columns a row may use: the terminal's own width, or 80 when stdout is not a terminal (a pipe reports none),
  * so what a script captures is as bounded as what a person reads.
@@ -165,7 +125,7 @@ interface RowColumns {
   readonly version: number
 }
 
-const widest = (cells: ReadonlyArray<string>): number => Math.max(...cells.map(cell => textWidth(cell))) + 2
+const widest = (cells: ReadonlyArray<string>): number => Math.max(...cells.map(cell => cellWidth(cell))) + 2
 
 const versionOf = (plugin: PluginSummary): string => plugin.version ?? '-'
 
@@ -177,8 +137,8 @@ const versionOf = (plugin: PluginSummary): string => plugin.version ?? '-'
 const rowLines = (plugin: PluginSummary, columns: RowColumns, frame: number): ReadonlyArray<string> => {
   const state = stateWords[plugin.status]
   const glyph = glyphs[plugin.status]
-  const row = `${glyph} ${padTo(plugin.id, columns.id)}${padTo(plugin.kind, columns.kind)}${padTo(versionOf(plugin), columns.version)}${state}`
-  if (textWidth(row) <= frame) return [row]
+  const row = `${glyph} ${padToWidth(plugin.id, columns.id, 'left')}${padToWidth(plugin.kind, columns.kind, 'left')}${padToWidth(versionOf(plugin), columns.version, 'left')}${state}`
+  if (cellWidth(row) <= frame) return [row]
   return [`${glyph} ${plugin.id}  ${state}`, `    ${plugin.kind} ${versionOf(plugin)}`]
 }
 
