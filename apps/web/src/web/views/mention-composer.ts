@@ -9,8 +9,9 @@
  *
  * A lookup is slow enough to answer the wrong draft: the person types on while a read is out, and that read's rows belong
  * to a mention nobody is typing. The mount owns the generation of the list on screen and of the read it has out, so an
- * edit closes the list and forgets both — an answer that comes back for an earlier draft, or a tap on an earlier list, is
- * dropped instead of painted or inserted.
+ * edit retires both while the rows stay on screen, marked busy and no longer a choice: an answer that comes back for an
+ * earlier draft, or a tap on the retired rows, is dropped instead of painted or inserted. The list leaves only when the
+ * draft asks for no mention at all — it must not flicker shut and open on every keystroke.
  */
 import { Mentions } from '@maocode/agent-loop/mention-tokens'
 import { Deferred, Effect, Fiber, Queue, Stream } from 'effect'
@@ -222,6 +223,17 @@ export const compose = (host: Host) =>
       const pick = (rowsGeneration: number) => (key: string) => Queue.offerUnsafe(events, { _tag: 'Picked', row: key, generation: rowsGeneration })
       /** The list as the page shows it: `null` while it is closed, which is also what the keys consult. */
       let list: MentionList | null = null
+      /**
+       * Whether the rows on screen answer an earlier draft: the read they asked for is out, so the next answer replaces
+       * them and no key acts on them in the meantime.
+       */
+      let busy = false
+      /**
+       * The draft the rows on screen, or the read they have out, speaks for. The events arrive in a queue, so an `input`
+       * can still be waiting when its own answer lands: that draft is already answered, and reporting it again would mark
+       * the fresh list busy and take the rows away for a second.
+       */
+      let speaking: string | null = null
       /** The read the draft has out: an edit interrupts it rather than waiting for an answer nobody is left to want. */
       let lookup: Fiber.Fiber<void> | null = null
       const shown = (): MentionList | null => list
@@ -244,10 +256,12 @@ export const compose = (host: Host) =>
       }
 
       const paint = (next: MentionList | null, rowsGeneration: number) => {
+        busy = false
         if (next === null) {
           menu.remove()
           return
         }
+        menu.setAttribute('aria-busy', 'false')
         menu.replaceChildren(...drawn(next, pick(rowsGeneration)))
         if (!menu.isConnected) globalThis.document.body.append(menu)
         place()
@@ -260,6 +274,9 @@ export const compose = (host: Host) =>
       const onKey = (event: KeyboardEvent) => {
         const current = shown()
         if (current === null || event.target !== field || event.isComposing) return
+        // The rows a pending read left on screen answer an earlier draft, so the list takes no key of its own from them:
+        // Escape still dismisses it, and every other key falls through to the field.
+        if (busy && event.key !== 'Escape') return
         const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
         const owns =
           event.key === 'ArrowDown' ||
@@ -317,12 +334,16 @@ export const compose = (host: Host) =>
       const close = () => {
         generation += 1
         list = null
+        speaking = null
         paint(null, generation)
       }
 
       while (true) {
         const event = yield* Queue.take(events)
         if (event._tag === 'Closed' || (event._tag === 'Keyed' && event.key === 'Escape')) {
+          // A submit or a dismissal ends the list the person was working in, so the read it has out is of no use either.
+          if (lookup !== null) yield* Fiber.interrupt(lookup)
+          lookup = null
           close()
           continue
         }
@@ -336,6 +357,7 @@ export const compose = (host: Host) =>
             continue
           }
           list = next
+          speaking = field.value
           paint(next, generation)
           continue
         }
@@ -363,12 +385,24 @@ export const compose = (host: Host) =>
           take(value)
           continue
         }
-        // Drafted: the field holds a draft the list on screen did not answer, so it is gone before the first lookup.
+        // Drafted: the field holds a draft no read has answered yet, so the read still out is interrupted and its rows
+        // are retired by the generation bump — a tap on them inserts nothing. Those rows stay on screen, marked busy, for
+        // as long as the draft still asks for a mention: the list must not flicker shut and open on every keystroke.
         const draft = field.value
+        if (draft === speaking) continue
         if (lookup !== null) yield* Fiber.interrupt(lookup)
         lookup = null
-        close()
-        if (MentionCompletion.asked(draft) === null) continue
+        if (MentionCompletion.asked(draft) === null) {
+          close()
+          continue
+        }
+        generation += 1
+        speaking = draft
+        if (list !== null) {
+          busy = true
+          menu.setAttribute('aria-busy', 'true')
+          place()
+        }
         const threadId = mode.dataset.thread ?? ''
         // oxlint-disable-next-line antislop/no-passthrough-variable -- a required snapshot: the answer names the generation the read started in, not the one the field is in when it lands
         const answered = generation

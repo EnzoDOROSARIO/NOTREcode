@@ -115,6 +115,14 @@ const script = JSON.stringify(viewports.flatMap(() => [answer, answer]))
 /** The first element a selector names, visible: the menu lists several rows of one kind. */
 const seeFirst = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'visible', timeout: 0 }))
 
+/**
+ * The list, once the read behind it answered: the busy flag an edit raised is gone and the rows answer the draft in the
+ * field. Waited on that flag, not on a row kind — the rows an edit retired already held a row of every kind the mention
+ * offered, so a visible agent row says nothing about which draft answered it.
+ */
+const seeSettled = (page: Page) =>
+  Effect.promise(() => page.waitForFunction(() => document.querySelector('#mentions')?.getAttribute('aria-busy') === 'false', undefined, { timeout: 0 }))
+
 /** The middle of the first row a selector names: where a finger or a pointer lands on the list. */
 const rowCentre = (page: Page, selector: string) =>
   Effect.promise(async () => {
@@ -184,6 +192,7 @@ describe('web: a delayed mention lookup', () => {
             // The held answers land, oldest first: the bare mention's, then the kind's.
             yield* release(page, 64)
             // The list the person may see answers `read @agent:` and nothing else.
+            yield* seeSettled(page)
             yield* seeFirst(page, `${menu} [data-mention="agent"]`)
             assert.strictEqual(yield* busy(page), 'false', `an answer clears the busy list (${viewport.name})`)
             assert.strictEqual(
