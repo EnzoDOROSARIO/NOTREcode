@@ -21,11 +21,22 @@ import { writeRecording } from './scrub.ts'
 const MessageSeq = /^(\d+)\t/mu
 const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu
 
+/**
+ * The path as `mao status` printed it: it wraps a value at the terminal's width and aligns the continuation under the
+ * value's column, so a scratch root long enough to reach the edge (macOS keeps its temp directories under
+ * `/private/var/folders/…`) arrives split over two lines and no plain replace finds it.
+ */
+const possiblyWrapped = (value: string) =>
+  value
+    .split('')
+    .map(character => `${character.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?:\n +)?`)
+    .join('')
+
 /** The transcript with every value another process assigns replaced by a placeholder. */
 const recorded = (text: string, dirs: Scratch, url: string | undefined) =>
   text
     .replaceAll(url ?? '\u0000', '<url>')
-    .replaceAll(dirs.root, '<root>')
+    .replace(new RegExp(possiblyWrapped(dirs.root), 'gu'), '<root>')
     // Effect log records (`[05:33:53.704] INFO (#126): …`) are boot diagnostics on stderr, not what the command prints.
     .replace(/^\[\d{2}:\d{2}:\d{2}\.\d{3}\][^\n]*\n/gmu, '')
     .replace(/\(#\d+\)/gu, '(#<n>)')
