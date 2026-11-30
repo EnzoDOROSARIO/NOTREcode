@@ -228,6 +228,17 @@ jobs:
         if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
         run: node --run features:check
 
+      # The nightly check on the shared result cache (chunk 5 of plans/work/remote-cache.v2026-11-29.md): rerun every
+      # gate whose signed pass was stored in the last day, with the cache unread, and report each one whose fresh verdict
+      # disagrees. No `--drop`: a person decides whether to throw another machine's pass away, so this step only reports.
+      - name: Audit the shared result cache against a fresh run (nightly)
+        if: github.event_name == 'schedule' && (needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true')
+        env:
+          MAOCODE_CACHE_URL: ${{ vars.MAOCODE_CACHE_URL }}
+          MAOCODE_CACHE_TOKEN: ${{ secrets.MAOCODE_CACHE_READ_TOKEN }}
+          MAOCODE_CACHE_SIGNED_ONLY: '1'
+        run: node --run cache -- audit --since 24h
+
   unit:
     name: unit (${{ matrix.shard }}/3)
     needs: changes
