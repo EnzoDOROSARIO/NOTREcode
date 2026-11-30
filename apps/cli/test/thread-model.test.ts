@@ -37,7 +37,7 @@ describe('the model a thread runs on, from the CLI', () => {
 
         const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', thread] })
         assert.isTrue(shown.success, shown.output)
-        assert.include(shown.stdout, `model scripted/fast · 1 change(s): mao threads model ${thread}`)
+        assert.match(shown.stdout, new RegExp(`^ {2}model +scripted/fast · 1 change\\(s\\): mao threads model ${thread}$`, 'mu'), shown.stdout)
         assert.include(shown.stdout, '[Model scripted/default]')
         assert.include(shown.stdout, '[Model scripted/default → scripted/fast (selected)]')
 
