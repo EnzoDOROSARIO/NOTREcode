@@ -12,6 +12,40 @@ const fixture = `${import.meta.dirname}/fixtures/panel-palette-plugin.ts`
 const note = '[data-scratchpad]'
 const overflow = '[data-wb-slot-overflow]'
 
+/**
+ * The focus rings drawn inside `selector`, as one line each, leaving out the element that holds the focus: opening the
+ * `⋯` overflow must not draw one anywhere else (plans/17 NF2, reported at 390 px). The preset's ring is an outline
+ * (`:focus-visible` in `packages/design/src/preset.ts`); a zero-blur split shadow is the other shape a ring takes,
+ * while the menu's own `popover` elevation is neither.
+ */
+const focusRings = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.locator(selector).evaluate(root => {
+      // A ring is nothing but casts: every layer of it a zero-offset, zero-blur spread. The menu's own `popover`
+      // shadow carries a hairline layer beside its elevation, and an elevation is not a ring.
+      const isRing = (shadow: string): boolean => {
+        if (shadow === 'none') return false
+        const layers = shadow.split(/,(?![^(]*\))/u).map(layer => (layer.match(/-?\d+(?:\.\d+)?px/gu) ?? []).map(Number.parseFloat))
+        return layers.length > 0 && layers.every(([x, y, blur, spread]) => x === 0 && y === 0 && blur === 0 && spread !== undefined && spread > 0)
+      }
+      return [root, ...root.querySelectorAll('*')]
+        .filter(element => element !== document.activeElement)
+        .flatMap(element => {
+          const style = getComputedStyle(element)
+          const width = Number.parseFloat(style.outlineWidth)
+          const outline =
+            style.outlineStyle !== 'none' && Number.isFinite(width) && width > 0
+              ? `outline ${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`
+              : ''
+          const ring = isRing(style.boxShadow) ? `ring ${style.boxShadow}` : ''
+          const drawn = [outline, ring].filter(part => part !== '').join(', ')
+          if (drawn === '') return []
+          const label = element.getAttribute('aria-label') ?? element.getAttribute('data-wb-slot-item') ?? element.className
+          return [`${element.tagName.toLowerCase()}[${label}]: ${drawn}`]
+        })
+    }),
+  )
+
 const checkOverflow = (page: Page, name: string) =>
   Effect.gen(function* () {
     const slot = page.locator(`[data-wb-slot="${name}"]`)
@@ -27,17 +61,21 @@ const checkOverflow = (page: Page, name: string) =>
       yield* Effect.promise(items),
       [1, 2, 3, 4, 5].map(rank => `palette-proof.${rank}`),
     )
+    // The toggle keeps the focus it was pressed with, and nothing the menu draws may answer with a ring of its own.
+    assert.deepStrictEqual(yield* focusRings(page, `[data-wb-slot="${name}"]`), [], 'no focus ring but on the element that holds the focus')
     const button = slot.locator('[data-wb-slot-item="palette-proof.4"] button')
     assert.strictEqual(yield* Effect.promise(() => button.getAttribute('data-scratchpad-status')), 'free')
     yield* Effect.promise(() => button.click())
     // Inside a slot item, one action redraws the whole slot, so `press(Enter)` / `click()` flag Playwright's retry of a
     // detached node: a plain `click()` plus `waitFor` polls until the redrawn button holds the new state.
     yield* Effect.promise(() => slot.locator('[data-wb-slot-item="palette-proof.4"] [data-scratchpad-status="pinned"]').waitFor({ timeout: 5_000 }))
-    // Closing and reopening the overflow draws the same instance again: its State is the layout's, not the menu's.
+    // Closing and reopening the overflow draws one instance of the item again, back at rest: what it shows is the
+    // page's island model (`docs/guide/hello-panel/ui/status.js`), which does not outlive the body it belonged to — the
+    // layout has no writer for `states` — so the pin went with the menu. One instance, not two, and not the fifth item's.
     yield* Effect.promise(() => toggle.press('Enter'))
     yield* Effect.promise(() => expect(slot.locator(`${ids} button:visible`)).toHaveCount(3))
     yield* Effect.promise(() => toggle.press('Enter'))
-    yield* Effect.promise(() => expect(slot.locator('[data-wb-slot-item="palette-proof.4"] [data-scratchpad-status="pinned"]')).toHaveCount(1))
+    yield* Effect.promise(() => expect(slot.locator('[data-wb-slot-item="palette-proof.4"] [data-scratchpad-status="free"]')).toHaveCount(1))
     return { toggle, button }
   })
 
@@ -82,7 +120,12 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
                 .first()
                 .press('Enter'),
             )
-            yield* Effect.promise(() => expect(page.locator(note)).toHaveValue('First scratchpad'))
+            // Back on the first pad: its own body is drawn again, and the second pad did not retarget it (two tabs, two
+            // instances). The text does not come back, because a group draws its shown panel's body only
+            // (`keyedBody(panel)` in packages/docklayout, one per group) and the pad's model lives in the page
+            // (docs/guide/hello-panel/ui/note.js): it goes with the body it belonged to.
+            yield* Effect.promise(() => expect(notes()).toHaveCount(2))
+            yield* Effect.promise(() => expect(page.locator(note)).toHaveValue(''))
 
             const thread = page.getByRole('tab', { name: `Hello (${viewport.name})`, exact: false })
             yield* Effect.promise(() => thread.press('Enter'))
