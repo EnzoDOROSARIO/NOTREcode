@@ -7,6 +7,7 @@ import {
   delegationChain,
   invoke,
   Kernel,
+  KernelHandle,
   type OperationDenied,
   type Participant,
   whenLoaded,
@@ -44,6 +45,7 @@ import {
   type SignalKind,
 } from './contracts.ts'
 import { patternKindOf } from './patterns.ts'
+import { makeRetroWake, retroWakeMigrations } from './retro-wake.ts'
 import { Friction } from './signals.ts'
 import { defaultThresholds, SelfImproveOptions } from './settings.ts'
 import { makeStore, migrations, type Store } from './store.ts'
@@ -192,9 +194,20 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
     setup: Effect.gen(function* () {
       const options = yield* decodeOptions(input)
       const sql = yield* SqlClient.SqlClient
-      const tablesReady = yield* Effect.cached(Effect.provideService(migrate({ plugin: 'self-improve', migrations }), SqlClient.SqlClient, sql))
-      const store = makeStore({ sql, maxEvents: options.maxEvents ?? 5_000, tablesReady })
       const thresholds = { threads: options.recurring?.threads ?? defaultThresholds.threads, hits: options.recurring?.hits ?? defaultThresholds.hits }
+      // The wake table exists only where a thread is named: an unset setting keeps the schema and every insert unchanged.
+      const retroThread = options.retroThread
+      const tablesReady = yield* Effect.cached(
+        Effect.provideService(
+          migrate({ plugin: 'self-improve', migrations: retroThread === undefined ? migrations : [...migrations, ...retroWakeMigrations] }),
+          SqlClient.SqlClient,
+          sql,
+        ),
+      )
+      const store = makeStore({ sql, maxEvents: options.maxEvents ?? 5_000, tablesReady })
+      const kernelHandle = yield* KernelHandle
+      const retroWake =
+        retroThread === undefined ? undefined : makeRetroWake({ kernel: kernelHandle.current, sql, tablesReady, threadId: retroThread, thresholds })
       const slowMs = options.slowMs ?? 30_000
       const collectors = options.collectors ?? {}
       const reviewOptions = options.review
@@ -230,6 +243,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           yield* store.insertEvent(recorded)
           const pattern = event.observation === undefined ? undefined : patternKindOf(event.observation)
           if (pattern !== undefined) yield* store.putPattern({ event: recorded, kind: pattern, runId: event.runId ?? null })
+          if (retroWake !== undefined) yield* Effect.asVoid(retroWake.onRecorded(recorded.key))
           return recorded
         })
 
