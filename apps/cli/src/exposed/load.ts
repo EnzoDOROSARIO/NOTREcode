@@ -17,13 +17,20 @@ const handWrittenPaths = new Set([...commandTable.map(entry => entry.path), ...O
 const handWrittenRoots = new Set([...commandTable.map(entry => entry.path.split(' ')[0] ?? ''), 'op'])
 /**
  * The command paths that answer without the generated table: the hand-written rows and the rows a plugin's manifest
- * declares (`contributedIndex`), both data this process holds before any boot. A group key is not one: `mao threads
- * --help` lists the generated verbs below `threads`, and `drop` is both a command and a group.
+ * declares (`contributedIndex`), both data this process holds before any boot. A group is not one: `mao threads
+ * --help` lists the generated verbs below `threads`, `drop` is both a command and a group, and so is a declared path with
+ * a declared child (`inbox` and `inbox read`), whose help lists the generated `inbox list` beside it.
  */
 const declaredPaths = new Set([...commandTable.map(entry => entry.path), 'op', ...contributedEntries.map(entry => entry.path)])
+/** `a`, `a b` for `a b c`: the paths a declared command sits below. */
+const parentsOf = (path: string) => {
+  const words = path.split(' ')
+  return words.slice(1).map((_, end) => words.slice(0, end + 1).join(' '))
+}
+const declaredParents = new Set([...declaredPaths].flatMap(parentsOf))
 const declaredLeaf = (words: ReadonlyArray<string>) => {
   const path = words.join(' ')
-  return declaredPaths.has(path) && commandGroups[path] === undefined
+  return declaredPaths.has(path) && commandGroups[path] === undefined && !declaredParents.has(path)
 }
 /** The boolean global settings an argv may start with before its command words. */
 export const leadingSettings: ReadonlySet<string> = new Set(['--json', '--quiet', '-q', '--no-color'])
