@@ -39,6 +39,7 @@
     "@maocode/memory": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/observability": "workspace:*",
+    "@maocode/policies": "workspace:*",
     "@maocode/portals": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/replay": "workspace:*",

@@ -700,6 +700,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
+      '@maocode/policies':
+        specifier: workspace:*
+        version: link:../../plugins/policies
       '@maocode/portals':
         specifier: workspace:*
         version: link:../../plugins/portals
@@ -4564,6 +4567,9 @@ importers:
 
   plugins/policies:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

@@ -1,0 +1,91 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { Schema } from 'effect'
+
+/**
+ * One rule as `policies.list` answers it: its name and tool glob, the input pattern, the reason the agent reads in the
+ * refusal, whether it applies, and where it comes from. Read once at the screen boundary so the rows below take the
+ * decoded type.
+ */
+const Rule = Schema.Struct({
+  name: Schema.String,
+  tool: Schema.String,
+  match: Schema.String,
+  reason: Schema.String,
+  enabled: Schema.Boolean,
+  source: Schema.Literals(['config', 'saved']),
+})
+
+const RuleList = Schema.Struct({ rules: Schema.Array(Rule) })
+
+const Removed = Schema.Struct({ removed: Schema.Boolean })
+
+const RowKey = Schema.Struct({ name: Schema.String, source: Schema.Literals(['config', 'saved']) })
+
+const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
+
+/** What a rule covers, whether it applies and why: the effect and the scope a reader compares rules by. */
+const detailOf = (rule: Schema.Schema.Type<typeof Rule>) =>
+  [rule.tool, rule.match === '' ? 'any call' : `/${rule.match}/`, rule.enabled ? 'denies' : 'off', ...(rule.reason === '' ? [] : [rule.reason])].join(' · ')
+
+/** The installation rules first, then the saved ones, each by name: the order never depends on when a rule was saved. */
+const order = (left: Schema.Schema.Type<typeof Rule>, right: Schema.Schema.Type<typeof Rule>): number =>
+  (left.source === right.source ? 0 : left.source === 'config' ? -1 : 1) || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)
+
+const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const rules = ScreenSpecs.decode(RuleList, output).rules.toSorted(order)
+  // No rule at all: one row says how the first one is made, instead of an empty list whose own keys do nothing.
+  if (rules.length === 0) return [{ key: 'empty', label: 'No policy in force', detail: 'save one with mao policies save', data: {} }]
+  return rules.map(rule => ({
+    key: `${rule.source}:${rule.name}`,
+    label: `${rule.enabled ? '⊘' : '○'} ${rule.name}`,
+    detail: detailOf(rule),
+    section: rule.source === 'config' ? 'installation' : 'saved',
+    data: { name: rule.name, source: rule.source },
+  }))
+}
+
+const removedText = (output: Schema.Json): string => {
+  const removed = ScreenSpecs.decode(Removed, output)
+  return removed.removed ? 'removed the saved rule: it stops applying now' : 'no saved rule had that name: it may come from the configuration'
+}
+
+/**
+ * The deny rules this installation enforces: `/policies` lists them with their scope and whether they apply, `c` dry-runs
+ * one call and shows the rule that would deny it, and `x` removes a saved rule after a second press. Saving a rule stays
+ * a command (`mao policies save`), because a rule the agent could add would not bind it.
+ */
+const policiesScreen: ScreenSpec = {
+  id: 'policies',
+  title: 'Policies',
+  slash: 'policies',
+  load: { operation: 'policies.list', input: () => ({}) },
+  rows,
+  actions: [
+    {
+      key: 'c',
+      label: 'Check a call',
+      operation: 'policies.check',
+      // The operation id is the one field the dry run asks for; its arguments stay out of the form, so a rule that denies
+      // every call of its tool is the one a check without them decides.
+      input: () => ({ tool: '' }),
+      confirm: false,
+      after: 'form',
+    },
+    {
+      key: 'x',
+      label: 'Remove',
+      operation: 'policies.remove',
+      input: row => {
+        if (row.key === 'empty') throw new Error('there is no saved policy to remove yet: save one with mao policies save')
+        const { name, source } = keyOf(row)
+        if (source === 'config') throw new Error('the configuration owns that rule: change it in plugins.builtin.policies.config')
+        return { name, confirm: true }
+      },
+      confirm: true,
+      after: 'result',
+      format: removedText,
+    },
+  ],
+}
+
+export default policiesScreen
