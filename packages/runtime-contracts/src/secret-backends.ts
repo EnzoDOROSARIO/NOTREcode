@@ -247,7 +247,7 @@ export const backendSecretsLookup =
             hint:
               found.blocked.length === 0
                 ? `Run \`mao secrets set ${alias}\`, or export ${variable} in the server's environment.`
-                : `Make a store usable first: ${[...new Set(found.blocked.map(each => each.next))].join('; ')}. Then run \`mao secrets set ${alias}\`.`,
+                : `Make a store usable first: ${[...new Set(found.blocked.map(each => each.next))].join('; ')}. Then run \`mao secrets set ${alias}\`, or export ${variable} in the server's environment.`,
           }),
         )
       return Option.some({ value: found.value, store: found.store })
