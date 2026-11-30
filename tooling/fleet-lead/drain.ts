@@ -5,8 +5,9 @@ import { acquireLock } from './lock.ts'
 import { FleetQueue } from './queue.ts'
 
 /**
- * `drain` is the landing queue's one verb: read the queue file, stack up to `batch` members, land that stack once,
- * bisect a red stack member by member, print one verdict per member, then rewrite the queue with what did not land.
+ * `drain` is the landing queue's one verb: take the lock, read the queue file, stack up to `batch` members, land that
+ * stack once, bisect a red stack member by member, print one verdict per member, then re-read the queue and rewrite it
+ * with what did not land, so a line queued during the landing survives.
  *
  * It replaces the lead thread's `/tmp/land-queue.sh`. That script stacked lines itself, ran one land per line, bisected
  * by re-running `land-git.sh` on sub-stacks under a `RERUN_TIMEOUT`, and rewrote the queue in place, so a crash between
@@ -128,8 +129,12 @@ const run = (command: Command, extra: ReadonlyArray<string>, cwd: string) =>
     return Number(yield* spawner.exitCode(ChildProcess.make(command[0], [...command.slice(1), ...extra], { cwd, stdin: 'ignore' })))
   })
 
-/** The stack's verdicts, then the queue rewritten with whatever did not land. */
-const landStack = (options: DrainOptions, text: string, planned: ReadonlyArray<string>, queued: ReadonlyArray<string>) =>
+/**
+ * The stack's verdicts, then the queue rewritten with whatever did not land. The text is read again here, after the land
+ * returned: a `fleet queue add` during those minutes is a line this run must keep, so the rewrite is derived from the
+ * file as it is now, never from the copy the stack was planned with.
+ */
+const landStack = (options: DrainOptions, planned: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     // The exit code of the land that refused a member alone; the bisection keeps no such record, so the attempt does.
@@ -162,9 +167,13 @@ const landStack = (options: DrainOptions, text: string, planned: ReadonlyArray<s
     }
 
     const landed = new Set(members.filter(member => member.verdict === 'pushed').map(member => member.workspace))
-    const remaining = queued.filter(workspace => !landed.has(workspace))
-    const next = withoutLanded(text, landed)
-    if (next === text) return { planned: [], members, remaining, written: false } satisfies DrainResult
+    // Re-read, not the planned copy: lines queued while this stack landed survive the rewrite.
+    const fresh = yield* readOptional(options.queue)
+    const remaining = FleetQueue.parse(fresh)
+      .entries.map(entry => entry.workspace)
+      .filter(workspace => !landed.has(workspace))
+    const next = withoutLanded(fresh, landed)
+    if (next === fresh) return { planned: [], members, remaining, written: false } satisfies DrainResult
     yield* fs.writeFileString(options.queue, next).pipe(
       Effect.catchTag('PlatformError', cause =>
         Effect.fail(
@@ -179,6 +188,33 @@ const landStack = (options: DrainOptions, text: string, planned: ReadonlyArray<s
     return { planned: [], members, remaining, written: true } satisfies DrainResult
   })
 
+const queueProblems = (options: DrainOptions, problems: ReadonlyArray<{ line: number; reason: string }>) => {
+  const detail = problems.map(problem => `line ${problem.line}: ${problem.reason}`).join('; ')
+  return new DrainRefused({
+    message: `The queue at ${options.queue} has ${problems.length} problem(s): ${detail}`,
+    hint: 'Fix or remove those lines: each workspace may appear once, as one safe token.',
+    code: 4,
+  })
+}
+
+/**
+ * The mutating path: read the queue once the lock is held (a drain that reads first plans a stack against a file another
+ * drain may still be rewriting), land it, and let `landStack` re-read for the rewrite.
+ */
+const drainLocked = (options: DrainOptions) =>
+  Effect.gen(function* () {
+    const text = yield* readOptional(options.queue)
+    const { entries, problems } = FleetQueue.parse(text)
+    if (problems.length > 0) return yield* queueProblems(options, problems)
+    const stack = entries.slice(0, options.batch)
+    const queued = entries.map(entry => entry.workspace)
+    if (stack.length === 0) return { planned: [], members: [], remaining: queued, written: false } satisfies DrainResult
+    return yield* landStack(
+      options,
+      stack.map(entry => entry.workspace),
+    )
+  })
+
 export const drain = (options: DrainOptions) =>
   Effect.gen(function* () {
     if (!Number.isSafeInteger(options.batch) || options.batch < 1) {
@@ -188,23 +224,14 @@ export const drain = (options: DrainOptions) =>
         code: 2,
       })
     }
-    const text = yield* readOptional(options.queue)
-    const { entries, problems } = FleetQueue.parse(text)
-    if (problems.length > 0) {
-      const detail = problems.map(problem => `line ${problem.line}: ${problem.reason}`).join('; ')
-      return yield* new DrainRefused({
-        message: `The queue at ${options.queue} has ${problems.length} problem(s): ${detail}`,
-        hint: 'Fix or remove those lines: each workspace may appear once, as one safe token.',
-        code: 4,
-      })
+    // `--dry-run` answers what the stack would be and touches nothing: no lock, no land, no head, no queue write.
+    if (options.dryRun) {
+      const text = yield* readOptional(options.queue)
+      const { entries, problems } = FleetQueue.parse(text)
+      if (problems.length > 0) return yield* queueProblems(options, problems)
+      const empty: DrainResult = { planned: [], members: [], remaining: entries.map(entry => entry.workspace), written: false }
+      return { ...empty, planned: entries.slice(0, options.batch).map(entry => entry.workspace) } satisfies DrainResult
     }
-    const stack = entries.slice(0, options.batch)
-    const queued = entries.map(entry => entry.workspace)
-    const empty: DrainResult = { planned: [], members: [], remaining: queued, written: false }
-    if (stack.length === 0) return empty
-    const planned = stack.map(entry => entry.workspace)
-    // `--dry-run` answers what the stack would be and touches nothing: no land, no head, no queue write.
-    if (options.dryRun) return { ...empty, planned }
 
     const lock = yield* acquireLock({ lock: options.lock, pid: options.pid, token: options.token, isAlive: options.isAlive })
     if (lock === null) {
@@ -215,5 +242,5 @@ export const drain = (options: DrainOptions) =>
       })
     }
     // `onExit`, not `ensuring`: a release that cannot remove its own lock has to surface, not be swallowed.
-    return yield* landStack(options, text, planned, queued).pipe(Effect.onExit(() => lock.release))
+    return yield* drainLocked(options).pipe(Effect.onExit(() => lock.release))
   })
