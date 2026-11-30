@@ -1,0 +1,127 @@
+$ mao -p "Copy my thread and my setting into the second home, check the preview, then apply it" --yes (one turn: create, preview, restore, reopen)
+# the turn's tools, in order (Scripted model, no tokens spent)
+$ mao backup create --out <tmp>/backup.tar.gz
+$ mao backup preview <tmp>/backup.tar.gz --home <tmp>/recovered; test ! -e <tmp>/recovered && echo "the target is still absent"
+$ mao backup restore <tmp>/backup.tar.gz --home <tmp>/recovered --yes
+$ MAOCODE_HOME=<tmp>/recovered mao threads list --json
+
+wrote <tmp>/backup.tar.gz	<n> bytes	sha256 <sha256>
+database <n> bytes (82 migrations) · 2 files
+not included: secret values: config keeps `secret:ALIAS` references and env var names only; export the variables on the restored machine
+not included: ai-accounts: official CLI logins hold credentials; log in again with `mao accounts`
+not included: lkg, cache, backups, processes, logs: rebuilt or machine-local
+
+restore <tmp>/backup.tar.gz (from <tmp>/home, <time>) into <tmp>/recovered (fresh home) · checksums verified
+database add	<tmp>/recovered/data/maocode.sqlite
+add	<tmp>/recovered/config.json
+add	<tmp>/recovered/data/plugin-history/history.json
+Run installation.restore with confirm: true (`mao backup restore <tmp>/backup.tar.gz --home <tmp>/recovered` --yes`) to apply it.
+the target is still absent
+
+restored <tmp>/backup.tar.gz into <tmp>/recovered
+database add	<tmp>/recovered/data/maocode.sqlite
+add	<tmp>/recovered/config.json
+add	<tmp>/recovered/data/plugin-history/history.json
+Restored. Use it with MAOCODE_HOME=<tmp>/recovered mao status; export the secret variables the config references, then run `mao plugins sync` if plugins had dependencies.
+
+{
+  "threads": [
+    {
+      "id": "<id>",
+      "title": "Copy my thread and my setting into the second home, check...",
+      "project": "<tmp>/project",
+      "createdBy": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "archivedAt": null,
+      "forkedFrom": null,
+      "importedFrom": null
+    },
+    {
+      "id": "<id>",
+      "title": "kept by the recovery",
+      "project": "<tmp>/project",
+      "createdBy": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "archivedAt": null,
+      "forkedFrom": null,
+      "importedFrom": null
+    }
+  ],
+  "next": null
+}
+
+
+$ MAOCODE_HOME=<tmp>/recovered mao threads list --json
+{
+  "threads": [
+    {
+      "id": "<id>",
+      "title": "Copy my thread and my setting into the second home, check...",
+      "project": "<tmp>/project",
+      "createdBy": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "archivedAt": null,
+      "forkedFrom": null,
+      "importedFrom": null
+    },
+    {
+      "id": "<id>",
+      "title": "kept by the recovery",
+      "project": "<tmp>/project",
+      "createdBy": {
+        "id": "local",
+        "kind": "human",
+        "installation": null
+      },
+      "createdAt": <ms>,
+      "updatedAt": <ms>,
+      "archivedAt": null,
+      "forkedFrom": null,
+      "importedFrom": null
+    }
+  ],
+  "next": null
+}
+
+
+$ MAOCODE_HOME=<tmp>/recovered mao config get secret-stores.writeTo --json
+{
+  "key": "secret-stores.writeTo",
+  "plugin": "secret-stores",
+  "value": "file",
+  "source": "installation",
+  "default": null,
+  "hasDefault": false,
+  "modified": true,
+  "layers": [
+    {
+      "source": "installation",
+      "active": true,
+      "value": "file",
+      "location": "<tmp>/recovered/config.json"
+    }
+  ],
+  "apply": "live",
+  "scopes": [
+    "installation",
+    "project"
+  ],
+  "secret": false,
+  "description": "Where `mao secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one.",
+  "note": null
+}
