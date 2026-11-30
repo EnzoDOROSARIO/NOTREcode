@@ -305,4 +305,34 @@ describe('http client header', () => {
       assert.strictEqual(sdkRecord?.participant.id, 'alice')
     }).pipe(Effect.provide(FetchHttpClient.layer)),
   )
+
+  it.effect('one client keeps one row across versions, and anonymous calls share theirs', () =>
+    Effect.gen(function* () {
+      const fixtures = yield* makeFixtures
+      const kernel = yield* makeKernel([fixtures.plugin])
+      const registry = yield* makeConnectionRegistry()
+      const server = yield* serve({ expose: () => true, port: 0, connections: registry }).pipe(
+        Effect.provideService(Kernel, kernel),
+        Effect.provide(layerStaticTokens(tokens)),
+      )
+      // The same client upgraded between two calls: the version is metadata, not a new session.
+      yield* post({ url: server.url, header: JSON.stringify({ kind: 'cli', name: 'mao', version: '1.0.0' }) })
+      yield* post({ url: server.url, header: JSON.stringify({ kind: 'cli', name: 'mao', version: '1.1.0' }) })
+
+      const upgraded = registry.snapshot()
+      assert.strictEqual(upgraded.length, 1, 'a version bump does not add a row')
+      assert.strictEqual(upgraded[0]?.calls, 2, 'both calls count on the one row')
+      assert.strictEqual(upgraded[0]?.client?.version, '1.0.0', 'the row keeps the client it was opened with')
+
+      // Two calls without the header are one anonymous client at that address, as before the kind joined the key.
+      yield* post({ url: server.url })
+      yield* post({ url: server.url })
+      const records = registry.snapshot()
+      assert.strictEqual(records.length, 2, 'the anonymous caller is its own row, next to the named one')
+      const anonymous = records.find(record => record.client === null)
+      assert.strictEqual(anonymous?.calls, 2, 'the two anonymous calls share one row')
+      assert.strictEqual(anonymous?.participant.id, 'alice')
+      assert.strictEqual(records.find(record => record.client !== null)?.calls, 2, 'the named client is untouched')
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
+  )
 })
