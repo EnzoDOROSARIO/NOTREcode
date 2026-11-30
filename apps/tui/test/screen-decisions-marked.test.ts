@@ -34,7 +34,13 @@ const decisions = Effect.gen(function* () {
   return new Set([
     ...result.operations.filter(operation => operation.approval).map(operation => operation.id),
     ...Policies.consentDecisions,
-    'goals.resume', 'goals.complete', 'budgets.set', 'budgets.remove', 'budgets.override', 'budgets.resume', 'compositions.reject',
+    'goals.resume',
+    'goals.complete',
+    'budgets.set',
+    'budgets.remove',
+    'budgets.override',
+    'budgets.resume',
+    'compositions.reject',
   ])
 })
 
