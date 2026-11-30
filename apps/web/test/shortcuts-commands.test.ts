@@ -21,6 +21,25 @@ const registered = new Set(WebCommands.of(await Effect.runPromise(loadShellActio
 const plusRow = (title: string, shortcut: Shortcut): ReadonlyArray<ShortcutGroup> =>
   shortcutGroups.map(group => (group.title === title ? { ...group, shortcuts: [...group.shortcuts, shortcut] } : group))
 
+/** The commands the sheet names on every row that carries these keys, in the shell's `Mod+K` grammar. */
+const sheetCommands = (keys: string): ReadonlySet<string> =>
+  new Set(
+    shortcutGroups
+      .flatMap(group => group.shortcuts)
+      .filter(shortcut => shortcut.keys.join('+') === keys)
+      .flatMap(shortcut => shortcut.commands),
+  )
+
+/** The commands the shell binds to one key, in the same grammar: a key it answers in two states has two commands. */
+const shellCommands = (keys: string): ReadonlySet<string> => new Set(WebCommands.keys.filter(binding => binding.keys === keys).map(binding => binding.command))
+
+/**
+ * The rows whose key no entry of `WebCommands.keys` binds: the sheet's own `?` is answered by its host
+ * (`shell/chrome-parts.ts`, `event.key === '?'`), so its command is reached there and not through the key table above.
+ * Written out on purpose: a row that newly bypasses the key table fails here, and so does an entry that stops being one.
+ */
+const outsideTheKeyTable = ['?']
+
 /** The sheet's own list with one row's commands replaced: a misspelt id, or a key that lost the command it ran. */
 const withCommands = (keys: string, commands: ReadonlyArray<string>): ReadonlyArray<ShortcutGroup> =>
   shortcutGroups.map(group => ({
@@ -46,6 +65,37 @@ describe('the shortcut sheet’s bindings', () => {
         [[]],
         keys,
       )
+  })
+
+  it('names, for every key the shell binds, the command that key runs', () => {
+    // The shell's key table and the sheet are two statements of one fact: what a key runs. A key that moves to another
+    // command in the table while the sheet still prints the old one is a sheet that teaches a key doing nothing.
+    for (const keys of new Set(WebCommands.keys.map(binding => binding.keys))) {
+      const onTheSheet = sheetCommands(keys)
+      const inTheShell = shellCommands(keys)
+      assert.isTrue(
+        onTheSheet.size > 0,
+        `the sheet lists ${keys}, which the shell binds to ${[...inTheShell].join(', ')}: add the row a person reads the key on.`,
+      )
+      for (const command of onTheSheet)
+        assert.isTrue(inTheShell.has(command), `the sheet says ${keys} runs ${command}; the shell binds ${keys} to ${[...inTheShell].join(', ')}.`)
+      // An unconditional binding runs whatever the frame shows, so the sheet has to name it. A conditional one (Escape
+      // closes the overlay or, from the drawer's own button, the drawer) shares that row: the sheet may fold two states
+      // into one line, but it may not teach a command the key does not run, which the loop above refuses.
+      for (const binding of WebCommands.keys.filter(entry => entry.keys === keys && entry.when === undefined))
+        assert.isTrue(onTheSheet.has(binding.command), `the sheet names ${binding.command}, which is what ${keys} runs.`)
+    }
+    // The other direction, in the group that promises a key works anywhere: every row names a command the shell binds to
+    // those keys, and the only rows answered elsewhere are the ones named above.
+    const anywhere = shortcutGroups.filter(group => group.title === 'Anywhere').flatMap(group => group.shortcuts)
+    const unbound = anywhere.filter(shortcut => shellCommands(shortcut.keys.join('+')).size === 0).map(shortcut => shortcut.keys.join('+'))
+    assert.deepEqual(unbound, outsideTheKeyTable, 'the Anywhere group teaches only keys the shell binds, or the sheet’s own')
+    for (const shortcut of anywhere.filter(entry => !unbound.includes(entry.keys.join('+'))))
+      for (const command of shortcut.commands)
+        assert.isTrue(
+          shellCommands(shortcut.keys.join('+')).has(command),
+          `Anywhere ${shortcut.keys.join('+')} (${shortcut.action}) names ${command}, and the shell binds that key to ${[...shellCommands(shortcut.keys.join('+'))].join(', ')}.`,
+        )
   })
 
   it('fails when one scope binds the same key twice, naming both rows', () => {
