@@ -87,7 +87,17 @@ describe('the setup flow', () => {
   })
 
   it('says a missing catalog out loud instead of showing an empty list', () => {
-    expect(texts(SetupFlow.render(SetupFlow.initialState(), data({ catalogMissing: true, entries: [] })))).toContain('this build carries no catalog')
+    const shown = texts(SetupFlow.render(SetupFlow.initialState(), data({ catalogMissing: true, entries: [] }))).join(' ')
+    expect(shown).toContain('Built-in descriptions are not in this build — mao plugins list shows every built-in')
+    // Nothing a reader of this page can type: the build is missing the catalog, not this installation a command.
+    expect(shown).not.toContain('node --run')
+  })
+
+  it('names the missing catalog on an empty picker instead of a filter that matches nothing', () => {
+    const picker = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Start' })
+    const shown = texts(SetupFlow.render(picker, data({ entries: [], catalog: SetupFlow.catalogOf([]) }))).join(' ')
+    expect(shown).toContain('Built-in descriptions are not in this build — mao plugins list shows every built-in')
+    expect(shown).not.toContain('no built-in matches')
   })
 
   it('reviews the exact commands and keeps a refusal with its next step', () => {

@@ -189,6 +189,12 @@ const stepsOf = (state: WizardState): ReadonlyArray<GuidedStep> => {
   }))
 }
 
+/**
+ * What the page says when the build carried no generated catalog. A person reading the setup page cannot build it, so
+ * the line names the one thing that does answer the question here and now: the CLI's own list.
+ */
+const missingCatalog = 'Built-in descriptions are not in this build — mao plugins list shows every built-in'
+
 const welcomePanel = (data: WizardData): ViewElement =>
   CatalogView.el('section', { className: styles.panel, attributes: { 'aria-label': 'what this page does' } }, [
     CatalogView.el('p', { className: styles.note }, [
@@ -196,9 +202,7 @@ const welcomePanel = (data: WizardData): ViewElement =>
         'sets today, lets you paste a key into the local secret store, and applies the exact change you review.',
     ]),
     CatalogView.el('p', { className: styles.note }, ['It never contacts a hosted service, and no key is ever shown back to you.']),
-    ...(data.catalogMissing
-      ? [CatalogView.notice({ tone: 'info', message: 'this build carries no catalog', hint: 'run node --run docs:build, then rebuild the setup app' })]
-      : []),
+    ...(data.catalogMissing ? [CatalogView.notice({ tone: 'info', message: missingCatalog })] : []),
     ...(data.snapshot === null
       ? []
       : [
@@ -293,6 +297,17 @@ const matches = (entry: DiscoverEntry, query: string) => {
   return entry.id.includes(needle) || (entry.description ?? '').toLowerCase().includes(needle)
 }
 
+/**
+ * What the picker says when it lists nothing: a build with no catalog, a filter that matches nothing, or nothing at
+ * all. Each names its own next step, so a reader never reads "clear the filter" over a filter they never typed in.
+ */
+const emptyPicker = (entries: ReadonlyArray<DiscoverEntry>, query: string): ViewElement => {
+  if (entries.length === 0) return CatalogView.notice({ tone: 'info', message: missingCatalog })
+  const needle = query.trim()
+  if (needle === '') return CatalogView.notice({ tone: 'info', message: 'this installation lists no built-in plugins' })
+  return CatalogView.notice({ tone: 'info', message: 'no built-in matches ' + needle, hint: 'Clear the filter to see every built-in again.' })
+}
+
 /** The plugin picker: a filter, one switch per matching built-in with its title, then the catalog cards, folded. */
 const pluginPanel = (state: WizardState, entries: ReadonlyArray<DiscoverEntry>): ViewElement => {
   const shown = entries.filter(entry => matches(entry, state.query))
@@ -328,9 +343,7 @@ const pluginPanel = (state: WizardState, entries: ReadonlyArray<DiscoverEntry>):
         },
       }),
     ]),
-    toggles.length === 0
-      ? CatalogView.notice({ tone: 'info', message: 'no built-in matches ' + state.query.trim(), hint: 'Clear the filter to see every built-in again.' })
-      : CatalogView.el('div', { className: styles.changes }, toggles),
+    toggles.length === 0 ? emptyPicker(entries, state.query) : CatalogView.el('div', { className: styles.changes }, toggles),
     // The cards are reference material, folded: seventy-eight of them would bury the picker a phone reader scrolls.
     CatalogView.el('details', { className: styles.panel }, [
       CatalogView.el('summary', { className: styles.note }, ['what each built-in is']),
