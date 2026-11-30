@@ -89,6 +89,10 @@ Vibe's `auth` option defaults to `cli`, which preserves the CLI's existing login
    (Codex), and closes stdin.
 4. Each stdout line is decoded once with an Effect Schema into normalized events:
    - assistant text → a `Text` part on a message authored as `agent:<id>`; reasoning → `Extension agent.reasoning`;
+   - every message the turn posts carries `Extension agent.step { runId, step, promptThrough, model }` naming the model the
+     CLI reported (else the profile's `model`, else the protocol's default), so a long thread names its model on each of
+     its messages and not only on the one that changed it; `threads.model` still records the change itself once, as
+     `agent.model`;
    - tool use → a `ToolCall` part; tool result / command output / file change → a `ToolResult` part. These are
      informational: **the external CLI executes its own tools**; maocode does not re-run them and does not apply
      approvals to them.
