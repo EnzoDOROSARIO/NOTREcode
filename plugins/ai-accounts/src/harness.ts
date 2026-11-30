@@ -95,7 +95,7 @@ const installKindOf = (row: Pick<VersionRow, 'installOwner' | 'resolvedPath' | '
  * The step one install kind's own installer runs, and the sentence a person reads about it. `undefined` for an npm
  * install: that step also needs the registry package a caller resolves, so it stays with the plan that has it.
  */
-export const installStepOf = (row: VersionRow): InstallStep | undefined => {
+export const installStepOf = (row: VersionRow, options: { readonly releasePage?: string | undefined } = {}): InstallStep | undefined => {
   const kind = installKindOf(row)
   switch (kind) {
     case 'brew-cellar':
@@ -143,8 +143,21 @@ export const installStepOf = (row: VersionRow): InstallStep | undefined => {
         hint: `Runs \`nix ${args.join(' ')}\`, then re-reads ${row.executable} to prove the version changed.`,
       }
     }
+    case 'nix-system': {
+      const pkg = nixStorePackage(row.realPath)
+      return {
+        kind,
+        // Never `nix profile`: this copy is not in a profile, so the profile command would rewrite nothing it owns.
+        hint: `A Nix configuration owns this copy (\`/run/current-system\`, home-manager or nix-darwin), not a profile \`nix profile install\` wrote: change ${pkg === undefined ? 'the package that installs it' : `\`pkgs.${pkg}\``} in that configuration and rebuild it (\`nixapply\`, \`home-manager switch\` or \`darwin-rebuild switch\`), then re-read.`,
+      }
+    }
+    case 'binary':
+      return {
+        kind,
+        hint: `This install lives in the CLI's standalone layout, which maocode does not download: run that CLI's own installer again${options.releasePage === undefined ? ' (its step is in the `mao harness versions --json` owner evidence)' : `, whose release page is ${options.releasePage}`}, then re-read.`,
+      }
     default:
-      // npm, a standalone layout and an install nobody proved: the plan owns the npm step, and the others stay manual.
+      // npm and an install nobody proved: the plan owns the npm step, and an unproven install keeps its owner evidence.
       return undefined
   }
 }

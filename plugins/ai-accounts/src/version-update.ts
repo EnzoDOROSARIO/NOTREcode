@@ -43,6 +43,13 @@ const npmPackageOf = (provider: Provider) => {
   return registry?.kind === 'npm' ? registry.pkg : undefined
 }
 
+/** The page a CLI's release lives at, from the registry the inventory already evidences for it. */
+const releasePageOf = (provider: Provider) => {
+  const registry = harnessAdapters.find(adapter => adapter.provider === provider)?.registry
+  if (registry === undefined) return undefined
+  return registry.kind === 'npm' ? `https://www.npmjs.com/package/${registry.pkg}` : `https://pypi.org/project/${registry.pkg}/`
+}
+
 /** The prefix an npm global install owns, from the `node_modules` tree the executable resolves through. */
 const npmPrefixOf = (realPath: string) => /^(.*?)(?:\/lib)?\/node_modules\//u.exec(realPath)?.[1]
 
@@ -132,12 +139,21 @@ const decide = (input: { readonly row: VersionRow; readonly targetVersion: strin
   // An install its own package manager owns is upgraded by that manager, not by npm: brew's Cellar and Caskroom are two
   // different commands, `nix profile upgrade` rewrites a profile generation, and a store path outside a user profile
   // belongs to a configuration maocode does not rebuild.
-  const step = installStepOf(row)
+  const step = installStepOf(row, { releasePage: releasePageOf(row.provider) })
   if (step !== undefined) {
     const driven = step.driven
     const installer = driven === undefined ? undefined : Option.getOrUndefined(input.managers[driven.installer])
-    if (driven === undefined || installer === undefined) return seal({ ...identity, ...untouched, state: 'manual', hint: step.hint })
+    if (driven === undefined) return seal({ ...identity, ...untouched, state: 'manual', hint: step.hint })
+    // The install's own installer is not on this machine: the step is still the right one, and a person runs it.
+    if (installer === undefined)
+      return seal({
+        ...identity,
+        ...untouched,
+        state: 'manual',
+        hint: `${step.hint} ${driven.installer} is not on this machine, so maocode will not run it: run the command above yourself, or install ${driven.installer} and plan again.`,
+      })
     const argv = [installer, ...driven.args]
+    // `manager` stays null: it names npm's registry move, and this argv names its own installer, so `channel` says which.
     return seal({
       ...identity,
       channel: driven.channel,
