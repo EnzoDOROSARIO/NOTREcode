@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { build } from 'rolldown'
 import { keepSideEffects } from '../src/bundle.ts'
+import { bundleWorker } from '../src/build-worker.ts'
 
 /**
  * Rolldown asks `keepSideEffects` about every module it meets in a Worker bundle. The answer is ownership: maocode's own
@@ -77,6 +78,48 @@ describe('Worker bundle: which modules keep their side effects', () => {
           'both third-party modules ran their top-level code in the emitted bundle',
         )
       }),
+    )
+
+    it.effect('classifies this checkout and installed @maocode packages as maocode-owned', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(import.meta.dirname, '..', '..')
+        for (const relative of ['packages/kernel/src/index.ts', 'plugins/threads/src/plugin.ts']) {
+          const file = path.join(root, relative)
+          assert.isTrue(yield* fs.exists(file), `${relative} is a real module of this checkout`)
+          assert.isFalse(keepSideEffects(file), `${relative} is maocode's own, so its unused exports may be dropped`)
+        }
+        for (const id of [
+          path.join(root, 'node_modules', '@maocode', 'transport', 'dist', 'index.js'),
+          '/store/.pnpm/@maocode+kernel@1.0.0/node_modules/@maocode/kernel/dist/index.js',
+        ]) {
+          assert.isFalse(keepSideEffects(id), `${id} is an installed maocode package`)
+        }
+      }),
+    )
+
+    it.effect(
+      'builds the shipped Worker with no node: import and every workspace module owned',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const deploy = path.resolve(import.meta.dirname, '..')
+          const root = path.resolve(import.meta.dirname, '..', '..')
+          // A scratch output file: `dist/worker.js` belongs to the local workerd test, which may be building it at the same
+          // time in the other project.
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-graph-' })
+          const bundle = yield* bundleWorker({ entry: path.join(deploy, 'src', 'worker.ts'), file: path.join(directory, 'worker.js'), minify: true })
+          assert.deepStrictEqual(bundle.imports, [], 'the shipped Worker bundle imports nothing external, node: included')
+          const owned = bundle.moduleIds.filter(
+            id => id.startsWith(`${root}${path.sep}packages${path.sep}`) || id.startsWith(`${root}${path.sep}plugins${path.sep}`),
+          )
+          assert.isNotEmpty(owned, 'the shipped graph carries this checkout’s own modules')
+          for (const id of owned) assert.isFalse(keepSideEffects(id), `${id} is maocode's own, so its unused exports may be dropped`)
+        }),
+      // A full rolldown build of the Worker graph, on a loaded machine, is the slowest part of this file.
+      30_000,
     )
   })
 })
