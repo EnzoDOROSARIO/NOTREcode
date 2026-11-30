@@ -88,6 +88,32 @@ describe('prompt library across connections', () => {
     ),
   )
 
+  it.effect('lets one of two writes that race on one connection apply', () =>
+    withDatabaseFile(filename =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(5_000)
+        const kernel = yield* kernelOn(filename)
+
+        const created = yield* save(kernel, { id: validUuid(6), text: 'Draft one', expectedRevision: null })
+        const prompt = only(created.prompts)
+
+        const [left, right] = yield* Effect.all(
+          [
+            save(kernel, { id: prompt.id, text: 'Written from the left', expectedRevision: prompt.revision }),
+            save(kernel, { id: prompt.id, text: 'Written from the right', expectedRevision: prompt.revision }),
+          ],
+          { concurrency: 'unbounded' },
+        )
+        const [applied] = [left, right].filter(mutation => mutation.kind === 'applied')
+        const [conflicted] = [left, right].filter(mutation => mutation.kind === 'conflict')
+        if (applied === undefined || conflicted === undefined) throw new Error(`expected one applied and one conflict, got ${left.kind} and ${right.kind}`)
+
+        assert.deepStrictEqual(conflicted.prompts, applied.prompts, 'the loser reports what the winner committed')
+        assert.deepStrictEqual((yield* kernel.invoke(promptsList, {})).prompts, applied.prompts, 'the transaction, not a mutex, serialized them')
+      }),
+    ),
+  )
+
   it.effect('stops a second creator at the prompt bound the transaction reads', () =>
     withDatabaseFile(filename =>
       Effect.gen(function* () {
