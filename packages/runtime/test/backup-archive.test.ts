@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, FileSystem, Path, Stream } from 'effect'
+import { BackupArchive } from '../src/backup-archive.ts'
+import { platform, scratch } from './harness.ts'
 
 /**
  * What a backup has to survive to be portable: a path whose UTF-8 bytes cross the 100-byte tar name field in the middle
@@ -31,6 +33,27 @@ const bytesOf = (text: string) => new TextEncoder().encode(text)
 /** Bytes that are not text: every value, so a padded or re-encoded payload cannot pass. */
 const binary = new Uint8Array(Array.from({ length: 300 }, (_, index) => (index * 37 + 11) % 256))
 
+const fixture = [
+  { path: fitsExactly, bytes: bytesOf('fits the header\n') },
+  { path: splitsTwoByte, bytes: binary },
+  { path: splitsThreeByte, bytes: new Uint8Array(0) },
+  { path: asciiAtBoundary, bytes: bytesOf('the same boundary in ASCII\n') },
+]
+
+const mtime = 1_700_000_000
+
+/** A scratch home holding one archive; `entries` are what the writer is given. */
+const archiveOf = (entries: ReadonlyArray<{ readonly path: string; readonly bytes: Uint8Array }>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const dirs = yield* scratch
+    const target = path.join(dirs.home, 'archive.tar.gz')
+    yield* fs.makeDirectory(dirs.home, { recursive: true })
+    const written = yield* BackupArchive.write({ target, entries, mtime })
+    return { target, written, root: dirs.home }
+  })
+
 describe('the names a backup archive carries', () => {
   it.live('places each fixture on the side of the 100-byte name boundary it was chosen for', () =>
     Effect.sync(() => {
@@ -60,5 +83,38 @@ describe('the names a backup archive carries', () => {
         Array.from({ length: 256 }, (_, byte) => byte),
       )
     }),
+  )
+
+  it.live('keeps the exact multibyte name and its bytes through write and open', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const archive = yield* archiveOf(fixture)
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const opened = yield* BackupArchive.open(archive.target)
+          assert.deepStrictEqual(
+            [...opened.ranges.keys()],
+            fixture.map(entry => entry.path),
+            'every name comes back byte for byte, in order',
+          )
+          for (const entry of fixture) {
+            const read = yield* opened.bytesOf(entry.path)
+            assert.deepStrictEqual(read, entry.bytes, `${bytesOf(entry.path).length} bytes of name: the payload is what was written`)
+            const streamed = yield* Stream.runCollect(yield* opened.streamOf(entry.path))
+            const joined = new Uint8Array(entry.bytes.length)
+            let at = 0
+            for (const chunk of streamed) {
+              joined.set(chunk, at)
+              at += chunk.length
+            }
+            assert.strictEqual(at, entry.bytes.length, 'the stream reads the whole payload')
+            assert.deepStrictEqual(joined, entry.bytes, 'the stream reads the same payload as bytesOf')
+          }
+        }),
+      )
+      assert.match(archive.written.sha256, /^[0-9a-f]{64}$/)
+      assert.isAbove(archive.written.bytes, 0)
+      assert.isTrue(yield* fs.exists(archive.target))
+    }).pipe(Effect.provide(platform)),
   )
 })
