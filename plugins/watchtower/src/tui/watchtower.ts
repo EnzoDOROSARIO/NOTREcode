@@ -1,5 +1,5 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { Schema } from 'effect'
+import { Result, Schema } from 'effect'
 import { type FeatureMap, FeatureMap as FeatureMapSchema, ScanResult, WatchDiff } from '../contracts.ts'
 import { Comparison } from '../render.ts'
 
@@ -43,6 +43,22 @@ const sinceReport = (commits: number, sinceAt: number | null): string => {
 }
 
 /**
+ * What a row says where its count would be, when nothing answered: a count nobody read is unknown, never `0`. The same
+ * words head the one line that says what makes a real one appear.
+ */
+const changesUnavailable = 'changes unavailable'
+
+/**
+ * Whether the diff has anything to compare. It measures the newest scan against the last recorded report, so a map nobody
+ * scanned yet has no count to add to any row: the screen skips that read rather than print the zero a reader would take
+ * for “nothing moved”. Decoded rather than trusted, because a predicate that threw would take the screen down with it.
+ */
+const scanned = (primary: Schema.Json): boolean => {
+  const decoded = Schema.decodeUnknownResult(FeatureMapSchema)(primary)
+  return Result.isSuccess(decoded) && decoded.success.projects.some(project => project.scannedAt !== null)
+}
+
+/**
  * A feature name as a row's label: catalog names run long, and a label that takes the list's whole width leaves its
  * own facts unreadable. The row keeps the first words and the report prints the name in full.
  */
@@ -54,28 +70,40 @@ const leaders = (map: FeatureMap, cells: FeatureMap['rows'][number]['cells']): R
 
 /**
  * One row per watched project (its age, whether it is stale, and the commits the diff found since the last report), then
- * the “they have, we don’t” rows the report itself ranks. A project nobody scanned says so: an unknown age is a fact,
- * never a fresh-looking zero.
+ * the “they have, we don’t” rows the report itself ranks. A project nobody scanned says so, and its count says the count
+ * is unavailable: an unknown age or an unread count is a fact, never a fresh-looking zero. The gap rows need no scan, so
+ * they are here either way.
  */
 const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow> => {
   const map: FeatureMap = ScreenSpecs.decode(FeatureMapSchema, output)
   const diff = also === undefined ? null : ScreenSpecs.decode(WatchDiff, also)
   const now = Date.now()
   const watched = map.projects.map((project): ScreenRow => {
-    const commits = diff?.sources.find(source => source.sourceId === project.id)?.commits.length ?? 0
+    const commits = diff?.sources.find(source => source.sourceId === project.id)?.commits.length
     const stale = project.scannedAt === null || now - project.scannedAt > staleDays * dayMillis
+    // A project nobody scanned has no count, and a diff the screen did not read has no report date: the row names the fact
+    // it is missing instead of the zero that reads as “nothing moved”. A zero the diff did read stays a zero.
+    const changes = project.scannedAt === null || diff === null ? changesUnavailable : sinceReport(commits ?? 0, diff.sinceAt)
     return {
       key: project.id,
       label: project.name,
-      detail: [
-        project.scannedAt === null ? 'never scanned' : `scanned ${ago(project.scannedAt, now)}`,
-        ...(stale ? ['stale'] : []),
-        sinceReport(commits, diff?.sinceAt ?? null),
-      ].join(' · '),
+      detail: [project.scannedAt === null ? 'never scanned' : `scanned ${ago(project.scannedAt, now)}`, ...(stale ? ['stale'] : []), changes].join(' · '),
       section: 'watched projects',
       data: { source: project.id },
     }
   })
+  const uncounted = diff === null || map.projects.some(project => project.scannedAt === null)
+  const recovery: ReadonlyArray<ScreenRow> = uncounted
+    ? [
+        {
+          key: 'watchtower:changes-unavailable',
+          label: changesUnavailable,
+          detail: 'press s to scan: a count needs a scan to measure, and a report to measure it from',
+          section: 'watched projects',
+          data: { source: null },
+        },
+      ]
+    : []
   const missing = Comparison.theyHaveWeDont(map)
   const gaps = missing.slice(0, gapLimit).map((row, index): ScreenRow => {
     const have = leaders(map, row.cells)
@@ -99,7 +127,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
           },
         ]
       : []
-  return [...watched, ...gaps, ...counted]
+  return [...watched, ...recovery, ...gaps, ...counted]
 }
 
 /** One source’s changes: the heads it moved between, then every commit and every feature detected anew. */
@@ -148,7 +176,7 @@ const watchtowerScreen: ScreenSpec = {
   title: 'Watchtower',
   slash: 'watchtower',
   load: { operation: 'watchtower.featuremap', input: () => ({}) },
-  also: { operation: 'watchtower.diff', input: () => ({}) },
+  also: { operation: 'watchtower.diff', input: () => ({}), when: scanned },
   rows,
   actions: [
     {
