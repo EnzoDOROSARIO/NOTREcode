@@ -107,6 +107,40 @@ describe('Runs on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a list that failed keeps its reason and names the one step that turns the runs plugin back on', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      s.resolve(LoadRuns, RunsMessage.Failed({ message: 'ResolutionError: runs.list' }))
+        .expect(Locator.attr('data-runs-error'))
+        .toHaveText(/ResolutionError: runs\.list[\s\S]*turn .* on[\s\S]*mao plugins enable runs/)
+    }),
+  )
+
+  it.effect('scene: any other failed list keeps its reason and says Refresh tries again, never a dead end', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      s.resolve(LoadRuns, RunsMessage.Failed({ message: 'OperationFailed: the store is locked' }))
+        .expect(Locator.attr('data-runs-error'))
+        .toHaveText(/OperationFailed: the store is locked[\s\S]*Refresh to try again/)
+        .expect(Locator.attr('data-runs-notice'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a trace that failed to open keeps its reason and names the run it failed for', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
+        .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
+        .expectExact(LoadRunTrace.make({ runId: 'run_aaaaaaaa' }))
+        .resolve(LoadRunTrace, RunsMessage.TraceFailed({ message: 'TraceStoreError: x' }))
+        .expect(Locator.attr('data-runs-error'))
+        .toHaveText(/TraceStoreError: x[\s\S]*mao runs show run_aaaaaaaa/)
+        .expect(Locator.attr('data-runs-notice'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: two panels keep their own filter, so one narrows without the other moving', () =>
     Effect.gen(function* () {
       const rows = [run('run_aaaaaaaa'), run('run_bbbbbbbb', { state: 'failed' })]
