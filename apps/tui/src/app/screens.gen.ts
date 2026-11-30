@@ -15,6 +15,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "compute", title: "Compute", slash: "compute", operations: ["compute.list","compute.providers"], load: () => import('@maocode/compute/tui/compute').then(module => module.default) },
   { screen: "config", title: "Config", slash: "config", operations: ["config.diff","config.search","config.unset"], load: () => import('@maocode/config/tui/config').then(module => module.default) },
   { screen: "profiles", title: "Profiles", slash: "profiles", operations: ["profiles.list","profiles.use"], load: () => import('@maocode/config/tui/profiles').then(module => module.default) },
+  { screen: "subagents", title: "Subagents", slash: "subagents", operations: ["agent.children"], load: () => import('@maocode/delegation/tui/subagents').then(module => module.default) },
   { screen: "discover", title: "Discover", slash: "discover", operations: ["discovery.list","discovery.search","discovery.revoke"], load: () => import('@maocode/discovery/tui/discover').then(module => module.default) },
   { screen: "drafts", title: "Drafts", slash: "drafts", operations: ["drafts.list","drafts.get","drafts.create","drafts.remove"], load: () => import('@maocode/drafts/tui/drafts').then(module => module.default) },
   { screen: "drops", title: "Drops", slash: "drops", operations: ["drop.list","drop.open","drop.accept","drop.decline","drop.revoke"], load: () => import('@maocode/drop/tui/drops').then(module => module.default) },
