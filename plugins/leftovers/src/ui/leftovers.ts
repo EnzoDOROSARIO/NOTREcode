@@ -145,12 +145,15 @@ interface OwnerGroup {
   readonly items: ReadonlyArray<Leftover>
 }
 
+/** The owner a leftover's record names: the group it falls in and the words the view draws for it. */
+type OwnerName = Pick<OwnerGroup, 'key' | 'label'>
+
 /**
  * Who started a leftover, in the words the TUI uses (`src/tui/leftovers.ts`): the thread whose work it serves first,
  * then a test run, then the pid, then the participant that ordered it, and "no recorded owner" for a record that
  * predates ownership. A doubt is never drawn as gone — `ownerGone` is the only thing that marks a row.
  */
-const ownerOf = (item: Leftover): { readonly key: string; readonly label: string } => {
+const ownerOf = (item: Leftover): OwnerName => {
   const owner = item.owner
   if (owner === null) return { key: 'none', label: 'No recorded owner' }
   if (owner.thread !== null) return { key: `thread:${owner.thread}`, label: `Thread ${owner.thread}` }
