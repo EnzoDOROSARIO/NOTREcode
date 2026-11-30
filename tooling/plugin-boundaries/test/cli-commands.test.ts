@@ -41,9 +41,7 @@ describe('cli commands', () => {
     const found = [entry('a.ts', '@maocode/drafts'), entry('b.ts', '@maocode/runs')]
     const ratchet = [entry('a.ts', '@maocode/drafts')]
     assert.deepStrictEqual(CliCommands.unlisted({ found, ratchet }), [entry('b.ts', '@maocode/runs')])
-    assert.deepStrictEqual(CliCommands.stale({ found, ratchet: [...ratchet, entry('gone.ts', '@maocode/wake')] }), [
-      entry('gone.ts', '@maocode/wake'),
-    ])
+    assert.deepStrictEqual(CliCommands.stale({ found, ratchet: [...ratchet, entry('gone.ts', '@maocode/wake')] }), [entry('gone.ts', '@maocode/wake')])
     assert.deepStrictEqual(CliCommands.unlisted({ found: ratchet, ratchet }), [], 'a listed offender stays green until it is fixed')
   })
 
@@ -55,7 +53,7 @@ describe('cli commands', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const ratchet = yield* fs
+        const { offenders: ratchet } = yield* fs
           .readFileString(path.join(root, 'tooling/plugin-boundaries/cli-commands.json'))
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(CliCommands.ratchetFromJson)))
         const files = yield* CliCommands.sources(root)

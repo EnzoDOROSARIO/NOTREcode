@@ -1,0 +1,36 @@
+{
+  "offenders": [
+    {
+      "command": "commands/activity.ts",
+      "plugin": "@maocode/activity"
+    },
+    {
+      "command": "commands/checkpoints.ts",
+      "plugin": "@maocode/checkpoints"
+    },
+    {
+      "command": "commands/drafts.ts",
+      "plugin": "@maocode/drafts"
+    },
+    {
+      "command": "commands/page.ts",
+      "plugin": "@maocode/webmcp"
+    },
+    {
+      "command": "commands/processes.ts",
+      "plugin": "@maocode/processes"
+    },
+    {
+      "command": "commands/runs.ts",
+      "plugin": "@maocode/runs"
+    },
+    {
+      "command": "commands/tools.ts",
+      "plugin": "@maocode/mcp"
+    },
+    {
+      "command": "commands/workspaces.ts",
+      "plugin": "@maocode/workspace-jj"
+    }
+  ]
+}
