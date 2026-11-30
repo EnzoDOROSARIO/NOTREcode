@@ -201,7 +201,15 @@ describe('mao upgrade: plan, preview and refusal', () => {
         assert.isNull(report.exitCode)
         const printed = yield* run('upgrade', '--run')
         assert.isTrue(printed.success, printed.output)
-        assert.include(printed.stdout, 'changed    nothing · the update command above ran nowhere')
+        // The install kind is this test process's: a git or jj checkout that holds the test runner is `source`, which has
+        // no update command (fetching rewrites the user's history), while a runner outside the checkout reads as npm.
+        // Either way the receipt says nothing changed; with a command, it is the one printed above and never run.
+        assert.include(
+          printed.stdout,
+          report.command === null
+            ? 'changed    nothing · this install kind has no update command to run'
+            : `would run  ${report.command}\nchanged    nothing · the update command above ran nowhere`,
+        )
         assert.notInclude(printed.stdout, 'ran        ', 'no receipt for a command that ran nowhere')
         assert.isFalse(yield* promoted())
       }),
