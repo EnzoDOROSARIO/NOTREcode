@@ -34,6 +34,37 @@ const projectLabel = (project: string | null): string => {
   return segments.at(-1) ?? project
 }
 
+/** A path's segments: what a group can show of it, shortest last. */
+const segmentsOf = (project: string): ReadonlyArray<string> => project.split('/').filter(segment => segment !== '')
+
+/** The last `depth` segments of a path, joined: the shortest form that can name one folder among several. */
+const suffixOf = (segments: ReadonlyArray<string>, depth: number): string =>
+  (depth >= segments.length ? segments : segments.slice(segments.length - depth)).join('/')
+
+/**
+ * What each named project group is headed with when they must be told apart (VISION §10.17). A folder name nobody
+ * shares stays short (`maocode`); only the groups whose last segment repeats grow a parent, and only as far as the
+ * labels stay the same string. The keys are untouched: a collapse still remembers the path, never the label.
+ */
+const distinguishingLabels = (projects: ReadonlyArray<string>): ReadonlyMap<string, string> => {
+  const segments = new Map(projects.map(project => [project, segmentsOf(project)]))
+  const depths = new Map(projects.map(project => [project, 1]))
+  for (let round = 0; round <= projects.length; round += 1) {
+    const labels = new Map(projects.map(project => [project, suffixOf(segments.get(project) ?? [], depths.get(project) ?? 1)]))
+    const byLabel = new Map<string, Array<string>>()
+    for (const [project, label] of labels) {
+      const sharing = byLabel.get(label)
+      if (sharing === undefined) byLabel.set(label, [project])
+      else sharing.push(project)
+    }
+    const colliding = [...byLabel.values()].filter(sharing => sharing.length > 1).flat()
+    if (colliding.length === 0) return labels
+    // One parent further for every group still sharing a label; a path with nothing left to show keeps what it has.
+    for (const project of colliding) depths.set(project, Math.min((depths.get(project) ?? 1) + 1, (segments.get(project) ?? []).length))
+  }
+  return new Map(projects.map(project => [project, project]))
+}
+
 /** One project's threads, newest first: what a collapsible header in the list draws. */
 export interface ThreadProjectGroup {
   readonly key: string
@@ -66,7 +97,8 @@ const drawnThreads = (threads: ReadonlyArray<Thread>, filter: ThreadFilter, unre
 /**
  * Threads by project, named projects in name order and the projectless group last (QA C: web threads carry
  * `project: null`, so one group holds them until the create path records a project). A collapsed key hides only its
- * own rows; rows are drawn in the order `sort` names inside a group.
+ * own rows; rows are drawn in the order `sort` names inside a group. Two folders with the same name are told apart by
+ * the shortest parent suffix that does it, and the key stays the path a collapse remembers.
  */
 const projectGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<string>, sort: ThreadSort = 'recent'): ReadonlyArray<ThreadProjectGroup> => {
   const byKey = new Map<string, Array<Thread>>()
@@ -76,10 +108,11 @@ const projectGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<
     if (group === undefined) byKey.set(key, [thread])
     else group.push(thread)
   }
+  const labels = distinguishingLabels([...byKey.keys()].filter(key => key !== ''))
   return [...byKey.entries()]
     .map(([key, items]) => ({
       key,
-      label: projectLabel(key === '' ? null : key),
+      label: key === '' ? projectLabel(null) : (labels.get(key) ?? projectLabel(key)),
       threads: orderThreads(items, sort),
       collapsed: collapsed.includes(key),
     }))
