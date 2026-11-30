@@ -39,9 +39,12 @@ What these numbers say, and one thing they do not:
 - The first open at 100 messages (891 ms) is slower than at 5 000 (547 ms): the first open loads and compiles the thread
   panel's chunk. It is a first-load cost, not a history cost.
 - `timelineItems` costs 7.1-7.3 ms at 5 000 messages and 0.5 ms at 500, and `windowItems` costs nothing: the slice is
-  cheap, the derivation is not, and the thread view derives twice per render (`views/thread-view.ts` lines 457 and 1005,
-  plus `pendingCall`). That is the web's copy of what
+  cheap, the derivation is not, and the thread view now reuses cached rows for the timeline, earlier count and approval lookup. That is the web's copy of what
   [the TUI's frame bench](../tui-frame/README.md) measured and fixed.
 - `firstRenderMs` is the **dev** entry, so it includes Vite compiling the dependency graph on first request (10-16 s). It
   is not the production page's first render; that number needs the built bundle (`mao serve` on the CLI's embedded
   assets), and is the next measurement, not this one.
+
+## Measured 2026-11-30 after row-cache fix
+
+Apple M1 Pro, macOS, Node 24.21.0, `node bench/web-open/open.ts 500 20`, one run: `deriveMs` 0.2 ms, `windowMs` 0 ms, 81 DOM rows. This measures one derivation; the regression test counts derivations per update.
