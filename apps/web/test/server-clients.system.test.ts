@@ -278,16 +278,24 @@ describe('web: server clients', () => {
             // A phone draws one panel at a time: the chip lives in the Threads panel, so look at it before History.
             if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
             yield* seeAttached(page, hiddenChip)
-            if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click())
-            yield* Effect.promise(async () => {
-              for (let attempt = 0; attempt < 10; attempt++) {
-                await page.getByRole('button', { name: 'Refresh', exact: true }).focus()
-                await page.keyboard.press('Enter')
-                if ((await page.locator(panel, { hasText: 'closed' }).count()) > 0) return
-                await page.waitForTimeout(500)
-              }
-              throw new Error('the closed session never reached the history tab')
+            if (viewport.width < 768) {
+              // Switching panels on a phone mounts the Clients panel again, on its first tab: History is chosen anew.
+              yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click())
+              yield* pressControl(page.getByRole('tab', { name: 'History', exact: true }))
+              yield* Effect.promise(() => page.locator(`${panel}[data-server-clients-panel="history"]`).waitFor({ timeout: 0 }))
+            }
+            // The chip hides on the live close and the history row is written after it: Refresh until the row is drawn.
+            const closedRow = page.locator(panel, { hasText: 'closed' })
+            const refreshed = Effect.promise(async () => {
+              await page.getByRole('button', { name: 'Refresh', exact: true }).focus()
+              await page.keyboard.press('Enter')
+              return closedRow.waitFor({ timeout: 2_000 }).then(
+                () => true,
+                () => false,
+              )
             })
+            const seen = yield* refreshed.pipe(Effect.repeat({ until: drawn => drawn }), Effect.timeoutOption('60 seconds'))
+            if (Option.isNone(seen)) return yield* Effect.die(new Error('the closed session never reached the history tab'))
             yield* seeText(page, panel, 'closed')
             yield* seeText(page, panel, 'remote-cli')
             yield* assertTargets(page)
