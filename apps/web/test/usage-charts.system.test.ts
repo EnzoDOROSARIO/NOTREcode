@@ -57,6 +57,8 @@ describe('web: usage charts', () => {
             yield* seeAttached(page, '#run-state[data-state="completed"]')
 
             yield* openUsage(page, viewport)
+            // A phone draws the same breakdown as a table first; its toggle hands the chart back.
+            if (phone(viewport)) yield* Effect.promise(() => page.locator('#usage-chart-toggle').click())
             // The chart opens on the provider breakdown, drawing the scripted provider's one row.
             yield* seeText(page, '#usage-chart', 'scripted')
             yield* shoot('01-provider')
@@ -77,8 +79,9 @@ describe('web: usage charts', () => {
             yield* shoot('04-account')
 
             // A phone loses the dialog into a pushed section: Back returns to the list, then Escape closes it.
+            // The list no longer draws the Usage section, so Escape goes to the dialog itself.
             if (phone(viewport)) yield* Effect.promise(() => page.locator('#settings-section-back').click())
-            yield* press(page, '#usage', 'Escape')
+            yield* Effect.promise(() => page.getByRole('dialog').press('Escape'))
             assert.deepStrictEqual(pageErrors, [], 'no page errors')
             yield* Effect.promise(() => page.close())
           }
