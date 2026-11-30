@@ -35,7 +35,7 @@ export interface HistorySearch {
  * A send the kernel has not answered yet: the composer `submit` cleared, held until the turn starts (the send landed, and
  * the transcript holds the prompt) or the send fails (the person gets it back, caret and paste blocks included).
  */
-export interface InFlight {
+interface InFlight {
   /** The thread it was typed in; `null` is the new-thread slot, which the created thread takes over (`retarget`). */
   readonly thread: string | null
   readonly text: string
