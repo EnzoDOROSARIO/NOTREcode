@@ -132,7 +132,7 @@ describe('a protocol this repository does not ship', () => {
     }),
   )
 
-  it.effect('every protocol obeys the same cases, the fake and the five built-ins alike', () =>
+  it.effect('every protocol obeys the same cases, the fake and the built-ins alike', () =>
     Effect.sync(() => {
       for (const protocol of [fakeProtocol, ...builtinProtocols]) {
         for (const protocolCase of protocolCases) {
@@ -147,7 +147,7 @@ describe('a protocol this repository does not ship', () => {
     Effect.sync(() => {
       const registry = protocolRegistry(builtinProtocols)
       assert.isTrue(Option.isNone(registry.of('fake-cli')))
-      assert.deepStrictEqual(registry.known(), ['claude-code', 'codex', 'opencode', 'copilot', 'vibe'])
+      assert.deepStrictEqual(registry.known(), ['claude-code', 'codex', 'codex-app-server', 'opencode', 'copilot', 'vibe'])
       assert.isTrue(Option.isSome(protocolRegistry([...builtinProtocols, fakeProtocol]).of('fake-cli')))
     }),
   )

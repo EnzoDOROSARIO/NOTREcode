@@ -239,7 +239,7 @@ describe('the protocols a boot resolves', () => {
           args: [],
         },
       )
-      // Only the one protocol came through the layer: the five the provider never mentioned still resolve.
+      // Only the one protocol came through the layer: the built-ins the provider never mentioned still resolve.
       assert.isTrue(targets.some(target => target.agent === 'claude-code'))
 
       const unknown = externalAgentPlugin({ id: 'nope-cli', description: 'Names a protocol no boot resolves.', protocol: 'nope' })
@@ -247,8 +247,8 @@ describe('the protocols a boot resolves', () => {
       assert.isTrue(isUnknownProtocol(failure), `expected an UnknownProtocol, got ${String(failure)}`)
       if (!isUnknownProtocol(failure)) return
       assert.strictEqual(failure.protocol, 'nope')
-      // The alternatives it names are the five, so a provider that adds none keeps today's ids and its hint.
-      assert.deepStrictEqual(failure.known, ['claude-code', 'codex', 'opencode', 'copilot', 'vibe'])
+      // The alternatives it names are the built-ins, so a provider that adds none keeps today's ids and its hint.
+      assert.deepStrictEqual(failure.known, ['claude-code', 'codex', 'codex-app-server', 'opencode', 'copilot', 'vibe'])
       assert.include(failure.hint, 'claude-code')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
