@@ -40,7 +40,9 @@ const keysLabel = (shortcut: Shortcut, apple: boolean): string => shortcut.keys.
 
 const matches = (shortcut: Shortcut, query: string, apple: boolean): boolean => {
   if (query === '') return true
-  return `${shortcut.action} ${keysLabel(shortcut, apple)} ${shortcut.keys.join('+')}`.toLowerCase().includes(query.toLowerCase())
+  // The command ids are searchable too: a person who knows the id a script calls finds the key that runs it.
+  const text = `${shortcut.action} ${keysLabel(shortcut, apple)} ${shortcut.keys.join('+')} ${shortcut.commands.join(' ')}`
+  return text.toLowerCase().includes(query.toLowerCase())
 }
 
 const visibleGroups = (query: string, apple: boolean): ReadonlyArray<ShortcutGroup> =>
@@ -94,10 +96,18 @@ const styles = {
   groups: css.class({ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1.5 }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   groupTitle: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
-  table: css.class({ width: '100%', borderCollapse: 'collapse' }),
-  row: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  table: css.class({
+    width: '100%',
+    borderCollapse: 'collapse',
+    // A binding is two rows -- its key and action, then its commands -- so the hairline separates bindings, not rows.
+    '& tr + tr': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    '& tr[data-command-row]': { borderTopWidth: 0 },
+  }),
   keyCell: css.class({ width: '1%', paddingBlock: 0.75, paddingRight: 2, textAlign: 'left', verticalAlign: 'top', whiteSpace: 'nowrap' }),
   actionCell: css.class({ paddingBlock: 0.75, textAlign: 'left', verticalAlign: 'top', fontSize: 'sm' }),
+  commandCell: css.class({ paddingBlock: 0, paddingRight: 2, textAlign: 'left', verticalAlign: 'top' }),
+  // Selected whole on a click, so the id is ready to copy into a script.
+  command: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', userSelect: 'all', overflowWrap: 'anywhere' }),
   keys: css.class({
     display: 'inline-block',
     paddingBlock: 0.25,
@@ -120,6 +130,41 @@ const ShortcutsDef = Html.component({
   events: ShortcutsEvents,
 })
 
+/**
+ * One binding: the key and what it does, then — under it, small — the commands it runs by the id the page registers. The
+ * ids are their own row so the readable line stays exactly what a person came for, and each id is drawn in an element of
+ * its own so a script's id can be selected and copied without dragging the prose along.
+ */
+const shortcutRows = (h: Html.Tags<ShortcutsMessage>, group: ShortcutGroup, shortcut: Shortcut, apple: boolean) => {
+  const binding = shortcut.keys.join('+')
+  const commands = shortcut.commands
+  return [
+    h.tr
+      .key(`${group.title}/${binding}`)
+      .attr('data-shortcut', binding)
+      .children(
+        h.th
+          .attr('scope', 'row')
+          .class(styles.keyCell)
+          .children(h.kbd.class(styles.keys).children(keysLabel(shortcut, apple))),
+        h.td.class(styles.actionCell).children(shortcut.action),
+      ),
+    ...(commands.length === 0
+      ? []
+      : [
+          h.tr
+            .key(`${group.title}/${binding}/commands`)
+            .attr('data-command-row', 'true')
+            .children(
+              h.td
+                .attr('colspan', '2')
+                .class(styles.commandCell)
+                .children(...commands.map(command => h.code.key(command).attr('data-command', command).class(styles.command).children(command))),
+            ),
+        ]),
+  ]
+}
+
 const groupView = (h: Html.Tags<ShortcutsMessage>, group: ShortcutGroup, apple: boolean) =>
   h.section
     .key(group.title)
@@ -127,23 +172,7 @@ const groupView = (h: Html.Tags<ShortcutsMessage>, group: ShortcutGroup, apple: 
     .class(styles.group)
     .children(
       h.h3.class(styles.groupTitle).children(group.title),
-      h.table.class(styles.table).children(
-        h.tbody(
-          ...group.shortcuts.map(shortcut =>
-            h.tr
-              .key(`${group.title}/${shortcut.keys.join('+')}`)
-              .attr('data-shortcut', shortcut.keys.join('+'))
-              .class(styles.row)
-              .children(
-                h.th
-                  .attr('scope', 'row')
-                  .class(styles.keyCell)
-                  .children(h.kbd.class(styles.keys).children(keysLabel(shortcut, apple))),
-                h.td.class(styles.actionCell).children(shortcut.action),
-              ),
-          ),
-        ),
-      ),
+      h.table.class(styles.table).children(h.tbody(...group.shortcuts.flatMap(shortcut => shortcutRows(h, group, shortcut, apple)))),
     )
 
 /** The sheet on Effect UI: static data, so it needs no connection and provides no Layer. */
