@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { cacheTokenSources, cacheWriteTokenMissing } from '../src/tokens.ts'
+import { cacheTokenSources, cacheWriteTokenMissing } from '../src/settings.ts'
 
 /**
  * The aliases the `/v8/artifacts` route resolves, and what a `PUT` is told when there is no write token: the route must

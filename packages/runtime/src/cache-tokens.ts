@@ -1,11 +1,11 @@
 import type { MaocodeConfig } from './config.ts'
-import { cacheTokenSources } from '@maocode/cache/tokens'
+import { cacheTokenSources } from '@maocode/cache/settings'
 import { Effect, Redacted } from 'effect'
 import { Secrets } from './secrets.ts'
 
 /**
  * The bearer tokens the mounted `/v8/artifacts` route accepts, resolved once per config apply from the aliases the cache
- * plugin's settings name (`plugins/cache/src/tokens.ts`). Both are `secret:` references, resolved server-side, so the
+ * plugin's settings name (`plugins/cache/src/settings.ts`). Both are `secret:` references, resolved server-side, so the
  * values only exist in this process's memory: the route compares them and never returns or logs them.
  *
  * There is no fallback to this installation's owner credential. `secret:SERVER_OWNER` carries `@ui` and `@admin`, and a

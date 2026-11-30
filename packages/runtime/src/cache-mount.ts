@@ -1,5 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
-import { cacheWriteTokenMissing } from '@maocode/cache/tokens'
+import { cacheWriteTokenMissing } from '@maocode/cache/settings'
 import { Effect, type Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { MountedRoute } from './server.ts'
