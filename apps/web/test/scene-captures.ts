@@ -25,8 +25,41 @@ export const captureScheme: Scheme = 'dark'
 export const captureFile = (options: { readonly root: string; readonly scene: string; readonly viewport: '1280' | '390'; readonly scheme: Scheme }) =>
   Effect.map(Path.Path, path => path.join(options.root, 'artifacts', `scene-${options.scene}-${options.viewport}-${options.scheme}.png`))
 
-/** The link a capture loads for one scene: the same deep link a person copies, at the capture's viewport and scheme. */
-export const captureLink = (scene: string, viewport: '1280' | '390') => Link.deepLink({ scene, viewport, scheme: captureScheme })
+/**
+ * The link a capture loads for one scene: the same deep link a person copies, at the capture's viewport and scheme. The
+ * scheme is the caller's, and its default is the canonical one a per-scene capture records, so asking for another cell of
+ * the same scene never moves what the canonical capture loads.
+ */
+export const captureLink = (scene: string, viewport: '1280' | '390', scheme: Scheme = captureScheme) => Link.deepLink({ scene, viewport, scheme })
+
+/** The evidence directory of a matched matrix: its own folder, so a scene shown four ways never mixes with a scene capture. */
+export const matrixDirectory = 'g2-scene-matrix'
+
+/** One cell of a matched matrix: one scene, at one viewport, in one scheme, and the link that draws it. */
+interface MatrixCell {
+  readonly scene: string
+  readonly viewport: '1280' | '390'
+  readonly scheme: Scheme
+  readonly link: string
+}
+
+/**
+ * One scene in every cell it can be shown in — 1280 and 390, light and dark — built from the scene id alone, so all four
+ * cells name the same scene and only the viewport and the scheme differ between them. Order is the matrix's own: the
+ * desktop pair, light then dark, then the phone pair, so a listing reads the way the pictures are compared.
+ *
+ * Controlled evidence, never a preference: the canonical capture of a scene stays its one dark PNG.
+ */
+export const matrixCells = (scene: string): ReadonlyArray<MatrixCell> =>
+  (['1280', '390'] as const).flatMap(viewport =>
+    (['light', 'dark'] as const).map(scheme => ({ scene, viewport, scheme, link: captureLink(scene, viewport, scheme) })),
+  )
+
+/** Where one cell's picture lives: the matrix's own directory, named from the scene id, the viewport and the scheme. */
+export const matrixFile = (options: { readonly root: string; readonly cell: MatrixCell }) =>
+  Effect.map(Path.Path, path =>
+    path.join(options.root, 'artifacts', matrixDirectory, `scene-${options.cell.scene}-${options.cell.viewport}-${options.cell.scheme}.png`),
+  )
 
 /**
  * The picture of one scene. At 390 px the island is the picture, so the frame is scrolled into view and the PNG is clipped
