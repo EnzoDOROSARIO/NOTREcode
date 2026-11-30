@@ -9,6 +9,7 @@ import {
   type OperationDef,
   type OperationFailed,
   type Participant,
+  type PinRef,
   type StreamKind,
   type UnaryKind,
   type WireError,
@@ -39,6 +40,12 @@ export type ConnectionStatus = 'connected' | 'reconnecting' | 'closed'
 
 export interface RequestOptions {
   readonly correlationId?: string
+  /**
+   * The behavior this call runs on (`InvokeOptions.pin`), sent to the server with the request: what a durable run
+   * resumes with, so a plugin swap between two of its steps does not change what it does. A pin the server no longer
+   * holds fails with `PlanDrift`, as it does locally.
+   */
+  readonly pin?: PinRef
 }
 
 /** The server ended a stream because its consumer fell behind; the client resubscribes after `cursor`. */
@@ -119,6 +126,8 @@ interface Subscription {
   readonly operation: AnyOperation
   readonly input: unknown
   readonly correlationId: string | undefined
+  /** The behavior this subscription runs on, kept across reconnects and resumes like its input. */
+  readonly pin: PinRef | undefined
   /** Holds at most `window` elements plus one lag marker. */
   readonly queue: Queue.Queue<Delivery, WireError | Unauthenticated | Disconnected | ProtocolError | Cause.Done>
   cursor: string | undefined
@@ -240,6 +249,7 @@ export const connect = Effect.fn('client connect')(function* (
               operation: subscription.operation.id,
               input: subscription.input,
               correlationId: subscription.correlationId,
+              pin: subscription.pin,
               cursor: subscription.cursor,
               credit: connection.version >= flowControlVersion ? Math.max(0, window - subscription.queued) : undefined,
             }),
@@ -452,7 +462,7 @@ export const connect = Effect.fn('client connect')(function* (
       const reply = Deferred.makeUnsafe<unknown, WireError | Disconnected>()
       connection.pending.set(id, reply)
       const output = yield* connection
-        .request({ _tag: 'Invoke', id, operation: operation.id, input: encoded, correlationId: requestOptions?.correlationId })
+        .request({ _tag: 'Invoke', id, operation: operation.id, input: encoded, correlationId: requestOptions?.correlationId, pin: requestOptions?.pin })
         .pipe(
           Effect.andThen(Deferred.await(reply)),
           Effect.onInterrupt(() =>
@@ -472,7 +482,7 @@ export const connect = Effect.fn('client connect')(function* (
       const connection = yield* awaitConnection
       const reply = Deferred.makeUnsafe<unknown, WireError | Disconnected>()
       connection.pending.set(id, reply)
-      return yield* connection.request({ _tag: 'Invoke', id, operation, input, correlationId: requestOptions?.correlationId }).pipe(
+      return yield* connection.request({ _tag: 'Invoke', id, operation, input, correlationId: requestOptions?.correlationId, pin: requestOptions?.pin }).pipe(
         Effect.andThen(Deferred.await(reply)),
         Effect.onInterrupt(() =>
           connection.send({ _tag: 'Cancel', id }).pipe(
@@ -495,6 +505,7 @@ export const connect = Effect.fn('client connect')(function* (
           operation,
           input: encoded,
           correlationId: requestOptions?.correlationId,
+          pin: requestOptions?.pin,
           queue,
           cursor: undefined,
           sentOn: undefined,

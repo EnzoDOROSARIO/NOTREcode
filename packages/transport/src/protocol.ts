@@ -1,4 +1,4 @@
-import { type GenerationInfo as GenerationInfoType, type Participant as ParticipantType, WireError } from '@maocode/kernel'
+import { type GenerationInfo as GenerationInfoType, type Participant as ParticipantType, type PinRef as PinRefType, WireError } from '@maocode/kernel'
 import { Option, Schema } from 'effect'
 
 /**
@@ -45,7 +45,20 @@ export const GenerationInfo: Schema.Codec<GenerationInfoType> = Schema.Struct({
   diagnostics: Ids,
 })
 
-const request = { id: Schema.String, operation: Schema.String, input: Schema.Unknown, correlationId: Schema.optional(Schema.String) }
+/**
+ * The behavior a call runs on (`InvokeOptions.pin`): the content identity of the generation it started on, and the
+ * plugins that generation names. A durable run sends the pin it stored, so a call resuming after a plugin swap runs the
+ * behavior it started on; a pin the server no longer holds fails as it does locally (`PlanDrift`).
+ */
+export const PinRef: Schema.Codec<PinRefType> = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
+
+const request = {
+  id: Schema.String,
+  operation: Schema.String,
+  input: Schema.Unknown,
+  correlationId: Schema.optional(Schema.String),
+  pin: Schema.optional(PinRef),
+}
 
 /**
  * Protocol versions. 1: the original frames. 2: credit-based stream flow control (`Stream.credit`, `Credit`, `Lagged`)
