@@ -36,6 +36,8 @@ const coreCommands = {
   'runs.ts': 'moves to plugins/runs (plugin-first-cli streams batch)',
   'secrets.ts': 'keep `mao secrets set` (runtime operation, hidden stdin); `secrets` and `secrets remove` delete in C4',
   'serve-install.ts': 'keep: `mao serve install` writes the service unit',
+  'serve-restart.ts':
+    'keep: the managed-service restart an update owes is a module the update path calls, not a command (`mao serve install` keeps its own beside it)',
   'serve.ts': 'keep: `mao serve` entry',
   'servers.ts': 'moves to plugins/server-clients (plugin-first-cli server-clients batch)',
   'setup-bridge-assets.ts': 'keep: the setup app embedded in the release binary is read before plugin loading',
