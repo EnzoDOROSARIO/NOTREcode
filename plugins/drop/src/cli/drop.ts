@@ -1,9 +1,10 @@
+import { artifactsGet } from '@maocode/artifacts/contracts'
+import { Caller, type CallerShape, CliFailure, type CommandServices, defineCliCommand, failure, Output, render, renderElement } from '@maocode/cli-plugin'
+import { Base64 } from 'effect/encoding'
+import { Effect, FileSystem, Path, Redacted, Result, Schema, Stdio, Stream } from 'effect'
+import { Prompt } from 'effect/cli'
 import {
   type Drop,
-  type TargetCandidate,
-  type OpenedDrop,
-  type Payload,
-  type Target,
   dropAccept,
   dropDecline,
   dropKeysGet,
@@ -13,20 +14,13 @@ import {
   dropSend,
   dropTargets,
   dropWatch,
-} from '@maocode/drop/contracts'
-import { DropCryptoLayer, seal } from '@maocode/drop/seal'
-import { DropOptions } from '@maocode/drop/settings'
-import { artifactsGet } from '@maocode/artifacts/contracts'
-import { Effect, FileSystem, Path, Redacted, Result, Schema, Stdio, Stream } from 'effect'
-import { Base64 } from 'effect/encoding'
-import { Prompt } from 'effect/cli'
-import { withCaller } from '../caller.ts'
-import { cliErrors } from '../errors.ts'
-import { Output, render, renderElement } from '../output.ts'
-import type { RemoteTarget } from '../remote-flags.ts'
-
-/** Drop is a runtime built-in, so a core profile serves it: `mao plugins enable drop` turns it on, nothing to install. */
-const core = { capabilities: [] } as const
+  type OpenedDrop,
+  type Payload,
+  type Target,
+  type TargetCandidate,
+} from '../contracts.ts'
+import { DropCryptoLayer, seal } from '../seal.ts'
+import { DropOptions } from '../settings.ts'
 
 /** The defaults a send is refused against before any call; the server enforces the installation's own on top. */
 const defaults = Schema.decodeUnknownSync(DropOptions)({})
@@ -94,7 +88,7 @@ const pickTarget = (targets: ReadonlyArray<TargetCandidate>, name: string, threa
     const ids = inThread.map(each => describeTarget(each.target))
     const lines = inThread.map(candidate => candidateLine(candidate, ids))
     return Effect.fail(
-      cliErrors.failure(
+      failure(
         chosen === undefined ? `no target named "${name}"` : `"${name}" names ${matches.length} targets`,
         inThread.length === 0
           ? 'No target is reachable yet: pair a phone or a laptop with `mao pair`, or drop into a thread you can queue on.'
@@ -111,16 +105,14 @@ const readStdin = (takeAll: boolean) =>
   Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio
     const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
-      Effect.mapError(() => cliErrors.failure('stdin could not be read', 'Pipe the text in (`printf %s /etc/hosts | mao drop phone -`).')),
+      Effect.mapError(() => failure('stdin could not be read', 'Pipe the text in (`printf %s /etc/hosts | mao drop phone -`).')),
     )
     if (takeAll) return text
     return text.endsWith('\n') ? (text.endsWith('\r\n') ? text.slice(0, -2) : text.slice(0, -1)) : text
   })
 
-/**
- * A secret: a masked prompt on a terminal, stdin otherwise. Never a flag, which would put it in `ps` and the shell history.
- */
-const noSecret = cliErrors.failure(
+/** A secret: a masked prompt on a terminal, stdin otherwise. Never a flag, which would put it in `ps` and the shell history. */
+const noSecret = failure(
   'no secret was given',
   'Run it on a terminal and type the secret at the hidden prompt, or pipe it (`printf %s "$KEY" | mao drop phone --secret`).',
 )
@@ -137,6 +129,26 @@ const readSecret = () =>
     const typed = yield* Prompt.run(Prompt.Password({ message: 'Secret (hidden):' })).pipe(Effect.catchTag('QuitError', () => Effect.fail(noSecret)))
     if (Redacted.value(typed).length === 0) return yield* noSecret
     return typed
+  })
+
+/**
+ * The failure that means this installation has the drop plugin off, in the words the CLI's own no-boot guard used for the
+ * hand-written command: a contributed command answers for its own plugin, and the kernel's `UnknownOperation` is the one
+ * answer a person must never read. Every other `not_found` (a drop id that names nothing) is the command's own.
+ */
+const dropUnavailable = (error: unknown) => error instanceof CliFailure && error.code === 'not_found' && error.message.includes('UnknownOperation')
+
+const pluginOff = failure(
+  'the drop plugin is built in and disabled, so mao drop is not a command',
+  'Enable it: mao plugins enable drop. See what it does: mao plugins info drop.',
+  'unknown_command',
+)
+
+/** One drop command's body with the caller: the profile's caller, and never the kernel's operation id in a person's face. */
+const withDrop = <A>(use: (caller: CallerShape) => Effect.Effect<A, unknown, CommandServices>): Effect.Effect<A, unknown, CommandServices> =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    return yield* use(caller).pipe(Effect.catchIf(dropUnavailable, () => Effect.fail(pluginOff)))
   })
 
 export interface DropSendOptions {
@@ -156,9 +168,9 @@ const checkSize = (source: string | undefined, maxBytes: number) =>
     const fs = yield* FileSystem.FileSystem
     const info = yield* fs
       .stat(source)
-      .pipe(Effect.mapError(() => cliErrors.failure(`cannot read ${source}`, 'Check the path and its permissions, then retry with an existing file.')))
+      .pipe(Effect.mapError(() => failure(`cannot read ${source}`, 'Check the path and its permissions, then retry with an existing file.')))
     if (Number(info.size) > maxBytes)
-      return yield* cliErrors.failure(
+      return yield* failure(
         `${source} is ${info.size} bytes, above this installation’s ${maxBytes}-byte drop limit`,
         'Send a smaller file, or raise `drop.maxBytes` in Settings › Plugins › Drop.',
         'invalid_value',
@@ -173,13 +185,13 @@ const payloadOf = (options: DropSendOptions, maxBytes: number) =>
     if (options.source === undefined) {
       const terminal = yield* stdio.stdinIsTerminal
       if (terminal)
-        return yield* cliErrors.failure(
+        return yield* failure(
           'nothing to send',
           'Name a file or `-` for stdin (`mao drop phone ./build.log`, `git log | mao drop phone -`), or `--secret` for a secret.',
           'missing_required',
         )
       const text = yield* readStdin(false)
-      if (text.length === 0) return yield* cliErrors.failure('stdin was empty, so nothing was sent', 'Pipe the text in, or name a file to send.')
+      if (text.length === 0) return yield* failure('stdin was empty, so nothing was sent', 'Pipe the text in, or name a file to send.')
       return { kind: 'text' as const, text }
     }
     if (options.source === '-') return { kind: 'text' as const, text: yield* readStdin(false) }
@@ -189,14 +201,11 @@ const payloadOf = (options: DropSendOptions, maxBytes: number) =>
       .readFile(options.source)
       .pipe(
         Effect.mapError(() =>
-          cliErrors.failure(
-            `cannot read ${options.source}`,
-            'Check the path and its permissions, then retry; the target can also take a file name with `--file`.',
-          ),
+          failure(`cannot read ${options.source}`, 'Check the path and its permissions, then retry; the target can also take a file name with `--file`.'),
         ),
       )
     if (bytes.length > maxBytes)
-      return yield* cliErrors.failure(
+      return yield* failure(
         `${options.source} is ${bytes.length} bytes, above this installation’s ${maxBytes}-byte drop limit`,
         'Send a smaller file, or raise `drop.maxBytes` in Settings › Plugins › Drop.',
         'invalid_value',
@@ -219,27 +228,25 @@ const sealedPayloadOf = (options: {
     plaintext: new TextEncoder().encode(options.secret),
   }).pipe(
     Effect.provide(DropCryptoLayer),
-    Effect.mapError(error => cliErrors.renderError(error)),
+    Effect.mapError(error => failure(error.message, error.hint, 'operation_failed')),
   )
 
-/** The bare form: `mao drop <target> [file|-]`. The `send` verb is the same command, so `--help` lists both once. */
-const send = (target: RemoteTarget, options: DropSendOptions) =>
-  withCaller(target, core, caller =>
+/** The bare form and `mao drop send`: one code path, so `--help` lists both once and both refuse the same way. */
+const sendDrop = (options: DropSendOptions) =>
+  withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const limit = defaults.maxBytes ?? 20 * 1024 * 1024
       // A secret has no file form, and that refusal comes before anything is read or called.
       if (options.secret && options.source !== undefined)
-        return yield* cliErrors.failure(
+        return yield* failure(
           'a secret is typed, never read from a file',
           'Run `mao drop <target> --secret` with the secret at the prompt or on stdin; a file becomes a `file` drop.',
           'invalid_value',
         )
       yield* checkSize(options.source, limit)
       // The target next: a name that matches nothing fails before stdin is taken.
-      const candidates = yield* caller
-        .invoke(dropTargets, options.thread === undefined ? {} : { thread: options.thread })
-        .pipe(Effect.mapError(cliErrors.renderError))
+      const candidates = yield* caller.invoke(dropTargets, options.thread === undefined ? {} : { thread: options.thread })
       const chosen = yield* pickTarget(candidates.targets, options.target, options.thread)
       const read = yield* payloadOf(options, limit)
       let payload: Payload
@@ -250,9 +257,9 @@ const send = (target: RemoteTarget, options: DropSendOptions) =>
       let dropId: string | undefined
       let expiresAt: number | undefined
       if (read.kind === 'secret') {
-        const found = yield* caller.invoke(dropKeysGet, { target: chosen.target }).pipe(Effect.mapError(cliErrors.renderError))
+        const found = yield* caller.invoke(dropKeysGet, { target: chosen.target })
         if (found.key === null)
-          return yield* cliErrors.failure(
+          return yield* failure(
             `${chosen.label} has no key for a secret`,
             'Open maocode once on that device so it registers a key, then retry; a text or a file always goes through.',
           )
@@ -270,7 +277,7 @@ const send = (target: RemoteTarget, options: DropSendOptions) =>
           ([, value]) => value !== undefined,
         ),
       )
-      const result = yield* caller.invoke(dropSend, { target: chosen.target, payload, ...present }).pipe(Effect.mapError(cliErrors.renderError))
+      const result = yield* caller.invoke(dropSend, { target: chosen.target, payload, ...present })
       yield* render(
         result,
         out.line(`${result.drop.id}\t${result.drop.kind}\t${chosen.label}\t${result.drop.status}\t${new Date(result.drop.expiresAt).toISOString()}`),
@@ -281,12 +288,12 @@ const send = (target: RemoteTarget, options: DropSendOptions) =>
 const formatDrop = (drop: Drop) =>
   [drop.id, drop.kind, drop.status, drop.name ?? '-', drop.size, drop.from, drop.risky ? 'risky' : '-', new Date(drop.expiresAt).toISOString()].join('\t')
 
-const list = (target: RemoteTarget, options: { readonly box: 'inbox' | 'outbox'; readonly limit: number | undefined }) =>
-  withCaller(target, core, caller =>
+const listDrops = (options: { readonly box: 'inbox' | 'outbox'; readonly limit: number | undefined }) =>
+  withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = options.limit === undefined ? { box: options.box } : { box: options.box, limit: options.limit }
-      const page = yield* caller.invoke(dropList, input).pipe(Effect.mapError(cliErrors.renderError))
+      const page = yield* caller.invoke(dropList, input)
       yield* render(
         page,
         page.drops.length === 0
@@ -296,15 +303,12 @@ const list = (target: RemoteTarget, options: { readonly box: 'inbox' | 'outbox';
     }),
   )
 
-const targets = (
-  target: RemoteTarget,
-  options: { readonly query: string | undefined; readonly thread: string | undefined; readonly limit: number | undefined },
-) =>
-  withCaller(target, core, caller =>
+const listTargets = (options: { readonly query: string | undefined; readonly thread: string | undefined; readonly limit: number | undefined }) =>
+  withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const query = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined))
-      const page = yield* caller.invoke(dropTargets, query).pipe(Effect.mapError(cliErrors.renderError))
+      const page = yield* caller.invoke(dropTargets, query)
       const ids = page.targets.map(candidate => describeTarget(candidate.target))
       yield* render(
         page,
@@ -315,11 +319,11 @@ const targets = (
     }),
   )
 
-const open = (target: RemoteTarget, options: { readonly id: string; readonly save: string | undefined; readonly force: boolean }) =>
-  withCaller(target, core, caller =>
+const openDrop = (options: { readonly id: string; readonly save: string | undefined; readonly force: boolean }) =>
+  withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const opened: OpenedDrop = yield* caller.invoke(dropOpen, { id: options.id }).pipe(Effect.mapError(cliErrors.renderError))
+      const opened: OpenedDrop = yield* caller.invoke(dropOpen, { id: options.id })
       if (opened.payload.kind === 'text') {
         yield* render(opened, out.line(opened.payload.text))
         return
@@ -334,29 +338,23 @@ const open = (target: RemoteTarget, options: { readonly id: string; readonly sav
       const directory = options.save ?? '.'
       const file = path.join(directory, opened.payload.name)
       if (!options.force && (yield* fs.exists(file)))
-        return yield* cliErrors.failure(
-          `${file} already exists`,
-          'Re-run with `--force` to overwrite it, or `--save <dir>` to write it elsewhere.',
-          'invalid_value',
-        )
-      const stored = yield* caller
-        .invoke(artifactsGet, { id: opened.payload.artifact, include: 'base64' })
-        .pipe(Effect.mapError(error => cliErrors.renderError(error)))
+        return yield* failure(`${file} already exists`, 'Re-run with `--force` to overwrite it, or `--save <dir>` to write it elsewhere.', 'invalid_value')
+      const stored = yield* caller.invoke(artifactsGet, { id: opened.payload.artifact, include: 'base64' })
       if (stored.base64 === null)
-        return yield* cliErrors.failure(
+        return yield* failure(
           `the bytes of ${opened.payload.artifact} could not be read`,
           'The artifact store may have pruned them; `mao drop list --box inbox` shows the drop’s expiry.',
         )
       yield* fs
         .writeFile(file, Base64.decode(stored.base64).pipe(Result.getOrThrow))
-        .pipe(Effect.mapError(() => cliErrors.failure(`cannot write ${file}`, 'Check the directory exists and is writable, or pass `--save <dir>`.')))
+        .pipe(Effect.mapError(() => failure(`cannot write ${file}`, 'Check the directory exists and is writable, or pass `--save <dir>`.')))
       yield* render(opened, out.line(`${file}\t${opened.payload.size} bytes${opened.payload.risky ? '\trisky: do not open it by itself' : ''}`))
     }),
   )
 
 /** `mao drop watch`: the pending inbox, then one line per arrival. */
-const watch = (target: RemoteTarget) =>
-  withCaller(target, core, caller =>
+const watchDrops = () =>
+  withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
       yield* caller.stream(dropWatch, {}).pipe(
@@ -370,37 +368,103 @@ const watch = (target: RemoteTarget) =>
     }),
   )
 
-const accept = (target: RemoteTarget, options: { readonly id: string; readonly alias: string | undefined }) =>
-  withCaller(target, core, caller =>
+const acceptDrop = (options: { readonly id: string; readonly alias: string | undefined }) =>
+  withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = options.alias === undefined ? { id: options.id, confirm: true as const } : { id: options.id, confirm: true as const, alias: options.alias }
-      const result = yield* caller.invoke(dropAccept, input).pipe(Effect.mapError(cliErrors.renderError))
+      const result = yield* caller.invoke(dropAccept, input)
       yield* render(result, out.line(`${result.reference}\t${result.store}\t${result.location}`))
     }),
   )
 
-const decline = (target: RemoteTarget, options: { readonly id: string }) =>
-  withCaller(target, core, caller =>
+const declineDrop = (options: { readonly id: string }) =>
+  withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const result = yield* caller.invoke(dropDecline, { id: options.id }).pipe(Effect.mapError(cliErrors.renderError))
+      const result = yield* caller.invoke(dropDecline, { id: options.id })
       yield* render(result, out.line(`${result.drop.id}\t${result.drop.status}`))
     }),
   )
 
-const revoke = (target: RemoteTarget, options: { readonly id: string }) =>
-  withCaller(target, core, caller =>
+const revokeDrop = (options: { readonly id: string }) =>
+  withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const result = yield* caller.invoke(dropRevoke, { id: options.id, confirm: true as const }).pipe(Effect.mapError(cliErrors.renderError))
+      const result = yield* caller.invoke(dropRevoke, { id: options.id, confirm: true as const })
       yield* render(result, out.line(`${result.drop.id}\t${result.drop.status}`))
     }),
   )
 
-/** What `mao drop` with no verb does: send, with every target argument still to be named. */
-const overview = (target: RemoteTarget) =>
-  send(target, { target: '', source: undefined, secret: false, note: undefined, ttlSeconds: undefined, thread: undefined })
+const text = (description: string) => Schema.optionalKey(Schema.String.annotate({ description }))
+const integer = (description: string) => Schema.optionalKey(Schema.Int.annotate({ description }))
+const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
 
-/** The drop commands, grouped so the module has one export. */
-export const drop = { send, overview, list, targets, open, watch, accept, decline, revoke }
+const targetDescription = 'A target from `mao drop targets`: a device, a person in a thread, or another installation.'
+const file = text('The file to send, or `-` for stdin. Omitted on a terminal, nothing is sent; omitted in a pipe, stdin is the text.')
+const sendFlags = Schema.Struct({
+  secret: toggle('Send a secret: typed at a hidden prompt or piped on stdin, never as an argument, and sealed before it leaves this machine.'),
+  note: text('One line the recipient sees in the notification (never the payload).'),
+  ttl: integer('Seconds before the drop expires (60 to 604800; default from `drop.ttlSeconds`).'),
+  thread: text('Only look for the target in this thread.'),
+})
+/**
+ * What `mao drop` with no verb does: send, with every target still to be named. It takes no argument, so `mao drop lsit`
+ * stays the parser's unknown subcommand (it names the verb meant) and the group's own help lists the verbs only.
+ */
+export const overview = defineCliCommand({
+  args: Schema.Struct({}),
+  flags: Schema.Struct({}),
+  run: () => sendDrop({ target: '', source: undefined, secret: false, note: undefined, ttlSeconds: undefined, thread: undefined }),
+})
+
+export const send = defineCliCommand({
+  args: Schema.Struct({ target: Schema.String.annotate({ description: targetDescription }), file }),
+  flags: sendFlags,
+  run: ({ args, flags }) =>
+    sendDrop({ target: args.target, source: args.file, secret: flags.secret === true, note: flags.note, ttlSeconds: flags.ttl, thread: flags.thread }),
+})
+
+export const targets = defineCliCommand({
+  args: Schema.Struct({ query: text('Filter by label or id.') }),
+  flags: Schema.Struct({ thread: text('Only the people of this thread.'), limit: integer('How many candidates at most (1 to 200).') }),
+  run: ({ args, flags }) => listTargets({ query: args.query, thread: flags.thread, limit: flags.limit }),
+})
+
+export const list = defineCliCommand({
+  args: Schema.Struct({}),
+  flags: Schema.Struct({
+    box: Schema.optionalKey(Schema.Literals(['inbox', 'outbox']).annotate({ description: '`inbox` (default) is what arrived, `outbox` what you sent.' })),
+    limit: integer('How many rows at most (1 to 200).'),
+  }),
+  run: ({ flags }) => listDrops({ box: flags.box ?? 'inbox', limit: flags.limit }),
+})
+
+export const open = defineCliCommand({
+  args: Schema.Struct({ id: Schema.String.annotate({ description: 'Drop id from `mao drop list`.' }) }),
+  flags: Schema.Struct({
+    save: text('Directory a file drop is written to (default: this one).'),
+    force: toggle('Overwrite an existing file.'),
+  }),
+  run: ({ args, flags }) => openDrop({ id: args.id, save: flags.save, force: flags.force === true }),
+})
+
+export const watch = defineCliCommand({ args: Schema.Struct({}), flags: Schema.Struct({}), run: () => watchDrops() })
+
+export const accept = defineCliCommand({
+  args: Schema.Struct({ id: Schema.String.annotate({ description: 'Drop id of the secret to store.' }) }),
+  flags: Schema.Struct({ alias: text('Secret alias to store it under (letters, digits and underscore).') }),
+  run: ({ args, flags }) => acceptDrop({ id: args.id, alias: flags.alias }),
+})
+
+export const decline = defineCliCommand({
+  args: Schema.Struct({ id: Schema.String.annotate({ description: 'Drop id to decline.' }) }),
+  flags: Schema.Struct({}),
+  run: ({ args }) => declineDrop({ id: args.id }),
+})
+
+export const revoke = defineCliCommand({
+  args: Schema.Struct({ id: Schema.String.annotate({ description: 'Drop id you sent, not yet opened.' }) }),
+  flags: Schema.Struct({}),
+  run: ({ args }) => revokeDrop({ id: args.id }),
+})

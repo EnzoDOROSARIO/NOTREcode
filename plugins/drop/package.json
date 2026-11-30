@@ -12,11 +12,13 @@
     "./settings": "./src/settings.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/drop": "./src/ui/drop.ts",
-    "./tui/drops": "./src/tui/drops.ts"
+    "./tui/drops": "./src/tui/drops.ts",
+    "./cli/drop": "./src/cli/drop.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@maocode/artifacts": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/events-bus": "workspace:*",
@@ -28,6 +30,151 @@
   },
   "maocode": {
     "id": "drop",
+    "cli": [
+      {
+        "path": [
+          "drop"
+        ],
+        "summary": "Drop: send one text, file or sealed secret, list or open what arrived; each verb takes `--remote`.",
+        "module": "./cli/drop",
+        "export": "overview",
+        "operations": [
+          "drop.send"
+        ],
+        "capabilities": [],
+        "json": "{drop: Drop}",
+        "replaces": [
+          "drop.send"
+        ],
+        "complete": "thread"
+      },
+      {
+        "path": [
+          "drop",
+          "send"
+        ],
+        "alias": "s",
+        "summary": "The same send, named as a verb (`mao drop send <target> <file>`).",
+        "module": "./cli/drop",
+        "export": "send",
+        "operations": [
+          "drop.send",
+          "drop.targets"
+        ],
+        "capabilities": [],
+        "json": "{drop: Drop}",
+        "replaces": [
+          "drop.send"
+        ],
+        "complete": "thread"
+      },
+      {
+        "path": [
+          "drop",
+          "targets"
+        ],
+        "alias": "t",
+        "summary": "Who the caller may drop to, with whether each is online and can take a sealed secret.",
+        "module": "./cli/drop",
+        "export": "targets",
+        "operations": [
+          "drop.targets"
+        ],
+        "capabilities": [],
+        "json": "{targets: TargetCandidate[]}",
+        "complete": "thread"
+      },
+      {
+        "path": [
+          "drop",
+          "list"
+        ],
+        "alias": "l",
+        "summary": "One page of the caller’s drops, newest first: `--box inbox` (default) or `--box outbox`.",
+        "module": "./cli/drop",
+        "export": "list",
+        "operations": [
+          "drop.list"
+        ],
+        "capabilities": [],
+        "json": "{drops: Drop[]}"
+      },
+      {
+        "path": [
+          "drop",
+          "open"
+        ],
+        "alias": "o",
+        "summary": "Open one drop addressed to the caller: the text, a file saved with `--save <dir>`, or a secret envelope to decrypt here.",
+        "module": "./cli/drop",
+        "export": "open",
+        "operations": [
+          "drop.open"
+        ],
+        "capabilities": [],
+        "json": "OpenedDrop {drop, payload}"
+      },
+      {
+        "path": [
+          "drop",
+          "watch"
+        ],
+        "alias": "w",
+        "summary": "Follow the caller’s drops: the pending inbox, then one line per arrival.",
+        "module": "./cli/drop",
+        "export": "watch",
+        "operations": [
+          "drop.watch"
+        ],
+        "capabilities": [],
+        "json": "JSONL: DropWatchEvent {kind, drops}",
+        "repl": false
+      },
+      {
+        "path": [
+          "drop",
+          "accept"
+        ],
+        "alias": "a",
+        "summary": "Accept a secret into this installation’s secret store: decrypt it, store it, print only the `secret:ALIAS` reference.",
+        "module": "./cli/drop",
+        "export": "accept",
+        "operations": [
+          "drop.accept"
+        ],
+        "capabilities": [],
+        "json": "{drop, alias, reference, store, location}"
+      },
+      {
+        "path": [
+          "drop",
+          "decline"
+        ],
+        "summary": "Decline a drop addressed to the caller: its payload is cleared, its metadata kept.",
+        "module": "./cli/drop",
+        "export": "decline",
+        "operations": [
+          "drop.decline"
+        ],
+        "capabilities": [],
+        "json": "{drop: Drop}"
+      },
+      {
+        "path": [
+          "drop",
+          "revoke"
+        ],
+        "alias": "r",
+        "summary": "Revoke a drop the caller sent, before the recipient opened it.",
+        "module": "./cli/drop",
+        "export": "revoke",
+        "operations": [
+          "drop.revoke"
+        ],
+        "capabilities": [],
+        "json": "{drop: Drop}"
+      }
+    ],
     "tui": [
       {
         "screen": "drops",
