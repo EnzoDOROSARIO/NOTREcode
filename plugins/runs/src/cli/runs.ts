@@ -136,6 +136,9 @@ const watch = (options: { readonly runId: string | undefined; readonly after: nu
       })
       .pipe(
         Stream.takeUntil(entry => options.runId !== undefined && entry.event._tag === 'Lifecycle' && isTerminal(entry.event.state)),
+        // The replay of an ended run still honours the cursor: nothing it already printed is printed again. After the
+        // takeUntil, so the entry that ends the run stops the stream even when it is at or before the cursor.
+        Stream.filter(entry => !ended || options.after === undefined || entry.cursor > options.after),
         Stream.runForEach(entry =>
           Effect.gen(function* () {
             const lines = (yield* viewOf(entry.runId)).lines(entry)
