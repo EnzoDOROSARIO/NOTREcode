@@ -28,7 +28,12 @@ const waitFocused = (page: Page, id: string) =>
  * sees its reader end, marks the page reconnecting, and keeps dialling until the test lets it back — the server never
  * sees a connection in between, so the status does not flap.
  */
-const cut: { down: boolean; client: WebSocketRoute | undefined } = { down: false, client: undefined }
+interface SocketCut {
+  down: boolean
+  client: WebSocketRoute | undefined
+}
+
+const cut: SocketCut = { down: false, client: undefined }
 
 const routesSockets = (page: Page) =>
   Effect.promise(() =>

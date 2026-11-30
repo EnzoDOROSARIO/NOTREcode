@@ -38,27 +38,29 @@ interface Notice {
   readonly detail: string
 }
 
-const notices: Readonly<Record<string, Notice>> = {
-  connecting: {
-    tone: styles.reconnecting,
-    heading: 'Connecting to the server…',
-    detail: 'This thread and anything you typed stay on the page, and send once it is back.',
-  },
-  reconnecting: {
-    tone: styles.reconnecting,
-    heading: 'Reconnecting to the server…',
-    detail: 'Reconnecting happens on its own. This thread and anything you typed stay on the page, and send once it is back.',
-  },
-  closed: {
-    tone: styles.closed,
-    heading: 'Disconnected from the server.',
-    detail: 'This thread and anything you typed stay on the page. Reload the page to reconnect.',
-  },
-}
+const notices = new Map<string, Notice>(
+  Object.entries({
+    connecting: {
+      tone: styles.reconnecting,
+      heading: 'Connecting to the server…',
+      detail: 'This thread and anything you typed stay on the page, and send once it is back.',
+    },
+    reconnecting: {
+      tone: styles.reconnecting,
+      heading: 'Reconnecting to the server…',
+      detail: 'Reconnecting happens on its own. This thread and anything you typed stay on the page, and send once it is back.',
+    },
+    closed: {
+      tone: styles.closed,
+      heading: 'Disconnected from the server.',
+      detail: 'This thread and anything you typed stay on the page. Reload the page to reconnect.',
+    },
+  }),
+)
 
 /** The strip for a status, or nothing while the page is connected. */
 export const connectionNotice = <M>(h: Html.H<M>, status: string) => {
-  const notice = notices[status]
+  const notice = notices.get(status)
   if (status === 'connected' || notice === undefined) return null
   return h.div
     .attr('id', 'connection-notice')
