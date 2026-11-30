@@ -1,6 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
+import { HistoryEntry, pluginsHistory } from '@maocode/plugin-host/contracts'
 import {
   type FileChange,
   type GenerationChange,
@@ -47,6 +48,8 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   /** The address bar moved (Back or Forward): this search and this open sheet are the ones it names now. */
   OpenedByUrl: { query: Schema.String, id: Schema.String },
   ReceivedDetail: { detail: PluginDetail },
+  /** Every plugin version this installation tried; the open sheet shows the ones of its plugin file. */
+  LoadedVersions: { entries: Schema.Array(HistoryEntry) },
   Closed: {},
   /** Text typed into the field at `path` of the config (a property, a list item, a record entry). */
   EditedAt: { path: Schema.Array(Schema.String), text: Schema.String },
@@ -130,6 +133,23 @@ export class LoadPluginDetail extends Command.Service<LoadPluginDetail>()('plugi
       return ({ id }: { readonly id: string }) =>
         client.invoke(pluginsInfo, { id }).pipe(
           Effect.map(detail => PluginManagerMessage.ReceivedDetail({ detail })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+export class LoadPluginVersions extends Command.Service<LoadPluginVersions>()('plugin-manager-island/LoadPluginVersions', {
+  args: {},
+  success: PluginManagerMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(pluginsHistory, {}).pipe(
+          Effect.map(entries => PluginManagerMessage.LoadedVersions({ entries })),
           Effect.catch(failed),
         )
     }),
@@ -306,7 +326,17 @@ class RemovePack extends Command.Service<RemovePack>()('plugin-manager-island/Re
 }
 
 /** The Commands the panel runs, and the services their layers provide at mount. */
-type ManagerService = LoadPlugins | LoadPluginDetail | SetPluginEnabled | ConfigurePlugin | InstallPlugin | RemovePlugin | PreviewPack | ApplyPack | RemovePack
+type ManagerService =
+  | LoadPlugins
+  | LoadPluginDetail
+  | LoadPluginVersions
+  | SetPluginEnabled
+  | ConfigurePlugin
+  | InstallPlugin
+  | RemovePlugin
+  | PreviewPack
+  | ApplyPack
+  | RemovePack
 
 const PluginManagerModel = Schema.Struct({
   plugins: Schema.Array(PluginSummary),
@@ -315,6 +345,8 @@ const PluginManagerModel = Schema.Struct({
   /** The plugin whose info sheet is open; `''` shows the list. */
   selected: Schema.String,
   detail: Schema.NullOr(PluginDetail),
+  /** The versions this installation tried to load, as `plugins.history` reports them. */
+  versions: Schema.Array(HistoryEntry),
   /** The config as the form has edited it, until it is saved: a second edit builds on the first. */
   pending: Schema.NullOr(Schema.Json),
   /** Field text by path (`a/0/b`) while it is edited. */
@@ -456,6 +488,13 @@ const stepMarks = {
   skipped: css.class({ color: 'fg-subtle' }),
 }
 
+const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius: 'full', fontSize: '2xs', fontWeight: 'medium' } as const
+
+const pills = {
+  live: css.class(pillBase, { backgroundColor: 'success-subtle', color: 'success-ink' }),
+  other: css.class(pillBase, { backgroundColor: 'bg-muted', color: 'fg-muted' }),
+}
+
 const styles = {
   toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   search: css.class(fieldBase, { flex: 1, width: 'auto', minWidth: '160px' }),
@@ -582,6 +621,33 @@ const contentsLine = (pack: PackSummary) =>
 const planMarks: Readonly<Record<PackPlan['items'][number]['action'], string>> = { add: '+', change: '~', unchanged: '=', remove: '−', skip: '!' }
 
 const pluginFieldId = (path: ReadonlyArray<string>) => `plugin-config-${path.join('--').replace(/[^A-Za-z0-9_-]/g, '-')}`
+
+/** What a recorded version is doing: the one serving, one it superseded, one that never served, one reverted away from. */
+const versionWords: Readonly<Record<HistoryEntry['status'], string>> = {
+  active: 'live',
+  good: 'superseded',
+  rejected: 'rejected',
+  reverted: 'reverted',
+}
+
+/**
+ * The versions of one plugin: the history entries that recorded its file, one per content hash, newest first. An entry
+ * that repeats a content the history already holds is the same version served again, so the newest attempt names it —
+ * and it is the live one when that attempt serves.
+ */
+const versionsOf = (entries: ReadonlyArray<HistoryEntry>, file: string): ReadonlyArray<HistoryEntry> => {
+  const byContent = new Map<string, HistoryEntry>()
+  for (const entry of entries) {
+    const content = entry.files[file]
+    if (content === undefined) continue
+    const known = byContent.get(content)
+    if (known === undefined || known.id < entry.id) byContent.set(content, entry)
+  }
+  return [...byContent.values()].sort((a, b) => b.id - a.id)
+}
+
+/** When a version was tried, in the minute it loaded: `2026-11-29 08:04`. */
+const whenText = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
 /** The page's request, read at mount: the Plugins panel's empty list asks the install form to open (`plugin-manager.ts`). */
 const PluginManagerProps = Schema.Struct({ openInstall: Schema.optionalKey(Schema.Boolean) })
@@ -947,6 +1013,45 @@ const configView = PluginManagerDef.fragment((h, model: PluginManagerModel, deta
   ]
 })
 
+/** One recorded version of the plugin's file: its content, when it was tried, what became of it. */
+const versionRow = PluginManagerDef.fragment((h, detail: PluginDetail, entry: HistoryEntry) => {
+  const content = entry.files[detail.source] ?? ''
+  return h.li
+    .key(String(entry.id))
+    .class(styles.row)
+    .attr('data-version', String(entry.id))
+    .attr('data-status', entry.status)
+    .children(
+      h.span
+        .class(styles.text)
+        .children(
+          h.span
+            .class(styles.name)
+            .children(`Version ${entry.id}`, h.span.class(entry.status === 'active' ? pills.live : pills.other).children(versionWords[entry.status])),
+          h.span
+            .class(classes(styles.meta, truncate))
+            .children([content.slice(0, 7), whenText(entry.at), entry.reason ?? ''].filter(part => part !== '').join(' · ')),
+        ),
+      entry.status === 'active' ? h.span.class(styles.meta).children('Serving') : [],
+    )
+})
+
+const versionsView = PluginManagerDef.fragment((h, model: PluginManagerModel, detail: PluginDetail) => {
+  const versions = versionsOf(model.versions, detail.source)
+  return h.section
+    .attr('id', 'plugin-versions')
+    .class(styles.section)
+    .children(
+      h.h3.class(styles.sectionTitle).children('Versions'),
+      versions.length === 0
+        ? h.p
+            .attr('id', 'plugin-versions-empty')
+            .class(settingsNote)
+            .children('No versions recorded: this installation keeps them for plugin files, and this plugin is not one.')
+        : h.ul.class(styles.list).children(versions.map(entry => versionRow(h, detail, entry))),
+    )
+})
+
 const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
   const detail = model.detail
   const back = Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.Closed() })
@@ -989,6 +1094,7 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
         ),
       detail.missing.map(requirement => h.p.class(styles.warning).attr('role', 'alert').children(`Needs ${requirement.id}: ${requirement.fix}`)),
       detail.diagnostics.map(line => h.p.class(styles.warning).children(line)),
+      versionsView(h, model, detail),
       detail.steps.length === 0
         ? []
         : h.section
@@ -1041,6 +1147,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       query: PageUrl.read().pluginsQ,
       selected: opened,
       detail: null,
+      versions: [],
       pending: null,
       drafts: {},
       fieldErrors: {},
@@ -1073,7 +1180,13 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       PageUrl.write({ plugin: id === '' ? null : id }, 'push')
       return $.evolve({ selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '', error: '' }).run(LoadPluginDetail.make({ id }))
     },
-    ReceivedDetail: ($, { detail }) => ($.model.selected === detail.id ? $.evolve({ detail, busy: false }) : $),
+    ReceivedDetail: ($, { detail }) => {
+      if ($.model.selected !== detail.id) return $
+      const next = $.evolve({ detail, busy: false })
+      // Versions are recorded for plugin files, so a hot plugin is the only one with any to read.
+      return detail.kind === 'hot' ? next.run(LoadPluginVersions.make()) : next
+    },
+    LoadedVersions: ($, { entries }) => $.evolve({ versions: entries }),
     Closed: $ => {
       PageUrl.write({ plugin: null }, 'replace')
       return $.evolve({ selected: '', detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '' })
@@ -1193,6 +1306,7 @@ export const PluginManager = PluginManagerNoDeps.pipe(
   Component.provide([
     LoadPlugins.layer,
     LoadPluginDetail.layer,
+    LoadPluginVersions.layer,
     SetPluginEnabled.layer,
     ConfigurePlugin.layer,
     InstallPlugin.layer,

@@ -73,9 +73,8 @@ describe('Settings › Plugins: a plugin file version list, and its revert, on E
         .toExist()
         .expect(Locator.attr('data-version', '2'))
         .toExist()
-        .expect(Locator.text('aaa1111'))
-        .toExist()
-        .expect(Locator.text(/2026-11-29 08:01/u))
+        // The content hash names the version, and when it loaded says which attempt it was.
+        .expect(Locator.text('aaa1111 · 2026-11-29 08:01'))
         .toExist()
         // The version that serves has nothing to revert to.
         .expect(Locator.inside(Locator.attr('data-version', '2'), Locator.attr('id', 'plugin-revert-2')))
