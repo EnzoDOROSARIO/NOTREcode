@@ -57,6 +57,7 @@ describe('the generated list', () => {
     assert.deepStrictEqual([...generatedPaths].sort(), [
       '.circleci/github-actions-ci.yml',
       'apps/cli/src/command-aliases.gen.ts',
+      'apps/cli/src/contract-loaders.gen.ts',
       'apps/cli/src/contributed-entries.gen.ts',
       'apps/cli/src/contributed-loaders.gen.ts',
       'apps/cli/src/contributed-syntax.gen.ts',
@@ -67,6 +68,7 @@ describe('the generated list', () => {
       'docs/reference/commands.md',
       'docs/reference/config.md',
       'docs/reference/operations.md',
+      'packages/runtime/src/builtin-entries.gen.ts',
       'packages/runtime/src/plugin-loaders.gen.ts',
       'packages/sdk/src/generated/operations.ts',
       'pnpm-lock.yaml',
@@ -76,7 +78,18 @@ describe('the generated list', () => {
   it('checks every generator whose output this repo writes, and only those', () => {
     assert.deepStrictEqual(
       generated.filter(entry => entry.verify !== undefined).map(entry => entry.name),
-      ['packages/sdk', 'docs/reference', 'cli-alias-levels', 'plugin-islands', 'plugin-surfaces', 'cli-exposed', 'distribution-loaders', 'ci-circleci'],
+      [
+        'packages/sdk',
+        'docs/reference',
+        'cli-alias-levels',
+        'plugin-islands',
+        'plugin-surfaces',
+        'cli-exposed',
+        'distribution-loaders',
+        'plugin-contracts',
+        'builtin-entries',
+        'ci-circleci',
+      ],
     )
   })
 
@@ -98,11 +111,21 @@ describe('the generated list', () => {
     // after a plugin added an operation, which is exactly the stale file this gate exists to catch.
     assert.deepStrictEqual(
       generated.filter(entry => entry.inputs.includes('plugins/*/src/**/*.ts')).map(entry => entry.name),
-      ['packages/sdk', 'docs/reference', 'plugin-surfaces', 'cli-exposed'],
+      ['packages/sdk', 'docs/reference', 'plugin-surfaces', 'cli-exposed', 'plugin-contracts'],
     )
     assert.deepStrictEqual(
       generated.filter(entry => entry.inputs.includes('plugins/*/package.json')).map(entry => entry.name),
-      ['packages/sdk', 'docs/reference', 'cli-alias-levels', 'plugin-islands', 'plugin-surfaces', 'cli-exposed', 'distribution-loaders'],
+      [
+        'packages/sdk',
+        'docs/reference',
+        'cli-alias-levels',
+        'plugin-islands',
+        'plugin-surfaces',
+        'cli-exposed',
+        'distribution-loaders',
+        'plugin-contracts',
+        'builtin-entries',
+      ],
     )
   })
 
