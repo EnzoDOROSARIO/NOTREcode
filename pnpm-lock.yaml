@@ -425,6 +425,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
+      '@maocode/ai-accounts':
+        specifier: workspace:*
+        version: link:../../plugins/ai-accounts
       '@maocode/assist':
         specifier: workspace:*
         version: link:../../plugins/assist
