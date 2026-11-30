@@ -1,5 +1,5 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlFiles, Markdown, MarkdownParser } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
@@ -14,6 +14,7 @@ import {
   SpaceSummary,
   spacesGet,
   spacesList,
+  spacesMediaPut,
   spacesPageHistory,
   spacesPageRead,
   spacesPageRestore,
@@ -22,24 +23,31 @@ import {
 
 /**
  * The Spaces panel (`plans/work/plugin-ui.md`, chunk L10): the spaces of this installation, one space's page tree, the
- * text of one page, an edit box that saves it, and the history sheet that rewinds it.
+ * text of one page, an edit box that saves it, the history sheet that rewinds it, the media the page holds, and a
+ * rendered preview of the draft beside the editor.
  *
  * An Effect UI island (`effect-ui/island.ts`), contributed by the plugin's own `ui-metadata.ts`: a space is a tree of
  * Markdown pages that people and agents edit, so every read and write here is one of the plugin's operations and nothing
  * in `apps/web` learns what a page is.
  *
- * Three rules this view keeps, because they are what a page is:
+ * Five rules this view keeps, because they are what a page is:
  *
  * 1. **A body is text, never HTML.** The read draws as one `<pre>` (escaped by the HTML builder) and the edit box is a
- *    `textarea`, so Markdown — and any HTML a page holds — stays characters, not markup. There is no rendered preview.
+ *    `textarea`, so Markdown — and any HTML a page holds — stays characters, not markup. The preview is opt-in and parses
+ *    the draft with `MarkdownParser`, whose vocabulary excludes raw HTML: a page never becomes markup by being drawn.
  * 2. **A save carries the version its read returned.** `spaces.page.write` takes `baseVersion`: when the page moved since
  *    (another editor, an agent's append), the write is refused and the panel says the page changed, instead of quietly
  *    overwriting whoever wrote. A refusal changes nothing, so the reader re-reads and saves on top.
  * 3. **A rewind asks first.** `spaces.page.restore` applies an old revision as a new edit, so the sheet names the
  *    revision and waits for a second press; nothing rewinds on one click.
+ * 4. **The panel never deletes bytes.** Media is a page's own Markdown (`![alt](artifact:sha256:…)`): Attach stores an
+ *    artifact held by the page through `spaces.media.put`, Remove edits the line out of the body, and the artifact is
+ *    released server-side when the page (or the space) goes. Nothing here calls a delete operation.
+ * 5. **Bytes are drawn through the read handle.** `artifacts.get` gives a short-lived `/artifacts/<id>?token=…` path, and
+ *    that is the one URL a thumbnail, a `<video>` (seeking over the HTTP Range route the plugin already serves) and the
+ *    preview use, on the server's own origin: no bytes travel in the Model or in a message.
  *
- * Media is a page's own Markdown (`![alt](artifact:sha256:…)`): this panel draws the body as text and fetches no bytes,
- * an attach button is out of this chunk, and so is live co-editing through drafts.
+ * Live co-editing through drafts is still out of this chunk.
  */
 
 /** The tag of an operation error, without decoding the whole union: a conflict is the one failure the panel names. */
@@ -51,10 +59,39 @@ const tagOf = (error: unknown): string => {
 /** What a refused save says: the page moved, so the panel asks for a read instead of overwriting. */
 export const conflictNote = 'The page changed since you opened it: read it again, then save your text on top of the newer one.'
 
+/** A browser `File` in a Message: never encoded, only checked, so the Message union keeps decoding without services. */
+export const PickedMediaFile = Schema.declare(
+  (value: unknown): value is globalThis.File => typeof globalThis.File !== 'undefined' && value instanceof globalThis.File,
+)
+
+/** The artifact store's default limit for one file; the server enforces the installation's configured one. */
+export const maxMediaBytes = 20 * 1024 * 1024
+
+/** One media a page holds: the Markdown line's URI, the facts `artifacts.get` returns, and the route that serves it. */
+export const PageMedia = Schema.Struct({
+  /** `artifact:sha256:…`, exactly as the page body names it. */
+  uri: Schema.String,
+  name: Schema.String,
+  mediaType: Schema.String,
+  size: Schema.Int,
+  /**
+   * The read handle as a URL for an `<img>` or a `<video>`: the artifacts route on the server that serves these bytes, and
+   * the one that answers a video's `Range` with a 206 slice. `''` when it cannot be drawn.
+   */
+  src: Schema.String,
+  /** The artifact is gone, or the artifacts plugin is not loaded: the body names bytes nothing serves. */
+  missing: Schema.Boolean,
+})
+export type PageMedia = typeof PageMedia.Type
+
+/** One media line of a page body, before any read: what the Markdown names and the alt text it gives it. */
+export const MediaRef = Schema.Struct({ uri: Schema.String, alt: Schema.String })
+export type MediaRef = typeof MediaRef.Type
+
 export const SpacesMessage = UiSchema.TaggedEnum({
   LoadedSpaces: { spaces: Schema.Array(SpaceSummary) },
   LoadedTree: { space: SpaceSummary, pages: Schema.Array(PageSummary) },
-  OpenedPage: { page: PageSummary, text: Schema.String, version: Schema.Int, rev: Schema.Int },
+  OpenedPage: { page: PageSummary, text: Schema.String, version: Schema.Int, rev: Schema.Int, media: Schema.optionalKey(Schema.Array(PageMedia)) },
   TypedDraft: { value: Schema.String },
   ClickedSave: {},
   Saved: { text: Schema.String, version: Schema.Int, rev: Schema.Int },
@@ -67,6 +104,16 @@ export const SpacesMessage = UiSchema.TaggedEnum({
   CancelledRestore: {},
   ClickedRestoreConfirmed: {},
   Restored: { text: Schema.String, rev: Schema.Int },
+  /** Attach: the picker was pressed, the files it returned, and the media that landed in the body. */
+  ClickedAttach: {},
+  AttachedFiles: { files: Schema.Array(PickedMediaFile) },
+  AttachedMedia: { name: Schema.String, text: Schema.String, version: Schema.Int, rev: Schema.Int, media: Schema.Array(PageMedia) },
+  ClickedRemoveMedia: { uri: Schema.String },
+  CancelledRemoveMedia: {},
+  ClickedRemoveMediaConfirmed: {},
+  RemovedMedia: { text: Schema.String, version: Schema.Int, rev: Schema.Int, media: Schema.Array(PageMedia) },
+  /** The rendered preview of the draft, beside the editor. */
+  ToggledPreview: { on: Schema.Boolean },
   Failed: { message: Schema.String },
   ClickedSpace: { space: Schema.String },
   ClickedOpen: { page: Schema.String },
@@ -78,6 +125,90 @@ export const SpacesMessage = UiSchema.TaggedEnum({
  */
 export const saveOutcome = (error: unknown): typeof SpacesMessage.Type =>
   tagOf(error) === 'PageChangedSinceRead' ? SpacesMessage.Conflict({ message: conflictNote }) : SpacesMessage.Failed({ message: describeError(error) })
+
+/** `![alt](artifact:…)`: the one line `spaces.media.put` appends, and the one this panel reads back. */
+const mediaRefPattern = /!\[([^\]]*)\]\((artifact:[^)\s]+)\)/gu
+
+/** A URL a Markdown parser and a browser both accept: relative, no `)`, nothing when the bytes cannot be drawn. */
+const drawableUrl = (item: PageMedia | undefined): string => (item === undefined || item.missing || item.src === '' || /[\s)]/u.test(item.src) ? '' : item.src)
+
+const escapePattern = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+
+/**
+ * What a page's Markdown says about its media, as one seam: which media a body names, the body a Remove writes, the rows a
+ * save or a rewind keeps, the source the preview parses, and the words an Attach refuses with. The panel, its commands and
+ * the tests read them from here.
+ */
+export class PageMediaText {
+  /** The media a body names, in body order, once per URI: the alt it carries is the name the list shows. */
+  static refs(text: string): ReadonlyArray<MediaRef> {
+    const seen = new Set<string>()
+    const refs: Array<MediaRef> = []
+    for (const match of text.matchAll(mediaRefPattern)) {
+      const [, alt = '', uri = ''] = match
+      if (uri === '' || seen.has(uri)) continue
+      seen.add(uri)
+      refs.push({ uri, alt })
+    }
+    return refs
+  }
+
+  /**
+   * The body without the line that points at `uri`. A Remove is a page edit — the artifact stays held by the page, and the
+   * page releases it server-side when it goes — so this is the text `spaces.page.write` receives.
+   */
+  static without(text: string, uri: string): string {
+    const stripped = text.replace(new RegExp(`!\\[[^\\]]*\\]\\(${escapePattern(uri)}\\)[ \\t]*\\n?`, 'gu'), '')
+    return stripped === text ? text : stripped.replace(/\n+$/u, '\n')
+  }
+
+  /** The rows a new body still names, in body order: a save or a rewind drops the media it no longer points at. */
+  static kept(text: string, media: ReadonlyArray<PageMedia>): ReadonlyArray<PageMedia> {
+    return PageMediaText.refs(text).flatMap(ref => media.find(item => item.uri === ref.uri) ?? [])
+  }
+
+  /**
+   * The draft with each page media's URI replaced by the read handle that serves it: `artifact:` is not a URL
+   * `MarkdownParser` accepts, and a media that cannot be drawn yet becomes `![]()`, which the preview draws as its alt.
+   */
+  static previewSource(text: string, media: ReadonlyArray<PageMedia>): string {
+    return PageMediaText.refs(text).reduce((source, ref) => source.replaceAll(ref.uri, drawableUrl(media.find(item => item.uri === ref.uri))), text)
+  }
+
+  /** The draft as a block tree, or `undefined` when it is not Markdown this preview draws: a preview never breaks the panel. */
+  static previewDocument(source: string): Markdown.Document | undefined {
+    try {
+      return MarkdownParser.parseMarkdown(source)
+    } catch {
+      return undefined
+    }
+  }
+
+  /** A byte count as a person reads it: `320 B`, `12 KB`, `2.4 MB`. */
+  static sizeLabel(size: number): string {
+    return size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`
+  }
+
+  /** What an Attach refuses, naming the limit and the setting that raises it: never a dead end. */
+  static tooLarge(name: string, size: number): string {
+    return `${name} is ${PageMediaText.sizeLabel(size)}, over the ${PageMediaText.sizeLabel(maxMediaBytes)} one media may hold. Attach a smaller file, or raise plugins.builtin.artifacts.config.maxBytes.`
+  }
+}
+
+/** The base64 body of a `data:` URL, as `spaces.media.put` takes it. */
+const base64Of = (dataUrl: string): string => {
+  const comma = dataUrl.indexOf(',')
+  return comma === -1 ? '' : dataUrl.slice(comma + 1)
+}
+
+/**
+ * `artifacts.get`'s answer, as the panel needs it: the facts a row shows and the handle that serves the bytes. Called by
+ * id through the page's connection, so this module never imports the artifacts plugin's contracts into the browser.
+ */
+const MediaFacts = Schema.Struct({
+  artifact: Schema.Struct({ mediaType: Schema.String, size: Schema.Int, name: Schema.NullOr(Schema.String) }),
+  handle: Schema.Struct({ path: Schema.String }),
+})
 
 /** Every space this installation holds, newest first (`spaces.list`). */
 export class LoadSpaces extends Command.Service<LoadSpaces>()('spaces-island/LoadSpaces', {
@@ -119,7 +250,47 @@ export class LoadTree extends Command.Service<LoadTree>()('spaces-island/LoadTre
   )
 }
 
-/** One page's body (`spaces.page.read`), with the `version` the save below must pass back. */
+/**
+ * The read handle's path as a URL this page can fetch: the artifacts route is served by the runtime, which the page names
+ * in its own meta tag, and a plugin's bytes are never on the page's origin (a dev page is served by Vite).
+ */
+const servedUrl = (path: string): string => {
+  const origin = typeof document === 'undefined' ? '' : (document.querySelector('meta[name="maocode-server"]')?.getAttribute('content') ?? '')
+  if (origin === '') return path
+  try {
+    return new URL(path, origin).href
+  } catch {
+    return path
+  }
+}
+
+/**
+ * The media a body names, with the facts a row shows and the read handle that serves the bytes: `artifacts.get` once per
+ * line, through the page's connection (this module never imports the artifacts plugin's contracts). A line whose bytes
+ * are gone, or an installation without artifacts, keeps its row and says so.
+ */
+const mediaRows = (client: KernelClient['Service'], text: string): Effect.Effect<ReadonlyArray<PageMedia>> =>
+  Effect.forEach(
+    PageMediaText.refs(text),
+    ref =>
+      client.invokeById('artifacts.get', { id: ref.uri.slice('artifact:'.length) }).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(MediaFacts)),
+        Effect.map((found): PageMedia => ({
+          uri: ref.uri,
+          name: ref.alt === '' ? (found.artifact.name ?? ref.uri) : ref.alt,
+          mediaType: found.artifact.mediaType,
+          size: found.artifact.size,
+          src: servedUrl(found.handle.path),
+          missing: false,
+        })),
+        Effect.catch(() =>
+          Effect.succeed({ uri: ref.uri, name: ref.alt === '' ? ref.uri : ref.alt, mediaType: '', size: 0, src: '', missing: true } satisfies PageMedia),
+        ),
+      ),
+    { concurrency: 'unbounded' },
+  )
+
+/** One page's body (`spaces.page.read`), with the `version` the save below must pass back and the media it names. */
 export class OpenPage extends Command.Service<OpenPage>()('spaces-island/OpenPage', {
   args: { page: Schema.String },
   success: SpacesMessage,
@@ -130,8 +301,13 @@ export class OpenPage extends Command.Service<OpenPage>()('spaces-island/OpenPag
       const client = yield* KernelClient
       return ({ page }: { readonly page: string }) =>
         client.invoke(spacesPageRead, { page }).pipe(
+          Effect.flatMap(read =>
+            mediaRows(client, read.text).pipe(
+              Effect.map(media => SpacesMessage.OpenedPage({ page: read.page, text: read.text, version: read.version, rev: read.rev, media: [...media] })),
+            ),
+          ),
           Effect.match({
-            onSuccess: read => SpacesMessage.OpenedPage({ page: read.page, text: read.text, version: read.version, rev: read.rev }),
+            onSuccess: message => message,
             onFailure: error => SpacesMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -191,6 +367,71 @@ export class RestorePage extends Command.Service<RestorePage>()('spaces-island/R
           Effect.match({
             onSuccess: view => SpacesMessage.Restored({ text: view.text, rev: view.rev }),
             onFailure: error => SpacesMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * A picked or dropped file, stored as an artifact the page holds (`spaces.media.put`): the plugin appends the Markdown
+ * that shows it and the panel redraws the body it returns.
+ */
+export class PutMedia extends Command.Service<PutMedia>()('spaces-island/PutMedia', {
+  args: { page: Schema.String, file: PickedMediaFile },
+  success: SpacesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ page, file }: { readonly page: string; readonly file: File }) =>
+        HtmlFiles.readAsDataUrl(file).pipe(
+          Effect.flatMap(dataUrl =>
+            client.invoke(spacesMediaPut, { page, base64: base64Of(dataUrl), name: file.name === '' ? 'media' : file.name, insert: 'append' }),
+          ),
+          Effect.flatMap(result =>
+            mediaRows(client, result.page.text).pipe(
+              Effect.map(media =>
+                SpacesMessage.AttachedMedia({
+                  name: result.media.name ?? result.media.uri,
+                  text: result.page.text,
+                  version: result.page.version,
+                  rev: result.page.rev,
+                  media: [...media],
+                }),
+              ),
+            ),
+          ),
+          Effect.match({
+            onSuccess: message => message,
+            onFailure: error => SpacesMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * The page without the Markdown line that points at one media (`spaces.page.write`). It deletes no bytes: the artifact is
+ * released when the page goes, which is the plugin's own rule, not the panel's.
+ */
+export class RemoveMedia extends Command.Service<RemoveMedia>()('spaces-island/RemoveMedia', {
+  args: { page: Schema.String, text: Schema.String, baseVersion: Schema.Int },
+  success: SpacesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ page, text, baseVersion }: { readonly page: string; readonly text: string; readonly baseVersion: number }) =>
+        client.invoke(spacesPageWrite, { page, text, baseVersion }).pipe(
+          Effect.flatMap(written =>
+            mediaRows(client, written.text).pipe(
+              Effect.map(media => SpacesMessage.RemovedMedia({ text: written.text, version: written.version, rev: written.rev, media: [...media] })),
+            ),
+          ),
+          Effect.match({
+            onSuccess: message => message,
+            onFailure: saveOutcome,
           }),
         )
     }),
@@ -265,6 +506,25 @@ const styles = {
   revisions: css.class({ margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 0.5, listStyle: 'none' }),
   revision: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }),
   confirm: css.class({ display: 'flex', flexDirection: 'column', gap: 1, color: 'fg', fontSize: 'sm' }),
+  /** The media sheet: one row per line a page's body names, each with the picture its handle serves. */
+  mediaSheet: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+  }),
+  media: css.class({ margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 1, listStyle: 'none' }),
+  mediaRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, alignItems: 'flex-start' }),
+  /** A thumbnail and a video both stop at the panel's width, so a wide picture never pans the page sideways. */
+  thumb: css.class({ maxWidth: '100%', maxHeight: '12rem', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md' }),
+  video: css.class({ maxWidth: '100%', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md' }),
+  /** The rendered preview: prose only, and its own pictures stop at the panel's width like the thumbnails do. */
+  preview: css.class({ display: 'flex', flexDirection: 'column', gap: 1, fontSize: 'sm', overflowWrap: 'anywhere', '& img': { maxWidth: '100%' } }),
 }
 
 const SpacesModel = Schema.Struct({
@@ -285,6 +545,12 @@ const SpacesModel = Schema.Struct({
   historyOpen: Schema.Boolean,
   /** The revision whose restore waits for a second press, or null while none does. */
   confirmRev: Schema.NullOr(Schema.Int),
+  /** The media the open page's body names, as the last `LoadMedia` resolved them. */
+  media: Schema.Array(PageMedia),
+  /** The media whose Remove waits for a second press, or `''` while none does. */
+  confirmMedia: Schema.String,
+  /** Whether the rendered preview of the draft is drawn beside the editor. */
+  preview: Schema.Boolean,
   conflict: Schema.String,
   notice: Schema.String,
   error: Schema.String,
@@ -415,13 +681,121 @@ const historySheet = SpacesDef.fragment((h, model: SpacesModel) =>
 )
 
 /** The open page: its text as one escaped block, the edit box, and the two actions that change it. */
+/** One media the page holds: its thumbnail (or player), its facts, and the Remove that waits for a second press. */
+const mediaRowView = SpacesDef.fragment((h, model: SpacesModel, item: PageMedia) =>
+  h.li
+    .key(item.uri)
+    .attr('data-media', item.uri)
+    .class(styles.mediaRow)
+    .children(
+      item.src === ''
+        ? h.span
+            .attr('data-media-missing', '')
+            .class(styles.facts)
+            .children('The bytes this line names are gone, or the artifacts plugin is off: nothing to draw.')
+        : item.mediaType.startsWith('video/')
+          ? // A video is drawn through the read handle, which answers `Range`: the browser seeks without the whole file.
+            h.video.attr('data-media-video', '').attr('src', item.src).attr('controls', '').attr('preload', 'metadata').class(styles.video)
+          : h.img.attr('data-media-thumb', '').attr('src', item.src).attr('alt', item.name).class(styles.thumb),
+      h.span
+        .attr('data-media-facts', '')
+        .class(styles.facts)
+        .children(`${item.name} · ${item.mediaType === '' ? 'unknown type' : item.mediaType} · ${PageMediaText.sizeLabel(item.size)}`),
+      Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SpacesMessage.ClickedRemoveMedia({ uri: item.uri }) })
+        .attr('data-media-remove', item.uri)
+        .attr('aria-label', `Remove ${item.name} from the page`)
+        .class(buttonClasses.secondarySm)
+        .children('Remove'),
+      model.confirmMedia !== item.uri
+        ? []
+        : h.div
+            .attr('data-media-remove-confirm', item.uri)
+            .class(styles.confirm)
+            .children(
+              h.p
+                .class(settingsNote)
+                .children(`Remove ${item.name} from the page? The line that shows it goes; the bytes stay held by the page until the page itself goes.`),
+              h.div.class(styles.actions).children(
+                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SpacesMessage.ClickedRemoveMediaConfirmed() })
+                  .attr('data-media-remove-confirm-yes', item.uri)
+                  .class(buttonClasses.primarySm)
+                  .children(`Remove ${item.name}`),
+                Button(h, { props: { type: 'button' }, onPress: SpacesMessage.CancelledRemoveMedia() })
+                  .attr('data-media-remove-cancel', '')
+                  .class(buttonClasses.secondarySm)
+                  .children('Cancel'),
+              ),
+            ),
+    ),
+)
+
+/** The media sheet: what this page holds, the Attach that adds one, and the empty state that names the button. */
+const mediaSheet = SpacesDef.fragment((h, model: SpacesModel) =>
+  h.div
+    .attr('data-page-media-sheet', '')
+    .class(styles.mediaSheet)
+    .children(
+      h.div.class(styles.head).children(
+        h.h3.class(styles.title).children('Media'),
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SpacesMessage.ClickedAttach() })
+          .attr('data-page-attach', '')
+          .class(buttonClasses.secondarySm)
+          .children('Attach'),
+      ),
+      model.media.length === 0
+        ? h.p
+            .attr('data-media-empty', '')
+            .class(settingsNote)
+            .children('No media yet: Attach, or drop a file on this page, stores it as an artifact the page holds and appends the line that shows it.')
+        : h.ul
+            .attr('data-media-list', '')
+            .class(styles.media)
+            .children(...model.media.map(item => mediaRowView(h, model, item))),
+    ),
+)
+
+/**
+ * The rendered preview of the draft: `MarkdownParser`'s vocabulary has no raw HTML, so a body stays characters even here,
+ * and each media line draws the bytes its read handle serves.
+ */
+const previewView = SpacesDef.fragment((h, model: SpacesModel) => {
+  const document = PageMediaText.previewDocument(PageMediaText.previewSource(model.draft, model.media))
+  return h.div
+    .attr('data-page-preview', '')
+    .class(styles.preview)
+    .children(
+      document === undefined
+        ? h.p
+            .attr('data-preview-refused', '')
+            .class(settingsNote)
+            .children('This text is outside what the preview draws (raw HTML, reference links, task lists): the editor keeps every character.')
+        : Markdown.view(h, document, {
+            views: {
+              Image: (elements, image) => {
+                const shown = model.media.find(entry => entry.src !== '' && entry.src === image.url)
+                const label = image.alt === '' ? 'media' : image.alt
+                if (shown === undefined) return elements.span.attr('data-preview-missing', '').class(styles.facts).children(`${label} (not stored yet)`)
+                return shown.mediaType.startsWith('video/')
+                  ? elements.video.attr('data-preview-video', '').attr('src', shown.src).attr('controls', '').attr('preload', 'metadata').class(styles.video)
+                  : elements.img.attr('data-preview-image', '').attr('src', shown.src).attr('alt', label).class(styles.thumb)
+              },
+            },
+          }),
+    )
+})
+
+/** The open page: its text as one escaped block, the media it holds, the edit box and the actions that change it. */
 const pageView = SpacesDef.fragment((h, model: SpacesModel, page: PageSummary) =>
   h.div
     .attr('data-spaces-page', page.path)
     .class(styles.page)
+    // A file dropped anywhere on the page attaches, as the Attach button does: one path, whichever way the file arrives.
+    .dropTarget({ accepts: ['Files'], dropEffect: 'copy' })
+    .on('drop', ({ files }) => SpacesMessage.AttachedFiles({ files }))
     .children(
       h.div.class(styles.head).children(h.h2.class(styles.title).children(page.title), h.span.class(styles.facts).children(page.path)),
       h.pre.attr('data-page-text', '').class(styles.body).children(model.text),
+      mediaSheet(h, model),
       h.label.class(styles.editor).children(
         'Page text',
         h.textarea
@@ -441,7 +815,13 @@ const pageView = SpacesDef.fragment((h, model: SpacesModel, page: PageSummary) =
           .attr('data-page-history-open', '')
           .class(buttonClasses.secondarySm)
           .children('History'),
+        Button(h, { props: { type: 'button' }, onPress: SpacesMessage.ToggledPreview({ on: !model.preview }) })
+          .attr('data-page-preview-toggle', '')
+          .attr('aria-pressed', String(model.preview))
+          .class(model.preview ? buttonClasses.primarySm : buttonClasses.secondarySm)
+          .children('Preview'),
       ),
+      model.preview ? previewView(h, model) : [],
       model.conflict === '' ? [] : h.p.attr('data-page-conflict', '').attr('role', 'alert').class(inlineError).children(model.conflict),
       model.historyOpen ? historySheet(h, model) : [],
     ),
@@ -461,6 +841,9 @@ export const SpacesNoDeps = SpacesDef.make({
       history: [],
       historyOpen: false,
       confirmRev: null,
+      media: [],
+      confirmMedia: '',
+      preview: false,
       conflict: '',
       notice: '',
       error: '',
@@ -475,7 +858,7 @@ export const SpacesNoDeps = SpacesDef.make({
         : $.evolve({ spaces: [...spaces], spaceId: first.id, busy: true }).run(LoadTree.make({ space: first.id }))
     },
     LoadedTree: ($, { space, pages }) => $.evolve({ spaceId: space.id, pages: [...pages], pageId: '', busy: false, error: '' }),
-    OpenedPage: ($, { page, text, version, rev }) =>
+    OpenedPage: ($, { page, text, version, rev, media }) =>
       $.evolve({
         pageId: page.id,
         text,
@@ -486,6 +869,9 @@ export const SpacesNoDeps = SpacesDef.make({
         historyOpen: false,
         history: [],
         confirmRev: null,
+        media: [...(media ?? [])],
+        confirmMedia: '',
+        preview: false,
         conflict: '',
         notice: '',
         error: '',
@@ -497,8 +883,18 @@ export const SpacesNoDeps = SpacesDef.make({
         ? $.evolve({ error: 'Open a page before saving: a save carries the version its read returned.' })
         : $.evolve({ busy: true, error: '', conflict: '' }).run(SavePage.make({ page: page.path, text: $.model.draft, baseVersion: $.model.version }))
     },
+    // A save rewrites the text, so the rows it no longer names go with it; the ones they share keep their handle.
     Saved: ($, { text, version, rev }) =>
-      $.evolve({ text, draft: text, version, rev, busy: false, conflict: '', notice: `Saved: the page is at revision ${rev}.` }),
+      $.evolve({
+        text,
+        draft: text,
+        version,
+        rev,
+        media: PageMediaText.kept(text, $.model.media),
+        busy: false,
+        conflict: '',
+        notice: `Saved: the page is at revision ${rev}.`,
+      }),
     Conflict: ($, { message }) => $.evolve({ busy: false, conflict: message }),
     ClickedHistory: $ => {
       const page = openPage($.model)
@@ -518,10 +914,80 @@ export const SpacesNoDeps = SpacesDef.make({
         : $.evolve({ busy: true, error: '' }).run(RestorePage.make({ page: page.path, rev }))
     },
     Restored: ($, { text, rev }) =>
-      $.evolve({ text, draft: text, rev, busy: false, confirmRev: null, notice: `Restored: revision ${rev} carries the old text as a new edit.` }),
+      $.evolve({
+        text,
+        draft: text,
+        rev,
+        media: PageMediaText.kept(text, $.model.media),
+        busy: false,
+        confirmRev: null,
+        notice: `Restored: revision ${rev} carries the old text as a new edit.`,
+      }),
+    ClickedAttach: $ => {
+      const page = openPage($.model)
+      return page === undefined
+        ? $.evolve({ error: 'Open a page before attaching media: the bytes belong to a page.' })
+        : $.evolve({ error: '', notice: '' }).run(HtmlFiles.pick(picked => SpacesMessage.AttachedFiles({ files: picked.files }), { multiple: false }))
+    },
+    AttachedFiles: ($, { files }) => {
+      const page = openPage($.model)
+      const file = files[0]
+      // A dismissed picker sends no file; a file over the artifact store's limit never leaves the browser.
+      if (page === undefined || file === undefined) return $.evolve({ error: '' })
+      if (file.size > maxMediaBytes) return $.evolve({ error: PageMediaText.tooLarge(file.name === '' ? 'that file' : file.name, file.size) })
+      return $.evolve({ busy: true, error: '', notice: '' }).run(PutMedia.make({ page: page.path, file }))
+    },
+    AttachedMedia: ($, { name, text, version, rev, media }) =>
+      $.evolve({
+        text,
+        draft: text,
+        version,
+        rev,
+        media: [...media],
+        busy: false,
+        conflict: '',
+        notice: `Attached ${name}: the page is at revision ${rev}.`,
+      }),
+    ClickedRemoveMedia: ($, { uri }) => $.evolve({ confirmMedia: uri }),
+    CancelledRemoveMedia: $ => $.evolve({ confirmMedia: '' }),
+    ClickedRemoveMediaConfirmed: $ => {
+      const page = openPage($.model)
+      const uri = $.model.confirmMedia
+      return page === undefined || uri === ''
+        ? $.evolve({ confirmMedia: '', error: 'Open a page and pick one of its media before removing it.' })
+        : $.evolve({ busy: true, error: '' }).run(
+            RemoveMedia.make({ page: page.path, text: PageMediaText.without($.model.text, uri), baseVersion: $.model.version }),
+          )
+    },
+    RemovedMedia: ($, { text, version, rev, media }) =>
+      $.evolve({
+        text,
+        draft: text,
+        version,
+        rev,
+        media: [...media],
+        busy: false,
+        confirmMedia: '',
+        conflict: '',
+        notice: `Removed: the line is gone and the page is at revision ${rev}. The bytes stay held by the page until the page goes.`,
+      }),
+    ToggledPreview: ($, { on }) => $.evolve({ preview: on }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     ClickedSpace: ($, { space }) =>
-      $.evolve({ spaceId: space, pages: [], pageId: '', text: '', draft: '', conflict: '', notice: '', error: '', busy: true }).run(LoadTree.make({ space })),
+      $.evolve({
+        spaceId: space,
+        pages: [],
+        pageId: '',
+        text: '',
+        draft: '',
+        media: [],
+        confirmMedia: '',
+        preview: false,
+        conflict: '',
+        notice: '',
+        error: '',
+        busy: true,
+      }).run(LoadTree.make({ space })),
     ClickedOpen: ($, { page }) => $.evolve({ busy: true, error: '', conflict: '' }).run(OpenPage.make({ page })),
   },
   view: (h, model) => {
@@ -572,7 +1038,16 @@ export const SpacesEvents = IslandEvents
 
 /** Spaces on Effect UI: its reads and writes all run through the page's connection. */
 export const Spaces = SpacesNoDeps.pipe(
-  Component.provide([LoadSpaces.layer, LoadTree.layer, OpenPage.layer, SavePage.layer, LoadHistory.layer, RestorePage.layer]),
+  Component.provide([
+    LoadSpaces.layer,
+    LoadTree.layer,
+    OpenPage.layer,
+    SavePage.layer,
+    LoadHistory.layer,
+    RestorePage.layer,
+    PutMedia.layer,
+    RemoveMedia.layer,
+  ]),
 )
 
 export default { component: Spaces, events: SpacesEvents } satisfies IslandModule
