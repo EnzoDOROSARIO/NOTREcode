@@ -28,7 +28,7 @@ export const CatalogSetting = Schema.Struct({
 })
 export type CatalogSetting = typeof CatalogSetting.Type
 
-export const CatalogOperation = Schema.Struct({
+const CatalogOperation = Schema.Struct({
   id: Schema.String,
   kind: Schema.String,
   description: Schema.String,
@@ -36,7 +36,7 @@ export const CatalogOperation = Schema.Struct({
   readOnly: Schema.Boolean,
   commands: Schema.Array(Schema.String),
 })
-export type CatalogOperation = typeof CatalogOperation.Type
+type CatalogOperation = typeof CatalogOperation.Type
 
 export const CatalogPlugin = Schema.Struct({
   id: Schema.String,

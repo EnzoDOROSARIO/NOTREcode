@@ -31,15 +31,15 @@ export const Tool = Schema.Struct({
 })
 export type Tool = typeof Tool.Type
 
-export const Resource = Schema.Struct({
+const Resource = Schema.Struct({
   uri: Schema.String,
   name: Schema.String,
   description: Schema.String,
   read: Schema.String,
   watch: Schema.NullOr(Schema.String),
 })
-export const ToolsList = Schema.Struct({ tools: Schema.Array(Tool), resources: Schema.Array(Resource) })
-export type ToolsList = typeof ToolsList.Type
+const ToolsList = Schema.Struct({ tools: Schema.Array(Tool), resources: Schema.Array(Resource) })
+type ToolsList = typeof ToolsList.Type
 
 export const Command = Schema.Struct({
   path: Schema.String,
@@ -66,20 +66,20 @@ export const Setting = Schema.Struct({
   jsonSchema: Schema.Json,
 })
 export type Setting = typeof Setting.Type
-export const ConfigRegistry = Schema.Struct({
+const ConfigRegistry = Schema.Struct({
   plugins: Schema.Array(Schema.Struct({ id: Schema.String, description: Schema.String, settings: Schema.Array(Setting) })),
 })
-export type ConfigRegistry = typeof ConfigRegistry.Type
+type ConfigRegistry = typeof ConfigRegistry.Type
 
 /** A classification entry (`tools.exposed`): a tool, a resource, or an operation kept internal with the reason. */
-export const ExposureEntry = Schema.Struct({
+const ExposureEntry = Schema.Struct({
   _tag: Schema.Literals(['Tool', 'Resource', 'Internal']),
   operation: Schema.optionalKey(Schema.String),
   reason: Schema.optionalKey(Schema.String),
   read: Schema.optionalKey(Schema.String),
   watch: Schema.optionalKey(Schema.String),
 })
-export type ExposureEntry = typeof ExposureEntry.Type
+type ExposureEntry = typeof ExposureEntry.Type
 
 export interface Registry {
   /** Every classification mark: plugins' `exposeTools` plus the harness catalog (`tools.exposed`). */
@@ -174,14 +174,14 @@ export const ListedPlugin = Schema.Struct({
 export type ListedPlugin = typeof ListedPlugin.Type
 
 /** A built-in user profile (`profiles.list`): the profile builder offers it as a starting point. */
-export const BuiltinProfile = Schema.Struct({
+const BuiltinProfile = Schema.Struct({
   name: Schema.String,
   description: Schema.String,
   source: Schema.String,
   enables: Schema.Array(Schema.String),
   disables: Schema.Array(Schema.String),
 })
-export type BuiltinProfile = typeof BuiltinProfile.Type
+type BuiltinProfile = typeof BuiltinProfile.Type
 
 export interface CatalogRegistry {
   /** The built-ins on a default installation: `status` is what a fresh install runs. */
@@ -217,7 +217,7 @@ const publishedOperations = (sources: {
 }
 
 /** The built-ins a default installation runs, with every switch on: the boot the reference and the catalog describe. */
-export const allBuiltinsConfig = (plugins: ReadonlyArray<ListedPlugin>) =>
+const allBuiltinsConfig = (plugins: ReadonlyArray<ListedPlugin>) =>
   JSON.stringify({
     plugins: { builtin: Object.fromEntries(plugins.filter(plugin => plugin.kind === 'builtin').map(plugin => [plugin.id, { enabled: true }])) },
   })

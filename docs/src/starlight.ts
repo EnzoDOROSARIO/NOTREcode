@@ -29,7 +29,7 @@ interface Generated {
   readonly missing: ReadonlyArray<{ readonly page: string; readonly target: string }>
 }
 
-export const forgeUrl = 'https://github.com/astahmer/maocode'
+const forgeUrl = 'https://github.com/astahmer/maocode'
 
 const imageExtensions = /\.(?:png|jpe?g|gif|webp|svg)$/iu
 
