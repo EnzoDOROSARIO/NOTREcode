@@ -20,7 +20,13 @@ const RowKey = Schema.Struct({
   contributions: Schema.Int,
 })
 
-const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
+/** The row a fresh installation lists instead of an empty screen names no task, so no key can act on it. */
+const NOTHING_PUBLISHED = 'nothing is published here yet: `mao tool tasks.publish item=<id>` turns a backlog item into a task'
+
+const keyOf = (row: ScreenRow) => {
+  if (row.key === 'nothing-published') throw new Error(NOTHING_PUBLISHED)
+  return ScreenSpecs.decode(RowKey, row.data)
+}
 
 /** How a task counts as done, in the words a person reads it in: a command that must exit 0, or a reviewer agent. */
 const verificationText = (task: Task): string =>
