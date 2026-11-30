@@ -102,8 +102,8 @@ const SessionsModel = Schema.Struct({
   loading: Schema.Boolean,
   /** The confirmation is showing: one press on the panel never ends a signed-in session. */
   confirming: Schema.Boolean,
-  /** This page ended its own session; the app reloads into the sign-in screen on its next check. */
-  signedOut: Schema.Boolean,
+  /** The id this page ended, once `web.revoke` answered: its row leaves the list at once, and a stale answer cannot bring it back. */
+  signedOutId: Schema.NullOr(Schema.String),
   error: Schema.String,
   busy: Schema.Boolean,
 })
@@ -141,13 +141,22 @@ const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSessio
 })
 
 export const SessionsNoDeps = SessionsDef.make({
-  init: $ => $.set({ sessions: [], current: null, loading: true, confirming: false, signedOut: false, error: '', busy: false }).run(LoadSessions.make()),
+  init: $ => $.set({ sessions: [], current: null, loading: true, confirming: false, signedOutId: null, error: '', busy: false }).run(LoadSessions.make()),
   update: {
-    Loaded: ($, { sessions, current }) => $.evolve({ sessions, current, loading: false, error: '', busy: false }),
+    Loaded: ($, { sessions, current }) =>
+      $.evolve({
+        // `web.sessions` may have been asked before the revoke landed: its answer still lists the row this page ended.
+        sessions: $.model.signedOutId === null ? sessions : sessions.filter(row => row.id !== $.model.signedOutId),
+        current,
+        loading: false,
+        error: '',
+        busy: false,
+      }),
     ClickedSignOut: $ => $.evolve({ confirming: true, error: '' }),
     Cancelled: $ => $.evolve({ confirming: false }),
     SignOut: ($, { id }) => $.evolve({ confirming: false, busy: true, error: '' }).run(SignOutThisDevice.make({ id })),
-    SignedOut: $ => $.evolve({ busy: false, signedOut: true, confirming: false, loading: false }),
+    SignedOut: ($, { id }) =>
+      $.evolve({ busy: false, signedOutId: id, confirming: false, loading: false, sessions: $.model.sessions.filter(row => row.id !== id) }),
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, confirming: false, error: message }),
   },
   view: (h, model) =>
@@ -157,7 +166,7 @@ export const SessionsNoDeps = SessionsDef.make({
       .class(settingsPanel)
       .children(
         model.error === '' ? h.p.attr('id', 'sessions-error') : h.p.attr('id', 'sessions-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.signedOut
+        model.signedOutId !== null
           ? h.p
               .attr('id', 'sessions-signed-out')
               .attr('role', 'status')
@@ -171,7 +180,7 @@ export const SessionsNoDeps = SessionsDef.make({
                 .attr('id', 'sessions-none')
                 .class(settingsNote)
                 .children('This page did not sign in with a login link, so it holds no browser session to end.')
-          : model.signedOut
+          : model.signedOutId !== null
             ? []
             : h.p
                 .attr('id', 'sessions-current')
@@ -185,7 +194,7 @@ export const SessionsNoDeps = SessionsDef.make({
               .attr('id', 'sessions-list')
               .class(styles.list)
               .children(...model.sessions.map(row => sessionRow(h, model, row))),
-        model.current === null || model.signedOut
+        model.current === null || model.signedOutId !== null
           ? []
           : h.div.class(styles.actions).children(
               model.confirming
