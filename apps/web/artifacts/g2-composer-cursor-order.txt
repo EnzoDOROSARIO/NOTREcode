@@ -1,0 +1,50 @@
+$ node /tmp/gg8/transcript.ts   # the real foldCursors, driven with a two-editor event sequence
+Two editors, one thread. Alice in tab a-1, Bob in tab b-1; the sync stream reaches this page out of order.
+The fold is the real apps/web/src/web/views/composer-cursors.ts foldCursors, at these timestamps.
+
+t=10000  Alice types; her caret is announced
+    event  alice/a-1 anchor YQ== at=10000
+    applied  alice/a-1 @10000 anchor=YQ==
+t=10400  Bob types; his caret is announced
+    event  bob/b-1 anchor Yg== at=10400
+    applied  alice/a-1 @10000 anchor=YQ==  |  bob/b-1 @10400 anchor=Yg==
+t=11000  Alice moves her caret
+    event  alice/a-1 anchor Yw== at=11000
+    applied  bob/b-1 @10400 anchor=Yg==  |  alice/a-1 @11000 anchor=Yw==
+t=11600  Bob moves his caret
+    event  bob/b-1 anchor Yw== at=11600
+    applied  alice/a-1 @11000 anchor=Yw==  |  bob/b-1 @11600 anchor=Yw==
+t=12000  a replay delivers Bob’s earlier caret (at 10400 < his 11600)
+    event  bob/b-1 anchor Yg== at=10400
+    unchanged alice/a-1 @11000 anchor=Yw==  |  bob/b-1 @11600 anchor=Yw==
+t=12500  Bob’s blur is announced late: it predates his newest caret
+    event  bob/b-1 blur at=11000
+    unchanged alice/a-1 @11000 anchor=Yw==  |  bob/b-1 @11600 anchor=Yw==
+t=13000  Bob blurs now
+    event  bob/b-1 blur at=13000
+    applied  alice/a-1 @11000 anchor=Yw==
+t=40500  a stale caret element is delivered, 30 s after it moved
+    event  bob/b-1 anchor Yg== at=10500
+    unchanged alice/a-1 @11000 anchor=Yw==
+t=44000  Alice’s caret goes silent; a redraw applies the expiry
+    event  (redraw, no event)
+    applied  (no caret)
+
+final state: (no caret)
+
+$ pnpm exec vitest run apps/web/test/composer-cursors.system.test.ts   # the same rule on a real engine, two pages
+ ✓ system  apps/web/test/composer-cursors.system.test.ts (2 tests) 8852ms
+   ✓ composer cursors in a real browser (1)
+     ✓ the overlay draws named carets at the field’s own geometry 3816ms
+   ✓ composer sharing through the thread view (1)
+     ✓ two browser sessions in one thread share the composer: text converges, carets are labelled, Send clears both 5035ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+
+  VISION §6.21, plan invite-collab C7. Produced 2026-11-30 on macOS with the worktree
+  gg8-cursor-order. What this proves: state and ordering of the shared cursor fold —
+  a caret event 30 s old never becomes a caret, an out-of-order announcement (a replay,
+  or a blur older than the caret it names) is ignored, another tab keeps its own caret,
+  and the expiry still drops a caret nobody moved. It does not prove CRDT merge,
+  clock synchronization across hosts, or a real phone IME.
