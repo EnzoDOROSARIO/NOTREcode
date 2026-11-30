@@ -7,7 +7,8 @@ import { capture } from './process.ts'
 
 /**
  * `mao upgrade` for a released binary: the one install kind that can replace itself. Resolves the newest `cli-v*`
- * release on the repository, downloads this machine's asset, verifies its SHA-256 against the release `SHA256SUMS`
+ * release on the repository — installed only when it is newer than the running version — then downloads this machine's
+ * asset, verifies its SHA-256 against the release `SHA256SUMS`
  * (and its provenance with `gh` when the release came from the repository itself), runs it once so a binary that does
  * not start is refused, and only then renames it over the running one. The bytes it replaced stay beside it as
  * `<binary>.previous`, and a record in the LKG store lets `mao upgrade --rollback` put them back.
@@ -60,10 +61,11 @@ const ReleaseRecord = Schema.Struct({
 type ReleaseRecord = typeof ReleaseRecord.Type
 
 interface ReleaseReport {
-  /** `swap` installed a release, `check` only resolved one, `rollback` put the previous binary back. */
-  readonly action: 'swap' | 'check' | 'rollback'
+  /** `swap` installed a release, `check` only resolved one, `current` found nothing newer to install, `rollback` put the
+   * previous binary back. */
+  readonly action: 'swap' | 'check' | 'current' | 'rollback'
   readonly target: string
-  /** The version now at `target` (`check`: the one an upgrade would install). */
+  /** The version now at `target` (`check`: the one an upgrade would install; `current`: the running one). */
   readonly version: string
   readonly asset: string
   readonly digest: string
@@ -223,6 +225,13 @@ const swapBinary = (options: {
   /** `MAOCODE_RELEASE_REPO`, which names the workflow whose attestation is verified. */
   readonly repository?: string | undefined
   /**
+   * The running version (`mao --version`). A release is installed only when it is newer than this: on the newest release
+   * a swap would rewrite the same bytes and move the running binary to `.previous`, and a dev build ahead of the latest
+   * release would be silently downgraded — which the `--from` path already refuses. `undefined` only for a caller with no
+   * running version to compare (a fixture); `mao upgrade` always passes it.
+   */
+  readonly current?: string | undefined
+  /**
    * The signature check over the release's `SHA256SUMS`, before any hash it lists is trusted: `mao upgrade` passes the
    * release key's (`../release-key.ts`). The swap owns the transport, the caller owns which key counts.
    */
@@ -252,6 +261,20 @@ const swapBinary = (options: {
         `no cli-v* release publishes mao-${asset.value} with a SHA256SUMS`,
         'Nothing can be verified without a checksum: publish the release (`cli-v*` tag), or install by hand from the release page. Nothing changed.',
       )
+    // The newest release is not automatically an upgrade. On it, the swap would rewrite the same bytes and move the
+    // running binary aside for nothing; ahead of it (a dev build), it would be a downgrade. Both stop here: no checksum,
+    // no asset, no rename.
+    if (options.current !== undefined && compareVersions(pick.value.version, options.current) <= 0)
+      return {
+        action: 'current',
+        target: options.target,
+        version: options.current,
+        asset: asset.value,
+        digest: '',
+        previous: null,
+        attestation: 'not-checked',
+        applied: false,
+      } satisfies ReleaseReport
     const sums = yield* fetchText(pick.value.sumsUrl)
     if (options.verifySums !== undefined) yield* options.verifySums({ sums, sumsUrl: pick.value.sumsUrl })
     const expected = expectedDigest({ sums, asset: asset.value })

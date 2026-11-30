@@ -51,6 +51,9 @@ type ServiceRestartReceipt =
   | { readonly _tag: 'Restarted'; readonly unit: ManagedUnit; readonly command: string }
   | { readonly _tag: 'NotRestarted'; readonly unit: ManagedUnit | null; readonly problem: string; readonly hint: string }
 
+/** One external command: its exit code and both streams. `R` is what running it requires (the child-process service). */
+type ServiceRunner<R = never> = (argv: ReadonlyArray<string>) => Effect.Effect<{ readonly code: number; readonly output: string }, never, R>
+
 /** The unit file this machine actually has, or `null`: a directory without the file is a machine with no unit. */
 const locate = (input: { readonly platform: string; readonly userHome: string; readonly xdgConfigHome: string | undefined; readonly file?: string }) =>
   Effect.gen(function* () {
@@ -88,7 +91,7 @@ const noUnitReceipt = (input: { readonly platform: string; readonly unit: Manage
  * drain and `run` runs one external command (the same runner `mao serve install` uses); both are passed in so the order
  * is observable and the step runs in a test without a live service manager.
  */
-const restartManagedService = (options: {
+const restartManagedService = <R = never>(options: {
   readonly platform: string
   readonly userHome: string
   readonly xdgConfigHome: string | undefined
@@ -98,8 +101,8 @@ const restartManagedService = (options: {
   /** The machine's drain: work in flight finishes before the service manager stops the server. */
   readonly drain: Effect.Effect<void, never>
   /** One external command: its exit code and both streams. */
-  readonly run: (argv: ReadonlyArray<string>) => Effect.Effect<{ readonly code: number; readonly output: string }, never>
-}): Effect.Effect<ServiceRestartReceipt, never, FileSystem.FileSystem> =>
+  readonly run: ServiceRunner<R>
+}): Effect.Effect<ServiceRestartReceipt, never, FileSystem.FileSystem | R> =>
   Effect.gen(function* () {
     const unit = yield* locate(options)
     if (unit === null) return noUnitReceipt({ platform: options.platform, unit: managedUnit(options) })
@@ -127,5 +130,28 @@ const receiptLines = (receipt: ServiceRestartReceipt): ReadonlyArray<string> =>
       ]
     : [`service      not restarted: ${receipt.problem}`, `next         ${receipt.hint}`]
 
+/**
+ * What an update appends to its report once it installed new code: drain, restart the unit that serves this machine, and
+ * say which happened — or nothing at all where no unit manages this machine's server. An update on a laptop that runs
+ * `mao` in a terminal has no service to restart, and a line about one on every upgrade is noise.
+ *
+ * The drain is the update's own (`Effect.void` here: the update command already finished, and `mao serve` drains on the
+ * SIGTERM the restart sends it), so a fleet drain the caller owns can be added without touching this step.
+ */
+const afterUpdate = <R = never>(options: {
+  readonly platform: string
+  readonly userHome: string
+  readonly xdgConfigHome: string | undefined
+  readonly file?: string
+  readonly run: ServiceRunner<R>
+}): Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem | R> =>
+  Effect.gen(function* () {
+    const unit = yield* locate(options)
+    if (unit === null) return []
+    // A launchd domain is `gui/<uid>/…`: the OS user's id, read through the same runner, so a test sees every spawn.
+    const uid = unit.flavor === 'launchd' ? (yield* options.run(['id', '-u'])).output.trim() : ''
+    return receiptLines(yield* restartManagedService({ ...options, uid, drain: Effect.void }))
+  })
+
 /** The step, its argv and its receipt as one namespace: what the update path calls and the test names. */
-export const serveRestart = { managedUnit, restartCommand, restartManagedService, receiptLines } as const
+export const serveRestart = { managedUnit, restartCommand, restartManagedService, receiptLines, afterUpdate } as const

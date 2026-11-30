@@ -11,10 +11,35 @@ import { ReleaseSwap } from '../lkg/swap.ts'
 import { Output, render } from '../output.ts'
 import { verifyReleaseSums } from '../release-key.ts'
 import { lkg } from './lkg.ts'
+import { serveRestart } from './serve-restart.ts'
 
 const Version = /^mao (\S+)/mu
 
 const named = (rows: ReadonlyArray<MigrationRef>) => rows.map(row => `${row.plugin}/${row.id}`)
+
+/**
+ * The unit that serves this machine keeps running the build it started with: an update that does not restart it reports
+ * success while the old code is still what a client gets (VISION 34). Empty where no unit manages `mao serve` here, and
+ * the restart goes through the same child-process service the rest of the command uses, so nothing else is spawnable.
+ */
+const serviceLines = Effect.gen(function* () {
+  const host = yield* Host
+  const path = yield* Path.Path
+  const environment = yield* host.env
+  const userHome = environment.HOME
+  if (userHome === undefined || userHome.length === 0) return []
+  return yield* serveRestart.afterUpdate({
+    platform: host.platform,
+    userHome,
+    xdgConfigHome: environment.XDG_CONFIG_HOME,
+    run: argv => {
+      const [program = '', ...args] = argv
+      return capture({ command: program, args, cwd: path.resolve('.'), timeout: '2 minutes' }).pipe(
+        Effect.map(result => ({ code: result.exitCode, output: `${result.stdout}${result.stderr}` })),
+      )
+    },
+  })
+})
 
 /** The Node running this command; a Bun-compiled `mao` runs the candidate bundle with `node` from PATH. */
 const nodePath = Effect.map(Effect.service(Host), host => ('Bun' in globalThis ? 'node' : host.execPath))
@@ -86,12 +111,15 @@ const runInstallUpdate = (options: { readonly version: string; readonly yes: boo
         `\`${result.command}\` failed (exit ${result.exitCode}): ${result.output.trim().split('\n').slice(-3).join(' · ')}`,
         'Fix what the output names and run `mao upgrade --run --yes` again, or run the command yourself.',
       )
+    // New code is installed: the unit that started with the old build must restart, or the machine serves the old one.
+    const service = yield* serviceLines
     return yield* render(
-      report,
+      { ...report, service },
       Effect.gen(function* () {
         yield* out.line(header)
         yield* out.line(`ran        ${result.command}`)
         yield* out.line('changed    the installed code is the new version; this process still runs the old one')
+        for (const line of service) yield* out.line(line)
         yield* out.line('next       `mao --version` shows the new version')
       }),
     )
@@ -200,6 +228,7 @@ const upgrade = (options: {
         arch: host.arch,
         apiUrl: release.apiUrl,
         repository: release.repository,
+        current: version,
         verifySums: input =>
           Effect.flatMap(verifyReleaseSums({ ...input, allowUnsigned: options.allowUnsigned === true }), verdict => Ref.set(signature, verdict)),
         apply: options.mode === 'apply',
@@ -211,8 +240,21 @@ const upgrade = (options: {
           : report.attestation === 'unavailable'
             ? 'provenance unchecked: `gh` is not on PATH'
             : 'provenance unchecked: a mirror origin has no attestation to check'
+      // The running version is the newest release, or ahead of it: nothing is installed, so nothing restarts.
+      if (report.action === 'current')
+        return yield* render(
+          report,
+          print([
+            ...header,
+            `release    already on mao ${report.version} · no newer cli-v* release publishes ${report.asset}`,
+            'changed    nothing · the newest release is not newer than this binary',
+            'next       `mao upgrade --check` reports again after a release is published; `mao upgrade --rollback` restores the previous binary',
+          ]),
+        )
+      // New bytes at the target: the unit that started with the old build must restart, or it serves the old code.
+      const service = report.applied ? yield* serviceLines : []
       return yield* render(
-        report,
+        { ...report, service },
         print([
           ...header,
           `release    ${report.action === 'check' ? 'would install' : 'installed'} mao ${report.version} · ${report.asset} · sha256 ${report.digest.slice(0, 12)}…`,
@@ -220,6 +262,7 @@ const upgrade = (options: {
           ...(report.applied && report.previous !== null
             ? [`swapped    ${report.target} · mao ${report.previous.version} kept as ${report.target}.previous`]
             : []),
+          ...service,
           report.applied
             ? `next       \`mao --version\` shows mao ${report.version}; \`mao upgrade --rollback\` restores ${report.previous === null ? 'nothing (no previous binary)' : `mao ${report.previous.version}`}`
             : 'next       `mao upgrade` installs it',
