@@ -1,7 +1,7 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets } from '../design/common.ts'
+import { classes, inlineError } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { cardTones } from '../ui/card-tones.ts'
@@ -26,6 +26,15 @@ export const RunControlMessage = UiSchema.TaggedEnum({
 
 /** The answer the person chose: the thread panel sends it with the approval key it holds. */
 export const RunControlEvents = UiSchema.TaggedEnum({ Approve: {}, Reject: {} })
+
+/**
+ * The row that holds the two answers, and what each answer carries. Exported as declarations, not as class strings, so
+ * `test/run-control-phone.effect.test.ts` compiles the same atoms and reads the rules a phone gets: the extractor folds
+ * a `css.class` call whose argument is a constant of this module, so these are the rules the page ships, not a copy.
+ */
+export const answersRow = { display: 'flex', flexDirection: 'row', justifyContent: 'flex-end', gap: 1, marginTop: 0.5 } as const
+/** The phone seat of one answer: the shared button recipe lifts every size to 44 px, and the finger needs it here too. */
+export const answerSeat = { phone: { minHeight: '44px', minWidth: '44px' } } as const
 
 const styles = {
   // A failed run's line is the last thing above the composer: it keeps its own row and its own space under it, so it
@@ -55,7 +64,8 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
-  actions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, marginTop: 0.5 }),
+  actions: css.class(answersRow),
+  answer: css.class(answerSeat),
 }
 
 const RunControlDef = Html.component({
@@ -93,7 +103,7 @@ export const RunControl = RunControlDef.make({
         .attr('id', id(buttonId))
         .disabled(facts.answering)
         .attr('aria-busy', facts.answering ? 'true' : undefined)
-        .class(style)
+        .class(`${style} ${styles.answer}`)
         .on('click', message)
         .children(label)
     return h.div
@@ -115,7 +125,8 @@ export const RunControl = RunControlDef.make({
               : [h.code.attr('id', id('approval-args')).class(styles.args).children(facts.call.summary)]),
             h.p.attr('id', id('approval-reason')).class(styles.reason).children(pending.reason),
             h.div
-              .class(classes(styles.actions, phoneTargets))
+              .class(styles.actions)
+              .attr('id', id('approval-actions'))
               .children(
                 answer('Reject', buttonClasses.secondarySm, 'reject', RunControlMessage.ClickedReject()),
                 answer('Approve', buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove()),
