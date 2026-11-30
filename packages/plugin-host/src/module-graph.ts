@@ -2,13 +2,14 @@ import { Effect, Schema, Scope } from 'effect'
 
 /**
  * The module loader one source directory needs but this process cannot provide: Vite is not installed, or it refused the
- * directory. The reason carries the recovery step, since it is what a reload reports as `Kept`.
+ * directory. The message carries the recovery step, since it is what a reload reports as `Kept`.
  */
 export class ModuleGraphFailed extends Schema.TaggedError<ModuleGraphFailed>()('ModuleGraphFailed', {
   reason: Schema.String,
+  hint: Schema.String,
 }) {
   override get message() {
-    return `${this.reason}`
+    return `${this.reason}. ${this.hint}`
   }
 }
 
@@ -64,14 +65,16 @@ export const makeModuleGraph = (options: ModuleGraphOptions): Effect.Effect<Modu
       try: () => import('vite'),
       catch: failure =>
         new ModuleGraphFailed({
-          reason: `plugins.imports is 'closure', which loads plugin files through Vite, and Vite could not be imported: ${failure instanceof Error ? failure.message : String(failure)}. Install the workspace dependencies (\`pnpm install\`) and run maocode from its checkout, or set plugins.imports to 'file'.`,
+          reason: `plugins.imports is 'closure', which loads plugin files through Vite, and Vite could not be imported: ${failure instanceof Error ? failure.message : String(failure)}`,
+          hint: "Install the workspace dependencies (`pnpm install`) and run maocode from its checkout, or set plugins.imports to 'file'.",
         }),
     })
     const server = yield* Effect.tryPromise({
       try: () => vite.createServer(configuration),
       catch: failure =>
         new ModuleGraphFailed({
-          reason: `Vite could not serve the plugin directory ${options.root}: ${failure instanceof Error ? failure.message : String(failure)}. Fix what Vite refused (a permission, a config file it reads there), or set plugins.imports to 'file'.`,
+          reason: `Vite could not serve the plugin directory ${options.root}: ${failure instanceof Error ? failure.message : String(failure)}`,
+          hint: "Fix what Vite refused (a permission, a config file it reads there), or set plugins.imports to 'file'.",
         }),
     })
     yield* Effect.addFinalizer(() => Effect.promise(() => server.close()).pipe(Effect.ignore))
@@ -83,7 +86,8 @@ export const makeModuleGraph = (options: ModuleGraphOptions): Effect.Effect<Modu
           try: () => runner.import<PluginModuleLike>(file),
           catch: failure =>
             new ModuleGraphFailed({
-              reason: `${file} could not be loaded through Vite's module runner: ${failure instanceof Error ? failure.message : String(failure)}. Fix that file and save it again; the plugins serving now keep serving until it loads.`,
+              reason: `${file} could not be loaded through Vite's module runner: ${failure instanceof Error ? failure.message : String(failure)}`,
+              hint: 'Fix that file and save it again; the plugins serving now keep serving until it loads.',
             }),
         }),
       invalidate: Effect.sync(() => modules.invalidateAll()),

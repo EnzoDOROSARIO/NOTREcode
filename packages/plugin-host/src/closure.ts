@@ -3,9 +3,10 @@ import { Effect, Option, Path, Schema } from 'effect'
 /** A plugin file whose own graph could not be read: it is gone or a directory it sits in is not readable. */
 class ClosureUnreadable extends Schema.TaggedError<ClosureUnreadable>()('ClosureUnreadable', {
   reason: Schema.String,
+  hint: Schema.String,
 }) {
   override get message() {
-    return `the import graph of ${this.reason} could not be read; fix the file or its permissions, and it is read again on the next file event`
+    return `the import graph of ${this.reason} could not be read; ${this.hint}`
   }
 }
 
@@ -69,11 +70,16 @@ interface Reached {
 export const importClosure = (options: ImportClosureOptions) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const first = yield* options
-      .read(options.entry)
-      .pipe(
-        Effect.catch(error => Effect.fail(new ClosureUnreadable({ reason: `${options.entry}: ${error instanceof Error ? error.message : String(error)}` }))),
-      )
+    const first = yield* options.read(options.entry).pipe(
+      Effect.catch(error =>
+        Effect.fail(
+          new ClosureUnreadable({
+            reason: `${options.entry}: ${error instanceof Error ? error.message : String(error)}`,
+            hint: 'fix the file or its permissions, and it is read again on the next file event',
+          }),
+        ),
+      ),
+    )
     const root = path.dirname(options.entry)
     const seen = new Set<string>([options.entry])
     const lines: Array<string> = [`.:${yield* options.hash(first)}`]

@@ -20,6 +20,7 @@ type Yjs = typeof import('yjs')
  * when the state is not a document at all. The caller owns the hint — spaces turns both into its page recovery steps —
  * so this layer reports the fact and nothing about the caller's domain.
  */
+// audit-justified error-hint: the caller owns the recovery (spaces maps it to its page steps); this layer has no command to name
 export class DraftStateMismatch extends Schema.TaggedError<DraftStateMismatch>()('DraftStateMismatch', {
   message: Schema.String,
   reason: Schema.Literals(['stale', 'corrupt']),

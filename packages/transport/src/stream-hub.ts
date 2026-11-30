@@ -5,6 +5,7 @@ import { OperationFailed, type WireError } from '@maocode/kernel'
  * A consumer that fell further behind than the hub buffers, so it stopped getting elements. `cursor` is the last one it
  * actually received (null when it received none): with a cursor it resumes by subscribing again from there.
  */
+// audit-justified error-hint: control flow inside the transport; the server answers it with a Lagged frame or an OperationFailed whose hint says to subscribe again
 export class StreamConsumerLagged extends Schema.TaggedError<StreamConsumerLagged>()('StreamConsumerLagged', {
   cursor: Schema.NullOr(Schema.String),
 }) {}
