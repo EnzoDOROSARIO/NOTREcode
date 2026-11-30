@@ -7,16 +7,18 @@ import { fill, openSession, platform, press, seeAttached, seeText, type Viewport
 
 /**
  * VISION 4.14 under a slow lookup: a mention read that comes back after the person typed on answers a draft nobody holds.
- * The page may paint the rows of the draft in the field and nothing else, and a tap may take the row it landed on — never
- * the row a later list put at that position. The lookup is held on the wire (the probe withholds its frame), so the
- * composer sees the real answer of a real `fs.mentions` call, only later; `g2-mentions-stale/` holds the captures.
+ * The list the person already has stays on screen while the next lookup runs — marked busy, so it neither flickers shut
+ * and open on every keystroke nor loses the row the keys were on — and only an answer for the draft in the field replaces
+ * its rows. A tap takes the row it landed on, never the row a later list put at that position. The lookup is held on the
+ * wire (the probe withholds its frame), so the composer sees the real answer of a real `fs.mentions` call, only later;
+ * `g2-mentions-stale/` holds the captures.
  */
 
 /** What the page's probe holds: the frames it withheld, and every list a paint put on screen, with the draft behind it. */
 interface ProbeState {
   armed: boolean
   held: Array<{ socket: WebSocket; frame: string }>
-  painted: Array<{ draft: string; kinds: Array<string> }>
+  painted: Array<{ draft: string; kinds: Array<string>; busy: boolean }>
 }
 
 declare global {
@@ -40,7 +42,7 @@ const lookupOperations: ReadonlyArray<string> = ['fs.mentions', 'threads.list', 
 
 /**
  * Installs the probe: `send` withholds a frame that carries a mention lookup while it is armed, and a mutation observer
- * records each list the page paints next to the draft the field held at that moment — the two facts the case is about.
+ * records each list the page paints next to the draft the field held at that moment — the three facts the case is about.
  */
 const installProbe = (page: Page) =>
   Effect.promise(() =>
@@ -60,11 +62,13 @@ const installProbe = (page: Page) =>
         const field = document.querySelector('#message-draft')
         if (menu === null || !(field instanceof HTMLTextAreaElement)) return
         const kinds = [...menu.querySelectorAll<HTMLElement>('[data-mention]')].map(row => row.dataset.mention ?? '')
+        const busy = menu.getAttribute('aria-busy') === 'true'
         const last = state.painted.at(-1)
-        if (last !== undefined && last.draft === field.value && last.kinds.join() === kinds.join()) return
-        state.painted.push({ draft: field.value, kinds })
+        if (last !== undefined && last.draft === field.value && last.kinds.join() === kinds.join() && last.busy === busy) return
+        state.painted.push({ draft: field.value, kinds, busy })
       }
-      new MutationObserver(record).observe(document.body, { childList: true, subtree: true })
+      // The list marks its own staleness on the element it was painted into, so the attribute is what a repaint reports.
+      new MutationObserver(record).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy'] })
     }, lookupOperations),
   )
 
@@ -92,6 +96,9 @@ const release = (page: Page, count: number) =>
 
 /** Every list the page painted, in order, with the draft the field held at that paint. */
 const painted = (page: Page) => Effect.promise(() => page.evaluate(() => globalThis.maocodeMentionsProbe?.painted ?? []))
+
+/** The list's own busy flag, or `null` while no list is on the page: `'true'` while its rows answer an earlier draft. */
+const busy = (page: Page) => Effect.promise(() => page.evaluate(selector => document.querySelector(selector)?.getAttribute('aria-busy') ?? null, '#mentions'))
 
 const field = '#message-draft'
 const menu = '#mentions'
@@ -162,18 +169,23 @@ describe('web: a delayed mention lookup', () => {
             // The person narrows the mention while that lookup is still out: every keystroke asks again, and each answer
             // belongs to a draft the next keystroke has already replaced.
             yield* Effect.promise(() => page.locator(field).type('agent:', { delay: 20 }))
-            // The rows on screen answered the draft before this edit: the list goes as the draft changes, not when its
-            // next answer lands.
-            assert.strictEqual(yield* Effect.promise(() => page.locator(menu).count()), 0, `an edit closes the list at once (${viewport.name})`)
-            // …and taps where the first row was, on a list that answers a draft nobody holds any more.
+            // The rows on screen answered the draft before this edit: the list keeps them while the next lookup runs,
+            // marked busy, so it neither flickers shut and open on a keystroke nor loses the row the keys were on.
+            assert.strictEqual(yield* busy(page), 'true', `an edit keeps the list it painted, marked busy (${viewport.name})`)
+            assert.isTrue(
+              (yield* Effect.promise(() => page.locator(`${menu} [role="option"]`).count())) > 0,
+              `the busy list still holds the rows it painted (${viewport.name})`,
+            )
+            yield* shoot('02-held')
+            // …and taps where the first row was, on rows the edit has retired: the tap inserts nothing.
             if (viewport.touch === true) yield* Effect.promise(() => page.touchscreen.tap(row.x, row.y))
             else yield* Effect.promise(() => page.mouse.click(row.x, row.y))
-            yield* shoot('02-held')
 
             // The held answers land, oldest first: the bare mention's, then the kind's.
             yield* release(page, 64)
             // The list the person may see answers `read @agent:` and nothing else.
             yield* seeFirst(page, `${menu} [data-mention="agent"]`)
+            assert.strictEqual(yield* busy(page), 'false', `an answer clears the busy list (${viewport.name})`)
             assert.strictEqual(
               yield* Effect.promise(() => page.locator(`${menu} [role="option"]:not([data-mention="agent"])`).count()),
               0,
@@ -201,14 +213,20 @@ describe('web: a delayed mention lookup', () => {
             )
             yield* shoot('04-picked')
 
-            // Every list the page painted answers the draft that was in the field when it painted: a lookup that arrives
-            // late is dropped, not drawn over the draft that replaced it.
+            // Every list the page painted while it was not busy answers the draft that was in the field when it painted:
+            // a lookup that arrives late is dropped, not drawn over the draft that replaced it. A busy list is the one
+            // deliberate exception — it holds the rows of the mention that opened it until its own answer lands.
             const lists = yield* painted(page)
             assert.isTrue(
               lists.some(entry => entry.kinds.length > 0),
               `the probe recorded the lists the page painted (${viewport.name})`,
             )
+            assert.isTrue(
+              lists.some(entry => entry.busy && entry.kinds.includes('file')),
+              `the list stayed open, marked busy, across the edits that retired its rows (${viewport.name})`,
+            )
             for (const entry of lists) {
+              if (entry.busy) continue
               const asked = Mentions.queryOf(entry.draft)
               const kind = asked === null ? undefined : /^(file|thread|agent):/u.exec(asked)?.[1]
               if (kind === undefined) continue
