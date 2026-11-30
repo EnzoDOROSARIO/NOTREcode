@@ -13,10 +13,10 @@
 │ │   Open Subscriptions /subscriptions · threads.subscriptions              │ │
 │ │   Open Pull requests /pr · thread.pullRequest.list                       │ │
 │ │   agent.mode         Set the working mode of the next turns.             │ │
+│ │   Open Subagents     /subagents · agent.children                         │ │
 │ │   Open Federation    /federation · shares.list                           │ │
 │ │   Open Watchtower    /watchtower · watchtower.featuremap                 │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
