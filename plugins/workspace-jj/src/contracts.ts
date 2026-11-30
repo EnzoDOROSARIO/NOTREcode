@@ -247,6 +247,29 @@ export const workspacesProject = defineOperation({
   error: WorkspaceProjectNotFound,
 })
 
+/**
+ * What a project's recipe withheld because the runtime does not trust that project: `.maocode/workspace.json` is a
+ * cloned repository's to write, so its `setup` commands and its `env` stay un-run until a person grants trust. The
+ * workspace is still created — only the commands and the variables are held back — so this rides the create output
+ * instead of failing the call.
+ */
+const RecipeWithheld = Schema.Struct({
+  /** The setup commands that did not run, in recipe order. */
+  setup: Schema.Array(Schema.String),
+  /** Names of the environment variables the recipe would have exported; no value, so nothing secret is echoed. */
+  env: Schema.Array(Schema.String),
+  /** What a person does next, in their words: the one command that loads the recipe. */
+  hint: Schema.String,
+})
+
+/** A workspace as `workspaces.create` returns it: the record, plus what its project's recipe withheld. */
+const WorkspaceCreated = Schema.Struct({
+  ...Workspace.fields,
+  /** Present only when the recipe asked for commands or variables in a project the runtime does not trust. */
+  recipe: Schema.optionalKey(Schema.Struct({ withheld: RecipeWithheld })),
+})
+export type WorkspaceCreated = typeof WorkspaceCreated.Type
+
 export const workspacesCreate = defineOperation({
   id: 'workspaces.create',
   kind: 'mutation',
@@ -262,7 +285,7 @@ export const workspacesCreate = defineOperation({
       description: 'Explicit workspace directory. Defaults to `<project>/../<project name>-threads/thread-<id>`.',
     }),
   }),
-  output: Workspace,
+  output: WorkspaceCreated,
   error: CreateError,
 })
 

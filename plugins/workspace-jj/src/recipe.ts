@@ -44,7 +44,7 @@ export interface RecipeDefinition {
  * so the shell it asks for stays un-run until a person grants trust. A row rather than an error, because the workspace
  * itself is still created: only the commands and variables are withheld.
  */
-interface RecipeRefusal {
+export interface RecipeRefusal {
   /** The project directory the trust verdict is about. */
   readonly project: string
   /** `untrusted` (no grant), `changed` (granted, then edited), or `failed` (the trust verdict could not be read). */

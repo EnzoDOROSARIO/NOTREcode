@@ -41,13 +41,14 @@ import {
   workspacesStatus,
   type Workspace,
   type WorkspaceCreateError,
+  type WorkspaceCreated,
   workspaceRepos,
 } from './contracts.ts'
 import type { Git } from './git.ts'
 import { fileListLimit } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
-import { WorkspaceRecipes, type RecipeDefinition } from './recipe.ts'
+import { WorkspaceRecipes, type RecipeDefinition, type RecipeRefusal } from './recipe.ts'
 import { runSetupCommands } from './provision.ts'
 import { makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
@@ -292,6 +293,11 @@ export const workspaceContributions = ({
     readonly files: ReadonlyArray<string>
     /** Display paths of the matches a secret deny-list kept out, same prefixing as `files`. */
     readonly withheld: ReadonlyArray<string>
+    /**
+     * What the project's trust verdict held back, present only in a project the runtime does not trust. The caller
+     * reports it in the create output: a log line is not where a person or an agent looks after a call.
+     */
+    readonly refusal: RecipeRefusal | undefined
   }
 
   /**
@@ -331,7 +337,7 @@ export const workspaceContributions = ({
       const display = (file: string, copy: RepoCopyPlan) => (multi ? `${copy.repo.name}/${file}` : file)
       const files = copies.flatMap(copy => copy.files.map(file => display(file, copy)))
       const withheld = copies.flatMap(copy => copy.withheld.map(file => display(file, copy)))
-      return { definition: loaded.definition, source: loaded.source, slot, copies, files, withheld }
+      return { definition: loaded.definition, source: loaded.source, slot, copies, files, withheld, refusal: loaded.refusal }
     })
 
   /** A repository's worktree path inside the thread workspace root. */
@@ -612,7 +618,7 @@ export const workspaceContributions = ({
     contribute(workspacesCreate).impl({
       name: 'workspace',
       strength: 'default',
-      run: (input): Effect.Effect<Workspace, WorkspaceCreateError | InvokeError, Kernel> =>
+      run: (input): Effect.Effect<WorkspaceCreated, WorkspaceCreateError | InvokeError, Kernel> =>
         Effect.gen(function* () {
           const requested = path.resolve(input.project)
           const name = workspaceName(input.thread)
@@ -643,7 +649,10 @@ export const workspaceContributions = ({
           })
 
           yield* provision(workspace, plan, made.created)
-          return workspace
+          // The workspace exists and works; what the recipe withheld rides its output, so the caller sees the skipped
+          // setup and the one command that loads it instead of a log line nobody reads.
+          const { refusal } = plan
+          return refusal === undefined ? workspace : { ...workspace, recipe: { withheld: { setup: refusal.setup, env: refusal.env, hint: refusal.hint } } }
         }),
     }),
 
