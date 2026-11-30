@@ -3,8 +3,9 @@
 > Versioned 2026-11-29 from the lead thread's working copy (`thread-410c9f/.tmp/plans/remote-cache.md`). Landing status
 > of this file's chunks: **1** landed with the prototype; **2** landed 2026-11-29 (R2 Worker in `deploy/src/cache-worker.ts`
 > as the default, the fleet coordinator as `plugins/cache` + `/v8/artifacts` on `mao serve`); **3** landed 2026-11-29
-> (`tooling/cache/keys.ts`: per-machine Ed25519 key files, enrolment by a commit, gate-mode refusals); **4** onwards is
-> still open. The measured numbers below are the prototype's (`cache/v1` @ `a73e7333`), not the landing's.
+> (`tooling/cache/keys.ts`: per-machine Ed25519 key files, enrolment by a commit, gate-mode refusals); **5** landed
+> 2026-11-30 for the nightly audit (`tooling/cache/audit.ts`, the scheduled `audit --since 24h` CI step); **4** landed
+> 2026-11-30 for the land's gates; **6–8** are still open. The measured numbers below are the prototype's (`cache/v1` @ `a73e7333`), not the landing's.
 
 Status: research + prototype. Branch `cache/v1` (pushed from emi-wsl, worktree `~/wt/p-remote-cache`), code in
 `tooling/cache/`. Numbers measured on emi-wsl (WSL2, 16 threads) while other agents loaded it (load average 13–36):
@@ -234,12 +235,14 @@ Not in v1: artifacts/CAS, `fmt`/`map`/`features`/`obvious` tasks (same shape, on
 | 2 | Remote: Cloudflare Worker in `deploy/` serving `/v8/artifacts/:hash` (GET/HEAD/PUT) on the release R2 bucket under `cache/`, read token + write token as `secret:` aliases; **and** the fleet coordinator (`plugins/cache`: `cache.get`/`put`/`delete`/`stats`, mounted as the same wire API on `mao serve`) | a second machine (m1) gets hits from entries emi wrote | **landed 2026-11-29**: both adapters, `deploy/test/cache-worker.system.test.ts` + `packages/runtime/test/cache-route.system.test.ts` + `plugins/cache/test/cache.test.ts` |
 | 3 | Enrol writers: CI key (`secrets.MAOCODE_CACHE_SIGNING_KEY`), emi, m1, CachyOS; public keys in `trusted-keys.json` | entries from a non-listed key are ignored in `--trust signed` (test exists) | **landed 2026-11-29** for the mechanism (`tooling/cache/keys.ts`, `tooling/cache/test/keys.test.ts`, `keygen --write` + `enroll --write`); each machine's key still has to be enrolled by its own commit |
 | 4 | `tooling/land` + integration queue consult the cache before each gate (`--trust signed`, deterministic gates only), JSON step line says `hit` | a land of an already-proven stack skips typecheck/lint/regen/unit-cached files | **landed 2026-11-30** for the land's gates (`tooling/land/cache.ts` + `gates.ts` `runGate`): `tooling/land/test/cache-remote.system.test.ts` runs two machines' keys over one store and machine B reports `cached <gate> from vibe-linux-a` for typecheck/lint/fmt while the tests still run; `cacheSummary` counts them for the final line. Still open: the integration queue, and the JSON step line |
-| 5 | CI jobs run through the cache and sign; nightly `--no-read` full run compares verdicts and drops manifests that disagree | nightly report: 0 disagreements | — |
+| 5 | Nightly `--no-read` run compares every stored gate verdict with a fresh run and drops the ones that disagree (`--drop`) | nightly report: 0 disagreements | **landed 2026-11-30** for the audit (`tooling/cache/audit.ts`, `tooling/cache/test/audit.test.ts`, CI's scheduled `audit --since 24h` step without `--drop`); CI gates still do not read the cache or sign |
 | 6 | Test-select footprints as manifests (after `test-select/v1` lands): strace reads/dirs/probes replace the module graph; `system` becomes cacheable; known-flaky list next to `tooling/land/selection.ts` | planted-bug eval from test-select still caught with the cache on | blocked on test-select |
 | 7 | `cache` plugin: `cache.get/put/stats/verify` operations (exposed on every channel; `mao serve` can host the store; a Checks card shows hit/miss) | operation tests + CLI evidence | CANDIDATE |
 | 8 | Artifacts CAS for tasks with outputs (`docs:build`, CLI bundle, junit/coverage) | a hit restores the outputs byte-identically | DEFERRED |
 
-Resume here: chunk 1 review of `cache/v1` (`a73e7333`); owner decisions in the summary below.
+Resume here: chunk 4's integration queue and JSON step line; chunk 5's audit landed 2026-11-30
+(`node --run cache -- audit --since 24h`, `tooling/cache/audit.ts`), so a nightly disagreement is the signal to read.
+Owner decisions in the summary below.
 
 ## 6. Decisions for the owner
 
