@@ -3,10 +3,10 @@ import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFoun
 import type { PresetToolPolicy } from './seams.ts'
 import type { AgentLoopSettings, CompactionSettings, DeferredMode, EditFormat } from './settings-contracts.ts'
 
-export const defaultAgentId = 'default'
+const defaultAgentId = 'default'
 
 /** The tools-core operations: what a coding agent needs and what the CLI and web call too. */
-export const defaultTools = ['fs.read', 'fs.write', 'fs.edit', 'fs.applyPatch', 'fs.glob', 'fs.grep', 'shell.run', 'shell.output', 'shell.kill']
+const defaultTools = ['fs.read', 'fs.write', 'fs.edit', 'fs.applyPatch', 'fs.glob', 'fs.grep', 'shell.run', 'shell.output', 'shell.kill']
 
 /**
  * Operations the default agent gains only when a plugin loaded them: notes it can save and search, the way to land a
@@ -44,9 +44,9 @@ export const optionalDefaultTools = [
  * The default agent's catalog: what plugins expose and every MCP server's tools, deferred behind `tools_search` once it
  * is large. Managing MCP servers spawns processes, and `tools.list` returns every schema at once, so both stay out.
  */
-export const defaultDeferredTools = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface']
+const defaultDeferredTools = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface']
 
-export interface ResolvedDeferral {
+interface ResolvedDeferral {
   readonly mode: DeferredMode
   readonly catalog: ReadonlyArray<string>
   readonly maxTools: number
@@ -84,7 +84,7 @@ export interface ResolvedAgent {
   readonly preset?: { readonly id: string; readonly tools: PresetToolPolicy }
 }
 
-export interface ResolvedPromptCache {
+interface ResolvedPromptCache {
   readonly enabled: boolean
   readonly ttl: '5m' | '1h' | undefined
 }
@@ -93,7 +93,7 @@ export interface ResolvedPromptCache {
 const droppedByFormat: Record<EditFormat, ReadonlyArray<string>> = { patch: ['fs.edit'], edit: ['fs.applyPatch'], both: [] }
 
 /** opencode and Codex give GPT models `apply_patch` only: it is the format they are trained on. */
-export const defaultEditFormats: Readonly<Record<string, EditFormat>> = { 'openai/*': 'patch' }
+const defaultEditFormats: Readonly<Record<string, EditFormat>> = { 'openai/*': 'patch' }
 
 const globMatches = (pattern: string, value: string) =>
   new RegExp(
@@ -116,7 +116,7 @@ export interface ResolvedCompaction {
   readonly windowOf: (model: string, catalogWindow: number | null) => number
 }
 
-export const participantIdOf = (agentId: string) => `agent:${agentId}`
+const participantIdOf = (agentId: string) => `agent:${agentId}`
 
 /** Compaction settings with their defaults filled; a thread's own `compaction` goes through it too. */
 const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedCompaction => {

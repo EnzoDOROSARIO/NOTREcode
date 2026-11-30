@@ -73,7 +73,7 @@ const loadedFrom = (messages: ReadonlyArray<Message>, participantId: string) => 
   return loaded
 }
 
-export interface ResolvedToolset {
+interface ResolvedToolset {
   /** What the model call offers; `operationOf` also maps every catalog tool, so calling one by name before loading it works. */
   readonly toolset: Toolset
   readonly mode: 'none' | 'eager' | 'deferred'

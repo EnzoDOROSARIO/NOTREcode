@@ -80,7 +80,7 @@ export const prunedResult = (output: Schema.Json, keep: PruneKeep) => {
 
 const missingResult = { error: 'No result: the turn stopped before this tool ran. Call it again if it is still needed.' }
 
-export type Entry =
+type Entry =
   | { readonly _tag: 'Self'; readonly seq: number; readonly message: Message }
   | { readonly _tag: 'User'; readonly seq: number; readonly text: string; readonly attachments: ReadonlyArray<UserAttachment> }
   | { readonly _tag: 'Injection'; readonly seq: number; readonly text: string }

@@ -12,7 +12,7 @@ import type { ResolvedAgent, ResolvedCompaction, Settings } from './settings.ts'
  */
 const fields = ['defaultAgent', 'defaultModel', 'reasoningEffort', 'deferred', 'compaction', 'mode'] as const
 
-export interface ThreadOverrides {
+interface ThreadOverrides {
   readonly agent: Option.Option<string>
   readonly model: Option.Option<string>
   readonly deferred: Option.Option<DeferredMode>

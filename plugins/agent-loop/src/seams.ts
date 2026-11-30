@@ -87,7 +87,7 @@ export const agentPresetsResolve = defineOperation({
   error: PresetResolveFailed,
 })
 
-export const StopCheckInput = Schema.Struct({
+const StopCheckInput = Schema.Struct({
   runId: Schema.String,
   threadId: Schema.String,
   agent: Schema.String,
@@ -95,7 +95,7 @@ export const StopCheckInput = Schema.Struct({
   /** True when an earlier check in this turn already kept it going (Claude Code's `stop_hook_active`): avoid loops. */
   stopHookActive: Schema.Boolean,
 })
-export type StopCheckInput = typeof StopCheckInput.Type
+type StopCheckInput = typeof StopCheckInput.Type
 
 export const StopCheckOutput = Schema.Struct({
   /** Keep the turn going: `reason` is posted to the thread and the model answers it. */

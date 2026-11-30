@@ -27,7 +27,7 @@ export type AgentApprovalMode = typeof AgentApprovalMode.Type
 export const AgentMode = Schema.Literals(['build', 'plan'])
 export type AgentMode = typeof AgentMode.Type
 
-export const AgentTool = Schema.Struct({
+const AgentTool = Schema.Struct({
   operationId: Schema.String,
   /** The name the model sees: the operation id with every character outside `[A-Za-z0-9_-]` replaced by `_`. */
   toolName: Schema.String,
@@ -92,8 +92,8 @@ export const SteerMode = Schema.Literals(['next-step', 'now'])
 export type SteerMode = typeof SteerMode.Type
 
 /** Where a steering message is: posted and waiting (`queued`), in a model call's prompt (`delivered`), answered (`applied`). */
-export const SteerState = Schema.Literals(['queued', 'delivered', 'applied'])
-export type SteerState = typeof SteerState.Type
+const SteerState = Schema.Literals(['queued', 'delivered', 'applied'])
+type SteerState = typeof SteerState.Type
 
 export class SteerUnsupported extends Schema.TaggedError<SteerUnsupported>()('SteerUnsupported', {
   runId: Schema.String,

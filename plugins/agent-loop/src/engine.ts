@@ -21,7 +21,7 @@ export const postOnce = (input: {
     return yield* kernel.invoke(messagesSend, { thread: input.threadId, parts: input.parts }).pipe(withInvocation({ ...input.as, correlationId: input.key }))
   })
 
-export interface ModelAnswer {
+interface ModelAnswer {
   readonly text: string
   readonly reasoning: string
   readonly toolCalls: ReadonlyArray<{ readonly id: string; readonly name: string; readonly params: Schema.Json }>

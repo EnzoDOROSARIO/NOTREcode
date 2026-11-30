@@ -24,24 +24,24 @@ export const EditFormat = Schema.Literals(['patch', 'edit', 'both'])
 export type EditFormat = typeof EditFormat.Type
 
 /** Prompt caching: the frozen per-thread prefix and the provider breakpoints (`models.invoke { cache }`). */
-export const PromptCacheSettings = Schema.Struct({
+const PromptCacheSettings = Schema.Struct({
   /** Default on: in a loop every step re-reads the same prefix, and a cache read costs a tenth of an input token. */
   enabled: Schema.optionalKey(Schema.Boolean),
   /** Anthropic breakpoint lifetime; default `5m`. `1h` pays off only when steps are minutes apart. */
   ttl: Schema.optionalKey(Schema.Literals(['5m', '1h'])),
 })
-export type PromptCacheSettings = typeof PromptCacheSettings.Type
+type PromptCacheSettings = typeof PromptCacheSettings.Type
 
-export const DeferThreshold = Schema.Struct({
+const DeferThreshold = Schema.Struct({
   /** `auto` defers once the catalog has more tools than this. Default 8. */
   tools: Schema.optionalKey(Count),
   /** `auto` defers once the catalog's schemas would cost more estimated tokens than this. Default 2000. */
   tokens: Schema.optionalKey(Count),
 })
-export type DeferThreshold = typeof DeferThreshold.Type
+type DeferThreshold = typeof DeferThreshold.Type
 
 /** A named agent as configured. Omitted fields take the plugin defaults. */
-export const AgentDefinition = Schema.Struct({
+const AgentDefinition = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
   description: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(ModelId),
@@ -61,7 +61,7 @@ export const AgentDefinition = Schema.Struct({
   /** Wins over `editFormats` for this agent. */
   editFormat: Schema.optionalKey(EditFormat),
 })
-export type AgentDefinition = typeof AgentDefinition.Type
+type AgentDefinition = typeof AgentDefinition.Type
 
 export const CompactionSettings = Schema.Struct({
   /** Compact automatically before a model call whose prompt passes the threshold. On by default: without it a long thread fails once it outgrows the window. */
@@ -90,22 +90,22 @@ export type CompactionSettings = typeof CompactionSettings.Type
  * The memory digest included in every system prompt. On when the memory plugin is loaded: it is bounded, and without it
  * the agent cannot see notes that a future thread would otherwise have to rediscover.
  */
-export const MemorySettings = Schema.Struct({
+const MemorySettings = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   /** Byte budget for the digest block. */
   maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 128, maximum: 8_000 }))),
 })
-export type MemorySettings = typeof MemorySettings.Type
+type MemorySettings = typeof MemorySettings.Type
 
 /** How `agent.steer { mode: 'now' }` treats a tool call in flight. */
-export const SteeringSettings = Schema.Struct({
+const SteeringSettings = Schema.Struct({
   /**
    * Operations a `now` steer may cancel while they run, besides every query (reads are always safe to cut). A mutation
    * not listed here finishes first; tool calls the step had not started yet are skipped either way.
    */
   interruptibleTools: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-export type SteeringSettings = typeof SteeringSettings.Type
+type SteeringSettings = typeof SteeringSettings.Type
 
 /** Plugin configuration (`plugins.builtin.agent-loop.config` once the runtime lists it). */
 export const AgentLoopSettings = Schema.Struct({

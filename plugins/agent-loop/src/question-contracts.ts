@@ -8,26 +8,26 @@ import { Schema } from 'effect'
  * HTML preview) and the skip semantics. The asking call is an agent's tool, so questions live with the agent loop; the inbox shows each one as a row.
  */
 
-export const maxOptions = 12
-export const maxPreviewChars = 200_000
+const maxOptions = 12
+const maxPreviewChars = 200_000
 
-export const QuestionOption = Schema.Struct({
+const QuestionOption = Schema.Struct({
   label: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(120)),
   description: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))),
 })
-export type QuestionOption = typeof QuestionOption.Type
+type QuestionOption = typeof QuestionOption.Type
 
-export const QuestionStatus = Schema.Literals(['pending', 'answered', 'skipped', 'expired'])
-export type QuestionStatus = typeof QuestionStatus.Type
+const QuestionStatus = Schema.Literals(['pending', 'answered', 'skipped', 'expired'])
+type QuestionStatus = typeof QuestionStatus.Type
 
-export const Answer = Schema.Struct({
+const Answer = Schema.Struct({
   /** Labels of the chosen options; empty with no `custom` means the user skipped the question. */
   selected: Schema.Array(Schema.String),
   custom: Schema.NullOr(Schema.String),
   by: Schema.String,
   at: Schema.Int,
 })
-export type Answer = typeof Answer.Type
+type Answer = typeof Answer.Type
 
 export const Question = Schema.Struct({
   id: Schema.String,
