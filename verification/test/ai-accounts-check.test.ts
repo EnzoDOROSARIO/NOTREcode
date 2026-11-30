@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { AiAccountChecks, freshIsolation } from '../src/checks/ai-accounts.ts'
+import { AiAccountChecks, claudeDefaultAdopted, freshIsolation } from '../src/checks/ai-accounts.ts'
 
 /**
  * plans/17 A1/A2/A3: the checks read the smoke's report (`plugins/ai-accounts/smoke.ts` prints one JSON array, one row
@@ -140,5 +140,14 @@ describe('ai-accounts checks', () => {
     expect(freshIsolation.cost).toBe('none')
     expect(freshIsolation.ledger).toBe('A1')
     expect(freshIsolation.requires.env).toBeUndefined()
+  })
+
+  it('needs a signed-in Claude Code and macOS for the adopted-default read, and spends nothing either way', () => {
+    expect(claudeDefaultAdopted.id).toBe('ai-accounts/claude-default-adopted')
+    expect(claudeDefaultAdopted.cost).toBe('none')
+    expect(claudeDefaultAdopted.ledger).toBe('ON1')
+    expect(claudeDefaultAdopted.requires.binaries).toEqual(['claude'])
+    expect(claudeDefaultAdopted.requires.platforms).toEqual(['darwin'])
+    expect(claudeDefaultAdopted.requires.env).toBeUndefined()
   })
 })

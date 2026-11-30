@@ -7,6 +7,9 @@
  * 2. With MAOCODE_SMOKE_CLAUDE_PROFILE and/or MAOCODE_SMOKE_CODEX_PROFILE set to a signed-in CLI config home, adopts it
  *    and reads its status and quota (Claude `get_usage`, Codex app-server `account/rateLimits/read`). No prompt is
  *    sent, so no tokens are spent.
+ * 3. With MAOCODE_SMOKE_ADOPT_DEFAULT=1, adopts this machine's own `~/.claude` and reads its status: the CLI runs without
+ *    `CLAUDE_CONFIG_DIR`, which is what keeps a macOS keychain login keyed by that variable working (plans/17 ON1). The
+ *    account is adopted into the scratch database only, and a status read never writes to the profile.
  *
  * Prints states, methods, window percentages and resets only: never a token, an email or the CLI's raw output.
  */
@@ -16,7 +19,7 @@ import { makeKernel } from '@maocode/kernel'
 import { envSecrets } from '@maocode/models'
 import { node } from '@maocode/storage-sqlite/node'
 import { Config, Console, Effect, FileSystem, Layer, Option, Path } from 'effect'
-import { accountsAdd, accountsQuota, accountsStatus, type AccountKind } from './src/contracts.ts'
+import { accountsAdd, accountsAdopt, accountsQuota, accountsStatus, type AccountKind } from './src/contracts.ts'
 import { aiAccountsPlugin } from './src/plugin.ts'
 
 const kinds: ReadonlyArray<Exclude<AccountKind, 'api'>> = ['claude', 'codex', 'opencode', 'copilot']
@@ -49,6 +52,20 @@ const main = Effect.gen(function* () {
     const status = yield* Effect.result(kernel.invoke(accountsStatus, { account: account.id }))
     if (status._tag === 'Success') report.push({ account: account.id, status: status.success.state })
     else report.push({ account: account.id, status: `failed: ${status.failure._tag}`, hint: 'hint' in status.failure ? status.failure.hint : '' })
+  }
+  // ON1: this machine's own Claude Code login, on the real HOME with the scratch database and profiles root.
+  if ((yield* Config.String('MAOCODE_SMOKE_ADOPT_DEFAULT').pipe(Config.withDefault(''))) === '1') {
+    const adopted = yield* kernel.invoke(accountsAdopt, { kinds: ['claude'] })
+    const account = adopted.adopted.find(each => each.id === 'claude-default')
+    if (account === undefined)
+      report.push({ account: 'claude-default', status: 'absent', hint: 'sign in once with `claude` (it creates ~/.claude), then run this again' })
+    else {
+      const status = yield* Effect.result(kernel.invoke(accountsStatus, { account: account.id }))
+      report.push({
+        account: account.id,
+        status: status._tag === 'Success' ? `${status.success.state} (${status.success.method ?? 'no method'})` : `failed: ${status.failure._tag}`,
+      })
+    }
   }
   const adopted = [
     ['claude', yield* Config.option(Config.String('MAOCODE_SMOKE_CLAUDE_PROFILE'))],

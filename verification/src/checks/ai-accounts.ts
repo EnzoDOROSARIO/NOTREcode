@@ -280,3 +280,24 @@ export const freshIsolation: Check = {
       return yield* settle(AiAccountChecks.isolationVerdict(yield* runSmoke(context, {})))
     }),
 }
+
+/**
+ * plans/17 ON1: an adopted Claude Code login stays signed in on macOS because the CLI is read on its own `~/.claude`,
+ * without `CLAUDE_CONFIG_DIR` — the variable its keychain entry is keyed by. Read-only: `accounts.status` asks the CLI
+ * and sends no prompt, and the account is adopted into the smoke's scratch database.
+ */
+export const claudeDefaultAdopted: Check = {
+  id: 'ai-accounts/claude-default-adopted',
+  title: "An adopted Claude Code login answers status on the CLI's own profile, without CLAUDE_CONFIG_DIR",
+  cost: 'none',
+  ledger: 'ON1',
+  requires: {
+    binaries: ['claude'],
+    platforms: ['darwin'],
+    note: "needs a signed-in `claude` on this machine's own ~/.claude (macOS keys its login by CLAUDE_CONFIG_DIR)",
+  },
+  run: context =>
+    Effect.gen(function* () {
+      return yield* settle(AiAccountChecks.defaultAdoptedVerdict(yield* runSmoke(context, { MAOCODE_SMOKE_ADOPT_DEFAULT: '1' })))
+    }),
+}
