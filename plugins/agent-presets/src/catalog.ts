@@ -9,15 +9,12 @@ export interface PresetLocations {
   readonly projectTrusted: boolean
 }
 
-export interface Skipped {
+interface Skipped {
   readonly file: string
   readonly reason: string
 }
 
 const decodeFile = Schema.decodeUnknownEffect(Schema.fromJsonString(AgentPreset))
-
-/** The strongest layer first: a person's home, a trusted project, the plugin config, the built-ins. */
-export const sourceOrder: ReadonlyArray<PresetSource> = ['home', 'project', 'config', 'builtin']
 
 const directoryOf = (path: Path.Path, locations: PresetLocations, where: 'home' | 'project') =>
   where === 'home'

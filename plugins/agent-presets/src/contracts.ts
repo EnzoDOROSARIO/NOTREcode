@@ -1,8 +1,8 @@
-import { agentPresetsResolve, PresetResolution, PresetResolveFailed, PresetToolPolicy } from '@maocode/agent-loop/seams'
+import { agentPresetsResolve, PresetResolution, PresetResolveFailed } from '@maocode/agent-loop/seams'
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
-export { agentPresetsResolve, PresetResolution, PresetResolveFailed, PresetToolPolicy }
+export { agentPresetsResolve, PresetResolution, PresetResolveFailed }
 
 /** `none` and `inherit` are reserved: they are choices (`mao presets set none|inherit`), not presets. */
 export const PresetId = Schema.String.check(Schema.isPattern(/^(?!(none|inherit)$)[a-z0-9][a-z0-9-]{0,63}$/))
@@ -68,7 +68,7 @@ export const PresetEntry = Schema.Struct({
 export type PresetEntry = typeof PresetEntry.Type
 
 /** A file the plugin saw but did not load, with why. */
-export const SkippedPreset = Schema.Struct({ file: Schema.String, reason: Schema.String })
+const SkippedPreset = Schema.Struct({ file: Schema.String, reason: Schema.String })
 
 export const PresetList = Schema.Struct({
   presets: Schema.Array(PresetEntry),
@@ -91,7 +91,7 @@ export class PresetWriteFailed extends Schema.TaggedError<PresetWriteFailed>()('
 }) {}
 
 /** Where `create` and `update` write: the person's home (default) or the project's `.maocode/agents/`. */
-export const WriteTarget = Schema.Literals(['home', 'project'])
+const WriteTarget = Schema.Literals(['home', 'project'])
 
 const Errors = Schema.Union([PresetNotFound, PresetWriteFailed])
 
