@@ -66,8 +66,14 @@ export const PickedMediaFile = Schema.declare(
   (value: unknown): value is globalThis.File => typeof globalThis.File !== 'undefined' && value instanceof globalThis.File,
 )
 
-/** The artifact store's default limit for one file; the server enforces the installation's configured one. */
+/**
+ * The artifact store's default limit for one file (20 MiB). The panel reads the installation's own at load
+ * (`artifacts.maxBytes`) and falls back to this when that read fails.
+ */
 export const maxMediaBytes = 20 * 1024 * 1024
+
+/** The config key the artifact store's limit for one file lives at, as `config.get` and `mao config set` name it. */
+const mediaLimitKey = 'artifacts.maxBytes'
 
 /** One media a page holds: the Markdown line's URI, the facts `artifacts.get` returns, and the route that serves it. */
 export const PageMedia = Schema.Struct({
@@ -91,7 +97,8 @@ export const MediaRef = Schema.Struct({ uri: Schema.String, alt: Schema.String }
 export type MediaRef = typeof MediaRef.Type
 
 export const SpacesMessage = UiSchema.TaggedEnum({
-  LoadedSpaces: { spaces: Schema.Array(SpaceSummary) },
+  /** `mediaMaxBytes` is `artifacts.maxBytes` as that load read it; left out when the read could not. */
+  LoadedSpaces: { spaces: Schema.Array(SpaceSummary), mediaMaxBytes: Schema.optionalKey(Schema.Int) },
   LoadedTree: { space: SpaceSummary, pages: Schema.Array(PageSummary) },
   OpenedPage: { page: PageSummary, text: Schema.String, version: Schema.Int, rev: Schema.Int, media: Schema.optionalKey(Schema.Array(PageMedia)) },
   TypedDraft: { value: Schema.String },
@@ -191,9 +198,9 @@ export class PageMediaText {
     return size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`
   }
 
-  /** What an Attach refuses, naming the limit and the setting that raises it: never a dead end. */
+  /** What an Attach refuses, naming the limit and the command that raises it: never a dead end. */
   static tooLarge(name: string, size: number, limit: number): string {
-    return `${name} is ${PageMediaText.sizeLabel(size)}, over the ${PageMediaText.sizeLabel(limit)} one media may hold. Attach a smaller file, or raise plugins.builtin.artifacts.config.maxBytes.`
+    return `${name} is ${PageMediaText.sizeLabel(size)}, over the ${PageMediaText.sizeLabel(limit)} one media may hold. Attach a smaller file, or raise it with \`mao config set artifacts.maxBytes ${limit}\`.`
   }
 }
 
@@ -226,7 +233,25 @@ const MediaFacts = Schema.Struct({
   handle: Schema.Struct({ path: Schema.String }),
 })
 
-/** Every space this installation holds, newest first (`spaces.list`). */
+/** `config.get`'s answer, as the panel needs it: the value one key resolves to in this installation. Read by id. */
+const ConfiguredValue = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
+
+/**
+ * The largest file this installation's artifact store accepts (`artifacts.maxBytes`), read through the page's connection
+ * like `artifacts.get` is. The store's own default when the read fails — an installation without the artifacts plugin, or
+ * a runtime that refuses it — so the panel never invents a limit the server does not enforce.
+ */
+const mediaLimitOf = (client: KernelClient['Service']): Effect.Effect<number> =>
+  client.invokeById('config.get', { key: mediaLimitKey }).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredValue)),
+    Effect.map(({ settings }) => {
+      const value = settings[0]?.value
+      return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : maxMediaBytes
+    }),
+    Effect.catch(() => Effect.succeed(maxMediaBytes)),
+  )
+
+/** Every space this installation holds, newest first (`spaces.list`), with the limit its artifacts are held to. */
 export class LoadSpaces extends Command.Service<LoadSpaces>()('spaces-island/LoadSpaces', {
   args: {},
   success: SpacesMessage,
@@ -236,9 +261,9 @@ export class LoadSpaces extends Command.Service<LoadSpaces>()('spaces-island/Loa
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        client.invoke(spacesList, {}).pipe(
+        Effect.all({ spaces: client.invoke(spacesList, {}), mediaMaxBytes: mediaLimitOf(client) }, { concurrency: 'unbounded' }).pipe(
           Effect.match({
-            onSuccess: result => SpacesMessage.LoadedSpaces({ spaces: result.spaces }),
+            onSuccess: result => SpacesMessage.LoadedSpaces({ spaces: result.spaces.spaces, mediaMaxBytes: result.mediaMaxBytes }),
             onFailure: error => SpacesMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -565,6 +590,8 @@ const SpacesModel = Schema.Struct({
   media: Schema.Array(PageMedia),
   /** The media whose Remove waits for a second press, or `''` while none does. */
   confirmMedia: Schema.String,
+  /** The largest file the artifact store takes (`artifacts.maxBytes`), as the last load read it. */
+  mediaMaxBytes: Schema.Int,
   /** Whether the rendered preview of the draft is drawn beside the editor. */
   preview: Schema.Boolean,
   conflict: Schema.String,
@@ -859,6 +886,7 @@ export const SpacesNoDeps = SpacesDef.make({
       confirmRev: null,
       media: [],
       confirmMedia: '',
+      mediaMaxBytes: maxMediaBytes,
       preview: false,
       conflict: '',
       notice: '',
@@ -866,12 +894,13 @@ export const SpacesNoDeps = SpacesDef.make({
       busy: false,
     }).run(LoadSpaces.make()),
   update: {
-    LoadedSpaces: ($, { spaces }) => {
+    LoadedSpaces: ($, { spaces, mediaMaxBytes }) => {
       // The newest space opens its tree at once: a panel that asks for a second press to show anything is a dead screen.
       const first = spaces[0]
+      const limit = mediaMaxBytes ?? maxMediaBytes
       return first === undefined
-        ? $.evolve({ spaces: [], busy: false })
-        : $.evolve({ spaces: [...spaces], spaceId: first.id, busy: true }).run(LoadTree.make({ space: first.id }))
+        ? $.evolve({ spaces: [], mediaMaxBytes: limit, busy: false })
+        : $.evolve({ spaces: [...spaces], spaceId: first.id, mediaMaxBytes: limit, busy: true }).run(LoadTree.make({ space: first.id }))
     },
     LoadedTree: ($, { space, pages }) => $.evolve({ spaceId: space.id, pages: [...pages], pageId: '', busy: false, error: '' }),
     OpenedPage: ($, { page, text, version, rev, media }) =>
@@ -950,7 +979,8 @@ export const SpacesNoDeps = SpacesDef.make({
       const file = files[0]
       // A dismissed picker sends no file; a file over the artifact store's limit never leaves the browser.
       if (page === undefined || file === undefined) return $.evolve({ error: '' })
-      if (file.size > maxMediaBytes) return $.evolve({ error: PageMediaText.tooLarge(file.name === '' ? 'that file' : file.name, file.size, maxMediaBytes) })
+      if (file.size > $.model.mediaMaxBytes)
+        return $.evolve({ error: PageMediaText.tooLarge(file.name === '' ? 'that file' : file.name, file.size, $.model.mediaMaxBytes) })
       return $.evolve({ busy: true, error: '', notice: '' }).run(PutMedia.make({ page: page.path, file }))
     },
     AttachedMedia: ($, { name, text, version, rev, media }) =>
