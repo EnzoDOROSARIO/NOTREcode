@@ -331,7 +331,7 @@ describe('the bounded first page', () => {
       asked.commands.map(command => command.name),
       ['LoadEarlier'],
     )
-    assert.deepStrictEqual(argsOf(asked.commands[0]), { threadId: 't1', cursor: 41 })
+    assert.deepStrictEqual(argsOf(asked.commands[0]), { threadId: 't1', cursor: 41, opened: model.opened })
     assert.strictEqual(asked.model.shown, timelinePage, 'nothing is drawn until the page arrives')
     // With no page cursor left, the button only widens the window over the rows already loaded.
     const exhausted = send(openedOnPage(null), { _tag: 'ShowedEarlier' })
@@ -342,7 +342,7 @@ describe('the bounded first page', () => {
   it('a page of older messages merges below the loaded ones, raises the window and carries the next cursor', () => {
     const model = openedOnPage(41)
     const older = Array.from({ length: timelinePage }, (_, index) => message(41 + index))
-    const next = send(model, { _tag: 'ReceivedEarlier', messages: older, next: null })
+    const next = send(model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 41, messages: older, next: null })
     assert.deepStrictEqual(
       next.model.messages.map(item => item.seq),
       Array.from({ length: timelinePage * 2 }, (_, index) => 41 + index),
@@ -350,5 +350,65 @@ describe('the bounded first page', () => {
     )
     assert.strictEqual(next.model.shown, timelinePage * 2, 'the page it joined is drawn')
     assert.isNull(next.model.earlier, 'the oldest page says nothing is before it')
+  })
+
+  /** One page of rows, `count` of them from `from`: what `messages.list` answers with. */
+  const page = (from: number, count = timelinePage) => Array.from({ length: count }, (_, index) => message(from + index))
+
+  it('an earlier page asked in another thread never touches the tab it was left for', () => {
+    const a = openedOnPage(41)
+    // The person asks A for its history, then retargets the tab to B before the answer lands.
+    assert.deepStrictEqual(
+      send(a, { _tag: 'ShowedEarlier' }).commands.map(command => command.name),
+      ['LoadEarlier'],
+    )
+    const b = openThread(a, 't2', 't2', undefined)
+    const shown = ThreadViewPart.update(b, received({ _tag: 'Snapshot', thread: 't2', messages: page(181), cursor: 260, earlier: 181 })).model
+    const late = send(shown, { _tag: 'ReceivedEarlier', threadId: 't1', opened: a.opened, cursor: 181, messages: page(41), next: null })
+    assert.strictEqual(late.model.shown, timelinePage, 'B draws the rows it already had')
+    assert.strictEqual(late.model.earlier, 181, "B's own page cursor is the one left to ask for")
+    assert.deepStrictEqual(
+      late.model.messages.map(item => item.seq),
+      shown.messages.map(item => item.seq),
+      "A's history never joins B's transcript",
+    )
+  })
+
+  it('reopening a thread ignores the page an older open asked for, and reads its own', () => {
+    const first = openedOnPage(41)
+    const away = openThread(first, 't2', 't2', undefined)
+    const back = openThread(away, 't1', 't1', undefined)
+    const stale = send(back, { _tag: 'ReceivedEarlier', threadId: 't1', opened: first.opened, cursor: 41, messages: page(41), next: null })
+    assert.strictEqual(stale.model.shown, timelinePage, 'the open that asked is gone: its answer draws nothing')
+    assert.deepStrictEqual(stale.model.messages, back.messages, 'and nothing joins the reopened transcript')
+    assert.strictEqual(stale.model.earlier, null, 'the reopened tab still waits for its own snapshot')
+    // The reopened view asks for itself, and its own answer lands: the older page prepends once, by id.
+    const opened = ThreadViewPart.update(back, received({ _tag: 'Snapshot', thread: 't1', messages: page(121), cursor: 200, earlier: 121 })).model
+    const fresh = send(opened, { _tag: 'ShowedEarlier' })
+    assert.deepStrictEqual(argsOf(fresh.commands[0]), { threadId: 't1', cursor: 121, opened: opened.opened })
+    const joined = send(opened, { _tag: 'ReceivedEarlier', threadId: 't1', opened: opened.opened, cursor: 121, messages: page(41), next: 41 })
+    const seqs = joined.model.messages.map(item => item.seq)
+    assert.deepStrictEqual(
+      seqs,
+      Array.from({ length: timelinePage * 2 }, (_, index) => 41 + index),
+      'one continuous transcript, in seq order',
+    )
+    assert.strictEqual(new Set(joined.model.messages.map(item => item.id)).size, seqs.length, 'no message is drawn twice')
+    assert.strictEqual(joined.model.shown, timelinePage * 2, 'the page it joined is drawn')
+    assert.strictEqual(joined.model.earlier, 41, 'the next cursor is the one its own page answered with')
+  })
+
+  it('a second answer for the page already answered widens nothing twice', () => {
+    const model = openedOnPage(41)
+    const answer = { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 41, messages: page(1), next: 21 } as const
+    const once = send(model, answer).model
+    const twice = send(once, answer).model
+    assert.strictEqual(once.shown, timelinePage * 2)
+    assert.strictEqual(twice.shown, once.shown, 'the window grew once for the page it joined')
+    assert.strictEqual(twice.earlier, 21)
+    assert.deepStrictEqual(
+      twice.messages.map(item => item.seq),
+      once.messages.map(item => item.seq),
+    )
   })
 })

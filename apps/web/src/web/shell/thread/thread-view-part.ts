@@ -129,8 +129,18 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SelectedStarter: { id: Schema.String },
   /** "Show earlier messages" under a long thread: draw the rows the page already holds, or read the page before it. */
   ShowedEarlier: {},
-  /** One page of older messages, read with `messages.list`; `next` is the cursor of the page before it. */
-  ReceivedEarlier: { messages: Schema.Array(ThreadMessageSchema), next: Schema.NullOr(Schema.Number) },
+  /**
+   * One page of older messages, read with `messages.list`; `next` is the cursor of the page before it. It carries the
+   * thread, open and cursor it was asked for (`threadId`, `opened`, `cursor`), so an answer that lands after the tab was
+   * retargeted or reopened — or a second answer for a page already joined — is dropped instead of reshaping this view.
+   */
+  ReceivedEarlier: {
+    threadId: Schema.String,
+    opened: Schema.Number,
+    cursor: Schema.Number,
+    messages: Schema.Array(ThreadMessageSchema),
+    next: Schema.NullOr(Schema.Number),
+  },
   /** `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls. */
   Submitted: { correlationId: Schema.optionalKey(Schema.String) },
   /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
@@ -217,17 +227,18 @@ class ResolveNames extends Command.Service<ResolveNames>()('ResolveNames', { arg
 /**
  * The page before the oldest loaded message. A bounded open carries `earlier` (the snapshot's oldest seq); this reads one
  * page below it, so a thread longer than the first page is walked back one frame at a time instead of arriving whole.
+ * `opened` is the open that asked (`ThreadViewModel.opened`): the answer is only this view's while that open is current.
  */
 class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
-  args: { threadId: Schema.String, cursor: Schema.Number },
+  args: { threadId: Schema.String, cursor: Schema.Number, opened: Schema.Number },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ threadId, cursor }) =>
+      return ({ threadId, cursor, opened }) =>
         client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage }).pipe(
-          Effect.map(page => ThreadViewMessage.ReceivedEarlier({ messages: [...page.messages], next: page.next })),
+          Effect.map(page => ThreadViewMessage.ReceivedEarlier({ threadId, opened, cursor, messages: [...page.messages], next: page.next })),
           Effect.catch(failed),
         )
     }),
@@ -533,7 +544,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
       const hidden = windowItems({ items: itemsOf(model), shown: model.shown }).earlier
       if (hidden > 0 || model.earlier === null) return only({ ...model, shown: model.shown + timelinePage })
-      return { model, commands: [LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier })] }
+      return { model, commands: [LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
     }
     case 'SubmittedNow': {
       const text = model.draft.trim()
@@ -604,6 +615,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         },
       })
     case 'ReceivedEarlier': {
+      // Only the open that asked can take the answer, and only the page it is still waiting for: a reply for a thread
+      // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
+      if (message.threadId !== model.threadId || message.opened !== model.opened || message.cursor !== model.earlier) return only(model)
       const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' }, message.messages)
       return { model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands }
     }
