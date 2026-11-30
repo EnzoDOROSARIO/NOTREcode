@@ -668,6 +668,28 @@ const versionWords: Readonly<Record<HistoryEntry['status'], string>> = {
 }
 
 /**
+ * The hash a plugin file version carries in the plugin's own version: the host stamps `<declared>+<content hash>` on
+ * every version it loads, twelve characters of it (`plugin-host.ts`). It is what names the file a plugin loads from,
+ * since neither `plugins.list` nor `plugins.info` reports a hot plugin's file.
+ */
+const identityOf = (version: string | null): string => {
+  const stamped = version === null ? undefined : version.split('+')[1]
+  return stamped === undefined || stamped.length < 12 ? '' : stamped
+}
+
+/** The file a plugin loads from: in the entry that recorded its content hash, the key whose own or import hash starts with it. */
+const fileOfPlugin = (entries: ReadonlyArray<HistoryEntry>, version: string | null): string => {
+  const identity = identityOf(version)
+  if (identity === '') return ''
+  for (const entry of entries) {
+    for (const [file, hash] of Object.entries(entry.files)) {
+      if (hash.startsWith(identity) || (entry.imports?.[file] ?? '').startsWith(identity)) return file
+    }
+  }
+  return ''
+}
+
+/**
  * The versions of one plugin: the history entries that recorded its file, one per content hash, newest first. An entry
  * that repeats a content the history already holds is the same version served again, so the newest attempt names it —
  * and it is the live one when that attempt serves.
@@ -1079,8 +1101,8 @@ const versionActions = PluginManagerDef.fragment((h, model: PluginManagerModel, 
  * One recorded version of the plugin's file: its content, when it was tried, what became of it, and the revert to it —
  * which asks first, because reverting changes what every caller of the plugin's operations gets.
  */
-const versionRow = PluginManagerDef.fragment((h, model: PluginManagerModel, detail: PluginDetail, entry: HistoryEntry) => {
-  const content = entry.files[detail.source] ?? ''
+const versionRow = PluginManagerDef.fragment((h, model: PluginManagerModel, file: string, entry: HistoryEntry) => {
+  const content = entry.files[file] ?? ''
   return h.li
     .key(String(entry.id))
     .class(styles.row)
@@ -1102,7 +1124,8 @@ const versionRow = PluginManagerDef.fragment((h, model: PluginManagerModel, deta
 })
 
 const versionsView = PluginManagerDef.fragment((h, model: PluginManagerModel, detail: PluginDetail) => {
-  const versions = versionsOf(model.versions, detail.source)
+  const file = fileOfPlugin(model.versions, detail.version)
+  const versions = versionsOf(model.versions, file)
   return h.section
     .attr('id', 'plugin-versions')
     .class(styles.section)
@@ -1113,7 +1136,7 @@ const versionsView = PluginManagerDef.fragment((h, model: PluginManagerModel, de
             .attr('id', 'plugin-versions-empty')
             .class(settingsNote)
             .children('No versions recorded: this installation keeps them for plugin files, and this plugin is not one.')
-        : h.ul.class(styles.list).children(versions.map(entry => versionRow(h, model, detail, entry))),
+        : h.ul.class(styles.list).children(versions.map(entry => versionRow(h, model, file, entry))),
     )
 })
 

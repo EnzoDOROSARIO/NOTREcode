@@ -34,15 +34,20 @@ const summary = (fields: Partial<PluginSummary> & { readonly id: string }): Plug
   ...fields,
 })
 
-const detail: PluginDetail = {
-  ...summary({ id: 'greeter', name: 'Greeter' }),
+const detailOf = (identity: string): PluginDetail => ({
+  ...summary({ id: 'greeter', name: 'Greeter', version: `1.1.0+${identity}` }),
   config: null,
   configSchema: null,
   settings: { installation: { enabled: null, config: null }, project: null },
   requires: [],
   lock: null,
   steps: [],
-}
+})
+
+/** The version the host stamps carries its content hash, which is what names the file the plugin loads from. */
+const older = 'aaa1111beefc'
+const serving = 'bbb2222beefd'
+const detail = detailOf(serving)
 
 /** One attempt to serve the plugin file: only the file's own content hash differs between versions. */
 const version = (id: number, hash: string, status: HistoryEntry['status']): HistoryEntry => ({
@@ -54,7 +59,7 @@ const version = (id: number, hash: string, status: HistoryEntry['status']): Hist
 })
 
 /** The older version served and was superseded; the newer one serves now. */
-const both = [version(1, 'aaa1111beef', 'good'), version(2, 'bbb2222beef', 'active')]
+const both = [version(1, older, 'good'), version(2, serving, 'active')]
 
 const revertOne = PluginManagerMessage.Changed({ notice: 'Reverted greeter to version 1 · generation 4', open: 'greeter' })
 const loaded = PluginManagerMessage.Loaded({ plugins: [summary({ id: 'greeter', name: 'Greeter' })], packs: [] })
@@ -98,8 +103,8 @@ describe('Settings › Plugins: a plugin file version list, and its revert, on E
         .expectExact(RevertPluginVersion.make({ id: 'greeter', to: 1, restoreFiles: true }))
         .resolve(RevertPluginVersion, revertOne)
         .resolve(LoadPlugins, loaded)
-        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail }))
-        .resolve(LoadPluginVersions, PluginManagerMessage.LoadedVersions({ entries: [version(3, 'aaa1111beef', 'active')] }))
+        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detailOf(older) }))
+        .resolve(LoadPluginVersions, PluginManagerMessage.LoadedVersions({ entries: [version(3, older, 'active')] }))
         .expect(Locator.attr('id', 'plugin-notice'))
         .toHaveText('Reverted greeter to version 1 · generation 4')
         .expect(Locator.attr('data-version', '3'))
@@ -121,8 +126,8 @@ describe('Settings › Plugins: a plugin file version list, and its revert, on E
         .expectExact(RevertPluginVersion.make({ id: 'greeter', to: 1, restoreFiles: true }))
         .resolve(RevertPluginVersion, revertOne)
         .resolve(LoadPlugins, loaded)
-        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail }))
-        .resolve(LoadPluginVersions, PluginManagerMessage.LoadedVersions({ entries: [version(3, 'aaa1111beef', 'active')] }))
+        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detailOf(older) }))
+        .resolve(LoadPluginVersions, PluginManagerMessage.LoadedVersions({ entries: [version(3, older, 'active')] }))
       assert.strictEqual(s.model.confirming, '')
       assert.deepStrictEqual(
         s.model.versions.map(entry => entry.id),
