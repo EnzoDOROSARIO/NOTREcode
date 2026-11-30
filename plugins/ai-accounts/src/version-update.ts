@@ -1,6 +1,7 @@
 import type { Kernel } from '@maocode/kernel'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError, Semaphore } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { installStepOf } from './harness.ts'
 import type { VersionRow } from './version-contract.ts'
 import { harnessAdapters, type HarnessInventory, type Provider } from './version-inventory.ts'
 import type { UpdatePlans } from './update-plans.ts'
@@ -81,15 +82,25 @@ const manualHint = (row: VersionRow, pkg: string | undefined) => {
   }
 }
 
-/** The manager a row's update would run, when this installation drives one: today only a matching npm global package. */
+/** The manager a row's update would run, when this installation drives one: a matching npm global package. */
 const npmManager = (row: VersionRow) =>
   row.installOwner === 'npm' && row.latestCompatibility === 'same-registry-package' && row.realPath !== undefined && npmPackageOf(row.provider) !== undefined
 
 /**
- * What an update of one row would do. Every branch states its evidence: a row is `ready` only when maocode has the
- * manager, the package name and the physical prefix, and anything less is `manual` with the step a person runs instead.
+ * The installers this installation can run, each resolved on its own `PATH`. A manager that is not installed keeps its
+ * rows manual with the command a person runs instead: maocode never falls back to a shell or an interactive prompt.
  */
-const decide = (input: { readonly row: VersionRow; readonly targetVersion: string | undefined; readonly npm: Option.Option<string> }): HarnessUpdateTarget => {
+interface Managers {
+  readonly npm: Option.Option<string>
+  readonly brew: Option.Option<string>
+}
+
+/**
+ * What an update of one row would do. Every branch states its evidence: a row is `ready` only when this installation
+ * has the installer that owns it — brew, or the npm prefix and package — and anything less is `manual` with the step a
+ * person runs instead.
+ */
+const decide = (input: { readonly row: VersionRow; readonly targetVersion: string | undefined; readonly managers: Managers }): HarnessUpdateTarget => {
   const row = input.row
   const identity = {
     provider: row.provider,
@@ -107,12 +118,7 @@ const decide = (input: { readonly row: VersionRow; readonly targetVersion: strin
   if (row.installedState !== 'installed') return seal({ ...identity, ...untouched, state: 'missing', hint: row.hint })
   const pkg = npmPackageOf(row.provider)
   const targetVersion = input.targetVersion ?? (row.latestCompatibility === 'same-registry-package' ? row.latest : undefined)
-  if (targetVersion === undefined) return seal({ ...identity, ...untouched, state: 'manual', hint: manualHint(row, pkg) })
-  const rollback =
-    pkg === undefined || row.version === undefined
-      ? 'maocode cannot reinstall the previous version: its exact version was not read.'
-      : `npm install --global --ignore-scripts ${pkg}@${row.version}`
-  if (row.version === targetVersion)
+  if (row.version !== undefined && targetVersion !== undefined && row.version === targetVersion)
     return seal({
       ...identity,
       targetVersion,
@@ -122,7 +128,31 @@ const decide = (input: { readonly row: VersionRow; readonly targetVersion: strin
       state: 'current',
       hint: `${row.executable} already reports ${targetVersion}; nothing to do.`,
     })
-  const npm = Option.getOrUndefined(input.npm)
+  // An install its own package manager owns is upgraded by that manager, not by npm: brew's Cellar and Caskroom are two
+  // different commands, and a store path outside a user profile belongs to a configuration maocode does not rebuild.
+  const step = installStepOf(row)
+  if (step !== undefined) {
+    const driven = step.driven
+    const installer = driven === undefined ? undefined : Option.getOrUndefined(input.managers.brew)
+    if (driven === undefined || installer === undefined) return seal({ ...identity, ...untouched, state: 'manual', hint: step.hint })
+    const argv = [installer, ...driven.args]
+    return seal({
+      ...identity,
+      channel: driven.channel,
+      argv,
+      effects: driven.effects,
+      rollback: driven.rollback,
+      lockKey: driven.lockKey,
+      state: 'ready',
+      hint: step.hint,
+    })
+  }
+  if (targetVersion === undefined) return seal({ ...identity, ...untouched, state: 'manual', hint: manualHint(row, pkg) })
+  const rollback =
+    pkg === undefined || row.version === undefined
+      ? 'maocode cannot reinstall the previous version: its exact version was not read.'
+      : `npm install --global --ignore-scripts ${pkg}@${row.version}`
+  const npm = Option.getOrUndefined(input.managers.npm)
   const prefix = row.realPath === undefined ? undefined : npmPrefixOf(row.realPath.replaceAll('\\', '/'))
   if (npm === undefined || pkg === undefined || prefix === undefined || !npmManager(row))
     return seal({ ...identity, ...untouched, targetVersion, state: 'manual', hint: manualHint(row, pkg) })
@@ -193,6 +223,15 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
   /** The first executable on this process's `PATH`: the installer a plan is allowed to run. */
   const findOnPath = (command: string) => findExecutable(deps)(command)
 
+  /**
+   * The installers this installation drives, resolved once per call. A manager nobody installed is `None`, and every
+   * row it owns stays manual: an absent `brew` never turns into a shell lookup or an interactive prompt.
+   */
+  const resolveManagers = Effect.gen(function* () {
+    const [npm, brew] = yield* Effect.all([findOnPath('npm'), findOnPath('brew')], { concurrency: 'unbounded' })
+    return { npm, brew } satisfies Managers
+  })
+
   const plan = Effect.fn('harness update plan')(function* (input: {
     readonly providers?: ReadonlyArray<Provider> | undefined
     readonly targetVersion?: string | undefined
@@ -203,8 +242,8 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       .read({ refresh: input.refresh })
       .pipe(Effect.mapError(error => new HarnessUpdateUnavailable({ message: error.message, hint: error.hint })))
     const selected = input.providers === undefined ? rows : rows.filter(row => input.providers?.includes(row.provider) === true)
-    const npm = yield* findOnPath('npm')
-    const targets = selected.map(row => decide({ row, targetVersion: input.targetVersion, npm }))
+    const managers = yield* resolveManagers
+    const targets = selected.map(row => decide({ row, targetVersion: input.targetVersion, managers }))
     const createdAt = yield* Clock.currentTimeMillis
     const summary = {
       ready: targets.filter(target => target.state === 'ready').length,
@@ -297,8 +336,8 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
           if (firstRead._tag === 'Failure') return failed(firstRead.failure.message, firstRead.failure.hint)
           const fresh = firstRead.success.find(row => row.provider === target.provider)
           if (fresh === undefined) return failed(`The inventory has no ${target.provider} row anymore.`, 'Preview again: `mao harness plan`.')
-          const npm = yield* findOnPath('npm')
-          const decision = decide({ row: fresh, targetVersion: input.targetVersion, npm })
+          const managers = yield* resolveManagers
+          const decision = decide({ row: fresh, targetVersion: input.targetVersion, managers })
           if (decision.state === 'current')
             return outcomeOf(target, {
               state: 'already-current',
@@ -313,16 +352,19 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
             )
           const prefix = decision.lockKey
           if (prefix === null) return failed(`The install of ${target.executable} has no provable prefix.`, manualHint(fresh, npmPackageOf(target.provider)))
-          // Fail closed on the first doubt: an unwritable prefix means the installer would fail, or write somewhere else.
-          const writable = yield* deps.fs.access(prefix, { writable: true }).pipe(
-            Effect.as(true),
-            Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed(false)),
-          )
-          if (!writable)
-            return failed(
-              `${prefix} is not writable, so maocode did not run the installer.`,
-              `Fix the ownership of ${prefix} (npm's own prefix), or run \`${decision.argv.join(' ')}\` yourself, then re-read.`,
+          // npm is the one installer whose prefix maocode writes into itself, so its prefix is checked first and the run
+          // fails closed. brew and nix own their permissions and refuse in their own words, with their own repair step.
+          if (decision.manager === 'npm') {
+            const writable = yield* deps.fs.access(prefix, { writable: true }).pipe(
+              Effect.as(true),
+              Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed(false)),
             )
+            if (!writable)
+              return failed(
+                `${prefix} is not writable, so maocode did not run the installer.`,
+                `Fix the ownership of ${prefix} (npm's own prefix), or run \`${decision.argv.join(' ')}\` yourself, then re-read.`,
+              )
+          }
           const answer = yield* runManager(decision)
           if (answer.kind === 'timeout')
             return failed(
@@ -343,6 +385,25 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
               exitCode: 0,
             })
           const verified = afterRead.success.find(row => row.provider === target.provider)?.version
+          // A step whose target is whatever the installer ships now (brew, a Nix profile) has no version to compare:
+          // the read proves it moved away from the copy the preview named, and a re-read of the same version is no update.
+          if (target.targetVersion === null) {
+            if (verified !== undefined && verified !== target.fromVersion)
+              return outcomeOf(target, {
+                state: 'updated',
+                verifiedVersion: verified,
+                exitCode: 0,
+                message: `${target.executable} now reports ${verified}.`,
+                hint: rollbackHint(decision.rollback),
+              })
+            return outcomeOf(target, {
+              state: 'already-current',
+              verifiedVersion: verified ?? null,
+              exitCode: 0,
+              message: `${target.executable} still reports ${verified ?? 'no parseable version'} after \`${decision.argv.join(' ')}\`: that installer had nothing newer to give it.`,
+              hint: `Nothing was changed. \`${decision.argv.join(' ')}\` again once the release you expected is published.`,
+            })
+          }
           if (verified !== undefined && verified === target.targetVersion)
             return outcomeOf(target, {
               state: 'updated',
@@ -450,12 +511,12 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
           }),
       ),
     )
-    const npm = yield* findOnPath('npm')
+    const managers = yield* resolveManagers
     const drifted = active
       .map((target, index) => {
         const row = reread[index]
         if (row === undefined) return target.provider
-        return decide({ row, targetVersion: approved.targetVersion ?? undefined, npm }).fingerprint === target.fingerprint ? undefined : target.provider
+        return decide({ row, targetVersion: approved.targetVersion ?? undefined, managers }).fingerprint === target.fingerprint ? undefined : target.provider
       })
       .filter(provider => provider !== undefined)
     if (drifted.length > 0)

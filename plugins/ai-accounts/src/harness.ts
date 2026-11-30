@@ -1,9 +1,113 @@
+import type { VersionRow } from './version-contract.ts'
+
 /**
  * The harness surface a view reads: the inventory rows and their providers (`version-contract.ts`) beside the update
  * plan and its operations (`version-update-contract.ts`), and the maintenance consent, receipts and fleet operations
  * (`maintenance-contract.ts`). One entry, so Settings › Harnesses imports the operations it calls and no notification,
  * kernel service or registry code.
+ *
+ * It also holds the one table the plan and a view share: how a machine holds a CLI (its install kind), and the step
+ * that kind's own installer runs. Pure data and pure functions, so both sides read the same words.
  */
 export * from './version-contract.ts'
 export * from './version-update-contract.ts'
 export * from './maintenance-contract.ts'
+
+/**
+ * How a machine holds one harness CLI, from the evidence the inventory already earned. `brew-cellar` and `brew-cask`
+ * are two different upgrades, and a Nix store path is a user profile only when a profile directory resolves to it:
+ * anything else in the store belongs to a configuration maocode does not rebuild.
+ */
+type HarnessInstallKind = 'npm' | 'brew-cellar' | 'brew-cask' | 'nix-profile' | 'nix-system' | 'binary' | 'manual'
+
+/** The words after an installer's own command: one argv element each, so no shell sees a formula or a package name. */
+interface DrivenInstall {
+  readonly installer: 'brew' | 'nix'
+  readonly args: ReadonlyArray<string>
+  /** Where the update comes from, for the row a person reads. */
+  readonly channel: string
+  /** What running it changes on this machine. */
+  readonly effects: string
+  /** How to go back, or that this installer keeps no previous version. */
+  readonly rollback: string
+  /** The physical install the step changes: one lock per profile or formula, so two CLIs never upgrade it at once. */
+  readonly lockKey: string | null
+}
+
+/** What an update does for one install kind: the step maocode runs, or the step a person runs instead. */
+interface InstallStep {
+  readonly kind: HarnessInstallKind
+  /** Present when this installation's own driver runs the step; absent when a person must. */
+  readonly driven?: DrivenInstall | undefined
+  /** One actionable sentence: the exact command, or why maocode does not run it and what to do instead. */
+  readonly hint: string
+}
+
+const posix = (path: string) => path.replaceAll('\\', '/')
+
+/**
+ * The Nix profiles a person's own `nix profile install` writes into: `~/.nix-profile`, the XDG profile and the
+ * per-user profile. A store path reached any other way was put there by a configuration, which is not this machine's
+ * to upgrade entry by entry.
+ */
+const nixProfile = /(?:^|\/)(?:\.nix-profile|\.local\/state\/nix\/profile|\/nix\/var\/nix\/profiles\/[^/]+\/profile)\/bin\//u
+
+/** A Homebrew install's own root and formula, from the Cellar or Caskroom path the executable resolves through. */
+const homebrewOf = (realPath: string | undefined) => {
+  const found = /^(.*?\/(?:Cellar|Caskroom)\/([^/]+))\/[^/]+\//u.exec(posix(realPath ?? ''))
+  const root = found?.[1]
+  const formula = found?.[2]
+  return root === undefined || formula === undefined ? undefined : { root, formula }
+}
+
+/** The install kind of one row: path evidence only, so a wrapper or a shim never becomes a driven upgrade. */
+const installKindOf = (row: Pick<VersionRow, 'installOwner' | 'resolvedPath' | 'realPath'>): HarnessInstallKind => {
+  switch (row.installOwner) {
+    case 'brew':
+      return /(?:^|\/)Caskroom\//u.test(posix(row.realPath ?? '')) ? 'brew-cask' : 'brew-cellar'
+    case 'nix':
+      return nixProfile.test(posix(row.resolvedPath ?? '')) ? 'nix-profile' : 'nix-system'
+    case 'npm':
+      return 'npm'
+    case 'binary':
+      return 'binary'
+    case 'manual':
+      return 'manual'
+  }
+}
+
+/**
+ * The step one install kind's own installer runs, and the sentence a person reads about it. `undefined` for an npm
+ * install: that step also needs the registry package a caller resolves, so it stays with the plan that has it.
+ */
+export const installStepOf = (row: VersionRow): InstallStep | undefined => {
+  const kind = installKindOf(row)
+  switch (kind) {
+    case 'brew-cellar':
+    case 'brew-cask': {
+      const cask = kind === 'brew-cask'
+      const homebrew = homebrewOf(row.realPath)
+      if (homebrew === undefined)
+        return {
+          kind,
+          hint: `Homebrew owns this copy, but its path does not name the formula: run \`brew list --versions\` to name it, then \`brew upgrade${cask ? ' --cask' : ''} <formula>\`, then re-read.`,
+        }
+      const args = cask ? ['upgrade', '--cask', homebrew.formula] : ['upgrade', homebrew.formula]
+      return {
+        kind,
+        driven: {
+          installer: 'brew',
+          args,
+          channel: cask ? 'homebrew cask' : 'homebrew cellar',
+          effects: `Runs Homebrew's own upgrade of the ${homebrew.formula} ${cask ? 'cask' : 'formula'}, which replaces every copy under ${homebrew.root} with what ${cask ? 'its cask' : 'the formula'} ships now.`,
+          rollback: `Homebrew keeps no previous version: \`brew list --versions ${homebrew.formula}\` shows what is installed, and going back needs that version ${cask ? 'reinstalled from its cask' : 'pinned as a formula'}.`,
+          lockKey: homebrew.root,
+        },
+        hint: `Runs \`brew ${args.join(' ')}\`, then re-reads ${row.executable} to prove the version changed.`,
+      }
+    }
+    default:
+      // npm, a standalone layout and an install nobody proved: the plan owns the npm step, and the others stay manual.
+      return undefined
+  }
+}
