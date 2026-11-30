@@ -77,6 +77,16 @@ export class WorkspacePlacements extends Context.Reference<WorkspacePlacementsSh
 /** What a placed workspace may still ask its home for; everything else it must run through the placement. */
 const placedWorkspaceOperations: ReadonlyArray<string> = ['fs.read', 'fs.write', 'fs.edit', 'fs.glob', 'fs.grep', 'fs.mentions', 'shell.run', 'workspace.root']
 
+/**
+ * What a placed workspace's refusal tells the caller: the worker holding the workspace, what it still answers, and the
+ * one step a person can take. `fleet.drain` is not that step: it stops placing work on a worker, waits for what it holds
+ * and disconnects it, and it takes `{ workerId, timeoutMs }`, so it moves no placement and carries no `--to`. The
+ * placement comes back when this home releases it, which is the owner's call, so the hint names the worker and the
+ * command that lists the workers rather than a flag that does not exist.
+ */
+export const placementRefusalHint = (placement: { readonly workerId: string }) =>
+  `Run it on ${placement.workerId} itself, or ask this installation's owner to release the placement and run it here: the workspace stays held by ${placement.workerId} until then (\`mao fleet workers\` lists the workers). A placed workspace only answers ${placedWorkspaceOperations.join(', ')}.`
+
 /** A worker-side failure, as the kernel error a caller can act on: a refusal, or a worker that is not there. */
 const asDenied = (operation: string, error: WorkspaceRefusal | WorkerUnavailable | LeaseExpired) =>
   new OperationDenied({
@@ -155,7 +165,7 @@ const refused = <I, O, E>(placements: WorkspacePlacementsShape, operation: Opera
             operationId: operation.id,
             reason: `this workspace executes on worker ${placed.value.workerId} at epoch ${placed.value.epoch}, and ${operation.id} is not routed there`,
             by: 'fleet workspace placement',
-            hint: `Run it on that machine, or bring the workspace back first (fleet.drain with --to here); a placed workspace only answers ${placedWorkspaceOperations.join(', ')}.`,
+            hint: placementRefusalHint(placed.value),
           })
         }),
     }),
