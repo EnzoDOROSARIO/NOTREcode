@@ -15,8 +15,8 @@ import { frameMatching } from './screen-frames.ts'
  */
 
 /**
- * Note ids, write times and retrieval scores are minted per run: the snapshots keep the frame's shape, with those folded
- * to `<id>`, `<time>` and `<score>`.
+ * Note ids and write times are minted per run: the snapshots keep the frame's shape, with those folded to `<id>` and
+ * `<time>`.
  */
 const clean = (text: string) =>
   text
@@ -24,7 +24,6 @@ const clean = (text: string) =>
     .replace(/[0-9a-f]{6,}[0-9a-f-]*…/gu, '<id>…')
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
     .replace(/\b\d{13}\b/gu, '<time>')
-    .replace(/\d+\.\d{3}  n:/gu, '<score>  n:')
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
@@ -202,6 +201,7 @@ describe('the memory screen', () => {
         assert.match(narrowed.text, /\/ kubernetes/u, 'the query sits on the line above the rows')
         assert.match(narrowed.text, /Memory · project · 1/u, 'the header counts what the query kept')
         assert.include(narrowed.text, kubernetes.slice(0, 20), 'the note that matches is on the list')
+        yield* snapshot('memory-filtered', narrowed)
 
         // Esc clears the query and leaves the screen open on every note, so a mistyped filter is one key from the list.
         yield* term.press('escape')
@@ -217,6 +217,7 @@ describe('the memory screen', () => {
         const none = yield* frameMatching(frames, seen => memory(seen)?.query.text === 'zzz' && memory(seen)?.rows.length === 1, 'the no-match hint')
         assert.include(none.text, 'No note matches')
         assert.include(none.text, 'esc clears the filter')
+        yield* snapshot('memory-no-match', none)
         // Enter keeps the empty answer so the screen's own keys act on it: `x` runs nothing on a row that names no note.
         yield* term.press('return')
         yield* frameMatching(frames, seen => memory(seen)?.filtering === false && memory(seen)?.rows.length === 1, 'the kept empty answer')
