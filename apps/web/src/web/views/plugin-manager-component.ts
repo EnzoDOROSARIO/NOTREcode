@@ -103,8 +103,8 @@ const changeNotice = (verb: string, files: ReadonlyArray<FileChange>, generation
 }
 
 /**
- * The plugins whose UI is a `Module` on the v1 plugin UI API (`api.hosted`): the page still draws it through its v1 host
- * for the deprecation window (plans/work/effect-ui-phase4.md §2), and the list says so with the guide to move it.
+ * The plugins whose UI is a `Module` on the removed v1 plugin UI API (no `version: 2`): the page refuses it when it
+ * loads, and the list says so with the guide that moves it to the plugin UI API v2.
  */
 const v1UiPlugins = (contributions: ReadonlyArray<UiContribution>): ReadonlyArray<string> => [
   ...new Set(contributions.filter(entry => entry.source._tag === 'Module' && entry.source.version !== 2).map(entry => entry.plugin)),
@@ -323,7 +323,7 @@ type ManagerService = LoadPlugins | LoadPluginDetail | SetPluginEnabled | Config
 const PluginManagerModel = Schema.Struct({
   plugins: Schema.Array(PluginSummary),
   packs: Schema.Array(PackSummary),
-  /** The plugins whose UI still uses the v1 plugin UI API. */
+  /** The plugins whose UI uses the removed v1 plugin UI API, so it no longer loads. */
   v1Ui: Schema.Array(Schema.String),
   query: Schema.String,
   /** The plugin whose info sheet is open; `''` shows the list. */
@@ -623,13 +623,13 @@ const switchView = PluginManagerDef.fragment((h, model: PluginManagerModel, plug
     .on('click', () => PluginManagerMessage.Toggled({ id: plugin.id, enabled: plugin.status === 'disabled' })),
 )
 
-/** "Uses the v1 UI API", with the guide that moves the plugin to v2: on its row and in its sheet. */
+/** "Its UI no longer loads", with the guide that moves the plugin to v2: on its row and in its sheet. */
 const v1Notice = PluginManagerDef.fragment((h, id: string) =>
   h.span
     .class(styles.v1)
     .attr('data-v1-ui', id)
     .children(
-      'Uses the v1 UI API · ',
+      'UI no longer loads: it uses the removed v1 UI API · ',
       h.a.attr('href', migrationGuide).attr('target', '_blank').attr('rel', 'noreferrer').class(styles.v1Link).children('Move it to v2'),
     ),
 )

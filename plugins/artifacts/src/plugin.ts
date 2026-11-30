@@ -229,8 +229,6 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               Effect.provideService(Path.Path, path.value),
             )
           : undefined
-      /** The plugin's own folder for its card module; undefined on a host without a path service. */
-      const cardsRoot = Option.isNone(path) ? undefined : path.value.resolve(yield* path.value.fromFileUrl(new URL('..', import.meta.url)))
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
       const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, Mac.layerWebCrypto).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)))
@@ -424,7 +422,9 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           ? []
           : [
               // Reading the card module needs a filesystem: a host without one draws no card, and must still load.
-              ...(cardsRoot === undefined ? [] : [yield* serveUiFolder({ plugin: 'artifacts', root: cardsRoot })]),
+              ...(Option.isNone(path)
+                ? []
+                : [yield* serveUiFolder({ plugin: 'artifacts', root: path.value.resolve(yield* path.value.fromFileUrl(new URL('..', import.meta.url))) })]),
               contributeUi({
                 plugin: 'artifacts',
                 entries: [

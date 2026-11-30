@@ -1,20 +1,17 @@
-import { assert } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { contributeUi, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUi } from '@maocode/docklayout/sources'
 import { definePlugin, makeKernel } from '@maocode/kernel'
-import { IslandParams } from '@maocode/web-plugin'
-import { Effect, Layer, Path } from 'effect'
+import { Effect, Path, type Schema } from 'effect'
 import type { SceneFixtureEntry, SceneReply } from '../../../../tooling/ui-scenes/contracts.ts'
 import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
-import { mountIsland } from '../../src/web/effect-ui/island.ts'
-import { pluginEffectUi } from '../../src/web/effect-ui/plugin-module.ts'
-import { KernelClient } from '../../src/web/kernel-client.ts'
+import { pluginModules } from './plugin-modules.ts'
 
-/** One slot item a plugin declares, as its producer declares it: a module in its `ui/` folder, on the v2 API. */
+/**
+ * One slot item a plugin declares, as its producer declares it: a module in its `ui/` folder, on the v2 API. Without a
+ * slot it is a panel kind, mounted on its panel params.
+ */
 export interface SlotModule {
-  readonly slot: string
+  readonly slot?: string
   readonly id: string
   readonly module: string
 }
@@ -34,6 +31,8 @@ export const pluginSlots = (options: {
   readonly fixtures: ReadonlyArray<SceneFixtureEntry>
   /** Answers a call `fixtures` leaves open, so a test sees which writes a body sent and in what order. */
   readonly call?: (operation: string) => SceneReply | undefined
+  /** Answers every call instead of the scene: a real plugin's kernel, or a fake that records each input. */
+  readonly invokeById?: (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
 }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -43,47 +42,20 @@ export const pluginSlots = (options: {
       setup: Effect.succeed([
         contributeUi({
           plugin: options.plugin,
-          entries: options.modules.map(entry => ({
-            _tag: 'SlotItem' as const,
-            plugin: options.plugin,
-            slot: entry.slot,
-            id: entry.id,
-            title: entry.id,
-            source: { _tag: 'Module' as const, path: entry.module, version: 2 },
-          })),
+          entries: options.modules.map(entry => {
+            const source = { _tag: 'Module' as const, path: entry.module, version: 2 }
+            return entry.slot === undefined
+              ? { _tag: 'PanelKind' as const, plugin: options.plugin, id: entry.id, title: entry.id, source }
+              : { _tag: 'SlotItem' as const, plugin: options.plugin, slot: entry.slot, id: entry.id, title: entry.id, source }
+          }),
         }),
       ]),
     })
     const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { [options.plugin]: path.resolve(options.folder) } }), producer])
     const entries = yield* kernel.invoke(uiContributions, {})
     const scene = yield* SceneKernel.make({ scene: `${options.plugin}-slots`, fixtures: options.fixtures, call: options.call })
-    const registry = createRegistry<IslandParams>()
-    PluginUi.registerContributions({
-      registry,
-      entries,
-      builtins: {},
-      invoke: kernel.invoke,
-      invokeById: scene.client.invokeById,
-      effectUi: pluginEffectUi,
-    })
+    const hosted = pluginModules({ entries, invoke: kernel.invoke, invokeById: options.invokeById ?? scene.client.invokeById })
     /** Loads the slot item as the page does, and mounts the island it answered with on `params`. */
-    const mount = (module: SlotModule, params: Readonly<Record<string, string>>) =>
-      Effect.gen(function* () {
-        const island = yield* Effect.promise(() => registry.load(slotItemKey(module)))
-        assert.isDefined(island, `${module.id} answered with an Effect UI island`)
-        const element = document.createElement('div')
-        document.body.append(element)
-        yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
-        if (island === undefined) return element
-        yield* mountIsland({
-          component: island.component,
-          events: island.events,
-          props: {},
-          element,
-          layer: Layer.mergeAll(Layer.succeed(IslandParams, IslandParams.of(params)), Layer.succeed(KernelClient, KernelClient.of(scene.client))),
-          onEvent: () => undefined,
-        })
-        return element
-      })
+    const mount = (module: SlotModule, params: Readonly<Record<string, string>>) => hosted.mount(module.id, params)
     return { mount }
   })

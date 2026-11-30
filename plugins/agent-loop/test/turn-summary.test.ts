@@ -1,25 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
-import { PluginUiV1 } from '@maocode/docklayout/v1'
+import { uiContributions } from '@maocode/docklayout/contracts'
 import { Kernel } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Option } from 'effect'
+import { Effect } from 'effect'
 import { agentRun, turnsSummary, turnsTiming } from '../src/index.ts'
 import { TurnFold } from '../src/turn-summary.ts'
 import { scratch, session } from './harness.ts'
-
-/**
- * The producer asks for the Effect UI body (`version: 2`, proven mounted in apps/web/test/agent-loop-cards.effect.test.ts);
- * the same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves. Without the
- * declaration the loader hands the module the v1 API, as this headless test needs.
- */
-const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
-  entries.map(entry => {
-    if (entry.plugin !== 'agent-loop') return entry
-    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
-    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
-  })
 
 const model = 'scripted/default'
 
@@ -121,28 +108,15 @@ describe('turn summary and tool timing', () => {
             assert.strictEqual(again.turns[0]?.source, 'model', 'the line is cached: the script has no answer left for a second model call')
             assert.deepStrictEqual(yield* kernel.invoke(turnsSummary, { threadId: 'no-such-thread' }), { turns: [] })
 
-            // The two web views' v1 bodies, read over `ui.module` and imported on the v1 API as the page's v1 host does.
-            const entries = yield* kernel.invoke(uiContributions, {})
-            const footer = yield* PluginUiV1.load({
-              id: 'turn-summary.footer',
-              entries: asRolledBack(entries),
-              invoke: (operation, input) => kernel.invoke(operation, input),
-            }).pipe(Effect.orDie)
-            const footerInput = { threadId: thread.id, runId: turn?.runId ?? '' }
-            const footerStart = Option.getOrThrow(footer?.init(footerInput) ?? Option.none())
-            const [footerLoaded] = yield* Effect.forEach(footerStart.commands, command => command.effect)
-            assert.deepNestedInclude(footerLoaded, { 'turn.line': turn?.line })
-            const meta = yield* PluginUiV1.load({
-              id: 'turn-summary.tool-meta',
-              entries: asRolledBack(entries),
-              invoke: (operation, input) => kernel.invoke(operation, input),
-            }).pipe(Effect.orDie)
-            const metaInput = { threadId: thread.id, callId: calls[2]?.callId ?? '' }
-            const metaStart = Option.getOrThrow(meta?.init(metaInput) ?? Option.none())
-            const [metaLoaded] = yield* Effect.forEach(metaStart.commands, command => command.effect)
-            assert.deepNestedInclude(metaLoaded, { 'timing.durationMs': calls[2]?.durationMs })
-            const settledMeta = Option.getOrThrow(meta?.update(metaStart.state, metaLoaded, metaInput) ?? Option.none())
-            assert.lengthOf(settledMeta.commands, 0, 'a finished call is not read again')
+            // The two web views are Effect UI modules, drawn in apps/web/test/agent-loop-cards.effect.test.ts.
+            const views = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry.id.startsWith('turn-summary.'))
+            assert.deepStrictEqual(
+              views.map(entry => [entry.id, entry.source]),
+              [
+                ['turn-summary.footer', { _tag: 'Module', path: 'ui/turn-footer.js', version: 2 }],
+                ['turn-summary.tool-meta', { _tag: 'Module', path: 'ui/tool-meta.js', version: 2 }],
+              ],
+            )
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

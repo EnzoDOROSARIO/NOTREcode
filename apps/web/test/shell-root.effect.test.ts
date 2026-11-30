@@ -131,7 +131,7 @@ describe('the shell as an Effect UI root', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('draws a third-party v1-only module inside the root through the lazily loaded v1 host', () =>
+  it.effect('refuses a third-party v1-only module in its panel, naming the move to version 2', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -161,9 +161,12 @@ describe('the shell as an Effect UI root', () => {
       const page = yield* bootShell({ registry })
       yield* appeared(page.element, '#thread-title')
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'legacy.counter', params: { topic: 'notes' } }) }))
-      const button = yield* appeared(page.element, '[data-v1-body] [data-legacy]', 'notes 0')
-      button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      yield* appeared(page.element, '[data-v1-body] [data-legacy]', 'notes 1')
+      yield* appeared(
+        page.element,
+        '[role="alert"]',
+        "This view could not load (Error: The plugin legacy's UI module legacy/ui/legacy.js uses the removed v1 plugin UI API and no longer loads: declare version: 2 on its Module source and return { component, events } from its default export (docs/guide/plugin-author.md §4b), then rebuild the plugin.). Reload the page; if it keeps failing, disable the plugin that provides it.",
+      )
+      assert.isNull(page.element.querySelector('[data-legacy]'), 'the v1 body never draws')
     }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(temporaryDatabase('shell-root-v1.db'), NodeServices.layer))),
   )
 })
@@ -180,7 +183,7 @@ const labelBody = (text: string): Body<ShellBodyRequirements> => ({
   events: IslandEvents,
 })
 
-/** A v1-only module as a third-party plugin built before the plugin UI API v2 wrote it: no `api.version`, no Effect UI. */
+/** A v1-only module as a third-party plugin built before the plugin UI API v2 wrote it: no version, no Effect UI. */
 const legacyModule = `export default api => {
   const State = api.Schema.Struct({ count: api.Schema.Number })
   const Message = api.defineMessageUnion({ Pressed: {} })

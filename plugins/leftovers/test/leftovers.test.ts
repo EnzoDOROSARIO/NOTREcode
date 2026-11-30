@@ -1,10 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type UiContribution, uiContributions, uiModule } from '@maocode/docklayout/contracts'
-import { PluginUiV1 } from '@maocode/docklayout/v1'
+import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { contribute, definePlugin, type KernelShape, makeKernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools, toolsExposed } from '@maocode/mcp/contracts'
-import { Effect, Option, Path, Ref, Schema } from 'effect'
+import { Effect, Path, Ref, Schema } from 'effect'
 import { type Leftover, leftoversList, leftoversReap, leftoversRemove, leftoversScan, type Outcome } from '../src/contracts.ts'
 import { leftoversExposureEntries, leftoversSettingsSection } from '../src/exposures.ts'
 import { leftoversPlugin } from '../src/index.ts'
@@ -39,10 +38,6 @@ const runtimeFixture = definePlugin({
     ]
   }),
 })
-
-/** The section asks for the Effect UI body (`leftovers-ui-v2.test.ts`); this file drives the v1 body it still answers. */
-const asRolledBack = (entry: UiContribution): UiContribution =>
-  entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
 
 const item = (id: string, removable = true, blocker: string | null = null): Leftover => ({
   id,
@@ -158,27 +153,15 @@ describe('leftovers', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('contributes its Settings section, whose init loads the preview with the blockers inline', () =>
+  it.effect('contributes its Settings section as an Effect UI module (drawn in leftovers-ui-v2.test.ts)', () =>
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* withKernel(reaped)
       const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
       assert.deepStrictEqual(
-        sections.map(entry => entry.id),
-        ['leftovers.settings'],
+        sections.map(entry => [entry.id, entry.source]),
+        [['leftovers.settings', { _tag: 'Module', path: 'ui/leftovers.js', version: 2 }]],
       )
-      const body = yield* PluginUiV1.load({
-        id: 'leftovers.settings',
-        entries: sections.map(asRolledBack),
-        invoke: (operation, input) => kernel.invoke(operation, input),
-      }).pipe(Effect.orDie)
-      const started = Option.getOrThrow(body?.init({}) ?? Option.none())
-      const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)
-      assert.deepInclude(loaded, { _tag: 'Loaded' })
-      const text = JSON.stringify(loaded)
-      assert.include(text, 'fixture:a')
-      assert.include(text, 'a fixture blocker says why', 'the blocker is shown inline, not hidden')
-      assert.notInclude(text, 'undefined')
     }).pipe(Effect.scoped),
   )
 })

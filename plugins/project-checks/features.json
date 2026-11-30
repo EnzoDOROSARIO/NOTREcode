@@ -120,12 +120,12 @@
         {
           "kind": "unit",
           "file": "plugins/project-checks/test/project-checks.test.ts",
-          "test": "the results card is contributed to timeline.card:checks.run and loads the receipt of its tool call"
+          "test": "the results card is contributed to timeline.card:checks.run as an Effect UI module (drawn in results-card-ui.test.ts)"
         },
         {
           "kind": "unit",
-          "file": "plugins/project-checks/test/project-checks.test.ts",
-          "test": "Ask to fix posts the failure with its diff and excerpt to the thread and starts a turn"
+          "file": "plugins/project-checks/test/results-card-ui.test.ts",
+          "test": "says what to do without a receipt, runs the checks again, and asks the agent to fix a failure once"
         },
         {
           "kind": "screenshot",

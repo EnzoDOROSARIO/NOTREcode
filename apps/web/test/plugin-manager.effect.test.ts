@@ -98,12 +98,12 @@ describe('Settings › Plugins on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a plugin whose UI module is on the v1 API says so on its row, with the guide that moves it to v2', () =>
+  it.effect('scene: a plugin whose UI module is on the removed v1 API says its UI no longer loads, with the guide that moves it to v2', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
       s.resolve(LoadPlugins, loaded([summary({ id: 'inbox' }), summary({ id: 'legacy-panel' })], ['legacy-panel']))
         .expect(Locator.attr('data-v1-ui', 'legacy-panel'))
-        .toHaveText('Uses the v1 UI API · Move it to v2')
+        .toHaveText('UI no longer loads: it uses the removed v1 UI API · Move it to v2')
         .expect(HtmlLocator.role('link', { name: 'Move it to v2' }))
         .toHaveAttribute('href', 'https://github.com/astahmer/maocode/blob/main/docs/guide/plugin-author.md#4b-user-interface-panels-and-slots')
         .expect(Locator.attr('data-v1-ui', 'inbox'))

@@ -17,29 +17,14 @@ import { appeared } from './fixtures/appeared.ts'
 import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
 
 /**
- * The plugin UI API v2 (`plans/work/effect-ui-module-v2.md`): one module source, written for both hosts, served from a
- * plugin's real `ui/` folder over a real kernel. Declared `version: 2` the module draws an Effect UI component and the
- * page draws it as a child; declared without a version the same module gets the v1 API and answers with a Foldkit
- * `hosted` body the page's v1 host draws, so a plugin moves one module at a time instead of at once.
+ * The plugin UI API v2 (`plans/work/effect-ui-module-v2.md`): a module served from a plugin's real `ui/` folder over a
+ * real kernel, declared `version: 2`, draws an Effect UI component the page draws as a child.
  *
- * The module really draws with `@effect/ui`: its factory reads `api.version`, builds its component with `api.html` and
- * its events with `api.ui`, and fails on the first missing field, so neither the version nor the namespaces can be
- * absent without this test failing.
+ * The module really draws with `@effect/ui`: it builds its component with `api.html` and its events with `api.ui`, and
+ * fails on the first missing field, so the namespaces cannot be absent without this test failing.
  */
 
-/** One module for both hosts: a v2 island, or the v1 body a page without Effect UI can still host. */
-const bothHostsModule = `export default api => {
-  if (api.version !== 2) {
-    const State = api.Schema.Struct({ label: api.Schema.String })
-    const Message = api.defineMessageUnion({ Pressed: {} })
-    const view = api.defineView((state, _input, h) => h.p([], [state.label]))
-    return api.hosted({
-      State, Message, Input: api.Schema.Struct({}),
-      init: () => ({ label: 'v1' }),
-      update: state => ({ model: state }),
-      render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
-    })
-  }
+const graphModule = `export default api => {
   const Events = api.ui.UiSchema.TaggedEnum({
     OpenPanel: { kind: api.Schema.String, params: api.Schema.Record(api.Schema.String, api.Schema.Json) },
   })
@@ -56,24 +41,20 @@ const bothHostsModule = `export default api => {
 const services = Layer.provideMerge(temporaryDatabase('plugin-module.db'), NodeServices.layer)
 
 describe('plugin UI API v2', () => {
-  it.effect('hosts a version 2 module as an island, and the same module as a v1 body', () =>
+  it.effect('hosts a version 2 module as an island whose events reach the layout as panel requests', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const root = yield* fs.makeTempDirectoryScoped()
       yield* fs.makeDirectory(path.join(root, 'ui'), { recursive: true })
-      yield* fs.writeFileString(path.join(root, 'ui', 'view.js'), bothHostsModule)
+      yield* fs.writeFileString(path.join(root, 'ui', 'view.js'), graphModule)
       const graph = definePlugin({
         id: 'graph',
         version: '1.0.0',
         setup: Effect.succeed([
           contributeUi({
             plugin: 'graph',
-            entries: [
-              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'Graph', source: { _tag: 'Module', path: 'ui/view.js', version: 2 } },
-              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.legacy', title: 'Legacy', source: { _tag: 'Module', path: 'ui/view.js' } },
-              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.future', title: 'Future', source: { _tag: 'Module', path: 'ui/view.js', version: 3 } },
-            ],
+            entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'Graph', source: { _tag: 'Module', path: 'ui/view.js', version: 2 } }],
           }),
         ]),
       })
@@ -90,29 +71,6 @@ describe('plugin UI API v2', () => {
         kind: 'thread',
         params: { threadId: 't1' },
       })
-
-      /** Draws a loaded body on its own element, and resolves with the text its v1 body painted. */
-      const drawn = (key: string) =>
-        Effect.gen(function* () {
-          const body = yield* Effect.promise(() => registry.load(key))
-          assert.isDefined(body, `${key} loads`)
-          if (body === undefined) return ''
-          const element = document.createElement('div')
-          document.body.append(element)
-          yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
-          yield* mountIsland({
-            component: body.component,
-            events: body.events,
-            props: {},
-            element,
-            layer: Layer.succeed(IslandParams, IslandParams.of({})),
-            onEvent: () => undefined,
-          })
-          return (yield* appeared(element, '[data-v1-body] p')).textContent
-        })
-      assert.strictEqual(yield* drawn('graph.legacy'), 'v1', 'the v1 host still draws a hosted body')
-      // A version this page does not know is hosted as v1 too: one newer module does not cost the page its plugin UI.
-      assert.strictEqual(yield* drawn('graph.future'), 'v1', 'a newer version degrades to v1')
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 

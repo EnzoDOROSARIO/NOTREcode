@@ -5,7 +5,7 @@ import { Effect, Path } from 'effect'
 
 const plugin = 'palette-proof'
 const entries: ReadonlyArray<UiContribution> = [
-  { _tag: 'PanelKind', plugin, id: 'palette-proof.note', title: 'Scratchpad', source: { _tag: 'Module', path: 'ui/note.js' } },
+  { _tag: 'PanelKind', plugin, id: 'palette-proof.note', title: 'Scratchpad', source: { _tag: 'Module', path: 'ui/note.js', version: 2 } },
   ...['thread.header.actions', 'statusbar.items'].flatMap(slot =>
     [5, 1, 4, 2, 3].map((rank): UiContribution => ({
       _tag: 'SlotItem',
@@ -13,7 +13,7 @@ const entries: ReadonlyArray<UiContribution> = [
       slot,
       id: `palette-proof.${rank}`,
       rank: rank - 10,
-      source: { _tag: 'Module', path: 'ui/status.js' },
+      source: { _tag: 'Module', path: 'ui/status.js', version: 2 },
     })),
   ),
 ]

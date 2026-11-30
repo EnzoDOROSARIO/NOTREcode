@@ -11,6 +11,7 @@
     "@maocode/kernel-test": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

@@ -7,9 +7,8 @@ import { pageRegistry as registry } from '../shell/page-registry.ts'
 
 /**
  * A named slot drawn by an Effect UI view (`timeline.card:<tool>`, `timeline.tool.meta`, `timeline.turn.footer`): each
- * contributed item, in its declared order, is the body the page's registry loaded for it (a v1 module's through the v1
- * host), drawn as a child of the view (a second root inside the first would never get its clicks), with the slot input
- * handed over as `IslandParams`.
+ * contributed item, in its declared order, is the body the page's registry loaded for it, drawn as a child of the view
+ * (a second root inside the first would never get its clicks), with the slot input handed over as `IslandParams`.
  */
 
 class SlotItemGone extends Error {

@@ -8,8 +8,8 @@ import type { IslandModule } from '@maocode/web-plugin'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 
 /**
- * The plugins' UI on the shell's registry: what `ui.contributions` lists is registered through docklayout's `sources`, replacing what an earlier connection registered; a v1 module draws
- * through the v1 host, loaded only for such a module. The enabled plugin ids come back too: the shell offers a plugin's
+ * The plugins' UI on the shell's registry: what `ui.contributions` lists is registered through docklayout's `sources`,
+ * replacing what an earlier connection registered. The enabled plugin ids come back too: the shell offers a plugin's
  * launcher (the backlog's Board) only while that plugin is on.
  */
 

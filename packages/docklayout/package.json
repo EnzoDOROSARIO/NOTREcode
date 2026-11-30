@@ -18,8 +18,7 @@
     "./order": "./src/order.ts",
     "./ui/model": "./src/ui/model.ts",
     "./ui/update": "./src/ui/update.ts",
-    "./ui/view": "./src/ui/view.ts",
-    "./v1": "./src/v1.ts"
+    "./ui/view": "./src/ui/view.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

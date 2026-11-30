@@ -1,15 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { agent, human } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
-import { messagesList, messagesSend, threadsArchiveHolds, threadsLink } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, Option, Schema, type Scope } from 'effect'
+import { messagesList, threadsArchiveHolds, threadsLink } from '@maocode/threads/contracts'
+import { Effect, Fiber, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeInboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
@@ -19,18 +18,6 @@ import { questionOperations, questionsAnswer, questionsAsk, questionsGet, questi
 import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
 import { viewsPlugin } from '../src/web-views.ts'
-
-/**
- * The producer asks for the Effect UI body (`version: 2`, proven mounted in apps/web/test/agent-loop-cards.effect.test.ts);
- * the same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves. Without the
- * declaration the loader hands the module the v1 API, as this headless test needs.
- */
-const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
-  entries.map(entry => {
-    if (entry.plugin !== 'agent-loop') return entry
-    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
-    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
-  })
 
 const exposureBase = definePlugin({
   id: 'exposure-base',
@@ -208,53 +195,14 @@ describe('questions (ask the user)', () => {
     ),
   )
 
-  it.live('the card under the questions.ask tool row finds its question by call id and answers it', () =>
+  it.live('the card under the questions.ask tool row is an Effect UI module (drawn in apps/web/test/agent-loop-cards.effect.test.ts)', () =>
     withQuestions({}, kernel =>
       Effect.gen(function* () {
-        const thread = yield* createThread(kernel)
-        // The model step message the agent loop posts before it runs the call.
-        yield* kernel
-          .invoke(messagesSend, {
-            thread: thread.id,
-            parts: [
-              {
-                _tag: 'ToolCall',
-                callId: 'call-7',
-                tool: 'questions_ask',
-                input: { question: '  Ship it today?  ', options: [{ label: 'Yes' }, { label: 'No' }] },
-              },
-            ],
-          })
-          .pipe(withInvocation({ ...agentIn(thread.id), correlationId: 'run-9/step:1:model' }))
-        const ready = yield* Deferred.make<void>()
-        const asking = yield* kernel
-          .invoke(questionsAsk, { question: 'Ship it today?', options: [{ label: 'Yes' }, { label: 'No' }] })
-          .pipe(withInvocation(agentIn(thread.id, 'run-9')), Effect.ensuring(Deferred.succeed(ready, undefined)), Effect.forkScoped)
-        yield* pendingOf(kernel)
-
         const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:questions.ask' })
         assert.deepStrictEqual(
-          entries.map(entry => entry.id),
-          ['questions.card'],
+          entries.map(entry => [entry.id, entry.source]),
+          [['questions.card', { _tag: 'Module', path: 'ui/question-card.js', version: 2 }]],
         )
-        const body = yield* PluginUiV1.load({
-          id: 'questions.card',
-          entries: asRolledBack(entries),
-          invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(alice)),
-        }).pipe(Effect.orDie)
-        const input = { threadId: thread.id, callId: 'call-7' }
-        const started = Option.getOrThrow(body?.init(input) ?? Option.none())
-        const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)
-        assert.deepNestedInclude(loaded, { 'question.question': 'Ship it today?', 'question.status': 'pending' })
-        const shown = Option.getOrThrow(body?.update(started.state, loaded, input) ?? Option.none())
-        const picked = Option.getOrThrow(body?.update(shown.state, { _tag: 'Toggled', label: 'Yes' }, input) ?? Option.none())
-        assert.deepNestedInclude(picked, { 'state.selected': ['Yes'] })
-        const sent = Option.getOrThrow(body?.update(picked.state, { _tag: 'Submitted' }, input) ?? Option.none())
-        const [answered] = yield* Effect.forEach(sent.commands, command => command.effect)
-        assert.deepNestedInclude(answered, { 'question.status': 'answered' })
-        assert.deepStrictEqual((yield* Fiber.join(asking)).selected, ['Yes'])
-        yield* Deferred.await(ready)
-        assert.strictEqual((yield* kernel.invoke(questionsGet, { threadId: thread.id, callId: 'call-7' })).status, 'answered')
       }),
     ),
   )

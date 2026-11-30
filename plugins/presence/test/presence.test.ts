@@ -1,8 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
@@ -13,7 +12,7 @@ import { makePresencePlugin, presenceChanged, presenceLeave, presenceList, prese
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 
@@ -75,10 +74,6 @@ const oneActiveRun = definePlugin({
   ]),
 })
 
-/** Runs one Command a chip returned; the visibility Command never resolves without a document, so each is run alone. */
-const runCommand = <A>(command: { readonly effect: Effect.Effect<A> } | undefined) =>
-  command === undefined ? Effect.die(new Error('the chip returned no command here')) : command.effect
-
 /** The `tools.exposed` base the mcp plugin provides, so the exposure marks load without it. */
 const exposureBase = definePlugin({
   id: 'exposure-base',
@@ -86,17 +81,6 @@ const exposureBase = definePlugin({
   operations: [toolsExposed],
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
 })
-
-/**
- * The producer asks for the Effect UI body (`version: 2`, mounted in apps/web/test/thread-header-slots.effect.test.ts);
- * the same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves and what this
- * headless test drives.
- */
-const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
-  entries.map(entry => {
-    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
-    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
-  })
 
 describe('presence leases', () => {
   it.effect('a heartbeat lists its watcher, a second watcher sees two, two tabs of one person count once, leave removes it', () =>
@@ -405,137 +389,15 @@ describe('presence.changed', () => {
   )
 })
 
-describe('watching chip (Foldkit module in the thread header)', () => {
-  it.live('is contributed to thread.header.actions, heartbeats presence.watch and shows the count the answer gives', () =>
+describe('watching chip (Effect UI module in the thread header, drawn in watching-ui.test.ts)', () => {
+  it.live('is contributed to thread.header.actions and asks for the Effect UI body', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([exposureBase, layoutPlugin(), makePresencePlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
-      assert.deepInclude(
-        entries.map(entry => ({ id: entry.id, plugin: entry.plugin })),
-        { id: 'presence.watching', plugin: 'presence' },
+      assert.deepNestedInclude(
+        entries.find(entry => entry.id === 'presence.watching'),
+        { plugin: 'presence', slot: 'thread.header.actions', 'source.version': 2 },
       )
-      const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
-      const fakeView = {
-        thread: 't1',
-        watching: 3,
-        heartbeatMillis: 7_000,
-        ttlMillis: 30_000,
-        joined: false,
-        self: { participant: 'alice', session: 'web-x' },
-        watchers: ['alice', 'bob', 'run:r1'].map(participant => ({
-          participant,
-          kind: participant.startsWith('run:') ? 'agent' : 'human',
-          via: 'web',
-          session: 's',
-          name: null,
-          runId: null,
-          source: 'lease',
-          since: 0,
-          seenAt: 0,
-          ageMillis: 0,
-          stale: false,
-        })),
-      }
-      const body = yield* PluginUiV1.load({
-        id: 'presence.watching',
-        entries: asRolledBack(entries),
-        invoke: (operation, input) => kernel.invoke(operation, input),
-        invokeById: (operation, input) => {
-          calls.push({ operation, input })
-          return Effect.succeed(fakeView)
-        },
-      }).pipe(Effect.orDie)
-      assert.isDefined(body)
-      const started = Option.getOrThrow(body?.init({ threadId: 't1' }) ?? Option.none())
-      assert.deepInclude(started.state, { open: false, view: null, error: null })
-      const seen = yield* runCommand(started.commands[0])
-      assert.deepStrictEqual(calls[0]?.operation, 'presence.watch')
-      assert.deepInclude(calls[0]?.input, { thread: 't1', via: 'web' })
-      const shown = Option.getOrThrow(body?.update(started.state, seen, { threadId: 't1' }) ?? Option.none())
-      assert.deepNestedInclude(shown, { 'state.view.watching': 3 })
-      assert.lengthOf(shown.commands, 1, 'the next heartbeat is scheduled')
-      assert.strictEqual(shown.commands[0]?.name, 'PresenceWatch')
-      assert.isTrue(Option.isNone(body?.update(shown.state, { _tag: 'Seen', view: 3 }, { threadId: 't1' }) ?? Option.none()), 'a foreign message is refused')
-
-      const offline = yield* PluginUiV1.load({
-        id: 'presence.watching',
-        entries: asRolledBack(entries),
-        invoke: (operation, input) => (operation.id === 'ui.module' ? kernel.invoke(operation, input) : Effect.fail(new Error('connection lost'))),
-      }).pipe(Effect.orDie)
-      const first = Option.getOrThrow(offline?.init({ threadId: 't1' }) ?? Option.none())
-      const failed = yield* runCommand(first.commands[0])
-      assert.deepStrictEqual(failed, { _tag: 'Failed', error: 'connection lost. Reopen the thread to retry.' })
-    }).pipe(Effect.scoped, Effect.provide(database)),
-  )
-
-  it.live('leaves when the tab is hidden or the page unloads and watches again when it is shown', () =>
-    Effect.gen(function* () {
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin(), makePresencePlugin()])
-      const entries = yield* kernel.invoke(uiContributions, {})
-      const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
-      const body = yield* PluginUiV1.load({
-        id: 'presence.watching',
-        entries: asRolledBack(entries),
-        invoke: (operation, input) => kernel.invoke(operation, input),
-        // The real plugin answers through its operations, as the page would over the transport.
-        invokeById: (operation, input) => {
-          calls.push({ operation, input })
-          return kernel.invokeEncoded(operation, input).pipe(withInvocation(alice))
-        },
-      }).pipe(Effect.orDie)
-      const input = { threadId: 't1' }
-      const started = Option.getOrThrow(body?.init(input) ?? Option.none())
-      assert.deepStrictEqual(
-        started.commands.map(command => command.name),
-        ['PresenceWatch', 'PresenceAwaitVisibility'],
-      )
-      const seen = yield* runCommand(started.commands[0])
-      const shown = Option.getOrThrow(body?.update(started.state, seen, input) ?? Option.none())
-      assert.strictEqual((yield* kernel.invoke(presenceList, { thread: 't1' })).watching, 1)
-
-      // The visibility command resolves from the document's own events.
-      const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
-      const previous = Object.getOwnPropertyDescriptor(globalThis, 'document')
-      Object.defineProperty(globalThis, 'document', { value: page, configurable: true })
-      const hiddenMessage = yield* Effect.gen(function* () {
-        const waiting = yield* Effect.forkChild(runCommand(started.commands[1]), { startImmediately: true })
-        page.visibilityState = 'hidden'
-        page.dispatchEvent(new Event('visibilitychange'))
-        return yield* Fiber.join(waiting)
-      }).pipe(
-        Effect.ensuring(
-          Effect.sync(() =>
-            previous === undefined ? Reflect.deleteProperty(globalThis, 'document') : Object.defineProperty(globalThis, 'document', previous),
-          ),
-        ),
-      )
-      assert.deepStrictEqual(hiddenMessage, { _tag: 'Hidden' })
-
-      const hidden = Option.getOrThrow(body?.update(shown.state, hiddenMessage, input) ?? Option.none())
-      assert.nestedPropertyVal(hidden, 'state.hidden', true)
-      assert.deepStrictEqual(
-        hidden.commands.map(command => command.name),
-        ['PresenceLeave', 'PresenceAwaitVisibility'],
-      )
-      yield* runCommand(hidden.commands[0])
-      assert.deepInclude(calls.at(-1), { operation: 'presence.leave' })
-      assert.strictEqual((yield* kernel.invoke(presenceList, { thread: 't1' })).watching, 0, 'hiding the tab left at once')
-
-      const late = Option.getOrThrow(body?.update(hidden.state, seen, input) ?? Option.none())
-      assert.deepStrictEqual(
-        late.commands.map(command => command.name),
-        ['PresenceLeave'],
-        'a heartbeat landing after hide leaves again and schedules none',
-      )
-
-      const back = Option.getOrThrow(body?.update(hidden.state, { _tag: 'Shown' }, input) ?? Option.none())
-      assert.nestedPropertyVal(back, 'state.hidden', false)
-      assert.deepStrictEqual(
-        back.commands.map(command => command.name),
-        ['PresenceWatch', 'PresenceAwaitVisibility'],
-      )
-      yield* runCommand(back.commands[0])
-      assert.strictEqual((yield* kernel.invoke(presenceList, { thread: 't1' })).watching, 1, 'showing the tab watched again')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 

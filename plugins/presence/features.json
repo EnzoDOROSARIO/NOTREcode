@@ -47,13 +47,13 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/presence/test/presence.test.ts",
-          "test": "is contributed to thread.header.actions, heartbeats presence.watch and shows the count the answer gives"
+          "file": "plugins/presence/test/watching-ui.test.ts",
+          "test": "heartbeats presence.watch for its thread and shows the count the answer gives"
         },
         {
           "kind": "unit",
-          "file": "plugins/presence/test/presence.test.ts",
-          "test": "leaves when the tab is hidden or the page unloads and watches again when it is shown"
+          "file": "plugins/presence/test/watching-ui.test.ts",
+          "test": "leaves when the tab is hidden and watches again when it is shown"
         },
         {
           "kind": "screenshot",

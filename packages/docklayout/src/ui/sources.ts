@@ -8,15 +8,14 @@ import { PluginUrl } from '@maocode/web-plugin/url'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { type UiContribution, uiModule, UiModuleUnavailable } from '../contracts.ts'
 import type { Invoke } from '../store.ts'
-import type { PluginUiApi, V1Body as HostedBody } from '../v1.ts'
 import type { Body, Registry } from './body.ts'
 
 /**
  * How plugin UI reaches the layout (`plans/work/effect-ui-phase4.md` §6): a `Builtin`
  * resolves from the page's own lazy imports, a `Module` is read with `ui.module` and imported, an `Island` comes from
  * the page's generated loader, and a `Frame` is a sandboxed iframe that reaches the kernel only through `postMessage`.
- * Every one becomes a v2 `Body` the layout draws as a child component. A `Module` that does not declare `version: 2` is
- * the v1 deprecation window: the page's v1 host, loaded only for such a module, turns its `api.hosted` body into one.
+ * Every one becomes a `Body` the layout draws as a child component. A `Module` that does not declare `version: 2` is on
+ * the removed v1 plugin UI API and is refused when it loads, before the page reads it.
  */
 
 /** What `api.toast` shows: one line the page keeps on screen for a few seconds (one toast at a time). */
@@ -24,7 +23,7 @@ interface PluginToastInput {
   readonly message: string
 }
 
-/** What both plugin UI API versions hand a module's factory. */
+/** What every plugin UI module's factory and frame call reaches the kernel with. */
 export interface PluginSharedApi {
   readonly Schema: typeof Schema
   readonly Effect: typeof Effect
@@ -35,25 +34,12 @@ export interface PluginSharedApi {
   readonly toast: (input: PluginToastInput) => void
 }
 
-/** What a `Module` body declaring `version: 2` receives: the shared API and the Effect UI namespaces it draws with. */
+/** What a `Module` body receives: the shared API and the Effect UI namespaces it draws with. */
 type PluginUiApiV2 = PluginSharedApi & PluginModuleApiV2
 
-/**
- * The v1 compatibility host (`plans/work/effect-ui-phase4.md` §2): the v1 API a module's factory receives, and the
- * body that draws its `api.hosted` answer. Only this host holds Foldkit, so the page imports it lazily.
- */
-interface PluginV1Host {
-  readonly api: (shared: PluginSharedApi) => PluginUiApi
-  readonly host: (body: HostedBody<never>) => Body<IslandParams>
-}
-
-/**
- * The page's half of the plugin UI API: Effect UI's namespaces for a v2 module, and the v1 host for a module that
- * still answers `api.hosted`. Both load on first use.
- */
+/** The page's half of the plugin UI API: Effect UI's namespaces for a module, loaded on first use. */
 export interface PluginEffectUi {
   readonly load: () => Promise<PluginModuleEffectUi>
-  readonly v1: () => Promise<PluginV1Host>
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
@@ -86,18 +72,8 @@ const sharedApi = (options: {
   toast: options.toast ?? (() => undefined),
 })
 
-const isHostedBody = (value: unknown): value is HostedBody<never> =>
-  typeof value === 'object' &&
-  value !== null &&
-  'init' in value &&
-  'update' in value &&
-  'view' in value &&
-  typeof value.init === 'function' &&
-  typeof value.update === 'function' &&
-  typeof value.view === 'function'
-
 /**
- * What a v2 module answers with: an Effect UI component and the events it emits. A module imported from a `data:` URL
+ * What a module answers with: an Effect UI component and the events it emits. A module imported from a `data:` URL
  * holds no service tag of its own, so the only one it can ask for is the page's `IslandParams` (`api.params`).
  */
 const isIslandModule = (value: unknown): value is IslandModule<unknown, IslandParams> =>
@@ -135,41 +111,25 @@ const islandBody = <R>(options: { readonly id: string; readonly island: IslandMo
   return { component: options.island.component.pipe(Component.provide([withUrl])), events: options.island.events }
 }
 
-/**
- * Imports a plugin module from its source text and builds its body: a v2 module's `{ component, events }` is the body,
- * a v1 module's `api.hosted` body is drawn by the page's v1 host.
- */
-const importModuleBody = async (
-  options: { readonly source: string; readonly name: string } & (
-    | { readonly version: 2; readonly api: PluginUiApiV2 }
-    | { readonly version: 1; readonly api: PluginUiApi; readonly host: PluginV1Host['host'] }
-  ),
-): Promise<Body<IslandParams>> => {
+/** Imports a plugin module from its source text: its default export's `{ component, events }` is the body. */
+const importModuleBody = async (options: { readonly source: string; readonly name: string; readonly api: PluginUiApiV2 }): Promise<Body<IslandParams>> => {
   const module: unknown = await import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(options.source)}`)
   if (typeof module !== 'object' || module === null || !('default' in module) || typeof module.default !== 'function')
     throw new UiModuleUnavailable({
       message: `${options.name} has no default export`,
-      hint: 'Export a default function that takes the plugin UI API and returns api.hosted({...}), then rebuild the plugin.',
+      hint: 'Export a default function that takes the plugin UI API and returns { component, events }, then rebuild the plugin.',
     })
   const answer: unknown = module.default(options.api)
-  if (options.version === 2) {
-    if (isIslandModule(answer)) return answer
-    throw new UiModuleUnavailable({
-      message: `${options.name}'s default export did not return an Effect UI island`,
-      hint: 'Return { component, events } — an Effect UI component and its events schema — from the default export, then rebuild the plugin.',
-    })
-  }
-  if (isHostedBody(answer)) return options.host(answer)
-  if (isIslandModule(answer))
-    throw new UiModuleUnavailable({
-      message: `${options.name} answers with an Effect UI island, and this page hosts none`,
-      hint: 'Update the web app, or return api.hosted({...}) when api.version is not 2, then rebuild the plugin.',
-    })
+  if (isIslandModule(answer)) return answer
   throw new UiModuleUnavailable({
-    message: `${options.name}'s default export did not return a hosted body`,
-    hint: 'Return api.hosted({ State, Message, Input, init, update, render }) from the default export, then rebuild the plugin.',
+    message: `${options.name}'s default export did not return an Effect UI island`,
+    hint: 'Return { component, events } — an Effect UI component and its events schema — from the default export, then rebuild the plugin.',
   })
 }
+
+/** Why a `Module` without `version: 2` does not load, and how its author moves it to the plugin UI API. */
+const v1Refusal = (options: { readonly plugin: string; readonly name: string }) =>
+  `The plugin ${options.plugin}'s UI module ${options.name} uses the removed v1 plugin UI API and no longer loads: declare version: 2 on its Module source and return { component, events } from its default export (docs/guide/plugin-author.md §4b), then rebuild the plugin.`
 
 /** Whether a frame may call `operation`: an exact id or a `prefix.*` grant. */
 const granted = (allowed: ReadonlyArray<string>, operation: string) =>
@@ -346,7 +306,7 @@ const registerContributions = <R>(options: {
   readonly builtins: Readonly<Record<string, () => Promise<Body<R | IslandParams>>>>
   /** The plugin components the page bundles (its generated loader), by module specifier. */
   readonly island?: (entry: { readonly id: string; readonly module: string; readonly panel: boolean }) => Promise<IslandModule<unknown, R | IslandParams>>
-  /** Effect UI's namespaces and the v1 host; absent on a page without them. */
+  /** Effect UI's namespaces; absent on a page without them. */
   readonly effectUi?: PluginEffectUi
   readonly invoke: Invoke
   /** Calls by id over the transport, for plugin modules and frames (see `invokeById`). */
@@ -381,19 +341,12 @@ const registerContributions = <R>(options: {
       case 'Module': {
         const name = `${entry.plugin}/${source.path}`
         const effectUi = options.effectUi
-        if (source.version !== 2) {
-          if (effectUi === undefined)
-            return Promise.reject(new Error(`this page cannot host the v1 module ${name}: update the web app, or move the module to version 2`))
-          return Promise.all([read(entry.plugin, source.path), effectUi.v1()]).then(([text, v1]) =>
-            importModuleBody({ source: text, name, version: 1, api: v1.api(shared), host: v1.host }),
-          )
-        }
-        // A module that wants the v2 API cannot run on a page without Effect UI, and reading the file first would only
-        // report it as a broken body: refuse here, naming the entry and the upgrade.
-        if (effectUi === undefined)
-          return Promise.reject(new Error(`this page cannot host the version 2 module ${name}: update the web app, or ship the module's v1 api.hosted body`))
+        if (source.version !== 2) return Promise.reject(new Error(v1Refusal({ plugin: entry.plugin, name })))
+        // Reading the file on a page without Effect UI would only report it as a broken body: refuse here, naming the
+        // entry and the upgrade.
+        if (effectUi === undefined) return Promise.reject(new Error(`this page cannot host the module ${name}: update the web app`))
         return Promise.all([read(entry.plugin, source.path), effectUi.load()]).then(([text, namespaces]) =>
-          importModuleBody({ source: text, name, version: 2, api: { ...shared, version: 2, ...namespaces } }).then(island =>
+          importModuleBody({ source: text, name, api: { ...shared, version: 2, ...namespaces } }).then(island =>
             islandBody({ id: entry.id, island, search }),
           ),
         )

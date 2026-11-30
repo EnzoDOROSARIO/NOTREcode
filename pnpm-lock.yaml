@@ -2224,6 +2224,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/agent-presets:
     dependencies:
@@ -2453,6 +2456,13 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/artifacts/test:
     devDependencies:
@@ -4698,6 +4708,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/pr-steward:
     dependencies:
@@ -4761,6 +4774,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/presence/test:
     devDependencies:
@@ -4886,12 +4903,18 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
       '@maocode/workspace-jj':
         specifier: workspace:*
         version: link:../workspace-jj
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/prompt-stash:
     dependencies:
@@ -5223,6 +5246,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/server-clients/test:
     devDependencies:

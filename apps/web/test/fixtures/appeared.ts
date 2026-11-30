@@ -1,12 +1,13 @@
 import { Effect } from 'effect'
 
 /**
- * Resolves once `element` holds a node matching `selector` (and showing `text`, when given): an island's Commands answer
+ * Resolves once `element` holds a node matching `selector` (and showing `text`, or text it matches, when given): an island's Commands answer
  * on their own fiber, so a test waits on the DOM change itself rather than on a timer.
  */
-export const appeared = (element: Element, selector: string, text?: string) =>
+export const appeared = (element: Element, selector: string, text?: string | RegExp) =>
   Effect.callback<Element>(resume => {
-    const find = () => [...element.querySelectorAll(selector)].find(node => text === undefined || node.textContent === text) ?? null
+    const shows = (node: Element) => (text === undefined ? true : typeof text === 'string' ? node.textContent === text : text.test(node.textContent ?? ''))
+    const find = () => [...element.querySelectorAll(selector)].find(shows) ?? null
     const found = find()
     if (found !== null) return resume(Effect.succeed(found))
     const observer = new MutationObserver(() => {

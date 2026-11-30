@@ -32,6 +32,7 @@
   },
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*",
-    "@maocode/threads": "workspace:*"
+    "@maocode/threads": "workspace:*",
+    "happy-dom": "catalog:"
   }
 }

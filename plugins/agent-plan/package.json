@@ -19,7 +19,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:"
+    "@effect/platform-node": "catalog:",
+    "happy-dom": "catalog:"
   },
   "maocode": {
     "id": "agent-plan",

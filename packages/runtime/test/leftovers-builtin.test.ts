@@ -1,27 +1,23 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type UiContribution, uiContributions, uiModule } from '@maocode/docklayout/contracts'
-import { PluginUiV1 } from '@maocode/docklayout/v1'
+import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { Kernel } from '@maocode/kernel'
+import { leftoversList } from '@maocode/leftovers/contracts'
 import { toolsExposed } from '@maocode/mcp/contracts'
-import { Effect, Layer, Option } from 'effect'
+import { Effect, Layer } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
 
-/** The section asks for the Effect UI body; this file drives the v1 body the module still answers on an older page. */
-const asRolledBack = (entry: UiContribution): UiContribution =>
-  entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
-
 /**
- * The leftovers built-in's channels: the exposure the mcp seam gets, the Settings section the layout serves, and the
- * section's page module calling `leftovers.list`. The plugin package holds the operation and its UI folder; the wiring
+ * The leftovers built-in's channels: the exposure the mcp seam gets, the Settings section the layout serves (drawn in
+ * `plugins/leftovers/test/leftovers-ui-v2.test.ts`), and the preview `leftovers.list` it reads. The plugin package holds the operation and its UI folder; the wiring
  * lives in the runtime because `@maocode/leftovers` is depended on by the runs plugin.
  */
 describe('the leftovers built-in', () => {
   it.live(
-    'exposes the preview and the removal, serves its Settings section, and the section loads the preview',
+    'exposes the preview and the removal, serves its Settings section, and answers the preview the section reads',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -56,20 +52,11 @@ describe('the leftovers built-in', () => {
             assert.strictEqual(page.contentType, 'text/javascript')
             assert.include(page.source, 'export default')
 
-            const body = yield* PluginUiV1.load({
-              id: 'leftovers.settings',
-              entries: sections.filter(entry => entry.id === 'leftovers.settings').map(asRolledBack),
-              invoke: (operation, input) => kernel.invoke(operation, input),
-            }).pipe(Effect.orDie)
-            const started = Option.getOrThrow(body?.init({}) ?? Option.none())
-            const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)
-            assert.deepInclude(loaded, { _tag: 'Loaded' })
             // The ownership ledger and the runs and artifacts built-ins are on by default: their kinds answer `ok` (the
             // ledger has no record of this run), the others `unavailable`.
-            const report = JSON.parse(JSON.stringify(loaded))
-            assert.lengthOf(report.report.kinds, 6)
+            const report = yield* kernel.invoke(leftoversList, {})
             assert.deepStrictEqual(
-              report.report.kinds.map((kind: { readonly kind: string }) => kind.kind),
+              report.kinds.map(kind => kind.kind),
               ['process', 'workspace', 'jj-workspace', 'run', 'artifact', 'owned'],
             )
           }),

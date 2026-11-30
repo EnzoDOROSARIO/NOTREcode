@@ -1,12 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { node } from '@maocode/storage-sqlite/node'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import type { PlanItem } from '../src/contracts.ts'
 import { agentPlanPlugin, todosGet, todosWrite } from '../src/index.ts'
@@ -31,17 +30,6 @@ const exposureBase = definePlugin({
   operations: [toolsExposed],
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
 })
-
-/**
- * The producer asks for the Effect UI body (`version: 2`, mounted in apps/web/test/agent-plan-chip.effect.test.ts); the
- * same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves and what this
- * headless test drives.
- */
-const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
-  entries.map(entry => {
-    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
-    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
-  })
 
 describe('plan progress (ported from @dshfiles/agent-plan)', () => {
   it('times each step from the writes that started and finished it and points at the active step', () => {
@@ -146,53 +134,18 @@ describe('todos operations', () => {
   })
 })
 
-describe('pinned step (Foldkit module in the thread header)', () => {
-  it.live('is contributed to thread.header.actions, loads the thread’s plan when it starts and reloads when opened', () =>
+describe('pinned step (Effect UI module in the thread header, drawn in pinned-step-ui.test.ts)', () => {
+  it.live('is contributed to thread.header.actions and asks for the Effect UI body', () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
-      yield* Effect.gen(function* () {
+      const entries = yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin()])
-        yield* kernel.invoke(todosWrite, { threadId: 't1', todos: [item('Read', 'completed'), item('Fix the rounding bug', 'in_progress')] })
-        const entries = yield* kernel.invoke(uiContributions, {})
-        assert.deepInclude(
-          entries.map(entry => ({ id: entry.id, plugin: entry.plugin })),
-          { id: 'agent-plan.pinned-step', plugin: 'agent-plan' },
-        )
-        const body = yield* PluginUiV1.load({
-          id: 'agent-plan.pinned-step',
-          entries: asRolledBack(entries),
-          invoke: (operation, input) => kernel.invoke(operation, input),
-        }).pipe(Effect.orDie)
-        assert.isDefined(body)
-        const started = Option.getOrThrow(body?.init({ threadId: 't1' }) ?? Option.none())
-        assert.deepStrictEqual(started.state, { open: false, plan: null, error: null })
-        const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)
-        assert.deepInclude(loaded, { _tag: 'Loaded' })
-        const shown = Option.getOrThrow(body?.update(started.state, loaded, { threadId: 't1' }) ?? Option.none())
-        assert.deepNestedInclude(shown, { 'state.plan.label': 'Step 2 of 2', 'state.plan.current': 2 })
-
-        const opened = Option.getOrThrow(body?.update(shown.state, { _tag: 'Toggled' }, { threadId: 't1' }) ?? Option.none())
-        assert.nestedPropertyVal(opened, 'state.open', true)
-        assert.lengthOf(opened.commands, 1, 'opening reloads the plan')
-        assert.isTrue(
-          Option.isNone(body?.update(shown.state, { _tag: 'Loaded', plan: 3 }, { threadId: 't1' }) ?? Option.none()),
-          'a foreign message is refused',
-        )
-
-        // A thread with no plan answers an empty plan; a failing call becomes a Failed message with a recovery step.
-        const other = Option.getOrThrow(body?.init({ threadId: 't2' }) ?? Option.none())
-        const [none] = yield* Effect.forEach(other.commands, command => command.effect)
-        assert.deepInclude(none, { _tag: 'Loaded' })
-        const offlineBody = yield* PluginUiV1.load({
-          id: 'agent-plan.pinned-step',
-          entries: asRolledBack(entries),
-          // The page lost its server: ui.module still answers (cached here), every other call fails.
-          invoke: (operation, input) => (operation.id === 'ui.module' ? kernel.invoke(operation, input) : Effect.fail(new Error('connection lost'))),
-        }).pipe(Effect.orDie)
-        const broken = Option.getOrThrow(offlineBody?.init({ threadId: 't1' }) ?? Option.none())
-        const [failed] = yield* Effect.forEach(broken.commands, command => command.effect)
-        assert.deepStrictEqual(failed, { _tag: 'Failed', error: 'connection lost. Retry by opening the plan again.' })
+        return yield* kernel.invoke(uiContributions, {})
       }).pipe(Effect.provide(node({ filename })))
+      assert.deepNestedInclude(
+        entries.find(entry => entry.id === 'agent-plan.pinned-step'),
+        { plugin: 'agent-plan', slot: 'thread.header.actions', 'source.version': 2 },
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

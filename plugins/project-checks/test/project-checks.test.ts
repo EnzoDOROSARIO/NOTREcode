@@ -1,18 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentStopCheck } from '@maocode/agent-loop/seams'
-import { agentRun } from '@maocode/agent-loop/contracts'
-import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
-import { messagesList, threadsCreate } from '@maocode/threads/contracts'
+import { threadsCreate } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { workspacesRevision } from '@maocode/workspace-jj/contracts'
-import { Effect, FileSystem, Option, Path, Ref, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CheckRun, type CheckDefinition } from '../src/contracts.ts'
 import { checksDone, checksGet, checksList, checksRun, checksRuns, operations, projectChecksPlugin, ProjectChecksOptions } from '../src/index.ts'
@@ -162,37 +160,6 @@ const withChecks = <A, E, const P extends ReadonlyArray<Plugin<any>> = readonly 
       return yield* body({ kernel, root, revision })
     }).pipe(Effect.provide(node({ filename: path.join(root, 'checks.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
-
-/** Stands for the agent loop's `agent.run`: records the thread a turn was asked for and returns a running run. */
-const turnOutput: typeof agentRun.output.Type = { runId: 'r1', started: true, state: 'running' }
-const turnFixture = (turns: Ref.Ref<ReadonlyArray<string>>) =>
-  definePlugin({
-    id: 'turn-fixture',
-    version: '1.0.0',
-    operations: [agentRun],
-    setup: Effect.succeed([
-      contribute(agentRun).impl({
-        name: 'fixture',
-        strength: 'default',
-        run: input =>
-          Effect.as(
-            Ref.update(turns, seen => [...seen, input.threadId]),
-            turnOutput,
-          ),
-      }),
-    ]),
-  })
-
-/**
- * The producer asks for the Effect UI body (`version: 2`, mounted in apps/web/test/checks-card.effect.test.ts); the
- * same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves and what this
- * headless test drives.
- */
-const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
-  entries.map(entry => {
-    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
-    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
-  })
 
 describe('test report (adapted from @dshfiles/test-runs)', () => {
   it('reads the tallies and each failure with its message and location', () => {
@@ -466,77 +433,16 @@ describe('checks operations', () => {
     ),
   )
 
-  it.live('the results card is contributed to timeline.card:checks.run and loads the receipt of its tool call', () =>
+  it.live('the results card is contributed to timeline.card:checks.run as an Effect UI module (drawn in results-card-ui.test.ts)', () =>
     withChecks({ checks: [sh('test', `printf '%s\\n' "$1"; exit 1`, {}, vitestFailure)] }, ({ kernel }) =>
       Effect.gen(function* () {
         const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:checks.run' })
         assert.deepStrictEqual(
-          entries.map(entry => entry.id),
-          ['project-checks.results-card'],
+          entries.map(entry => [entry.id, entry.source]),
+          [['project-checks.results-card', { _tag: 'Module', path: 'ui/results-card.js', version: 2 }]],
         )
-        const body = yield* PluginUiV1.load({
-          id: 'project-checks.results-card',
-          entries: asRolledBack(entries),
-          invoke: (operation, input) => kernel.invoke(operation, input),
-        }).pipe(Effect.orDie)
-        const receipt: CheckRun = yield* kernel.invoke(checksRun, { threadId: 't5' })
-        const input = { threadId: 't5', callId: 'call-1' }
-        const started = Option.getOrThrow(body?.init(input) ?? Option.none())
-        const [failed] = yield* Effect.forEach(started.commands, command => command.effect)
-        assert.deepInclude(failed, { _tag: 'Failed' }, 'no thread message carries call-1, so the card says what to do')
-        const loaded = Option.getOrThrow(body?.update(started.state, { _tag: 'Loaded', receipt }, input) ?? Option.none())
-        assert.nestedPropertyVal(loaded, 'state.receipt.status', 'failed')
-        const rerun = Option.getOrThrow(body?.update(loaded.state, { _tag: 'RanAgain' }, input) ?? Option.none())
-        assert.deepNestedInclude(rerun, { 'state.busy': true })
-        const [again] = yield* Effect.forEach(rerun.commands, command => command.effect)
-        assert.deepInclude(again, { _tag: 'Loaded' })
       }),
     ),
-  )
-
-  it.live('Ask to fix posts the failure with its diff and excerpt to the thread and starts a turn', () =>
-    Effect.gen(function* () {
-      const turns = yield* Ref.make<ReadonlyArray<string>>([])
-      return yield* withChecks(
-        { checks: [sh('test', `printf '%s\\n' "$1"; exit 1`, { label: 'Unit tests' }, vitestDefault)] },
-        ({ kernel }) =>
-          Effect.gen(function* () {
-            const thread = yield* kernel.invoke(threadsCreate, { title: 'Ask to fix' })
-            const receipt = yield* kernel.invoke(checksRun, { threadId: thread.id })
-            const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:checks.run' })
-            const body = yield* PluginUiV1.load({
-              id: 'project-checks.results-card',
-              entries: asRolledBack(entries),
-              invoke: (operation, input) => kernel.invoke(operation, input),
-            }).pipe(Effect.orDie)
-            const input = { threadId: thread.id, callId: 'call-1' }
-            const started = Option.getOrThrow(body?.init(input) ?? Option.none())
-            const loaded = Option.getOrThrow(body?.update(started.state, { _tag: 'Loaded', receipt }, input) ?? Option.none())
-            const asked = Option.getOrThrow(body?.update(loaded.state, { _tag: 'AskedToFix', checkId: 'test', index: 0 }, input) ?? Option.none())
-            assert.strictEqual(asked.commands?.length, 1)
-            const [answer] = yield* Effect.forEach(asked.commands ?? [], command => command.effect)
-            assert.deepInclude(answer, { _tag: 'Asked', key: 'test:0' })
-
-            const page = yield* kernel.invoke(messagesList, { thread: thread.id })
-            const text = page.messages
-              .flatMap(message => message.parts)
-              .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
-              .join('\n')
-            assert.include(text, 'src/cart/pricing.test.ts')
-            assert.include(text, 'applies a coupon only once')
-            assert.include(text, '-   "discount": 420')
-            assert.include(text, '+   "discount": 840')
-            assert.include(text, '9|')
-            assert.include(text, 'checks_run')
-            assert.deepStrictEqual(yield* Ref.get(turns), [thread.id], 'one turn started on the thread')
-
-            const twice = Option.getOrThrow(body?.update(asked.state, { _tag: 'AskedToFix', checkId: 'test', index: 0 }, input) ?? Option.none())
-            assert.deepStrictEqual(twice.commands ?? [], [], 'no second post while the first is asking')
-          }),
-        threadsPlugin,
-        turnFixture(turns),
-      )
-    }),
   )
 
   it.live(

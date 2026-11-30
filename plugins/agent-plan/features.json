@@ -43,8 +43,8 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/agent-plan/test/agent-plan.test.ts",
-          "test": "is contributed to thread.header.actions, loads the thread’s plan when it starts and reloads when opened"
+          "file": "plugins/agent-plan/test/pinned-step-ui.test.ts",
+          "test": "loads the thread’s plan when it starts, reloads it when opened, and pins nothing for a thread without one"
         },
         {
           "kind": "unit",
