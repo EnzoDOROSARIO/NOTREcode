@@ -123,6 +123,25 @@ describe("a user's own commit trailers", () => {
   )
 
   it.live(
+    'keep a valid trailer paragraph when the user template ends in a newline, as the jj helpers do',
+    () =>
+      Effect.gen(function* () {
+        const repo = yield* initRepo
+        const config = yield* userJjConfig(
+          '[user]\nname = "Trailer User"\nemail = "trailer@maocode.test"\n\n[templates]\ncommit_trailers = "format_signed_off_by_trailer(self)"\n',
+        )
+        const kernel = yield* trailerKernel()
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'tr1', project: repo.root }).pipe(withInvocation(asThread('tr1')))
+        yield* withProcessEnv({ JJ_CONFIG: config, MAOCODE_NO_TRAILERS: undefined })(
+          shell({ kernel, command: 'echo work > note.txt && jj commit -m "feat: a shell commit"' }),
+        )
+        const description = yield* repo.jj.text(['log', '--no-graph', '-r', '@-', '-T', 'description'], { cwd: workspace.path })
+        assert.include(description, 'Signed-off-by: Trailer User <trailer@maocode.test>\n' + trailer, 'both trailers form one paragraph')
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
     'leave the thread trailer alone when the user set none',
     () =>
       Effect.gen(function* () {
