@@ -10,8 +10,15 @@ import { Schema } from 'effect'
  * reads which items can start now and why the others wait (`backlog.ready`).
  */
 
-/** One column of the board: its id is the status an item carries. */
-const Column = Schema.Struct({ id: Schema.String, name: Schema.String })
+/**
+ * One column of the board: its id is the status an item carries, and its category what finishing there means — the same
+ * pair `backlog.list` answers from the board rules, so a column named anything at all still says whether it is Done.
+ */
+const Column = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  category: Schema.Literals(['backlog', 'todo', 'doing', 'review', 'done', 'dropped']),
+})
 
 const Claim = Schema.Struct({ holder: Schema.Struct({ id: Schema.String }), until: Schema.Int })
 
@@ -111,16 +118,21 @@ const neighbour = (row: ScreenRow, delta: -1 | 1) => {
 }
 
 /**
- * The items waiting on one item, read in one pass like `backlog.ready` reads them: its own `depends-on` links, and every
- * item whose `blocks` link names it. A target this board does not hold is left out, so a row never names an item that is
- * gone.
+ * The items each row waits on, read the way `backlog.ready` reads them: its own `depends-on` links, and every item whose
+ * `blocks` link names it — one link written from both ends names the same waiter once, so a set gathers them. A target
+ * this board does not hold is left out, so a row never names an item that is gone, and so is a target in a Done-category
+ * column: a finished dependency holds nothing back. `Dropped` is not `Done`, so a dropped one still waits. The column's
+ * category, not its name, is what decides it.
  */
-const blockersOf = (items: ReadonlyArray<Schema.Schema.Type<typeof Item>>) => {
+const blockersOf = (columns: ReadonlyArray<Schema.Schema.Type<typeof Column>>, items: ReadonlyArray<Schema.Schema.Type<typeof Item>>) => {
   const holds = new Set(items.map(item => item.id))
-  const blockers = new Map<string, Array<string>>()
+  const statusOf = new Map(items.map(item => [item.id, item.status]))
+  const done = new Set(columns.filter(column => column.category === 'done').map(column => column.id))
+  const blockers = new Map<string, Set<string>>()
   const add = (waiter: string, awaited: string) => {
-    if (!holds.has(awaited)) return
-    blockers.set(waiter, [...(blockers.get(waiter) ?? []), awaited])
+    const status = statusOf.get(awaited)
+    if (!holds.has(awaited) || status === undefined || done.has(status)) return
+    blockers.set(waiter, (blockers.get(waiter) ?? new Set()).add(awaited))
   }
   for (const item of items)
     for (const link of item.links) {
@@ -155,14 +167,14 @@ const emptyRow = (column: Schema.Schema.Type<typeof Column>, columns: ReadonlyAr
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const board = ScreenSpecs.decode(Board, output)
   const columns = board.columns.map(column => column.id)
-  const blockers = blockersOf(board.items)
+  const blockers = blockersOf(board.columns, board.items)
   return board.columns.flatMap(column => {
     const items = board.items.filter(item => item.status === column.id)
     if (items.length === 0) return [emptyRow(column, columns)]
     return items.map((item): ScreenRow => ({
       key: item.id,
       label: item.title,
-      detail: detailOf(item, blockers.get(item.id) ?? []),
+      detail: detailOf(item, [...(blockers.get(item.id) ?? [])]),
       section: column.name,
       data: { id: item.id, status: item.status, columns },
     }))
