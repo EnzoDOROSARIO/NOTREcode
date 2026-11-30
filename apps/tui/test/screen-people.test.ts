@@ -133,6 +133,7 @@ describe('the people screen', () => {
         assert.include(fallback.text, 'librarian', 'the profile Enter opened is the row under the cursor')
         assert.include(fallback.text, 'its name is default name', 'the result says the name came from the default, in the list’s words')
         assert.notInclude(fallback.text, 'its name is default\n', 'never the stored code on its own')
+        yield* snapshot('people-default', fallback)
         yield* term.press('escape')
         yield* frameMatching(frames, seen => inScreen(seen, 4), 'the list after reading the default')
 

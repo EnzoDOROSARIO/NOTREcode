@@ -71,7 +71,7 @@ const readText = (output: Schema.Json): string => {
   return [
     `${profile.name} · ${profile.kind}`,
     `${profile.participant}${profile.installation === null ? ' · this installation' : ` · from ${profile.installation}`}`,
-    profile.nickname === null ? `no nickname · its name is ${profile.source}` : `you call it ${profile.nickname} · its own name is ${profile.defaultName}`,
+    profile.nickname === null ? `no nickname · its name is ${source(profile)}` : `you call it ${profile.nickname} · its own name is ${profile.defaultName}`,
     `initials ${profile.initials} · color ${profile.color} · ${profile.avatar === null ? 'no avatar' : `avatar ${profile.avatar.mediaType}`}`,
   ].join('\n')
 }
