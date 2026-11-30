@@ -7,7 +7,8 @@ export interface PlanCacheStats {
 
 /**
  * Least-recently-used map for keyed plans (scoped or matched contributions), so a long-lived server that sees many
- * threads × participants × match keys keeps a bounded set. `Map` keeps insertion order: a hit re-inserts its key.
+ * threads × participants × match keys keeps a bounded set. `Map` keeps insertion order, so a hit and a replacement
+ * both re-insert their key: only the oldest entry is ever evicted.
  */
 export interface PlanCache<V> {
   readonly get: (key: string) => V | undefined
@@ -30,6 +31,9 @@ export const makePlanCache: PlanCachePolicy = <V>(capacity: number): PlanCache<V
       return value
     },
     set: (key: string, value: V): void => {
+      // Delete first so a replacement takes the newest position, like a hit does: `Map.set` alone would keep the
+      // original insertion order and leave the refreshed plan as the next eviction victim.
+      entries.delete(key)
       entries.set(key, value)
       if (entries.size <= capacity) return
       const oldest = entries.keys().next()
