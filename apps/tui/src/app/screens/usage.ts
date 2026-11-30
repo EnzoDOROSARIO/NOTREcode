@@ -31,10 +31,19 @@ const UsageGroup = Schema.Struct({
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 const tokens = (count: number) => (count < 1_000 ? String(count) : `${(count / 1_000).toFixed(1)}k`)
 
-/** Cache reads as a share of the whole prompt, capped at 100: a CLI can report cached tokens outside the prompt. */
-const hitPercent = (group: Schema.Schema.Type<typeof UsageGroup>) => {
+/**
+ * Cache reads as a share of the whole prompt, capped at 100: a CLI can report cached tokens outside the prompt.
+ * `null` when no prompt tokens were reported at all: a share of nothing is not 0%, it is a number nobody measured.
+ */
+const hitPercent = (group: Schema.Schema.Type<typeof UsageGroup>): number | null => {
   const prompt = Math.max(group.inputTokens, group.cachedTokens)
-  return prompt === 0 ? 0 : Math.min(100, Math.round((group.cachedTokens / prompt) * 100))
+  return prompt === 0 ? null : Math.min(100, Math.round((group.cachedTokens / prompt) * 100))
+}
+
+/** The cache column: the share a measured prompt has, or the words that say its denominator is missing. */
+const cacheShare = (group: Schema.Schema.Type<typeof UsageGroup>) => {
+  const share = hitPercent(group)
+  return share === null ? 'no prompt tokens' : `${share}% cached`
 }
 
 /** One screen row's right column: it has about 47 columns at 80 wide, so the cache hit stays in the result view. */
@@ -43,7 +52,7 @@ const summary = (group: Schema.Schema.Type<typeof UsageGroup>) =>
 
 /** The same numbers in the wide result view, where the cache hit reads as a share of the prompt. */
 const detailed = (group: Schema.Schema.Type<typeof UsageGroup>) =>
-  `${group.calls} ${group.calls === 1 ? 'call' : 'calls'} · ${tokens(group.inputTokens)} in · ${tokens(group.outputTokens)} out · ${hitPercent(group)}% cached · ${dollars(group.costMicros)}${group.estimatedCalls === 0 ? '' : ` · ${group.estimatedCalls} estimated`}`
+  `${group.calls} ${group.calls === 1 ? 'call' : 'calls'} · ${tokens(group.inputTokens)} in · ${tokens(group.outputTokens)} out · ${cacheShare(group)} · ${dollars(group.costMicros)}${group.estimatedCalls === 0 ? '' : ` · ${group.estimatedCalls} estimated`}`
 
 const nameOf = (key: string | null, dimension: string) => key ?? `(no ${dimension})`
 
