@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
 import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop/contracts'
-import { runsList } from '@maocode/runs/contracts'
+import { type RunState, runsList, runsWatch } from '@maocode/runs/contracts'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -155,6 +155,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedNames: { profiles: Schema.Array(Profile) },
   /** The thread's most recent run, read when the view opens (a reload shows the run state it ended in). */
   ReceivedLastRun: { runId: Schema.String },
+  /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
+  RunSettled: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
   Interrupt: {},
   Interrupted: {},
@@ -641,6 +643,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       })
     case 'Interrupt':
       return model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId })] }
+    case 'RunSettled':
+      return message.runId === model.runId ? only({ ...model, busy: false, live: idleStep, approvalCallId: '' }) : only(model)
     case 'Interrupted':
       return only({ ...model, busy: false })
     case 'Failed':
@@ -697,6 +701,23 @@ const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, 
     ),
   )
 
+const settledRunStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
+
+/**
+ * An external CLI runtime publishes no `TurnFinished` on `agent.events`, so the run's own lifecycle is what ends the turn:
+ * without it the composer kept Stop and Steer after the answer landed.
+ */
+const watchRun = (runId: string, replay: boolean) =>
+  readStream(
+    replay,
+    `run:${runId}`,
+    Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
+      Stream.filter(entry => entry.event._tag === 'Lifecycle' && settledRunStates.includes(entry.event.state)),
+      Stream.map(() => ThreadViewMessage.RunSettled({ runId })),
+      Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
+    ),
+  )
+
 /** `prefix` keeps two panels' keys apart in one shell instance (a key may appear once per instance). */
 const subscriptions = <M>(
   model: ThreadViewModel,
@@ -712,6 +733,9 @@ const subscriptions = <M>(
         Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) => watchAgent(threadId, replay).pipe(Stream.map(wrap))),
         Subscription.make(`${prefix}lastRun`, model.threadId, threadId => readLastRun(threadId).pipe(Stream.map(wrap))),
       ]),
+  ...(model.busy && model.runId !== ''
+    ? [Subscription.make(`${prefix}run`, [model.runId, model.replay], ([runId, replay]) => watchRun(runId, replay).pipe(Stream.map(wrap)))]
+    : []),
   ...(model.busy
     ? []
     : [

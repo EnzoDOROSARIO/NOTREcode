@@ -133,6 +133,24 @@ describe('thread view messages', () => {
     const steered = send({ ...threadViewInitial('t1', 'Fix login'), busy: true, runId: 'run-1', draft: 'Also' }, { _tag: 'Submitted', correlationId })
     assert.deepInclude(argsOf(steered.commands[0]), { runId: 'run-1', correlationId })
   })
+
+  it('a run that settles without a TurnFinished (an external CLI runtime) still gives the composer Send back', () => {
+    const busy = {
+      ...threadViewInitial('t1', 'Fix login'),
+      busy: true,
+      runId: 'run-1',
+      approvalCallId: 'call-1',
+      live: { runId: 'run-1', step: 0, text: 'Working', calls: [] },
+    }
+    const keys = (model: ThreadViewModel) => ThreadViewPart.subscriptions(model, message => message).map(subscription => subscription.key.split(':')[0])
+    assert.include(keys(busy), 'run', 'a busy view follows its run')
+    assert.deepStrictEqual(send(busy, { _tag: 'RunSettled', runId: 'run-0' }).model, busy, 'another run settling changes nothing')
+    const settled = send(busy, { _tag: 'RunSettled', runId: 'run-1' }).model
+    assert.isFalse(settled.busy)
+    assert.strictEqual(settled.live.runId, '')
+    assert.strictEqual(settled.approvalCallId, '')
+    assert.notInclude(keys(settled), 'run', 'a settled view stops following the run')
+  })
 })
 
 const dot = { name: 'dot.png', mediaType: 'image/png', size: 70, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }
