@@ -1,6 +1,5 @@
-import { toolsList } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
-import { withCaller } from '../caller.ts'
+import { type Caller, withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output } from '../output.ts'
@@ -9,6 +8,30 @@ import { readInput } from '../stdin.ts'
 import { closestIds } from './ops.ts'
 
 const JsonValue = Schema.fromJsonString(Schema.Json)
+
+/**
+ * The catalog `tools.list` answers, as this command reads it: the ids it lists, and nothing else. `mao tool` asks the
+ * registry by id (`invokeEncoded`) instead of importing the MCP plugin's operation, so a build without that plugin still
+ * spells this command, and a runtime that answers another shape is named here rather than read as undefined.
+ */
+const ToolCatalog = Schema.Struct({ tools: Schema.Array(Schema.Struct({ operation: Schema.String })) })
+
+/** The operation ids `tools.list` lists: the one asked for, or every exposed id when `operations` is omitted. */
+const listedIds = (caller: Caller, operations?: ReadonlyArray<string>) =>
+  caller.invokeEncoded('tools.list', operations === undefined ? {} : { operations }).pipe(
+    Effect.flatMap(output =>
+      Schema.decodeUnknownEffect(ToolCatalog)(output).pipe(
+        Effect.mapError(() =>
+          cliErrors.failure(
+            'tools.list answered a shape this command does not know',
+            'Update the CLI so its contracts match the runtime, then retry.',
+            'invalid_value',
+          ),
+        ),
+      ),
+    ),
+    Effect.map(catalog => catalog.tools.map(tool => tool.operation)),
+  )
 
 /**
  * The arguments of `mao tool`: one JSON object (or `-` for stdin), or httpie-style pairs generated from the tool's
@@ -50,13 +73,9 @@ const call = (options: { readonly tool: string; readonly args: ReadonlyArray<str
   withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const catalog = yield* caller.invoke(toolsList, { operations: [options.tool] })
-      if (catalog.tools.length === 0) {
-        const all = yield* caller.invoke(toolsList, {})
-        const close = closestIds(
-          options.tool,
-          all.tools.map(tool => tool.operation),
-        )
+      const matched = yield* listedIds(caller, [options.tool])
+      if (matched.length === 0) {
+        const close = closestIds(options.tool, yield* listedIds(caller))
         return yield* cliErrors.failure(
           `${options.tool} is not an exposed tool`,
           `${close.length === 0 ? '' : `Did you mean ${close.join(', ')}? `}\`mao tools\` lists the exposed tools; \`mao ops run <id>\` calls any operation.`,
