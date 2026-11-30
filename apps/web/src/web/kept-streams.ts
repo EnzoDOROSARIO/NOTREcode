@@ -9,12 +9,12 @@ interface Running<A> {
 }
 
 /**
- * Live streams that outlive the Subscription reading them (plans/17 WB5). Foldkit-bundle lifts a collection's child
- * Subscriptions (every thread tab's `agent.events`, `messages.watch`) into one entry over all items, so opening or
- * closing a tab restarts every tab's streams; `agent.events` has no replay, and chunks sent in that gap were lost from
- * the live preview. Here each key's source runs once into a queue: a restarted Subscription reattaches to the same
- * queue and reads on from where the last one stopped, so nothing is dropped or delivered twice. A key nobody reads for
- * `grace` is stopped (its tab closed or moved to another thread).
+ * Live streams that outlive the Subscription reading them (plans/17 WB5). A tab hands the shell its streams as
+ * `Subscription.make(key, [threadId, opened, replay], …)`: when one of those values changes — the thread reopened, the
+ * tab switched to a recording — the shell builds the stream again, and `agent.events` has no replay, so the chunks sent
+ * while the first stream was gone never reached the live preview. Here each key's source runs once into a queue: a
+ * restarted Subscription reattaches to the same queue and reads on from where the last one stopped, so nothing is
+ * dropped or delivered twice. A key nobody reads for `grace` is stopped (its tab closed or moved to another thread).
  */
 export const makeKeptStreams = <A>(options: { readonly grace: Duration.Input }) => {
   const running = new Map<string, Running<A>>()
@@ -67,7 +67,7 @@ export const makeKeptStreams = <A>(options: { readonly grace: Duration.Input }) 
 }
 
 /**
- * The same book without keeping anything: a replay (`views/thread-view.ts` `replay`) has no live gap to bridge, so it
+ * The same book without keeping anything: a replay (`shell/thread/thread-view-part.ts` `replay`) has no live gap to bridge, so it
  * reads the recorded stream directly. Nothing is forked, no queue outlives the reader, and a second read starts the
  * source again instead of reattaching to it — playback must not depend on a grace timer the archive never recorded.
  */

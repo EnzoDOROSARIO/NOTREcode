@@ -5,8 +5,10 @@ import { Deferred, Effect, Layer } from 'effect'
 export { KernelClient } from '@maocode/web-plugin/client'
 
 /**
- * The same connection for a Foldkit Mount, which runs without services (`Mount.defineStream` requires none): the draft
- * editor binds its text field to a live document through it. Resolved once the page connected.
+ * The page's one connection, for the code that runs outside a service-provided fiber: the composer's shared-draft gate
+ * and starter tasks (`views/composer-presence.ts`, `views/starter-tasks.ts`), the mention menu
+ * (`views/mention-composer.ts`) and the entry's participant read build their own streams and take no `KernelClient`
+ * requirement, so they await this instead. Resolved once the page connected.
  */
 export const pageClient = Deferred.makeUnsafe<TransportClient>()
 
