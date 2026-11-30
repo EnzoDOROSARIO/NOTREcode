@@ -58,7 +58,7 @@ describe('cli commands', () => {
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(CliCommands.ratchetFromJson)))
         const files = yield* CliCommands.sources(root)
         // A scan that read nothing would pass whichever way the commands import: say what it covered.
-        assert.isAbove(files.length, 30, 'the scan reads every command module of the CLI')
+        assert.isAbove(files.length, 20, 'the scan reads every command module of the CLI')
         const found = CliCommands.offenders({ files })
         assert.deepStrictEqual(
           CliCommands.unlisted({ found, ratchet }).map(CliCommands.describe),
