@@ -100,7 +100,8 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
         { key: 'secret', label: 'Secret alias (the key is read from MAOCODE_SECRET_<alias>)', default: 'ANTHROPIC_KEY' },
       ],
     },
-    command: 'mao plugins configure models \'{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}\'',
+    // Its command is built from the two answers above (`commandOf`): `mao plugins configure models '<json>'` is not a
+    // line anybody types, and the card cut it off.
     optional: true,
     unattended: 'leave',
   },
@@ -172,17 +173,20 @@ const isDone = (step: OnboardingStep, output: Schema.Json) => {
 const choicesOf = (value: Schema.Json): ReadonlyArray<string> =>
   isArray(value) ? value.flatMap(item => (typeof item === 'string' ? [item] : isRecord(item) && typeof item['id'] === 'string' ? [item['id']] : [])) : []
 
+/** One prompt, its choices resolved and its default picked: what a channel asks with. */
+interface ResolvedPrompt {
+  readonly key: string
+  readonly label: string
+  readonly default: string | null
+  readonly choices: ReadonlyArray<string>
+}
+
 /** A step's action with its `choicesFrom` prompts filled from their queries: what a channel prompts with. */
 interface ResolvedAction {
   readonly operation: string
   readonly input: Schema.Json
   readonly label: string
-  readonly prompts: ReadonlyArray<{
-    readonly key: string
-    readonly label: string
-    readonly default: string | null
-    readonly choices: ReadonlyArray<string>
-  }>
+  readonly prompts: ReadonlyArray<ResolvedPrompt>
 }
 
 /** The step's action with each `choicesFrom` prompt filled from its query; a query that fails leaves the static choices. */
@@ -215,29 +219,60 @@ export const CheckingOnboarding = Context.Reference<boolean>('maocode/plugin-man
 /** `<plugin>/<step id>`: how a skipped step is recorded. */
 const stepKey = (plugin: string, id: string) => `${plugin}/${id}`
 
-/** The steps whose command is derived from the choice they offer, by the `config set` it would run. */
-const derivedCommands = new Map([
-  ['harness/default-model', 'mao config set agent-loop.defaultModel'],
-  ['harness/subscription-agent', 'mao config set agent-loop.defaultAgent'],
-])
+/** A step's resolved prompts by key: what a command built from the answers a person would give reads. */
+const promptsByKey = (action: ResolvedAction | null) => new Map((action?.prompts ?? []).map(prompt => [prompt.key, prompt]))
 
-/** A value that survives a shell unquoted, so the command it ends can be pasted as printed. */
-const commandValue = /^[A-Za-z0-9][A-Za-z0-9._:/@%+=,-]*$/u
+/** A value that survives a shell unquoted (`secret:ANTHROPIC_KEY`, `anthropic/claude-haiku`), so the command it ends can be pasted as printed. */
+const commandValue = /^[A-Za-z0-9_][A-Za-z0-9._:/@%+=,-]*$/u
 
 /**
- * Dogfooding a1 #3: setup printed `mao config set agent-loop.defaultModel <provider/model>` and `mao config set
- * agent-loop.defaultAgent <codex|claude-code>`, which nobody can paste. For these two steps the command is the `config
- * set` its action would run, with the default its prompt offers once the choices are resolved — the same value the text,
- * the JSON and the web card read. A step with no choice to name (done, unavailable, or a resolved list that is empty)
- * gets null: never a command naming a choice the installation does not have.
+ * The answer a command may carry: the default its prompt offers, a value its choices offer when it declares any (so the
+ * command names what the action would send — the same value the text, the JSON and the web card read, and never a choice
+ * the installation does not have), and one that survives the shell unquoted. Null when there is nothing to name: done,
+ * unavailable, or a resolved choice list that leaves the prompt empty.
+ */
+const answerOf = (prompts: ReadonlyMap<string, ResolvedPrompt>, key: string): string | null => {
+  const prompt = prompts.get(key)
+  const value = prompt?.default ?? null
+  if (prompt === undefined || value === null || !commandValue.test(value)) return null
+  return prompt.choices.length === 0 || prompt.choices.includes(value) ? value : null
+}
+
+/** `prefix <answer> <answer>`: the command, or null when any answer is missing. */
+const commandWith = (prefix: string, prompts: ReadonlyMap<string, ResolvedPrompt>, keys: ReadonlyArray<string>): string | null => {
+  const answers = keys.map(key => answerOf(prompts, key))
+  return answers.includes(null) ? null : [prefix, ...answers].join(' ')
+}
+
+/**
+ * The steps whose command is built from the answers their prompts offer, because their action writes config or a store
+ * rather than setting one value: the flags `mao help` prints, so the line is one a person can paste.
+ *
+ * Dogfooding: setup printed `mao config set agent-loop.defaultModel <provider/model>`, `mao config set
+ * agent-loop.defaultAgent <codex|claude-code>` and `mao plugins configure models '{"accounts":[…]'`, none of which
+ * anybody can paste (the last one was also cut off in the web card). For these steps the command is the one that does
+ * the same from a terminal, with the defaults the prompts offer.
+ */
+const derivedCommands: ReadonlyMap<string, (prompts: ReadonlyMap<string, ResolvedPrompt>) => string | null> = new Map([
+  ['harness/default-model', prompts => commandWith('mao config set agent-loop.defaultModel', prompts, ['model'])],
+  ['harness/subscription-agent', prompts => commandWith('mao config set agent-loop.defaultAgent', prompts, ['agent'])],
+  [
+    'harness/model-account',
+    prompts => {
+      const provider = answerOf(prompts, 'provider')
+      const secret = answerOf(prompts, 'secret')
+      return provider === null || secret === null ? null : `mao accounts add --kind api --provider ${provider} --secret secret:${secret}`
+    },
+  ],
+])
+
+/**
+ * The command a step prints, or null: the one its manifest declares, or the one `derivedCommands` builds from the
+ * answers its prompts resolved. A step with nothing to name prints no command rather than a template.
  */
 const commandOf = (plugin: string, step: OnboardingStep, action: ResolvedAction | null): string | null => {
-  const prefix = derivedCommands.get(stepKey(plugin, step.id))
-  if (prefix === undefined) return step.command ?? null
-  const prompt = action?.prompts[0]
-  if (prompt === undefined) return null
-  const value = prompt.default
-  return value === null || !prompt.choices.includes(value) || !commandValue.test(value) ? null : `${prefix} ${value}`
+  const build = derivedCommands.get(stepKey(plugin, step.id))
+  return build === undefined ? (step.command ?? null) : build(promptsByKey(action))
 }
 
 /**

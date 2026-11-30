@@ -449,7 +449,8 @@ describe('plugin manager', () => {
             const account = before.steps.find(step => step.id === 'model-account')
             assert.strictEqual(account?.action?.operation, 'plugins.configure')
             assert.strictEqual(account?.action?.prompts[0]?.default, 'anthropic')
-            assert.strictEqual(account?.command?.startsWith('mao plugins configure models'), true)
+            // The terminal twin of the form: the accounts command with the flags `mao help accounts add` prints, never JSON.
+            assert.strictEqual(account?.command?.startsWith('mao accounts add --kind api'), true)
 
             assert.deepStrictEqual(yield* kernel.invoke(onboardingSkip, { plugin: 'harness', id: 'first-thread' }), {
               plugin: 'harness',
