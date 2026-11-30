@@ -8,7 +8,8 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./first-paint": "./src/first-paint.ts"
   },
   "scripts": {
     "bench:startup": "node bench/startup.ts"
