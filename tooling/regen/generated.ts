@@ -68,7 +68,8 @@ export const generated: ReadonlyArray<Generated> = [
   {
     name: 'plugin-surfaces',
     paths: surfaceFiles,
-    inputs: ['plugins/*/package.json', 'plugins/*/src/**/*.ts', 'packages/runtime/src/**/*.ts'],
+    // The distribution decides which plugin packages the tables hold, so a build that ships a different set reruns this.
+    inputs: ['plugins/*/package.json', 'plugins/*/src/**/*.ts', 'packages/runtime/src/**/*.ts', 'packages/runtime/distribution.json'],
     regenerate: root => ['node', 'tooling/plugin-surfaces/main.ts', root],
     verify: root => ['node', 'tooling/plugin-surfaces/main.ts', root, '--check'],
   },

@@ -72,6 +72,28 @@ entry names the package it needs — `loadPlugin('@maocode/threads')` — instea
 manifest decides what may appear, `regen --check` keeps the table current, and `test/boundary.test.ts` fails on a source
 that writes a package root by hand.
 
+## The generators read the distribution
+
+`distribution.ts` is the one reader: `readDistribution({ root, file? })` decodes the file (default
+`packages/runtime/distribution.json`) into the plugin packages a build ships. Both table generators go through it, and
+each takes it as an argument and returns text instead of writing its own file:
+
+    renderPluginSurfaces({ root, distribution })   # apps/cli/src/*.gen.ts, apps/tui/src/app/screens.gen.ts
+    renderPluginLoaders({ root, distribution })    # packages/runtime/src/plugin-loaders.gen.ts
+
+A plugin package the distribution leaves out is not read at all: it has no command row, no flag syntax, no lazy loader
+and no core loader. That is the difference the release distribution hides — every workspace plugin is in it, so
+`regen --check` stays byte-identical — and a build with a smaller one shows.
+
+Both mains take `--distribution <file>`, relative to the root, so a build is generated from the same tree with a
+different plugin set:
+
+    node tooling/plugin-surfaces/main.ts --distribution my-distribution.json
+    node tooling/composition/loaders.ts . --distribution my-distribution.json
+
+`tooling/regen` lists `packages/runtime/distribution.json` as an input of both generators, so changing what a build ships
+reruns them instead of trusting a cached verdict.
+
 The profile is also the defaults every boot starts from (`UserProfiles.overlay`): the distribution's settings first, the
 installation over them, the selected user profile over both, then the project. An entry that sets no field states only
 "shipped, default unchanged", so naming the built-in set this way adds no installation setting. `profiles.list` reports
