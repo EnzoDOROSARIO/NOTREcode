@@ -25,6 +25,35 @@ const Blob = Schema.Struct({ hash: Schema.String, content: Schema.Uint8ArrayFrom
 export const ChangedFile = Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.Uint8ArrayFromBase64) })
 export type ChangedFile = typeof ChangedFile.Type
 
+/** One file of a staged workspace upload: its `/`-separated path under the staged root, its content hash, and the bytes. */
+export const StagedFile = Schema.Struct({ path: Schema.String, hash: Schema.String, content: Schema.Uint8ArrayFromBase64 })
+export type StagedFile = typeof StagedFile.Type
+
+/** Why a worker refused a staged workspace frame. Every one of them is a refusal, never a silent skip. */
+export const workspaceRefusalReasons = [
+  /** No staging entry for this workspace (and epoch): send `StageWorkspace` first. */
+  'not-staged',
+  /** The staging entry exists but its chunks were not all accepted: send the missing ones, then `StageCommit`. */
+  'staging-incomplete',
+  /** A chunk carried bytes that do not hash to the manifest entry it claims. Nothing was written. */
+  'corrupt-chunk',
+  /** The frame names an epoch older (or newer) than the one this worker holds for the workspace. */
+  'stale-epoch',
+  /** The staging entry was committed but never activated, so it must not execute anything yet. */
+  'not-active',
+  /** The workspace belongs to another assignment than the one this frame arrived on. */
+  'foreign-worker',
+  /** The operation is not on the workspace allowlist, so it must not run against the staged root. */
+  'unsupported-operation',
+  /** Nothing is staged or active under this workspace id. */
+  'unknown-workspace',
+  /** The worker is draining, so it starts no new work: a placement must pick a live target instead. */
+  'worker-draining',
+] as const
+
+export const WorkspaceRefusalReason = Schema.Literals(workspaceRefusalReasons)
+export type WorkspaceRefusalReason = typeof WorkspaceRefusalReason.Type
+
 /** Frames a worker sends. One JSON string per WebSocket frame; blobs travel base64-inline. */
 export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('Hello', {
@@ -53,9 +82,22 @@ export const WorkerMessage = Schema.Union([
    * `fleet.exec` applies to the caller's workspace. `content` is null for a path the program deleted.
    */
   Schema.TaggedStruct('Changed', { requestId: Schema.String, files: Schema.Array(ChangedFile), truncated: Schema.Boolean }),
+  /** What this worker already holds of a staged workspace: the next chunk to send, and the files already in place. */
+  Schema.TaggedStruct('StageState', { requestId: Schema.String, nextChunk: Schema.Number, files: Schema.Number }),
+  /** One upload chunk of a staged workspace was verified and written. A repeated index writes nothing. */
+  Schema.TaggedStruct('ChunkAccepted', { requestId: Schema.String, index: Schema.Number }),
+  /** Every chunk of a staged workspace is in place: the root exists, but nothing may execute in it before activation. */
+  Schema.TaggedStruct('Staged', { requestId: Schema.String, files: Schema.Number, bytes: Schema.Number }),
+  /** The staged root became the workspace's active root at this epoch; `previousEpoch` is the one it fenced. */
+  Schema.TaggedStruct('Activated', { requestId: Schema.String, root: Schema.String, previousEpoch: Schema.NullOr(Schema.Number) }),
+  /** The encoded output of one allowlisted operation, run against the active root. */
+  Schema.TaggedStruct('WorkspaceOutput', { requestId: Schema.String, output: Schema.Unknown }),
+  /** The operation's own failure, encoded with its error Schema; the caller decodes it back into its typed error. */
+  Schema.TaggedStruct('WorkspaceFailed', { requestId: Schema.String, error: Schema.Unknown }),
+  /** The worker refused the frame (a stale epoch, an unlisted operation, a corrupt chunk): nothing ran. */
+  Schema.TaggedStruct('WorkspaceRefused', { requestId: Schema.String, reason: WorkspaceRefusalReason, hint: Schema.String }),
 ])
 export type WorkerMessage = typeof WorkerMessage.Type
-
 /** Frames the coordinator sends. */
 export const CoordinatorMessage = Schema.Union([
   Schema.TaggedStruct('Welcome', { heartbeatMs: Schema.Number }),
@@ -86,6 +128,41 @@ export const CoordinatorMessage = Schema.Union([
   Schema.TaggedStruct('Cancel', { requestId: Schema.String }),
   /** Asks the worker to delete a materialized snapshot once no shard runs in it; sent when a `tests.run` ends. */
   Schema.TaggedStruct('Release', { snapshotId: Schema.String }),
+  /**
+   * Begins (or resumes) staging a workspace at one epoch: the worker answers what it already holds, so an interrupted
+   * upload continues from the first chunk it does not have instead of re-sending the whole workspace.
+   */
+  Schema.TaggedStruct('StageWorkspace', {
+    requestId: Schema.String,
+    workspaceId: Schema.String,
+    epoch: Schema.Number,
+    manifest: Schema.Array(FileEntry),
+  }),
+  /** One upload chunk: the manifest entries at that index and their bytes. An index already in place writes nothing. */
+  Schema.TaggedStruct('StageChunk', {
+    requestId: Schema.String,
+    workspaceId: Schema.String,
+    epoch: Schema.Number,
+    index: Schema.Number,
+    files: Schema.Array(StagedFile),
+  }),
+  /** Every chunk sent, verify the staged root as a whole and mark it complete. Nothing executes in it yet. */
+  Schema.TaggedStruct('StageCommit', { requestId: Schema.String, workspaceId: Schema.String, epoch: Schema.Number }),
+  /** Make this epoch's staged root the workspace's active root, fencing the previous epoch. */
+  Schema.TaggedStruct('ActivateWorkspace', { requestId: Schema.String, workspaceId: Schema.String, epoch: Schema.Number }),
+  /**
+   * One workspace-dependent operation against the active root, by operation id with JSON input: the worker runs the same
+   * implementation with its own root and answers the encoded output. Only ids on the workspace allowlist are accepted.
+   */
+  Schema.TaggedStruct('WorkspaceOp', {
+    requestId: Schema.String,
+    workspaceId: Schema.String,
+    epoch: Schema.Number,
+    operation: Schema.String,
+    input: Schema.Unknown,
+  }),
+  /** Drops a workspace's staged and active roots; fire-and-forget, like `Release`. */
+  Schema.TaggedStruct('WorkspaceRelease', { workspaceId: Schema.String }),
 ])
 export type CoordinatorMessage = typeof CoordinatorMessage.Type
 
