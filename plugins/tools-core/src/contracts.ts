@@ -228,7 +228,7 @@ export const fsMentions = defineOperation({
   error: GlobError,
 })
 
-export const GrepMatch = Schema.Struct({ path: Schema.String, line: LineNumber, text: Schema.String })
+const GrepMatch = Schema.Struct({ path: Schema.String, line: LineNumber, text: Schema.String })
 
 export const fsGrep = defineOperation({
   id: 'fs.grep',
@@ -248,7 +248,7 @@ export const fsGrep = defineOperation({
 
 export const shellStatuses = ['running', 'exited', 'timedOut', 'killed'] as const
 
-export const ShellOutput = Schema.Struct({
+const ShellOutput = Schema.Struct({
   status: Schema.Literals(shellStatuses),
   /** Null while running, after a timeout or a kill. */
   exitCode: Schema.NullOr(Schema.Int),
@@ -258,7 +258,6 @@ export const ShellOutput = Schema.Struct({
   stdoutDropped: Count,
   stderrDropped: Count,
 })
-export type ShellOutput = typeof ShellOutput.Type
 
 export const ShellJob = Schema.Struct({ jobId: Schema.String, command: Schema.String, ...ShellOutput.fields })
 export type ShellJob = typeof ShellJob.Type
@@ -312,7 +311,7 @@ export const shellKill = defineOperation({
 })
 
 /** `full-access` asks for nothing anywhere; `full-auto` is its older name and means the same. */
-export const approvalModes = ['ask', 'auto-edit', 'full-auto', 'full-access'] as const
+const approvalModes = ['ask', 'auto-edit', 'full-auto', 'full-access'] as const
 export const ApprovalMode = Schema.Literals(approvalModes)
 export type ApprovalMode = typeof ApprovalMode.Type
 
