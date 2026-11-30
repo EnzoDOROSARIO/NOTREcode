@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { chromium, type Page } from '@playwright/test'
+import { chromium, firefox, type Page, webkit } from '@playwright/test'
 import { Console, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { writeScreenshotReported } from './screenshot-write.ts'
@@ -7,6 +7,22 @@ import { writeScreenshotReported } from './screenshot-write.ts'
 const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
 
 export const platform = NodeServices.layer
+
+/**
+ * The engine every browser test launches: `MAOCODE_BROWSER=chromium|webkit|firefox`, Chromium when it is unset, so one
+ * suite runs on the other two without a test choosing (plans/17 AT4, RL3, SR2 —
+ * `verification/src/checks/browser-engines.ts`). A value none of the three names is an error, not a silent Chromium run.
+ */
+const engineOf = (name: string) => (name === 'chromium' ? chromium : name === 'webkit' ? webkit : name === 'firefox' ? firefox : undefined)
+
+const requestedEngine = globalThis.process?.env.MAOCODE_BROWSER ?? 'chromium'
+
+const chosenEngine = engineOf(requestedEngine)
+
+if (chosenEngine === undefined) throw new Error(`MAOCODE_BROWSER=${requestedEngine} is not one of chromium, webkit, firefox`)
+
+/** The engine's name and the Playwright type it launches: a test that must know reads the name, never the env var. */
+export const engine = { name: requestedEngine, type: chosenEngine }
 
 const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
 
@@ -66,7 +82,7 @@ export interface Viewport {
 }
 
 /**
- * One dev session: a fresh installation home, a scripted model script, the dev process and Chromium booting
+ * One dev session: a fresh installation home, a scripted model script, the dev process and the chosen engine booting
  * concurrently. `open` gives a page at a viewport, connected; page errors are collected for the test's final
  * assertion. Closing the scope kills the dev process and the browser.
  */
@@ -91,7 +107,7 @@ export const openSession = (
     if (screenshots) yield* fs.makeDirectory(paths.artifacts, { recursive: true })
 
     const launch = Effect.acquireRelease(
-      Effect.promise(() => chromium.launch({ args: [...(options.browserArgs ?? [])] })),
+      Effect.promise(() => engine.type.launch({ args: [...(options.browserArgs ?? [])] })),
       browser => Effect.promise(() => browser.close()),
     )
     const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile, args: options.devArgs ?? [], env: options.env ?? {} }), launch], {
