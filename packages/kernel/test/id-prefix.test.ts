@@ -50,3 +50,16 @@ describe('resolveIdPrefix', () => {
     }),
   )
 })
+
+describe('resolveIdPrefix over a store that reaches one id twice', () => {
+  it.effect('resolves one id its store matched twice instead of calling it ambiguous', () =>
+    Effect.gen(function* () {
+      const twice = candidates([first, first])
+      assert.deepStrictEqual(yield* resolveIdPrefix({ raw: first.slice(0, minIdPrefix), candidates: twice }), {
+        _tag: 'Found',
+        id: first,
+      })
+      assert.deepStrictEqual(yield* resolveIdPrefix({ raw: first, candidates: twice }), { _tag: 'Found', id: first })
+    }),
+  )
+})
