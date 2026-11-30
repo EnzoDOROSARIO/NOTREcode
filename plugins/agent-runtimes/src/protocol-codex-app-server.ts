@@ -12,13 +12,15 @@ import { jsonOf, short } from './protocol-lines.ts'
  * `item/started|completed`, `turn/completed`, `error`, with camelCase items: `agentMessage`, `reasoning`,
  * `commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`) mapped from t3code's `packages/effect-codex-app-server`
  * in `plans/work/cli-wrap-tools.v2026-11-27.md:28`. `codex exec --json` stays the default protocol of the `codex`
- * runtime; a profile chooses this one by naming `codex-app-server`.
+ * runtime; a profile chooses this one by naming `codex-app-server`, which resolves it from `builtinProtocols`.
  *
- * Why this is not in `builtinProtocols`: `runExternalProcess` drives one process per turn and waits for its exit, and
- * an app-server outlives the turn it ran (it is the thread's). So a turn of this protocol runs through
- * `codexAppServerThread`, which owns the process, while the descriptor below names it and decodes its notifications.
- * Golden rule 7 holds either way: the server is the CLI the user signed into, and this module never reads or passes a
- * Codex token.
+ * A turn of this protocol runs through `codexAppServerThread`, which owns one process per thread (an app-server outlives
+ * the turn it ran, and `runExternalProcess` waits for its process to exit), while the descriptor below names the CLI and
+ * decodes its notifications. Golden rule 7 holds either way: the server is the CLI the user signed into, and this module
+ * never reads or passes a Codex token.
+ *
+ * Approvals: nothing here can ask a person, so the thread is opened with the policy that never asks and with the
+ * thread's sandbox, and a request the server sends anyway is declined rather than left waiting.
  */
 const codexAppServerProtocolId = 'codex-app-server'
 
@@ -27,12 +29,24 @@ const clientInfo = { name: 'maocode', title: 'maocode', version: '0.1.0' } as co
 /** stderr kept for a failure's reason: enough for the server's own error, never the whole transcript. */
 const stderrLines = 20
 
+/**
+ * The policy a thread of this transport opens with: Codex's own default (`on-request`) asks before a command runs, and
+ * nothing on this transport can answer a person's question, so the first command would hang the turn. `never` runs the
+ * thread's commands inside its sandbox without asking, which is what `codex exec` does for a turn.
+ */
+const approvalPolicy = 'never'
+
+/** The sandbox a thread opens in: what `codex exec --sandbox workspace-write` gives one turn, so a tool writes the same places. */
+const sandbox = 'workspace-write'
+
+/** The decision an approval ask is answered with: the one answer that runs nothing and keeps the turn moving. */
+const declineDecision = 'decline'
+
 const JsonRpcError = Schema.Struct({ code: Schema.optionalKey(Schema.Number), message: Schema.String })
 
 /**
- * One line the server wrote: a reply (`id` and `result` or `error`), or a notification (a `method`, which a
- * server-initiated request — an approval ask — also carries; this module answers none, so the thread runs with the
- * approvals the CLI itself was started under).
+ * One line the server wrote: a reply (`id` and `result` or `error`), a notification (a `method`), or a server-initiated
+ * request (an `id` and a `method`), which on this protocol is an approval ask — answered below with a decline.
  */
 const ServerMessage = Schema.Struct({
   id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
@@ -180,6 +194,13 @@ const notificationEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent
 const endsTurn = (message: ServerMessage) => message.method === 'turn/completed' || message.method === 'error'
 
 /**
+ * Whether the line is a request the server is waiting on — an approval ask (`item/commandExecution/requestApproval`,
+ * `item/fileChange/requestApproval`, `applyPatchApproval`): it carries both an `id` and a `method`, which a notification
+ * never does. An answer is the only way the server's turn continues.
+ */
+const isApprovalRequest = (message: ServerMessage) => message.id !== undefined && message.method !== undefined && message.method.endsWith('/requestApproval')
+
+/**
  * The protocol descriptor: the id a profile names, the CLI it launches and the decoding of its notifications. Its
  * `args` are the server's own command line; a turn is a `turn/start` on the running process, which is what
  * `codexAppServerThread` writes, so `stdin` carries nothing (`runExternalProcess` starts one process per turn and
@@ -287,7 +308,11 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
             Effect.gen(function* () {
               const decoded = Option.flatMap(jsonOf(line), decodeServerMessage)
               // A line this protocol cannot decode is a diagnostic, not a failure: a newer server may add methods.
-              if (Option.isSome(decoded)) yield* Queue.offer(messages, decoded.value)
+              if (Option.isNone(decoded)) return
+              const message = decoded.value
+              // Answered before it is queued: a request left unanswered waits for a person this transport has none of.
+              if (isApprovalRequest(message)) yield* write({ id: message.id, result: { decision: declineDecision } })
+              yield* Queue.offer(messages, message)
             }),
           ),
           Effect.catchCause(() => Effect.void),
@@ -348,9 +373,15 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       yield* ask(1, 'initialize', { clientInfo })
       yield* write({ method: 'initialized' })
       const stored = options.threadId ?? null
+      // Both open a thread under the same policy and sandbox: a resumed thread must not fall back to Codex's asking default.
       const threadReply = yield* stored === null
-        ? ask(2, 'thread/start', { cwd: options.cwd, ...(options.model == null ? {} : { model: options.model }) })
-        : ask(2, 'thread/resume', { threadId: stored })
+        ? ask(2, 'thread/start', {
+            cwd: options.cwd,
+            approvalPolicy,
+            sandbox,
+            ...(options.model == null ? {} : { model: options.model }),
+          })
+        : ask(2, 'thread/resume', { threadId: stored, approvalPolicy, sandbox })
       const started = decodeThreadReply(threadReply)
       // The server's own id when it said one; the resumed id it was asked for otherwise.
       const threadId = Option.isSome(started) ? started.value.thread.id : stored
