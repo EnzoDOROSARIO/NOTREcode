@@ -101,11 +101,6 @@ export class SessionsStorageFailure extends Schema.TaggedError<SessionsStorageFa
   hint: Schema.String,
 }) {}
 
-export class SessionSourceDisabled extends Schema.TaggedError<SessionSourceDisabled>()('SessionSourceDisabled', {
-  source: SessionSource,
-  hint: Schema.String,
-}) {}
-
 export class SessionImportUnsupported extends Schema.TaggedError<SessionImportUnsupported>()('SessionImportUnsupported', {
   id: Schema.String,
   hint: Schema.String,

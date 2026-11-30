@@ -15,8 +15,7 @@ import { SessionsStorageFailure } from './contracts.ts'
 export const HarnessSource = Schema.Literals(['claude', 'codex', 'opencode', 'pi'])
 export type HarnessSource = typeof HarnessSource.Type
 
-export const ImportKind = Schema.Literals(['mcp-server', 'deny-rule', 'approval-mode', 'default-model'])
-export type ImportKind = typeof ImportKind.Type
+const ImportKind = Schema.Literals(['mcp-server', 'deny-rule', 'approval-mode', 'default-model'])
 
 export const ImportStatus = Schema.Literals(['new', 'same', 'differs', 'loosens', 'unsupported', 'unavailable'])
 export type ImportStatus = typeof ImportStatus.Type
@@ -41,8 +40,7 @@ export const ImportItem = Schema.Struct({
 })
 export type ImportItem = typeof ImportItem.Type
 
-export const SettingsFileStatus = Schema.Literals(['read', 'missing', 'invalid'])
-export type SettingsFileStatus = typeof SettingsFileStatus.Type
+const SettingsFileStatus = Schema.Literals(['read', 'missing', 'invalid'])
 
 export const SettingsFile = Schema.Struct({
   path: Schema.String,
@@ -62,11 +60,9 @@ export const sessionsSettingsPreview = defineOperation({
   error: SessionsStorageFailure,
 })
 
-export const AppliedItem = Schema.Struct({ id: Schema.String, ok: Schema.Boolean, error: Schema.NullOr(Schema.String) })
-export type AppliedItem = typeof AppliedItem.Type
+const AppliedItem = Schema.Struct({ id: Schema.String, ok: Schema.Boolean, error: Schema.NullOr(Schema.String) })
 
-export const SkippedItem = Schema.Struct({ id: Schema.String, reason: Schema.String })
-export type SkippedItem = typeof SkippedItem.Type
+const SkippedItem = Schema.Struct({ id: Schema.String, reason: Schema.String })
 
 export const sessionsSettingsApply = defineOperation({
   id: 'sessions.settings.apply',

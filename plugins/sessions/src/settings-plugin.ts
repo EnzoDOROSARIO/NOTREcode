@@ -6,7 +6,7 @@ import { sessionsSettingsApply, sessionsSettingsPreview } from './settings-contr
 import { HarnessSettingsReaders, type HarnessFileRole, type HarnessSourceFile } from './settings-readers.ts'
 import { type CurrentRule, type CurrentSettings, planItems } from './settings-plan.ts'
 
-export interface SettingsImportOptions {
+interface SettingsImportOptions {
   /** The user home the other harnesses' files are under. Default `HOME`; tests pass a fake one. */
   readonly home?: string
 }
