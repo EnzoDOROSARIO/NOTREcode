@@ -104,6 +104,14 @@ const stampOf = (message: ThreadMessage) => {
   return undefined
 }
 
+/**
+ * A stamped step's tool row keeps one key from the live step to its posted message: the row is the same row, so its
+ * open disclosure and the focus on its head stay. The run and step are in it because a provider reuses a call id
+ * across steps and runs. A message with no stamp (an external harness's step) falls back to the part it sits at.
+ */
+const toolKey = (stamp: { readonly runId: string; readonly step: number } | undefined, callId: string, fallback: string): string =>
+  stamp === undefined ? fallback : `tool:${stamp.runId}:${stamp.step}:${callId}`
+
 /** Whether the live step's durable message has arrived, so the streamed preview gives way to it. */
 const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boolean =>
   messages.some(message => {
@@ -125,7 +133,8 @@ const principalNameOf = (message: ThreadMessage, me: string, names: ReadonlyMap<
 
 /**
  * The thread as rows to draw: user bubbles, assistant prose, one row per tool call with its result folded in, and the
- * running step's streamed text and calls until its message is posted. Seq numbers, step stamps and ids stay out.
+ * running step's streamed text and calls until its message is posted. Seq numbers, step stamps and ids stay out, except
+ * in a row's key, which names the call's step so live and posted rows are one row (`toolKey`).
  */
 export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const results = new Map<string, { readonly output: Json; readonly isError: boolean }>()
@@ -150,7 +159,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   }
   for (const message of input.messages) {
     const isHuman = message.author.kind === 'human'
-    const runId = isHuman ? '' : (stampOf(message)?.runId ?? '')
+    const stamp = isHuman ? undefined : stampOf(message)
+    const runId = stamp?.runId ?? ''
     if (runId !== turn) endTurn()
     turn = runId
     const named = isHuman ? message.author.id !== input.me : message.author.id !== input.defaultAuthor
@@ -178,7 +188,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         drawn.add(part.callId)
         items.push({
           _tag: 'Tool',
-          key,
+          key: toolKey(stamp, part.callId, key),
           callId: part.callId,
           tool: part.tool,
           input: part.input,
@@ -212,7 +222,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       if (!drawn.has(call.callId))
         shown.push({
           _tag: 'Tool',
-          key: `live:${call.callId}`,
+          key: toolKey(input.live, call.callId, `live:${call.callId}`),
           callId: call.callId,
           tool: call.operationId,
           input: call.input,
