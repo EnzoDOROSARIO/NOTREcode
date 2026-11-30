@@ -1,12 +1,37 @@
 $ mao config schema --plugin runs
-runs: Durable runs: journal, approvals, pins, recovery at boot.
-  runs.enabled (boolean; installation/project; live) default true
-  runs.pollIntervalMillis (integer; installation/project; live) default (plugin default)
-  runs.timerPollIntervalMillis (integer; installation/project; live) default (plugin default)
-  runs.leaseMillis (integer; installation/project; live) default (plugin default)
-  runs.heartbeatMillis (integer; installation/project; live) default (plugin default)
-  runs.maxRedrives (integer; installation/project; live) default (plugin default)
-  runs.records (boolean; installation/project; live) default (plugin default)
-  runs.retention (object; installation/project; live) default (plugin default)
-  runs.storageWarning (object; installation/project; live) default (plugin default)
+runs — Durable runs: journal, approvals, pins, recovery at boot.
+  runs.enabled                 boolean, installation/project, live, default true
+    Load the runs plugin. Durable runs: journal, approvals, pins, recovery at
+    boot.
+  runs.pollIntervalMillis      integer, installation/project, live, no default
+    How often `runs.watch` re-reads the journal for events another process
+    wrote. Default 1000.
+  runs.timerPollIntervalMillis integer, installation/project, live, no default
+    How often the timer fiber looks for durable timers another process parked.
+    Default 30000.
+  runs.leaseMillis             integer, installation/project, live, no default
+    How long a driving process owns a run without a heartbeat; recovery
+    elsewhere waits this long after a crash. Default 15000.
+  runs.heartbeatMillis         integer, installation/project, live, no default
+    How often a driving process extends its lease. Keep it well under
+    `leaseMillis`. Default 5000.
+  runs.maxRedrives             integer, installation/project, live, no default
+    How many restarts may redrive one run before recovery fails it with the
+    command that starts it again by hand. Default 3.
+  runs.records                 boolean, installation/project, live, no default
+    Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay`
+    checks): the plugin set and each step's inputs. Default true: measured +0.5
+    ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple
+    M4, load ≈ 68), against seconds per model call. False stores nothing and
+    skips the hashing.
+  runs.retention               object, installation/project, live, no default
+    Daily `runs.prune` of settled runs older than `olderThanDays` (default 30),
+    keeping the `keepLatest` newest (default 0). Unset by default: no run is
+    deleted unless asked, and no fiber runs.
+  runs.storageWarning          object, installation/project, live, no default
+    Warn in the inbox (health, once per `warnEveryDays`, default 7) when the
+    journal holds more than `maxRuns` runs (default 10 000) or
+    `maxHeldMegabytes` of recorded prompts (default 512), measured every
+    `checkEveryHours` (default 24). On by default; `enabled: false` turns it
+    off.
 
