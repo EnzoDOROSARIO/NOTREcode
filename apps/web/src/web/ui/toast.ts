@@ -9,8 +9,8 @@ const listeners = new Set<Listener>()
 
 /**
  * The page's inbox for toasts any code can raise: the thread list's archive toast and `api.toast` for plugin UI. The
- * thread list owns the one visible toast and its timer (Foldkit state), so this stays a plain sink with no timer of
- * its own; a Viewer that is not drawn yet gets no toast, and nothing is queued.
+ * thread list owns the one visible toast and its timer (its own model), so this stays a plain sink with no timer of
+ * its own; a thread list that is not drawn yet gets no toast, and nothing is queued.
  */
 export const toasts = {
   show: (input: ToastInput): void => {
