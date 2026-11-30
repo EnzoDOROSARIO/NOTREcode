@@ -433,13 +433,13 @@ describe('checks operations', () => {
     ),
   )
 
-  it.live('the results card is contributed to timeline.card:checks.run as an Effect UI module (drawn in results-card-ui.test.ts)', () =>
+  it.live('the results card is contributed to timeline.card:checks.run as this package’s own Effect UI island (drawn in ui.effect.test.ts)', () =>
     withChecks({ checks: [sh('test', `printf '%s\\n' "$1"; exit 1`, {}, vitestFailure)] }, ({ kernel }) =>
       Effect.gen(function* () {
         const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:checks.run' })
         assert.deepStrictEqual(
           entries.map(entry => [entry.id, entry.source]),
-          [['project-checks.results-card', { _tag: 'Module', path: 'ui/results-card.js' }]],
+          [['project-checks.results-card', { _tag: 'Island', module: '@maocode/project-checks/ui/results-card' }]],
         )
       }),
     ),

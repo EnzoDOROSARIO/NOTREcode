@@ -1,6 +1,5 @@
 import { agentStopCheck } from '@maocode/agent-loop/seams'
 import { contributeUi } from '@maocode/docklayout/contracts'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import {
   contribute,
   contributeEach,
@@ -40,6 +39,7 @@ import { ChecksModel } from './model.ts'
 import { selectChecks } from './paths.ts'
 import { defaultTimeoutMs, runCheck } from './runner.ts'
 import { makeRunStore, migrations } from './store.ts'
+import { checksResultsCard } from './ui-metadata.ts'
 
 const resultLine =
   '  {status|map:passed=✓,failed=✗,timed-out=⏱,error=!} {label}[[ (exit {exitCode|unless:0})]] {durationMs}ms[[ · tests {tests.tests.passed}/{tests.tests.total} passed]]'
@@ -116,11 +116,6 @@ const exposures = exposeTools({
       render: { _tag: 'Text', lines: ['{done|map:true=done,false=not done} ({freshness}): {reason}'] },
     },
   ],
-})
-
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
 })
 
 const Revision = Schema.Struct({ commitId: Schema.String })
@@ -381,22 +376,9 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
               }),
             ]
 
-      const ui = [
-        yield* serveUiFolder({ plugin: 'project-checks', root: yield* uiRoot }),
-        contributeUi({
-          plugin: 'project-checks',
-          entries: [
-            {
-              _tag: 'SlotItem',
-              plugin: 'project-checks',
-              slot: `timeline.card:${checksRun.id}`,
-              id: 'project-checks.results-card',
-              title: 'Check results',
-              source: { _tag: 'Module', path: 'ui/results-card.js' },
-            },
-          ],
-        }),
-      ]
+      // An island from this package's own `./ui/results-card` export: the page loads the card's code when it draws the
+      // row, and the v1 module (`ui/results-card.js`) and its served folder are gone with it.
+      const ui = [contributeUi({ plugin: 'project-checks', entries: [checksResultsCard] })]
 
       return [
         contribute(checksRun).impl({ name: 'process', strength: 'default', run: input => run(input, 'manual') }),
