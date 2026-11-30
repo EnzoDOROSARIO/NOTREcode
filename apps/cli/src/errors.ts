@@ -114,9 +114,24 @@ const chainLines = (value: unknown): ReadonlyArray<string> => {
   return lines
 }
 
-/** What decides whether the internals are printed: the CLI's own `--verbose` setting, taken in its own shape. */
+/** What decides how a failure prints: the CLI's own `--verbose` setting, in its own shape. */
 interface RenderOptions {
   readonly verbose?: boolean
+}
+
+/**
+ * How this invocation prints its failures. The renderer runs where the failure happens — a command maps its failure
+ * through `cliErrors.renderError` before the printer ever holds it — so `--verbose` cannot be passed at the printing
+ * site alone: `runMain` reads `CliSettings.verbose` once, before the command runs, arms it here, and every render of the
+ * process then prints the same shape. An option a caller passes still wins.
+ */
+let invocation: RenderOptions = {}
+
+const printing = (options: RenderOptions = {}): RenderOptions => ({ ...invocation, ...options })
+
+/** Arms how this invocation prints its failures; the failure printer calls it once, before the command runs. */
+const printWith = (options: RenderOptions): void => {
+  invocation = { ...invocation, ...options }
 }
 
 /** The one place the internals are added, under the recovery path, so every failure stays plain by default. */
@@ -291,24 +306,15 @@ const genericHint = 'Run the command with `--help`, or `mao ops` to see what is 
  */
 const renderError = (error: unknown, options: RenderOptions = {}): CliFailure => {
   if (isCliFailure(error)) return error
-  const internals = chainLines(error)
-  if (Schema.is(GenerationRejected)(error)) return withDetail(renderRejected(error), internals, options)
-  if (isWireError(error)) return withDetail(renderWireError(error), internals, options)
+  const print = printing(options)
+  const internals = print.verbose === true ? chainLines(error) : []
+  if (Schema.is(GenerationRejected)(error)) return withDetail(renderRejected(error), internals, print)
+  if (isWireError(error)) return withDetail(renderWireError(error), internals, print)
   const hint = hintOf(error)
   const code = codeOfTag(detailOf(error)?._tag)
-  if (isParseFailure(error)) return withDetail(failure(unreadable(), unreadableHint(undefined), code), internals, options)
-  if (hint !== undefined) return withDetail(failure(messageOf(error), hint, code), internals, options)
-  return withDetail(failure(messageOf(error), genericHint, code), internals, options)
-}
-
-/**
- * The failure as a person reads it (TRACKER G6): one sentence, then the recovery path as `→ <hint>` lines, and — with
- * `--verbose` only — the tag and cause chain under the recovery path, so a bug report can carry the kernel's own words
- * without every failure printing them at someone who only wanted to know what to do next.
- */
-const render = (error: unknown, options: RenderOptions = {}): string => {
-  const rendered = renderError(error, options)
-  return [`error: ${rendered.message}`, ...rendered.hint.split('\n').map(line => `→ ${line}`)].join('\n')
+  if (isParseFailure(error)) return withDetail(failure(unreadable(), unreadableHint(undefined), code), internals, print)
+  if (hint !== undefined) return withDetail(failure(messageOf(error), hint, code), internals, print)
+  return withDetail(failure(messageOf(error), genericHint, code), internals, print)
 }
 
 const exitCodeOf = (error: CliFailure): number => errorCodes[error.code]
@@ -317,4 +323,4 @@ const exitCodeOf = (error: CliFailure): number => errorCodes[error.code]
 const envelope = (error: CliFailure) => ({ schemaVersion: 1, ok: false, error: { code: error.code, message: error.message, hint: error.hint } })
 
 /** One export for the boundary: build, detect, render and classify command failures. */
-export const cliErrors = { envelope, exitCodeOf, failure, isCliFailure, render, renderCommandError, renderError, renderWireError }
+export const cliErrors = { envelope, exitCodeOf, failure, isCliFailure, printWith, renderCommandError, renderError, renderWireError }

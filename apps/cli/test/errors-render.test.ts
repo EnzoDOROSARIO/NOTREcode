@@ -15,21 +15,20 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
  * the cause chain, under the recovery path.
  */
 
-/** The sentence the renderer must print once: no tag, no `Cause([Fail(…)])`, no `[object Object]`. */
-const messageLines = (text: string): ReadonlyArray<string> => text.split('\n').filter(line => line.startsWith('error: '))
+/** Everything `mao` prints for a failure: the sentence, then the recovery path under it (cli.ts). */
+const printed = (failure: CliFailure): string => [`error: ${failure.message}`, `hint: ${failure.hint}`].join('\n')
 
 const occurrences = (text: string, needle: string): number => text.split(needle).length - 1
 
-const assertOnePlainSentence = (text: string, expected: string) => {
-  const messages = messageLines(text)
-  assert.strictEqual(messages.length, 1, `one message line, got:\n${text}`)
-  assert.strictEqual(messages[0], `error: ${expected}`)
-  assert.strictEqual(occurrences(messages[0] ?? '', expected), 1, `the sentence prints once, got:\n${messages[0]}`)
+/** The sentence the renderer must print once: no tag, no `Cause([Fail(…)])`, no `[object Object]`. */
+const assertOnePlainSentence = (failure: CliFailure, expected: string) => {
+  const text = printed(failure)
+  assert.strictEqual(failure.message, expected, `one sentence, got:\n${text}`)
+  assert.strictEqual(occurrences(failure.message, expected), 1, `the sentence prints once, got:\n${text}`)
   for (const internal of ['_tag', 'Cause([', 'Fail(', 'SchemaError', 'ParseError', 'OperationFailed', '[object Object]']) {
     assert.notInclude(text, internal, `no internal name, got:\n${text}`)
   }
-  const last = text.split('\n').at(-1) ?? ''
-  assert.isTrue(last.startsWith('→ '), `the hint is last, got:\n${text}`)
+  assert.isTrue(text.split('\n').at(-1)?.startsWith('hint: '), `the hint is last, got:\n${text}`)
 }
 
 const internalName = /_tag|CliFailure|OperationFailed|SchemaError|ParseError|ResolutionError|Cause\(|Cause\./u
@@ -64,8 +63,8 @@ describe('a failure renders as one plain sentence, then its hint', () => {
   it('a cause chain that repeats its message prints it once', () => {
     const same = () => Cause.fail({ _tag: 'ThreadNotFound', message: 'thread nope', thread: 'nope' })
     const chain = Cause.combine(same(), Cause.combine(same(), same()))
-    assertOnePlainSentence(cliErrors.render(chain), 'thread nope')
-    assertOnePlainSentence(cliErrors.render(new Error('thread nope', { cause: new Error('thread nope', { cause: new Error('thread nope') }) })), 'thread nope')
+    assertOnePlainSentence(cliErrors.renderError(chain), 'thread nope')
+    assertOnePlainSentence(cliErrors.renderError(new Error('thread nope', { cause: new Error('thread nope') })), 'thread nope')
   })
 
   it('a decode error says the operation got an answer it could not read', () => {
@@ -73,7 +72,7 @@ describe('a failure renders as one plain sentence, then its hint', () => {
     assert.strictEqual(decoded._tag, 'Failure')
     const parseError = decoded._tag === 'Failure' ? Cause.squash(decoded.cause) : undefined
     assertOnePlainSentence(
-      cliErrors.render(new OperationFailed({ operationId: 'threads.list', error: parseError })),
+      cliErrors.renderError(new OperationFailed({ operationId: 'threads.list', error: parseError })),
       'threads.list got an answer it could not read',
     )
     // A command that names its operation says the same sentence, without the tag either.
@@ -84,10 +83,10 @@ describe('a failure renders as one plain sentence, then its hint', () => {
 
   it('a failure nothing can name still reads as a sentence', () => {
     assertOnePlainSentence(
-      cliErrors.render({ _tag: 'UnknownOperation', operationId: 'threads.lst' }),
+      cliErrors.renderError({ _tag: 'UnknownOperation', operationId: 'threads.lst' }),
       'threads.lst is not an operation this installation provides',
     )
-    assertOnePlainSentence(cliErrors.render({ nothing: 'recognisable' }), '{"nothing":"recognisable"}')
+    assertOnePlainSentence(cliErrors.renderError({ nothing: 'recognisable' }), '{"nothing":"recognisable"}')
   })
 
   it('--verbose alone adds the tag and the cause chain, and the hint stays last', () => {
@@ -95,13 +94,14 @@ describe('a failure renders as one plain sentence, then its hint', () => {
       Cause.fail({ _tag: 'ThreadNotFound', message: 'thread nope', thread: 'nope' }),
       Cause.fail({ _tag: 'ThreadNotFound', message: 'thread nope', thread: 'nope' }),
     )
-    const quiet = cliErrors.render(chain)
-    assert.notInclude(quiet, 'ThreadNotFound', 'the tag is not a person’s answer')
-    const verbose = cliErrors.render(chain, { verbose: true })
-    assert.include(verbose, 'ThreadNotFound')
-    assert.strictEqual(messageLines(verbose).length, 1, `still one sentence, got:\n${verbose}`)
-    assert.isTrue((verbose.split('\n').at(-1) ?? '').startsWith('→ '), `the hint stays last, got:\n${verbose}`)
-    assertOnePlainSentence(cliErrors.render(chain, { verbose: false }), 'thread nope')
+    const quiet = cliErrors.renderError(chain)
+    assert.notInclude(printed(quiet), 'ThreadNotFound', 'the tag is not a person’s answer')
+    const verbose = cliErrors.renderError(chain, { verbose: true })
+    assert.include(verbose.hint, 'ThreadNotFound')
+    assert.strictEqual(verbose.message, 'thread nope', 'still one sentence')
+    assert.isTrue(verbose.hint.startsWith(quiet.hint), 'the recovery path stays first')
+    assert.match(verbose.hint, /^tag: ThreadNotFound$/m, 'the tag sits under the recovery path')
+    assertOnePlainSentence(cliErrors.renderError(chain, { verbose: false }), 'thread nope')
   })
 })
 
