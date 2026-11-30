@@ -20,7 +20,7 @@ import { stdioOutput } from './output.ts'
  * runtime, and a thin terminal client must not carry the effect barrel (apps/cli/test/thin-import-graph.test.ts).
  */
 const registerPluginApi = Effect.promise(async () => {
-  const { registerPluginApiModules } = await import('@maocode/runtime/plugin-api')
+  const { registerPluginApiModules } = await import('@maocode/runtime/plugin-api-registry')
   registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 })
 

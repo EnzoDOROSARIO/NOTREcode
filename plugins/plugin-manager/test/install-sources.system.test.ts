@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
-import { registerPluginApiModules } from '@maocode/runtime/plugin-api'
+import { registerPluginApiModules } from '@maocode/runtime/plugin-api-registry'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import type { PlatformError } from 'effect'
 import { pluginsInstall } from '../src/contracts.ts'

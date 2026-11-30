@@ -7,25 +7,18 @@ import {
   writePluginApiShims,
 } from '@maocode/plugin-host'
 import { Effect, FileSystem, Option, Path } from 'effect'
+import { registeredPluginApiModules } from './plugin-api-registry.ts'
 
 /* oxlint-disable antislop/no-export-bag -- this module is the plugin API seam: a host entry registers, a plugin file's
    shims read, and an isolated child is handed the same list. The decision is pure so a test can name it without a
    runtime, and moving `preparePluginApiSource` into a service would put the seam behind a layer every boot pays for. */
 
-/**
- * The modules this process can hand a plugin file. The host registers them, not this module: a module list here would put
- * every one of them in the chunk graph of every client that boots a runtime, and the thin terminal clients must not carry
- * the `effect` barrel (apps/cli/test/thin-import-graph.test.ts measures that). The list lives in `plugin-api-modules.ts`,
- * which only the host entries import: the CLI's `start.ts` and the SDK's `local.ts`.
+/*
+ * The modules this process can hand a plugin file. The host registers them (`plugin-api-registry.ts`), not this module: a
+ * module list here would put every one of them in the chunk graph of every client that boots a runtime, and the thin
+ * terminal clients must not carry the `effect` barrel (apps/cli/test/thin-import-graph.test.ts measures that). The list
+ * lives in `plugin-api-modules.ts`, which only the host entries import: the CLI's `start.ts` and the SDK's `local.ts`.
  */
-export type PluginApiModules = () => Promise<ReadonlyArray<PluginApiModule>>
-
-/** What the host entry registers: called on first use, so a boot with no plugin files imports no module. */
-let registered: PluginApiModules | undefined
-
-export const registerPluginApiModules = (modules: PluginApiModules): void => {
-  registered = modules
-}
 
 /** The module's file, when this process has one: a bundle has no file to hand a child (its plugins run in-process). */
 const urlOf = (specifier: string) => Effect.try(() => import.meta.resolve(specifier)).pipe(Effect.option, Effect.map(Option.getOrUndefined))
@@ -61,6 +54,7 @@ export const childModulesFor = (options: { readonly children: ReadonlyArray<Plug
  */
 export const preparePluginApiSource = (directory: string) =>
   Effect.gen(function* () {
+    const registered = registeredPluginApiModules()
     if (registered === undefined)
       return yield* new PluginApiShimFailed({
         directory,

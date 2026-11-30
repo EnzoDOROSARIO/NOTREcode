@@ -18,7 +18,7 @@ import {
   Stream,
   Terminal,
 } from 'effect'
-import { registerPluginApiModules } from '@maocode/runtime/plugin-api'
+import { registerPluginApiModules } from '@maocode/runtime/plugin-api-registry'
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
