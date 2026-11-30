@@ -52,6 +52,11 @@
       "file": "apps/cli/src/repl-loop.ts",
       "specifier": "@maocode/observability/usage-lines",
       "reason": "The REPL prints the usage line every turn, through the observability plugin's line formatter."
+    },
+    {
+      "file": "apps/cli/src/repl-loop.ts",
+      "specifier": "@maocode/checkpoints/rewind-lines",
+      "reason": "The REPL's /rewind prints the same lines as `mao checkpoints rewind`, through the checkpoints plugin's formatter: one implementation for both."
     }
   ],
   "runtimeStatic": [
