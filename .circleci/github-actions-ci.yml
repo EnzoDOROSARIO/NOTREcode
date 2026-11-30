@@ -432,15 +432,16 @@ jobs:
             echo "MAOCODE_TEST_NETWORK_SANDBOX=refused" >> "$GITHUB_ENV"
           fi
 
-      # The web, docs and dock-layout system tests launch Chromium through Playwright; the browser is not on the image.
-      - name: Install Playwright Chromium
+      # The web, docs and dock-layout system tests launch Chromium through Playwright, and the composer suite's second
+      # engine launches WebKit (`webkit-composer.system.test.ts`); neither browser is on the image.
+      - name: Install Playwright Chromium and WebKit
         env:
           CI_RUNNER: ${{ needs.changes.outputs.runner }}
         run: |
           if [ "$CI_RUNNER" = self-hosted ]; then
-            pnpm exec playwright install chromium
+            pnpm exec playwright install chromium webkit
           else
-            pnpm exec playwright install --with-deps chromium
+            pnpm exec playwright install --with-deps chromium webkit
           fi
 
       - name: Give git and jj an identity for the tests that spawn them
