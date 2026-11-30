@@ -13,9 +13,9 @@
 │ │   Budget alerts for nightly runs thread                                  │ │
 │ │   runs.list                      Runs, most recently updated first, fil… │ │
 │ │   Open Side chat                 /side · threads.side.open               │ │
+│ │   Open Subscriptions             /subscriptions · threads.subscriptions  │ │
 │ │   Why is startup slow on Linux?  thread                                  │ │
 │ │   Open Federation                /federation · shares.list               │ │
-│ │   Open Watchtower                /watchtower · watchtower.featuremap     │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
