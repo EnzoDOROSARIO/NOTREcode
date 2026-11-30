@@ -40,8 +40,9 @@ const scratchHome = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = path.join(import.meta.dirname, '..', '.runtime', `${name}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
-    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+    const runtime = path.join(import.meta.dirname, '..', '.runtime')
+    yield* fs.makeDirectory(runtime, { recursive: true })
+    const home = yield* fs.makeTempDirectoryScoped({ directory: runtime, prefix: `${name}-` })
     yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
     return home
   })
