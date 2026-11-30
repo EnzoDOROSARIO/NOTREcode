@@ -9,18 +9,20 @@ unit=maocode-threads
 # One probe a second, twenty times: a unit that has not answered in twenty seconds is not going to.
 readiness_attempts=20
 
-# Bounded: probes `url` once a second until the unit answers, and on exhaustion prints its journal and fails.
+# Bounded: probes the service's own `/health` once a second until it answers 200, and on exhaustion prints the unit's
+# journal and fails. Only 200 counts: a 503 while the unit is still starting, a 404 from a build without the route and a
+# refused connection are all "not up yet", never a successful deploy.
 check_readiness() {
   local url="$1" attempt code
   for ((attempt = 1; attempt <= readiness_attempts; attempt++)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' "$url" || true)"
-    if [ "${code:-000}" != '000' ]; then
-      echo "$unit answered $code at $url (probe $attempt of $readiness_attempts)" >&2
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$url" || true)"
+    if [ "${code:-000}" = '200' ]; then
+      echo "$unit answered 200 at $url (probe $attempt of $readiness_attempts)" >&2
       return 0
     fi
     sleep 1
   done
-  echo "$unit never answered at $url after $readiness_attempts probes" >&2
+  echo "$unit never answered 200 at $url after $readiness_attempts probes (last status ${code:-000})" >&2
   journalctl -u "$unit" -n 50 --no-pager >&2 || true
   return 1
 }
