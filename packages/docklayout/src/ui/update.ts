@@ -12,11 +12,60 @@ import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel } fr
 /** The preset's `phone` condition: below it the layout shows one panel at a time with a switcher. */
 const phoneQuery = '(max-width: 767px)'
 
-/** Moves DOM focus to a selector; exported so a test can resolve the focus a tab activation runs. */
+/** The gap a revealed control keeps from its scroller's edge, so it never sits against the cut. */
+const revealInset = 4
+
+/**
+ * Scrolls the control into view inside its own scroller, and only as far as it needs: a strip of tabs or a phone's
+ * switcher moves, the page and the panel under it never do (`scrollIntoView` would move all three).
+ */
+const revealInside = (element: HTMLElement) => {
+  const scroller = scrollableAround(element)
+  if (scroller === undefined) return
+  const bounds = scroller.getBoundingClientRect()
+  const box = element.getBoundingClientRect()
+  const nudge = (before: number, after: number) => (before < revealInset ? before - revealInset : after + revealInset)
+  if (scroller.scrollWidth > scroller.clientWidth) {
+    const over = nudge(box.left - bounds.left, box.right - bounds.right)
+    if (over !== 0) scroller.scrollLeft = Math.max(0, Math.min(scroller.scrollLeft + over, scroller.scrollWidth - scroller.clientWidth))
+  }
+  if (scroller.scrollHeight > scroller.clientHeight) {
+    const over = nudge(box.top - bounds.top, box.bottom - bounds.bottom)
+    if (over !== 0) scroller.scrollTop = Math.max(0, Math.min(scroller.scrollTop + over, scroller.scrollHeight - scroller.clientHeight))
+  }
+}
+
+/** The nearest ancestor of a control that hides part of itself and scrolls: a tab strip, a rail, a switcher. */
+const scrollableAround = (element: HTMLElement): HTMLElement | undefined => {
+  for (let node = element.parentElement; node !== null; node = node.parentElement) {
+    const hides = node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight
+    if (!hides) continue
+    const overflow = getComputedStyle(node)
+    if (/auto|scroll/u.test(overflow.overflowX) || /auto|scroll/u.test(overflow.overflowY)) return node
+  }
+  return undefined
+}
+
+/**
+ * Moves DOM focus to a selector; exported so a test can resolve the focus a tab activation runs. The control is
+ * scrolled into view by hand (`preventScroll`): the browser's own reveal scrolls every ancestor, the page included.
+ */
 export const FocusSelector = Command.make('FocusSelector', { args: { selector: Schema.String } }, ({ selector }) =>
   Effect.sync(() => {
     const element = document.querySelector(selector)
-    if (element instanceof HTMLElement) element.focus()
+    if (element instanceof HTMLElement) {
+      element.focus({ preventScroll: true })
+      revealInside(element)
+    }
+    return LayoutMessage.FocusedElement()
+  }),
+)
+
+/** Brings a control into view without taking the focus: a narrower window moves a strip's edge, not the keyboard. */
+const RevealSelector = Command.make('RevealSelector', { args: { selector: Schema.String } }, ({ selector }) =>
+  Effect.sync(() => {
+    const element = document.querySelector(selector)
+    if (element instanceof HTMLElement) revealInside(element)
     return LayoutMessage.FocusedElement()
   }),
 )
@@ -116,7 +165,11 @@ export interface LayoutStep {
 /** The persisted document: a body keeps its own state, so the layout writes none. */
 const documentOf = (model: LayoutModel): LayoutDocument => ({ version: documentVersion, layout: model.layout, states: {} })
 
-const tabSelector = (panel: string) => `[data-wb-tab="${panel}"]`
+/**
+ * The control that shows a panel: a strip's tab, or a phone's switcher item (a phone draws no tabs at all, so focusing
+ * the tab there would leave the keyboard where it was).
+ */
+const tabSelector = (panel: string, phone: boolean) => (phone ? `[data-wb-switch="${panel}"]` : `[data-wb-tab="${panel}"]`)
 
 /** A dock's width resize rides the splitter gesture under a negative path, so the FSM needs no second resize state. */
 const dockPath = { left: [-1], right: [-2] } as const
@@ -322,7 +375,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
 
   /** Zen shows one panel alone: the given group's, else the main area's focused one. Leaving focuses its tab again. */
   const toggleZen = (model: LayoutModel, group?: string): LayoutStep => {
-    if (model.zen !== null) return step({ ...model, zen: null }, [FocusSelector.make({ selector: tabSelector(model.zen) })])
+    if (model.zen !== null) return step({ ...model, zen: null }, [FocusSelector.make({ selector: tabSelector(model.zen, model.phone) })])
     const into = group ?? openTarget(model)
     const panel = into === undefined ? undefined : model.layout.groups[into]?.active
     return panel === undefined ? step(model) : step({ ...model, zen: panel, menu: null })
@@ -348,9 +401,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     }, layout)
   }
 
-  const focusActiveTab = (layout: Layout) => {
+  const focusActiveTab = (model: LayoutModel, layout: Layout) => {
     const panel = Layouts.activePanel(layout)
-    return panel === undefined ? [] : [FocusSelector.make({ selector: tabSelector(panel.id) })]
+    return panel === undefined ? [] : [FocusSelector.make({ selector: tabSelector(panel.id, model.phone) })]
   }
 
   const keyCommand = (layout: Layout, command: KeyCommand): Layout => {
@@ -424,7 +477,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       panel => panel.kind === message.kind && (kind?.multiple === false || (key !== undefined && kind?.instanceKey?.(panel.params) === key)),
     )
     if (existing !== undefined)
-      return commit(model, Layouts.activatePanel(model.layout, { panel: existing.id }), [FocusSelector.make({ selector: tabSelector(existing.id) })])
+      return commit(model, Layouts.activatePanel(model.layout, { panel: existing.id }), [
+        FocusSelector.make({ selector: tabSelector(existing.id, model.phone) }),
+      ])
     const into = openTarget(model)
     const group = into === undefined ? undefined : model.layout.groups[into]
     const focused = group === undefined ? undefined : model.layout.panels[group.active]
@@ -444,7 +499,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const id = Layouts.nextPanelId(model.layout)
     const placed = { kind: message.kind, params: message.params, to: message.to ?? fallbackTarget(into) }
     const layout = Layouts.openPanel(model.layout, message.title === undefined ? placed : { ...placed, title: message.title })
-    return commit(model, layout, [FocusSelector.make({ selector: tabSelector(id) })])
+    return commit(model, layout, [FocusSelector.make({ selector: tabSelector(id, model.phone) })])
   }
 
   const pointerMoved = (model: LayoutModel, message: Moved): LayoutStep => {
@@ -537,7 +592,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       }
       case 'ActivatedTab':
         return commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel: message.panel }), [
-          FocusSelector.make({ selector: tabSelector(message.panel) }),
+          FocusSelector.make({ selector: tabSelector(message.panel, model.phone) }),
         ])
       case 'ClosedTab': {
         const closed = Layouts.closePanel(model.layout, { panel: message.panel })
@@ -547,7 +602,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             ? model.recent.find(id => id !== message.panel && closed.panels[id] !== undefined)
             : undefined
         const layout = back === undefined ? closed : Layouts.activatePanel(closed, { panel: back })
-        return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
+        return commit({ ...model, menu: null }, layout, focusActiveTab(model, layout))
       }
       case 'ClickedRail': {
         const group = Layouts.groupOf(model.layout, message.panel)
@@ -609,13 +664,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         // A layout command waits until zen is left, so leaving restores the same layout.
         if (model.zen !== null) return step(model)
         const layout = keyCommand(model.layout, message.command)
-        return commit({ ...model, menu: null }, layout, layout === model.layout ? [] : focusActiveTab(layout))
+        return commit({ ...model, menu: null }, layout, layout === model.layout ? [] : focusActiveTab(model, layout))
       }
       case 'ChoseGroupAction': {
         const action = message.action
         if (action === 'zen') return toggleZen({ ...model, menu: null }, message.group)
         const layout = groupAction(model.layout, message.group, action)
-        return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
+        return commit({ ...model, menu: null }, layout, focusActiveTab(model, layout))
       }
       case 'ToggledMenu': {
         const next = model.menu === message.menu ? null : message.menu
@@ -639,8 +694,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return step({ ...model, notice: message.notice })
       case 'MovedFloating':
         return commit(model, Layouts.moveFloating(model.layout, { group: message.group, rect: message.rect }))
-      case 'ChangedViewport':
-        return step(model.phone === message.phone ? model : { ...model, phone: message.phone, menu: null, gesture: idleGesture })
+      case 'ChangedViewport': {
+        const mode = model.phone === message.phone ? model : { ...model, phone: message.phone, menu: null, gesture: idleGesture }
+        // A narrower window moves a strip's edge without a new layout: the shown tab goes back into view, and the
+        // keyboard stays where it is (a resize is not a tab switch).
+        const shown = Layouts.activePanel(mode.layout)
+        return step(mode, shown === undefined ? [] : [RevealSelector.make({ selector: tabSelector(shown.id, mode.phone) })])
+      }
       // A plugin reload registers its bodies again: a drawn one stays drawn while its next body loads
       // (make-before-break); an unregistered one is forgotten, so its placeholder asks for the code again.
       case 'ChangedKinds': {
@@ -693,6 +753,12 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     keyState.zen = model.zen !== null
     return [
       Subscription.make('docklayout-viewport', mediaChanges(phoneQuery).pipe(Stream.map(phone => wrap(LayoutMessage.ChangedViewport({ phone }))))),
+      // The window's own resize, which the breakpoint query above does not see: a strip narrows while the phone's
+      // panel switcher stays off, and the shown tab has to come back into view.
+      Subscription.make(
+        'docklayout-resize',
+        Stream.fromEventListener(window, 'resize').pipe(Stream.map(() => wrap(LayoutMessage.ChangedViewport({ phone: model.phone })))),
+      ),
       Subscription.make(
         'docklayout-kinds',
         callbackStream<number>(emit => registry.subscribe(() => emit(registry.version()))).pipe(

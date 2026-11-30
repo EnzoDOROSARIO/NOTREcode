@@ -1108,6 +1108,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
     const phoneView = () => {
       const panels = Layouts.panelOrder(model.layout)
+      const panelIds = panels.map(panel => panel.id)
       const current = Layouts.activePanel(model.layout) ?? panels[0]
       const lead = inputs.phoneLead?.(current) ?? null
       return h.section
@@ -1134,18 +1135,32 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                       .children(
                         panels.map(panel => {
                           const title = titleOf(panel)
+                          const shown = current?.id === panel.id
+                          const position = panelIds.indexOf(panel.id)
                           return h.div
                             .key(panel.id)
                             .class(styles.switchItem)
-                            .attr('data-selected', String(current?.id === panel.id))
+                            .attr('data-selected', String(shown))
                             .children(
                               h.button
                                 .attr('type', 'button')
                                 .attr('role', 'tab')
                                 .class(styles.switch)
                                 .attr('data-wb-switch', panel.id)
-                                .attr('aria-selected', String(current?.id === panel.id))
+                                .attr('aria-selected', String(shown))
+                                // One tab stop for the whole switcher: the shown panel's item, reached with the arrows.
+                                .attr('tabindex', shown ? '0' : '-1')
                                 .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
+                                .on(
+                                  'keydown',
+                                  key => {
+                                    if (key.ctrl || key.alt || key.meta) return undefined
+                                    const neighbour = tabNeighbour(key.key, panelIds, position)
+                                    if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
+                                    return undefined
+                                  },
+                                  { preventDefault: true },
+                                )
                                 .children(iconOf(panel), h.span.class(styles.tabTitle).children(title)),
                               h.button
                                 .attr('type', 'button')
