@@ -1991,7 +1991,8 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
      * answers it even then, and a command a plugin contributes (`mao budgets set`) answers for its own plugin.
      */
     const entry = declaredCommand(words)
-    if (entry?.interactive === true && !asksForHelp) return generated
+    // The interactive word alone: what opens does not depend on a plugin. Generated verbs below it (`mao tui tools`) are judged.
+    if (entry?.interactive === true && words.length === 1) return generated
     const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
     const known = isKnownLine(words, paths)
     if (known && !handWrittenForAPlugin) return generated
@@ -2094,7 +2095,9 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     // changes what opens, and the flags after the word are that command's own.
     const typedWords = typedCommandWords(typed)
     const opensInteractive =
-      typedWords !== undefined && (typedWords.length === 0 || visibleCommands.some(entry => entry.interactive === true && entry.path === typedWords[0]))
+      typedWords !== undefined &&
+      ((typedWords.length === 0 && typed.every(arg => arg.startsWith('-'))) ||
+        (typedWords.length === 1 && visibleCommands.some(entry => entry.interactive === true && entry.path === typedWords[0])))
     const skipsManifest = knownBare || opensInteractive
     const cached = skipsManifest ? { paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined } : yield* cachedGenerated
     const known = expandAliases(typed, commandAliases.build({ derived: cached.aliases ?? [], paths: cached.paths, config: shortcuts }))
@@ -2128,9 +2131,10 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       const paths = [...handWrittenPaths, ...generatedPathsOf(generated)]
       const unknownBelowACommand = words !== undefined && words.length > 1 && isKnownCommand([words[0] ?? ''], paths) && !isKnownCommand(words, paths)
       const runArgs = unknownBelowACommand ? args.filter(arg => arg !== '--help' && arg !== '-h') : args
-      // No command word (bare `mao`, `mao -c`): build the root command and its flags alone, not the 30 ms whole tree.
+      // Every argument a flag (bare `mao`, `mao -c`): build the root command and its flags alone, not the 30 ms whole tree.
+      // A flag's value may be a command word's place (`mao --verbose threads list`), so any bare word keeps the whole tree.
       const noCommandWord =
-        words !== undefined && words.length === 0 && !args.some(arg => arg === '--help' || arg === '-h' || arg === '--version' || arg === '__complete')
+        args.length > 0 ? args.every(arg => arg.startsWith('-')) && !args.some(arg => arg === '--help' || arg === '-h' || arg === '--version') : true
       const only = noCommandWord ? rootCommandOnly : rootWord(args, generated)
       // `mao --help` prints the everyday commands and names the groups; a group's own help is that group's. Nothing here
       // boots: the generated plan is the cached manifest.

@@ -84,9 +84,10 @@ describe('interactive commands read neither the manifest nor the plugin lock bef
     }),
   )
 
-  live('bare mao -c --resume x is refused without reading the manifest', dirs =>
+  live('bare mao -c --resume is refused without reading the manifest', dirs =>
     Effect.gen(function* () {
-      const ran = yield* run(dirs, ['-c', '--resume', 'x'])
+      // Flags alone: a bare word could be a flag's value or a command word, and only the whole tree tells them apart.
+      const ran = yield* run(dirs, ['-c', '--resume'])
       assert.include(ran.refusal, '-c and --resume both pick a thread')
       assert.strictEqual(ran.manifestReads, 0, 'bare mao read the exposed manifest before dispatch')
     }),
@@ -98,6 +99,14 @@ describe('interactive commands read neither the manifest nor the plugin lock bef
       assert.include(ran.refusal, 'mauve')
       assert.strictEqual(ran.manifestReads, 0, 'the tui read the exposed manifest before dispatch')
       assert.strictEqual(ran.lockReads, 0, 'the tui ran the off-plugin lookup before dispatch')
+    }),
+  )
+
+  live('a flag before the command words keeps them commands, not a prompt', dirs =>
+    Effect.gen(function* () {
+      // Built from the root command alone, `threads` became the prompt and `list` an unexpected argument.
+      const ran = yield* run(dirs, ['--verbose', 'threads', 'list'])
+      assert.notInclude(ran.refusal, 'Unexpected positional argument')
     }),
   )
 
