@@ -429,7 +429,14 @@ export const adminOperations: ReadonlyArray<string> = [
   // nothing restores, so @admin like the other removals, never the @default archive/unarchive pair.
   'threads.purge',
   // An MCP server is code this installation loads (like a pack install); removing a trigger ends work it would start.
+  // Refreshing one reconnects it, which respawns a stdio server: the same decision as adding it.
   'mcp.servers.add',
+  'mcp.servers.refresh',
+  // Settings › Improve: running a review may spend on the review model, applying writes a patch into the working copy,
+  // dismissing resolves a proposal. Owner decisions on the installation's own behavior.
+  'improve.review',
+  'improve.apply',
+  'improve.dismiss',
   'triggers.remove',
   'sessions.enable',
   'sessions.importRecent',
@@ -635,6 +642,10 @@ export const uiOperations: ReadonlyArray<string> = [
   // the id, and the page only knows its own). Past the server's ceiling the call still asks a person, and minting,
   // listing and revoking sessions stay `@admin`.
   'web.extend',
+  // Settings › MCP servers and Settings › Improve: the configured servers with their state, and the open proposals.
+  // Adding, refreshing, reviewing, applying and dismissing stay @admin.
+  'mcp.servers.list',
+  'improve.proposals',
 ]
 
 export const uiExposure = '@ui'
