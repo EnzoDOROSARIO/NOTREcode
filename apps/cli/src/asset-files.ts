@@ -15,9 +15,11 @@ export const readAssetFiles = (options: {
         for (const entry of (yield* fs.readDirectory(path.join(options.directory, relative))).sort()) {
           const child = relative === '' ? entry : `${relative}/${entry}`
           const absolute = path.join(options.directory, child)
-          const info = yield* fs.stat(absolute)
+          // The entry itself, not what an alias points at: only a real directory is descended and only a real file is read,
+          // so a link inside the tree never adds a key the build would serve under a name nothing asked for.
+          const info = yield* fs.lstat(absolute)
           if (info.type === 'Directory') yield* walk(child)
-          else files.push([`/${child}`, yield* fs.readFile(absolute)])
+          else if (info.type === 'File') files.push([`/${child}`, yield* fs.readFile(absolute)])
         }
       })
     yield* walk('')
