@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ say hi ─────────────────────────────────────────────┐
+│/ search              ││ you                                                  │
+│  say hi              ││  say hi                                              │
+│                      ││  ── Model scripted/default ──                        │
+│                      ││                                                      │
+│                      ││ default                                              │
+│                      ││  The primary answered.                               │
+│                      ││                                                      │
+│                      ││ you                                                  │
+│                      ││  now fail over                                       │
+│                      ││  ── Model scripted/default → scripted/alt (failover: │
+│                      ││  scripted/default failed: rate-limited) ──           │
+│                      ││                                                      │
+│                      ││ default                                              │
+│                      ││  The backup answered.                                │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/alt  ✉ 1  pair <lease>           enter send

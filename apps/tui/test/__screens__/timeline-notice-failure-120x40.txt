@@ -1,0 +1,40 @@
+┌─ threads 1 ──────────────────┐┌─ say hi ─────────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││ you                                                                                  │
+│  say hi                      ││  say hi                                                                              │
+│                              ││  ── Model scripted/default ──                                                        │
+│                              ││                                                                                      │
+│                              ││ default                                                                              │
+│                              ││  The primary answered.                                                               │
+│                              ││                                                                                      │
+│                              ││ you                                                                                  │
+│                              ││  now fail over                                                                       │
+│                              ││  ── Model scripted/default → scripted/alt (failover: scripted/default failed:        │
+│                              ││  rate-limited) ──                                                                    │
+│                              ││                                                                                      │
+│                              ││ default                                                                              │
+│                              ││  The backup answered.                                                                │
+│                              ││                                                                                      │
+│                              ││ you                                                                                  │
+│                              ││  and now break                                                                       │
+│                              ││                                                                                      │
+│                              ││ ✗ scripted rejected the credentials (InvalidKey)                                     │
+│                              ││    → Check the secret the scripted account references in models.accounts.            │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ✗ failed  default · scripted/alt  ✉ 2  pair <lease>     enter send · ctrl+t inbox · ctrl+j newline · tab focus
