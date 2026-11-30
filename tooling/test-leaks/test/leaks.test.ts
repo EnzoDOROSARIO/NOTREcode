@@ -139,7 +139,10 @@ describe('test-leak scan', () => {
           const prefixes = yield* TestLeaks.prefixes(repoRoot)
           assert.include(prefixes, 'maocode-cli-', 'the CLI test harness temp home')
           assert.include(prefixes, 'maocode-verify-', 'the verification scratch temp home')
-          assert.isBelow(prefixes.length, 400, 'one prefix per makeTempDirectory call site, not one per line')
+          // One entry per distinct prefix, each the literal head of one temp-directory prefix value: a fixed count would only track how
+          // many tests exist, so the check names the two ways the scan can go wrong instead.
+          assert.strictEqual(new Set(prefixes).size, prefixes.length, 'one entry per distinct prefix, not one per call site or line')
+          for (const prefix of prefixes) assert.match(prefix, /^[^\n]{1,64}$/u, 'a prefix is one short literal, not a match that ran across source lines')
         }),
       20_000,
     )
