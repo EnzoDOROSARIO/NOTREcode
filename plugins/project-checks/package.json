@@ -6,10 +6,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/results-card": "./src/ui/results-card.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -17,13 +22,12 @@
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel-test": "workspace:*",
     "@maocode/tools-core": "workspace:*",
-    "@maocode/workspace-jj": "workspace:*",
-    "happy-dom": "catalog:"
+    "@maocode/workspace-jj": "workspace:*"
   }
 }

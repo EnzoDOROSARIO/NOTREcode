@@ -14,6 +14,7 @@ export const pluginIslands = {
   '@maocode/plugin-manager/ui/whats-new': () => import('@maocode/plugin-manager/ui/whats-new'),
   '@maocode/pools/ui/pools': () => import('@maocode/pools/ui/pools'),
   '@maocode/processes/ui/processes': () => import('@maocode/processes/ui/processes'),
+  '@maocode/project-checks/ui/results-card': () => import('@maocode/project-checks/ui/results-card'),
   '@maocode/runs/ui/elsewhere': () => import('@maocode/runs/ui/elsewhere'),
   '@maocode/runs/ui/others': () => import('@maocode/runs/ui/others'),
   '@maocode/runs/ui/runs': () => import('@maocode/runs/ui/runs'),

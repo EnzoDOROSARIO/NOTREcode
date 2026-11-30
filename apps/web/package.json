@@ -51,6 +51,7 @@
     "@maocode/pools": "workspace:*",
     "@maocode/portals": "workspace:*",
     "@maocode/processes": "workspace:*",
+    "@maocode/project-checks": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/replay": "workspace:*",
     "@maocode/reviews": "workspace:*",
