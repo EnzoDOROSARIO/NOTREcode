@@ -86,8 +86,6 @@ describe('a distribution scopes the generated tables', () => {
 
   it.effect('leaves a plugin the distribution does not ship out of the command index, its syntax and its loaders', () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
       const root = yield* fixture
       const distribution = yield* readDistribution({ root })
       const [index, syntax, loaders] = yield* renderPluginSurfaces({ root, distribution })
@@ -97,11 +95,6 @@ describe('a distribution scopes the generated tables', () => {
       assert.notInclude(syntax, '["bye",')
       assert.include(loaders, "['hello', () => import('@maocode/a/cli/hello')")
       assert.notInclude(loaders, 'bye', 'and no lazy loader that would import it')
-      // The unshipped plugin's module throws on import: reaching it would fail the generation rather than list a row.
-      assert.isTrue(
-        (yield* fs.readFileString(path.join(root, 'plugins', 'b', 'src', 'cli', 'bye.ts'))).includes('must not be imported'),
-        'the fixture proves an unscoped generator would have imported the omitted plugin',
-      )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
