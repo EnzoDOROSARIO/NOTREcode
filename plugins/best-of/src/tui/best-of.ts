@@ -1,13 +1,20 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { BestOfBatch, BestOfComparison, bestofCompare, bestofGet, bestofList } from '../contracts.ts'
+import { BestOfBatch, BestOfComparison, BestOfDiscard, bestofCancel, bestofCompare, bestofDiscard, bestofGet, bestofList } from '../contracts.ts'
 
 /**
  * The Best of screen: one task fanned out to N attempts, each in its own thread, so a person can read the evidence side
- * by side. The rows are `bestof.list`'s batches, each with one row per attempt under it; Enter reads the batch
- * (`bestof.get`) and `c` the comparison's ranking (`bestof.compare`).
+ * by side and keep one. The rows are `bestof.list`'s batches, each with one row per attempt under it; Enter reads the
+ * batch (`bestof.get`), `c` the comparison's ranking (`bestof.compare`), `K` keeps the attempt under the cursor and `x`
+ * cancels a running fan-out.
  *
- * Nothing here decides: the ranking is evidence for the person reading it.
+ * Nothing here decides on its own: the ranking is evidence, and the two keys that remove or stop something ask first.
+ * `K` keeps exactly the attempt on its row — the batch row names no attempt, so it refuses instead of picking one — and
+ * `bestof.discard` removes its siblings' workspaces without `force`, so a workspace still holding an unkept change is
+ * refused per attempt with the plugin's own recovery.
+ *
+ * `k` is the screen's own "move up", which the loop reads before any action: the keep key is its shifted form, as
+ * `R` restarts a process in the processes screen. A screen's footer prints it as `[K] Keep twice`.
  */
 
 /** The same minute-precision stamp the other screens print, in UTC so a frame is the same on every machine. */
@@ -72,7 +79,7 @@ const detailText = (output: Schema.Json): string => {
         `${candidate.index + 1}. ${candidate.label} · run ${candidate.runId.slice(0, 8)} · ${candidate.model ?? 'the batch’s model'} · ${candidate.workspace ?? 'no workspace of its own'}`,
     ),
     ...(batch.candidates.length === 0 ? ['no attempt was recorded for this batch: start another one with `mao best-of start --task "…"`'] : []),
-    'c compares the attempts side by side, and ranks them on the evidence they left',
+    'c compares the attempts side by side; K keeps the one under the cursor, after a second press',
   ].join('\n')
 }
 
@@ -96,12 +103,64 @@ const comparisonText = (output: Schema.Json): string => {
     ...comparison.ranking.map((entry, at) => `#${at + 1} candidate ${entry.index + 1} · ${entry.why}`),
     comparison.recommended === null
       ? 'nothing is ranked first: no attempt left evidence to rank. Start another batch with `mao best-of start --task "…"`'
-      : `candidate ${comparison.recommended + 1} ranks first on that evidence`,
+      : `candidate ${comparison.recommended + 1} ranks first · K on its row keeps it, and the second press discards the others`,
     comparison.note,
   ].join('\n')
 }
 
-/** The batches of the open thread, with the two reads a person does on one. */
+const Discarded = Schema.Struct({ batch: Schema.String, discarded: Schema.Array(BestOfDiscard), kept: Schema.Array(Schema.Int) })
+
+/** What `K` did: the attempt it kept, then every workspace it removed — or why that one stayed. */
+const keptText = (output: Schema.Json): string => {
+  const result = ScreenSpecs.decode(Discarded, output)
+  const removed = result.discarded.filter(outcome => outcome.removed).length
+  const refused = result.discarded.length - removed
+  return [
+    result.kept.length === 0
+      ? 'nothing was kept'
+      : `kept candidate ${result.kept.map(index => index + 1).join(', ')} · ${removed} workspace${removed === 1 ? '' : 's'} removed${refused === 0 ? '' : `, ${refused} refused`}`,
+    ...result.discarded.map(
+      outcome =>
+        `${outcome.removed ? '✓' : '✗'} candidate ${outcome.index + 1} · ${outcome.removed ? `removed ${outcome.workspace}` : (outcome.reason ?? 'not removed')}`,
+    ),
+    ...(result.discarded.length === 0 ? ['every other attempt kept its workspace: nothing was removed'] : []),
+    'land the kept attempt with `mao workspaces integrate --thread <its thread>`',
+  ].join('\n')
+}
+
+const Cancelled = Schema.Struct({ batch: BestOfBatch, cancelled: Schema.Array(Schema.String) })
+
+/** What `x` did: the runs it stopped, and that every attempt stays behind as evidence. */
+const cancelledText = (output: Schema.Json): string => {
+  const result = ScreenSpecs.decode(Cancelled, output)
+  const stopped = result.cancelled.length
+  return [
+    stopped === 0
+      ? 'nothing was still running: the batch is marked cancelled, and every attempt keeps its thread and workspace as evidence'
+      : `cancelled ${attempts(stopped)}: their threads and workspaces stay as evidence`,
+    `${result.batch.task} · ${result.batch.id.slice(0, 8)} · cancelled ${moment(result.batch.cancelledAt ?? result.batch.createdAt)}`,
+    ...result.batch.candidates.map(
+      candidate => `${candidate.index + 1}. ${candidate.label} · run ${candidate.runId.slice(0, 8)} · ${candidate.workspace ?? 'no workspace of its own'}`,
+    ),
+  ].join('\n')
+}
+
+/** What `K` sends, or why this row keeps nothing: the batch row names attempts, and only an attempt row is one. */
+const keepInput = (row: ScreenRow): Schema.Json => {
+  const key = keyOf(row)
+  if (key.attempt === null)
+    throw new Error('pick an attempt: K keeps one whole attempt and discards its siblings, so press it on one of the rows under the batch')
+  return { batch: key.batch, keep: [key.attempt], confirm: true }
+}
+
+/** What `x` sends, or why this row has nothing to cancel: a batch already cancelled runs nothing. */
+const cancelInput = (row: ScreenRow): Schema.Json => {
+  const key = keyOf(row)
+  if (key.cancelled) throw new Error(`that fan-out is cancelled already: nothing it started is still running; \`mao best-of start --task "…"\` starts another`)
+  return { batch: key.batch }
+}
+
+/** The batches of the open thread, with the four things a person does with one. */
 const bestOfScreen: ScreenSpec = {
   id: 'best-of',
   title: 'Best of',
@@ -126,6 +185,25 @@ const bestOfScreen: ScreenSpec = {
       confirm: false,
       after: 'result',
       format: comparisonText,
+    },
+    {
+      // A second press runs it: the first one only arms, and the frame names every workspace that would go.
+      key: 'K',
+      label: 'Keep',
+      operation: bestofDiscard.id,
+      input: keepInput,
+      confirm: true,
+      after: 'result',
+      format: keptText,
+    },
+    {
+      key: 'x',
+      label: 'Cancel',
+      operation: bestofCancel.id,
+      input: cancelInput,
+      confirm: true,
+      after: 'result',
+      format: cancelledText,
     },
   ],
 }
