@@ -72,6 +72,45 @@ describe('the merged report', () => {
     assert.include(text, '[remote] 2 of 3 shards red: shard 2/3 on worker-b, shard 3/3 on worker-b')
   })
 
+  it('fails the run when no shard reported a result, instead of counting zero of zero as green', () => {
+    const merged = mergeShardRuns({ project: 'system', runs: [] })
+    const text = merged.lines.join('\n')
+    assert.notEqual(merged.exitCode, 0)
+    assert.include(text, '[remote] system: no shard reported a result')
+    assert.include(text, 'rerun')
+    assert.notInclude(text, 'shards green')
+  })
+
+  it('fails the run when one shard is reported twice, because the answer it displaced is missing', () => {
+    const merged = mergeShardRuns({
+      project: 'system',
+      runs: [run({ workerId: 'worker-a', index: 1, total: 2 }), run({ workerId: 'worker-b', index: 1, total: 2 })],
+    })
+    const text = merged.lines.join('\n')
+    assert.notEqual(merged.exitCode, 0)
+    assert.include(text, 'shard 1/2 answered 2 times: one result or failure per shard is what proves coverage')
+    assert.notInclude(text, 'shards green')
+  })
+
+  it('fails the run when a planned shard has neither a result nor a failure', () => {
+    const merged = mergeShardRuns({ project: 'system', runs: [run({ workerId: 'worker-a', index: 1, total: 2 })] })
+    const text = merged.lines.join('\n')
+    assert.notEqual(merged.exitCode, 0)
+    assert.include(text, 'coverage: shard 2/2 has no result: no worker reported it')
+    assert.notInclude(text, 'shards green')
+  })
+
+  it('fails the run when the rows disagree on how many shards the plan had', () => {
+    const merged = mergeShardRuns({
+      project: 'system',
+      runs: [run({ workerId: 'worker-a', index: 1, total: 2 }), run({ workerId: 'worker-b', index: 2, total: 3 })],
+    })
+    const text = merged.lines.join('\n')
+    assert.notEqual(merged.exitCode, 0)
+    assert.include(text, 'coverage: shards disagree on the total: 1/2, 2/3')
+    assert.notInclude(text, 'shards green')
+  })
+
   it('fails the run for a shard no worker could take, even when every other shard is green', () => {
     const merged = mergeShardRuns({
       project: 'system',
