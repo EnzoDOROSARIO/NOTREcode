@@ -418,6 +418,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'sessions.show',
   'sessions.import',
   'threads.import',
+  // An archived row's Purge deletes the thread, its messages, search entries and lineage links with no undo: a write
+  // nothing restores, so @admin like the other removals, never the @default archive/unarchive pair.
+  'threads.purge',
   // An MCP server is code this installation loads (like a pack install); removing a trigger ends work it would start.
   'mcp.servers.add',
   'triggers.remove',
