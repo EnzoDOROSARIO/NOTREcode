@@ -36,9 +36,10 @@ export const FrameCompressionSetting = Schema.Struct({
   /** `off` writes every frame as JSON text, which is what a peer from before this setting reads. */
   codec: Schema.Literals(codecChoices),
   /**
-   * Frames below this many characters stay text. The bench stops paying below about a megabyte ("Compression stops
-   * paying once the frame is small"), so that is the floor a server gets unless it says otherwise; a server that must
-   * keep sending a large first page lowers it.
+   * Frames below this many UTF-8 bytes — the bytes the frame occupies on the wire, not the characters a string holds —
+   * stay text. The bench stops paying below about a megabyte ("Compression stops paying once the frame is small"), so
+   * that is the floor a server gets unless it says otherwise; a server that must keep sending a large first page lowers
+   * it.
    */
   minFrameBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
@@ -74,13 +75,40 @@ export interface FrameCompressionPeer {
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
-/** The codec this frame goes out with, or `undefined` for text. Allocates nothing: the whole decision when off. */
-const codecFor = (setting: FrameCompressionSetting, peer: FrameCompressionPeer, text: string): FrameCodec | undefined => {
-  if (setting.codec === 'off' || !peer.negotiated) return undefined
-  // A string's length is UTF-16 units and its UTF-8 bytes are never fewer, so a frame that passes this is at least the
-  // floor the codec has to pay for.
-  return text.length >= setting.minFrameBytes ? setting.codec : undefined
+/**
+ * The most UTF-8 bytes one UTF-16 code unit can become: three for a BMP code point, and a surrogate pair is two units
+ * for four bytes. Multiplying a string's length by it bounds the frame without encoding anything.
+ */
+const maxBytesPerUnit = 3
+
+/** A frame that goes out compressed: the codec, and the exact bytes it is deflated from. */
+interface CompressedFrame {
+  readonly codec: FrameCodec
+  readonly bytes: Uint8Array<ArrayBuffer>
 }
+
+/**
+ * The codec this frame goes out with and the buffer it is written from, or `undefined` for text. The floor is measured
+ * on the encoded UTF-8 bytes, never on `text.length`: the two agree only for ASCII, and a page of accented, Cyrillic or
+ * CJK text is two to three times the bytes of the units that hold it, so a length check would leave a frame that is over
+ * the floor uncompressed and a frame that is under it compressed.
+ */
+const frameFor = (setting: FrameCompressionSetting, peer: FrameCompressionPeer, text: string): CompressedFrame | undefined => {
+  const codec = setting.codec
+  if (codec === 'off' || !peer.negotiated) return undefined
+  // Definitely small: no encoding can make a frame under `minFrameBytes / 3` reach the floor, so it stays text with no
+  // encoder pass at all.
+  if (text.length * maxBytesPerUnit < setting.minFrameBytes) return undefined
+  const bytes = encoder.encode(text)
+  return bytes.byteLength >= setting.minFrameBytes ? { codec, bytes } : undefined
+}
+
+/**
+ * The codec this frame goes out with, or `undefined` for text. Allocates nothing when the setting is off, the peer did
+ * not negotiate, or the frame is too short to reach the floor; a host that then writes the frame calls `compress`, which
+ * encodes once instead of twice.
+ */
+const codecFor = (setting: FrameCompressionSetting, peer: FrameCompressionPeer, text: string): FrameCodec | undefined => frameFor(setting, peer, text)?.codec
 
 /**
  * Run bytes through a platform transform. The consumer is attached before the first write: a large write with nobody
@@ -94,13 +122,14 @@ const through = async (bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream
   return new Uint8Array(await drained)
 }
 
-const envelope = async (text: string, codec: FrameCodec): Promise<Uint8Array<ArrayBuffer>> => {
-  const body = await through(encoder.encode(text), new CompressionStream(codec))
-  const frame = new Uint8Array(magic.length + 1 + body.byteLength)
-  frame.set(magic, 0)
-  frame[magic.length] = codecIds[codec]
-  frame.set(body, magic.length + 1)
-  return frame
+/** The binary frame this module writes: the magic header, the codec id, then the deflated bytes of the frame it is given. */
+const envelope = async (frame: CompressedFrame): Promise<Uint8Array<ArrayBuffer>> => {
+  const body = await through(frame.bytes, new CompressionStream(frame.codec))
+  const header = Uint8Array.of(...magic, codecIds[frame.codec])
+  const out = new Uint8Array(header.length + body.byteLength)
+  out.set(header, 0)
+  out.set(body, header.length)
+  return out
 }
 
 /** Whether a frame on the socket is this module's binary shape, read from its header alone. */
@@ -135,13 +164,13 @@ const decompress = (frame: string | Uint8Array<ArrayBuffer>): Effect.Effect<stri
 }
 
 /**
- * One outgoing frame: the same text when the setting is off, the peer did not negotiate, or the frame is under the size
- * floor; the binary envelope otherwise. With the setting off this resolves without suspending, so the fast path stays
- * the frame it always was.
+ * One outgoing frame: the same text when the setting is off, the peer did not negotiate, or the frame is under the byte
+ * floor; the binary envelope otherwise, deflated from the one buffer the floor was measured on. With the setting off
+ * this resolves without suspending, so the fast path stays the frame it always was.
  */
 const compress = (setting: FrameCompressionSetting, peer: FrameCompressionPeer, text: string): Effect.Effect<string | Uint8Array<ArrayBuffer>> => {
-  const codec = codecFor(setting, peer, text)
-  return codec === undefined ? Effect.succeed(text) : Effect.promise(() => envelope(text, codec))
+  const frame = frameFor(setting, peer, text)
+  return frame === undefined ? Effect.succeed(text) : Effect.promise(() => envelope(frame))
 }
 
 /**
