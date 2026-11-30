@@ -435,7 +435,7 @@ const loginRow = (login: SetupLogin): ViewElement =>
       CatalogView.el('span', { className: styles.note, children: [login.hint] }),
     ]),
     ...(login.adoptable && login.account === null
-      ? [CatalogView.el('div', { className: styles.controls }, [button({ 'data-action': 'adopt', 'data-login': login.kind }, 'adopt ' + login.kind)])]
+      ? [CatalogView.el('div', { className: styles.controls }, [button({ 'data-action': 'adopt', 'data-login': login.kind }, 'Use this login')])]
       : []),
   ])
 

@@ -167,6 +167,11 @@ describe('the setup flow', () => {
     expect(looseJson(page)).toEqual([])
   })
 
+  it('offers a detected login as one plain click', () => {
+    const onLogins = SetupFlow.reduce(SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Detected', logins: detected(1) }), { _tag: 'SkipKey' })
+    expect(texts(SetupFlow.render(onLogins, data()))).toContain('Use this login')
+  })
+
   it('never renders a stored key value, only its reference', () => {
     const saved = SetupFlow.reduce(SetupFlow.initialState(), {
       _tag: 'SecretSaved',
