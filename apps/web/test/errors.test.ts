@@ -1,28 +1,78 @@
 import { assert, describe, it } from '@effect/vitest'
-import { describeError } from '../src/web/errors.ts'
+import { describeError, explainError } from '../src/web/errors.ts'
+import { ReviewCardMessage, ReviewCardPart } from '../src/web/shell/thread/review-card-part.ts'
+import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
 
 /** A decoded wire error as the transport sends it: a tag, its detail and the recovery hint. */
 const wire = (fields: Readonly<Record<string, string>>) => fields
 
+/** What the page used to open a failure with: the internal tag and a colon, which says nothing to the person reading. */
+const internalTagOpener = /^[A-Z][a-zA-Z]+Error:/
+
+/** Every line ends on something the person can do from this page. */
+const actionable = /retry|Settings|⌘K/
+
 describe('describeError', () => {
-  it('describes a wire error whose message is empty with the reason it carries', () => {
+  it('says what happened in words, then the one step this page can take, for every tag the page knows', () => {
+    const known: ReadonlyArray<readonly [string, string, string]> = [
+      ['TransportError', 'socket closed', 'socket closed — the connection dropped; retry when the dot turns green'],
+      ['Disconnected', 'the stream closed', 'the stream closed — the connection dropped; retry when the dot turns green'],
+      ['RunNotFound', 'run-1 is gone', 'run-1 is gone — send a new message, or ⌘K › Traces to see how it ended'],
+      ['AgentModelMissing', 'failed', 'no model is connected yet — connect one in Settings › Accounts, or run `mao setup` on the host'],
+      [
+        'OperationDenied',
+        'accounts.list is not exposed to this caller',
+        'accounts.list is not exposed to this caller — this install does not allow it; ask the owner to expose it, or ⌘K › Traces to see the refusal',
+      ],
+      ['BudgetExceeded', 'the run spent its budget', 'the run spent its budget — resume it from the budget chip'],
+    ]
+    for (const [tag, message, expected] of known) {
+      const text = describeError(wire({ _tag: tag, message }))
+      assert.strictEqual(text, expected, `${tag} says what happened and what to do next`)
+      assert.notMatch(text, internalTagOpener, `${tag} must not open with its internal tag`)
+      assert.notInclude(text, tag, `${tag} belongs in data-error-tag, not in the sentence`)
+    }
+  })
+
+  it('gives an unknown tag with no hint the one next step the page always has', () => {
+    for (const tag of ['MysteryFailure', 'ResolutionError']) {
+      const text = describeError(wire({ _tag: tag }))
+      assert.notMatch(text, internalTagOpener, `${tag} must not open with its internal tag`)
+      assert.match(text, actionable, `${tag} must end on a step this page can take`)
+      assert.notInclude(text, tag, `${tag} belongs in data-error-tag, not in the sentence`)
+    }
+  })
+
+  it('keeps the reason when the message is empty', () => {
+    assert.strictEqual(
+      describeError(wire({ _tag: 'ResolutionError', message: '', reason: 'no plugin serves it' })),
+      'no plugin serves it — retry, or ⌘K › Traces to see why',
+    )
+  })
+
+  it('keeps the server hint as the next step when the page has no remedy of its own', () => {
+    assert.strictEqual(
+      describeError(wire({ _tag: 'ProtocolError', message: 'the frame did not decode', hint: 'reload the page' })),
+      'the frame did not decode — reload the page',
+    )
+  })
+
+  it('says what happened, then the page remedy, for a policy denial', () => {
     assert.strictEqual(
       describeError(
-        wire({ _tag: 'OperationDenied', message: '', reason: 'traces.list is not exposed to this caller', hint: 'ask the owner for the exposure' }),
+        wire({
+          _tag: 'OperationDenied',
+          message: '',
+          reason: 'traces.list is not exposed to this caller',
+          hint: 'ask the owner for the exposure',
+        }),
       ),
-      'OperationDenied: traces.list is not exposed to this caller — ask the owner for the exposure',
+      'traces.list is not exposed to this caller — this install does not allow it; ask the owner to expose it, or ⌘K › Traces to see the refusal',
     )
   })
 
-  it('keeps the message when one is there, and the reason under it', () => {
-    assert.strictEqual(
-      describeError(wire({ _tag: 'ResolutionError', message: 'no plugin serves it', reason: 'missing' })),
-      'ResolutionError: no plugin serves it',
-    )
-  })
-
-  it('says failed when neither a message nor a reason is there', () => {
-    assert.strictEqual(describeError(wire({ _tag: 'OperationDenied', message: '', reason: '' })), 'OperationDenied: failed')
+  it('says something went wrong when the wire error carries no words at all', () => {
+    assert.strictEqual(describeError(wire({ _tag: 'JournalError' })), 'Something went wrong — retry, or ⌘K › Traces to see why')
   })
 
   it('gives a first turn with no model a remedy this page can act on, not the CLI command the server hint names', () => {
@@ -34,11 +84,40 @@ describe('describeError', () => {
           hint: 'Run `mao setup` to connect a model, or `mao config set agent-loop.defaultModel <provider/model>` (`mao models list` shows the ids); a call may also pass model.',
         }),
       ),
-      'AgentModelMissing: no model is connected yet — connect one in Settings › Accounts, or run `mao setup` on the host',
+      'no model is connected yet — connect one in Settings › Accounts, or run `mao setup` on the host',
     )
   })
 
   it('falls back to one line when the value is not a wire error', () => {
     assert.strictEqual(describeError(new Error('boom')), 'Request failed; retry, or reload the page.')
+  })
+})
+
+describe('explainError', () => {
+  it('keeps the wire tag beside the words, for data-error-tag', () => {
+    assert.deepStrictEqual(explainError(wire({ _tag: 'TransportError', message: 'socket closed' })), {
+      text: 'socket closed — the connection dropped; retry when the dot turns green',
+      tag: 'TransportError',
+    })
+  })
+
+  it('has no tag when the value is not a wire error', () => {
+    assert.deepStrictEqual(explainError(new Error('boom')), { text: 'Request failed; retry, or reload the page.', tag: '' })
+  })
+})
+
+describe('a failed answer in the thread', () => {
+  it('keeps the words and the wire tag apart, so the run control draws the tag as data', () => {
+    const said = explainError(wire({ _tag: 'RunNotFound', message: 'run-1 is gone' }))
+    const model = RunControlPart.update(RunControlPart.init('run-1'), RunControlMessage.Failed({ message: said.text, tag: said.tag })).model
+    assert.strictEqual(model.error, 'run-1 is gone — send a new message, or ⌘K › Traces to see how it ended')
+    assert.strictEqual(model.errorTag, 'RunNotFound')
+  })
+
+  it('keeps the words and the wire tag apart, so the review card draws the tag as data', () => {
+    const said = explainError(wire({ _tag: 'BudgetExceeded', message: 'the run spent its budget' }))
+    const model = ReviewCardPart.update(ReviewCardPart.init('t1'), ReviewCardMessage.Failed({ message: said.text, tag: said.tag })).model
+    assert.strictEqual(model.error, 'the run spent its budget — resume it from the budget chip')
+    assert.strictEqual(model.errorTag, 'BudgetExceeded')
   })
 })
