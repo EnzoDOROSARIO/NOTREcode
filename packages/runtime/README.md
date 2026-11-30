@@ -226,7 +226,7 @@ A rejected configuration (an invalid built-in config, a missing token secret, a 
     live without its own setting; `:memory:` homes (most tests) stay in-process. A process's own events skip the table's round trip (the bus ingests them at once),
     so a terminal shows streamed text and approvals in the same order as in-process.
 
-12. **Backups are built in memory.** The whole archive (database included) is held once compressed and once uncompressed; fine for homes of a few hundred MB, a streaming tar writer would lift it. A restore into a home another process (`mao serve`) has open is not detected; stop it first. No scheduled backups yet: a trigger calling `installation.backup` would do it.
+12. **Backups are built in memory.** The whole archive (database included) is held once compressed and once uncompressed, which [`test/backup-large.system.test.ts`](test/backup-large.system.test.ts) bounds from below: a home holding a 256 MB file is backed up and its restore previewed, each in a child capped at 96 MB. A streaming tar writer would lift that ceiling. A restore into a home another process (`mao serve`) has open is not detected; stop it first. No scheduled backups yet: a trigger calling `installation.backup` would do it.
 
 ## Kernel changes wanted (not made)
 
