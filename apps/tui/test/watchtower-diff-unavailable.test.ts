@@ -46,6 +46,18 @@ const inScreen = (seen: Seen) =>
   seen.model.overlay.rows.length >= 2 &&
   settled(seen)
 
+/** Enter's answer: the result view `watchtower.diff` fills, which is where a diff nobody can measure lands. */
+const showsDiff = (seen: Seen) => seen.model.overlay._tag === 'OpResult' && seen.model.overlay.operation === 'watchtower.diff' && settled(seen)
+
+/** The refusal line a screen draws at its footer when an action's input names why it will not run. */
+const refused = (seen: Seen) => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.error !== ''
+
+/**
+ * A press on the unavailable row answered one way or the other: a refusal at the footer, or the diff the row says there
+ * is nothing to show. Both are frames a test can tell apart, so the wrong one fails as an assertion rather than a wait.
+ */
+const answered = (seen: Seen) => refused(seen) || showsDiff(seen)
+
 /** One drawn row, by the label it starts with: a detail is cut at a narrow terminal, so the whole line is what a test reads. */
 const rowOf = (seen: Seen, label: string) =>
   seen.text
@@ -130,7 +142,7 @@ const recorded = (inner: Connection, calls: Ref.Ref<ReadonlyArray<string>>): Con
 })
 
 /** Opens `/watchtower` on a scratch home and hands back the screen frame at each size, then leaves the terminal clean. */
-const open = (options: { readonly seed: boolean }) =>
+const open = (options: { readonly seed: boolean; readonly changes?: boolean; readonly refusal?: boolean }) =>
   Effect.gen(function* () {
     const home = yield* scratchHome(config)
     if (options.seed) yield* seed(home, yield* Clock.currentTimeMillis)
@@ -152,11 +164,22 @@ const open = (options: { readonly seed: boolean }) =>
     yield* frameMatching(frames, seen => seen.text.includes('/watchtower') && seen.model.focus === 'composer', 'the slash row')
     yield* term.press('return')
     const narrow = yield* frameMatching(frames, inScreen, 'the watchtower screen')
+    // Enter on the first row: what the changes answer when the screen skipped its own diff read.
+    const changes =
+      options.changes === true ? yield* Effect.andThen(term.press('return'), frameMatching(frames, showsDiff, 'the changes since the last report')) : undefined
+    if (changes !== undefined) yield* Effect.andThen(term.press('escape'), frameMatching(frames, inScreen, 'the screen after the changes'))
     yield* term.resize(120, 40)
     const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
+    // The row that says the count is unavailable refuses Enter, rather than opening the diff that would print the zero the
+    // row exists to avoid. It is the third row: the two projects, then the recovery row.
+    const refusal =
+      options.refusal === true
+        ? yield* Effect.andThen(term.press('down', 'down', 'return'), frameMatching(frames, answered, 'the answer on the unavailable row'))
+        : undefined
+    if (refusal !== undefined) yield* Effect.andThen(term.press('escape'), frameMatching(frames, inScreen, 'the screen after the refusal'))
     yield* term.press('escape', 'escape', 'ctrl+q')
     yield* Fiber.join(tui)
-    return { narrow, wide, calls: yield* Ref.get(calls) }
+    return { narrow, wide, changes, refusal, calls: yield* Ref.get(calls) }
   })
 
 describe('the watchtower screen with a count it never read', () => {
@@ -185,6 +208,28 @@ describe('the watchtower screen with a count it never read', () => {
         yield* record('unknown-120x40', wide)
 
         assert.notInclude(calls, 'watchtower.diff', 'the diff has nothing to compare, so the screen never reads it')
+      }),
+    60_000,
+  )
+
+  live(
+    'answers Enter with the scan that measures the changes, never the “nothing moved” nobody measured',
+    () =>
+      Effect.gen(function* () {
+        const { changes, refusal } = yield* open({ seed: false, changes: true, refusal: true })
+
+        // Enter on an unscanned map: the diff has no source to measure, so the answer is the scan that makes one.
+        assert.isDefined(changes, 'Enter still answers, with the one press that makes a diff measurable')
+        if (changes !== undefined) yield* record('unknown-changes-80x24', changes)
+        assert.include(changes?.text ?? '', 'press s to scan', 'Enter names the press that measures the changes')
+        assert.include(changes?.text ?? '', 'reads what moved', 'and says what the press after it buys')
+        assert.notInclude(changes?.text ?? '', 'nothing moved', 'a comparison nobody ran is unavailable, never zero')
+
+        // The row that says the count is unavailable refuses Enter with the same words: no diff to open, one way out.
+        assert.isDefined(refusal, 'the unavailable row answers Enter with the reason it will not run')
+        const why = refusal !== undefined && refusal.model.overlay._tag === 'Screen' ? refusal.model.overlay.error : ''
+        assert.include(why, 'press s to scan', 'the refusal is the same words the result view prints')
+        assert.notInclude(why, 'nothing moved')
       }),
     60_000,
   )
