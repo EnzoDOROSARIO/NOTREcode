@@ -1,10 +1,6 @@
 {
   "offenders": [
     {
-      "command": "commands/checkpoints.ts",
-      "plugin": "@maocode/checkpoints"
-    },
-    {
       "command": "commands/drafts.ts",
       "plugin": "@maocode/drafts"
     },

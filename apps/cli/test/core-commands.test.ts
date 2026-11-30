@@ -11,7 +11,6 @@ import { Effect, FileSystem, Path } from 'effect'
  */
 const coreCommands = {
   'chat.ts': 'keep: interactive turn loop (`mao chat`) is a REPL-family entry',
-  'checkpoints.ts': 'moves to plugins/checkpoints (plugin-first-cli workspaces batch)',
   'completion-scripts.ts': 'keep: installs shell completion',
   'completions.ts': 'keep: shell completion needs the command tree it completes',
   'drafts.ts': 'moves to plugins/drafts (plugin-first-cli streams batch)',
@@ -43,7 +42,6 @@ const coreCommands = {
   'trust.ts': 'keep: trust gates plugin loading itself',
   'tui.ts': 'keep: the TUI entry',
   'upgrade.ts': 'keep: upgrade must run without a kernel',
-  'wake.ts': 'moves to plugins/triggers (plugin-first-cli streams batch)',
 } satisfies Record<string, string>
 
 describe('core command files', () => {
