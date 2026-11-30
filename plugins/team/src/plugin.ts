@@ -158,11 +158,26 @@ export const teamPlugin = definePlugin({
       )
     })
 
-    const caller = () =>
-      Effect.map(CurrentInvocation, invocation => ({
-        participant: invocation.participant.id,
-        installation: invocation.participant.installation ?? invocation.participant.id,
-      }))
+    /** The participant a call acts as; a roster entry names it, and a comment is authored by it. */
+    const caller = () => Effect.map(CurrentInvocation, invocation => ({ participant: invocation.participant.id }))
+
+    /**
+     * The installation a `team.peer.*` call comes from. The federation server verifies the signature of `participant.id`
+     * only, so a peer call is bound to the key that signed it: `peers.ask` signs as the installation did, while a thread
+     * share or agent mail signs with a participant key that names its installation. A peer call claiming any other
+     * installation is refused — a freshly minted key must not read a team by naming its owner.
+     */
+    const peerInstallation = () =>
+      Effect.gen(function* () {
+        const participant = (yield* CurrentInvocation).participant
+        const claimed = participant.installation ?? participant.id
+        if (claimed === participant.id) return participant.id
+        return yield* failure(
+          'forbidden',
+          `this peer call is signed by ${participant.id} but claims to act for ${claimed}`,
+          'A team call is signed by the installation key it names: run the team command on that installation (`mao team feed` there).',
+        )
+      })
 
     const teamRow = (team: string) =>
       Effect.flatMap(store.team(team), row =>
@@ -533,7 +548,7 @@ export const teamPlugin = definePlugin({
     const peerJoin = (input: typeof teamPeerJoin.input.Type) =>
       write(
         Effect.gen(function* () {
-          const who = yield* caller()
+          const installation = yield* peerInstallation()
           const at = yield* now
           const codeHash = yield* hashCode(input.code)
           const found = yield* store.invite(codeHash)
@@ -551,10 +566,10 @@ export const teamPlugin = definePlugin({
           const row = yield* teamRow(invite.team)
           yield* requireCreator(row)
           const roster = yield* currentRoster(row)
-          if (roster.members.some(member => member.installation === who.installation))
+          if (roster.members.some(member => member.installation === installation))
             return yield* failure(
               'forbidden',
-              `${who.installation} is already a member of ${row.team}`,
+              `${installation} is already a member of ${row.team}`,
               'List the members with `mao team list` on the owning installation.',
             )
           const claimed = yield* store.useInvite({ codeHash, at })
@@ -565,7 +580,7 @@ export const teamPlugin = definePlugin({
               'Every code joins one installation once; ask the team owner for a new one.',
             )
           const member: TeamMember = {
-            installation: who.installation,
+            installation,
             url: input.url,
             participant: input.participant,
             // Self-declared like `name`: it groups a roster, it grants nothing.
@@ -583,13 +598,13 @@ export const teamPlugin = definePlugin({
 
     const peerRoster = (input: typeof teamPeerRoster.input.Type) =>
       Effect.gen(function* () {
-        const who = yield* caller()
+        const installation = yield* peerInstallation()
         const row = yield* teamRow(input.team)
         const roster = yield* currentRoster(row)
-        if (!roster.members.some(member => member.installation === who.installation))
+        if (!roster.members.some(member => member.installation === installation))
           return yield* failure(
             'forbidden',
-            `${who.installation} is not a member of ${input.team}`,
+            `${installation} is not a member of ${input.team}`,
             'Ask the team owner for an invite code (`mao team invite <team>`), then join it with `mao team join <url> <code>`.',
           )
         return { roster, signature: row.signature }
@@ -818,14 +833,14 @@ export const teamPlugin = definePlugin({
      */
     const peerFeed = (input: typeof teamPeerFeed.input.Type) =>
       Effect.gen(function* () {
-        const who = yield* caller()
+        const installation = yield* peerInstallation()
         const row = yield* teamRow(input.team)
         const roster = yield* currentRoster(row)
-        const member = roster.members.find(each => each.installation === who.installation)
+        const member = roster.members.find(each => each.installation === installation)
         if (member === undefined)
           return yield* failure(
             'forbidden',
-            `${who.installation} is not a member of ${input.team}`,
+            `${installation} is not a member of ${input.team}`,
             'Ask the team owner for an invite code (`mao team invite <team>`), then join it with `mao team join <url> <code>`.',
           )
         return { rows: yield* myFeedRows(row, roster.members), invitations: [] }
