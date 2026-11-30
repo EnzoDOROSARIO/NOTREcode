@@ -26,6 +26,13 @@
 # switch fails the job with the fix.
 set -euo pipefail
 
+# Every reading below goes through `jq`, so a runner image without it must name the miss and the install step instead of
+# dying at the first `jq` with a `command not found`.
+if ! command -v jq >/dev/null 2>&1; then
+  echo "::error title=jq is missing::jq is missing: install it (nix shell nixpkgs#jq) or run on the CI image"
+  exit 2
+fi
+
 switch_file=${CI_PROVIDER_FILE:-.github/ci-provider}
 api=${GITHUB_API_URL:-https://api.github.com}
 repo=${GITHUB_REPOSITORY:-}
