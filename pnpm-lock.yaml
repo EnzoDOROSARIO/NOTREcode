@@ -6157,6 +6157,9 @@ importers:
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design

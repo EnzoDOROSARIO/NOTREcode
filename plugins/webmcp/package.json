@@ -14,10 +14,12 @@
     "./driver": "./src/driver.ts",
     "./devtools": "./src/devtools.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/settings": "./src/ui/settings.ts"
+    "./ui/settings": "./src/ui/settings.ts",
+    "./cli/page": "./src/cli/page.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
@@ -30,5 +32,38 @@
   },
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*"
+  },
+  "maocode": {
+    "id": "webmcp",
+    "cli": [
+      {
+        "path": [
+          "page",
+          "tools"
+        ],
+        "summary": "List tools for a tab paired with this authenticated server: --remote --pairing <id>.",
+        "module": "./cli/page",
+        "export": "pageToolsCommand",
+        "operations": [
+          "page.tools"
+        ],
+        "capabilities": [],
+        "json": "{page: {id, title, url}, tools: {name, title, description, readOnly, consequential, inputSchema}[]}"
+      },
+      {
+        "path": [
+          "page",
+          "call"
+        ],
+        "summary": "Call a tool on a paired tab: --remote --pairing <id> --input <json>.",
+        "module": "./cli/page",
+        "export": "pageCallCommand",
+        "operations": [
+          "page.call"
+        ],
+        "capabilities": [],
+        "json": "{page: {id, title, url}, tool, text, structuredContent?}"
+      }
+    ]
   }
 }

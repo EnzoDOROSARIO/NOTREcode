@@ -913,34 +913,18 @@ const mcp = (generated: Generated) =>
     ]),
   )
 
-const pairingFlag = Flag.String('pairing').pipe(Flag.withDescription('Exact id shown by Pair WebMCP in the selected browser tab.'))
-
-const page = (generated: Generated) =>
-  Command.make('page').pipe(
-    described('page'),
-    generatedCommands.withGenerated(generated, 'page', [
-      Command.make('tools', { pairing: pairingFlag, ...remoteFlags }, config =>
-        run(
-          () => import('./commands/page.ts'),
-          module => module.tools({ pairing: config.pairing, target: targetOf(config) }),
-        ),
-      ).pipe(described('page tools')),
-      Command.make(
-        'call',
-        {
-          tool: Argument.String('tool').pipe(Argument.withDescription('Tool name, `mao page tools` lists them.')),
-          input: Flag.optional(Flag.String('input')).pipe(Flag.withDescription('The tool input as one JSON object, or - for stdin. Defaults to {}.')),
-          pairing: pairingFlag,
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/page.ts'),
-            module => module.call(config.tool, { pairing: config.pairing, input: config.input, target: targetOf(config) }),
-          ),
-      ).pipe(described('page call')),
-    ]),
-  )
+const acp = Command.make(
+  'acp',
+  {
+    agent: agentFlag,
+    model: modelFlag,
+  },
+  config =>
+    run(
+      () => import('./commands/acp.ts'),
+      module => module.acp.serve({ agent: Option.getOrUndefined(config.agent), model: Option.getOrUndefined(config.model) }),
+    ),
+).pipe(described('acp'))
 
 const tool = Command.make(
   'tool',
@@ -1576,7 +1560,7 @@ const builders = [
   ['portals', (generated: Generated) => portals(generated)],
   ['logs', () => logs],
   ['mcp', (generated: Generated) => mcp(generated)],
-  ['page', (generated: Generated) => page(generated)],
+  ['acp', (generated: Generated) => generatedCommands.attach(generated, acp)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['federation', (generated: Generated) => federation(generated)],
   ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
