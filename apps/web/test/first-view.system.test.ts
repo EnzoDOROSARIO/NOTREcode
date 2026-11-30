@@ -14,6 +14,16 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone-light', width: 390, height: 844, colorScheme: 'light' },
 ]
 
+/**
+ * The widths the card's adoption is proven at, each on its own installation: adopting on one page writes that home's
+ * store only, so a later width cannot be satisfied by the account an earlier one adopted. The phone is a touch screen,
+ * so its tap is a touch event (`isMobile`/`hasTouch`), not a mouse click at the same coordinates.
+ */
+const adoptViewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop-light', width: 1280, height: 720, colorScheme: 'light' },
+  { name: 'phone-light', width: 390, height: 844, colorScheme: 'light', touch: true },
+]
+
 /** Executable `codex`/`claude` on `PATH`, answering from the fake CLI fixture (never a real provider CLI). */
 const fakeClis = (directory: string) =>
   Effect.gen(function* () {
@@ -27,6 +37,33 @@ const fakeClis = (directory: string) =>
       yield* fs.writeFileString(file, `#!/bin/sh\nexec '${process.execPath}' '${fake}' --as ${kind} --fixture '${fixture}' "$@"\n`)
       yield* fs.chmod(file, 0o755)
     }
+  })
+
+/**
+ * One pristine installation for one width: a scratch `HOME` holding one Codex login, the fake CLIs on `PATH` and the
+ * dev session serving it. Every profile variable is pinned under the scratch home, because an inherited one would let
+ * the page adopt the developer's own logins. `home` is the session's installation home (its store), `loginHome` is the
+ * one the fake CLI answers for.
+ */
+const pristineInstallation = (name: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: `maocode-web-first-view-${name}-` })
+    const loginHome = path.join(scratch, 'home')
+    const shims = path.join(scratch, 'bin')
+    yield* fs.makeDirectory(path.join(loginHome, '.codex'), { recursive: true })
+    yield* fakeClis(shims)
+    const env = {
+      HOME: loginHome,
+      PATH: `${shims}:${process.env.PATH ?? ''}`,
+      CODEX_HOME: path.join(loginHome, '.codex'),
+      CLAUDE_CONFIG_DIR: path.join(loginHome, '.claude'),
+      OPENCODE_CONFIG_DIR: path.join(loginHome, '.config', 'opencode'),
+      XDG_DATA_HOME: path.join(loginHome, '.local', 'share'),
+    }
+    const session = yield* openSession('[]', { env })
+    return { ...session, env, loginHome }
   })
 
 const inside = (page: Page, selector: string, height: number) =>
@@ -142,51 +179,34 @@ describe('the first screen', () => {
       'adopts the login found on this machine from inside the first-run card, at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-first-view-adopt-' })
-          const home = path.join(scratch, 'home')
-          const shims = path.join(scratch, 'bin')
-          yield* fs.makeDirectory(path.join(home, '.codex'), { recursive: true })
-          yield* fakeClis(shims)
-          const { paths, open, pageErrors } = yield* openSession('[]', {
-            env: {
-              HOME: home,
-              PATH: `${shims}:${process.env.PATH ?? ''}`,
-              CODEX_HOME: path.join(home, '.codex'),
-              CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
-              OPENCODE_CONFIG_DIR: path.join(home, '.config', 'opencode'),
-              XDG_DATA_HOME: path.join(home, '.local', 'share'),
-            },
-          })
-          // Both viewports first: the login is detected until the desktop page adopts it.
-          const desktop = yield* open(viewports[0] ?? { name: 'desktop-light', width: 1280, height: 720 })
-          const phone = yield* open(viewports[1] ?? { name: 'phone-light', width: 390, height: 844 })
-          for (const [viewport, page] of [
-            [viewports[0], desktop],
-            [viewports[1], phone],
-          ] as const) {
-            if (viewport === undefined) continue
-            yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
-            // The open step is the account one, and it draws the Accounts view inline: the login's one action is there.
-            yield* seeAttached(page, '#onboarding [data-inline-accounts="ai-accounts/adopt-logins"] #onboarding-accounts')
-            yield* seeAttached(page, '#onboarding-accounts-adopt-codex')
-            yield* seeText(page, '#onboarding-accounts-adopt-codex', 'Use this login')
-            yield* Effect.promise(() => page.locator('[data-inline-accounts="ai-accounts/adopt-logins"]').scrollIntoViewIfNeeded())
-            yield* paths.shoot(page, `first-view-${viewport.name}-03-inline-accounts.png`)
-          }
+          for (const viewport of adoptViewports) {
+            // Each width gets its own installation: nothing an earlier one adopted can answer for this one.
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                const { paths, open, pageErrors } = yield* pristineInstallation(viewport.name)
+                const page = yield* open(viewport)
+                yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
+                // The open step is the account one, and it draws the Accounts view inline: the login's one action is there.
+                yield* seeAttached(page, '#onboarding [data-inline-accounts="ai-accounts/adopt-logins"] #onboarding-accounts')
+                yield* seeAttached(page, '#onboarding-accounts-adopt-codex')
+                yield* seeText(page, '#onboarding-accounts-adopt-codex', 'Use this login')
+                yield* Effect.promise(() => page.locator('[data-inline-accounts="ai-accounts/adopt-logins"]').scrollIntoViewIfNeeded())
+                yield* paths.shoot(page, `g2-onboarding-touch/${viewport.name}-01-before.png`)
 
-          // Adopting the login writes an account; the card re-reads onboarding.status and the step folds into done.
-          yield* Effect.promise(() => desktop.locator('#onboarding-accounts-adopt-codex').click())
-          yield* seeAttached(desktop, '#onboarding [data-step="ai-accounts/adopt-logins"][data-status="done"]')
-          yield* Effect.promise(() => desktop.locator('#onboarding-done-toggle').click())
-          yield* seeAttached(desktop, '#onboarding-done [data-step="ai-accounts/adopt-logins"][data-status="done"]')
-          yield* paths.shoot(desktop, 'first-view-desktop-light-04-adopted.png')
-          yield* Effect.promise(() => desktop.close())
-          yield* Effect.promise(() => phone.close())
-          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+                // Adopting the login writes an account; the card re-reads onboarding.status and the step folds into done.
+                yield* Effect.promise(() => page.locator('#onboarding-accounts-adopt-codex').click())
+                yield* seeAttached(page, '#onboarding [data-step="ai-accounts/adopt-logins"][data-status="done"]')
+                yield* Effect.promise(() => page.locator('#onboarding-done-toggle').click())
+                yield* seeAttached(page, '#onboarding-done [data-step="ai-accounts/adopt-logins"][data-status="done"]')
+                yield* paths.shoot(page, `g2-onboarding-touch/${viewport.name}-02-adopted.png`)
+                yield* Effect.promise(() => page.close())
+                assert.deepStrictEqual(pageErrors, [], 'no page errors')
+              }),
+            )
+          }
         }),
-      // Justified: one dev process and Chromium, two viewports, one account adoption through the real CLI fixture.
+      // Justified: one dev process and Chromium per width, each on its own scratch home, one account adoption through
+      // the real CLI fixture: four boots of the app inside one test on a loaded shared machine.
       120_000,
     )
   })
