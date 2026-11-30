@@ -109,7 +109,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 50,
     patterns: [/\bexecutors?\b/i, /\bcoding agent clis?\b/i, /\bany (cli |coding )?agent\b/i, /\bexternal agents?\b/i, /\bagent-runtimes\b/i],
     curated: {
-      maocode: yes('plugins/agent-runtimes: Claude Code, Codex app-server, OpenCode, pi'),
+      maocode: yes('plugins/agent-runtimes: `claude-code`, `codex` (exec), `codex-app-server`, `opencode`, `copilot`, `vibe`'),
       t3code: yes('Codex, Claude, OpenCode, pi, Cursor runtimes'),
       paperclip: yes('claude_local, codex_local, pi_local, process, http adapters'),
       gascity: yes('Claude Code, Codex, Gemini via tmux/subprocess/ACP'),
@@ -955,7 +955,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\boauth\b/i, /\blogin\b/i, /^auth\b/i, /\bsetup-token\b/i, /\bsubscription/i, /\bcredential/i],
     operations: ['accounts.', 'auth.'],
     curated: {
-      maocode: yes('plugins/ai-accounts: CLI profile per account (not in the CLI runtime yet)'),
+      maocode: yes('plugins/ai-accounts, a CLI built-in: one official-CLI profile per account, `mao accounts login|quota`'),
       paseo: yes('runs provider CLIs with their own logins'),
       t3code: yes('uses the provider CLIs’ logins'),
       opencode: yes('`auth login`, github-copilot'),
