@@ -113,7 +113,10 @@ describe('Runs on Effect UI', () => {
       const s = yield* HtmlScene.make(RunsNoDeps, {})
       s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
         .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
-        .resolve(LoadRunTrace, RunsMessage.TraceFailed({ message: explainError({ _tag: 'OperationDenied', reason: 'traces.list' }).text, tag: 'OperationDenied' }))
+        .resolve(
+          LoadRunTrace,
+          RunsMessage.TraceFailed({ message: explainError({ _tag: 'OperationDenied', reason: 'traces.list' }).text, tag: 'OperationDenied' }),
+        )
         .expect(Locator.attr('data-runs-notice'))
         .toHaveText(/Tracing was off while this run ran/)
     }),

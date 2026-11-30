@@ -46,9 +46,7 @@ const runsOff = 'the runs plugin is off: turn it on with `mao plugins enable run
  * panel's own Refresh button for a read that merely failed. Never the reason alone (golden rule 4).
  */
 const listStep = ({ tag, message }: { tag: string; message: string }): string =>
-  tag === 'ResolutionError' || (tag === 'OperationDenied' && message.includes('runs.list'))
-    ? runsOff
-    : 'Refresh to try again'
+  tag === 'ResolutionError' || (tag === 'OperationDenied' && message.includes('runs.list')) ? runsOff : 'Refresh to try again'
 
 /** A trace that failed to open still names its run, so the run is read on the CLI without the panel's row in hand. */
 const traceStep = (runId: string): string => `read the run with \`mao runs show ${runId === '' ? '<id>' : runId}\``
@@ -213,7 +211,7 @@ export const RunsNoDeps = RunsDef.make({
     Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '', step: '' }),
     Failed: ($, { message, tag }) => {
       const step = listStep({ message, tag })
-      return $.evolve({ busy: false, error: step === runsOff ? message.split(' — ')[0] : message, step })
+      return $.evolve({ busy: false, error: step === runsOff ? (message.split(' — ')[0] ?? message) : message, step })
     },
     TypedQuery: ($, { value }) => $.evolve({ query: value }),
     ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '', step: '', opening: runId }).run(LoadRunTrace.make({ runId })),
