@@ -18,7 +18,7 @@ const Bounded = (max: number) => Schema.String.check(Schema.isMinLength(1), Sche
  */
 export const GuestPrefix = Schema.String.check(
   Schema.isPattern(/^guest:[a-z0-9_]{1,64}$/u, { message: 'a guest participant prefix, like guest:inv_0123456789abcdef' }),
-  Schema.makeFilter((prefix) => prefix !== 'guest:chat' || 'guest:chat is reserved for chat guests: pick another invitation id'),
+  Schema.makeFilter(prefix => prefix !== 'guest:chat' || 'guest:chat is reserved for chat guests: pick another invitation id'),
 )
 
 /** A `secret:ALIAS` reference, the only spelling a stored credential may take. */
@@ -211,7 +211,7 @@ export const webLogin = defineOperation({
   input: Schema.Struct({
     /** How long the link stays redeemable. Default `loginTtlSeconds` (600). */
     ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 3_600 }))),
-    /** How long the session it trades for lives. Default `sessionDays` (30). */
+    /** How long the session it trades for lives. Default `sessionDays` (7). */
     sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))),
     /** The origin the browser reaches (`https://worker-a.tail1234.ts.net:3000`). Default `publicUrl`, the bound address. */
     origin: Schema.optionalKey(WebUrl),
@@ -335,7 +335,7 @@ export const webExtend = defineOperation({
   id: 'web.extend',
   kind: 'mutation',
   description:
-    'Push a browser session’s expiry out to `days` from now, never backwards: a revoked or expired session cannot be extended. Past plugins.builtin.web-app.config.sessionMaxDays (default sessionDays, 30) since the session was created, the call needs a person’s approval. Runs only when the user asked.',
+    'Push a browser session’s expiry out to `days` from now, never backwards: a revoked or expired session cannot be extended. Past plugins.builtin.web-app.config.sessionMaxDays (default 7) since the session was created, the call needs a person’s approval. Runs only when the user asked.',
   input: Schema.Struct({
     /** The session id `web.sessions` lists (`mao web sessions`), or the one this browser signed in with. */
     id: Bounded(100).annotate({ description: 'The session id `mao web sessions` lists, or the one this browser signed in with.' }),

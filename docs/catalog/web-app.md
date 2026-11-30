@@ -14,7 +14,7 @@ is the one that needs `@ui`.
 
 1. **Use the web UI on the machine that runs the agent**: start `mao serve` in a terminal; it prints a fresh login link and
    its QR code. Open the link on the laptop, or scan it with a phone on the tailnet.
-2. **Come back later**: the browser keeps a revocable session (30 days by default); mint another link with `mao web login`
+2. **Come back later**: the browser keeps a revocable session (7 days and 8 idle hours by default); mint another link with `mao web login`
    when it expires, and end one early with `mao web revoke <id> --yes` — its very next call is refused.
 3. **Sign into another machine**: list the servers this installation knows (`mao web servers`) and mint a link from the
    remote one (`mao web open worker-a`). The stored token never reaches the browser.
@@ -28,8 +28,8 @@ is the one that needs `@ui`.
 
 1. `web-app.publicUrl`: the origin a browser reaches when the bound address is not it (a VPS, a reverse proxy, a tailnet
    name); `web.login` falls back to the address the server bound.
-2. `web-app.loginTtlSeconds` (default 600) and `web-app.sessionDays` (default 30): how long a link stays redeemable and how
-   long the session it trades for lives.
+2. `web-app.loginTtlSeconds` (default 600), `web-app.sessionDays` (default 7) and `web-app.sessionIdleHours` (default 8): how long a link stays redeemable, how
+   long the session it trades for lives, and how many hours it may stay idle.
 3. `web-app.requestTtlSeconds` (default 300), `web-app.requestLimitPerAddress` (default 5) and `web-app.requestLimit`
    (default 20): how long a sign-in request waits and how many may pend per address and overall.
 4. `web-app.allowInsecureOrigins`: hosts whose plain-HTTP origin may mint links; loopback and tailnet origins need no
