@@ -2,7 +2,7 @@ import { Duration, Effect, Fiber, Option, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /** How much of a child's stderr the probe keeps: enough for a stack trace and its last lines, not an unbounded buffer. */
-const stderrTailLimit = 8_192
+export const stderrTailLimit = 8_192
 
 /** How long an exited child's pipe may take to flush its last line before the probe reports what it already holds. */
 const drainGrace = '2 seconds'

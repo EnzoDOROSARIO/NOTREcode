@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect, Option } from 'effect'
-import { untilReadyLine } from '../src/lkg/ready-line.ts'
+import { stderrTailLimit, untilReadyLine } from '../src/lkg/ready-line.ts'
 import { scratch } from './harness.ts'
 
 const node = globalThis.process.execPath
@@ -24,6 +24,52 @@ describe('untilReadyLine', () => {
           Effect.sync(() => {
             assert.isTrue(Option.isNone(result.ready))
             assert.include(result.stderr, 'fatal: listen EADDRINUSE 127.0.0.1:7340')
+          }),
+        ),
+      ),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keeps the last line of a child that exits before it is ready', () =>
+    Effect.scoped(
+      probe("process.stderr.write('the lkg store is locked by another mao process\\n')\nprocess.exitCode = 3\n", '2 seconds').pipe(
+        Effect.tap(result =>
+          Effect.sync(() => {
+            assert.isTrue(Option.isNone(result.ready))
+            assert.include(result.stderr, 'the lkg store is locked by another mao process')
+          }),
+        ),
+      ),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('reports a ready child as ready with empty stderr', () =>
+    Effect.scoped(
+      probe(
+        "process.stderr.write('warning: binding loopback only\\n')\nprocess.stdout.write('http://127.0.0.1:43117\\n')\nsetInterval(() => {}, 60_000)\n",
+        '2 seconds',
+      ).pipe(
+        Effect.tap(result =>
+          Effect.sync(() => {
+            assert.deepStrictEqual(result.ready, Option.some('http://127.0.0.1:43117'))
+            assert.strictEqual(result.stderr, '')
+          }),
+        ),
+      ),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keeps the tail of an oversized diagnostic rather than all of it', () =>
+    Effect.scoped(
+      probe(
+        "process.stderr.write('x'.repeat(200_000) + '\\n')\nprocess.stderr.write('fatal: the lkg store is truncated\\n')\nprocess.exitCode = 1\n",
+        '2 seconds',
+      ).pipe(
+        Effect.tap(result =>
+          Effect.sync(() => {
+            assert.isTrue(Option.isNone(result.ready))
+            assert.isAtMost(result.stderr.length, stderrTailLimit)
+            assert.isTrue(result.stderr.trimEnd().endsWith('fatal: the lkg store is truncated'))
           }),
         ),
       ),
