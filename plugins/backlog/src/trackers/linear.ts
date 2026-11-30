@@ -137,7 +137,14 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
             hint: 'add a workflow state of that type to the Linear team',
           })
         if (change.comment !== null) yield* call(source, commentMutation, { issueId: key, body: change.comment }, CommentData)
-        yield* call(source, updateMutation, { id: states.issue.id, stateId: target.id }, UpdateData)
+        const update = yield* call(source, updateMutation, { id: states.issue.id, stateId: target.id }, UpdateData)
+        // `success: false` is Linear refusing the transition (permissions, a workflow rule): not a push.
+        if (!update.issueUpdate.success)
+          return yield* new TrackerFailure({
+            source: source.id,
+            message: `linear rejected the state change of ${key} to ${target.type}`,
+            hint: `check that the API key may move ${key} in its team and that no workflow rule blocks it, then run backlog.sync again`,
+          })
         return { externalId: null }
       })
 

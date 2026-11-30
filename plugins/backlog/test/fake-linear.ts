@@ -23,10 +23,12 @@ const defaultIssues: ReadonlyArray<FakeLinearIssue> = [
 /**
  * An in-process Linear GraphQL endpoint: answers the four documents the tracker sends and records what it received.
  * `issues` sets what the team holds (default: one `ENG-7` labeled `perf`); every issue starts in a started state, and
- * the first update mutation moves them all to completed, like a team with one workflow.
+ * the first update mutation moves them all to completed, like a team with one workflow. `update: 'rejected'` is the
+ * team that refuses the move: the mutation answers `success: false` and no state changes.
  */
-export const fakeLinear = (options: { readonly issues?: ReadonlyArray<FakeLinearIssue> } = {}) => {
+export const fakeLinear = (options: { readonly issues?: ReadonlyArray<FakeLinearIssue>; readonly update?: 'accepted' | 'rejected' } = {}) => {
   const issues = options.issues ?? defaultIssues
+  const rejects = options.update === 'rejected'
   const received: Array<{ readonly authorization: string | undefined; readonly query: string; readonly variables: Readonly<Record<string, string>> }> = []
   const state = { value: 'started' }
   const client = HttpClient.make(request =>
@@ -73,6 +75,7 @@ export const fakeLinear = (options: { readonly issues?: ReadonlyArray<FakeLinear
           },
         })
       if (parsed.query.startsWith('mutation Comment')) return answer({ commentCreate: { comment: { id: 'c2' } } })
+      if (rejects) return answer({ issueUpdate: { success: false } })
       state.value = 'completed'
       return answer({ issueUpdate: { success: true } })
     }),
