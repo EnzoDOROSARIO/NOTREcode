@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
-import { runsPlugin, runsWatch } from '@maocode/runs'
-import { Effect, Option, Queue, Schema, Stream } from 'effect'
+import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { recoverRuns, runsPlugin, runsStart, runsWatch } from '@maocode/runs'
+import { node } from '@maocode/storage-sqlite/node'
+import { Deferred, Effect, Fiber, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type Fire, triggersList, triggersPlugin, triggersRun } from '../../triggers/src/index.ts'
-import { watchtowerRuns } from '../src/contracts.ts'
+import { watchtowerReport, watchtowerRuns } from '../src/contracts.ts'
 import type { WatchtowerOptions } from '../src/options.ts'
 import { watchtowerPlugin } from '../src/plugin.ts'
 import { watchtowerScheduleId, watchtowerWeeklyPlugin } from '../src/weekly.ts'
@@ -64,6 +65,41 @@ const settled = (kernel: Effect.Success<ReturnType<typeof boot>>, runId: string)
     Effect.map(Option.getOrThrow),
   )
 
+/**
+ * The crash point of the recovery case: it holds the report step open, so the process can be killed there — after `scan`
+ * committed and after the run opened its receipt, before `report` did anything. A lifetime booted without `reached` runs
+ * the report normally.
+ */
+const crashAtReport = (reached: Deferred.Deferred<void> | undefined) =>
+  definePlugin({
+    id: 'watchtower-crash-at-report',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(watchtowerReport).around({
+        name: 'crash-at-report',
+        band: 'outermost',
+        wrap: next => input => (reached === undefined ? next(input) : Effect.andThen(Deferred.succeed(reached, undefined), Effect.never)),
+      }),
+    ]),
+  })
+
+/** One simulated process on the shared database: its own kernel and SQLite connection, like a runtime after a restart. */
+const process = (input: {
+  readonly db: string
+  readonly world: { readonly options: WatchtowerOptions; readonly reportPath: string }
+  readonly reached?: Deferred.Deferred<void>
+}) =>
+  Effect.gen(function* () {
+    const services = yield* Layer.build(node({ filename: input.db }))
+    return yield* makeKernel([
+      runsPlugin({ timerPollInterval: '8 days' }),
+      triggersPlugin({ reconcileInterval: '7 days', restartDelay: '7 days' }),
+      watchtowerPlugin(input.world.options),
+      watchtowerWeeklyPlugin({ intervalDays: 1, reportPath: input.world.reportPath }),
+      crashAtReport(input.reached),
+    ]).pipe(Effect.provideContext(services))
+  })
+
 describe('watchtower runs', () => {
   it.effect(
     'a schedule the plugin owns leaves one receipt per scan it runs',
@@ -108,5 +144,46 @@ describe('watchtower runs', () => {
         assert.deepStrictEqual(yield* kernel.invoke(watchtowerRuns, {}), [], 'nothing to report')
       }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
     15_000,
+  )
+
+  it.effect(
+    'a run recovered after a crash finishes the receipt it opened instead of starting a second one',
+    () =>
+      Effect.gen(function* () {
+        const world = yield* fixtureWorld
+        // One database file for both lifetimes: the second kernel is the same installation after a restart.
+        const directory = yield* temporaryDirectory
+        const db = `${directory}/watchtower.db`
+        const reached = yield* Deferred.make<void>()
+        const runId = 'weekly-crash'
+
+        // Lifetime 1: the run opens its receipt, commits `scan`, and the process is lost inside `report`.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const kernel = yield* process({ db, world, reached })
+            const drive = yield* Effect.forkChild(kernel.invoke(runsStart, { kind: 'watchtower.weekly', input: {}, runId }))
+            yield* Deferred.await(reached)
+            yield* Fiber.interrupt(drive)
+            const started = yield* kernel.invoke(watchtowerRuns, {})
+            assert.lengthOf(started, 1, 'the crashed run opened its receipt before it died')
+            assert.isNull(started[0]?.finishedAt, 'and never finished it')
+          }),
+        )
+
+        // Lifetime 2: boot recovery drives the run from its journal, which replays `due` and `scan` and reruns `report`.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const kernel = yield* process({ db, world })
+            const recovery = yield* recoverRuns().pipe(Effect.provideService(Kernel, kernel))
+            assert.deepStrictEqual(recovery.failed, [], 'recovery resumed the stranded run')
+            const receipts = yield* kernel.invoke(watchtowerRuns, {})
+            assert.lengthOf(receipts, 1, 'the resumed run finished the receipt it opened, not a second one')
+            assert.isNotNull(receipts[0]?.finishedAt, 'the receipt the crash left started is finished')
+            assert.isNull(receipts[0]?.error)
+            assert.strictEqual(receipts[0]?.sourcesScanned, 1, 'the scan was replayed, not run a second time')
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
   )
 })
