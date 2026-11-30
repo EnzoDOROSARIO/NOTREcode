@@ -7,7 +7,7 @@ import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
 import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 
 /**
- * The status-bar count of a thread's open portals (`ui/portals-status.js`) on the plugin UI API v2, mounted as the page
+ * The status-bar count of a thread's open portals (`ui/portals-status.js`) on the plugin UI API, mounted as the page
  * mounts it: it reads `portals.list` for the thread the shell passes, counts only the portals still open, and draws
  * nothing for a thread with none, no thread, or a caller who may not read the list. The producer's declaration is
  * asserted in `ui.test.ts`.

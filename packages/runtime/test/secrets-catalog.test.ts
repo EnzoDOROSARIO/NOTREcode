@@ -181,9 +181,9 @@ describe('secrets.list', () => {
               slot: 'settings.sections',
               title: 'Secrets',
               icon: 'key',
-              source: { _tag: 'Module', path: 'ui/secrets.js', version: 2 },
+              source: { _tag: 'Module', path: 'ui/secrets.js' },
             })
-            // The page reads the module the runtime serves over `ui.module`; `secrets-ui-v2.test.ts` mounts the island it
+            // The page reads the module the runtime serves over `ui.module`; `secrets-ui.test.ts` mounts the island it
             // answers with its reads answered.
             const served = yield* kernel.invoke(uiModule, { plugin: 'secrets', path: 'ui/secrets.js' })
             assert.strictEqual(served.contentType, 'text/javascript')

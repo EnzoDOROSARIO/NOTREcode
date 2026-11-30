@@ -71,7 +71,7 @@ describe('web bundle budget', () => {
           [],
           'code loaded on first open is in the first load',
         )
-        // The v1 plugin UI API and its Foldkit host are gone (AGENTS.md, "Pre-release"): no chunk holds a Foldkit module.
+        // The Foldkit plugin UI host is gone (AGENTS.md, "Pre-release"): no chunk holds a Foldkit module.
         const foldkitModule = /\/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:@foldkit\/[^/]+|foldkit[^/]*)\//u
         assert.deepStrictEqual(
           measured.chunks.flatMap(chunk => chunk.modules.filter(module => foldkitModule.test(module.id)).map(module => `${chunk.fileName}: ${module.id}`)),

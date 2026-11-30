@@ -10,34 +10,34 @@ import { pluginEffectUi } from '../../../../apps/web/src/web/effect-ui/plugin-mo
 import scratchpad from '../src/plugin.ts'
 
 /**
- * The guide's worked UI example on the plugin UI API v2 (`plans/work/effect-ui-module-v2.md`): both of its sources
- * declare `version: 2`, so the page hands each body Effect UI's namespaces and draws the component it answers with —
- * one per open instance of the panel kind, one in the slot for the status item. The bodies are read over `ui.module` from
- * the example's own `ui/` folder, the same channel the page uses, and loaded through the page's registry, so a guide
- * that stops being a v2 module fails here rather than only in its prose.
+ * The guide's worked UI example on the plugin UI API (docs/guide/plugin-author.md §4b): the page hands each body
+ * Effect UI's namespaces and draws the component it answers with — one per open instance of the panel kind, one in the
+ * slot for the status item. The bodies are read over `ui.module` from the example's own `ui/` folder, the same channel
+ * the page uses, and loaded through the page's registry, so a guide whose bodies stop answering `{ component, events }`
+ * fails here rather than only in its prose.
  *
- * A body that answered a Foldkit `hosted` body instead is refused by the loader, so reaching the host call is what
- * proves the v2 shape; drawing them is the browser's job (`apps/web/test/workbench.system.test.ts`). Mounting them here
- * would need happy-dom, and this package does not depend on it.
+ * A body that answers anything else is refused by the loader, so reaching the host call is what proves the shape;
+ * drawing them is the browser's job (`apps/web/test/workbench.system.test.ts`). Mounting them here would need
+ * happy-dom, and this package does not depend on it.
  */
 
-describe('the guide’s scratchpad plugin on the plugin UI API v2', () => {
+describe('the guide’s scratchpad plugin on the plugin UI API', () => {
   it.live(
-    'declares both bodies version 2, serves them, and the page loads each one as an Effect UI body',
+    'declares both bodies as modules, serves them, and the page loads each one as an Effect UI body',
     () => {
       return Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hello-panel-v2-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hello-panel-' })
         yield* Effect.gen(function* () {
           const kernel = yield* Kernel
           const entries = yield* kernel.invoke(uiContributions, {})
           assert.deepStrictEqual(
             entries.filter(entry => entry.plugin === 'scratchpad').map(entry => [entry.id, entry.source]),
             [
-              ['scratchpad.note', { _tag: 'Module', path: 'ui/note.js', version: 2 }],
-              ['scratchpad.status', { _tag: 'Module', path: 'ui/status.js', version: 2 }],
+              ['scratchpad.note', { _tag: 'Module', path: 'ui/note.js' }],
+              ['scratchpad.status', { _tag: 'Module', path: 'ui/status.js' }],
             ],
-            'both bodies are declared version 2, so the page hands them Effect UI',
+            'both bodies are modules, so the page hands them Effect UI',
           )
           for (const path of ['ui/note.js', 'ui/status.js']) {
             const served = yield* kernel.invoke(uiModule, { plugin: 'scratchpad', path })
@@ -55,7 +55,7 @@ describe('the guide’s scratchpad plugin on the plugin UI API v2', () => {
           const note = yield* load('scratchpad.note')
           const status = yield* load(slotItemKey({ slot: 'statusbar.items', id: 'scratchpad.status' }))
           // Each body is an Effect UI component with its events schema, which is exactly what the page draws: the loader
-          // refuses a module that answers a Foldkit body, so reaching this point is the v2 shape.
+          // refuses a module that answers anything else, so reaching this point is the expected shape.
           for (const [id, body] of [
             ['scratchpad.note', note],
             ['scratchpad.status', status],

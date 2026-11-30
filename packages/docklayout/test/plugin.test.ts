@@ -108,7 +108,7 @@ describe('layout plugin', () => {
           contribute(graphPing).impl({ name: 'ping', run: () => Effect.succeed({ ok: true }) }),
           contributeUi({
             plugin: 'graph',
-            entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'Graph', source: { _tag: 'Module', path: 'ui/graph.js', version: 2 } }],
+            entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'Graph', source: { _tag: 'Module', path: 'ui/graph.js' } }],
           }),
         ]),
       })
@@ -135,7 +135,7 @@ describe('layout plugin', () => {
           contributeUi({
             plugin: 'graph',
             entries: [
-              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'Graph', source: { _tag: 'Module', path: 'ui/graph.js', version: 2 } },
+              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'Graph', source: { _tag: 'Module', path: 'ui/graph.js' } },
               {
                 _tag: 'SlotItem',
                 plugin: 'graph',

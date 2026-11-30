@@ -12,7 +12,7 @@ const session = <A, E>(options: { readonly home: string; readonly profile?: Prof
 
 /**
  * The leftovers built-in's channels: the exposure the mcp seam gets, the Settings section the layout serves (drawn in
- * `plugins/leftovers/test/leftovers-ui-v2.test.ts`), and the preview `leftovers.list` it reads. The plugin package holds the operation and its UI folder; the wiring
+ * `plugins/leftovers/test/leftovers-ui.test.ts`), and the preview `leftovers.list` it reads. The plugin package holds the operation and its UI folder; the wiring
  * lives in the runtime because `@maocode/leftovers` is depended on by the runs plugin.
  */
 describe('the leftovers built-in', () => {
@@ -44,7 +44,7 @@ describe('the leftovers built-in', () => {
               id: 'leftovers.settings',
               title: 'Leftovers',
               icon: 'trash',
-              source: { _tag: 'Module', path: 'ui/leftovers.js', version: 2 },
+              source: { _tag: 'Module', path: 'ui/leftovers.js' },
             })
 
             // The page module is served from the plugin's own folder, over `ui.module` like any other plugin UI file.

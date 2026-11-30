@@ -8,12 +8,12 @@ import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 import { leftoversSettingsSection } from '../src/exposures.ts'
 
 /**
- * Settings › Leftovers on the plugin UI API v2: the producer asks for `version: 2`, and the page mounts the module as an
+ * Settings › Leftovers on the plugin UI API: the page mounts the module as an
  * Effect UI island. Its reads and its removal go to a scene; the operations behind them have their own tests
  * (`leftovers.test.ts`).
  */
 
-const services = Layer.provideMerge(temporaryDatabase('leftovers-ui-v2.db'), NodeServices.layer)
+const services = Layer.provideMerge(temporaryDatabase('leftovers-ui.db'), NodeServices.layer)
 
 const section = { slot: leftoversSettingsSection.slot, id: leftoversSettingsSection.id, module: leftoversSettingsSection.source.path }
 
@@ -32,8 +32,8 @@ const click = (element: Element) => {
 }
 
 describe('Settings › Leftovers on Effect UI', () => {
-  it('asks the page for the Effect UI body', () => {
-    assert.deepStrictEqual(leftoversSettingsSection.source, { _tag: 'Module', path: 'ui/leftovers.js', version: 2 })
+  it('contributes its section as a module from its ui/ folder', () => {
+    assert.deepStrictEqual(leftoversSettingsSection.source, { _tag: 'Module', path: 'ui/leftovers.js' })
   })
 
   it.effect('lists the leftovers with the blockers inline, asks before removing, and removes through leftovers.remove', () =>

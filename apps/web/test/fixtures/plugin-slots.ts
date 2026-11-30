@@ -7,7 +7,7 @@ import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
 import { pluginModules } from './plugin-modules.ts'
 
 /**
- * One slot item a plugin declares, as its producer declares it: a module in its `ui/` folder, on the v2 API. Without a
+ * One slot item a plugin declares, as its producer declares it: a module in its `ui/` folder, on the plugin UI API. Without a
  * slot it is a panel kind, mounted on its panel params.
  */
 export interface SlotModule {
@@ -17,7 +17,7 @@ export interface SlotModule {
 }
 
 /**
- * A plugin's real slot modules on the plugin UI API v2, as the page hosts them: served from the plugin's `ui/` folder
+ * A plugin's real slot modules on the plugin UI API, as the page hosts them: served from the plugin's `ui/` folder
  * over a real kernel, loaded through the docklayout registry, and each mounted as the island the page mounts with its
  * slot input as `IslandParams`. Their reads go to a scene (`tooling/ui-scenes`) answering `fixtures`: the module is what
  * is under test, the services behind it have their own tests. The folder is found from the repository root vitest runs
@@ -43,7 +43,7 @@ export const pluginSlots = (options: {
         contributeUi({
           plugin: options.plugin,
           entries: options.modules.map(entry => {
-            const source = { _tag: 'Module' as const, path: entry.module, version: 2 }
+            const source = { _tag: 'Module' as const, path: entry.module }
             return entry.slot === undefined
               ? { _tag: 'PanelKind' as const, plugin: options.plugin, id: entry.id, title: entry.id, source }
               : { _tag: 'SlotItem' as const, plugin: options.plugin, slot: entry.slot, id: entry.id, title: entry.id, source }

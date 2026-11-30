@@ -1,6 +1,5 @@
 /**
- * The Effect UI half of the plugin UI API v2 (`plans/work/effect-ui-module-v2.md`): what a `Module` body, which must
- * declare `version: 2`, draws with. The namespaces come from the page that imports the module, so a module bundles no
+ * The Effect UI half of the plugin UI API (docs/guide/plugin-author.md §4b): what a `Module` body draws with. The namespaces come from the page that imports the module, so a module bundles no
  * framework.
  */
 import type { IslandParams } from './island.ts'

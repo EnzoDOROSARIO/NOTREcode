@@ -11,7 +11,7 @@ import { artifactsPut } from '../src/contracts.ts'
 import { alice, artifactsKernel, scratch } from './harness.ts'
 
 /**
- * The page and diagram card under an `artifacts.put` tool row (`ui/render-card.js`) on the plugin UI API v2, mounted as
+ * The page and diagram card under an `artifacts.put` tool row (`ui/render-card.js`) on the plugin UI API, mounted as
  * the page mounts it and reading the real plugin: it draws stored HTML and Mermaid in a sandboxed frame and nothing for
  * any other artifact or call. The producer's declaration is asserted in `render-card.test.ts`.
  */

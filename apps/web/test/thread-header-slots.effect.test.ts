@@ -7,9 +7,9 @@ import { appeared } from './fixtures/appeared.ts'
 import { pluginSlots } from './fixtures/plugin-slots.ts'
 
 /**
- * The thread header's plugin bodies on the plugin UI API v2 (`plans/30-effect-ui.md`, phase 2b): the agent preset picker
+ * The thread header's plugin bodies on the plugin UI API (`plans/30-effect-ui.md`, phase 2b): the agent preset picker
  * and the watching chip, mounted as the page mounts them (`fixtures/plugin-slots.ts`); each plugin's own test asserts its
- * producer asks for `version: 2`.
+ * producer declares the module.
  */
 
 const services = Layer.provideMerge(temporaryDatabase('thread-header-slots.db'), NodeServices.layer)

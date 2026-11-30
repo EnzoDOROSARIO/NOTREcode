@@ -7,8 +7,8 @@ import { appeared } from './fixtures/appeared.ts'
 import { pluginSlots } from './fixtures/plugin-slots.ts'
 
 /**
- * The artifacts plugin's page and diagram card on the plugin UI API v2 (`plans/30-effect-ui.md`, phase 2b), mounted as
- * the page mounts it (`fixtures/plugin-slots.ts`); the plugin's own test asserts its producer asks for `version: 2`.
+ * The artifacts plugin's page and diagram card on the plugin UI API (`plans/30-effect-ui.md`, phase 2b), mounted as
+ * the page mounts it (`fixtures/plugin-slots.ts`); the plugin's own test asserts its producer declares the module.
  */
 
 const services = Layer.provideMerge(temporaryDatabase('artifacts-card.db'), NodeServices.layer)

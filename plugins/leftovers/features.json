@@ -56,7 +56,7 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/leftovers/test/leftovers-ui-v2.test.ts",
+          "file": "plugins/leftovers/test/leftovers-ui.test.ts",
           "test": "lists the leftovers with the blockers inline, asks before removing, and removes through leftovers.remove"
         },
         {

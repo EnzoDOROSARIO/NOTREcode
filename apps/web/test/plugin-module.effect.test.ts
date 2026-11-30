@@ -17,8 +17,8 @@ import { appeared } from './fixtures/appeared.ts'
 import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
 
 /**
- * The plugin UI API v2 (`plans/work/effect-ui-module-v2.md`): a module served from a plugin's real `ui/` folder over a
- * real kernel, declared `version: 2`, draws an Effect UI component the page draws as a child.
+ * The plugin UI API (docs/guide/plugin-author.md §4b): a module served from a plugin's real `ui/` folder over a real
+ * kernel draws an Effect UI component the page draws as a child.
  *
  * The module really draws with `@effect/ui`: it builds its component with `api.html` and its events with `api.ui`, and
  * fails on the first missing field, so the namespaces cannot be absent without this test failing.
@@ -38,10 +38,14 @@ const graphModule = `export default api => {
 }
 `
 
+/** A module written for the old plugin UI API: it asks the page for `api.hosted`, which the page does not offer. */
+const oldModule = `export default api => api.hosted({ init: () => ({ count: 0 }), update: state => ({ model: state }), render: () => null })
+`
+
 const services = Layer.provideMerge(temporaryDatabase('plugin-module.db'), NodeServices.layer)
 
-describe('plugin UI API v2', () => {
-  it.effect('hosts a version 2 module as an island whose events reach the layout as panel requests', () =>
+describe('plugin UI API', () => {
+  it.effect('hosts a module as an island whose events reach the layout as panel requests', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -54,7 +58,7 @@ describe('plugin UI API v2', () => {
         setup: Effect.succeed([
           contributeUi({
             plugin: 'graph',
-            entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'Graph', source: { _tag: 'Module', path: 'ui/view.js', version: 2 } }],
+            entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'Graph', source: { _tag: 'Module', path: 'ui/view.js' } }],
           }),
         ]),
       })
@@ -64,7 +68,7 @@ describe('plugin UI API v2', () => {
       PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
 
       const island = yield* Effect.promise(() => registry.load('graph.view'))
-      assert.isDefined(island, 'the v2 module loads as a body the layout keeps')
+      assert.isDefined(island, 'the module loads as a body the layout keeps')
       if (island === undefined) return
       // What the component emits reaches the layout as the panel request the page's own islands send.
       assert.deepStrictEqual(panelRequestOf(island, { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't1' } }), {
@@ -74,7 +78,7 @@ describe('plugin UI API v2', () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
-  it.effect('hands a v2 slot module its input through api.params, as text', () =>
+  it.effect('hands a slot module its input through api.params, as text', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -110,7 +114,7 @@ describe('plugin UI API v2', () => {
                 slot: 'timeline.turn.footer',
                 id: 'graph.footer',
                 title: 'Footer',
-                source: { _tag: 'Module', path: 'ui/slot.js', version: 2 },
+                source: { _tag: 'Module', path: 'ui/slot.js' },
               },
             ],
           }),
@@ -121,7 +125,7 @@ describe('plugin UI API v2', () => {
       const registry = createRegistry<IslandParams>()
       PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
       const island = yield* Effect.promise(() => registry.load('slot:timeline.turn.footer/graph.footer'))
-      assert.isDefined(island, 'the v2 slot module answered with an island')
+      assert.isDefined(island, 'the slot module answered with an island')
       if (island === undefined) return
       const element = document.createElement('div')
       document.body.append(element)
@@ -137,6 +141,43 @@ describe('plugin UI API v2', () => {
       })
       assert.strictEqual((yield* appeared(element, '[data-slot-thread="t-42"]')).textContent, 't-42')
       element.remove()
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
+
+  it.effect('refuses a module that answers api.hosted (the old API) with the clear error, keeping its cause', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(root, 'ui'), { recursive: true })
+      yield* fs.writeFileString(path.join(root, 'ui', 'old.js'), oldModule)
+      const graph = definePlugin({
+        id: 'graph',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'graph',
+            entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.old', title: 'Old', source: { _tag: 'Module', path: 'ui/old.js' } }],
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const entries = yield* kernel.invoke(uiContributions, {})
+      const registry = createRegistry<IslandParams>()
+      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
+      const refusal = yield* Effect.promise(() =>
+        registry.load('graph.old').then(
+          () => undefined,
+          (error: unknown) => error,
+        ),
+      )
+      assert.instanceOf(refusal, Error)
+      if (!(refusal instanceof Error)) return
+      assert.strictEqual(
+        refusal.message,
+        "The plugin graph's UI module graph/ui/old.js did not load: its default export must be a function that returns { component, events } (an Effect UI component and its events schema), see docs/guide/plugin-author.md §4b; then rebuild the plugin.",
+      )
+      assert.instanceOf(refusal.cause, TypeError, 'the failure of the module itself stays the cause')
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 

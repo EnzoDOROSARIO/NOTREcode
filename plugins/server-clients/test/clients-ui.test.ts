@@ -11,7 +11,7 @@ import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
 import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 
 /**
- * The `server-clients` web surface on the plugin UI API v2, mounted as the page mounts it: the status-bar chip and the
+ * The `server-clients` web surface on the plugin UI API, mounted as the page mounts it: the status-bar chip and the
  * Clients panel, against the real plugin and a real `ConnectionRegistry` through the page's `invokeById` path. The
  * producer's declarations are asserted in `ui.test.ts`.
  */

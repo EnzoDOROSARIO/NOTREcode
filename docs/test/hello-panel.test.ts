@@ -32,8 +32,8 @@ describe('the guide’s scratchpad plugin: UI with no web app change', () => {
           assert.include(served.source, 'export default api')
           const refused = yield* Effect.flip(kernel.invoke(uiModule, { plugin: 'scratchpad', path: 'src/plugin.ts' }))
           assert.strictEqual(refused._tag, 'UiModuleUnavailable')
-          // Both bodies declare the plugin UI API v2, and the page hosts what each one draws as an Effect UI island:
-          // `docs/guide/hello-panel/test/ui-v2.test.ts` loads them through the registry and mounts both.
+          // The page hosts what each body draws as an Effect UI island: `docs/guide/hello-panel/test/ui.test.ts` loads them
+          // through the registry and mounts both.
         }).pipe(
           Effect.provide(
             local({ project: null, pluginLoad: 'off', plugins: [scratchpad] }).pipe(

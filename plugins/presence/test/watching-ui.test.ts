@@ -10,7 +10,7 @@ import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
 import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 
 /**
- * The watching chip in the thread header (`ui/watching.js`) on the plugin UI API v2, mounted as the page mounts it: it
+ * The watching chip in the thread header (`ui/watching.js`) on the plugin UI API, mounted as the page mounts it: it
  * heartbeats `presence.watch`, says why it cannot, and leaves while the tab is hidden (against the real plugin). The
  * producer's declaration is asserted in `presence.test.ts`.
  */

@@ -201,7 +201,7 @@ describe('questions (ask the user)', () => {
         const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:questions.ask' })
         assert.deepStrictEqual(
           entries.map(entry => [entry.id, entry.source]),
-          [['questions.card', { _tag: 'Module', path: 'ui/question-card.js', version: 2 }]],
+          [['questions.card', { _tag: 'Module', path: 'ui/question-card.js' }]],
         )
       }),
     ),

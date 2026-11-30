@@ -153,14 +153,14 @@ describe('leftovers', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('contributes its Settings section as an Effect UI module (drawn in leftovers-ui-v2.test.ts)', () =>
+  it.effect('contributes its Settings section as an Effect UI module (drawn in leftovers-ui.test.ts)', () =>
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* withKernel(reaped)
       const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
       assert.deepStrictEqual(
         sections.map(entry => [entry.id, entry.source]),
-        [['leftovers.settings', { _tag: 'Module', path: 'ui/leftovers.js', version: 2 }]],
+        [['leftovers.settings', { _tag: 'Module', path: 'ui/leftovers.js' }]],
       )
     }).pipe(Effect.scoped),
   )

@@ -131,7 +131,7 @@ describe('the shell as an Effect UI root', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('refuses a third-party v1-only module in its panel, naming the move to version 2', () =>
+  it.effect('refuses a third-party module that does not answer { component, events } in its panel, naming the fix', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -164,16 +164,16 @@ describe('the shell as an Effect UI root', () => {
       yield* appeared(
         page.element,
         '[role="alert"]',
-        "This view could not load (Error: The plugin legacy's UI module legacy/ui/legacy.js uses the removed v1 plugin UI API and no longer loads: declare version: 2 on its Module source and return { component, events } from its default export (docs/guide/plugin-author.md §4b), then rebuild the plugin.). Reload the page; if it keeps failing, disable the plugin that provides it.",
+        "This view could not load (Error: The plugin legacy's UI module legacy/ui/legacy.js did not load: its default export must be a function that returns { component, events } (an Effect UI component and its events schema), see docs/guide/plugin-author.md §4b; then rebuild the plugin.). Reload the page; if it keeps failing, disable the plugin that provides it.",
       )
-      assert.isNull(page.element.querySelector('[data-legacy]'), 'the v1 body never draws')
-    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(temporaryDatabase('shell-root-v1.db'), NodeServices.layer))),
+      assert.isNull(page.element.querySelector('[data-legacy]'), 'the old body never draws')
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(temporaryDatabase('shell-root-old-module.db'), NodeServices.layer))),
   )
 })
 
 const ProbeMessage = UiSchema.TaggedEnum({ Drew: {} })
 
-/** A panel body that draws one fixed text, as a plugin's v2 module does. */
+/** A panel body that draws one fixed text, as a plugin's module does. */
 const labelBody = (text: string): Body<ShellBodyRequirements> => ({
   component: Html.component({ name: 'Probe', model: Schema.Struct({}), message: ProbeMessage, events: IslandEvents }).make({
     init: () => ({}),
@@ -183,7 +183,7 @@ const labelBody = (text: string): Body<ShellBodyRequirements> => ({
   events: IslandEvents,
 })
 
-/** A v1-only module as a third-party plugin built before the plugin UI API v2 wrote it: no version, no Effect UI. */
+/** A module written for an old plugin UI API: it calls `api.defineView` and `api.hosted`, which the page does not offer. */
 const legacyModule = `export default api => {
   const State = api.Schema.Struct({ count: api.Schema.Number })
   const Message = api.defineMessageUnion({ Pressed: {} })

@@ -43,7 +43,7 @@ describe('web: the timeline is an Effect UI body the thread view hosts', () => {
               yield* Effect.promise(() => page.locator('[data-part="tool-head"]', { hasText: 'Demo write' }).getAttribute('aria-expanded')),
               'true',
             )
-            // The agent loop's v2 slot bodies draw inside the Effect UI timeline: the turn's summary line under it.
+            // The agent loop's slot bodies draw inside the Effect UI timeline: the turn's summary line under it.
             yield* Effect.promise(() =>
               page.locator('#messages [data-part="turn-footer"] [data-turn-summary]').first().waitFor({ state: 'attached', timeout: 0 }),
             )

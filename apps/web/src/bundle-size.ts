@@ -110,7 +110,7 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * `ui.contributions` read 326 899 (327 104 once the Settings dialog's popup carries its role). The next cut is the
  * layout's group menu and drop overlays behind a lazy child.
  *
- * Initial lowered 333 400 → 331 900 on 2026-11-30 (the v1 plugin UI host and Foldkit removed, AGENTS.md "Pre-release"),
+ * Initial lowered 333 400 → 331 900 on 2026-11-30 (the Foldkit plugin UI host removed, AGENTS.md "Pre-release"),
  * same command and Mac. Before, on main@origin `0b383c28`: entry 48 527, initial 328 439, all 1 196 560 B gz. After:
  * entry 48 325, initial 325 378, all 1 103 747; initial is that plus ~2 %, entry keeps 48 700 (measured plus 2 % is
  * above it).

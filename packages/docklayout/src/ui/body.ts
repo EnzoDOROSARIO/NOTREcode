@@ -18,7 +18,7 @@ export interface PanelRequest {
 }
 
 /**
- * A v2 body: the `IslandModule` a plugin's Effect UI view already is, plus an optional way to turn one of its encoded
+ * A body: the `IslandModule` a plugin's Effect UI view already is, plus an optional way to turn one of its encoded
  * events into navigation. Without `panelRequest`, an `IslandEvents.OpenPanel` event opens its panel.
  */
 export interface Body<R> extends IslandModule<unknown, R> {

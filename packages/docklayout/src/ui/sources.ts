@@ -14,8 +14,7 @@ import type { Body, Registry } from './body.ts'
  * How plugin UI reaches the layout (`plans/work/effect-ui-phase4.md` §6): a `Builtin`
  * resolves from the page's own lazy imports, a `Module` is read with `ui.module` and imported, an `Island` comes from
  * the page's generated loader, and a `Frame` is a sandboxed iframe that reaches the kernel only through `postMessage`.
- * Every one becomes a `Body` the layout draws as a child component. A `Module` that does not declare `version: 2` is on
- * the removed v1 plugin UI API and is refused when it loads, before the page reads it.
+ * Every one becomes a `Body` the layout draws as a child component.
  */
 
 /** What `api.toast` shows: one line the page keeps on screen for a few seconds (one toast at a time). */
@@ -94,7 +93,7 @@ const toBase64 = (text: string) => {
 const pageSearch = () => (typeof globalThis.location === 'undefined' ? '' : globalThis.location.search)
 
 /**
- * An island as a v2 body. The URL parameters it declares (`IslandModule.urlParams`) are read once, as it loads, and
+ * An island as a body. The URL parameters it declares (`IslandModule.urlParams`) are read once, as it loads, and
  * reach it through `IslandParams` under its panel params, which win.
  */
 const islandBody = <R>(options: { readonly id: string; readonly island: IslandModule<unknown, R>; readonly search: () => string }): Body<R | IslandParams> => {
@@ -111,25 +110,32 @@ const islandBody = <R>(options: { readonly id: string; readonly island: IslandMo
   return { component: options.island.component.pipe(Component.provide([withUrl])), events: options.island.events }
 }
 
+/** Why a module's default export gave no body, and what its author changes. */
+const moduleRefusal = (options: { readonly plugin: string; readonly name: string }) =>
+  `The plugin ${options.plugin}'s UI module ${options.name} did not load: its default export must be a function that returns { component, events } (an Effect UI component and its events schema), see docs/guide/plugin-author.md §4b; then rebuild the plugin.`
+
 /** Imports a plugin module from its source text: its default export's `{ component, events }` is the body. */
-const importModuleBody = async (options: { readonly source: string; readonly name: string; readonly api: PluginUiApi }): Promise<Body<IslandParams>> => {
+const importModuleBody = async (options: {
+  readonly source: string
+  readonly plugin: string
+  readonly name: string
+  readonly api: PluginUiApi
+}): Promise<Body<IslandParams>> => {
   const module: unknown = await import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(options.source)}`)
   if (typeof module !== 'object' || module === null || !('default' in module) || typeof module.default !== 'function')
     throw new UiModuleUnavailable({
       message: `${options.name} has no default export`,
       hint: 'Export a default function that takes the plugin UI API and returns { component, events }, then rebuild the plugin.',
     })
-  const answer: unknown = module.default(options.api)
-  if (isIslandModule(answer)) return answer
-  throw new UiModuleUnavailable({
-    message: `${options.name}'s default export did not return an Effect UI island`,
-    hint: 'Return { component, events } — an Effect UI component and its events schema — from the default export, then rebuild the plugin.',
-  })
+  const refusal = moduleRefusal(options)
+  try {
+    const answer: unknown = module.default(options.api)
+    if (isIslandModule(answer)) return answer
+  } catch (cause) {
+    throw new Error(refusal, { cause })
+  }
+  throw new Error(refusal)
 }
-
-/** Why a `Module` without `version: 2` does not load, and how its author moves it to the plugin UI API. */
-const v1Refusal = (options: { readonly plugin: string; readonly name: string }) =>
-  `The plugin ${options.plugin}'s UI module ${options.name} uses the removed v1 plugin UI API and no longer loads: declare version: 2 on its Module source and return { component, events } from its default export (docs/guide/plugin-author.md §4b), then rebuild the plugin.`
 
 /** Whether a frame may call `operation`: an exact id or a `prefix.*` grant. */
 const granted = (allowed: ReadonlyArray<string>, operation: string) =>
@@ -210,7 +216,7 @@ const FrameMessage = UiSchema.TaggedEnum({ Bridged: {} })
 const FrameEvents = UiSchema.TaggedEnum({})
 
 /**
- * A sandboxed iframe as a v2 body. The frame gets `{ type: 'mao.init', input, theme }` once loaded (its input is the
+ * A sandboxed iframe as a body. The frame gets `{ type: 'mao.init', input, theme }` once loaded (its input is the
  * panel's params or the slot's input) and answers its own `mao.invoke` requests with `mao.result`; a call outside its
  * grants is refused in the page, before any network.
  */
@@ -341,12 +347,13 @@ const registerContributions = <R>(options: {
       case 'Module': {
         const name = `${entry.plugin}/${source.path}`
         const effectUi = options.effectUi
-        if (source.version !== 2) return Promise.reject(new Error(v1Refusal({ plugin: entry.plugin, name })))
         // Reading the file on a page without Effect UI would only report it as a broken body: refuse here, naming the
         // entry and the upgrade.
         if (effectUi === undefined) return Promise.reject(new Error(`this page cannot host the module ${name}: update the web app`))
         return Promise.all([read(entry.plugin, source.path), effectUi.load()]).then(([text, namespaces]) =>
-          importModuleBody({ source: text, name, api: { ...shared, ...namespaces } }).then(island => islandBody({ id: entry.id, island, search })),
+          importModuleBody({ source: text, plugin: entry.plugin, name, api: { ...shared, ...namespaces } }).then(island =>
+            islandBody({ id: entry.id, island, search }),
+          ),
         )
       }
       case 'Frame':

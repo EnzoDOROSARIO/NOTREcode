@@ -7,7 +7,7 @@ import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
 import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 
 /**
- * The results card under a `checks.run` tool row (`ui/results-card.js`) on the plugin UI API v2, mounted as the page
+ * The results card under a `checks.run` tool row (`ui/results-card.js`) on the plugin UI API, mounted as the page
  * mounts it, with every call it makes recorded: a missing receipt says what to do, "Run again" runs the checks, and
  * "Ask to fix" posts the failure with its diff and excerpt and starts one turn. The producer's declaration is asserted
  * in `project-checks.test.ts`; `apps/web/test/checks-card.effect.test.ts` draws the receipt itself.

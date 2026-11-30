@@ -216,7 +216,7 @@ const settingsSection = {
   id: 'secrets.settings',
   title: 'Secrets',
   icon: 'key',
-  source: { _tag: 'Module', path: 'ui/secrets.js', version: 2 },
+  source: { _tag: 'Module', path: 'ui/secrets.js' },
 } as const
 
 /**

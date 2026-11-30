@@ -7,8 +7,8 @@ import { appeared } from './fixtures/appeared.ts'
 import { pluginSlots } from './fixtures/plugin-slots.ts'
 
 /**
- * The agent loop's timeline slot bodies on the plugin UI API v2 (`plans/30-effect-ui.md`, phase 2b), mounted as the page
- * mounts them (`fixtures/plugin-slots.ts`); the plugin's own tests assert its producer asks for `version: 2`.
+ * The agent loop's timeline slot bodies on the plugin UI API (`plans/30-effect-ui.md`, phase 2b), mounted as the page
+ * mounts them (`fixtures/plugin-slots.ts`); the plugin's own tests assert its producer declares the module.
  */
 
 const question = (status: 'pending' | 'answered') => ({

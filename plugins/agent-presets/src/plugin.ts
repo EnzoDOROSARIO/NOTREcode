@@ -315,7 +315,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                     slot: 'thread.header.actions',
                     id: 'agent-presets.picker',
                     title: 'Agent preset',
-                    source: { _tag: 'Module', path: 'ui/preset-picker.js', version: 2 },
+                    source: { _tag: 'Module', path: 'ui/preset-picker.js' },
                   },
                 ],
               }),

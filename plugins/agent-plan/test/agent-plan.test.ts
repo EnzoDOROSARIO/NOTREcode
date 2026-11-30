@@ -135,7 +135,7 @@ describe('todos operations', () => {
 })
 
 describe('pinned step (Effect UI module in the thread header, drawn in pinned-step-ui.test.ts)', () => {
-  it.live('is contributed to thread.header.actions and asks for the Effect UI body', () =>
+  it.live('is contributed to thread.header.actions as an Effect UI module', () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       const entries = yield* Effect.gen(function* () {
@@ -144,7 +144,7 @@ describe('pinned step (Effect UI module in the thread header, drawn in pinned-st
       }).pipe(Effect.provide(node({ filename })))
       assert.deepNestedInclude(
         entries.find(entry => entry.id === 'agent-plan.pinned-step'),
-        { plugin: 'agent-plan', slot: 'thread.header.actions', 'source.version': 2 },
+        { plugin: 'agent-plan', slot: 'thread.header.actions', 'source._tag': 'Module' },
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

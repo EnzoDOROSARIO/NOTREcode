@@ -390,13 +390,13 @@ describe('presence.changed', () => {
 })
 
 describe('watching chip (Effect UI module in the thread header, drawn in watching-ui.test.ts)', () => {
-  it.live('is contributed to thread.header.actions and asks for the Effect UI body', () =>
+  it.live('is contributed to thread.header.actions as an Effect UI module', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([exposureBase, layoutPlugin(), makePresencePlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
       assert.deepNestedInclude(
         entries.find(entry => entry.id === 'presence.watching'),
-        { plugin: 'presence', slot: 'thread.header.actions', 'source.version': 2 },
+        { plugin: 'presence', slot: 'thread.header.actions', 'source._tag': 'Module' },
       )
     }).pipe(Effect.scoped, Effect.provide(database)),
   )

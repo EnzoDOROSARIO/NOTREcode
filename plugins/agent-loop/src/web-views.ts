@@ -58,7 +58,7 @@ const timelineViews = (
         slot: entry.slot,
         id: entry.id,
         title: entry.title,
-        source: { _tag: 'Module' as const, path: entry.module, version: 2 },
+        source: { _tag: 'Module' as const, path: entry.module },
       })),
     }),
   ])

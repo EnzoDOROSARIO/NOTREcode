@@ -7,9 +7,9 @@ import { appeared } from './fixtures/appeared.ts'
 import { pluginSlots } from './fixtures/plugin-slots.ts'
 
 /**
- * The project checks results card on the plugin UI API v2 (`plans/30-effect-ui.md`, phase 2b), mounted as the page
- * mounts it (`fixtures/plugin-slots.ts`); the plugin's own test drives the same rules through the v1 body and asserts
- * its producer asks for `version: 2`.
+ * The project checks results card on the plugin UI API (`plans/30-effect-ui.md`, phase 2b), mounted as the page
+ * mounts it (`fixtures/plugin-slots.ts`); the plugin's own test asserts its producer
+ * declares the module.
  */
 
 const services = Layer.provideMerge(temporaryDatabase('checks-card.db'), NodeServices.layer)

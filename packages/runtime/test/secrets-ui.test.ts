@@ -10,11 +10,11 @@ import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
- * Settings › Secrets on the plugin UI API v2 (`plans/30-effect-ui.md`, phase 2b): the section asks the page for an
+ * Settings › Secrets on the plugin UI API (`plans/30-effect-ui.md`, phase 2b): the section asks the page for an
  * Effect UI body, draws every `secret:ALIAS` the installation references with the backend that resolves it, and never a
  * value. Removing a stored key is a person's decision, so the row asks first and the call carries `confirm: true`.
  *
- * This test hands the factory the v2 API and mounts the island it answers with.
+ * This test hands the factory the plugin UI API and mounts the island it answers with.
  */
 
 /** The value this installation holds: it must never reach the section, its attributes or a log. */
@@ -90,13 +90,13 @@ interface SecretsApi {
   readonly invoke: (operation: string, input: Schema.Json) => Effect.Effect<Schema.Json, unknown>
 }
 
-/** The island a v2 module answers with: the component to mount, and the events it emits. */
+/** The island a module answers with: the component to mount, and the events it emits. */
 interface Island {
   readonly component: Component.Members<string, {}, unknown, unknown, unknown, never, any, any>
   readonly events: Schema.Top
 }
 
-/** A module's default export: the v2 island here, the v1 hosted body on an older page (both objects). */
+/** A module's default export: a function answering the island. */
 const isFactory = (candidate: unknown): candidate is { readonly default: (api: SecretsApi) => object } =>
   typeof candidate === 'object' && candidate !== null && 'default' in candidate && typeof candidate.default === 'function'
 
@@ -121,7 +121,7 @@ const rowOf = (root: TestHost.TestRoot<unknown, unknown, unknown>, alias: string
 /** The one element a locator matches, or `undefined`. */
 const one = (root: TestHost.TestRoot<unknown, unknown, unknown>, locator: Locator.Locator) => Locator.query(root.container, locator)
 
-/** The module's source, handed a v2 API, mounted the way the page mounts the island it answers with. */
+/** The module's source, handed the plugin UI API, mounted the way the page mounts the island it answers with. */
 const section = (invoke: SecretsApi['invoke']) =>
   Effect.gen(function* () {
     const specifier = new URL('../ui/secrets.js', import.meta.url).href
@@ -138,9 +138,9 @@ const section = (invoke: SecretsApi['invoke']) =>
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
 
-describe('Settings › Secrets on the plugin UI API v2', () => {
+describe('Settings › Secrets on the plugin UI API', () => {
   it.live(
-    'the producer asks the page for the Effect UI body',
+    'the producer contributes the section as its ui/secrets.js module',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -157,7 +157,6 @@ describe('Settings › Secrets on the plugin UI API v2', () => {
             assert.strictEqual(section.source._tag, 'Module')
             if (section.source._tag !== 'Module') return
             assert.strictEqual(section.source.path, 'ui/secrets.js')
-            assert.strictEqual(section.source.version, 2, 'the section asks the page for an Effect UI body')
           }),
         })
       }).pipe(Effect.provide(platform)),

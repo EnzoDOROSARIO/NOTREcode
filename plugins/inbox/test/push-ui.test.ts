@@ -8,12 +8,12 @@ import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 import { pushSettingsSection } from '../src/web-push/plugin.ts'
 
 /**
- * Settings › Notifications on the plugin UI API v2: the producer asks for `version: 2`, and the page mounts the module
- * as an Effect UI island. Its reads and writes go to a scene; the browser's push surface (`Notification`, the service
- * worker's `pushManager`) is the device's own, so this file stands one in for the switch to reach `push.subscribe`.
+ * Settings › Notifications on the plugin UI API: the page mounts the module as an Effect UI island. Its reads
+ * and writes go to a scene; the browser's push surface (`Notification`, the service worker's `pushManager`) is the
+ * device's own, so this file stands one in for the switch to reach `push.subscribe`.
  */
 
-const services = Layer.provideMerge(temporaryDatabase('push-ui-v2.db'), NodeServices.layer)
+const services = Layer.provideMerge(temporaryDatabase('push-ui.db'), NodeServices.layer)
 
 const push = { slot: pushSettingsSection.slot, id: pushSettingsSection.id, module: pushSettingsSection.source.path }
 
@@ -38,8 +38,8 @@ const grantedDevice = Effect.acquireRelease(
 )
 
 describe('Settings › Notifications on Effect UI', () => {
-  it('asks the page for the Effect UI body', () => {
-    assert.deepStrictEqual(pushSettingsSection.source, { _tag: 'Module', path: 'ui/push.js', version: 2 })
+  it('contributes its section as a module from its ui/ folder', () => {
+    assert.deepStrictEqual(pushSettingsSection.source, { _tag: 'Module', path: 'ui/push.js' })
   })
 
   it.effect('reads this device as off, and the switch stores its subscription through push.subscribe', () =>

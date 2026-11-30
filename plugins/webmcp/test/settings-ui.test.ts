@@ -9,12 +9,12 @@ import { polyfillKey } from '../src/contracts.ts'
 import { settingsSection } from '../src/plugin.ts'
 
 /**
- * Settings › WebMCP on the plugin UI API v2: the producer asks for `version: 2`, and the page mounts the module as an
+ * Settings › WebMCP on the plugin UI API: the page mounts the module as an
  * Effect UI island. The switch is this browser's own opt-in, a `localStorage` entry, so it calls no operation: the scene
  * answers none, and a stray call would be refused.
  */
 
-const services = Layer.provideMerge(temporaryDatabase('webmcp-settings-ui-v2.db'), NodeServices.layer)
+const services = Layer.provideMerge(temporaryDatabase('webmcp-settings-ui.db'), NodeServices.layer)
 
 const section = { slot: settingsSection.slot, id: settingsSection.id, module: settingsSection.source.path }
 
@@ -24,8 +24,8 @@ const forgetOptIn = Effect.acquireRelease(
 )
 
 describe('Settings › WebMCP on Effect UI', () => {
-  it('asks the page for the Effect UI body', () => {
-    assert.deepStrictEqual(settingsSection.source, { _tag: 'Module', path: 'ui/settings.js', version: 2 })
+  it('contributes its section as a module from its ui/ folder', () => {
+    assert.deepStrictEqual(settingsSection.source, { _tag: 'Module', path: 'ui/settings.js' })
   })
 
   it.effect('the switch opts this browser into the polyfill, and switching it off says to reload', () =>

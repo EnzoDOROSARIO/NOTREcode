@@ -33,16 +33,14 @@ export const knownSlots = [
 /**
  * Where a contribution's code comes from. `Builtin`: a module the page already knows by id (first-party plugins
  * bundled with the shell). `Module`: a prebuilt ES module in the plugin's own folder, read with `ui.module` and
- * imported in the page (trusted plugins); its `version` names the plugin UI API it wants and must be `2`, a body that
- * answers with an Effect UI component. A module without it is on the removed v1 API: the page refuses that one module
- * when it loads, with the move to version 2, instead of failing the whole contribution list
- * (plans/work/effect-ui-module-v2.md). `Frame`: a page from the plugin's folder in a sandboxed iframe
+ * imported in the page (trusted plugins); its default export answers `{ component, events }`, an Effect UI component
+ * (docs/guide/plugin-author.md §4b). `Frame`: a page from the plugin's folder in a sandboxed iframe
  * that talks only through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a
  * bundled plugin's Effect UI component, loaded from its `./ui/*` package export when drawn.
  */
 export const UiSource = Schema.Union([
   Schema.TaggedStruct('Builtin', { id: Schema.NonEmptyString }),
-  Schema.TaggedStruct('Module', { path: Schema.NonEmptyString, version: Schema.optionalKey(Schema.Int) }),
+  Schema.TaggedStruct('Module', { path: Schema.NonEmptyString }),
   Schema.TaggedStruct('Island', { module: Schema.NonEmptyString }),
   Schema.TaggedStruct('Frame', { path: Schema.NonEmptyString }),
 ])

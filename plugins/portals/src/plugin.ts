@@ -741,7 +741,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                   slot: 'statusbar.items',
                   id: 'portals.status',
                   title: 'Portals',
-                  source: { _tag: 'Module', path: 'ui/portals-status.js', version: 2 },
+                  source: { _tag: 'Module', path: 'ui/portals-status.js' },
                 },
               ],
             }),

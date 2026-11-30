@@ -11,7 +11,7 @@ import type { PlanItem } from '../src/contracts.ts'
 import { agentPlanPlugin, todosWrite } from '../src/index.ts'
 
 /**
- * The pinned plan step in the thread header (`ui/pinned-step.js`) on the plugin UI API v2, mounted as the page mounts
+ * The pinned plan step in the thread header (`ui/pinned-step.js`) on the plugin UI API, mounted as the page mounts
  * it and reading the real plugin: it loads the thread's plan when it starts and again when opened, and a failed read is
  * a retry control. The producer's declaration is asserted in `agent-plan.test.ts`.
  */

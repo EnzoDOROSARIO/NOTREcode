@@ -11,7 +11,7 @@ import { type LayoutViewInputs, makeLayoutView } from '../src/ui/view.ts'
 
 /**
  * The layout part placed in the smallest root a test can mount or scene: its Model is the layout's, its update the
- * part's, its view the part's with `wrap` the identity. Two v2 bodies stand in for plugin panels.
+ * part's, its view the part's with `wrap` the identity. Two bodies stand in for plugin panels.
  */
 
 export const emptyDocument = (): LayoutDocument => ({ version: documentVersion, layout: emptyLayout, states: {} })

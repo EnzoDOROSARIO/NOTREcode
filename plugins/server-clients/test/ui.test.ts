@@ -26,7 +26,7 @@ describe('server clients web surface', () => {
       )
       assert.deepInclude(summary, { _tag: 'SlotItem', plugin: 'server-clients', slot: 'statusbar.items', id: 'server-clients.remote' })
       assert.deepInclude(summary, { _tag: 'PanelKind', plugin: 'server-clients', id: 'server-clients.clients', title: 'Clients', multiple: true })
-      for (const entry of entries) assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
+      for (const entry of entries) assert.deepNestedInclude(entry, { 'source._tag': 'Module' }, `${entry.id} is an Effect UI module`)
     }).pipe(Effect.provide(database)),
   )
 })

@@ -314,7 +314,7 @@ describe('Settings › Notifications', () => {
       slot: 'settings.sections',
       id: 'web-push.settings',
       title: 'Notifications',
-      source: { _tag: 'Module', path: 'ui/push.js', version: 2 },
+      source: { _tag: 'Module', path: 'ui/push.js' },
     })
   })
 })

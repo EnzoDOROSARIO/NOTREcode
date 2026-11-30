@@ -439,7 +439,7 @@ describe('checks operations', () => {
         const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:checks.run' })
         assert.deepStrictEqual(
           entries.map(entry => [entry.id, entry.source]),
-          [['project-checks.results-card', { _tag: 'Module', path: 'ui/results-card.js', version: 2 }]],
+          [['project-checks.results-card', { _tag: 'Module', path: 'ui/results-card.js' }]],
         )
       }),
     ),

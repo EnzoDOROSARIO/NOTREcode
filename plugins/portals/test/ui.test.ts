@@ -42,8 +42,8 @@ describe('the portals status item', () => {
       )
       assert.deepNestedInclude(
         entries.find(entry => entry.id === 'portals.status'),
-        { 'source.version': 2 },
-        'it asks for the Effect UI body (drawn in status-ui.test.ts)',
+        { 'source._tag': 'Module' },
+        'it is an Effect UI module (drawn in status-ui.test.ts)',
       )
     }).pipe(Effect.scoped, Effect.provide(database)),
   )

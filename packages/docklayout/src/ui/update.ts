@@ -113,7 +113,7 @@ export interface LayoutStep {
   readonly commands: ReadonlyArray<Command.Command<LayoutMessage, LayoutCommands>>
 }
 
-/** The persisted document: a v2 body keeps its own state, so the layout writes none. */
+/** The persisted document: a body keeps its own state, so the layout writes none. */
 const documentOf = (model: LayoutModel): LayoutDocument => ({ version: documentVersion, layout: model.layout, states: {} })
 
 const tabSelector = (panel: string) => `[data-wb-tab="${panel}"]`

@@ -113,8 +113,8 @@ describe('turn summary and tool timing', () => {
             assert.deepStrictEqual(
               views.map(entry => [entry.id, entry.source]),
               [
-                ['turn-summary.footer', { _tag: 'Module', path: 'ui/turn-footer.js', version: 2 }],
-                ['turn-summary.tool-meta', { _tag: 'Module', path: 'ui/tool-meta.js', version: 2 }],
+                ['turn-summary.footer', { _tag: 'Module', path: 'ui/turn-footer.js' }],
+                ['turn-summary.tool-meta', { _tag: 'Module', path: 'ui/tool-meta.js' }],
               ],
             )
           }),

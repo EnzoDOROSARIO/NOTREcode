@@ -13,7 +13,7 @@ describe('page and diagram cards (artifacts.put tool rows)', () => {
       const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:artifacts.put' })
       assert.deepStrictEqual(
         entries.map(entry => [entry.id, entry.source]),
-        [['artifacts.render-card', { _tag: 'Module', path: 'ui/render-card.js', version: 2 }]],
+        [['artifacts.render-card', { _tag: 'Module', path: 'ui/render-card.js' }]],
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

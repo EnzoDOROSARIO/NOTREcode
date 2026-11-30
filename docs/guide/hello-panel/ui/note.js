@@ -1,4 +1,4 @@
-// A panel body, written for the plugin UI API v2: the page hands it the namespaces it draws with (`api.ui` for
+// A panel body, written for the plugin UI API: the page hands it the namespaces it draws with (`api.ui` for
 // `UiSchema`, `api.html` for `Html`) and it answers an Effect UI component plus the events it emits. The page mounts
 // that component as an island, one per open Scratchpad tab, so each tab keeps its own model in the page (a reload starts
 // empty: what must outlive the page belongs in an operation). The module bundles neither framework.

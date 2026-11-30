@@ -12,7 +12,7 @@ import { appeared, emptyDocument, labelBody, layoutHost, mounted, registerDemoKi
 
 /**
  * `panels.test.ts` on the Effect UI layout part (`src/ui/`): the same Messages through `layoutUpdate`, the same
- * assertions. A v2 body keeps its own state, so the cases about the layout holding a body's State read it from the
+ * assertions. A body keeps its own state, so the cases about the layout holding a body's State read it from the
  * drawn body instead (the last describe).
  */
 

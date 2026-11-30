@@ -13,8 +13,7 @@ import { exposureBase, services } from './harness.ts'
 import { appeared, labelBody, mounted } from './ui-host.ts'
 
 /**
- * Plugin UI sources on the registry (`src/ui/sources.ts`): the grants, refusals and
- * version handling, and every kind of contribution served from a real `ui/` folder over a real kernel, drawn by the
+ * Plugin UI sources on the registry (`src/ui/sources.ts`): the grants, the refusals, and every kind of contribution served from a real `ui/` folder over a real kernel, drawn by the
  * layout part as a child component.
  */
 
@@ -81,49 +80,38 @@ describe('plugin UI sources on the Effect UI registry', () => {
     expect(table['graph']).toEqual(['graph.list', 'threads.list'])
   })
 
-  it('refuses a module without the plugin UI factory, or not answering { component, events }', async () => {
+  it('refuses a module without a default export, or whose default export throws or does not answer { component, events }', async () => {
     const api = { ...PluginUi.sharedApi({ invoke: () => Effect.die('unused') }), ...(await effectUi.load()) }
-    await expect(PluginUi.importModuleBody({ source: 'export const body = 1', name: 'graph/ui/a.js', api })).rejects.toMatchObject({
+    await expect(PluginUi.importModuleBody({ source: 'export const body = 1', plugin: 'graph', name: 'graph/ui/a.js', api })).rejects.toMatchObject({
       _tag: 'UiModuleUnavailable',
       message: expect.stringContaining('has no default export'),
       hint: expect.stringContaining('{ component, events }'),
     })
-    await expect(PluginUi.importModuleBody({ source: 'export default () => ({})', name: 'graph/ui/a.js', api })).rejects.toMatchObject({
-      _tag: 'UiModuleUnavailable',
-      message: expect.stringContaining('did not return an Effect UI island'),
-      hint: expect.stringContaining('{ component, events }'),
-    })
+    const refusal = "The plugin graph's UI module graph/ui/a.js did not load: its default export must be a function that returns { component, events }"
+    await expect(PluginUi.importModuleBody({ source: 'export default () => ({})', plugin: 'graph', name: 'graph/ui/a.js', api })).rejects.toThrow(refusal)
+    const thrown = await PluginUi.importModuleBody({ source: 'export default api => api.hosted({})', plugin: 'graph', name: 'graph/ui/a.js', api }).then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    expect(thrown).toBeInstanceOf(Error)
+    expect(thrown).toMatchObject({ message: expect.stringContaining('docs/guide/plugin-author.md §4b'), cause: expect.any(TypeError) })
   })
 
-  it('carries a module’s API version on the wire, also a missing or unknown one the page refuses when it loads', () => {
-    const entry: UiContribution = {
-      _tag: 'PanelKind',
-      plugin: 'graph',
-      id: 'graph.view',
-      title: 'View',
-      source: { _tag: 'Module', path: 'ui/view.js', version: 2 },
-    }
+  it('decodes a Module source that still carries a version key, and drops it', () => {
+    const entry: UiContribution = { _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'View', source: { _tag: 'Module', path: 'ui/view.js' } }
     expect(Schema.encodeSync(UiContribution)(entry)).toEqual(entry)
-    const versionless: UiContribution = { ...entry, source: { _tag: 'Module', path: 'ui/view.js' } }
-    expect(Schema.encodeSync(UiContribution)(versionless)).toEqual(versionless)
-    expect(Schema.decodeUnknownSync(UiContribution)({ ...entry, source: { _tag: 'Module', path: 'ui/view.js', version: 3 } })).toMatchObject({
-      source: { _tag: 'Module', version: 3 },
-    })
+    expect(Schema.decodeUnknownSync(UiContribution)({ ...entry, source: { _tag: 'Module', path: 'ui/view.js', version: 2 } })).toEqual(entry)
   })
 
-  it('refuses a module when the page has no Effect UI, and one on the removed v1 API on any page, before it reads the file', async () => {
+  it('refuses a module when the page has no Effect UI, before it reads the file', async () => {
     const registry = createRegistry<IslandParams>()
     PluginUi.registerContributions({
       registry,
-      entries: [
-        { _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'View', source: { _tag: 'Module', path: 'ui/view.js', version: 2 } },
-        { _tag: 'PanelKind', plugin: 'graph', id: 'graph.legacy', title: 'Legacy', source: { _tag: 'Module', path: 'ui/legacy.js' } },
-      ],
+      entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'View', source: { _tag: 'Module', path: 'ui/view.js' } }],
       builtins: {},
       invoke: () => Effect.die('the page never reads a module it cannot host'),
     })
     await expect(registry.load('graph.view')).rejects.toThrow('this page cannot host the module graph/ui/view.js: update the web app')
-    await expect(registry.load('graph.legacy')).rejects.toThrow(/graph\/ui\/legacy\.js uses the removed v1 plugin UI API.*declare version: 2/u)
   })
 
   it('refuses a built-in or an island the page does not have, naming the update', async () => {
@@ -163,7 +151,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
                 title: 'Clicks',
                 icon: 'panel',
                 multiple: false,
-                source: { _tag: 'Module', path: 'ui/clicks.js', version: 2 },
+                source: { _tag: 'Module', path: 'ui/clicks.js' },
               },
               {
                 _tag: 'SlotItem',
@@ -177,7 +165,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
                 rank: 2,
                 source: { _tag: 'Builtin', id: 'notes' },
               },
-              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.loader', title: 'Loader', source: { _tag: 'Module', path: 'ui/loader.js', version: 2 } },
+              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.loader', title: 'Loader', source: { _tag: 'Module', path: 'ui/loader.js' } },
               { _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@maocode/graph/ui/view' } },
             ],
           }),

@@ -30,7 +30,7 @@ export type GroupAction = typeof GroupAction.Type
 
 /**
  * The layout part's Model on Effect UI (`plans/work/effect-ui-phase4.md` §6): the Foldkit Model without `states` and
- * `stored`, because a v2 body is a child component that keeps its own state.
+ * `stored`, because a body is a child component that keeps its own state.
  */
 export const LayoutModel = Schema.Struct({
   layout: LayoutShape,

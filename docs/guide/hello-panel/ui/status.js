@@ -1,4 +1,4 @@
-// A slot item, written for the plugin UI API v2: drawn wherever the shell places `statusbar.items` (the sidebar footer
+// A slot item, written for the plugin UI API: drawn wherever the shell places `statusbar.items` (the sidebar footer
 // in the web app), as an Effect UI component the page mounts. It emits no event: a slot item changes nothing but itself.
 export default api => {
   const Model = api.Schema.Struct({ pinned: api.Schema.Boolean })
