@@ -16,12 +16,12 @@ import { CredentialKind, CredentialTransfer } from './provision-policy.ts'
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** `prv_` and 16 characters of Crockford base32, like a drop id: short enough to read out, never a credential. */
-export const ProvisionReceiptId = Schema.String.check(Schema.isPattern(/^prv_[0-9a-hjkmnp-tv-z]{16}$/))
-export type ProvisionReceiptId = typeof ProvisionReceiptId.Type
+const ProvisionReceiptId = Schema.String.check(Schema.isPattern(/^prv_[0-9a-hjkmnp-tv-z]{16}$/))
+type ProvisionReceiptId = typeof ProvisionReceiptId.Type
 
 /** A secret alias on the target machine (`secret:ALIAS` without the scheme). */
-export const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/))
-export type SecretAlias = typeof SecretAlias.Type
+const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/))
+type SecretAlias = typeof SecretAlias.Type
 
 /** The enrolled machine a credential goes to: one this installation paired, named by the id `devices.list` prints. */
 const ProvisionTarget = Schema.Struct({

@@ -38,7 +38,7 @@ const bytesOf = (encoded: string): Uint8Array | undefined => {
  * The header's canonical bytes, in a fixed field order: the same bytes are the additional data at both ends, so nothing
  * in an envelope can be changed without the ciphertext failing.
  */
-export const encodeHeader = (header: ProvisionEnvelopeHeader): Uint8Array =>
+const encodeHeader = (header: ProvisionEnvelopeHeader): Uint8Array =>
   utf8.encode(
     JSON.stringify({
       v: header.v,
