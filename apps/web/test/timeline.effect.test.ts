@@ -81,6 +81,44 @@ describe('the timeline draws the rows the thread view publishes', () => {
     }),
   )
 
+  it.effect('a failed row leads with its plain status and a parked call says it is waiting once', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-status', {
+        items: [
+          {
+            _tag: 'Tool',
+            key: 'call-failed',
+            callId: 'call-failed',
+            tool: 'shell.run',
+            input: { command: 'exit 1' },
+            result: { output: 'boom', isError: true },
+            status: 'failed',
+          },
+          {
+            _tag: 'Tool',
+            key: 'call-parked',
+            callId: 'call-parked',
+            tool: 'shell.run',
+            input: { command: 'rm -rf build' },
+            result: undefined,
+            status: 'approval',
+          },
+        ],
+      })
+      // The quiet dot alone told a person nothing: the two states that need them say so in words.
+      s.expect(Locator.attr('data-part', 'tool-status')).toHaveCount(2)
+      s.expect(Locator.inside(Locator.attr('data-status', 'failed'), Locator.attr('data-part', 'tool-status'))).toHaveText('Failed')
+      s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.attr('data-part', 'tool-status'))).toHaveText('Waiting for approval')
+      // Once, and not a second time in screen-reader text beside it: the label a person reads is the only one.
+      s.expect(Locator.text('Waiting for approval')).toHaveCount(1)
+      s.expect(Locator.text('Failed')).toHaveCount(1)
+      // A row still waiting or already failed folds its raw input and result until the person opens it, and offers no
+      // Retry: nothing in this row can retry the call in place.
+      s.expect(Locator.attr('data-part', 'tool-body')).toBeAbsent()
+      s.expect(Locator.text('Retry')).toHaveCount(0)
+    }),
+  )
+
   it.effect('"Show earlier messages" and "Share as draft" ask the thread view, under another tab’s own ids', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-other', { scope: 't-other', earlier: true, shareDraft: true })

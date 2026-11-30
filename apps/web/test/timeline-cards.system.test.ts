@@ -95,6 +95,47 @@ const look = (page: Page, label: string) =>
 const heights = (page: Page, selector: string) =>
   Effect.promise(() => page.locator(selector).evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height)))
 
+/** Every box a selector matches, left edge and width in CSS pixels: a row's width is measured, not assumed. */
+const boxes = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.locator(selector).evaluateAll(elements =>
+      elements.map(element => {
+        const box = element.getBoundingClientRect()
+        return { left: box.left, right: box.right, width: box.width }
+      }),
+    ),
+  )
+
+/** Each tool row measured whole: the row, its disclosure trigger and the clock the turn footer draws beside it. */
+const toolRowBoxes = (page: Page) =>
+  Effect.promise(() =>
+    page.locator('[data-part="tool"]').evaluateAll(rows => {
+      const boxOf = (element: Element | null) => {
+        const box = element?.getBoundingClientRect()
+        return { left: box?.left ?? 0, right: box?.right ?? 0, width: box?.width ?? 0 }
+      }
+      return rows.map(row => ({
+        row: boxOf(row),
+        head: boxOf(row.querySelector('[data-part="tool-head"]')),
+        meta: boxOf(row.querySelector('[data-part="tool-meta"]')),
+      }))
+    }),
+  )
+
+/**
+ * How far the conversation reaches past its column: an argument with no break in it is folded inside the row, never
+ * scrolled sideways in the thread (or in the page).
+ */
+const sideways = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const timeline = document.querySelector('#messages')
+      const root = document.documentElement
+      const inTimeline = timeline === null ? 0 : timeline.scrollWidth - timeline.clientWidth
+      return Math.max(inTimeline, root.scrollWidth - root.clientWidth)
+    }),
+  )
+
 const asked = 'Which environment should the release go to?'
 const preview = [
   '<table style="font: 14px system-ui; border-collapse: collapse">',
@@ -213,58 +254,101 @@ describe('web: the ask-the-user card in the timeline', () => {
   })
 })
 
-const footerScript = JSON.stringify([
+/** One argument with no break in it: the row has to fold it away, at 390 px too. */
+const unbroken = 'q'.repeat(200)
+
+/** One turn's two calls and the answer after them; each viewport runs its own, in the order the script serves them. */
+const footerTurns = [
   {
     toolCalls: [
       { name: 'memory_search', params: { query: 'alpha' } },
-      { name: 'memory_search', params: { query: 'beta' } },
+      { name: 'memory_search', params: { query: unbroken } },
     ],
   },
   { text: ['Searched twice.'] },
-])
+]
+
+const footerScript = JSON.stringify(viewports.flatMap(() => footerTurns))
 
 describe('web: the turn footer and the tool timing in the timeline', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a two-tool turn draws one footer with the folded counts and a finished timing beside each row',
+      'a two-tool turn draws one footer, a timing beside each row, and rows that fill the column at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
           const { open, pageErrors, home } = yield* openSession(footerScript)
           yield* grant(home, ['memory.search'])
-          const viewport = viewports[0] ?? { name: 'desktop', width: 1280, height: 900 }
-          const page = yield* open(viewport)
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
 
-          yield* fill(page, '#message-draft', 'Search the notes twice')
-          yield* press(page, '#message-draft', 'Enter')
-          yield* seeAttached(page, '#run-state[data-state="completed"]')
-          yield* seeText(page, '#messages', 'Searched twice.')
+            yield* fill(page, '#message-draft', 'Search the notes twice')
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeAttached(page, '#run-state[data-state="completed"]')
+            yield* seeText(page, '#messages', 'Searched twice.')
 
-          // Two real calls, both done: the rows the footer and the timing add to.
-          const rows = page.locator('[data-part="tool"]')
-          assert.strictEqual(yield* Effect.promise(() => rows.count()), 2, 'one row per call')
-          for (const status of yield* Effect.promise(() => rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-status')))))
-            assert.strictEqual(status, 'done', 'each row finished')
+            // Two real calls, both done: the rows the footer and the timing add to.
+            const rows = page.locator('[data-part="tool"]')
+            assert.strictEqual(yield* Effect.promise(() => rows.count()), 2, 'one row per call')
+            for (const status of yield* Effect.promise(() => rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-status')))))
+              assert.strictEqual(status, 'done', 'each row finished')
 
-          // The deterministic fold counts both as other tool calls; a summary model is off, so `counts` is the source.
-          yield* seeVisible(page, '[data-part="turn-footer"]', 30_000)
-          yield* seeText(page, '[data-part="turn-footer"]', '2 other tool calls')
-          assert.strictEqual(yield* attribute(page, '[data-part="turn-footer"] [data-turn-summary]', 'data-turn-summary'), 'counts')
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 1, 'one footer per turn')
+            // The deterministic fold counts both as other tool calls; a summary model is off, so `counts` is the source.
+            yield* seeVisible(page, '[data-part="turn-footer"]', 30_000)
+            yield* seeText(page, '[data-part="turn-footer"]', '2 other tool calls')
+            assert.strictEqual(yield* attribute(page, '[data-part="turn-footer"] [data-turn-summary]', 'data-turn-summary'), 'counts')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 1, 'one footer per turn')
 
-          // One timing per row, finished, reading `HH:MM:SS · <duration>`.
-          const timings = page.locator('[data-part="tool"] [data-tool-timing]')
-          yield* Effect.promise(() => timings.first().waitFor({ state: 'visible', timeout: 30_000 }))
-          assert.strictEqual(yield* Effect.promise(() => timings.count()), 2, 'a timing beside each row')
-          for (const state of yield* Effect.promise(() => timings.evaluateAll(elements => elements.map(element => element.getAttribute('data-tool-timing')))))
-            assert.strictEqual(state, 'done', 'the call ended, so the timing is not `running`')
-          for (const text of yield* Effect.promise(() => timings.evaluateAll(elements => elements.map(element => element.textContent ?? ''))))
-            assert.match(text, /^\d{1,2}:\d{2}:\d{2}(?:\u202f|\s)?(?:AM|PM)? · \d+(?:\.\d+)?(?:ms|s)$/u, `the timing reads the clock and the duration: ${text}`)
+            // One timing per row, finished, reading `HH:MM:SS · <duration>`.
+            const timings = page.locator('[data-part="tool"] [data-tool-timing]')
+            yield* Effect.promise(() => timings.first().waitFor({ state: 'visible', timeout: 30_000 }))
+            assert.strictEqual(yield* Effect.promise(() => timings.count()), 2, 'a timing beside each row')
+            for (const state of yield* Effect.promise(() => timings.evaluateAll(elements => elements.map(element => element.getAttribute('data-tool-timing')))))
+              assert.strictEqual(state, 'done', 'the call ended, so the timing is not `running`')
+            for (const timing of yield* Effect.promise(() => timings.evaluateAll(elements => elements.map(element => element.textContent ?? ''))))
+              assert.match(
+                timing,
+                /^\d{1,2}:\d{2}:\d{2}(?:\u202f|\s)?(?:AM|PM)? · \d+(?:\.\d+)?(?:ms|s)$/u,
+                `the timing reads the clock and the duration: ${timing}`,
+              )
 
-          assert.deepStrictEqual(pageErrors, [], 'no page errors')
-          yield* Effect.promise(() => page.close())
+            // The disclosure trigger reaches the clock beside it: a short call is still a row-wide target, and the clock
+            // never sits inside the button (the button's own text stays the call).
+            const measured = yield* toolRowBoxes(page)
+            assert.strictEqual(measured.length, 2, 'one measured row per call')
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('[data-part="tool-head"] [data-tool-timing]').count()),
+              0,
+              'the clock is beside the trigger, not in it',
+            )
+            for (const each of measured) {
+              assert.isAtMost(each.head.left, each.row.left + 1, `the trigger starts at the row's edge: ${each.head.left} of ${each.row.left}`)
+              // The row's `gap` between the two is 4 px: nothing else on the row is a dead seat.
+              assert.isAtLeast(
+                each.head.width + each.meta.width + 4,
+                each.row.width - 1,
+                `the trigger and the clock fill the row's ${each.row.width} px, got ${each.head.width} + ${each.meta.width}`,
+              )
+              assert.isAtMost(each.meta.right, each.row.right + 0.5, 'the clock stays inside the row')
+            }
+
+            // An argument with no break in it is folded inside the row: it never scrolls the thread sideways, at 390 px
+            // too, where the trigger and the clock leave the least room.
+            assert.isAtMost(yield* sideways(page), 1, `${viewport.name}: an unbroken argument stays inside the column`)
+
+            // Opened, the raw input and result fill the row too, in the code well at the column's own width.
+            yield* Effect.promise(() => page.locator('[data-part="tool-head"]').last().click())
+            yield* seeVisible(page, '[data-part="tool-body"]', 15_000)
+            const well = yield* boxes(page, '[data-part="tool-body"] pre')
+            const widest = Math.max(...well.map(each => each.width))
+            assert.isAtLeast(widest, (measured[0]?.row.width ?? 0) - 20, `the code well keeps the column's width, got ${widest}`)
+
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+            yield* Effect.promise(() => page.close())
+          }
         }).pipe(Effect.scoped),
-      // Justified: one dev process (Vite, the runtime) and Chromium, plus one CLI boot on the same home.
-      90_000,
+      // Justified: one dev process (Vite, the runtime) and Chromium, one CLI boot on the same home, and two viewports of
+      // turns with two tool calls each.
+      120_000,
     )
   })
 })

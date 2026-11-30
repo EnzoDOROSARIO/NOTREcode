@@ -64,6 +64,12 @@ const steerWords = {
   applied: { 'next-step': 'Applied', now: 'Applied' },
 } as const
 
+/**
+ * The states a person has to notice say so in words beside the dot: a row waiting on their approval, and a row that
+ * failed. The other states keep the dot alone, with the word for screen readers.
+ */
+const labelled = { idle: false, done: false, running: false, approval: true, failed: true } satisfies Record<ToolRow['status'], boolean>
+
 const styles = {
   timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
@@ -121,8 +127,12 @@ const styles = {
   }),
   toolHead: css.class({
     display: 'flex',
+    // The trigger is the row's target, not its label's width: a short call still opens from anywhere the row has room,
+    // and the plugin's meta sits beside it, outside the button (`flex: 1` leaves the button what the meta does not take).
+    flex: '1',
     alignItems: 'center',
     gap: 1,
+    minWidth: 0,
     maxWidth: '100%',
     minHeight: '32px',
     marginLeft: '-1',
@@ -137,9 +147,24 @@ const styles = {
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '& > [data-part="tool-chevron"]': { color: 'fg-subtle', transition: 'transform 0.15s', width: '14px', height: '14px' },
+    '& > [data-part="tool-chevron"]': {
+      color: 'fg-subtle',
+      flex: 'none',
+      width: '14px',
+      height: '14px',
+      transitionProperty: 'transform',
+      transitionDuration: 'fast',
+      transitionTimingFunction: 'hover',
+    },
     '&[aria-expanded="true"] > [data-part="tool-chevron"]': { transform: 'rotate(90deg)' },
     phone: { minHeight: '44px' },
+  }),
+  /** The word a state that needs the person says, leading the row: the dot alone carries no meaning at a glance. */
+  toolStatus: css.class({
+    flex: 'none',
+    fontWeight: 'medium',
+    '&[data-status="failed"]': { color: 'danger-ink' },
+    '&[data-status="approval"]': { color: 'warning-ink' },
   }),
   toolName: css.class({ flex: 'none', color: 'fg', fontWeight: 'medium' }),
   toolArgs: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),
@@ -276,6 +301,12 @@ export const Timeline = TimelineDef.make({
     const toolView = (row: Extract<Item, { _tag: 'Tool' }>) => {
       const open = facts.expanded.includes(row.callId)
       const bodyId = id(`tool-${row.callId}`)
+      /** The state's dot: `title` for a pointer, the word for a screen reader only where the row does not say it. */
+      const dot = h.span
+        .class(toolDots[row.status])
+        .attr('title', statusWords[row.status])
+        .attr('aria-hidden', labelled[row.status] ? 'true' : undefined)
+        .children(...(labelled[row.status] ? [] : [h.span.class(srOnly).children(statusWords[row.status])]))
       const head = h.button
         .attr('type', 'button')
         .class(styles.toolHead)
@@ -284,7 +315,10 @@ export const Timeline = TimelineDef.make({
         .attr('aria-controls', bodyId)
         .on('click', TimelineMessage.ToggledTool({ callId: row.callId }))
         .children(
-          h.span.class(toolDots[row.status]).attr('title', statusWords[row.status]).children(h.span.class(srOnly).children(statusWords[row.status])),
+          dot,
+          ...(labelled[row.status]
+            ? [h.span.class(styles.toolStatus).attr('data-part', 'tool-status').attr('data-status', row.status).children(statusWords[row.status])]
+            : []),
           h.span.class(styles.toolName).children(Format.toolLabel(row.tool)),
           h.span.class(classes(styles.toolArgs, truncate)).children(Format.summarizeInput(row.input)),
           h.span.class(iconMasks.chevron).attr('data-part', 'tool-chevron').attr('aria-hidden', 'true'),
@@ -299,7 +333,15 @@ export const Timeline = TimelineDef.make({
           .attr('data-part', 'tool')
           .attr('data-status', row.status)
           .children(
-            meta.length === 0 ? head : h.div.class(styles.toolHeadRow).children(head, h.span.class(styles.toolMeta).children(...meta)),
+            meta.length === 0
+              ? head
+              : h.div.class(styles.toolHeadRow).children(
+                  head,
+                  h.span
+                    .class(styles.toolMeta)
+                    .attr('data-part', 'tool-meta')
+                    .children(...meta),
+                ),
             open
               ? h.div
                   .attr('id', bodyId)
