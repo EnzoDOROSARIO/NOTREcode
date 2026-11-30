@@ -1,0 +1,7 @@
+terminal release: Paint.exit ends DEC synchronized output (mode 2026) before restoring every other mode
+apps/tui/src/render/paint.ts exitSequence; a frame writes 2026 around itself, so teardown cannot assume its reset arrived
+frame prefix, reset withheld: "\u001b[?2026h\u001b[?25l\u001b[0m\u001b[2J\u001b[1;1H\u001b[0mhello       \u001b[2;1H日本 wide   \u001b[3;1Hend         \u001b[0m\u001b[?25l"
+exit, mouse reporting: "\u001b[?2026l\u001b[<u\u001b[>4;0m\u001b[?1006l\u001b[?1002l\u001b[?1000l\u001b[?2004l\u001b[0m\u001b[?25h\u001b[?1049l"
+exit, no mouse: "\u001b[?2026l\u001b[<u\u001b[>4;0m\u001b[?2004l\u001b[0m\u001b[?25h\u001b[?1049l"
+prefix + exit, mouse reporting: "\u001b[?2026h\u001b[?25l\u001b[0m\u001b[2J\u001b[1;1H\u001b[0mhello       \u001b[2;1H日本 wide   \u001b[3;1Hend         \u001b[0m\u001b[?25l\u001b[?2026l\u001b[<u\u001b[>4;0m\u001b[?1006l\u001b[?1002l\u001b[?1000l\u001b[?2004l\u001b[0m\u001b[?25h\u001b[?1049l"
+a terminal left inside an open synchronized update holds the alternate-screen restore; SIGKILL still leaves it open
