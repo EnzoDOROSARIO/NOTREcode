@@ -2,10 +2,14 @@ import { Component, Mount } from '@effect/ui'
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
+import { copyText } from '../clipboard.ts'
+import { srOnly } from '../design/common.ts'
 import {
   type Block,
   cell,
+  codeBar,
   codeBlock,
+  codeFrame,
   codeSpan,
   headerCell,
   headingStyle,
@@ -19,11 +23,11 @@ import {
   tableStyle,
   topHeadingStyle,
 } from '../markdown-blocks.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
 
 /**
  * Markdown as Effect UI elements, for a `prose` container (`markdown-blocks.ts`): paragraphs, headings, lists, quotes,
- * code, tables, safe links and diagrams, drawn as elements and never as `innerHTML`. The same parser and classes as
- * the Foldkit renderer, so an answer reads the same on either host.
+ * code, tables, safe links and diagrams, drawn as elements and never as `innerHTML`.
  */
 
 /** The rendered diagram replaces the frame's source once `pele` loads; it never enters the page document itself. */
@@ -44,6 +48,39 @@ const frameStyle = {
   border: 'none',
   borderRadius: '8px',
   backgroundColor: 'var(--mao-color-bg-code)',
+}
+
+/** The words a copy leaves behind: the button says it happened, and its live region says it to a screen reader. */
+const said = (frame: Element, button: string, status: string) => {
+  const control = frame.querySelector('[data-copy-code]')
+  const region = frame.querySelector('[data-copy-status]')
+  if (control instanceof HTMLElement) control.textContent = button
+  if (region instanceof HTMLElement) region.textContent = status
+}
+
+/** The code a block holds, which is exactly what its copy hands over: the text under the `pre`, never its fence. */
+const codeOf = (frame: Element): string => frame.querySelector('pre code')?.textContent ?? ''
+
+/**
+ * Every code block's copy button, answered by one listener delegated from the document: the timeline redraws on each
+ * token that arrives, so a handler bound to a button leaves with the render that drew it, while a click always lands on
+ * the block the page shows now. Refused copies get their recovery in the same live region.
+ */
+let copying = false
+const listenForCopies = (document: Document) => {
+  if (copying) return
+  copying = true
+  document.addEventListener('click', event => {
+    const clicked = event.target
+    if (!(clicked instanceof Element)) return
+    const frame = clicked.closest('[data-markdown-code]')
+    if (frame === null) return
+    Effect.runFork(
+      copyText(codeOf(frame)).pipe(
+        Effect.tap(copied => Effect.sync(() => said(frame, copied ? 'Copied' : 'Copy', copied ? 'Copied' : 'Select the code and copy it by hand.'))),
+      ),
+    )
+  })
 }
 
 /** Inline code, `**strong**` and safe links; everything else stays text, so a payload in the answer stays text. */
@@ -76,6 +113,22 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, links = true): View.Children<
         ]
       return label
     })
+
+/** A fenced block: its language and its copy button in a bar, the code below, one frame around both. */
+const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>) =>
+  h.div
+    .class(codeFrame)
+    .attr('data-markdown-code', 'copy')
+    .children(
+      h.div
+        .class(codeBar)
+        .children(
+          h.span.attr('data-code-language', '').children(item.language),
+          h.button.class(buttonClasses.secondarySm).attr('type', 'button').attr('data-copy-code', '').attr('aria-label', 'Copy the code').children('Copy'),
+        ),
+      h.pre.class(codeBlock).attr('data-language', item.language).children(h.code.children(item.text)),
+      h.span.class(srOnly).attr('role', 'status').attr('aria-live', 'polite').attr('data-copy-status', '').children(''),
+    )
 
 const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>) =>
   h.div
@@ -129,7 +182,7 @@ const block = <Msg>(h: Html.H<Msg>, item: Block) => {
             .attr('data-mermaid', 'ready')
             .attr('srcdoc', MermaidDocument.code(item.text))
             .onMount(MermaidDiagram({ source: item.text }).pipe(Mount.map(() => Component.noop)))
-        : h.pre.class(codeBlock).attr('data-language', item.language).children(h.code.children(item.text))
+        : codeFrameOf(h, item)
     case 'Quote':
       return h.blockquote.children(...inline(h, item.text))
     case 'Table':
@@ -138,4 +191,7 @@ const block = <Msg>(h: Html.H<Msg>, item: Block) => {
 }
 
 /** Markdown as elements, for a `prose` container. */
-export const markdownNodes = <Msg>(h: Html.H<Msg>, source: string) => parseBlocks(source).map(item => block(h, item))
+export const markdownNodes = <Msg>(h: Html.H<Msg>, source: string) => {
+  if (globalThis.document !== undefined) listenForCopies(globalThis.document)
+  return parseBlocks(source).map(item => block(h, item))
+}

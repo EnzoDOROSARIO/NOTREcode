@@ -1,8 +1,8 @@
 import { css } from './design/css.ts'
 
 /**
- * The Markdown the timeline draws, as data and classes: the block parser, the link rule and the styles, shared by the
- * Foldkit renderer (`markdown-rich.ts`) and the Effect UI one (`views/markdown-view.ts`). No framework here.
+ * The Markdown the timeline draws, as data and classes: the block parser, the link rule and the styles
+ * `views/markdown-view.ts` draws. No framework here.
  */
 
 type Align = 'left' | 'center' | 'right'
@@ -173,15 +173,36 @@ export const codeSpan = css.class({
 export const headingStyle = css.class({ fontWeight: 'semibold' })
 export const topHeadingStyle = css.class({ fontWeight: 'semibold', fontSize: 'heading' })
 
-export const codeBlock = css.class({
-  paddingBlock: 1.5,
-  paddingInline: 1.75,
-  overflowX: 'auto',
+/** A fenced block, hairline and all: the bar above the code shares the frame's border, so the two read as one block. */
+export const codeFrame = css.class({
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'border',
   borderRadius: 'lg',
   backgroundColor: 'bg-code',
+  overflow: 'hidden',
+})
+
+/** The bar over a code block: its language on the left, its copy button on the right. */
+export const codeBar = css.class({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 1,
+  paddingBlock: 0.5,
+  paddingInline: 1,
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
+  borderBottomColor: 'border',
+  color: 'fg-muted',
+  fontFamily: 'mono',
+  fontSize: '2xs',
+})
+
+export const codeBlock = css.class({
+  paddingBlock: 1.5,
+  paddingInline: 1.75,
+  overflowX: 'auto',
   fontFamily: 'mono',
   fontSize: 'sm',
   lineHeight: 'code',
