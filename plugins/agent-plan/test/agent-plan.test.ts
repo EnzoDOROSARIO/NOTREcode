@@ -134,17 +134,33 @@ describe('todos operations', () => {
   })
 })
 
-describe('pinned step (Effect UI module in the thread header, drawn in pinned-step-ui.test.ts)', () => {
-  it.live('is contributed to thread.header.actions as an Effect UI module', () =>
+describe('pinned step (Effect UI island in the thread header, drawn in apps/web/test/agent-plan-chip.effect.test.ts)', () => {
+  it.live('is contributed to thread.header.actions as an Effect UI island, and not at all when the setting is off', () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       const entries = yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin()])
         return yield* kernel.invoke(uiContributions, {})
       }).pipe(Effect.provide(node({ filename })))
+      // The chip's code loads from the plugin's own `./ui/plan` export when the header first draws it, never with the
+      // page: a `Module` here would be the v1 folder this replaced (plans/17 DC5).
       assert.deepNestedInclude(
         entries.find(entry => entry.id === 'agent-plan.pinned-step'),
-        { plugin: 'agent-plan', slot: 'thread.header.actions', 'source._tag': 'Module' },
+        {
+          plugin: 'agent-plan',
+          slot: 'thread.header.actions',
+          'source._tag': 'Island',
+          'source.module': '@maocode/agent-plan/ui/plan',
+        },
+      )
+      const off = yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin({ pinnedStep: false })])
+        return yield* kernel.invoke(uiContributions, {})
+      }).pipe(Effect.provide(node({ filename })))
+      assert.deepStrictEqual(
+        off.filter(entry => entry.plugin === 'agent-plan'),
+        [],
+        'pinnedStep: false contributes no chip, and the operations still answer',
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

@@ -29,22 +29,53 @@
           "file": "plugins/agent-plan/test/agent-plan.test.ts",
           "test": "keeps every input JSON-Schema encodable, so agents and MCP get the operations as tools"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/todos-write.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/todos-get.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/todos-write.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/todos-get.txt"
+        }
       ]
     },
     {
       "id": "pinned-step",
       "title": "The current step pinned in the thread header",
-      "summary": "A thread header chip shows \"Step 2 of 3 · Fix the rounding bug · 12s\" and opens every step with its done, active or pending glyph and its time; a plan rewritten across turns keeps its timing, while a restarted or unrelated plan starts fresh. The chip reloads when reopened and stays out of the way when the thread has no plan or the plan is done.",
+      "summary": "A thread header chip shows \"Step 2 of 3 · Fix the rounding bug · 12s\" and opens every step with its done, active or pending seat and its time; a plan rewritten across turns keeps its timing, while a restarted or unrelated plan starts fresh. The chip reloads when reopened, says why when the read fails and stays out of the way when the thread has no plan or the plan is done.",
       "surfaces": ["agent"],
       "operations": ["todos.get"],
       "settings": ["agent-plan.pinnedStep", "agent-plan.stepTiming"],
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/agent-plan/test/pinned-step-ui.test.ts",
-          "test": "loads the thread’s plan when it starts, reloads it when opened, and pins nothing for a thread without one"
+          "file": "apps/web/test/agent-plan-chip.effect.test.ts",
+          "test": "reads the plan once at mount and names the step in flight with how long it has run"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/agent-plan-chip.effect.test.ts",
+          "test": "opening lists every step in order with its glyph and its time, and opening again re-reads the plan"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/agent-plan-chip.effect.test.ts",
+          "test": "a failed read is a retry that says why, and a retry re-reads the plan"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/agent-plan-chip.effect.test.ts",
+          "test": "two chips keep their own open list, so one moves without the other (writing plugins, rule 7)"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/plan-step.system.test.ts",
+          "test": "names the active step in the header, lists every step with its time, and opens from a 44 px seat on a phone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-plan/test/agent-plan.test.ts",
+          "test": "is contributed to thread.header.actions as an Effect UI island, and not at all when the setting is off"
         },
         {
           "kind": "unit",
