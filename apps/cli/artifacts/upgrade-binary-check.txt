@@ -1,4 +1,5 @@
 $ <install>/bin/mao upgrade --check --allow-unsigned   # the compiled release binary, against a release fixture on loopback
+status     › update available
 installed  bun-binary · <install> · mao <version>
 update     node apps/cli/build.ts   # in a maocode checkout; then mao upgrade --from <checkout>/apps/cli/dist
            cp <checkout>/apps/cli/dist/mao-bun-bytecode <install>
@@ -8,7 +9,8 @@ next       `mao upgrade` installs it
 [exit 0]
 
 $ node <dist>/mao.mjs upgrade --check --allow-unsigned   # the negative control: the Node bundle of the same build
+status     · nothing previewed
 installed  unknown · <dist>/mao.mjs · mao <version>
 changed    nothing · this installation holds no build to preview
-next       run the update command above; `mao upgrade --from <dist>` previews and promotes a build you already have
+next       `mao upgrade --from <dist>` previews and promotes a build you already have
 [exit 0]

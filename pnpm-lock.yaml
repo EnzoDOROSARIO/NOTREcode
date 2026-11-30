@@ -3909,6 +3909,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
