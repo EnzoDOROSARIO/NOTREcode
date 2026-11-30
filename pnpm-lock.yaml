@@ -742,6 +742,9 @@ importers:
       '@maocode/skills':
         specifier: workspace:*
         version: link:../../plugins/skills
+      '@maocode/starters':
+        specifier: workspace:*
+        version: link:../../plugins/starters
       '@maocode/task-collab':
         specifier: workspace:*
         version: link:../../plugins/task-collab
@@ -5559,6 +5562,9 @@ importers:
 
   plugins/starters:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

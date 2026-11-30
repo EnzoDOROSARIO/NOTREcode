@@ -7,10 +7,26 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./exposures": "./src/exposures.ts"
+    "./exposures": "./src/exposures.ts",
+    "./tui/starters": "./src/tui/starters.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "starters",
+    "tui": [
+      {
+        "screen": "starters",
+        "title": "Starters",
+        "slash": "starters",
+        "module": "./tui/starters",
+        "operations": [
+          "starters.list"
+        ]
+      }
+    ]
   }
 }

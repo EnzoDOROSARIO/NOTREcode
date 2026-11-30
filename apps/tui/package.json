@@ -54,6 +54,7 @@
     "@maocode/sdk": "workspace:*",
     "@maocode/side-chat": "workspace:*",
     "@maocode/skills": "workspace:*",
+    "@maocode/starters": "workspace:*",
     "@maocode/task-collab": "workspace:*",
     "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
