@@ -2,6 +2,7 @@
 import type { CliCommand } from '@maocode/cli-plugin'
 
 export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
+  ['acp', () => import('@maocode/acp/cli/acp').then(module => module.serve)],
   ['threads steer', () => import('@maocode/agent-loop/cli/threads').then(module => module.steerTurn)],
   ['threads interrupt', () => import('@maocode/agent-loop/cli/threads').then(module => module.interruptTurn)],
   ['get-help', () => import('@maocode/assist/cli/get-help').then(module => module.getHelpCommand)],

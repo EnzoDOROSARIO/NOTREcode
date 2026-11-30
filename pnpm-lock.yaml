@@ -1939,6 +1939,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

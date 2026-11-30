@@ -1171,19 +1171,6 @@ const mcp = (generated: Generated) =>
     ]),
   )
 
-const acp = Command.make(
-  'acp',
-  {
-    agent: agentFlag,
-    model: modelFlag,
-  },
-  config =>
-    run(
-      () => import('./commands/acp.ts'),
-      module => module.acp.serve({ agent: Option.getOrUndefined(config.agent), model: Option.getOrUndefined(config.model) }),
-    ),
-).pipe(described('acp'))
-
 const pairingFlag = Flag.String('pairing').pipe(Flag.withDescription('Exact id shown by Pair WebMCP in the selected browser tab.'))
 
 const page = (generated: Generated) =>
@@ -1780,7 +1767,6 @@ const builders = [
   ['processes', (generated: Generated) => processes(generated)],
   ['logs', () => logs],
   ['mcp', (generated: Generated) => mcp(generated)],
-  ['acp', (generated: Generated) => generatedCommands.attach(generated, acp)],
   ['page', (generated: Generated) => page(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['federation', (generated: Generated) => federation(generated)],

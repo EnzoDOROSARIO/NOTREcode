@@ -753,14 +753,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'acp',
-    summary: 'Serve maocode as an Agent Client Protocol agent on stdin/stdout (Zed, Cursor, Goose: command "mao", args ["acp"]).',
-    target: ops(...turnOperations, 'agent.interrupt'),
-    json: 'not applicable (ACP JSON-RPC on stdout)',
-    repl: false,
-    remote: { localOnly: 'an editor spawns mao acp on its own machine and talks to it over stdio' },
-  },
-  {
     path: 'identity',
     summary: 'Who local calls run as: the configured participant, the federation did:key when federation is on, and project trust.',
     target: ops('runtime.info', 'installation.info'),

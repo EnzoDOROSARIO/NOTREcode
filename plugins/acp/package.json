@@ -6,10 +6,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema.ts"
+    "./schema": "./src/schema.ts",
+    "./cli/acp": "./src/cli/acp.ts"
   },
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/threads": "workspace:*",
@@ -18,5 +20,36 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/storage-sqlite": "workspace:*"
+  },
+  "maocode": {
+    "id": "acp",
+    "cli": [
+      {
+        "path": [
+          "acp"
+        ],
+        "summary": "Serve maocode as an Agent Client Protocol agent on stdin/stdout (Zed, Cursor, Goose: command \"mao\", args [\"acp\"]).",
+        "module": "./cli/acp",
+        "export": "serve",
+        "operations": [
+          "threads.create",
+          "threads.get",
+          "threads.list",
+          "messages.send",
+          "agent.run",
+          "agent.events",
+          "runs.watch",
+          "runs.get",
+          "runs.approve",
+          "runs.reject",
+          "agent.interrupt"
+        ],
+        "json": "not applicable (ACP JSON-RPC on stdout)",
+        "repl": false,
+        "remote": {
+          "localOnly": "an editor spawns mao acp on its own machine and talks to it over stdio"
+        }
+      }
+    ]
   }
 }

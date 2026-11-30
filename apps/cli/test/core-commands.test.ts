@@ -10,7 +10,6 @@ import { Effect, FileSystem, Path } from 'effect'
  * bootstrap itself must keep it.
  */
 const coreCommands = {
-  'acp.ts': 'moves to plugins/acp (plugin-first-cli transports batch)',
   'activity.ts': 'moves to plugins/activity (plugin-first-cli streams batch)',
   'chat.ts': 'keep: interactive turn loop (`mao chat`) is a REPL-family entry',
   'checkpoints.ts': 'moves to plugins/checkpoints (plugin-first-cli workspaces batch)',
