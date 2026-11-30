@@ -58,10 +58,36 @@ const filePatch = (file: Schema.Schema.Type<typeof DiffFile>) => [
   ...file.hunks.flatMap(hunk => [hunk.header, ...hunk.lines.map(line => `${line.kind === 'add' ? '+' : line.kind === 'delete' ? '-' : ' '}${line.text}`)]),
 ]
 
+/** The base a clean workspace matches, as the short form the read prints. */
+const baseOf = (base: string) => (base === '' ? '' : ` ${base.slice(0, 12)}`)
+
+/** The command that reads a change set with a bound of its own: the CLI's own spelling of the same read. */
+const readWhole = '`mao threads changes <thread> --max-bytes <bytes>`'
+
+/**
+ * Why an empty change set has no file, as the row says it: a workspace matching its base, or a patch bound that dropped
+ * the first file whole. The row's label states the fact, so the detail carries the next step, which is what a narrow
+ * terminal keeps.
+ */
+const emptyRow = (diff: Schema.Schema.Type<typeof ThreadDiff>) =>
+  diff.truncated ? `${readWhole} reads it, with a larger bound` : `the workspace matches its base${baseOf(diff.base)}`
+
+/** The same fact as the `d` read prints it: the reason, the way to read the change set anyway, and the base it was read at. */
+const emptyRead = (diff: Schema.Schema.Type<typeof ThreadDiff>) =>
+  diff.truncated
+    ? [
+        'the patch was omitted: not one whole file fits the byte bound',
+        `${readWhole} reads it, with a larger bound`,
+        ...(diff.base === '' ? [] : [`base ${diff.base.slice(0, 12)}`]),
+      ]
+    : [`no changed files: the workspace matches its base${baseOf(diff.base)}`]
+
 /** A thread's whole change set: the totals, the comments waiting on it, then every file's patch. */
 const diffText = (output: Schema.Json): string => {
   const diff = ScreenSpecs.decode(ThreadDiff, output)
   if (diff.source === 'none') return ['no workspace', ...(diff.note === null ? [] : [diff.note])].join('\n')
+  // No file to count: `0 files, +0 −0` would leave the truncation that emptied it unsaid.
+  if (diff.files.length === 0) return emptyRead(diff).join('\n')
   const lines = [
     `${diff.stats.files} ${diff.stats.files === 1 ? 'file' : 'files'}, +${diff.stats.additions} −${diff.stats.deletions}${diff.stats.binary === 0 ? '' : ` · ${diff.stats.binary} binary`}${diff.truncated ? ' · truncated' : ''}`,
     ...(diff.base === '' ? [] : [`base ${diff.base.slice(0, 12)}`]),
@@ -83,6 +109,18 @@ const reviewScreen: ScreenSpec = {
   rows: output => {
     const diff = ScreenSpecs.decode(ThreadDiff, output)
     if (diff.source === 'none') return [{ key: 'none', label: 'no workspace', detail: diff.note ?? '', section: 'thread', data: { threadId: diff.threadId } }]
+    // An empty change set is a fact of its own, not the list's generic `nothing yet`: the workspace matches its base, or the
+    // patch bound dropped every file. `d` stays on both rows and reads the same fact again.
+    if (diff.files.length === 0)
+      return [
+        {
+          key: diff.truncated ? 'omitted' : 'unchanged',
+          label: diff.truncated ? '○ patch omitted' : '○ no changed files',
+          detail: emptyRow(diff),
+          section: 'thread',
+          data: { threadId: diff.threadId },
+        },
+      ]
     return diff.files.map(file => ({
       key: file.path,
       label: `${letter[file.status]} ${file.path}`,
