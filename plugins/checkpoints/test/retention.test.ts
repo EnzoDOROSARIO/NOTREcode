@@ -6,7 +6,7 @@ import { toolsCorePlugin } from '@maocode/tools-core'
 import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { checkpointsCreate, checkpointsList } from '../src/contracts.ts'
-import { checkpointsPlugin } from '../src/index.ts'
+import { checkpointsPlugin } from '../src/plugin.ts'
 import { asThread, createThread, send, servicesAt } from './harness.ts'
 
 describe('checkpoint retention', () => {

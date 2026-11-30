@@ -6,7 +6,7 @@ import { threadsPlugin } from '@maocode/threads'
 import { toolsCorePlugin } from '@maocode/tools-core'
 import { Effect, FileSystem, Path } from 'effect'
 import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind } from '../src/contracts.ts'
-import { checkpointsPlugin, type CheckpointsOptions } from '../src/index.ts'
+import { checkpointsPlugin, type CheckpointsOptions } from '../src/plugin.ts'
 import { asThread, createThread, messagesOf, runTurn, send, servicesAt, turnPlugin } from './harness.ts'
 
 type RewindInput = typeof checkpointsRewind.input.Type

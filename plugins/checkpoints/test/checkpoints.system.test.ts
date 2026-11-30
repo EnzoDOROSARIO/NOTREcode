@@ -8,7 +8,7 @@ import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind } from '../src/contracts.ts'
-import { checkpointsPlugin, type CheckpointsOptions } from '../src/index.ts'
+import { checkpointsPlugin, type CheckpointsOptions } from '../src/plugin.ts'
 import { createThread, initGitRepoAt, initRepo, initRepoAt, jjEnvironment, messagesOf, runTurn, send, servicesAt, textsOf, turnPlugin } from './harness.ts'
 
 interface Repo {
