@@ -107,24 +107,68 @@ describe('the skills screen on an invalid candidate', () => {
 
         // `i` twice on it: the second press is refused on the screen, with the reason `skills.importable` gave.
         yield* term.type('i')
-        yield* frameMatching(frames, seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming !== null, 'the armed import')
+        yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming !== null,
+          'the armed import',
+        )
         yield* term.type('i')
         const refusal = yield* frameMatching(frames, seen => refused(seen, 'cannot be imported'), 'the refusal of the invalid row')
-        assert.include(refusal.text, 'not a valid skill name', "the reason `skills.importable` gave is on screen")
-        assert.include(refusal.text, 'rename it in claude to import it', 'and the next step with it')
-        assert.include(refusal.text, '[⏎] Show  [i] Import twice', 'the frame stays on the list, so another row is a keystroke away')
+        yield* record('skills-invalid-refused', refusal)
+        assert.include(refusal.text, "claude's README cannot be imported", 'the refusal names the harness and the skill')
+        assert.include(refusal.text, 'not a valid skill', 'the reason `skills.importable` gave is on screen')
+        assert.include(refusal.text, 'nothing to copy', 'and its row still says a copy has nothing to take')
+        assert.isTrue(onRow(refusal, 'import:claude:README'), 'the frame stays on the list, on that row')
         assert.deepStrictEqual(
           (yield* Ref.get(calls)).filter(call => call.operation === 'skills.import'),
           [],
           'the screen declines an input already classified invalid: skills.import was never sent',
         )
         assert.isFalse(yield* fs.exists(path.join(installed, 'README')), 'and nothing was copied')
-        yield* record('skills-invalid-refused', refusal)
 
-        // The same refusal at a roomier size: the reason and the step fit on one line, and the list keeps its footer.
+        // Enter on that row does not invite an import either: it gives the same reason instead of "press i to import it".
+        yield* term.press('return')
+        const onEnter = yield* frameMatching(
+          frames,
+          seen => refused(seen, 'cannot be imported') && seen.model.overlay._tag === 'Screen',
+          'the refusal on Enter',
+        )
+        assert.include(onEnter.text, 'not a valid skill')
+        assert.deepStrictEqual(
+          (yield* Ref.get(calls)).filter(call => call.operation === 'skills.get'),
+          [],
+          'showing an importable row sends nothing either',
+        )
+        yield* record('skills-invalid-enter', onEnter)
+
+        // The same flow at a roomier size: the list and its refusal again, from a screen that was never refused.
+        yield* term.press('escape')
+        yield* frameMatching(frames, seen => settled(seen) && seen.model.overlay._tag !== 'Screen', 'the closed screen')
         yield* term.resize(120, 40)
+        yield* term.type('/skills')
+        yield* term.press('return')
+        const wideRow = yield* frameMatching(
+          frames,
+          seen => seen.model.width === 120 && onRow(seen, 'import:claude:README'),
+          'the invalid import row at 120x40',
+        )
+        assert.include(wideRow.text, 'claude · nothing to copy')
+        yield* record('skills-invalid-row-wide', wideRow)
+
+        yield* term.type('i')
+        yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming !== null,
+          'the armed import at 120x40',
+        )
+        yield* term.type('i')
         const resized = yield* frameMatching(frames, seen => seen.model.width === 120 && refused(seen, 'cannot be imported'), 'the refusal at 120x40')
-        assert.include(resized.text, 'not a valid skill name')
+        assert.include(resized.text, 'not a valid skill name', 'a wider terminal shows more of the reason, still on one line')
+        assert.deepStrictEqual(
+          (yield* Ref.get(calls)).filter(call => call.operation === 'skills.import'),
+          [],
+          'and the refusal at either size sends nothing',
+        )
         yield* record('skills-invalid-refused-wide', resized)
 
         yield* term.press('escape', 'ctrl+q')
@@ -148,7 +192,10 @@ describe('the skills screen on a valid candidate', () => {
         const harness = path.join(root, 'src', 'harness')
         yield* fs.makeDirectory(installed, { recursive: true })
         yield* fs.makeDirectory(path.join(harness, '.claude', 'skills', 'draft'), { recursive: true })
-        yield* fs.writeFileString(path.join(harness, '.claude', 'skills', 'draft', 'SKILL.md'), skillMd('Draft a changelog entry.', '# Draft\n\nWrite the entry.'))
+        yield* fs.writeFileString(
+          path.join(harness, '.claude', 'skills', 'draft', 'SKILL.md'),
+          skillMd('Draft a changelog entry.', '# Draft\n\nWrite the entry.'),
+        )
 
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, skills: { enabled: false } } } })
         const inner = localConnection({

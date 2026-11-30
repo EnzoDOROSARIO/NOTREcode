@@ -35,12 +35,16 @@ const Importable = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
 })
 
-/** What a row carries: its name, where it lives, and the harness and status of a row that is only importable. */
+/**
+ * What a row carries: its name, where it lives, and the harness, status and refusal reason of a row that is only
+ * importable, so an action taken on it reads `skills.importable`'s own verdict instead of asking the kernel again.
+ */
 const Row = Schema.Struct({
   name: Schema.String,
   origin: Schema.optionalKey(Schema.String),
   source: Schema.optionalKey(Schema.String),
   status: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
 })
 
 const rowOf = (row: ScreenRow) => ScreenSpecs.decode(Row, row.data)
@@ -52,6 +56,10 @@ const statusText = {
   differs: 'a different version is installed',
   invalid: 'nothing to copy',
 } satisfies Record<(typeof Importable.Type)['status'], string>
+
+/** Why a copy cannot carry an importable skill: `skills.importable`'s status and reason, in a reader's words. */
+const refusalOf = (skill: typeof Row.Type): string =>
+  `${skill.source ?? 'the other harness'}'s ${skill.name} cannot be imported: ${skill.reason ?? 'its files are not a skill folder a copy can carry'}`
 
 const skillRows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Schema.Array(SkillSummary), output).map(skill => ({
@@ -71,7 +79,12 @@ const importRows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
       label: `+ ${skill.name}`,
       detail: [skill.source, statusText[skill.status], skill.reason ?? skill.description].join(' · '),
       section: 'importable',
-      data: { name: skill.name, source: skill.source, status: skill.status },
+      data: {
+        name: skill.name,
+        source: skill.source,
+        status: skill.status,
+        ...(skill.reason === null ? {} : { reason: skill.reason }),
+      },
     }))
 
 const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow> => {
@@ -112,7 +125,11 @@ const skillsScreen: ScreenSpec = {
       input: row => {
         if (row.key === 'empty') throw new Error('there is no skill here yet: press i to import one, or <home>/skills holds none')
         const skill = rowOf(row)
-        if (skill.origin === undefined) throw new Error(`${skill.name} is not installed here: press i to import it first`)
+        // Enter on a row that is only importable shows nothing: say why it cannot be imported, instead of inviting one.
+        if (skill.origin === undefined) {
+          if (skill.status === 'invalid') throw new Error(refusalOf(skill))
+          throw new Error(`${skill.name} is not installed here: press i to import it first`)
+        }
         return { name: skill.name }
       },
       confirm: false,
@@ -127,6 +144,8 @@ const skillsScreen: ScreenSpec = {
         if (row.key === 'empty') throw new Error('there is no skill to import yet: press i to list the ones another harness keeps')
         const skill = rowOf(row)
         if (skill.source === undefined || skill.origin !== undefined) throw new Error(`${skill.name} is already installed here`)
+        // `skills.importable` already refused this one: the screen declines it here, and the kernel's own check stays.
+        if (skill.status === 'invalid') throw new Error(refusalOf(skill))
         // `copy` writes the files under <home>/skills; nothing inside the skill is ever run.
         const copy = { source: skill.source, names: [skill.name], mode: 'copy' as const }
         return skill.status === 'differs' ? { ...copy, replace: true } : copy
