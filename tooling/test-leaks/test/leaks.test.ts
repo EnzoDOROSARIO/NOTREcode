@@ -11,6 +11,14 @@ const snapshot = [
   '  503 /bin/sh -c DSH=1 node /repo/cli.mjs serve',
 ].join('\n')
 
+// A run whose supervisor names the `home` child of the directory the run created, beside a directory whose name only starts
+// with the temporary root's, and beside an existing installation in the user's home directory.
+const nestedSnapshot = [
+  '  601 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp/mao-test-abcd/home',
+  '  602 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp-old/mao-test-abcd/home',
+  '  603 node /repo/plugins/processes/src/supervisor/daemon.ts --home /Users/someone/.maocode',
+].join('\n')
+
 describe('test-leak scan', () => {
   it('reads pid and command from a `ps` snapshot, one process per line', () => {
     assert.deepStrictEqual(TestLeaks.namedProcesses(snapshot), [
@@ -47,6 +55,33 @@ describe('test-leak scan', () => {
     assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp/xmaocode-cli-JehgtG/home', roots, prefixes }))
     // The temporary root itself is not a home.
     assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp', roots, prefixes }))
+  })
+
+  it('matches a temporary root on a whole path segment, never on a string prefix', () => {
+    const prefixes = ['mao-test-']
+    // `/tmp-old` merely starts with the characters of `/tmp`: a directory beside the temporary root is not below it.
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp-old/mao-test-abcd/home', roots, prefixes }))
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp-old/mao-test-abcd', roots, prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/mao-test-abcd/home', roots, prefixes }))
+    // The same boundary where the separator is a backslash, and where the root and the home spell it differently.
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: 'C:\\tmp-old\\mao-test-abcd', roots: ['C:\\tmp'], prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: 'C:\\tmp\\mao-test-abcd\\home', roots: ['C:\\tmp'], prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: 'C:/tmp/mao-test-abcd/home', roots: ['C:\\tmp'], prefixes }))
+  })
+
+  it('blames a pid naming a home inside a directory this run created, not only the directory itself', () => {
+    const created = new Set(['/tmp/mao-test-abcd'])
+    const leaked = TestLeaks.leakedOf({
+      output: nestedSnapshot,
+      roots,
+      prefixes: ['mao-test-'],
+      gone: () => false,
+      createdByRun: created,
+    })
+    assert.deepStrictEqual(
+      leaked.map(named => [named.pid, named.home]),
+      [[601, '/tmp/mao-test-abcd/home']],
+    )
   })
 
   it('reports a process whose test home is gone, and keeps the ones whose home still exists', () => {
