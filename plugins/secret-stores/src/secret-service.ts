@@ -41,19 +41,24 @@ export const secretServiceBackend = (
   options: SecretServiceOptions,
 ): Effect.Effect<SecretBackend, never, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
-    // The spawner is captured here, so the operations this backend registers carry no requirement of their own.
+    // The services this backend reads are captured here, so the operations it registers carry no requirement of their own.
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
     const named = options.binary ?? 'secret-tool'
     // A bare name is started by path: `ChildProcess.make` would search PATH on the real environment, not the one the
-    // installation reported (`Host.env`) and this backend was built from.
-    const binary = yield* BackendBinaries.resolve(named)
+    // installation reported (`Host.env`) and this backend was built from. One walk, on the first probe or command: a
+    // boot that never reads a secret pays nothing for it. Memoised per generation, so a hot reload looks again (PATH
+    // may have changed) and every later call reuses the answer.
+    const located = yield* Effect.cached(
+      BackendBinaries.resolve(named).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path)),
+    )
     const location = `the Secret Service keyring (service ${options.namespace})`
     const fail = (message: string, hint: string = locked) => new SecretBackendFailure({ backend: 'secret-service', message, hint })
-    const command = (args: ReadonlyArray<string>) => run(spawner, binary, { backend: 'secret-service', args, next: locked })
-    // The probe cannot require services, so the bus address and the binary's presence are read once, at creation.
+    const command = (binary: string, args: ReadonlyArray<string>) => run(spawner, binary, { backend: 'secret-service', args, next: locked })
+    // The probe cannot require services: the bus address is read once, at creation, and the binary only when it is needed.
     const bus = options.environment?.['DBUS_SESSION_BUS_ADDRESS']
     const hasSessionBus = bus !== undefined && bus !== ''
-    const installed = yield* BackendBinaries.onPath(named)
     // What `search` says when the bus answers but nobody owns org.freedesktop.secrets: no lockdown, no prompt, no keyring.
     const noService = /org\.freedesktop\.secrets was not (?:found|provided)/u
 
@@ -65,9 +70,11 @@ export const secretServiceBackend = (
       platforms: ['linux'],
       probe: Effect.gen(function* () {
         if (!hasSessionBus) return { state: 'unsupported' as const, location: `${location}, unreachable: no session bus`, next: noBus }
-        if (!installed) return { state: 'missing' as const, location, next: install }
+        // What `resolve` answers for a name nothing on PATH holds is the name itself: not installed, before any start.
+        const binary = yield* located
+        if (!binary.includes('/')) return { state: 'missing' as const, location, next: install }
         // A search is read-only: 0 or 1 with nothing on stderr is a usable keyring, anything else means it cannot be read.
-        const answer = yield* command(['search', '--all', service, options.namespace]).pipe(
+        const answer = yield* command(binary, ['search', '--all', service, options.namespace]).pipe(
           Effect.catchTag('SecretBackendFailure', () => Effect.succeed({ exitCode: null, stdout: '', stderr: '' })),
         )
         if (answer.exitCode === 0 || (answer.exitCode === noMatch && answer.stderr.trim() === '')) return { state: 'ready' as const, location, next: null }
@@ -79,7 +86,8 @@ export const secretServiceBackend = (
       }),
       get: alias =>
         Effect.gen(function* () {
-          const answer = yield* command(['lookup', service, options.namespace, account, alias])
+          const binary = yield* located
+          const answer = yield* command(binary, ['lookup', service, options.namespace, account, alias])
           if (answer.exitCode === noMatch) return Option.none()
           if (answer.exitCode !== 0)
             return yield* Effect.fail(fail(`could not read ${alias} from the Secret Service (${binary} exited ${String(answer.exitCode)})`))
@@ -87,7 +95,8 @@ export const secretServiceBackend = (
           return Option.some(Redacted.make(text))
         }),
       names: Effect.gen(function* () {
-        const answer = yield* command(['search', '--all', service, options.namespace])
+        const binary = yield* located
+        const answer = yield* command(binary, ['search', '--all', service, options.namespace])
         // Fail closed: a locked keyring exits 1 with an error, and reading that as "no aliases" would let a removal
         // report nothing stored while the key is still there.
         if (answer.exitCode !== 0 && !(answer.exitCode === noMatch && answer.stderr.trim() === ''))
@@ -101,6 +110,7 @@ export const secretServiceBackend = (
       }),
       set: input =>
         Effect.gen(function* () {
+          const binary = yield* located
           const answer = yield* run(spawner, binary, {
             backend: 'secret-service',
             args: ['store', `--label=maocode ${input.alias}`, service, options.namespace, account, input.alias],
@@ -113,7 +123,8 @@ export const secretServiceBackend = (
         }),
       remove: alias =>
         Effect.gen(function* () {
-          const answer = yield* command(['clear', service, options.namespace, account, alias])
+          const binary = yield* located
+          const answer = yield* command(binary, ['clear', service, options.namespace, account, alias])
           if (answer.exitCode === noMatch) return false
           if (answer.exitCode !== 0)
             return yield* Effect.fail(fail(`could not delete ${alias} from the Secret Service (${binary} exited ${String(answer.exitCode)})`))
