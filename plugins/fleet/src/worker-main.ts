@@ -30,6 +30,8 @@ export interface JoinWorkerInput {
   readonly cacheMaxRuns?: number | undefined
   /** Keep each run's materialized snapshot after it ends, for debugging. Default false. */
   readonly keepRunDirectories?: boolean | undefined
+  /** Keep this machine awake while a shard, a command or a turn runs here. Default true. */
+  readonly keepAwake?: boolean | undefined
 }
 
 /** Effect exposes no OS temporary directory, so this one adapter reads TMPDIR and falls back to /tmp. */
@@ -56,6 +58,7 @@ export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = 
         execPath: input.execPath,
         cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
         keepRunDirectories: input.keepRunDirectories ?? false,
+        keepAwake: input.keepAwake ?? true,
         ...(options.onJoined === undefined ? {} : { onJoined: options.onJoined }),
         ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
       }),
@@ -93,6 +96,10 @@ const join = Command.make(
       Flag.withDefault(false),
       Flag.withDescription("Keep each run's materialized snapshot after it ends (debugging; it holds files the run could see)."),
     ),
+    noKeepAwake: Flag.Boolean('no-keep-awake').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Let this machine sleep while it works. Default: it stays awake while a shard, a command or a turn runs here.'),
+    ),
     token: Flag.String('token').pipe(
       Flag.withDescription('Enrollment token from fleet.enroll; falls back to MAOCODE_ENROLLMENT_TOKEN.'),
       Flag.withFallbackConfig(Config.String('MAOCODE_ENROLLMENT_TOKEN')),
@@ -108,6 +115,7 @@ const join = Command.make(
       cacheMaxBytes: Option.getOrUndefined(config.cacheMaxBytes),
       cacheMaxRuns: Option.getOrUndefined(config.cacheMaxRuns),
       keepRunDirectories: config.keepRunDirectories,
+      keepAwake: !config.noKeepAwake,
       tools: Option.getOrUndefined(Option.map(config.tools, splitList)),
       labels: Option.getOrUndefined(Option.map(config.labels, splitList)),
     }),

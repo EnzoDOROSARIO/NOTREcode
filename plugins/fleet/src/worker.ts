@@ -1,4 +1,5 @@
 import { Host } from '@maocode/host'
+import type { SleepInhibitorShape } from '@maocode/keep-awake'
 import { WorkerHold } from '@maocode/keep-awake/worker-hold'
 import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Schedule, Schema, Scope, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -42,6 +43,13 @@ export interface WorkerOptions {
   readonly cache?: { readonly maxBytes?: number | undefined; readonly maxRuns?: number | undefined } | undefined
   /** Keep each run's materialized snapshot after it ends, for debugging. Default false: the run directory is deleted. */
   readonly keepRunDirectories?: boolean | undefined
+  /**
+   * Keep this machine awake while a shard, a command or a remote turn runs here. Default true: work does not die with a
+   * laptop's lid. `false` is `mao worker join --no-keep-awake`.
+   */
+  readonly keepAwake?: boolean | undefined
+  /** The sleep inhibitor this daemon holds through. Default: this machine's own tool. */
+  readonly inhibitor?: SleepInhibitorShape | undefined
 }
 
 const encodeOutbound = Schema.encodeSync(WorkerMessageJson)
@@ -461,7 +469,10 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   }
 
   /** One keep-awake reference for this daemon: the machine stays awake while a shard, a command or a turn runs here. */
-  const keepAwake = yield* WorkerHold.make()
+  const keepAwake = yield* WorkerHold.make({
+    enabled: options.keepAwake ?? true,
+    ...(options.inhibitor === undefined ? {} : { inhibitor: options.inhibitor }),
+  })
   /** Every frame first reaches the observer (a progress line, a test's signal), then the worker's own handling. */
   const handle = (message: CoordinatorMessage): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner> =>
     WorkerHold.hold(

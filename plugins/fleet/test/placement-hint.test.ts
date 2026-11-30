@@ -83,7 +83,9 @@ describe('a placed workspace names a recovery that runs', () => {
           const refused = yield* Effect.flip(asThread('thread-a', cluster.kernel.invoke(fsApplyPatch, { patch: '*** Begin Patch\n*** End Patch\n' })))
           assert.strictEqual(refused._tag, 'OperationDenied')
           if (refused._tag !== 'OperationDenied') return
-          const hint = refused.hint
+          // A refusal with no hint is the dead end the rule forbids.
+          const hint = refused.hint ?? ''
+          assert.notStrictEqual(hint, '')
 
           // `fleet.drain` takes `{ workerId, timeoutMs }` and disconnects the worker; it moves nothing, so a hint that
           // offers `--to` names a flag that does not exist and a move that never happens.

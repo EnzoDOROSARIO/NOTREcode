@@ -11,12 +11,6 @@ import { live } from './cluster.ts'
  * asks, so a real one that counts its holds is how this test sees what the daemon did.
  */
 
-/** The daemon's own hold, as this test has to name it before the worker declares it. */
-interface HoldSeam {
-  readonly keepAwake?: boolean | undefined
-  readonly inhibitor: SleepInhibitorShape
-}
-
 /** A real inhibitor: it counts the holds it was asked for and the releases each handle made. */
 const countingInhibitor = Effect.gen(function* () {
   const holds = yield* Ref.make<ReadonlyArray<string>>([])
@@ -48,7 +42,7 @@ const joinedAndRun = Effect.fn('keep-awake test worker')(function* (input: { rea
   const homeDirectory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-keep-awake-' })
   yield* fs.makeDirectory(path.join(homeDirectory, 'runs', snapshotId), { recursive: true })
   const inhibitor = yield* countingInhibitor
-  const options: WorkerOptions & HoldSeam = {
+  const options: WorkerOptions = {
     url: coordinator.url,
     token,
     workerId: 'worker-1',

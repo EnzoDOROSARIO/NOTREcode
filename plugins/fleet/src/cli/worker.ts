@@ -3,6 +3,9 @@ import { Host, titleProcess } from '@maocode/host'
 import { Config, Effect, Option, Schema, Stream } from 'effect'
 import { joinWorker, workerPlatformLayer } from '../worker-main.ts'
 
+/** A boolean flag that is off unless passed, as `--no-keep-awake` is: the daemon holds unless it is told not to. */
+const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
+
 /** Comma lists are what the flags have always taken: `--tools node,pnpm` is two entries. */
 const commaList = (text: string) =>
   text
@@ -26,6 +29,7 @@ interface JoinOptions {
   readonly home: string | undefined
   readonly tools: ReadonlyArray<string> | undefined
   readonly labels: ReadonlyArray<string> | undefined
+  readonly keepAwake: boolean
 }
 
 /**
@@ -48,6 +52,7 @@ const join = (options: JoinOptions) =>
         home: options.home,
         tools: options.tools,
         labels: options.labels,
+        keepAwake: options.keepAwake,
       },
       {
         onJoined: out.status(`joined ${options.url} as ${workerId}`),
@@ -92,6 +97,7 @@ export const workerJoinCommand = defineCliCommand({
     labels: Schema.optionalKey(
       Schema.String.annotate({ description: 'Comma-separated advertised labels (`gpu,region=eu`); `fleet.run --labels` matches them.' }),
     ),
+    noKeepAwake: toggle('Let this machine sleep while it works. Default: it stays awake while a shard, a command or a turn runs here.'),
   }),
   prepare: () => Effect.succeed({ boot: 'none' as const, value: undefined }),
   run: ({ args, flags }) =>
@@ -105,6 +111,7 @@ export const workerJoinCommand = defineCliCommand({
         home: flags.home,
         tools: flags.tools === undefined ? undefined : commaList(flags.tools),
         labels: flags.labels === undefined ? undefined : commaList(flags.labels),
+        keepAwake: flags.noKeepAwake !== true,
       })
     }),
 })

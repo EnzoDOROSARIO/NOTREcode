@@ -84,7 +84,7 @@ const placedWorkspaceOperations: ReadonlyArray<string> = ['fs.read', 'fs.write',
  * placement comes back when this home releases it, which is the owner's call, so the hint names the worker and the
  * command that lists the workers rather than a flag that does not exist.
  */
-export const placementRefusalHint = (placement: { readonly workerId: string }) =>
+const placementRefusalHint = (placement: { readonly workerId: string }) =>
   `Run it on ${placement.workerId} itself, or ask this installation's owner to release the placement and run it here: the workspace stays held by ${placement.workerId} until then (\`mao fleet workers\` lists the workers). A placed workspace only answers ${placedWorkspaceOperations.join(', ')}.`
 
 /** A worker-side failure, as the kernel error a caller can act on: a refusal, or a worker that is not there. */
