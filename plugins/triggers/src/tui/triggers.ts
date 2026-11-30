@@ -5,7 +5,8 @@ import { Schema } from 'effect'
  * The Triggers screen: `/triggers` lists every trigger with the source it watches and when it last fired, Enter shows
  * the fires of the picked one (`triggers.history`), `e` and `d` turn it on and off, `f` fires it now with a test event
  * (`triggers.fire`), `p` previews that fire (`dryRun: true`: the same filter, dedup, rate-limit and loop checks, and the
- * trigger's action left unrun) and `x` removes it — every change after a second press. `triggers.run` is the long-lived supervisor a
+ * trigger's action left unrun — in one press, since a dry run changes nothing) and `x` removes it — every change but the
+ * preview after a second press. `triggers.run` is the long-lived supervisor a
  * terminal runs, so it is not offered here: the screen watches what the fire did, and the supervisor runs under
  * `mao serve` or `mao triggers run`.
  */
@@ -162,7 +163,8 @@ const triggersScreen: ScreenSpec = {
       label: 'Preview',
       operation: 'triggers.fire',
       input: row => ({ id: rowOf(row).id, dryRun: true }),
-      confirm: true,
+      // A dry run changes nothing: it needs no second press, and the footer keeps the room for `x` Remove.
+      confirm: false,
       after: 'result',
       format: previewText,
     },
