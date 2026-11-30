@@ -32,6 +32,9 @@
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "graphql": "17.1.0"
+  },
   "maocode": {
     "id": "backlog",
     "tui": [
@@ -50,8 +53,5 @@
         ]
       }
     ]
-  },
-  "devDependencies": {
-    "graphql": "17.1.0"
   }
 }
