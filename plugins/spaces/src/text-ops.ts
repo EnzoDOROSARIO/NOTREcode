@@ -9,7 +9,12 @@ import { AppendTargetNotFound, PatchAnchorFailed } from './contracts.ts'
 
 const HeadingLine = /^(?<hashes>#{1,6})\s+(?<text>.*?)\s*$/u
 
-const headingOf = (line: string): { readonly level: number; readonly text: string } | undefined => {
+/** A code fence line: up to three spaces, then a run of backticks or tildes, then the rest of the line. */
+const FenceLine = /^ {0,3}(?<marker>`{3,}|~{3,})(?<rest>.*)$/u
+
+type Heading = { readonly level: number; readonly text: string }
+
+const headingOf = (line: string): Heading | undefined => {
   const match = HeadingLine.exec(line)
   const hashes = match?.groups?.['hashes']
   const text = match?.groups?.['text']
@@ -17,12 +22,35 @@ const headingOf = (line: string): { readonly level: number; readonly text: strin
   return { level: hashes.length, text: text.replace(/\s+#+$/u, '').trim() }
 }
 
-/** Every heading text of a page, in order: what an unknown `under` lists back to the caller. */
-const headingsOf = (text: string): ReadonlyArray<string> =>
-  text.split(/\r?\n/u).flatMap(line => {
-    const heading = headingOf(line)
-    return heading === undefined ? [] : [heading.text]
-  })
+/**
+ * The heading lines of a page by line index, reading fenced code as body text: `#` lines inside a fence are example
+ * content, not structure. A fence opens on three or more backticks or tildes and closes on a run of the same character
+ * at least as long as the opener with nothing else on the line; an unclosed fence runs to the end of the page.
+ */
+const structuralHeadings = (lines: ReadonlyArray<string>): ReadonlyMap<number, Heading> => {
+  const headings = new Map<number, Heading>()
+  let fence: { readonly character: string; readonly length: number } | undefined
+  for (const [index, line] of lines.entries()) {
+    const match = FenceLine.exec(line)
+    const marker = match?.groups?.['marker']
+    const rest = match?.groups?.['rest'] ?? ''
+    // A backtick opener whose info string holds a backtick is not a fence at all, it is inline code.
+    const markerIsFence = marker !== undefined && !(marker.charAt(0) === '`' && rest.includes('`'))
+    const character = markerIsFence ? marker.charAt(0) : ''
+    const length = markerIsFence ? marker.length : 0
+    if (fence === undefined) {
+      if (markerIsFence) {
+        fence = { character, length }
+        continue
+      }
+      const heading = headingOf(line)
+      if (heading !== undefined) headings.set(index, heading)
+      continue
+    }
+    if (markerIsFence && character === fence.character && length >= fence.length && rest.trim() === '') fence = undefined
+  }
+  return headings
+}
 
 /** The body with a trailing newline, so appending twice never glues two lines together. */
 const endsWithNewline = (text: string) => (text.length === 0 ? '' : text.endsWith('\n') ? text : `${text}\n`)
@@ -44,24 +72,21 @@ const append = (input: { readonly text: string; readonly add: string; readonly u
   if (input.under === undefined) return Result.succeed(appendAtEnd(input.text, input.add))
   const wanted = input.under.trim().toLowerCase()
   const lines = input.text.split(/\r?\n/u)
-  const start = lines.findIndex(line => {
-    const heading = headingOf(line)
-    return heading !== undefined && heading.text.toLowerCase() === wanted
-  })
+  const headings = structuralHeadings(lines)
+  const start = [...headings].find(([, heading]) => heading.text.toLowerCase() === wanted)?.[0] ?? -1
   if (start < 0)
     return Result.fail(
       new AppendTargetNotFound({
         under: input.under,
-        headings: headingsOf(input.text),
+        headings: [...headings.values()].map(heading => heading.text),
         hint: `read the page with spaces.page.read and pick one of its headings, or append without \`under\` to add at the end of the page`,
       }),
     )
-  const level = headingOf(lines[start] ?? '')?.level ?? 1
+  const level = headings.get(start)?.level ?? 1
   // The section ends at the next heading of the same or a higher level, or at the end of the page.
   let end = lines.length
-  for (let index = start + 1; index < lines.length; index += 1) {
-    const heading = headingOf(lines[index] ?? '')
-    if (heading !== undefined && heading.level <= level) {
+  for (const [index, heading] of headings) {
+    if (index > start && heading.level <= level) {
       end = index
       break
     }
