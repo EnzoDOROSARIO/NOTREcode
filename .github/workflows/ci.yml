@@ -110,7 +110,10 @@ jobs:
           secret_service=true
           unit_base=
           if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
-            changed="$RUNNER_TEMP/ci-changed-paths"
+            # Not `$RUNNER_TEMP`: that is a GitHub Actions variable, and this step runs on CircleCI too, whose runner
+            # does not define it — the redirect then names `/ci-changed-paths` and fails the job before a single test
+            # could be skipped. Every other job here takes its scratch space from `mktemp -d` for the same reason.
+            changed=$(mktemp)
             git diff --no-renames --name-only -z "$base" "$GITHUB_SHA" -- > "$changed"
             system=false
             acceptance=false
