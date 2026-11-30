@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { DiscoverAnswer, DiscoverListing } from '../src/commands/discover.ts'
+import { DiscoverAnswer, DiscoverListing } from '@maocode/plugin-manager/cli/discover'
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**

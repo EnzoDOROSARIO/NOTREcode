@@ -1,14 +1,13 @@
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { cliErrors, type CliFailure } from '../errors.ts'
-import { Output, render } from '../output.ts'
-import type { CliRequirements } from '../runtime.ts'
-import { Row } from './plugins.ts'
+import { defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
+import { Config, Effect, FileSystem, Option, Path, Schema, Terminal } from 'effect'
 
 /**
  * `mao plugins discover`: the catalog projection the web Discover panel and the setup app read
  * (`packages/discover-ui/src/catalog.ts`, `docs/src/catalog-projection.ts`), joined with this installation's own switch
  * for each built-in. Two reads and no runtime boot — the projection file and `<home>/config.json` — so a search costs
- * one file read and never loads a plugin (`plans/work/discover.v2026-11-27.md`, chunk H).
+ * one file read and never loads a plugin (`plans/work/discover.v2026-11-27.md`, chunk H). The command declares
+ * `boot: 'none'` for the same reason: nothing here calls an operation.
  *
  * The catalog is a build product, not a shipped table: `node --run docs:build` writes it in this checkout, and
  * `--catalog <file>` reads another build's. A checkout with no projection is a refusal that names that command, never an
@@ -61,7 +60,7 @@ const Switches = Schema.Struct({
 const State = Schema.Literals(['on', 'off'])
 
 /** One row of the list: what a search reads, and what `--json` prints for it. */
-export const DiscoverRow = Schema.Struct({
+const DiscoverRow = Schema.Struct({
   id: Schema.String,
   pitch: Schema.NullOr(Schema.String),
   description: Schema.NullOr(Schema.String),
@@ -72,10 +71,10 @@ export const DiscoverRow = Schema.Struct({
   features: Schema.Array(Schema.String),
   missing: Schema.Array(Schema.String),
 })
-export type DiscoverRow = typeof DiscoverRow.Type
+type DiscoverRow = typeof DiscoverRow.Type
 
 /** One plugin's page: its features, the settings its catalog page explains, and the one command that comes next. */
-export const DiscoverDetail = Schema.Struct({
+const DiscoverDetail = Schema.Struct({
   id: Schema.String,
   pitch: Schema.NullOr(Schema.String),
   description: Schema.NullOr(Schema.String),
@@ -92,7 +91,7 @@ export const DiscoverDetail = Schema.Struct({
   settings: Schema.Array(Schema.String),
   next: Schema.Struct({ command: Schema.String, why: Schema.String }),
 })
-export type DiscoverDetail = typeof DiscoverDetail.Type
+type DiscoverDetail = typeof DiscoverDetail.Type
 
 /** `--json`, list form: the catalog it read, the query it answered, every row it kept. */
 export const DiscoverListing = Schema.Struct({ catalog: Schema.String, query: Schema.String, entries: Schema.Array(DiscoverRow) })
@@ -215,6 +214,36 @@ const detailOf = (entry: typeof ProjectionEntry.Type, switches: ReadonlyMap<stri
 
 const glyph = (state: DiscoverRow['state']) => (state === 'on' ? '●' : '○')
 
+/**
+ * The row measure, padded and cut in the cells a terminal draws rather than in `string.length`, so a wide or joined
+ * grapheme does not shift the column under it. `presentation.cellWidth` is the one measure the CLI package exposes; the
+ * pad and the cut stay here because a package cannot depend on the app that owns the list renderer.
+ */
+const pad = (text: string, width: number): string => `${text}${' '.repeat(Math.max(1, width - presentation.cellWidth(text)))}`
+
+const truncate = (text: string, width: number): string => {
+  if (width <= 0) return ''
+  if (presentation.cellWidth(text) <= width) return text
+  let kept = ''
+  let used = 0
+  for (const { segment } of segmenter.segment(text)) {
+    const cells = presentation.cellWidth(segment)
+    if (used + cells > width - 1) break
+    kept += segment
+    used += cells
+  }
+  return `${kept}…`
+}
+
+const segmenter = new Intl.Segmenter()
+
+/** The columns this row may use: the terminal's own, or 80 when nothing measured one (a pipe, a recorded run). */
+const frame = Effect.gen(function* () {
+  const terminal = yield* Terminal.Terminal
+  const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
+  return columns > 0 ? columns : 80
+})
+
 /** Below this many columns a pitch reads worse than none, so it moves to its own line under the id. */
 const pitchRoom = 24
 
@@ -223,11 +252,11 @@ const pitchRoom = 24
  * thing on the line that yields — `mao plugins discover <id>` prints it whole.
  */
 const rowLines = (row: DiscoverRow, idWidth: number, frame: number): ReadonlyArray<string> => {
-  const head = `${glyph(row.state)} ${Row.pad(row.id, idWidth)}${Row.pad(row.state, 4)}`
+  const head = `${glyph(row.state)} ${pad(row.id, idWidth)}${pad(row.state, 4)}`
   const pitch = row.pitch ?? row.description ?? '(no pitch in this catalog)'
-  const room = frame - Row.width(head)
-  if (room >= pitchRoom) return [`${head}${Row.truncate(pitch, room)}`]
-  return [head.trimEnd(), `    ${Row.truncate(pitch, frame - 4)}`]
+  const room = frame - presentation.cellWidth(head)
+  if (room >= pitchRoom) return [`${head}${truncate(pitch, room)}`]
+  return [head.trimEnd(), `    ${truncate(pitch, frame - 4)}`]
 }
 
 const listing = (options: { readonly catalog: string; readonly query: string; readonly entries: ReadonlyArray<DiscoverRow> }) =>
@@ -245,9 +274,9 @@ const listing = (options: { readonly catalog: string; readonly query: string; re
           yield* out.line('this catalog lists no plugin')
           return
         }
-        const frame = yield* Row.frame
-        const idWidth = Math.max(...options.entries.map(row => Row.width(row.id))) + 2
-        for (const row of options.entries) for (const line of rowLines(row, idWidth, frame)) yield* out.line(line)
+        const width = yield* frame
+        const idWidth = Math.max(...options.entries.map(row => presentation.cellWidth(row.id))) + 2
+        for (const row of options.entries) for (const line of rowLines(row, idWidth, width)) yield* out.line(line)
         const on = options.entries.filter(row => row.state === 'on').length
         yield* out.status(`${on} of ${options.entries.length} on; \`mao plugins discover <id>\` for its features, key settings and next command`)
       }),
@@ -269,13 +298,13 @@ const detail = (options: { readonly catalog: string; readonly entry: DiscoverDet
           const width = Math.max(...entry.declaredFeatures.map(feature => feature.id.length)) + 2
           for (const feature of entry.declaredFeatures)
             yield* out.line(
-              `  ${Row.pad(feature.id, width)}${feature.title}: ${feature.summary}${feature.missing.length === 0 ? '' : `  [unknown: ${feature.missing.join(', ')}]`}`,
+              `  ${pad(feature.id, width)}${feature.title}: ${feature.summary}${feature.missing.length === 0 ? '' : `  [unknown: ${feature.missing.join(', ')}]`}`,
             )
         }
         if (entry.keySettings.length > 0) {
           yield* out.line('key settings')
           const width = Math.max(...entry.keySettings.map(setting => setting.key.length)) + 2
-          for (const setting of entry.keySettings) yield* out.line(`  ${Row.pad(setting.key, width)}${setting.text}`)
+          for (const setting of entry.keySettings) yield* out.line(`  ${pad(setting.key, width)}${setting.text}`)
         }
         if (entry.useCases.length > 0) {
           yield* out.line('use cases')
@@ -303,10 +332,10 @@ const catalogOf = (options: { readonly catalog: string | undefined }) =>
 const readProjection = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString(file).pipe(Effect.mapError(() => cliErrors.failure(`no catalog at ${file}`, catalogHint, 'not_found')))
+    const text = yield* fs.readFileString(file).pipe(Effect.mapError(() => failure(`no catalog at ${file}`, catalogHint, 'not_found')))
     const projection = decodeProjection(text)
     if (Option.isNone(projection))
-      return yield* cliErrors.failure(
+      return yield* failure(
         `the catalog at ${file} is not the shape this build reads`,
         'Rebuild it in the maocode checkout with `node --run docs:build`, or pass another build’s projection with --catalog <file>.',
         'invalid_value',
@@ -321,10 +350,7 @@ const catalogHint =
  * `mao plugins discover [query]`: every built-in with its pitch and this installation's switch; a query filters by name,
  * task and feature text, and an id shows that plugin's page.
  */
-export const discover = (options: {
-  readonly query: string | undefined
-  readonly catalog: string | undefined
-}): Effect.Effect<void, CliFailure, CliRequirements> =>
+const discover = (options: { readonly query: string | undefined; readonly catalog: string | undefined }) =>
   Effect.gen(function* () {
     const file = yield* catalogOf(options)
     const projection = yield* readProjection(file)
@@ -334,3 +360,22 @@ export const discover = (options: {
     if (entry !== undefined) return yield* detail({ catalog: file, entry: detailOf(entry, switches) })
     return yield* listing({ catalog: file, query, entries: matches(projection.entries, query).map(each => rowOf(each, switches)) })
   })
+
+/**
+ * Reading one projection file and this installation's `config.json` boots nothing: no kernel, no server and no plugin, so
+ * `mao plugins discover` costs one file read however many plugins an installation has.
+ */
+export const discoverCommand = defineCliCommand({
+  args: Schema.Struct({
+    query: Schema.optionalKey(
+      Schema.String.annotate({ description: 'An id (`mao plugins discover reviews`) or words to filter names, tasks and feature text.' }),
+    ),
+  }),
+  flags: Schema.Struct({
+    catalog: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Read this catalog projection instead of the one `node --run docs:build` writes in this checkout.' }),
+    ),
+  }),
+  prepare: () => Effect.succeed({ boot: 'none' as const, value: undefined }),
+  run: ({ args, flags }) => discover({ query: args.query, catalog: flags.catalog }),
+})

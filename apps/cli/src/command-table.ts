@@ -506,14 +506,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'plugins discover',
-    summary:
-      'Every built-in the catalog knows with its pitch and whether this installation has it on; a query filters names, tasks and feature text, and an id shows its features, key settings and the command that comes next.',
-    target: local("reads the catalog projection this checkout's docs build wrote and this installation's config.json switches; no runtime boot"),
-    json: '{catalog, query, entries: DiscoverRow[]}, or {catalog, entry: DiscoverDetail} for one id',
-    remote: { localOnly: "reads this checkout's catalog projection and this installation's own config switches" },
-  },
-  {
     path: 'packs preview',
     summary: 'What installing or updating a pack (name, .json, directory, Claude Code plugin or marketplace, git URL) would add, change, remove or skip.',
     target: ops('packs.preview'),

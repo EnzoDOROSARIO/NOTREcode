@@ -176,14 +176,22 @@ const groupDescription = (path: ReadonlyArray<string>) =>
   commandGroups[path.join(' ')] ?? `Exposed operations under ${path.join('.')}.* (each one a command generated from its input schema).`
 
 /**
- * `Command.withSubcommands` for a hand-written group: its own subcommands, then the generated ones under the same path
- * that no hand-written subcommand already names. effect/cli keeps only the last subcommand list, so this is the one call.
+ * `Command.withSubcommands` for a hand-written group: its own subcommands, then the ones a plugin contributes under the
+ * same path (`more`: `mao plugins discover`), then the generated ones that no other subcommand already names. effect/cli
+ * keeps only the last subcommand list, so this is the one call a group makes.
  */
 const withGenerated =
-  <const Subcommands extends ReadonlyArray<Command.Command.Any>>(generated: Generated, path: string, subcommands: Subcommands) =>
+  <const Subcommands extends ReadonlyArray<Command.Command.Any>>(
+    generated: Generated,
+    path: string,
+    subcommands: Subcommands,
+    more: ReadonlyArray<GeneratedCli> = [],
+  ) =>
   <Name extends string, Input, ContextInput, E, R>(self: Command.Command<Name, Input, ContextInput, E, R>) => {
-    const extra = childrenAt(generated, path.split(' '), new Set(subcommands.map(sub => sub.name)))
-    return Command.withSubcommands(self, [...subcommands, ...(extra.length === 0 ? [] : [{ group: generatedHeading, commands: extra }])])
+    const declared = more.filter(other => !subcommands.some(sub => sub.name === other.name))
+    const extra = childrenAt(generated, path.split(' '), new Set([...subcommands, ...declared].map(sub => sub.name)))
+    const groups = [...declared, ...(extra.length === 0 ? [] : [{ group: generatedHeading, commands: extra }])]
+    return Command.withSubcommands(self, [...subcommands, ...groups])
   }
 
 /**

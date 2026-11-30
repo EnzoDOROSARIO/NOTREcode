@@ -4,7 +4,7 @@ import { CliVersion } from '@maocode/cli-plugin'
 import { type AliasTable, type CommandAlias, commandAliases, type ShortcutConfig } from './command-aliases.ts'
 import { type CommandEntry, commandEntry, commandGroups, commandTable, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
-import { contributedTree } from './contributed.ts'
+import { type ContributedParsers, contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor, leadingSettings, needsCurrent } from './exposed/load.ts'
 import { helpTiers } from './help-tiers.ts'
@@ -39,6 +39,13 @@ const run = <Module>(
  * removed one stops parsing there too. A tree built outside `runCli` (the tests) keeps the declared table.
  */
 let building: AliasTable = commandAliases.declaredOnly
+
+/**
+ * The contributed rows' static syntax for the tree being built, set by `makeCli` the way `building` holds its letters: a
+ * hand-written group merges the verbs a plugin contributes under its own path (`mao plugins discover`), and that merge
+ * reads this. A whole-tree build (root help, a test) carries none of it: those rows appear as skeletons.
+ */
+let buildingParsers: ContributedParsers = new Map()
 
 const described =
   (path: string) =>
@@ -635,49 +642,38 @@ const pluginManagerCommands = [
   Command.make('onboarding', { id: pluginIdArgument, ...remoteFlags }, config =>
     run(pluginsModule, module => module.plugins.onboarding({ id: config.id, target: targetOf(config) })),
   ).pipe(described('plugins onboarding')),
-  Command.make(
-    'discover',
-    {
-      query: Argument.optional(Argument.String('query')).pipe(
-        Argument.withDescription('An id (`mao plugins discover reviews`) or words to filter names, tasks and feature text.'),
-      ),
-      catalog: Flag.optional(Flag.String('catalog')).pipe(
-        Flag.withDescription('Read this catalog projection instead of the one `node --run docs:build` writes in this checkout.'),
-      ),
-    },
-    config =>
-      run(
-        () => import('./commands/discover.ts'),
-        module => module.discover({ query: Option.getOrUndefined(config.query), catalog: Option.getOrUndefined(config.catalog) }),
-      ),
-  ).pipe(described('plugins discover')),
 ]
 
 const plugins = (generated: Generated) =>
   Command.make('plugins').pipe(
     described('plugins'),
-    generatedCommands.withGenerated(generated, 'plugins', [
-      Command.make(
-        'revert',
-        {
-          id: Argument.String('id').pipe(Argument.withDescription('History entry id from `mao plugins history`, as it prints it (`#4`) or bare (`4`).')),
-          restoreFiles: Flag.Boolean('restore-files').pipe(
-            Flag.withDefault(false),
-            Flag.withDescription('Overwrite the plugin files on disk with that version (needed after a restart).'),
-          ),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/plugins.ts'),
-            module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles, target: targetOf(config) }),
-          ),
-      ).pipe(described('plugins revert')),
-      Command.make('forget', { ...remoteFlags }, config => run(pluginsModule, module => module.runPluginsForget(targetOf(config)))).pipe(
-        described('plugins forget'),
-      ),
-      ...pluginManagerCommands,
-    ]),
+    generatedCommands.withGenerated(
+      generated,
+      'plugins',
+      [
+        Command.make(
+          'revert',
+          {
+            id: Argument.String('id').pipe(Argument.withDescription('History entry id from `mao plugins history`, as it prints it (`#4`) or bare (`4`).')),
+            restoreFiles: Flag.Boolean('restore-files').pipe(
+              Flag.withDefault(false),
+              Flag.withDescription('Overwrite the plugin files on disk with that version (needed after a restart).'),
+            ),
+            ...remoteFlags,
+          },
+          config =>
+            run(
+              () => import('./commands/plugins.ts'),
+              module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles, target: targetOf(config) }),
+            ),
+        ).pipe(described('plugins revert')),
+        Command.make('forget', { ...remoteFlags }, config => run(pluginsModule, module => module.runPluginsForget(targetOf(config)))).pipe(
+          described('plugins forget'),
+        ),
+        ...pluginManagerCommands,
+      ],
+      contributedTree.children({ path: 'plugins', generated, parsers: buildingParsers }),
+    ),
   )
 
 const packsModule = () => import('./commands/packs.ts')
@@ -1795,7 +1791,10 @@ const builders = [
   ['upgrade', () => upgrade],
 ] as const
 
-const handWrittenNames: ReadonlySet<string> = new Set([...builders.map(([name]) => name), ...contributedRoots])
+/** The top-level words the hand-written tree builds: a contributed row under one of them is a verb, never a second root. */
+const ownRoots: ReadonlySet<string> = new Set(builders.map(([name]) => name))
+
+const handWrittenNames: ReadonlySet<string> = new Set([...ownRoots, ...contributedRoots])
 
 /**
  * The top-level command an argv names, after the leading boolean settings: a hand-written name (`op` is `ops`) or the
@@ -1825,9 +1824,10 @@ const makeCli = (
   // The letters this invocation may type, for the build below: every factory calls `described`, which reads it. Building a
   // tree is synchronous, and every call sets it, so nothing is left behind for the next build.
   building = aliases ?? commandAliases.declaredOnly
+  buildingParsers = parsers ?? new Map()
   try {
     const handWritten = builders.filter(([name]) => only === undefined || name === only).map(([, build]) => build(generated))
-    const declared = coreOnly ? handWritten : [...handWritten, ...contributedTree.build(generated, only, parsers)]
+    const declared = coreOnly ? handWritten : [...handWritten, ...contributedTree.build(generated, only, parsers, ownRoots)]
     const onlyGenerated = only !== undefined && handWrittenNames.has(only) ? [] : generatedCommands.topLevel(generated, handWrittenNames, only)
     // `withHandler` must come before `withSubcommands`: the later combinator owns parsing, and a handler added after the
     // subcommands would be the one that always runs (effect/cli 4.1.5).
@@ -1838,6 +1838,7 @@ const makeCli = (
     )
   } finally {
     building = commandAliases.declaredOnly
+    buildingParsers = new Map()
   }
 }
 

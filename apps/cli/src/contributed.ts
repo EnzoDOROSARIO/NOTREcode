@@ -94,10 +94,30 @@ const buildAt = (options: {
   })
 }
 
+/**
+ * The rows a plugin contributes under a hand-written group's own path (`mao plugins discover`), as subcommands that group
+ * merges beside its own. A name the group already holds wins: the group's own command stands.
+ */
+const contributedChildren = (options: { readonly path: string; readonly generated: Generated; readonly parsers: ReadonlyMap<string, Parser> }) => {
+  const prefix = options.path.split(' ')
+  const under = contributedIndex.filter(entry => entry.path.length > prefix.length && prefix.every((word, index) => entry.path[index] === word))
+  return buildAt({ entries: under, prefix, generated: options.generated, parsers: options.parsers })
+}
+
+/** What `contributedTree.build` and a group's merge read: the static argument/flag syntax of the rows they place. */
+export type ContributedParsers = ReadonlyMap<string, Parser>
+
 /** Skeletons drive root help and name completion. Only the selected group needs its static argument/flag syntax. */
 export const contributedTree = {
-  build: (generated: Generated, root?: string, parsers: ReadonlyMap<string, Parser> = new Map()) =>
-    buildAt({ entries: root === undefined ? contributedIndex : contributedIndex.filter(entry => entry.path[0] === root), prefix: [], generated, parsers }),
+  /**
+   * The contributed roots as effect/cli commands. `owned` names the top-level words the hand-written tree builds itself:
+   * their rows are not a root of their own (`children` merges them), or `mao plugins` would be declared twice.
+   */
+  build: (generated: Generated, root?: string, parsers: ContributedParsers = new Map(), owned: ReadonlySet<string> = new Set()) => {
+    const entries = contributedIndex.filter(entry => !owned.has(entry.path[0] ?? '') && (root === undefined || entry.path[0] === root))
+    return buildAt({ entries, prefix: [], generated, parsers })
+  },
+  children: contributedChildren,
   parsers: (word: string | undefined) => {
     if (word === undefined || !contributedRoots.includes(word)) return Effect.succeed(new Map<string, Parser>())
     return Effect.gen(function* () {

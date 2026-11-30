@@ -145,21 +145,6 @@ const textWidth = (text: string): number => {
   return width
 }
 
-/** Cuts `text` to `width` columns, ending with `…` when something was cut: display text only, never an id or a version. */
-const truncateTo = (text: string, width: number): string => {
-  if (width <= 0) return ''
-  if (textWidth(text) <= width) return text
-  let out = ''
-  let used = 0
-  for (const grapheme of graphemes(text)) {
-    const next = graphemeWidth(grapheme)
-    if (used + next > width - 1) break
-    out += grapheme
-    used += next
-  }
-  return `${out}…`
-}
-
 /** Pads a cell to `width` columns and never cuts it: a row's identity starts the next cell where the one above it did. */
 const padTo = (text: string, width: number): string => `${text}${' '.repeat(Math.max(1, width - textWidth(text)))}`
 
@@ -172,19 +157,6 @@ const frameWidth = Effect.gen(function* () {
   const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
   return columns > 0 ? columns : 80
 })
-
-/**
- * A row measured in terminal cells, shared by the lists this file renders and the catalog in `discover.ts`: the measure
- * and the pad keep a column where the one above it was, the cut ends a display field with `…`, and the frame is what
- * every row must fit. Adapted from the TUI's `Text` (`apps/tui/src/render/text.ts`) rather than imported: the CLI does
- * not depend on `@maocode/tui`, and a list row needs no more than this.
- */
-export class Row {
-  static readonly width = textWidth
-  static readonly pad = padTo
-  static readonly truncate = truncateTo
-  static readonly frame = frameWidth
-}
 
 /** One row's column widths, each the widest cell plus one space so two cells never touch. */
 interface RowColumns {
