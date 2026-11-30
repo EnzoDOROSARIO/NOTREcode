@@ -101,6 +101,7 @@ describe('built-in plugins', () => {
               'plans',
               'handoff',
               'reviews',
+              'workflows',
               'agent-mail',
               'thread-notify',
               'skills',
