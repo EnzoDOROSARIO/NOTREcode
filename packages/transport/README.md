@@ -96,7 +96,7 @@ from `poc/interop/src/python/maocode_client.py`, which stays as the prototype.
 
 ## Protocol
 
-Client → server: `Hello { token, protocol?: { min, max } }`, `Invoke { id, operation, input, correlationId? }`, `Stream { id, operation, input, correlationId?, cursor?, credit? }`, `Credit { id, n }` (2), `Cancel { id }`.
+Client → server: `Hello { token, protocol?: { min, max } }`, `Invoke { id, operation, input, correlationId?, pin? }`, `Stream { id, operation, input, correlationId?, pin?, cursor?, credit? }`, `Credit { id, n }` (2), `Cancel { id }`. `pin { identity, plugins }` is `InvokeOptions.pin`: the caller names the behavior its call runs on, so a durable run a remote caller resumes keeps the generation it started on (the kernel refuses a pin it no longer serves with `PlanDrift`, exactly as it does locally).
 Server → client: `Welcome { participant, generation, protocol?, contracts?, limits? }`, `Rejected { reason }`, `Incompatible { supported, hint }` (2), `Generation { generation, contracts? }`, `Result { id, output }`, `Element { id, output, cursor? }`, `Lagged { id, cursor }` (2), `Complete { id }`, `Failure { id, error: WireError }`, `ProtocolError { message }`.
 
 Versions: **1** is the original frame set; **2** adds stream credits, `Lagged` and contract fingerprints. A `Hello` without `protocol` speaks 1; a `Welcome` without `protocol` comes from a version-1 server. Every field version 2 added is optional, so a version-1 peer decodes version-2 frames and the reverse.
@@ -125,18 +125,18 @@ Versions: **1** is the original frame set; **2** adds stream credits, `Lagged` a
 1. `test/protocol.test.ts` (unit): frame round-trip with a delegated participant chain, undecodable frames, cursor read/write (field fallback), exposure list/predicate/unknown.
 2. `test/transport.system.test.ts` (real loopback sockets, `NodeSocket.layerWebSocketConstructor` = Node's built-in `WebSocket`, the same API as a browser's): auth required (bad token, frame before `Hello`, silent socket, HTTP 401), `GET /health` opt-in and token-free, provenance from the token, allowlist deny (list and predicate, WS and HTTP), typed error round-trip, stream and invoke cancel observed on the server, resume after a server restart without duplicates (a string cursor field, and a numeric `seq` cursor through a kernel `resume` contract), generation frames after `kernel.reload`.
 3. `test/flow.system.test.ts` (real loopback sockets): negotiation picks the highest common version; a deliberately slow consumer of an endless stream stalls after 3 elements while the server reads at most `window + buffer + 2` elements and the client holds at most its window, then gets `Lagged` and resumes with every element exactly once, in order; a stream without a cursor is backpressured, never lagged; a version-1 server and a version-2 client agree on 1 and the client still bounds and resumes; no common version is refused with a hint in both directions; a drifted contract (unary and stream) is refused before it is sent, a matching one runs, and a version-1 server (no fingerprints) leaves only decoding to catch it. Mutation-checked: an unbounded server buffer, or a client that ignores its window, times the bounded tests out.
-4. `test/limits.system.test.ts`: an oversized request is refused by the client before sending (with the advertised limit), by the server when a raw client ignores it (the escaped request id is answered, nothing runs) and on `POST /invoke`; a connection at `maxInFlight` gets a denial with the hint until its running call is cancelled. Mutation-checked: removing either check fails both tests.
+4. `test/remote-pin.test.ts` (unit, one loopback socket in-process): a pin sent with an `Invoke` frame keeps its generation across `kernel.reload` (the pinned impl answers while an unpinned call runs the new one), and a pin whose generation the server released is refused with `PlanDrift`. Red before the envelope carried the pin: the pinned call answered with the new generation's impl.
+5. `test/limits.system.test.ts`: an oversized request is refused by the client before sending (with the advertised limit), by the server when a raw client ignores it (the escaped request id is answered, nothing runs) and on `POST /invoke`; a connection at `maxInFlight` gets a denial with the hint until its running call is cancelled. Mutation-checked: removing either check fails both tests.
 
 ## Open
 
 1. **Snapshot/delta subscriptions** (plan 12 row): the transport carries whatever an operation emits. A first-class `{ snapshot, delta }` subscription shape belongs in the kernel (see "Kernel changes wanted").
-2. **Pins over the wire**: `InvokeOptions.pin` is not exposed in the protocol yet, so a remote durable run cannot pin its behavior.
-3. **Limits**: a version-1 client against this server has no credits, so its streams are not flow-controlled by the server (frame size and in-flight limits still apply). Server-to-client frames have no size limit: an operation's output is sent whole.
-4. **Static tokens only**: `layerStaticTokens` compares map keys. Real sessions, API keys or signed tokens (`secret:ALIAS`, UCAN) are other `Authenticate` layers. Token rotation on a live connection is not handled: a token revoked later keeps its open connection until the connection drops.
-5. **Correlation ids are caller-chosen** when present (limitation carried from the retired spike). Nothing stops a client from reusing another's.
-6. **Multicast**: each subscriber runs its own plan. A shared stream must key on `(opId, planHash, input)` (recommendation carried from the retired spike).
-7. **Hello timeout and reconnect timing** run on the wall clock. They are configurable, and the tests use short values that wait on signals, not assertions on time.
-8. **Bun/workerd**: `makeTransportApp` is platform-neutral but only exercised on Node here.
+2. **Limits**: a version-1 client against this server has no credits, so its streams are not flow-controlled by the server (frame size and in-flight limits still apply). Server-to-client frames have no size limit: an operation's output is sent whole.
+3. **Static tokens only**: `layerStaticTokens` compares map keys. Real sessions, API keys or signed tokens (`secret:ALIAS`, UCAN) are other `Authenticate` layers. Token rotation on a live connection is not handled: a token revoked later keeps its open connection until the connection drops.
+4. **Correlation ids are caller-chosen** when present (limitation carried from the retired spike). Nothing stops a client from reusing another's.
+5. **Multicast**: each subscriber runs its own plan. A shared stream must key on `(opId, planHash, input)` (recommendation carried from the retired spike).
+6. **Hello timeout and reconnect timing** run on the wall clock. They are configurable, and the tests use short values that wait on signals, not assertions on time.
+7. **Bun/workerd**: `makeTransportApp` is platform-neutral but only exercised on Node here.
 
 ## Kernel changes wanted (not made)
 
