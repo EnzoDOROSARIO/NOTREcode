@@ -228,6 +228,35 @@ describe('mao upgrade --check from a packaged bun binary', () => {
           assert.notInclude(fromWrapper.stdout, 'update     ', 'an install it cannot place names no update route')
           assert.notInclude(fromWrapper.stdout, 'release    ', 'and resolves no release')
           assert.deepEqual(yield* Ref.get(fixture.requests), requested, 'the negative control reached the fixture not at all')
+
+          // 5. The recording a person reads (`artifacts/upgrade-binary-check.txt`), from these two runs and no others: the
+          //   proof command in its header, the output verbatim, and the volatile parts as placeholders. Refreshed with
+          //   `MAOCODE_SCREENSHOTS=1`; a normal run compares, so a change in what `mao` prints turns this red.
+          const scrub = (text: string) =>
+            text
+              .split(install)
+              .join('<install>')
+              .split(dist)
+              .join('<dist>')
+              .split(scratch)
+              .join('<scratch>')
+              .split(version)
+              .join('<version>')
+              .split(hostTarget)
+              .join('<asset>')
+          const transcript = [
+            '$ <install>/bin/mao upgrade --check --allow-unsigned   # the compiled release binary, against a release fixture on loopback',
+            scrub(checked.stdout.trimEnd()),
+            '[exit 0]',
+            '',
+            '$ node <dist>/mao.mjs upgrade --check --allow-unsigned   # the negative control: the Node bundle of the same build',
+            scrub(fromWrapper.stdout.trimEnd()),
+            '[exit 0]',
+            '',
+          ].join('\n')
+          const recording = path.join(project, 'apps/cli/artifacts/upgrade-binary-check.txt')
+          if (globalThis.process.env['MAOCODE_SCREENSHOTS'] === '1') yield* fs.writeFileString(recording, transcript)
+          assert.strictEqual(yield* fs.readFileString(recording), transcript, `refresh ${recording} with MAOCODE_SCREENSHOTS=1`)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // One rolldown build, one Bun compile of the bytecode binary, then three boots of it.
