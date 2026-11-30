@@ -679,11 +679,11 @@ export const teamPlugin = definePlugin({
     const peerAdmin = (input: typeof teamPeerAdmin.input.Type) =>
       write(
         Effect.gen(function* () {
-          const who = yield* caller()
+          const installation = yield* peerInstallation()
           const row = yield* teamRow(input.team)
           yield* requireCreator(row)
           const roster = yield* currentRoster(row)
-          yield* TeamAdmin.requireAdmin({ roster, installation: who.installation, action: input.action })
+          yield* TeamAdmin.requireAdmin({ roster, installation, action: input.action })
           const intent = yield* TeamAdmin.intentOf(input.action, input.input)
           switch (intent.action) {
             case 'invite':
