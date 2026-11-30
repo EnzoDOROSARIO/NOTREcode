@@ -65,4 +65,84 @@ describe('fleet lock', () => {
       expect(yield* fs.exists(lock)).toBe(false)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('keeps a lock only a definitive probe may reclaim', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const root = yield* fs.makeTempDirectoryScoped()
+      const shims = path.join(root, 'bin')
+      yield* fs.makeDirectory(shims)
+      const lock = path.join(root, 'host.lock')
+      const pidFile = path.join(lock, 'pid')
+
+      // Captured `ps -p <pid> -o pid=` answers from procps-ng on Linux x86_64: a live row is exit 0 with the pid, a pid
+      // nobody holds is exit 1 with nothing on either stream, and an invocation `ps` refuses is exit 1 with a diagnostic
+      // on stderr. Only the first two say anything about the holder; the last is what another `ps` prints when it does
+      // not support `-o pid=`, so it must keep the lock rather than reclaim a live owner's.
+      const probeWith = <A, E, R>(body: string, mode: number, use: Effect.Effect<A, E, R>) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() => {
+            const before = globalThis.process.env['PATH']
+            globalThis.process.env['PATH'] = `${shims}:${before ?? ''}`
+            return before
+          }),
+          () => fs.writeFileString(path.join(shims, 'ps'), body).pipe(Effect.andThen(fs.chmod(path.join(shims, 'ps'), mode)), Effect.andThen(use)),
+          before =>
+            Effect.sync(() => {
+              if (before === undefined) delete globalThis.process.env['PATH']
+              else globalThis.process.env['PATH'] = before
+            }),
+        )
+      const intruder = { lock, pid: 2, token: 'intruder', isAlive: pidIsAlive }
+      const holderIdentity = (pid: number) => `${pid}\nholder`
+
+      const holderPid = yield* Effect.scoped(
+        Effect.gen(function* () {
+          // A real, scoped holder: it blocks reading its stdin, so it is alive for every assertion below.
+          const holder = yield* spawner.spawn(ChildProcess.make('sh', ['-c', 'read -r line'], { stdin: 'pipe' }))
+          const pid = Number(holder.pid)
+          yield* fs.makeDirectory(lock)
+          yield* fs.writeFileString(pidFile, holderIdentity(pid))
+
+          expect(yield* pidIsAlive(pid)).toBe(true)
+          expect(yield* acquireLock(intruder)).toBeNull()
+          expect(yield* fs.readFileString(pidFile)).toBe(holderIdentity(pid))
+
+          // A `ps` that refuses the invocation answers nothing about the holder: unknown retains the lock it cannot verify.
+          yield* probeWith(
+            `#!/bin/sh\necho 'error: unknown gnu long option' >&2\nexit 1\n`,
+            0o755,
+            Effect.gen(function* () {
+              expect(yield* pidIsAlive(pid)).toBe(true)
+              expect(yield* acquireLock(intruder)).toBeNull()
+              expect(yield* fs.readFileString(pidFile)).toBe(holderIdentity(pid))
+            }),
+          )
+
+          // So does a utility that cannot run at all: a `ps` on PATH that is not executable is a failed probe, not a
+          // dead holder.
+          yield* probeWith(
+            '#!/bin/sh\nexit 0\n',
+            0o644,
+            Effect.gen(function* () {
+              expect(yield* pidIsAlive(pid)).toBe(true)
+              expect(yield* acquireLock(intruder)).toBeNull()
+              expect(yield* fs.readFileString(pidFile)).toBe(holderIdentity(pid))
+            }),
+          )
+          return pid
+        }),
+      )
+
+      // The scoped holder has exited and been reaped, so the probe is definitive and the existing takeover path applies.
+      expect(yield* pidIsAlive(holderPid)).toBe(false)
+      const owner = yield* acquireLock({ lock, pid: 42, token: 'fresh', isAlive: pidIsAlive })
+      expect(owner).not.toBeNull()
+      expect(yield* fs.readFileString(pidFile)).toBe('42\nfresh')
+      yield* owner!.release
+      expect(yield* fs.exists(lock)).toBe(false)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

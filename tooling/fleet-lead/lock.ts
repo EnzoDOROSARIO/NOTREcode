@@ -1,23 +1,49 @@
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const maximumPid = 2 ** 31 - 1
 
+/** What one `ps` probe answered: a row for that pid, POSIX's "no such process", or something we cannot read. */
+type ProbeVerdict = 'alive' | 'dead' | 'unknown'
+
+/**
+ * Read one captured `ps` answer. POSIX defines 0 for "a row matched the list" and 1 for "no process matched it", and
+ * nothing for the rest: a usage error, a missing utility, a signal. A 1 that came with a diagnostic is unknown too,
+ * because a `ps` without `-o pid=` support reports the unusable invocation exactly like an empty list.
+ */
+const classify = (status: number, output: string): ProbeVerdict => {
+  if (status === 0) return /\d/.test(output) ? 'alive' : 'unknown'
+  if (status === 1 && output.trim() === '') return 'dead'
+  return 'unknown'
+}
+
 const probePid = Effect.fn('fleet.probePid')(function* (pid: number) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   // `ps`, not `kill -0`: kill reports a live process owned by another user as a failure too, which would reclaim a lock
-  // its owner still holds.
-  const code = yield* spawner.exitCode(ChildProcess.make('sh', ['-c', 'test -n "$(ps -p "$1" -o pid=)"', 'sh', String(pid)], { stdin: 'ignore' }))
-  return Number(code) === 0
+  // its owner still holds. Invoked directly, and with its status and its output read apart, because a shell substitution
+  // keeps neither: `test -n "$(ps …)"` turns every failure of the utility into "the holder is gone".
+  const answer = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const probe = yield* spawner.spawn(ChildProcess.make('ps', ['-p', String(pid), '-o', 'pid='], { stdin: 'ignore' }))
+      const output = yield* probe.all.pipe(Stream.decodeText(), Stream.mkString)
+      const status = yield* probe.exitCode
+      return { status: Number(status), output }
+    }),
+  )
+  return classify(answer.status, answer.output)
 })
 
 /**
- * The real liveness probe a caller hands to `acquireLock`: ask `ps` for the recorded pid. A pid the probe cannot ask about
- * counts as alive, because reclaiming a lock whose holder might still hold it is the one mistake a lock cannot undo.
+ * The real liveness probe a caller hands to `acquireLock`: ask `ps` for the recorded pid. Only a definitive "no such
+ * process" counts as dead. A pid the probe cannot ask about, or one whose answer this platform makes ambiguous, counts
+ * as alive, because reclaiming a lock whose holder might still hold it is the one mistake a lock cannot undo.
  */
 export const pidIsAlive = (pid: number) => {
   if (!Number.isSafeInteger(pid) || pid < 1 || pid > maximumPid) return Effect.succeed(false)
-  return probePid(pid).pipe(Effect.catch(() => Effect.succeed(true)))
+  return probePid(pid).pipe(
+    Effect.map(verdict => verdict !== 'dead'),
+    Effect.catch(() => Effect.succeed(true)),
+  )
 }
 
 export const acquireLock = <Requirements>(options: {
