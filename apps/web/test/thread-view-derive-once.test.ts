@@ -1,0 +1,22 @@
+import { assert, it } from '@effect/vitest'
+import type { Message } from '@maocode/threads/contracts'
+import { openThread, pendingCall, Recording, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+
+it('derives timeline rows once for each updated model', () => {
+  let iterations = 0
+  const messages: Array<Message> = Array.from({ length: 500 }, (_, seq) => ({
+    id: `m${seq}`, thread: 't1', seq, parts: [{ _tag: 'Text', text: `#${seq}` }],
+    author: { id: 'alice', kind: 'human', installation: null }, onBehalfOf: null, correlationId: `c${seq}`, at: seq,
+  }))
+  Object.defineProperty(messages, Symbol.iterator, { value: function* () { iterations++; yield* Array.prototype.values.call(messages) } })
+  const initial = openThread(ThreadViewPart.init().model, 't1', 'Thread', undefined)
+  const model = { ...initial, messages, busy: true, live: { runId: 'r1', step: 1, text: '', calls: [{ callId: 'c1', operationId: 'test', input: {} }] } }
+  Recording.timeline(model)
+  ThreadViewPart.update(model, { _tag: 'ShowedEarlier' })
+  assert.strictEqual(iterations, 2)
+  const approval = { ...model, approvalCallId: 'c1', toolStatus: { c1: 'approval' as const } }
+  iterations = 0
+  Recording.timeline(approval)
+  assert.isNotNull(pendingCall(approval))
+  assert.strictEqual(iterations, 2)
+})
