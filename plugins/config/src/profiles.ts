@@ -14,7 +14,6 @@ import { ConfigConfirmationRequired, ConfigImportInvalid, ConfigValueInvalid } f
 import { ConfigShare, SecretReferences } from './portable.ts'
 import {
   type ProfileDetail,
-  type ProfileDiffRow,
   type ProfileExport,
   type ProfileList,
   type ProfilePlace,
@@ -24,6 +23,7 @@ import {
   ProfileUnknown,
   type ProfileWritten,
 } from './profile-contracts.ts'
+import type { ProfileDiffRow } from './profile-diff.ts'
 import type { SettingsRegistry } from './registry.ts'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 

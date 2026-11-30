@@ -1,15 +1,8 @@
 import { defineOperation } from '@maocode/kernel'
 import { ActiveProfile, ProfileConfig, ProfileName, ProfileOverlayIncomplete, UserProfileFile } from '@maocode/runtime'
 import { Schema } from 'effect'
-import {
-  Applied,
-  ConfigConfirmationRequired,
-  ConfigImportInvalid,
-  ConfigScopeRefused,
-  ConfigStoreFailure,
-  ConfigValueInvalid,
-  ValueSource,
-} from './contracts.ts'
+import { Applied, ConfigConfirmationRequired, ConfigImportInvalid, ConfigScopeRefused, ConfigStoreFailure, ConfigValueInvalid } from './contracts.ts'
+import { ProfileDiff, ProfileDiffRow } from './profile-diff.ts'
 
 /**
  * Named user profiles as operations (`profiles.*`): one person's settings and plugin switches, layered between the
@@ -98,18 +91,6 @@ export const profilesList = defineOperation({
   error: Errors,
 })
 
-/** One setting a profile sets, against the defaults (or another profile). */
-export const ProfileDiffRow = Schema.Struct({
-  key: Schema.String,
-  plugin: Schema.String,
-  value: Schema.Json,
-  default: Schema.Json,
-  /** What `against` gives for it; the default without `against`. */
-  base: Schema.Json,
-  baseSource: ValueSource,
-})
-export type ProfileDiffRow = typeof ProfileDiffRow.Type
-
 export const ProfileDetail = Schema.Struct({
   name: Schema.String,
   source: ProfileSource,
@@ -145,7 +126,7 @@ export const profilesDiff = defineOperation({
   kind: 'query',
   description: 'What a user profile changes against the defaults, or against another profile (`against`), setting by setting.',
   input: Schema.Struct({ ...NameInput, against: Schema.optionalKey(ProfileName) }),
-  output: Schema.Struct({ name: Schema.String, against: Schema.NullOr(Schema.String), rows: Schema.Array(ProfileDiffRow), count: Schema.Int }),
+  output: ProfileDiff,
   error: Errors,
 })
 

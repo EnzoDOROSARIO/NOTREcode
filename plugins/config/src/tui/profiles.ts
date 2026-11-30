@@ -1,6 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { profilesDiff } from '../profile-contracts.ts'
+import { ProfileDiff } from '../profile-diff.ts'
 
 const ProfileRow = Schema.Struct({
   name: Schema.String,
@@ -60,7 +60,7 @@ const valueText = (value: Schema.Json): string => {
  * it replaces. A profile that changes nothing says so, in as many words.
  */
 const diffText = (output: Schema.Json): string => {
-  const diff = ScreenSpecs.decode(profilesDiff.output, output)
+  const diff = ScreenSpecs.decode(ProfileDiff, output)
   const base = diff.against === null ? 'the defaults' : diff.against
   const head =
     diff.count === 0 ? `${diff.name} against ${base}: no changes` : `${diff.name} against ${base}: ${diff.count} setting${diff.count === 1 ? '' : 's'}`
