@@ -2,7 +2,7 @@ $ mao status
 ! needs setup — run mao setup to pick a model
 
 Installation
-  profile   local
+  mode      local
   home      ~
   project   <root>/project
   who       local (human)

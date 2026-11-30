@@ -229,8 +229,8 @@ describe('batch B6a commands print the same text locally and over --remote-url',
         const remote = yield* mao(dirs, ['status', '--remote-url', parity.url], env)
         assert.isTrue(remote.success, remote.output)
         // The block names the runtime that answered, so a reader of either one knows which installation it is.
-        assert.match(local.stdout, /^ {2}profile +local$/mu)
-        assert.match(remote.stdout, /^ {2}profile +server$/mu)
+        assert.match(local.stdout, /^ {2}mode +local$/mu)
+        assert.match(remote.stdout, /^ {2}mode +server$/mu)
         assert.match(remote.stdout, /^ {2}server +http/mu)
         // The participant is the installation's, not the caller's: both read the same config, so both say `local`.
         assert.match(remote.stdout, /^ {2}who +local \(human\)$/mu)

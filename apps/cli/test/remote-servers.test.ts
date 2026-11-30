@@ -37,7 +37,7 @@ const mao = (dirs: Scratch, args: ReadonlyArray<string>, env: Readonly<Record<st
   runCliIn({ home: dirs.home, project: dirs.project, args, env: { ...clientEnv, ...env } })
 
 const Servers = Schema.fromJsonString(Schema.Struct({ servers: Schema.Array(Schema.Struct({ name: Schema.String, url: Schema.String })) }))
-const Status = Schema.fromJsonString(Schema.Struct({ profile: Schema.String, home: Schema.String, project: Schema.NullOr(Schema.String) }))
+const Status = Schema.fromJsonString(Schema.Struct({ mode: Schema.String, home: Schema.String, project: Schema.NullOr(Schema.String) }))
 
 /** The one-time code `mao web login` prints; the link itself stays out of the logs. */
 const codeIn = (output: string): string => {
@@ -88,7 +88,7 @@ describe('mao servers: pairing a remote serve instead of hand-building a home', 
         assert.isTrue(here.success, here.output)
         const status = Schema.decodeUnknownSync(Status)(here.stdout)
         assert.strictEqual(status.home, server.home)
-        assert.strictEqual(status.profile, 'server')
+        assert.strictEqual(status.mode, 'server')
         const wrongToken = yield* mao(client, ['status', '--remote-url', url, '--json'])
         assert.isFalse(wrongToken.success, 'the client installation token is not the server’s')
         assert.include(wrongToken.failure?.message ?? '', '401')
