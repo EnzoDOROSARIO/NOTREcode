@@ -5,7 +5,10 @@ import { Schema } from 'effect'
 /**
  * The Runs screen (V20, the TUI half of the web's Runs panel): every run `runs.list` holds, newest first, what each one
  * waits on, and Enter on a row reading `runs.timeline` — the journaled steps oldest first, with the reason a failure
- * carries.
+ * carries. `p` pauses a running run and `u` resumes a paused one, `x` pressed twice cancels one.
+ *
+ * Approving is not here: a decision belongs on the approval card the thread shows, the one surface a person answers from,
+ * so a run waiting for an approval names that on its row instead of offering a key that would answer it blind.
  *
  * A screen reads once and re-reads after each action: the TUI's screen contract has no subscription seam, so the live
  * `runs.watch` stays where a view can follow it and this screen shows the state `runs.list` answered when it last loaded.
@@ -37,6 +40,9 @@ const RowKey = Schema.Struct({ runId: Schema.String, state: Schema.String })
 
 /** Each state's one glyph, so a monochrome terminal reads where a run stands from the row itself. */
 const glyphs = { queued: '○', running: '●', waitingApproval: '◐', waiting: '◐', paused: '◐', completed: '✓', failed: '✗', cancelled: '✗' } as const
+
+/** The states nothing drives any more: a settled run takes no pause, no resume and no cancel. */
+const settled = (state: string): boolean => state === 'completed' || state === 'failed' || state === 'cancelled'
 
 /** The row a fresh installation lists instead of an empty screen names no run, so no key can act on it. */
 const NOTHING_RECORDED = 'nothing has run here yet: a message in a thread starts a turn, and that turn opens a run (runs.list prints the same rows)'
@@ -112,7 +118,37 @@ const timelineText = (output: Schema.Json): string => {
   return [head, ...(entries.length === 0 ? ['nothing journaled yet.'] : entries), ...failures].join('\n')
 }
 
-/** Every run of this installation: Enter reads the timeline of the row under the cursor. */
+/** Why this row takes no pause, in the words of the next thing to press or read: never a dead end. */
+const pauseInput = (row: ScreenRow): Schema.Json => {
+  const key = keyOf(row)
+  if (key.state === 'paused') throw new Error('that run is paused already: press u to resume it from its journal, or x twice to cancel it')
+  if (settled(key.state))
+    throw new Error(`that run already settled as ${key.state}: nothing pauses it now; Enter shows what it did, and a new message starts the next run`)
+  if (key.state === 'waiting' || key.state === 'waitingApproval')
+    throw new Error(`that run waits on ${waitingWord(key.state)}: p applies at the next activity boundary, so resume or cancel it instead (u, or x twice)`)
+  return { runId: key.runId }
+}
+
+/** Why this row takes no resume: only a paused run continues from its journal. */
+const resumeInput = (row: ScreenRow): Schema.Json => {
+  const key = keyOf(row)
+  if (key.state === 'paused') return { runId: key.runId }
+  const why = settled(key.state)
+    ? `that run settled as ${key.state}: nothing continues it, and Enter shows what it did`
+    : `that run is ${key.state}, not paused: u resumes a paused run, and p pauses this one first`
+  throw new Error(why)
+}
+
+/** Why this row takes no cancel: a settled run already stopped, and nothing of it is still running. */
+const cancelInput = (row: ScreenRow): Schema.Json => {
+  const key = keyOf(row)
+  if (settled(key.state)) throw new Error(`that run settled as ${key.state} already: nothing of it is still running; Enter shows its timeline`)
+  return { runId: key.runId }
+}
+
+const waitingWord = (state: 'waiting' | 'waitingApproval') => (state === 'waitingApproval' ? 'an approval someone answers on the card' : 'a timer or an event')
+
+/** Every run of this installation: Enter reads its timeline, p and u pause and resume, x twice cancels. */
 const runsScreen: ScreenSpec = {
   id: 'runs',
   title: 'Runs',
@@ -129,6 +165,30 @@ const runsScreen: ScreenSpec = {
       confirm: false,
       after: 'result',
       format: timelineText,
+    },
+    {
+      key: 'p',
+      label: 'Pause',
+      operation: 'runs.pause',
+      input: pauseInput,
+      confirm: false,
+      after: 'reload',
+    },
+    {
+      key: 'u',
+      label: 'Resume',
+      operation: 'runs.resume',
+      input: resumeInput,
+      confirm: false,
+      after: 'reload',
+    },
+    {
+      key: 'x',
+      label: 'Cancel',
+      operation: 'runs.cancel',
+      input: cancelInput,
+      confirm: true,
+      after: 'reload',
     },
   ],
 }
