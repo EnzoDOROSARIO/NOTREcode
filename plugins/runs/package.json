@@ -10,6 +10,7 @@
     "./contracts": "./src/contracts.ts",
     "./scope": "./src/run-scope.ts",
     "./cli/threads": "./src/cli/threads.ts",
+    "./cli/runs": "./src/cli/runs.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
     "./ui/others": "./src/ui/others.ts",
@@ -54,6 +55,24 @@
         "capabilities": [],
         "json": "ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}",
         "complete": "thread"
+      },
+      {
+        "path": [
+          "runs",
+          "watch"
+        ],
+        "alias": "w",
+        "summary": "Follow a run (or every run) from its journal: lifecycle and activity events.",
+        "module": "./cli/runs",
+        "export": "runsWatchCommand",
+        "operations": [
+          "runs.get",
+          "runs.watch"
+        ],
+        "capabilities": [],
+        "json": "JSONL: RunEvent {cursor, runId, at, event}",
+        "complete": "run",
+        "repl": false
       }
     ],
     "tui": [

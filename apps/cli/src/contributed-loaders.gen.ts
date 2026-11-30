@@ -65,6 +65,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['review comment', () => import('@maocode/reviews/cli/review').then(module => module.comment)],
   ['envelopes list', () => import('@maocode/reviews/cli/review').then(module => module.listEnvelopes)],
   ['threads digest', () => import('@maocode/runs/cli/threads').then(module => module.digestThreadCommand)],
+  ['runs watch', () => import('@maocode/runs/cli/runs').then(module => module.runsWatchCommand)],
   ['sessions enable', () => import('@maocode/sessions/cli/sessions').then(module => module.enable)],
   ['skills show', () => import('@maocode/skills/cli/skills').then(module => module.show)],
   ['threads messages', () => import('@maocode/threads/cli/messages').then(module => module.listMessages)],

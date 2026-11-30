@@ -238,26 +238,6 @@ const chat = Command.make(
   },
 ).pipe(described('chat'))
 
-const runs = (generated: Generated) =>
-  Command.make('runs').pipe(
-    described('runs'),
-    generatedCommands.withGenerated(generated, 'runs', [
-      Command.make(
-        'watch',
-        {
-          runId: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Run id; omitted follows every run.')),
-          after: Flag.optional(Flag.Int('after')).pipe(Flag.withDescription('Resume after this cursor (the last `cursor` you saw).')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/runs.ts'),
-            module => module.runs.watch({ runId: Option.getOrUndefined(config.runId), after: Option.getOrUndefined(config.after), target: targetOf(config) }),
-          ),
-      ).pipe(described('runs watch')),
-    ]),
-  )
-
           ...remoteFlags,
         },
         config =>
@@ -1404,7 +1384,6 @@ const builders = [
   ['status', (generated: Generated) => generatedCommands.attach(generated, status)],
   ['ops', (generated: Generated) => generatedCommands.attach(generated, ops)],
   ['chat', (generated: Generated) => generatedCommands.attach(generated, chat)],
-  ['runs', (generated: Generated) => runs(generated)],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
   ['tui', (generated: Generated) => generatedCommands.attach(generated, tui)],
   ['replay', () => replay],

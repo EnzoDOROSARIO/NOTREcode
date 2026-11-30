@@ -304,16 +304,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'runs watch',
-    alias: 'w',
-    summary: 'Follow a run (or every run) from its journal: lifecycle and activity events.',
-    target: ops('runs.watch'),
-    json: 'JSONL: RunEvent {cursor, runId, at, event}',
-    complete: 'run',
-    repl: false,
-    remote: { via: 'remote' },
-  },
-  {
     path: 'server run',
     summary: 'The shared terminal server daemon: one per home, build and secret set, started on demand by the first terminal.',
     target: local('shared server daemon (long-running): one runtime per project, started on first attach'),
