@@ -72,6 +72,13 @@ describe('a tool row keeps its key from the live step to its posted message', ()
     assert.strictEqual(running[0]?.key, keys[1], 'the running step is the second step, not the first')
   })
 
+  it('keeps a live step\'s row when posted step 1 reused its call id', () => {
+    const posted = message(2, [stamp('r1', 1), call('c1'), { _tag: 'ToolResult', callId: 'c1', output: {}, isError: false }])
+    const rows = toolRows(timelineItems(input({ messages: [posted], busy: true, live: liveStep('r1', 2, ['c1']) })))
+    assert.deepStrictEqual(rows.map(row => row.key), ['tool:r1:1:c1', 'tool:r1:2:c1'])
+    assert.strictEqual(rows[1]?.result, undefined)
+  })
+
   it('keeps two runs that reuse a provider call id apart', () => {
     const posted = message(2, [stamp('r2', 1), call('c1')])
     const [settled] = toolRows(timelineItems(input({ messages: [posted], busy: true, live: liveStep('r1', 1, ['c1']) })))

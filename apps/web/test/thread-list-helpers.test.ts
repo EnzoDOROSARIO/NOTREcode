@@ -56,3 +56,7 @@ describe('thread row unread badge', () => {
     expect(ThreadRow.unreadCount(unread, 'thread-3', [])).toBe(0)
   })
 })
+
+it('a root project keeps a visible label', () => {
+  expect(ThreadRow.projectGroups([{ ...threadBy('root', null), project: '/' }], [])[0]?.label).toBe('/')
+})
