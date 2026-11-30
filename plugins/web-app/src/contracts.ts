@@ -195,6 +195,12 @@ export const webApproveAccess = defineOperation({
   }),
   output: Schema.Struct({ request: AccessRequest, participant: WebParticipant }),
   error: WebFailure,
+  /**
+   * Admitting a browser decides who it becomes on this installation, so a paired device needs the owner's
+   * `devices.pair { approve: true }` grant: the relay guard, the WebMCP deny set and the TUI policy read this flag.
+   * `web.denyAccess` grants nothing and stays unflagged.
+   */
+  approval: true,
 })
 
 export const webDenyAccess = defineOperation({
