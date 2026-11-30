@@ -1,6 +1,7 @@
 import type { KeyPress } from '../input/keys.ts'
 import { Text } from '../render/text.ts'
 import type { Field } from './model.ts'
+import { Pastes } from './pastes.ts'
 
 const boundaries = (text: string): ReadonlyArray<number> => {
   const points = [0]
@@ -89,6 +90,9 @@ export const editField = (field: Field, key: KeyPress, options: { readonly multi
     case 'backspace': {
       if (selected !== null) return deleteRange(field, selected.from, selected.to)
       if (caret === 0) return field
+      // A paste chip is one token: backspace removes the marker whole, and the block goes with it.
+      const chip = Pastes.chipAt(text, caret, 'back')
+      if (chip !== undefined) return deleteRange(field, chip.from, chip.to)
       if (parts.ctrl || parts.alt) return deleteRange(field, wordStart(text, caret), caret)
       const from = previousBoundary(text, caret)
       return deleteRange(field, from, caret)
@@ -96,6 +100,8 @@ export const editField = (field: Field, key: KeyPress, options: { readonly multi
     case 'delete': {
       if (selected !== null) return deleteRange(field, selected.from, selected.to)
       if (caret >= text.length) return field
+      const chip = Pastes.chipAt(text, caret, 'forward')
+      if (chip !== undefined) return deleteRange(field, chip.from, chip.to)
       if (parts.ctrl || parts.alt) return deleteRange(field, caret, wordEnd(text, caret))
       return deleteRange(field, caret, nextBoundary(text, caret))
     }
@@ -114,19 +120,24 @@ export const editField = (field: Field, key: KeyPress, options: { readonly multi
     case 'end':
       return parts.shift ? moveTo(field, text.length, true) : moveTo(field, lineEnd(text, caret), false)
     case 'a':
+      // ctrl+a selects the whole field, which typing, backspace and ctrl+u/k then replace; super+a is the same select
+      // all with the caret at its end, as macOS reads it.
       if (!parts.ctrl) return parts.super ? at(text, text.length, 0) : undefined
-      return moveTo(field, lineStart(text, caret), parts.shift)
+      return at(text, 0, text.length)
     case 'e':
       if (!parts.ctrl) return undefined
       return moveTo(field, lineEnd(text, caret), parts.shift)
     case 'u':
       if (!parts.ctrl) return undefined
+      if (selected !== null) return deleteRange(field, selected.from, selected.to)
       return deleteRange(field, lineStart(text, caret), caret)
     case 'k':
       if (!parts.ctrl) return undefined
+      if (selected !== null) return deleteRange(field, selected.from, selected.to)
       return deleteRange(field, caret, lineEnd(text, caret))
     case 'w':
       if (!parts.ctrl) return undefined
+      if (selected !== null) return deleteRange(field, selected.from, selected.to)
       return deleteRange(field, wordStart(text, caret), caret)
     default:
       return undefined

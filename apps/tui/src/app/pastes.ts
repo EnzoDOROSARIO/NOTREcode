@@ -30,6 +30,30 @@ interface ComposerView {
   readonly position: (offset: number) => { readonly row: number; readonly column: number }
 }
 
+/** A marker as it sits in the composer text, so a chip can be found again without the block list. */
+const markerPattern = /\[pasted \d+ lines\]/gu
+
+interface Span {
+  readonly from: number
+  readonly to: number
+}
+
+/**
+ * The chip a caret sits against: a paste block is one token in the draft, so a backspace or a delete that touches its
+ * marker removes the marker whole — half a marker would leave its text behind, since a block survives only by its
+ * marker. `back` is the chip a backspace reaches (the caret at its end, or inside it); `forward` the one a delete
+ * reaches (the caret at its start, or inside it).
+ */
+const chipAt = (text: string, caret: number, direction: 'back' | 'forward'): Span | undefined => {
+  for (const match of text.matchAll(markerPattern)) {
+    const from = match.index
+    const to = from + match[0].length
+    const touched = direction === 'back' ? from < caret && caret <= to : from <= caret && caret < to
+    if (touched) return { from, to }
+  }
+  return undefined
+}
+
 /** A paste longer than this many lines (or characters) collapses; shorter ones stay in the composer as typed. */
 const collapses = (text: string): boolean => text.split('\n').length >= 4 || text.length > 400
 
@@ -162,6 +186,7 @@ const rowAt = (text: string, offset: number, width: number): number => positionO
 export class Pastes {
   static readonly collapses = collapses
   static readonly markerFor = markerFor
+  static readonly chipAt = chipAt
   static readonly expand = expandPastes
   static readonly keep = keepPastes
   static readonly view = composerView
