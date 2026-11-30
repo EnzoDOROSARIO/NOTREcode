@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
-import { setupAssetsPlugin } from '../setup-assets.ts'
+import { setupAssetsPlugin, SetupAssetMap } from '../setup-assets.ts'
 import { decodeEmbeddedSetupAssets, loadSetupAssets } from '../src/commands/setup-bridge-assets.ts'
 import { makeSetupBridge } from '../src/commands/setup-bridge.ts'
 import { setupLinkLines } from '../src/commands/setup-web.ts'
@@ -200,6 +200,40 @@ describe('the setup app a binary carries, and the files it serves', () => {
       const malformed = yield* decodeEmbeddedSetupAssets({ '/index.html': Base64.encode(new TextEncoder().encode('plain, not gzip')) }).pipe(Effect.flip)
       assert.include(malformed.message, 'not a gzip stream')
       assert.include(malformed.hint, 'node apps/cli/build.ts')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  /**
+   * plans/17 DOC3: `mao setup --web --page builder` from an installed `mao` had no page, because only the setup app was
+   * embedded and the builder was read from `docs/site/dist` beside the sources. The build now reads the builder's own
+   * dist into the same map under `/builder/`, so one artifact serves both pages.
+   */
+  it.effect('carries the docs profile builder under /builder, so an install serves it with no checkout', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-setup-collect-' })
+      const app = path.join(root, 'setup', 'dist')
+      const builder = path.join(root, 'site', 'builder')
+      yield* fs.makeDirectory(app, { recursive: true })
+      yield* fs.makeDirectory(builder, { recursive: true })
+      yield* fs.writeFileString(path.join(app, 'index.html'), 'the setup app')
+      yield* fs.writeFileString(path.join(builder, 'index.html'), 'the profile builder')
+
+      const collected = yield* SetupAssetMap.collect({ app, builder })
+      assert.isTrue(Option.isSome(collected))
+      if (Option.isSome(collected)) {
+        const generated = setupAssetsPlugin(collected.value).load('/repo/apps/cli/src/setup-embedded-assets.ts')
+        assert.include(generated ?? '', '"/builder/index.html"', 'the builder page is in the map the binary carries')
+        assert.include(generated ?? '', '"/index.html"', 'and the setup app still is')
+        assert.strictEqual(collected.value.files, 2)
+      }
+
+      // A checkout whose docs site was never built carries no builder: the command keeps its `node --run docs:build` hint.
+      const withoutBuilder = yield* SetupAssetMap.collect({ app, builder: path.join(root, 'site', 'missing') })
+      assert.isTrue(Option.isSome(withoutBuilder))
+      if (Option.isSome(withoutBuilder)) assert.strictEqual(withoutBuilder.value.files, 1)
+      assert.isTrue(Option.isNone(yield* SetupAssetMap.collect({ app: path.join(root, 'setup', 'missing'), builder })))
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

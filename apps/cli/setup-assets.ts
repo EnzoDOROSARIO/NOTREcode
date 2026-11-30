@@ -4,12 +4,15 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { gzip, readAssetFiles } from './src/asset-files.ts'
 
 /**
- * The local setup app (`apps/setup/dist`) as a `mao` artifact carries it: every file gzipped and base64-encoded, so the
- * release binary serves the setup flow with no checkout beside it. `apps/cli/build.ts` inlines this map into
- * `apps/cli/src/setup-embedded-assets.ts`, the placeholder `commands/setup-bridge-assets.ts` reads before the disk.
+ * The local setup app (`apps/setup/dist`) and the docs profile builder (`docs/site/dist/builder`) as a `mao` artifact
+ * carries them: every file gzipped and base64-encoded, so the release binary serves both pages with no checkout beside
+ * it. `apps/cli/build.ts` inlines this map into `apps/cli/src/setup-embedded-assets.ts`, the placeholder
+ * `commands/setup-bridge-assets.ts` reads before the disk.
  *
  * A checkout without `apps/setup` skips this: `mao setup --web` then serves the docs profile builder it always served.
  * Once the app is in the tree its build is required, so a release never ships a binary that answers `GET /` with nothing.
+ * The builder rides under `/builder`, so `mao setup --web --page builder` is a page an install has too; a checkout that
+ * never built the site carries none, and that command keeps its `node --run docs:build` hint.
  */
 
 export interface SetupAssets {
@@ -38,9 +41,13 @@ const readFailure = (error: PlatformError.PlatformError): SetupAssetsFailure =>
     hint: 'Rebuild it with node apps/setup/src/build.ts, then node apps/cli/build.ts, so the binary carries it.',
   })
 
-/** Every regular file under `directory`, gzipped and encoded, keyed by its `/`-prefixed path; none when it is not built. */
+/**
+ * Every regular file under `directory`, gzipped and encoded, keyed by its `/`-prefixed path (`prefix` puts a subtree
+ * where the server asks for it); `none` when it is not built.
+ */
 const readSetupAssets = (options: {
   readonly directory: string
+  readonly prefix?: string
 }): Effect.Effect<Option.Option<SetupAssets>, SetupAssetsFailure, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -51,14 +58,39 @@ const readSetupAssets = (options: {
     for (const [key, bytes] of files) {
       const compressed = yield* gzip(bytes)
       gzipBytes += compressed.byteLength
-      assets[key] = Base64.encode(compressed)
+      assets[`${options.prefix ?? ''}${key}`] = Base64.encode(compressed)
     }
     return Option.some({ assets, files: files.length, gzipBytes })
   })
 
+/** The map one artifact carries, from the two builds it reads. */
+export class SetupAssetMap {
+  /**
+   * The setup app's build, plus the docs profile builder's own build under `/builder`. `none` only when the app is not
+   * built — a checkout without a built site still produces a binary, it just has no builder page.
+   */
+  static collect(options: {
+    readonly app: string
+    readonly builder: string
+  }): Effect.Effect<Option.Option<SetupAssets>, SetupAssetsFailure, FileSystem.FileSystem | Path.Path> {
+    return Effect.gen(function* () {
+      const app = yield* readSetupAssets({ directory: options.app })
+      if (Option.isNone(app)) return Option.none()
+      const builder = yield* readSetupAssets({ directory: options.builder, prefix: '/builder' })
+      if (Option.isNone(builder)) return app
+      return Option.some({
+        assets: { ...app.value.assets, ...builder.value.assets },
+        files: app.value.files + builder.value.files,
+        gzipBytes: app.value.gzipBytes + builder.value.gzipBytes,
+      })
+    })
+  }
+}
+
 /**
- * Build `apps/setup` with its own script (the way `prepareWebAssets` builds the web UI), then read it. No `apps/setup`
- * package in this checkout is not a failure: the setup web command keeps serving the docs profile builder.
+ * Build `apps/setup` with its own script (the way `prepareWebAssets` builds the web UI), then read it and the builder.
+ * No `apps/setup` package in this checkout is not a failure: the setup web command keeps serving the docs profile
+ * builder from the disk.
  */
 export const prepareSetupAssets = (options: {
   readonly root: string
@@ -84,9 +116,10 @@ export const prepareSetupAssets = (options: {
           () => failure('the setup app build failed'),
         ),
       )
-    return yield* readSetupAssets({ directory: path.join(app, 'dist') }).pipe(
-      Effect.filterOrFail(Option.isSome, () => failure('the setup app built nothing: apps/setup/dist is missing or empty')),
-    )
+    return yield* SetupAssetMap.collect({
+      app: path.join(app, 'dist'),
+      builder: path.join(options.root, 'docs', 'site', 'dist', 'builder'),
+    }).pipe(Effect.filterOrFail(Option.isSome, () => failure('the setup app built nothing: apps/setup/dist is missing or empty')))
   })
 
 /** The one module the build replaces: `setup-embedded-assets.ts` exports the placeholder `null`, and this `load` hook
