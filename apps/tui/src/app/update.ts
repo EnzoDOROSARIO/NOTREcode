@@ -309,8 +309,11 @@ const openPicker = (model: Model): Next => {
 const openInbox = (model: Model): Next =>
   model.unavailable.includes('inbox') ? stay(model) : run({ ...model, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
 
-/** The keys, on the page of what is happening now (the same key opens it again, from anywhere). */
-const openHelp = (model: Model): Next => stay({ ...model, overlay: { _tag: 'Help', page: 'current', scroll: 0 } })
+/**
+ * The keys, on the page of what is happening now (the same key opens it again, from anywhere) or on the page of the
+ * screen that asked for them (`KeyHelp.screenPage`).
+ */
+const openHelp = (model: Model, page: HelpPage = 'current'): Next => stay({ ...model, overlay: { _tag: 'Help', page, scroll: 0 } })
 
 /** The action a key runs on the picked row: one printable character, or Enter for the action a screen declares as `return`. */
 const screenActionOf = (spec: ScreenSpec | undefined, key: KeyPress) =>
@@ -741,7 +744,16 @@ const updateHelp = (model: Model, overlay: Extract<Overlay, { _tag: 'Help' }>, k
   const visible = helpRowsVisible(model)
   if (key.id === 'pagedown') return stay({ ...model, overlay: { ...overlay, scroll: overlay.scroll + visible } })
   if (key.id === 'pageup') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll - visible) } })
-  return stay({ ...model, overlay: { _tag: 'None' } })
+  return closeHelp(model, overlay)
+}
+
+/**
+ * Closing the keys: a page a screen asked for puts that screen back on the row it was on, since the question was about
+ * it; every other page puts the thread back, which is where it was asked from.
+ */
+const closeHelp = (model: Model, overlay: Extract<Overlay, { _tag: 'Help' }>): Next => {
+  const place = KeyHelp.screenPlace(overlay.page)
+  return place === null ? stay({ ...model, overlay: { _tag: 'None' } }) : openScreen(model, place.id, place)
 }
 
 const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>, key: KeyPress): Next => {
@@ -751,11 +763,14 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
   // A screen's filter line takes the escape while it is being typed in: a mistyped query is one key from the whole list,
   // and the next escape is the one that closes the screen.
   if (key.id === 'escape' && overlay._tag === 'Screen' && overlay.filtering) return narrowScreen(model, overlay, emptyField, false)
-  // A result opened from a screen goes back to that screen, reloaded where it was; every other overlay just closes.
-  if (key.id === 'escape')
+  // A result or a screen's keys opened from a screen go back to that screen, reloaded where it was; every other overlay
+  // just closes.
+  if (key.id === 'escape') {
+    if (overlay._tag === 'Help') return closeHelp(model, overlay)
     return overlay._tag === 'OpResult' && overlay.screen !== ''
       ? openScreen(model, overlay.screen, overlay.at ?? undefined)
       : stay({ ...model, overlay: { _tag: 'None' } })
+  }
   switch (overlay._tag) {
     case 'Help':
       return updateHelp(model, overlay, key)
@@ -864,6 +879,9 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         }
         if (key.id === 'char' && key.text === '/') return stay({ ...model, overlay: { ...overlay, filtering: true, index: 0, confirming: null } })
       }
+      // `?` asks for this screen's own keys, which its one-line footer can summarize only partly. A press typed into the
+      // filter line is handled above (there it is a character), and an armed action takes it as the cancel any key is.
+      if (key.id === 'char' && key.text === '?' && overlay.confirming === null && !overlay.loading) return openHelp(model, KeyHelp.screenPage(overlay))
       const delta = key.id === 'up' || key.text === 'k' ? -1 : key.id === 'down' || key.text === 'j' ? 1 : 0
       const moved = (index: number, section = overlay.section) => ({
         ...model,
