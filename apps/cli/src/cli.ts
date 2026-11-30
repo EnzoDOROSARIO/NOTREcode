@@ -738,38 +738,6 @@ const secrets = (generated: Generated) =>
     ),
   ).pipe(described('secrets'), generatedCommands.withGenerated(generated, 'secrets', secretVerbs))
 
-const checkpointArgument = Argument.String('checkpoint').pipe(Argument.withDescription('Checkpoint id from `mao checkpoints list`.'))
-
-const checkpoints = (generated: Generated) =>
-  Command.make('checkpoints').pipe(
-    described('checkpoints'),
-    generatedCommands.withGenerated(generated, 'checkpoints', [
-      Command.make(
-        'rewind',
-        {
-          checkpoint: checkpointArgument,
-          files: Flag.Boolean('files').pipe(Flag.withDefault(false), Flag.withDescription('Restore the files only (default: files and conversation).')),
-          conversation: Flag.Boolean('conversation').pipe(
-            Flag.withDefault(false),
-            Flag.withDescription('Fork the thread at the checkpoint only (default: files and conversation).'),
-          ),
-          yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Rewind without asking; required without a terminal.')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/checkpoints.ts'),
-            module =>
-              module.checkpoints.rewind(targetOf(config), {
-                checkpointId: config.checkpoint,
-                files: config.files,
-                conversation: config.conversation,
-                yes: config.yes,
-              }),
-          ),
-      ).pipe(described('checkpoints rewind')),
-    ]),
-  )
 
 const portalLink = Argument.String('link').pipe(
   Argument.withDescription('The `mao-portal:…` link the owner installation printed (`mao portals link <id>` there).'),
@@ -1502,7 +1470,6 @@ const builders = [
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['trust', (generated: Generated) => trust(generated)],
   ['secrets', (generated: Generated) => secrets(generated)],
-  ['checkpoints', (generated: Generated) => checkpoints(generated)],
   ['portals', (generated: Generated) => portals(generated)],
   ['logs', () => logs],
   ['mcp', (generated: Generated) => mcp(generated)],

@@ -569,13 +569,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'checkpoints rewind',
-    summary: 'Restore the files and fork the conversation at a checkpoint (--files / --conversation for one half); asks unless --yes.',
-    target: ops('checkpoints.rewind'),
-    json: 'RewindResult {checkpointId, files, conversation}',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'portals attach',
     summary: 'Serve a portal on this machine over the owner installation’s relay: http://<id>.portal.localhost:<port>, plus the loopback form.',
     target: ops('portals.attach'),

@@ -18,6 +18,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['budgets remove', () => import('@maocode/budgets/cli/budgets').then(module => module.remove)],
   ['budgets override', () => import('@maocode/budgets/cli/budgets').then(module => module.override)],
   ['budgets resume', () => import('@maocode/budgets/cli/budgets').then(module => module.resume)],
+  ['checkpoints rewind', () => import('@maocode/checkpoints/cli/checkpoints').then(module => module.checkpointsRewindCommand)],
   ['compute providers', () => import('@maocode/compute/cli/compute').then(module => module.computeProvidersCommand)],
   ['compute provision', () => import('@maocode/compute/cli/compute').then(module => module.computeProvisionCommand)],
   ['compute list', () => import('@maocode/compute/cli/compute').then(module => module.computeListCommand)],

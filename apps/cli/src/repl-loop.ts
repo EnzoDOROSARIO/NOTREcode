@@ -22,7 +22,7 @@ import { titleOf } from './thread-title.ts'
 import { type ReplCalls, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
 import { emptyUsageLine, usageLine } from '@maocode/observability/usage-lines'
-import { rewindLines } from './rewind-lines.ts'
+import { rewindLines } from '@maocode/checkpoints/rewind-lines'
 
 /**
  * The REPL's loop, over the four call shapes it needs (plans/03-harness.md "Shared kernel for terminal sessions", chunk

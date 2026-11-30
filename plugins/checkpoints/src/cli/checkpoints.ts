@@ -1,0 +1,44 @@
+import { Caller, Confirm, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { Effect, Schema } from 'effect'
+import { checkpointsRewind } from '../contracts.ts'
+import { rewindLines } from '../rewind-lines.ts'
+
+/** Neither flag means both: "undo the turn" is the files and the conversation together. */
+const rewind = (options: { readonly checkpointId: string; readonly files: boolean; readonly conversation: boolean; readonly yes: boolean }) =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const confirm = yield* Confirm
+    const out = yield* Output
+    const both = !options.files && !options.conversation
+    const files = both || options.files
+    const conversation = both || options.conversation
+    const parts = [files ? 'files' : undefined, conversation ? 'conversation' : undefined].filter(part => part !== undefined).join(' and ')
+    const accepted = yield* confirm({
+      yes: options.yes,
+      question: `Rewind the ${parts} to checkpoint ${options.checkpointId}? Files written after it are discarded.`,
+      unattended: {
+        message: `rewinding ${options.checkpointId} discards later work and needs confirmation`,
+        hint: `Re-run with --yes, or look first with \`mao checkpoints diff ${options.checkpointId}\`.`,
+      },
+    })
+    if (!accepted)
+      return yield* failure('rewind cancelled; nothing changed', `\`mao checkpoints diff ${options.checkpointId}\` shows what a rewind would undo.`)
+    const result = yield* caller.invoke(checkpointsRewind, { checkpointId: options.checkpointId, files, conversation, confirm: true })
+    yield* render(
+      result,
+      Effect.forEach(rewindLines(result), line => out.line(line), { discard: true }),
+    )
+  })
+
+export const checkpointsRewindCommand = defineCliCommand({
+  args: Schema.Struct({
+    checkpoint: Schema.String.annotate({ description: 'Checkpoint id from `mao checkpoints list`.' }),
+  }),
+  flags: Schema.Struct({
+    files: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Restore the files only (default: files and conversation).' })),
+    conversation: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fork the thread at the checkpoint only (default: files and conversation).' })),
+    yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Rewind without asking; required without a terminal.' })),
+  }),
+  run: ({ args, flags }) =>
+    rewind({ checkpointId: args.checkpoint, files: flags.files ?? false, conversation: flags.conversation ?? false, yes: flags.yes ?? false }),
+})
