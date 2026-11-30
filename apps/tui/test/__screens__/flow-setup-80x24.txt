@@ -7,7 +7,7 @@
 │ │   ○ Start a first thread                optional · mao chat new "What d… │ │
 │ │   ○ Pick a profile                      optional · mao profiles use <na… │ │
 │ │   ○ Make your own profile               optional · mao profiles create … │ │
-│ │   ○ Add an API-key model account        optional · mao plugins configur… │ │
+│ │   ○ Add an API-key model account        optional · mao accounts add --k… │ │
 │ │   ○ Serve this installation and the we… optional · mao serve · Mint the… │ │
 │ │   ✓ Trust this project                  mao trust · Trust the project s… │ │
 │ │   ✓ Network for isolated plugins        mao plugins enable <id> --grant… │ │
