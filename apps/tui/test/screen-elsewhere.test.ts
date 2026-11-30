@@ -83,10 +83,10 @@ const screenWith = (output: Schema.Json): Model =>
   }).model
 
 describe('the elsewhere screen', () => {
-  it('the /elsewhere name appears on a local install, and on a remote only while it exposes runs.elsewhere', () => {
+  it('the /elsewhere name appears only while the connection offers runs.elsewhere', () => {
     const names = (options: { readonly exposed: boolean; readonly channel?: 'local' | 'remote' }) =>
       Slash.rows({ ...model(options), composer: { text: '/', caret: 1 } }).map(row => row.name)
-    assert.include(names({ exposed: false }), 'elsewhere', 'a local install runs the same plugin as `mao status --peers`')
+    assert.notInclude(names({ exposed: false }), 'elsewhere', 'a local install whose runs plugin is off shows no dead screen')
     assert.include(names({ exposed: true }), 'elsewhere')
     assert.notInclude(names({ exposed: false, channel: 'remote' }), 'elsewhere', 'a remote shows no dead screen')
     assert.include(names({ exposed: true, channel: 'remote' }), 'elsewhere')

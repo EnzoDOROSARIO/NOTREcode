@@ -8,8 +8,8 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
  * for their occupied runs, and a peer that stays silent becomes a row that says so with the hint that unblocks it.
  *
  * The rows group by source, because a person looking for a running turn asks "on which machine" before "which thread",
- * and Enter opens the thread a shared-thread row names. A local install always lists the screen (it runs the same plugin
- * as `mao status --peers`); a remote lists it only while it exposes `runs.elsewhere`.
+ * and Enter opens the thread a shared-thread row names. The screen is listed only while the connection offers its one
+ * read, `runs.elsewhere`: the runs plugin serves it, not the shell that draws the rows.
  */
 
 /** One place something runs: what it is, what it is doing, and how to unblock it when it cannot be asked. */
@@ -81,7 +81,9 @@ export const elsewhereScreen: ScreenSpec = {
   title: 'Elsewhere',
   slash: 'elsewhere',
   load: { operation: 'runs.elsewhere', input: () => ({}) },
-  when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === 'runs.elsewhere'),
+  // Only while the connection offers its one read: a screen whose operation nobody serves is a screen that fails on the
+  // first frame, and `runs.elsewhere` is served by the runs plugin, not by the shell that draws this.
+  when: model => (model.tools ?? []).some(tool => tool.operation === 'runs.elsewhere'),
   rows,
   actions: [
     {
