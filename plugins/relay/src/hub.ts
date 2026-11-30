@@ -11,7 +11,7 @@ import { Base64Url } from 'effect/encoding'
  * public key, and the host signs a fresh challenge. Clients need no account; the channel authenticates them end to end.
  * Everything is bounded: frame size, clients per room, bytes buffered while the host is away, and messages per second.
  */
-export const relayProtocol = 'maocode-relay/1'
+const relayProtocol = 'maocode-relay/1'
 
 export const HostToRelay = Schema.Union([
   /** Answers `Challenge`: the raw Ed25519 public key and its signature over the challenge. */
@@ -21,18 +21,18 @@ export const HostToRelay = Schema.Union([
 ])
 export type HostToRelay = typeof HostToRelay.Type
 
-export const RelayToHost = Schema.Union([
+const RelayToHost = Schema.Union([
   Schema.TaggedStruct('Challenge', { nonce: Schema.String }),
   Schema.TaggedStruct('Ready', {}),
   Schema.TaggedStruct('Open', { client: Schema.String }),
   Schema.TaggedStruct('Data', { client: Schema.String, data: Schema.String }),
   Schema.TaggedStruct('Closed', { client: Schema.String }),
 ])
-export type RelayToHost = typeof RelayToHost.Type
+type RelayToHost = typeof RelayToHost.Type
 
 export const encodeHostFrame = Schema.encodeSync(Schema.fromJsonString(HostToRelay))
-export const decodeHostFrame = Schema.decodeUnknownOption(Schema.fromJsonString(HostToRelay))
-export const encodeRelayFrame = Schema.encodeSync(Schema.fromJsonString(RelayToHost))
+const decodeHostFrame = Schema.decodeUnknownOption(Schema.fromJsonString(HostToRelay))
+const encodeRelayFrame = Schema.encodeSync(Schema.fromJsonString(RelayToHost))
 export const decodeRelayFrame = Schema.decodeUnknownOption(Schema.fromJsonString(RelayToHost))
 
 /** Close codes the relay uses, in the application range so clients can tell them from network drops. */

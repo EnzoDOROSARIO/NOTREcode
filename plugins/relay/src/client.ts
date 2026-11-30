@@ -19,7 +19,7 @@ import type { PairingDoor } from './door.ts'
 import { type PairingLink, parseRelayUrl, relayUrlOf } from './link.ts'
 import { defaultHeadStarts, raceCarriers } from './race.ts'
 
-export { PairingLinks, parseRelayUrl, relayUrlOf, type PairingLink } from './link.ts'
+export { PairingLinks, type PairingLink } from './link.ts'
 export { relayCryptoLayer } from './channel.ts'
 
 /**
