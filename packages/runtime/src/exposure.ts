@@ -370,9 +370,11 @@ export const adminOperations: ReadonlyArray<string> = [
   'thread.pullRequest.open',
   'checkpoints.rewind',
   // Provisioning starts a machine that bills by the hour with the owner's provider credentials, and releasing it destroys
-  // that machine and everything on it. Both are money and machine time: owner only, like the local process controls below.
+  // that machine and everything on it. Forking copies a ready machine into up to 16 more billed ones. All are money and
+  // machine time: owner only, like the local process controls below.
   'compute.provision',
   'compute.release',
+  'compute.fork',
   'processes.start',
   'processes.stop',
   // Restarting a processes built-in process is the same decision as starting or stopping it.
