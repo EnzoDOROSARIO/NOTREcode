@@ -17,7 +17,7 @@ const hintOf = (error: Error): string | undefined => {
 
 /**
  * A run's failure reason, kept to one human line: `ModelError: <message>`, plus the error's hint (where to fix it) so
- * `runs.get`, `mao runs show` and the CLI's `the turn ended failed: …` all name a recovery (golden rule 4).
+ * `runs.get`, `mao runs show` and the CLI's failed-turn error line all name a recovery (golden rule 4).
  */
 export const describe = (error: unknown): string => {
   if (!(error instanceof Error)) return String(error)

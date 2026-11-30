@@ -80,8 +80,17 @@ describe('models from the CLI', () => {
           'Check the secret the acme account references in models.accounts.',
           'the classified hint reaches the rendered failure (golden rule 4)',
         )
-        assert.include(rejected.failure?.message ?? '', 'the turn ended failed', rendered)
-        assert.include(rejected.failure?.hint ?? '', `mao runs show`, 'the retry path is still named')
+        assert.include(rejected.failure?.message ?? '', 'rejected the credentials', rendered)
+        assert.notMatch(rejected.failure?.message ?? '', /^[A-Z][A-Za-z]+Error:/u, 'the tag stays out of the sentence')
+        // The failure is rendered once: the run lines say the state, the error line says the sentence and the one next step.
+        assert.notInclude(rejected.output, 'the turn ended', 'the reason is not spliced into the run line')
+        assert.strictEqual(rendered.split('rejected the credentials').length - 1, 1, `the reason is said once:\n${rendered}`)
+        assert.match(rejected.output, /run [0-9a-f-]{8,}: failed$/mu, 'the run line names the run the hint is about')
+        assert.strictEqual(
+          rejected.failure?.hint,
+          'Check the secret the acme account references in models.accounts.',
+          'the classified hint is the one next step',
+        )
 
         const fresh = yield* scratch
         const missing = yield* runCliIn({

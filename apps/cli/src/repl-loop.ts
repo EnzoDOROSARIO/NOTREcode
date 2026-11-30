@@ -513,7 +513,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             return yield* followElsewhere(run.runId, threadId)
           }
           if (run.state === 'failed') return yield* out.status(`✗ the turn failed: ${run.reason ?? 'no reason recorded'} (mao runs show ${run.runId})`)
-          if (run.state === 'cancelled') return yield* out.status(`■ the turn was cancelled (run ${run.runId})`)
+          if (run.state === 'cancelled') return yield* out.status(`■ the turn was cancelled${run.reason === null ? '' : `: ${run.reason}`} (run ${run.runId})`)
         })
 
       /** Follows a turn and prints it; returns true when the user asked to leave during it. */

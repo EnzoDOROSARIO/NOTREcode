@@ -22,7 +22,8 @@ const diagnosticOf = (event: TurnEvent): string | undefined => {
       return `[compacted: pruned ${event.pruned} tool results]`
     case 'run':
       if (event.state === 'completed' && event.reason === null) return undefined
-      return `[run ${event.state}${event.reason === null ? '' : `: ${event.reason}`}]`
+      // The state alone: every command that renders a turn says the reason once, on the line it ends the turn with.
+      return `[run ${event.state}]`
     case 'run_activity':
       return `[run activity ${event.name} ${event.status}]`
     case 'run_compensation':

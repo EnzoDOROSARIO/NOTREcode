@@ -358,7 +358,7 @@ export const runHeadless = (options: HeadlessOptions) => {
           if (format === 'text') {
             // Nothing streamed the answer (an external agent publishes no deltas), so print it before the run line.
             if (transcript.text() === '' && answer !== '') yield* out.line(answer)
-            yield* out.status(`run ${outcome.run.runId}: ${outcome.run.state}${outcome.run.reason === null ? '' : ` — ${outcome.run.reason}`}`)
+            yield* out.status(`run ${outcome.run.runId}: ${outcome.run.state}`)
           }
           if (failure !== undefined) return yield* failure
           return yield* stateFailure(outcome)
@@ -389,10 +389,15 @@ const stateFailure = (outcome: TurnOutcome) => {
         'not_applied',
       ),
     )
+  // One sentence, one next step: the run line above names the run. A reason can carry the recovery its provider
+  // classified (`ModelError: sentence — hint`); the tag stays out of the sentence and that hint wins over the generic retry.
+  const parts = (run.reason ?? '').split(' — ')
+  const said = (parts[0] ?? '').replace(/^(?:[A-Z][a-z0-9]+){2,}:\s*/u, '').trim()
+  const classified = parts.slice(1).join(' — ').trim()
   return Effect.fail(
     cliErrors.failure(
-      `the turn ended ${run.state}${run.reason === null ? '' : `: ${run.reason}`}`,
-      `Inspect it with \`mao runs show ${run.runId}\`; \`mao ops run runs.retry '{"runId":"${run.runId}"}'\` retries it.`,
+      said.length > 0 ? said : `the turn ended ${run.state}`,
+      classified.length > 0 ? classified : `Run \`mao runs show ${run.runId}\` to see why, or \`mao runs retry ${run.runId}\` to try it again.`,
     ),
   )
 }

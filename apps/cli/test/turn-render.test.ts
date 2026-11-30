@@ -40,7 +40,7 @@ describe('turn rendering', () => {
     }),
   )
 
-  it.live('a failed run and an approval still print; a completed one stays silent, because the command already names it', () =>
+  it.live("a failed run prints its state once and an approval still prints; the failure sentence is the command's to render", () =>
     Effect.gen(function* () {
       const stderr = yield* rendered(
         [
@@ -52,7 +52,9 @@ describe('turn rendering', () => {
       )
       assert.notInclude(stderr, '[run completed]')
       assert.include(stderr, '[approval needed: shell.run: node add.test.js]')
-      assert.include(stderr, '[run failed: boom]')
+      assert.include(stderr, '[run failed]')
+      // One failure, one sentence: the reason is not spliced into the state line on top of the command's error line.
+      assert.notInclude(stderr, 'boom')
     }),
   )
 
@@ -174,7 +176,7 @@ describe('the pending phase of a turn', () => {
         ],
         onATerminal,
       )
-      assert.strictEqual(turn.stderr, `${pendingLine}${erasePendingLine}[run failed: boom]\n`)
+      assert.strictEqual(turn.stderr, `${pendingLine}${erasePendingLine}[run failed]\n`)
     }),
   )
 
