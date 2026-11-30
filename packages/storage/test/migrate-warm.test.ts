@@ -88,4 +88,32 @@ describe('storage migrate', () => {
       }).pipe(Effect.provide(SqliteClient.layer({ filename })))
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('the ledger is created once per client, so a reopened database creates it again', () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      yield* Effect.gen(function* () {
+        const opened = yield* SqlClient.SqlClient
+        yield* migrate({ plugin: 'notes', migrations: notes(opened) })
+        const seen: Array<Seen> = []
+        // The same file, opened again: another client, which knows nothing about the ledger the first one created.
+        const applied = yield* Effect.gen(function* () {
+          const reopened = yield* SqlClient.SqlClient
+          return yield* migrate({ plugin: 'notes', migrations: notes(reopened) }).pipe(
+            Effect.provideService(Statement.CurrentTransformer, watched(reopened, seen)),
+          )
+        }).pipe(Effect.provide(SqliteClient.layer({ filename })))
+        assert.deepStrictEqual(applied, [])
+        assert.deepStrictEqual(
+          seen.map(entry => entry.sql.split(' ').slice(0, 3).join(' ')),
+          ['CREATE TABLE IF', 'SELECT id FROM'],
+          `a client other than the one that created the ledger ran ${seen.map(entry => entry.sql).join('; ') || 'nothing'}`,
+        )
+        assert.isFalse(
+          seen.some(entry => entry.inTransaction),
+          'a migrate with nothing pending still opened a transaction',
+        )
+      }).pipe(Effect.provide(SqliteClient.layer({ filename })))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })
