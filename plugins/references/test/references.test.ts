@@ -192,6 +192,14 @@ describe('references: operations', () => {
           assert.deepInclude(after.references[0], { name: 'upstream', source: `file://${paths.docs}`, ref: 'main', path: clone })
           assert.deepStrictEqual(after.attached, ['upstream'], 'the failed replacement keeps the attachment')
           assert.deepStrictEqual(yield* fs.readDirectory(paths.clones), ['upstream'], 'no staging directory survives a failure')
+          // A directory the user put in the clones folder is never moved or deleted either.
+          yield* fs.makeDirectory(path.join(paths.clones, 'taken'), { recursive: true })
+          yield* fs.writeFileString(path.join(paths.clones, 'taken', 'notes.md'), '# mine\n')
+          const taken = yield* Effect.flip(kernel.invoke(referencesSave, { name: 'taken', source: `file://${paths.docs}`, ref: 'main' }))
+          assert.strictEqual(taken._tag, 'CloneFailed')
+          assert.strictEqual(yield* fs.readFileString(path.join(paths.clones, 'taken', 'notes.md')), '# mine\n')
+          assert.deepStrictEqual(yield* fs.readDirectory(paths.clones).pipe(Effect.map(entries => entries.toSorted())), ['taken', 'upstream'])
+          yield* fs.remove(path.join(paths.clones, 'taken'), { recursive: true, force: true })
           // The next valid save replaces the checkout and removes what it staged.
           yield* kernel.invoke(referencesSave, { name: 'upstream', source: `file://${paths.docs}`, ref: 'main' })
           assert.strictEqual(yield* fs.readFileString(path.join(clone, 'README.md')), '# docs v2\n', 'the replacement is in place')
