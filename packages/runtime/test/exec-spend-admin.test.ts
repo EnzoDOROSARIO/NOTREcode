@@ -7,17 +7,8 @@ import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@maoco
 import { pairingAccept } from '@maocode/pairing/contracts'
 import { relayPair } from '@maocode/relay/contracts'
 import { adminOperations, exposureOf, operationsList, server, toolsExposure } from '../src/index.ts'
+import { grantOf } from '../src/server.ts'
 import { environment, platform, scratch } from './harness.ts'
-
-/**
- * What one credential reaches, as `grantOf` (packages/runtime/src/server.ts) builds it: the expanded `server.expose`,
- * plus the generation's tool ids that `adminOperations` does not subtract. `@tools` is what a paired phone, a relay
- * device and any `server.expose: ['@tools']` client carry.
- */
-const toolsTokenGrant = (expose: ReadonlyArray<string>, tools: ReadonlyArray<string>) => {
-  const admin = new Set(adminOperations)
-  return new Set([...exposureOf(expose), ...tools.filter(operation => !admin.has(operation))])
-}
 
 /**
  * Running commands on this machine, spending money or machine time, and deciding whom this installation pairs with.
@@ -59,7 +50,7 @@ describe('running, spending and pairing this installation away', () => {
   })
 
   it('is never handed to a token that serves @default and @tools, which is how a paired client reaches it', () => {
-    const grant = toolsTokenGrant(['@default', toolsExposure], ownerOnly)
+    const grant = grantOf({ expose: new Set(exposureOf(['@default', toolsExposure])), tools: true, exposedTools: new Set(ownerOnly) })
     assert.deepStrictEqual(
       ownerOnly.filter(operation => grant.has(operation)),
       [],
@@ -68,7 +59,7 @@ describe('running, spending and pairing this installation away', () => {
   })
 
   it('leaves the reads beside them on @tools: listing workers, planning tests, machines and processes stay served', () => {
-    const grant = toolsTokenGrant(['@default', toolsExposure], [...ownerOnly, ...reads])
+    const grant = grantOf({ expose: new Set(exposureOf(['@default', toolsExposure])), tools: true, exposedTools: new Set([...ownerOnly, ...reads]) })
     for (const operation of reads) {
       assert.notInclude(adminOperations, operation, `${operation} reads, so it stays out of adminOperations`)
       assert.isTrue(grant.has(operation), `a @tools token reached ${operation} before this change and still must`)

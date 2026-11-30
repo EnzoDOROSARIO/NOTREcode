@@ -159,7 +159,7 @@ const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
 const admin = new Set(adminOperations)
 
 /** Everything this server serves a caller: the expanded `server.expose`, plus the current generation's tools under `@tools`. */
-const grantOf = (options: { readonly expose: ReadonlySet<string>; readonly tools: boolean; readonly exposedTools: ReadonlySet<string> }) => {
+export const grantOf = (options: { readonly expose: ReadonlySet<string>; readonly tools: boolean; readonly exposedTools: ReadonlySet<string> }) => {
   const granted = new Set(options.expose)
   if (options.tools) for (const id of options.exposedTools) if (!admin.has(id)) granted.add(id)
   return granted
