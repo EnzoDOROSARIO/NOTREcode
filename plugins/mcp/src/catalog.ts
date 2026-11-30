@@ -1,5 +1,5 @@
 import { type AnyOperation, isUnaryOperation, Kernel } from '@maocode/kernel'
-import { Effect, Option, Schema } from 'effect'
+import { Context, Effect, Option, Schema } from 'effect'
 import { type Exposure, type ResourceDescriptor, type ToolDescriptor, type ToolExposure, toolsExposed, type ToolsListInput } from './contracts.ts'
 
 /**
@@ -91,10 +91,17 @@ export const jsonSchemaOf = (codec: Schema.Top): Schema.Json => {
   return schema
 }
 
+/**
+ * Where the catalog reports each tool it describes, so a boot that serves no MCP can prove it described none: a
+ * `Context` service a test provides its own layer for, never a module-level counter.
+ */
+export class ToolDescribes extends Context.Service<ToolDescribes, { readonly describe: (operation: string) => void }>()('maocode/mcp/ToolDescribes') {}
+
 const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
 
-const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefined): ToolDescriptor => {
+const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefined, describes: ToolDescribes['Service'] | undefined): ToolDescriptor => {
   const kind = operation.kind === 'query' ? 'query' : 'mutation'
+  describes?.describe(operation.id)
   return {
     operation: operation.id,
     kind,
@@ -160,12 +167,19 @@ const selectTools = (input: ToolsListInput) =>
     return { entries, resources }
   })
 
-/** `tools.list`: the marked exposures (plus `include`), resolved against the operations this generation serves. */
+/**
+ * `tools.list`: the marked exposures (plus `include`), resolved against the operations this generation serves. Its JSON
+ * Schemas are built here and nowhere earlier: a command that serves no MCP never describes a tool.
+ */
 export const listTools = (input: ToolsListInput) =>
-  Effect.map(selectTools(input), selected => ({
-    tools: selected.entries.map(entry => describeTool(entry.operation, entry.exposure)),
-    resources: selected.resources,
-  }))
+  Effect.gen(function* () {
+    const describes = Option.getOrUndefined(yield* Effect.serviceOption(ToolDescribes))
+    const selected = yield* selectTools(input)
+    return {
+      tools: selected.entries.map(entry => describeTool(entry.operation, entry.exposure, describes)),
+      resources: selected.resources,
+    }
+  })
 
 /** `tools.ids`: the same selection, keeping only the ids: no JSON Schema is built. */
 const listToolIds = (input: ToolsListInput) => Effect.map(selectTools(input), selected => ({ operations: selected.entries.map(entry => entry.operation.id) }))
