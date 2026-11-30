@@ -1,14 +1,6 @@
 {
   "offenders": [
     {
-      "command": "commands/drafts.ts",
-      "plugin": "@maocode/drafts"
-    },
-    {
-      "command": "commands/runs.ts",
-      "plugin": "@maocode/runs"
-    },
-    {
       "command": "commands/tools.ts",
       "plugin": "@maocode/mcp"
     }

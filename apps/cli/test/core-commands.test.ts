@@ -13,7 +13,6 @@ const coreCommands = {
   'chat.ts': 'keep: interactive turn loop (`mao chat`) is a REPL-family entry',
   'completion-scripts.ts': 'keep: installs shell completion',
   'completions.ts': 'keep: shell completion needs the command tree it completes',
-  'drafts.ts': 'moves to plugins/drafts (plugin-first-cli streams batch)',
   'federation.ts': 'moves to plugins/federation (plugin-first-cli federation batch)',
   'guide.ts': 'keep: the guide is help text (`mao guide`)',
   'headless.ts': 'keep: `-p/--print` one-shot turn entry',
@@ -24,10 +23,8 @@ const coreCommands = {
   'ops.ts': 'keep: registry introspection (`mao ops *`)',
   'packs.ts': 'keep: pack management is plugin management',
   'plugins.ts': 'keep: plugin management',
-  'portals.ts': 'moves to plugins/portals (plugin-first-cli workspaces batch)',
   'repl.ts': 'keep: the REPL entry',
   'replay.ts': 'keep: `mao replay` records and plays a session offline, with no kernel reached',
-  'runs.ts': 'moves to plugins/runs (plugin-first-cli streams batch)',
   'secrets.ts': 'keep `mao secrets set` (runtime operation, hidden stdin); `secrets` and `secrets remove` delete in C4',
   'serve-install.ts': 'keep: `mao serve install` writes the service unit',
   'serve-restart.ts':
