@@ -259,7 +259,11 @@ describe('ci lane switch', () => {
       const later = jobs.filter(job => !job.startsWith('changes:'))
       const name = (job: string) => job.slice(0, job.indexOf(':'))
       const ungated = later.filter(job => !/\n {4}if: .*needs\.changes\.outputs\.(selected == 'true'|provider == 'github')/.test(job)).map(name)
-      const unplaced = later.filter(job => !job.includes("\n    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}\n")).map(name)
+      // A job gated on `provider == 'github'` never runs on Sengi or CircleCI, so it may name a GitHub-hosted label itself.
+      const githubOnly = (job: string) => /\n {4}if: needs\.changes\.outputs\.provider == 'github'\n/.test(job)
+      const unplaced = later
+        .filter(job => !githubOnly(job) && !job.includes("\n    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}\n"))
+        .map(name)
       assert.isAbove(jobs.length, 5)
       assert.deepStrictEqual(ungated, [])
       assert.deepStrictEqual(unplaced, [], 'a job reading vars.CI_RUNNER directly waits forever once Sengi is spent')
