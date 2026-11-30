@@ -74,5 +74,8 @@ export const mountScene = async (options: MountSceneOptions): Promise<MountedSce
     }
   }
   options.element.setAttribute('data-scene-mount', 'mounted')
+  // The island's own root, marked so a picture is clipped to the island and not to the page around it: a short island ends
+  // where its content does, and a panel whose phone layout is its own fixed full-screen box keeps exactly that box.
+  options.element.firstElementChild?.setAttribute('data-scene-island', options.scene)
   return { outcome: { _tag: 'rendered' }, unmount: () => Effect.runPromise(Scope.close(scope, Exit.void)) }
 }

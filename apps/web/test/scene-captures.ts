@@ -29,6 +29,23 @@ export const captureFile = (options: { readonly root: string; readonly scene: st
 export const captureLink = (scene: string, viewport: '1280' | '390') => Link.deepLink({ scene, viewport, scheme: captureScheme })
 
 /**
+ * The picture of one scene. At 390 px the island is the picture, so the frame is scrolled into view and the PNG is clipped
+ * to its box: a 295-px island is a 390 × 295 picture, and an island taller than the screen keeps every row instead of
+ * losing the ones below the fold. A 1280 capture is the page — the list and the frame together — unchanged.
+ */
+export const capturePicture = (page: Page, viewport: '1280' | '390') =>
+  Effect.promise(async () => {
+    if (viewport === '1280') return page.screenshot({ animations: 'disabled' })
+    const island = page.locator('#scene-frame [data-scene-island]')
+    await island.scrollIntoViewIfNeeded()
+    const box = await island.boundingBox()
+    if (box === null) throw new Error('the phone page drew no island to clip the picture to')
+    // `fullPage` so a clip taller than the window is the island's whole box: a fixed-position island still clips to itself,
+    // because the clip is applied to the page the browser lays out, not to the part of it the window happens to show.
+    return page.screenshot({ animations: 'disabled', clip: box, fullPage: true })
+  })
+
+/**
  * Waits until the scene's own state is drawn: the loading scene is ready as it reads, every other scene as it answers.
  *
  * A loading scene is a scene whose read never settles, so what it has to show is the island mounted with nothing to

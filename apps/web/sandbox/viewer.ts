@@ -37,11 +37,15 @@ const layout = `<style>
      exactly its box; a 390-px viewport toggled on a wide window keeps the list, and a link naming no scene keeps it too, so
      the page is never a dead end. */
   @media (max-width: 767px) {
-    #viewer[data-viewport="390"]:has(#scene-frame) { display: block; block-size: 100dvh; overflow: hidden; }
+    /* The frame is the phone's screen and the island draws inside it; the picture is clipped to the island itself, so a
+       short one ends where its content does and one taller than the screen keeps every row by scrolling. */
+    body:has(#viewer[data-viewport="390"] #scene-frame) { margin: 0; }
+    #viewer[data-viewport="390"]:has(#scene-frame) { display: block; block-size: auto; min-block-size: 100dvh; overflow: visible; }
     #viewer[data-viewport="390"]:has(#scene-frame) > #viewer-list { display: none; }
-    #viewer[data-viewport="390"]:has(#scene-frame) #scene-panel { padding: 0; }
+    #viewer[data-viewport="390"]:has(#scene-frame) > main { display: block; min-block-size: 0; overflow: visible; }
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-panel { display: block; padding: 0; overflow: visible; }
     #viewer[data-viewport="390"]:has(#scene-frame) #scene-header, #viewer[data-viewport="390"]:has(#scene-frame) #viewer-toolbar { display: none; }
-    #viewer[data-viewport="390"]:has(#scene-frame) #scene-frame { position: fixed; inset-block-start: 0; inset-inline-start: 0; box-sizing: border-box; inline-size: 100vw; block-size: 100dvh; max-inline-size: none; padding: 0; border-width: 0; border-radius: 0; background: none; box-shadow: none; }
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-frame { box-sizing: border-box; position: static; inline-size: 100%; block-size: 100dvh; max-inline-size: none; padding: 0; border-width: 0; border-radius: 0; background: none; box-shadow: none; }
   }
 </style>`
 

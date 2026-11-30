@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
-import { captureFile, captureLink, capturing, captureViewport, captureScheme, sceneReady } from './scene-captures.ts'
+import { captureFile, captureLink, capturing, capturePicture, captureViewport, captureScheme, sceneReady } from './scene-captures.ts'
 import { writeScreenshot } from './screenshot-write.ts'
 
 /**
@@ -130,7 +130,7 @@ describe('the scene captures', () => {
             )
             yield* sceneReady(page, found)
             const file = yield* captureFile({ root, scene: found.id, viewport, scheme: captureScheme })
-            const bytes = yield* Effect.promise(() => page.screenshot({ animations: 'disabled' }))
+            const bytes = yield* capturePicture(page, viewport)
             if (viewport === '390') {
               // The scene root is the frame the viewer draws the island into, and a phone page makes its box the island's.
               const top = yield* Effect.promise(() => page.locator('#scene-frame').evaluate(frame => frame.getBoundingClientRect().top))
@@ -194,9 +194,9 @@ describe('the scene captures', () => {
             )
             yield* sceneReady(page, found)
             // The island the plugin mounted into the frame: its own box is what the picture has to be.
-            const box = yield* Effect.promise(() => page.locator('#scene-frame > :first-child').boundingBox())
-            assert.isNotNull(box, `${found.id}: the page draws the island whose box the picture has to be`)
-            const picture = pictureSize(yield* Effect.promise(() => page.screenshot({ animations: 'disabled' })))
+            const box = yield* Effect.promise(() => page.locator('#scene-frame [data-scene-island]').boundingBox())
+            assert.isNotNull(box, `${found.id}: the page marks the island whose box the picture has to be`)
+            const picture = pictureSize(yield* capturePicture(page, '390'))
             assert.isAtMost(box.y, 1, `${found.id}: the island starts at the picture's top edge, at ${box.y} px from it`)
             assert.isAtMost(Math.abs(picture.width - box.width), 1, `${found.id}: the picture is ${box.width} px wide, the island's own width`)
             assert.isAtMost(
