@@ -176,6 +176,15 @@ const titleOf = (text: string) => {
   return line.length > 60 ? `${line.slice(0, 59)}…` : line
 }
 
+/**
+ * The model whose send is out: the composer it cleared, and the draft it cleared held beside it (`draft-history.ts`), so a
+ * refused send gives the person their prompt back instead of swallowing it. A steer holds nothing: its turn is running.
+ */
+const sending = (model: Model, cleared: Model): Model => ({
+  ...cleared,
+  drafts: DraftHistory.sending(cleared.drafts, { thread: model.selected, text: model.composer.text, caret: model.composer.caret, pastes: model.pastes }),
+})
+
 /** Enter in the composer: a new thread, a new turn on an idle thread, or a steer of the running one. */
 const submit = (model: Model, mode: SteerMode): Next => {
   const typed = Pastes.expand(model.composer.text, model.pastes).trim()
@@ -194,19 +203,25 @@ const submit = (model: Model, mode: SteerMode): Next => {
     timeline: { ...model.timeline, view: TranscriptViewport.latest(model.timeline.view) },
   })
   if (model.selected === null)
-    return run(
-      { ...cleared, notice: 'creating thread' },
-      { _tag: 'CreateThread', title: titleOf(text), text, agent: model.choice.agent, model: model.choice.model },
-    )
+    return run(sending(model, { ...cleared, notice: 'creating thread' }), {
+      _tag: 'CreateThread',
+      title: titleOf(text),
+      text,
+      agent: model.choice.agent,
+      model: model.choice.model,
+    })
   if (model.run !== null && model.run.state !== 'waitingApproval')
     return run(
       { ...cleared, notice: mode === 'now' ? 'steering now' : 'steer queued for the next step' },
       { _tag: 'Steer', runId: model.run.runId, text, mode },
     )
-  return run(
-    { ...cleared, lastRun: null, notice: '' },
-    { _tag: 'SendAndRun', thread: model.selected, text, agent: model.choice.agent, model: model.choice.model },
-  )
+  return run(sending(model, { ...cleared, lastRun: null, notice: '' }), {
+    _tag: 'SendAndRun',
+    thread: model.selected,
+    text,
+    agent: model.choice.agent,
+    model: model.choice.model,
+  })
 }
 
 /** The panes Tab moves through: only the ones the size draws, so focus never lands on a hidden panel. */
@@ -1539,9 +1554,12 @@ const update = (model: Model, msg: Msg): Next => {
         pending: msg.run.pendingApproval === null ? null : { runId: msg.run.runId, key: msg.run.pendingApproval.key, reason: msg.run.pendingApproval.reason },
         focus: msg.run.pendingApproval === null ? model.focus : 'card',
       })
-    case 'RunStarted':
-      if (msg.thread !== model.selected) return stay(model)
-      return stay({ ...model, run: { runId: msg.runId, state: 'queued', step: 0 }, lastRun: null, notice: '' })
+    case 'RunStarted': {
+      // The send landed: the transcript holds the prompt, so the draft the composer cleared is owed to no one.
+      const landed: Model = { ...model, drafts: DraftHistory.landed(model.drafts) }
+      if (msg.thread !== model.selected) return stay(landed)
+      return stay({ ...landed, run: { runId: msg.runId, state: 'queued', step: 0 }, lastRun: null, notice: '' })
+    }
     case 'RunState': {
       if (model.run === null || model.run.runId !== msg.runId) return stay(model)
       if (!TuiModel.isActive(msg.state)) {
@@ -1582,14 +1600,39 @@ const update = (model: Model, msg: Msg): Next => {
     }
     case 'ThreadCreated': {
       const threads = model.threads.some(thread => thread.id === msg.thread.id) ? model.threads : [msg.thread, ...model.threads]
-      return openThread({ ...model, notice: '', threads }, msg.thread.id)
+      // The new thread takes over the slot the prompt was typed in, so a send it still owes the person goes back to the
+      // thread the open composer belongs to (`draft-history.ts`).
+      return openThread({ ...model, notice: '', threads, drafts: DraftHistory.retarget(model.drafts, msg.thread.id) }, msg.thread.id)
     }
     case 'Steered':
       return msg.delivered === 'new-run' && model.run?.runId !== msg.runId
         ? stay({ ...model, run: { runId: msg.runId, state: 'queued', step: 0 }, notice: 'the turn had ended: started a new one' })
         : stay({ ...model, notice: msg.mode === 'now' ? 'steered now' : 'steer queued for the next step' })
-    case 'Failed':
-      return stay({ ...model, error: msg.message, notice: '' })
+    case 'Failed': {
+      const send = model.drafts.inFlight
+      if (send === undefined) return stay({ ...model, error: msg.message, notice: '' })
+      // A refused send gives back exactly what the composer cleared: the text, the caret, the collapsed pastes. The banner
+      // keeps the kernel's hint and names the recovery the restored draft makes possible.
+      const back = { text: send.text, caret: Math.min(send.caret, send.text.length), pastes: send.pastes }
+      const drafts = DraftHistory.landed(model.drafts)
+      // A draft typed into another thread while the send was out keeps its composer: the refused text waits, whole, in the
+      // slot of the thread it was typed in, rather than eating what the person wrote since.
+      if (send.thread !== model.selected || model.composer.text !== '' || model.pastes.length > 0)
+        return stay({
+          ...model,
+          drafts: DraftHistory.keep(drafts, send.thread, back),
+          error: `${msg.message} — your draft waits in the thread you typed it in: switch back to send it again`,
+          notice: '',
+        })
+      return stay({
+        ...model,
+        drafts,
+        composer: { text: back.text, caret: back.caret },
+        pastes: back.pastes,
+        error: `${msg.message} — the draft is back in the composer: press enter to retry`,
+        notice: '',
+      })
+    }
     case 'Unavailable':
       return stay(markUnavailable(model, msg.feature))
     case 'AgentsLoaded':

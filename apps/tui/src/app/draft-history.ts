@@ -31,6 +31,18 @@ export interface HistorySearch {
   readonly index: number
 }
 
+/**
+ * A send the kernel has not answered yet: the composer `submit` cleared, held until the turn starts (the send landed, and
+ * the transcript holds the prompt) or the send fails (the person gets it back, caret and paste blocks included).
+ */
+export interface InFlight {
+  /** The thread it was typed in; `null` is the new-thread slot, which the created thread takes over (`retarget`). */
+  readonly thread: string | null
+  readonly text: string
+  readonly caret: number
+  readonly pastes: ReadonlyArray<PasteBlock>
+}
+
 /** The drafts left behind, most recently left first. `null` is the new-thread slot. */
 export interface Drafts {
   readonly slots: ReadonlyArray<{ readonly thread: string | null; readonly draft: Draft }>
@@ -38,6 +50,8 @@ export interface Drafts {
   readonly walk?: HistoryWalk | undefined
   /** The reverse search over the sent prompts, or absent. */
   readonly search?: HistorySearch | undefined
+  /** The send on its way to the kernel, or absent (`InFlight`). */
+  readonly inFlight?: InFlight | undefined
 }
 
 /** How many threads keep a draft: enough for the threads a session moves between, small enough to stay trivially bounded. */
@@ -49,13 +63,30 @@ const of = (drafts: Drafts, thread: string | null): Draft | undefined => drafts.
 
 /**
  * The same store with one thread's draft replaced: an empty draft drops the thread's slot instead of holding a blank, and
- * the store keeps only the `limit` most recently left threads.
+ * the store keeps only the `limit` most recently left threads. A send on its way to the kernel survives the move: the
+ * thread it was typed in is not the thread the person is looking at, and a refused send still owes them their draft.
  */
 const keep = (drafts: Drafts, thread: string | null, draft: Draft): Drafts => {
   const rest = drafts.slots.filter(slot => slot.thread !== thread)
   const kept = draft.text === '' && draft.pastes.length === 0 ? rest : [{ thread, draft }, ...rest]
-  return { slots: kept.slice(0, limit) }
+  return { slots: kept.slice(0, limit), ...(drafts.inFlight === undefined ? {} : { inFlight: drafts.inFlight }) }
 }
+
+/** The store with a send on its way to the kernel: the composer it cleared, held until the answer (`InFlight`). */
+const sending = (drafts: Drafts, inFlight: InFlight): Drafts => ({ slots: drafts.slots, inFlight })
+
+/** The same store without the send: the turn started, so the transcript holds the prompt and the composer owes nothing. */
+const landed = (drafts: Drafts): Drafts =>
+  drafts.inFlight === undefined
+    ? drafts
+    : {
+        slots: drafts.slots,
+        ...(drafts.walk === undefined ? {} : { walk: drafts.walk }),
+        ...(drafts.search === undefined ? {} : { search: drafts.search }),
+      }
+
+/** The same store with the send's thread renamed: a created thread takes over the new-thread slot it was typed in. */
+const retarget = (drafts: Drafts, thread: string): Drafts => (drafts.inFlight === undefined ? drafts : { ...drafts, inFlight: { ...drafts.inFlight, thread } })
 
 export class DraftHistory {
   static readonly limit = limit
@@ -63,4 +94,7 @@ export class DraftHistory {
   static readonly empty = none
   static readonly of = of
   static readonly keep = keep
+  static readonly sending = sending
+  static readonly landed = landed
+  static readonly retarget = retarget
 }
