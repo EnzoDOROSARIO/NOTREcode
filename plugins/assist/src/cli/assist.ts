@@ -26,13 +26,13 @@ import {
   assistMcpLayer,
   type AssistScope,
   AssistSessions,
-  type AssistSessionSummary,
   type Invite,
   Invites,
   oneLiner,
   ReleaseBaseUrl,
   ReleaseSums,
 } from '../index.ts'
+import type { AssistSessionSummary } from '../sessions.ts'
 
 /**
  * `mao assist`: the helper's side of a help session someone else hosts.
