@@ -70,14 +70,14 @@ const isStreamDelivery = (record: ReplayRecord): record is StreamDelivery => rec
 
 type StreamDelivery = Extract<ReplayRecord, { readonly kind: 'item' | 'end' | 'cancel' }>
 
-export interface ReplayExpectation {
+interface ReplayExpectation {
   /** The next record that is not a boundary, or `undefined` at the archive's end. */
   readonly peek: Effect.Effect<ReplayRecord | undefined>
   /** Records delivered so far, by call id: what a seek resets and a checkpoint must agree with. */
   readonly delivered: Effect.Effect<ReadonlyArray<ReplayRecord>>
 }
 
-export interface ReplayConnectionOptions {
+interface ReplayConnectionOptions {
   /** The sequenced records, in the order the codec validated. */
   readonly records: ReadonlyArray<ReplayRecord>
   /** Who this replay authenticates as: the recorded participant, so a UI's permission checks see the same actor. */
@@ -106,7 +106,7 @@ export interface ReplayConnectionInterface {
 }
 
 /** The archive, read strictly forward: each call consumes its records up to the result or the stream's end. */
-export interface ReplayConnection {
+interface ReplayConnection {
   readonly connection: ReplayConnectionInterface
   readonly expectation: ReplayExpectation
   /** Rewinds to the first record: the player's seek-to-zero (a checkpoint is validated against this). */

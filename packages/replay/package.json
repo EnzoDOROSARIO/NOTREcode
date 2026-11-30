@@ -5,11 +5,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./archive": "./src/archive.ts",
-    "./codec": "./src/codec.ts",
-    "./records": "./src/records.ts",
-    "./scrub": "./src/scrub.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

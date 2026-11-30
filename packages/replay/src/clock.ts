@@ -6,7 +6,7 @@ import { Clock, Deferred, Duration, Effect, Random, Ref, Schema } from 'effect'
  * order (plan 3.1.3). The clock only moves when the player advances it to a record's offset.
  */
 
-export const nanosPerMillis = 1_000_000n
+const nanosPerMillis = 1_000_000n
 
 /** A record asked for time before the offset the clock already reached: the archive's order is not the capture's. */
 class ReplayOutOfOrder extends Schema.TaggedError<ReplayOutOfOrder>()('ReplayOutOfOrder', {
@@ -15,7 +15,7 @@ class ReplayOutOfOrder extends Schema.TaggedError<ReplayOutOfOrder>()('ReplayOut
   hint: Schema.String,
 }) {}
 
-export interface VirtualClock {
+interface VirtualClock {
   /** The current virtual offset from the manifest's origin, in nanoseconds. */
   readonly nowNanos: Effect.Effect<bigint>
   /** Moves the clock to `offsetNanos`; the same offset again is a tie, kept in seq order. */
@@ -48,7 +48,7 @@ const clockOf = (options: {
   }
 }
 
-export interface VirtualClockOptions {
+interface VirtualClockOptions {
   readonly wallOriginMillis: number
   readonly monotonicOriginNanos: number
 }

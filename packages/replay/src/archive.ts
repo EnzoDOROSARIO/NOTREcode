@@ -33,7 +33,7 @@ export class ReplayLimitExceeded extends Data.TaggedError('ReplayLimitExceeded')
 export class ReplayWriteFailed extends Data.TaggedError('ReplayWriteFailed')<{ readonly message: string }> {}
 
 /** A whole capture, as a reader sees it: the manifest, the records in order, what was lost, and the footer. */
-export interface ReplayStream {
+interface ReplayStream {
   readonly manifest: ReplayManifest
   readonly records: ReadonlyArray<ReplayRecord>
   readonly gaps: ReadonlyArray<CaptureGap>
@@ -41,7 +41,7 @@ export interface ReplayStream {
 }
 
 /** A capture's own definition: the manifest it will write and the projector registry it may record through. */
-export interface CaptureDefinition {
+interface CaptureDefinition {
   readonly manifest: ReplayManifest
   readonly projectors: ReplayProjectors
   /** A gap the caller found before the first record: a surface that could not project its own input. */
@@ -153,7 +153,7 @@ export const startCapture = (definition: CaptureDefinition, limits: ReplayLimits
       records: Effect.sync(() => state.records),
       gaps: Effect.sync(() => state.gaps),
       finish: options =>
-        ReplayArchive.finishStream({
+        finishStreamOf({
           manifest,
           records: state.records,
           gaps: state.gaps,
@@ -164,15 +164,13 @@ export const startCapture = (definition: CaptureDefinition, limits: ReplayLimits
   })
 
 /** The prefix a crashed capture leaves behind: no footer, so a reader treats it as incomplete, never as a real archive. */
-export interface RecoveredCapture {
+interface RecoveredCapture {
   readonly manifest: ReplayManifest
   readonly records: ReadonlyArray<ReplayRecord>
   readonly lastOffsetNanos: number
 }
 
-export type RecoveryOutcome =
-  | { readonly kind: 'recovered'; readonly capture: RecoveredCapture }
-  | { readonly kind: 'unrecoverable'; readonly error: ReplayMalformed }
+type RecoveryOutcome = { readonly kind: 'recovered'; readonly capture: RecoveredCapture } | { readonly kind: 'unrecoverable'; readonly error: ReplayMalformed }
 
 const unrecoverable = (reason: string): RecoveryOutcome => ({
   kind: 'unrecoverable',
@@ -216,6 +214,3 @@ export const recoverArchive = (source: string): Effect.Effect<RecoveryOutcome> =
 function isReplayRecordOf(line: ReplayLine): line is ReplayRecord {
   return line.kind !== 'manifest' && line.kind !== 'footer'
 }
-
-/** The archive's helpers that read, re-check and finish: the entries a surface calls are still named exports above. */
-export const ReplayArchive = { finishStream: finishStreamOf, isReplayRecord: isReplayRecordOf }

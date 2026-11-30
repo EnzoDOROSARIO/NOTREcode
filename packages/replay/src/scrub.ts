@@ -24,7 +24,7 @@ export interface CaptureGap {
   readonly reason: 'no-projector' | 'not-recordable'
 }
 
-export type ProjectionOutcome =
+type ProjectionOutcome =
   | { readonly kind: 'projected'; readonly value: Schema.Json; readonly dropped: ReadonlyArray<string> }
   | { readonly kind: 'gap'; readonly gap: CaptureGap }
 
