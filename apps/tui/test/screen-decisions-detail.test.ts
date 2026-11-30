@@ -143,11 +143,19 @@ describe('the decisions screen’s details page', () => {
         assert.deepStrictEqual(yield* Ref.get(calls), [{ operation: 'decisions.recent', input: { limit: 50 } }])
         yield* record('overview', listed)
 
-        // Enter reads the same verdicts as full text: the operation, the contribution, the whole reason, the ids.
+        // Enter reads the whole ring, and it opens on the row it was pressed on: `j` picks the ask, so the page starts
+        // with that verdict and the rest of the ring follows it under a divider.
+        yield* term.type('j')
         yield* term.press('return')
-        const details = yield* frameMatching(frames, seen => inResult(seen) && seen.text.includes('correlation id: c-6-refusal'), 'the details page')
-        assert.include(details.text, 'deny · fixture.publish', 'each entry names the verdict and the operation')
-        assert.include(details.text, 'contribution: guard-fixture/no-agent-publish', 'and the contribution that gave it')
+        const details = yield* frameMatching(frames, seen => inResult(seen) && seen.text.includes('correlation id: c-7-ask'), 'the details page')
+        assert.include(details.text, '? ask · fixture.spend', 'the page opens on the verdict Enter was pressed on')
+        assert.isBelow(
+          details.text.indexOf('ask · fixture.spend'),
+          details.text.indexOf('deny · fixture.publish'),
+          'the picked verdict comes first, the rest of the ring after it',
+        )
+        assert.include(details.text, 'the rest of the ring', 'a divider names what follows the picked entry')
+        assert.include(details.text, 'contribution: guard-fixture/no-agent-publish', 'and the ring still holds every verdict it read')
         assert.include(details.text, 'correlation id: c-6-refusal', 'the id the call was recorded with, not a new one')
         assert.include(details.text, 'paste the output back', 'the tail of a long refusal is readable, not cut at the row width')
         assert.notInclude(details.text, '…', 'a wrapped reason is drawn whole, with nothing elided')

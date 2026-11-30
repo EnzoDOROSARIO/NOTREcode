@@ -109,9 +109,9 @@ const ListInput = Schema.Struct({
  * The store's own order: narrow by the term, then keep the newest `limit` rows. The failing turn is the oldest of 51, so
  * only a store that narrows before it limits returns it at all.
  */
-const listed = (input: Schema.Json): ReadonlyArray<TraceSummary> => {
+const listed = (store: ReadonlyArray<TraceSummary>, input: Schema.Json): ReadonlyArray<TraceSummary> => {
   const { limit = 50, errors = false, operation } = Schema.decodeUnknownSync(ListInput)(input)
-  return [...traces]
+  return [...store]
     .sort((left, right) => right.startedAt - left.startedAt)
     .filter(trace => !errors || trace.errors > 0)
     .filter(trace => operation === undefined || trace.operationId === operation)
@@ -119,7 +119,7 @@ const listed = (input: Schema.Json): ReadonlyArray<TraceSummary> => {
 }
 
 /** The real contracts, answered from the samples above, recording what the TUI really sent. */
-const storeFixture = (calls: Ref.Ref<ReadonlyArray<Call>>) => {
+const storeFixture = (calls: Ref.Ref<ReadonlyArray<Call>>, store: ReadonlyArray<TraceSummary> = traces) => {
   const record = (operation: string, input: Schema.Json) => Ref.update(calls, all => [...all, { operation, input }])
   return definePlugin({
     id: 'traces-fixture',
@@ -128,7 +128,7 @@ const storeFixture = (calls: Ref.Ref<ReadonlyArray<Call>>) => {
     setup: Effect.succeed([
       contribute(tracesList).impl({
         name: 'traces-fixture',
-        run: input => Effect.andThen(record('traces.list', input), Effect.succeed({ traces: listed(input) })),
+        run: input => Effect.andThen(record('traces.list', input), Effect.succeed({ traces: listed(store, input) })),
       }),
       contribute(tracesGet).impl({
         name: 'traces-fixture',
@@ -258,6 +258,75 @@ describe('the traces screen’s error filter', () => {
 
         yield* term.press('escape', 'escape', 'escape')
         yield* term.press('ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    // Boots a runtime with SQLite and runs the TUI's real loop: about 4 s here, more when the machine is loaded.
+    30_000,
+  )
+
+  // A store whose fifty traces all finished ok: `/errors` narrowed every one of them away, and the row says exactly that.
+  // Reading an empty narrowing as a typo sent a person hunting for the spelling of the word they had typed right.
+  live(
+    'a store with no failure says so on `/errors`, and only an unfinished term names the one that works',
+    () =>
+      Effect.gen(function* () {
+        const calls = yield* Ref.make<ReadonlyArray<Call>>([])
+        const healthy: ReadonlyArray<TraceSummary> = Array.from({ length: 50 }, (_, index) => cleanRead(index))
+        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
+        const connection = localConnection({
+          home,
+          project: null,
+          capabilities: ['models', 'agent-loop'],
+          scripted: [{ text: ['Ready.'] }],
+          plugins: [storeFixture(calls, healthy)],
+        })
+        yield* Effect.addFinalizer(() => connection.close)
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+        yield* frameMatching(frames, seen => seen.model.connection === 'ready', 'the ready connection')
+
+        yield* term.type('/traces')
+        yield* term.press('return')
+        const listedAll = yield* frameMatching(frames, seen => inScreen(seen) && screenRows(seen) === 50, 'the fifty stored reads')
+        assert.notInclude(listedAll.text, '✗', 'every stored trace finished ok')
+
+        // A term still being typed narrows nothing the screen knows, and the row names the term that does.
+        yield* term.type('/')
+        yield* frameMatching(frames, filtering, 'the filter line open')
+        yield* term.type('err')
+        const partial = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && screenRows(seen) === 1 && seen.text.includes('only `errors` narrows'),
+          'the unfinished term’s row',
+        )
+        assert.include(partial.text, 'nothing matched:', 'an unfinished term is not a narrowing yet')
+        yield* record('partial', partial)
+
+        // The term the screen knows, on a store with nothing to narrow to: the empty answer is the fact, not a miss.
+        yield* term.type('ors')
+        const noFailure = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && screenRows(seen) === 1 && seen.text.includes('no failed trace'),
+          'the healthy store’s answer',
+        )
+        assert.include(noFailure.text, 'no failed trace in the store', 'an empty narrowing says the store kept no failure')
+        assert.include(noFailure.text, 'esc shows all', 'and the row keeps the way back to every trace, uncut by the width')
+        assert.notInclude(noFailure.text, 'only `errors` narrows', 'the term the screen knows is never read as a typo')
+        assert.notInclude(noFailure.text, 'nothing matched:', 'and never as a miss')
+        assert.notInclude(noFailure.text, 'op threads.list', 'the clean traces do not stand in for the ones narrowed away')
+        assert.deepStrictEqual((yield* Ref.get(calls)).at(-1), { operation: 'traces.list', input: { limit: 50, errors: true } })
+        yield* record('no-failure', noFailure)
+
+        // Esc clears the line, and the load's own rows come back.
+        yield* term.press('escape')
+        yield* frameMatching(frames, seen => inScreen(seen) && !filtering(seen) && screenRows(seen) === 50, 'the unfiltered list again')
+
+        yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
       }),
     // Boots a runtime with SQLite and runs the TUI's real loop: about 4 s here, more when the machine is loaded.
