@@ -8,7 +8,7 @@ import { connect } from '../src/client.ts'
 import { echo, flood, hubCeiling, pending, pendingCeiling, shared, streamWindow, token } from './fixtures/runtimes/app.ts'
 
 /**
- * plans/17 P3 and TX2: `makeTransportApp` answers on Bun and in workerd, and its flow control holds there too.
+ * plans/17 P3 and TX1: `makeTransportApp` answers on Bun and in workerd, and its flow control holds there too.
  *
  * One runtime per test, each booted as its own process: the fixture on Bun (`bun run`), and the same fixture bundled for
  * workerd and started by wrangler in local mode. The test dials the address the runtime reports, so nothing here runs in
@@ -179,7 +179,7 @@ const exercise = (runtime: Runtime) =>
     assert.strictEqual(answered.status, 200)
     assert.deepStrictEqual(yield* Schema.decodeUnknownEffect(Echoed)(answered.json), { text: 'hello', runtime: runtime.name })
 
-    // TX2 on a read the transport serves itself: while the consumer is stalled, the server waits instead of reading on.
+    // TX1 on a read the transport serves itself: while the consumer is stalled, the server waits instead of reading on.
     const stalledRead = yield* stallAfterFirst(runtime, flood, 2000)
     const stalled = yield* settled(runtime.origin, 'flood')
     assert.isAtMost(stalled.pulled, pendingCeiling, `${runtime.name}: a stalled reader keeps the server inside its window`)
@@ -193,7 +193,7 @@ const exercise = (runtime: Runtime) =>
     )
     assert.isAbove((yield* readPending(runtime.origin, 'flood')).pulled, pendingCeiling, `${runtime.name}: the source resumed`)
 
-    // TX2 through the shared stream hub: one stalled subscriber must not make the transport buffer the feed for it.
+    // TX1 through the shared stream hub: one stalled subscriber must not make the transport buffer the feed for it.
     const sharedRead = yield* stallAfterFirst(runtime, shared, 2000)
     const hub = yield* settled(runtime.origin, 'shared')
     assert.isAtMost(hub.pulled, hubCeiling, `${runtime.name}: the hub stops reading a feed nobody is consuming`)

@@ -204,8 +204,9 @@ services (a local test server, a self-hosted service); `ttlSeconds` (default 864
 undelivered message. The key resolves per send, so a rotated secret takes effect without a restart.
 
 With it configured the `web-push` plugin joins the plan: Settings › Notifications gets a per-device switch
-(`plugins/inbox/ui/push.js`, served and contributed by the runtime's inbox entry, so this package stays free of a
-layout dependency), `push.*` exists on every channel, and the inbox's delivery tap sends an item whose route names
+(`src/ui/push.ts`, an Effect UI island that `src/ui-metadata.ts` contributes as a `SlotItem` with
+`source: { _tag: 'Island', module: '@maocode/inbox/ui/push' }`, so this package stays free of a layout dependency),
+`push.*` exists on every channel, and the inbox's delivery tap sends an item whose route names
 `push`:
 
 1. **The endpoint allowlist is an SSRF guard.** A subscription's endpoint is an outbound POST target, so only `https` to

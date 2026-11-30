@@ -1,6 +1,6 @@
 ---
 name: migrate-dsh-plugin
-description: Port a DSH/Cordis plugin (plugins/@dshfiles/*) to a maocode plugin — map Cordis services, events, hooks and interceptors, dshx tools/settings/APIs, Host spans and client UI onto kernel operations, contributions, config Schemas, storage tables and Foldkit Bundles, then prove it with tests. Use when loading an existing DSH plugin unmodified is not possible, when a dshfiles plugin must be ported, or when deciding between adopt, port and fork.
+description: Port a DSH/Cordis plugin (plugins/@dshfiles/*) to a maocode plugin — map Cordis services, events, hooks and interceptors, dshx tools/settings/APIs, Host spans and client UI onto kernel operations, contributions, config Schemas, storage tables and Effect UI islands, then prove it with tests. Use when loading an existing DSH plugin unmodified is not possible, when a dshfiles plugin must be ported, or when deciding between adopt, port and fork.
 ---
 
 # Migrate a DSH plugin to maocode
@@ -8,9 +8,9 @@ description: Port a DSH/Cordis plugin (plugins/@dshfiles/*) to a maocode plugin 
 DSH plugins are Cordis plugins: services injected by name, events emitted and intercepted, dshx contributions (tools,
 settings, APIs) registered into official registries, a React client half placed in slots. maocode has no Cordis: business
 behavior is an **operation** in the kernel, extended by **contributions** in fixed phases, contracted with **Effect
-Schema**, configured by a decoded **config Schema**, persisted through `@maocode/storage-sqlite`, and displayed by a
-**Foldkit Bundle**. The migration is a re-target, not a copy: port the behavior and its tests, keep provenance, drop the
-plumbing Cordis/dshx owned.
+Schema**, configured by a decoded **config Schema**, persisted through `@maocode/storage-sqlite`, and displayed by an
+**Effect UI island** (`src/ui/<feature>.ts`, contributed as data from `src/ui-metadata.ts`). The migration is a re-target,
+not a copy: port the behavior and its tests, keep provenance, drop the plumbing Cordis/dshx owned.
 
 Read [references/concept-map.md](references/concept-map.md) for the expanded mapping with source evidence, and
 [references/worklog-prompt-stash.md](references/worklog-prompt-stash.md) for a migration that was actually done with this
@@ -37,7 +37,7 @@ skill (what was missing, and what to copy).
 | maocode plugin examples        | `plugins/{threads,memory,instructions,observability,runs,agent-loop}/` (contracts + plugin + store + tests)  |
 | Storage, config, composition   | `plugins/storage-sqlite/src/index.ts`, `packages/runtime/src/{builtins,config}.ts`                           |
 | Agents get operations as tools | `plugins/agent-loop/src/tools.ts` (`toolNameOf`, JSON Schema of the input, no streaming operations)          |
-| UI contributions               | `apps/web/src/web/{main.ts,views/*.ts}` (Foldkit `Bundle`, `Surface`, `Subscription`, `Command`)             |
+| UI contributions               | `plugins/<name>/src/{ui-metadata.ts,ui/<feature>.ts}` (a `SlotItem` whose `source` is `{ _tag: 'Island', module: '@maocode/<name>/ui/<feature>' }`, then a `@effect/ui` component); shell: `apps/web/src/web/shell/root.ts` |
 | Plans that decide the shape    | `plans/01-operations.md`, `plans/02-kernel-plugins.md`, `plans/03-harness.md`                                |
 
 ## The mapping rule
@@ -53,7 +53,8 @@ Every DSH/dshx contribution is one of:
 5. **Infrastructure the entry point owns** (secrets, SQL, file system, usage store) → a `Context.Service` requirement of
    `setup`, provided once at the entry point; never a Cordis `inject` by name.
 6. **Telemetry** → `Effect.withSpan` on the unit of work (or an `observe` contribution), typed fields and counts only.
-7. **UI** → a Foldkit Bundle placed by the shell; no React, no slot registry.
+7. **UI** → an Effect UI island (`src/ui/<feature>.ts`, a `@effect/ui` `Html.component(...).make` with `IslandEvents`),
+   contributed as one `SlotItem` from `src/ui-metadata.ts` and placed by the shell; no React, no client registry of its own.
 
 ## Concept map (summary; full table with sources in references/concept-map.md)
 
@@ -76,7 +77,7 @@ Every DSH/dshx contribution is one of:
 | `cordis.patch.yml` (disable/insert rows)                                                                                          | Composition as data: enable/disable via `builtins` (runtime) or plugin files; order by bands, never by manifest order                                                                                                              |
 | `dshx.config.ts` host/client entries, `dist/`, `dshx.features.json`                                                               | One TS package (`exports: "."`, `"./contracts"`), no build step (Node 24 runs `.ts`), vitest for tests                                                                                                                             |
 | `native-fork.json` + vendored `src/native`                                                                                        | Port the delta onto maocode contracts; never vendor native source (see `fork-policy.json` in dshfiles for why)                                                                                                                     |
-| React client (Slots, locales, composer actions, XState side-chat machines)                                                        | Foldkit `Bundle.compose`/`withChild` + validated `Surface` + `Subscription`/`Command`; XState v6 for client machines; phone-first (390 px, 44 px targets)                                                                          |
+| React client (Slots, locales, composer actions, XState side-chat machines)                                                        | An Effect UI island: `src/ui/<feature>.ts` exports a `@effect/ui` component and `IslandEvents`, `src/ui-metadata.ts` contributes it as a `SlotItem` (`source: { _tag: 'Island', module: '@maocode/<name>/ui/<feature>' }`); XState v6 for client machines; phone-first (390 px, 44 px targets) |
 | Session projections / Conversation Definitions (e.g. turn-summary)                                                                | A query operation over stored messages/turn data (or a subscription); no projection registry                                                                                                                                       |
 | `sessions.fork` (btw)                                                                                                             | A `threads.fork`-style operation the plan does not have yet: add the operation rather than forking a plugin                                                                                                                        |
 
@@ -119,7 +120,8 @@ Every DSH/dshx contribution is one of:
 
 ## Checklist
 
-- [ ] Host logic separated from client UI; the client half is either a Foldkit Bundle or explicitly "not migrated".
+- [ ] Host logic separated from client UI; the client half is either an Effect UI island (`src/ui/<feature>.ts` +
+      `src/ui-metadata.ts`) or explicitly "not migrated".
 - [ ] Every DSH `ctx.on`/hook is an `admit`/`prepare`/`around`/`finalize`/`observe` contribution, or a query.
 - [ ] No Cordis service name, event name or load-order assumption survives in the port.
 - [ ] Operation ids are domain-named; kinds match (mutation writes, query reads, subscription only for live data).
@@ -191,7 +193,7 @@ These were missing here when `plugins/prompt-stash` was migrated; the walkthroug
 4. **No guidance on migrating client-owned server state** (dshx clients minted prompt ids/revisions and timestamps).
    Decision recorded: the operation owns ids, revisions and `updatedAt`; the library revision is persisted.
 5. **No mapping for `sessionProjections`/Conversation Definitions** (`turn-summary`) or for `sessions.fork` (`btw`): a
-   projection becomes a query/fold; a fork needs a new operation, and the Foldkit turn-footer seam does not exist yet.
+   projection becomes a query/fold; a fork needs a new operation, and the turn-footer seam does not exist yet.
 6. **No mapping for dshx tool names** (`method({ tool: { name } })`): maocode derives tool names from operation ids; do
    not preserve the old tool name.
 7. **No rule for the error-vs-outcome split** (conflict/limit as outcomes, failures as typed errors); added pitfall 13.
@@ -206,9 +208,12 @@ Found while porting `policies`, `references` and `agent-plan` ([plans/22-dsh-por
 10. **`HostPrompt.context` / system-prompt sections** become a `finalize` on `instructions.resolve` that appends one
     document. The thread comes from `CurrentInvocation.scope.thread`; the agent loop resolves instructions in the
     thread's scope for that reason.
-11. **A client half that loads data** is a `ui/*.js` module: `init` returns `[state, [api.Command.define(...)(args)]]`
-    and the Command calls `api.invoke`; test it by loading the module through `PluginUi.registerContributions` and
-    running the Commands' `effect`.
+11. **A client half that loads data** is an Effect UI island, not a page module: `src/ui/<feature>.ts` exports a
+    `@effect/ui` component (`Html.component({ name, model, message, events: IslandEvents }).make`) and
+    `src/ui-metadata.ts` contributes it as a `SlotItem` whose `source` is `{ _tag: 'Island', module:
+    '@maocode/<name>/ui/<feature>' }`; the component's `Command.define` calls `KernelClient.invoke`. Test it as a
+    component over real Html scenes (`@effect/ui/html/testing`, `Locator`) plus one assertion on the metadata the plugin
+    contributes — no module loader, no mocks (`plugins/inbox/test/push-ui.effect.test.ts`).
 12. **Do not name an input field `input`** (or `json`, `yes`, `help`…): `--input` is the generated CLI's reserved flag for
     the whole JSON input (`apps/cli/src/exposed/plan.ts` `reserved`), so the field becomes `--input-value`; upstream's
     `arguments` is a better name anyway.
