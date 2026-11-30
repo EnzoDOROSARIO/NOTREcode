@@ -1,6 +1,7 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
-import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
+import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio, Terminal } from 'effect'
 import { CliVersion } from '@maocode/cli-plugin'
+import { Host } from '@maocode/host'
 import { type AliasTable, type CommandAlias, commandAliases, type ShortcutConfig } from './command-aliases.ts'
 import { type CommandEntry, commandEntry, commandGroups, commandTable, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
@@ -1385,6 +1386,10 @@ const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
  * `mao tui`, thin when a shared server may serve this project and in-process otherwise: the same fallback the REPL has.
  * `runThinTui` answers `false` for `cli.sharedServer off`, a missing daemon under `attach`, or a `--url` that is a plain
  * `mao serve`; every other failure is a hint, never a silent boot of a second runtime.
+ *
+ * The frame a previous session left is painted first (`@maocode/tui/first-paint`: one file read, one paint, none of the
+ * TUI's 229 KB index), so a person reads the app while the attach or the boot runs. A refused `--url`, a thin client that
+ * cannot connect or a boot that fails then hands the shell its screen back before the hint prints.
  */
 const tuiCommand = (options: {
   readonly url: string | undefined
@@ -1394,18 +1399,50 @@ const tuiCommand = (options: {
   readonly hot: boolean | undefined
 }) =>
   Effect.gen(function* () {
-    // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process.
-    const thin =
-      options.hot === true
-        ? false
-        : yield* Effect.flatMap(
-            Effect.promise(() => import('./shared-server/thin-tui.ts')),
-            module => module.runThinTui(options),
-          ).pipe(Effect.mapError(cliErrors.renderError))
-    if (thin) return
-    return yield* run(
-      () => import('./commands/tui.ts'),
-      module => module.tui(options),
+    const argv = [
+      ...(options.url === undefined ? [] : ['--url', options.url]),
+      ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
+      ...(options.color === undefined ? [] : ['--color', options.color]),
+      ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
+    ]
+    const env = yield* Effect.flatMap(Host, host => host.env)
+    // Esc, Ctrl+C and Ctrl+D are keys the TUI handles, so this terminal's input never ends on them (`main.ts`, `tui.ts`).
+    const terminalLayer = Layer.effect(
+      Terminal.Terminal,
+      (yield* Effect.promise(() => import('@effect/platform-node/NodeTerminal'))).make(() => false),
+    )
+    const painted = yield* Effect.flatMap(
+      Effect.promise(() => import('@maocode/tui/first-paint')),
+      module =>
+        module.firstPaint({ argv, env }).pipe(
+          Effect.provide(terminalLayer),
+          Effect.map(frame => (frame === false ? false : { mouse: frame.mouse, exit: module.Paint.exit })),
+        ),
+    )
+    const rest = Effect.gen(function* () {
+      // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process.
+      const thin =
+        options.hot === true
+          ? false
+          : yield* Effect.flatMap(
+              Effect.promise(() => import('./shared-server/thin-tui.ts')),
+              module => module.runThinTui(options),
+            ).pipe(Effect.mapError(cliErrors.renderError))
+      if (thin) return
+      return yield* run(
+        () => import('./commands/tui.ts'),
+        module => module.tui(options),
+      )
+    })
+    if (painted === false) return yield* rest
+    const exit = painted.exit({ mouse: painted.mouse })
+    return yield* rest.pipe(
+      Effect.onError(() =>
+        Effect.gen(function* () {
+          const terminal = yield* Terminal.Terminal
+          yield* terminal.display(exit)
+        }).pipe(Effect.provide(terminalLayer), Effect.ignore),
+      ),
     )
   })
 
