@@ -1,6 +1,6 @@
 import { BusLagged } from '@maocode/events-bus'
 import { defineOperation } from '@maocode/kernel'
-import { ModelId } from '@maocode/models/contracts'
+import { ModelId, ReasoningEffort } from '@maocode/models/contracts'
 import { RunState } from '@maocode/runs/contracts'
 import { MessageAttachmentFailed, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
@@ -76,6 +76,12 @@ export const agentRun = defineOperation({
     wait: Schema.optionalKey(Schema.Boolean),
     /** The id a new turn gets, so a caller can watch it before it starts (delegation's wake trigger); ignored when the call joins an active turn. */
     runId: Schema.optionalKey(Schema.NonEmptyString),
+    /**
+     * The reasoning effort this run's turns ask the provider for: it wins over the thread, project and installation
+     * `agent-loop.reasoningEffort` for those turns and is never stored as a setting, so the next run reads the stored one
+     * again. Ignored when the call joins an active turn (like `runId`): that turn already resolved its own effort.
+     */
+    reasoningEffort: Schema.optionalKey(ReasoningEffort),
   }),
   output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState }),
   error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),

@@ -291,6 +291,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             user: caller.participant,
             project: thread.project,
             requestedModel: input.model ?? null,
+            ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
           }
           const turn: TurnInput = preset === undefined ? plain : { ...plain, preset }
           if (input.wait !== true) {

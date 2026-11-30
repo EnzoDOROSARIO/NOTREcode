@@ -12,8 +12,8 @@ import {
 } from '@maocode/kernel'
 import { invoke } from '@maocode/kernel'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@maocode/runs/authoring'
+import { type Finish, ReasoningEffort } from '@maocode/models/contracts'
 import { modelsLimits } from '@maocode/models'
-import type { Finish } from '@maocode/models/contracts'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@maocode/threads/contracts'
 import { Deferred, Effect, Ref, Schema } from 'effect'
 import { toolsSearch } from '@maocode/mcp/contracts'
@@ -49,6 +49,11 @@ export const TurnInput = Schema.Struct({
    * recorded before presets, which keep their model.
    */
   requestedModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /**
+   * The reasoning effort the caller named (`agent.run { reasoningEffort }`) for this run's turns; absent when it named
+   * none, so each turn reads `agent-loop.reasoningEffort`. Never written back as a thread setting.
+   */
+  reasoningEffort: Schema.optionalKey(ReasoningEffort),
 })
 export type TurnInput = typeof TurnInput.Type
 
@@ -276,7 +281,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const as = agentInvocation({ agent, user, threadId: input.threadId, project, correlationId: runId })
     const compaction = ThreadSettings.compactionFor(deps.settings, overrides)
     const mode = ThreadSettings.modeFor(deps.settings, overrides)
-    const reasoningEffort = yield* ThreadSettings.reasoningEffortFor(input.threadId)
+    // The caller's own effort wins for this run; otherwise one read of the thread, project and installation layers.
+    const reasoningEffort = input.reasoningEffort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId))
     const cache = deps.settings.promptCache
     const promptOptions = {
       threadId: input.threadId,
