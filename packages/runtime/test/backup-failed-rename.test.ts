@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { BackupArchive } from '../src/backup-archive.ts'
+import { BackupFailed } from '../src/backup-contracts.ts'
 import { installationBackup, local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -32,13 +34,13 @@ describe('installation backup staging', () => {
         yield* fs.makeDirectory(archive, { recursive: true })
         yield* fs.writeFileString(path.join(archive, 'kept.txt'), 'the destination is untouched')
 
-        const error = yield* session({
+        const failure = yield* session({
           home: dirs.home,
           use: Effect.flatMap(Kernel, kernel => kernel.invoke(installationBackup, { out: archive })),
         }).pipe(Effect.flip)
 
-        assert.strictEqual(error._tag, 'BackupFailed')
-        assert.include(error.message, 'could not write the archive')
+        if (!Schema.is(BackupFailed)(failure)) assert.fail(`expected a typed BackupFailed, got ${String(failure)}`)
+        assert.include(failure.message, 'could not write the archive')
         assert.deepStrictEqual(yield* fs.readFileString(path.join(archive, 'kept.txt')), 'the destination is untouched')
         assert.deepStrictEqual(
           [...(yield* fs.readDirectory(destination))].sort(),
@@ -47,6 +49,38 @@ describe('installation backup staging', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Two runtime boots on a real SQLite file (the failed backup, and the assertions after it).
+    10_000,
+  )
+
+  it.live(
+    'a successful backup renames into place with the digest it reported, beside whatever the destination already held',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { dirs, destination } = yield* fixture
+        yield* fs.makeDirectory(destination, { recursive: true })
+        yield* fs.writeFileString(path.join(destination, 'earlier.tar.gz'), 'an older backup')
+        const archive = path.join(destination, 'parity.tar.gz')
+
+        const written = yield* session({
+          home: dirs.home,
+          use: Effect.flatMap(Kernel, kernel => kernel.invoke(installationBackup, { out: archive })),
+        })
+
+        assert.strictEqual(written.archive, archive)
+        assert.isTrue(yield* fs.exists(archive), 'the archive landed at the requested path')
+        assert.strictEqual(yield* BackupArchive.hash(fs.stream(archive)), written.sha256, "the digest is the final archive's")
+        assert.strictEqual(Number((yield* fs.stat(archive)).size), written.bytes)
+        assert.deepStrictEqual([...(yield* BackupArchive.open(archive)).ranges.keys()].slice(0, 2), ['manifest.json', 'database.sqlite'])
+        assert.strictEqual(yield* fs.readFileString(path.join(destination, 'earlier.tar.gz')), 'an older backup')
+        assert.deepStrictEqual(
+          [...(yield* fs.readDirectory(destination))].sort(),
+          ['earlier.tar.gz', 'parity.tar.gz'],
+          'the staging directory is gone once the rename succeeded',
+        )
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // A runtime boot on a real SQLite file, and the archive it writes.
     10_000,
   )
 })
