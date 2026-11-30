@@ -156,6 +156,9 @@ describe('server profile over loopback', () => {
              * is a review event, not something the sweep may absorb by reading `adminOperations` back at run time.
              */
             const carveOut = [
+              'improve.apply',
+              'improve.dismiss',
+              'improve.review',
               'installation.backup',
               'installation.restore',
               'installation.restorePreview',
@@ -163,7 +166,10 @@ describe('server profile over loopback', () => {
               'leftovers.list',
               'leftovers.remove',
               'mcp.servers.add',
+              'mcp.servers.refresh',
+              'members.decide',
               'orgs.create',
+              'orgs.joinPolicy.set',
               'orgs.remove',
               'page.call',
               'page.tools',
@@ -179,6 +185,7 @@ describe('server profile over loopback', () => {
               'skills.importable',
               'skills.remove',
               'threads.import',
+              'threads.purge',
               'triggers.remove',
               'trust.grant',
               'tui.call',
