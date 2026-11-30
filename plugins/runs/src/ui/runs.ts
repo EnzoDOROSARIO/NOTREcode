@@ -22,6 +22,9 @@ import { RunSummary, runsList } from '../contracts.ts'
  * tracing plugin stays an optional peer: without it `traces.list` is unexposed and the panel says tracing is off
  * instead of failing. The panel navigates with the island's one upward event (`IslandEvents.OpenPanel`) and the trace
  * URL key (`trace`, `apps/web/src/web/url-state.ts`), never through `location`: the shell owns the address bar.
+ *
+ * One read keeps its reason and adds one step (golden rule 4): a list the kernel could not resolve or refused says the
+ * runs plugin is off and prints the command that turns it back on, and any other failure points at Refresh.
  */
 
 /** The run's newest stored trace, if the tracing plugin kept one: the `trace` URL key the traces view opens. */
@@ -33,6 +36,18 @@ const runLimit = 50
 /** The server answers an operation no loaded plugin serves like an unexposed one, so the tracing plugin is simply off. */
 const tracingOff = (description: string) =>
   description.startsWith('ResolutionError') || (description.startsWith('OperationDenied') && description.includes('traces.list'))
+
+/** The one command that loads the runs plugin again: its own read is what the list failed to reach. */
+const runsOff = 'the runs plugin is off: turn it on with `mao plugins enable runs`'
+
+/**
+ * What a failed list offers next: the turn-on command when the kernel could not resolve or refused `runs.list`, the
+ * panel's own Refresh button for a read that merely failed. Never the reason alone (golden rule 4).
+ */
+const listStep = (description: string): string =>
+  description.startsWith('ResolutionError') || (description.startsWith('OperationDenied') && description.includes('runs.list'))
+    ? runsOff
+    : 'Refresh to try again'
 
 export const RunsMessage = UiSchema.TaggedEnum({
   Loaded: { rows: Schema.Array(RunSummary) },
@@ -114,7 +129,9 @@ const RunsModel = Schema.Struct({
   /** The filter the field holds: what narrows the list, kept in this instance alone. */
   query: Schema.String,
   notice: Schema.String,
+  /** The failure exactly as the operation described it, and the one step that follows it. */
   error: Schema.String,
+  step: Schema.String,
   busy: Schema.Boolean,
 })
 
@@ -182,12 +199,12 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) =>
 )
 
 export const RunsNoDeps = RunsDef.make({
-  init: $ => $.set({ rows: [], query: '', notice: '', error: '', busy: false }).run(LoadRuns.make()),
+  init: $ => $.set({ rows: [], query: '', notice: '', error: '', step: '', busy: false }).run(LoadRuns.make()),
   update: {
-    Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '' }),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '', step: '' }),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message, step: listStep(message) }),
     TypedQuery: ($, { value }) => $.evolve({ query: value }),
-    ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '' }).run(LoadRunTrace.make({ runId })),
+    ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '', step: '' }).run(LoadRunTrace.make({ runId })),
     OpenedTrace: ($, { traceId }) => $.evolve({ busy: false, notice: '' }).emit(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: traceId } })),
     TraceAbsent: ($, { runId }) =>
       $.evolve({
@@ -195,7 +212,7 @@ export const RunsNoDeps = RunsDef.make({
         notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${runId}.)`,
       }),
     TraceFailed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    Refreshed: $ => $.evolve({ busy: true, error: '' }).run(LoadRuns.make()),
+    Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make()),
   },
   view: (h, model) => {
     const rows = visible(model)
@@ -207,7 +224,12 @@ export const RunsNoDeps = RunsDef.make({
       .children(
         model.error === ''
           ? h.p.attr('id', 'runs-error').attr('data-runs-error', '')
-          : h.p.attr('id', 'runs-error').attr('data-runs-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+          : h.p
+              .attr('id', 'runs-error')
+              .attr('data-runs-error', '')
+              .attr('role', 'alert')
+              .class(inlineError)
+              .children(model.step === '' ? model.error : `${model.error} — ${model.step}`),
         model.notice === '' ? [] : h.p.attr('id', 'runs-notice').attr('data-runs-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
         h.label.class(styles.filter).children(
           'Filter runs',
