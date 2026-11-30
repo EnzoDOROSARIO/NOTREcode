@@ -32,6 +32,8 @@ const logTail = 200
 export const ProcessesMessage = UiSchema.TaggedEnum({
   Loaded: { rows: Schema.Array(Process) },
   LoadedLogs: { name: Schema.String, text: Schema.String, cursor: Schema.Int, truncated: Schema.Boolean },
+  /** One log read that failed, named by its process: its own outcome, never the panel's `Failed`. */
+  LogsRefused: { name: Schema.String, message: Schema.String },
   ClickedLogs: { name: Schema.String },
   ClosedLogs: {},
   TypedName: { value: Schema.String },
@@ -78,7 +80,7 @@ export class LoadLogs extends Command.Service<LoadLogs>()('processes-island/Load
         client.invoke(processesLogs, { name, tail: logTail }).pipe(
           Effect.match({
             onSuccess: result => ProcessesMessage.LoadedLogs({ name, text: result.text, cursor: result.cursor, truncated: result.truncated }),
-            onFailure: error => ProcessesMessage.Failed({ message: describeError(error) }),
+            onFailure: error => ProcessesMessage.LogsRefused({ name, message: describeError(error) }),
           }),
         )
     }),
@@ -226,6 +228,10 @@ const ProcessesModel = Schema.Struct({
   logsOf: Schema.String,
   logs: Schema.String,
   logsTruncated: Schema.Boolean,
+  /** Whether the open pane's log has answered once: only a successful read may claim the process wrote nothing. */
+  logsRead: Schema.Boolean,
+  /** Why the open pane's last read failed: the log's own refusal, beside the tail the pane already has. */
+  logsError: Schema.String,
   /** The new process's name and command, as the Start form holds them until it is submitted. */
   name: Schema.String,
   command: Schema.String,
@@ -245,13 +251,24 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 /** The restart policy in the user's words: what happens when this process exits. */
 const policy = (row: ProcessRow): string => (row.restart.policy === 'never' ? 'No restart' : `Restart ${row.restart.policy}, up to ${row.restart.maxRestarts}`)
 
-/** The output pane: the tail `processes.logs` returned, refreshed by the `logs` Subscription while it is open. */
+/**
+ * The output pane: the tail `processes.logs` returned, refreshed by the `logs` Subscription while it is open. A read
+ * that failed keeps the tail it had and states its own reason above it, named by the process it belongs to: an empty
+ * `pre` means only that no read has answered yet, never that the process wrote nothing.
+ */
 const logsView = ProcessesDef.fragment((h, model: ProcessesModel) =>
   h.div.class(styles.logs).children(
+    model.logsError === ''
+      ? []
+      : h.p
+          .attr('data-logs-error', model.logsOf)
+          .attr('role', 'alert')
+          .class(inlineError)
+          .children(`Could not read the output of ${model.logsOf}. ${model.logsError}`),
     h.pre
       .attr('data-logs', model.logsOf)
       .class(styles.log)
-      .children(model.logs === '' ? 'No output yet.' : model.logs),
+      .children(model.logs !== '' ? model.logs : model.logsRead ? 'No output yet.' : ''),
     model.logsTruncated ? h.p.class(settingsNote).children('Only the end of the log is shown: older output is not in this window.') : [],
     h.div.class(styles.actions).children(
       Button(h, { props: { type: 'button' }, onPress: ProcessesMessage.ClosedLogs() })
@@ -389,6 +406,8 @@ export const ProcessesNoDeps = ProcessesDef.make({
       logsOf: '',
       logs: '',
       logsTruncated: false,
+      logsRead: false,
+      logsError: '',
       name: '',
       command: '',
       notice: '',
@@ -398,9 +417,18 @@ export const ProcessesNoDeps = ProcessesDef.make({
   update: {
     Loaded: ($, { rows }) => $.evolve({ rows, loaded: true, busy: false, error: '' }),
     // A poll answers for the process whose pane is open: a tail that arrives after the pane moved is not this pane's.
-    LoadedLogs: ($, { name, text, truncated }) => ($.model.logsOf === name ? $.evolve({ logs: text, logsTruncated: truncated }) : $),
-    ClickedLogs: ($, { name }) => $.evolve({ logsOf: name, logs: '', logsTruncated: false, error: '' }).run(LoadLogs.make({ name })),
-    ClosedLogs: $ => $.evolve({ logsOf: '', logs: '', logsTruncated: false }),
+    // A read that answered clears only this pane's own refusal, and leaves an unrelated mutation's refusal alone.
+    LoadedLogs: ($, { name, text, truncated }) =>
+      $.model.logsOf === name ? $.evolve({ logs: text, logsTruncated: truncated, logsRead: true, logsError: '' }) : $,
+    // A failed read keeps the tail it had and the work a mutation is doing: only its own pane hears it.
+    LogsRefused: ($, { name, message }) => ($.model.logsOf === name ? $.evolve({ logsError: message }) : $),
+    // Opening another process starts empty; refreshing the one already open keeps its tail until the read answers.
+    ClickedLogs: ($, { name }) =>
+      ($.model.logsOf === name
+        ? $.evolve({ logsError: '' })
+        : $.evolve({ logsOf: name, logs: '', logsTruncated: false, logsRead: false, logsError: '', error: '' })
+      ).run(LoadLogs.make({ name })),
+    ClosedLogs: $ => $.evolve({ logsOf: '', logs: '', logsTruncated: false, logsRead: false, logsError: '' }),
     TypedName: ($, { value }) => $.evolve({ name: value }),
     TypedCommand: ($, { value }) => $.evolve({ command: value }),
     ClickedStart: $ =>
@@ -425,7 +453,7 @@ export const ProcessesNoDeps = ProcessesDef.make({
                 client.invoke(processesLogs, { name, tail: logTail }).pipe(
                   Effect.match({
                     onSuccess: result => ProcessesMessage.LoadedLogs({ name, text: result.text, cursor: result.cursor, truncated: result.truncated }),
-                    onFailure: error => ProcessesMessage.Failed({ message: describeError(error) }),
+                    onFailure: error => ProcessesMessage.LogsRefused({ name, message: describeError(error) }),
                   }),
                 ),
               ),
