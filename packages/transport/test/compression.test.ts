@@ -209,6 +209,19 @@ describe('frame compression', () => {
     }),
   )
 
+  it('one byte below the floor the same text stays JSON text, byte for byte', () => {
+    const below: FrameCompressionSetting = { codec: 'deflate-raw', minFrameBytes: 1025 }
+    assert.strictEqual(Effect.runSync(encoded(below, negotiated, multibyte)), multibyte)
+    assert.isUndefined(FrameCompression.codecFor(below, negotiated, multibyte))
+  })
+
+  it('multibyte text keeps the backward paths as they were: off and unnegotiated send the same string', () => {
+    assert.strictEqual(Effect.runSync(encoded({ codec: 'off', minFrameBytes: 0 }, negotiated, multibyte)), multibyte)
+    assert.strictEqual(Effect.runSync(encoded({ codec: 'deflate-raw', minFrameBytes: 0 }, legacy, multibyte)), multibyte)
+    assert.isUndefined(FrameCompression.codecFor({ codec: 'off', minFrameBytes: 0 }, negotiated, multibyte))
+    assert.isUndefined(FrameCompression.codecFor({ codec: 'deflate-raw', minFrameBytes: 0 }, legacy, multibyte))
+  })
+
   it.effect('a compressed frame names its codec in the frame header, and a foreign binary frame is refused with a way out', () =>
     Effect.gen(function* () {
       const compressed = yield* encoded(compressing, negotiated, frame(page))
