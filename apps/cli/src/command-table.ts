@@ -523,20 +523,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: "lists this machine's configuration and stores; `mao secrets set --remote` stores a key on a server" },
   },
   {
-    path: 'secrets set',
-    summary: 'Store a pasted key on this machine: the value comes from a masked prompt or stdin, never a flag; says which store took it and where.',
-    target: ops('secrets.set'),
-    json: 'SetSecret {alias, reference, store, location}',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'secrets remove',
-    summary: 'Delete a stored key from the store that holds it; asks unless --yes (a destructive removal fails closed).',
-    target: ops('secrets.remove'),
-    json: 'RemoveSecret {alias, store}',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'logs',
     summary: 'Diagnostic logs: this home’s shared server log (redacted), or a process’s output with a name; -f follows, --level drops lines below one.',
     target: ops('processes.logs', 'processes.follow'),
@@ -549,21 +535,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     target: { kind: 'any-operation' },
     json: "the tool operation's encoded output",
     complete: 'operation',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'mcp serve',
-    summary: 'Serve the exposed tools and resources as an MCP server on stdin/stdout (for Claude Code, Codex, any MCP client).',
-    target: ops('tools.list'),
-    json: 'not applicable (MCP JSON-RPC on stdout)',
-    repl: false,
-    remote: { localOnly: 'serves stdio for a local MCP client' },
-  },
-  {
-    path: 'mcp add',
-    summary: 'Add an MCP server (`-- <command…>` or --url) whose tools become mcp.<name>.<tool> operations; --header/--env take secret:ALIAS.',
-    target: ops('mcp.servers.add'),
-    json: 'ServerStatus',
     remote: { via: 'remote' },
   },
   {

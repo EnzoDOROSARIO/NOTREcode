@@ -6,9 +6,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./cli/secrets": "./src/cli/secrets.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -17,5 +19,38 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:"
+  },
+  "maocode": {
+    "id": "secret-stores",
+    "cli": [
+      {
+        "path": [
+          "secrets",
+          "set"
+        ],
+        "summary": "Store a pasted key on this machine: the value comes from a masked prompt or stdin, never a flag; says which store took it and where.",
+        "module": "./cli/secrets",
+        "export": "set",
+        "operations": [
+          "secrets.set"
+        ],
+        "capabilities": [],
+        "json": "SetSecret {alias, reference, store, location}"
+      },
+      {
+        "path": [
+          "secrets",
+          "remove"
+        ],
+        "summary": "Delete a stored key from the store that holds it; asks unless --yes (a destructive removal fails closed).",
+        "module": "./cli/secrets",
+        "export": "remove",
+        "operations": [
+          "secrets.remove"
+        ],
+        "capabilities": [],
+        "json": "RemoveSecret {alias, store}"
+      }
+    ]
   }
 }

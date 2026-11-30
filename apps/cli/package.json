@@ -52,6 +52,7 @@
     "@maocode/runtime": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/sdk": "workspace:*",
+    "@maocode/secret-stores": "workspace:*",
     "@maocode/sessions": "workspace:*",
     "@maocode/skills": "workspace:*",
     "@maocode/spaces": "workspace:*",

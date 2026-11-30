@@ -657,54 +657,9 @@ const trust = (generated: Generated) =>
     ),
   ).pipe(described('trust'), generatedCommands.withGenerated(generated, 'trust', []))
 
-const secretAliasArgument = Argument.optional(Argument.String('alias')).pipe(
-  Argument.withDescription('The alias to store it under (default: derived from --for, `anthropic` becoming ANTHROPIC_API_KEY, with _2 while taken).'),
-)
-
-/** The two hand-written verbs: the key comes from a prompt or stdin, so neither can be generated from its schema. */
-const secretVerbs = [
-  Command.make(
-    'set',
-    {
-      alias: secretAliasArgument,
-      provider: Flag.optional(Flag.String('for')).pipe(
-        Flag.withDescription('The provider the key belongs to: the alias is derived from it (`anthropic` → ANTHROPIC_API_KEY).'),
-      ),
-      replace: Flag.Boolean('replace').pipe(
-        Flag.withDefault(false),
-        Flag.withDescription('Overwrite an alias this installation already stores (default: refuse, and name --replace).'),
-      ),
-      ...remoteFlags,
-    },
-    config =>
-      run(
-        () => import('./commands/secrets.ts'),
-        module =>
-          module.secrets.set(targetOf(config), {
-            alias: Option.getOrUndefined(config.alias),
-            provider: Option.getOrUndefined(config.provider),
-            replace: config.replace,
-          }),
-      ),
-  ).pipe(described('secrets set')),
-  Command.make(
-    'remove',
-    {
-      alias: Argument.String('alias').pipe(Argument.withDescription('The alias to delete (`mao secrets backends` says which store holds it).')),
-      yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Delete without asking; required without a terminal.')),
-      ...remoteFlags,
-    },
-    config =>
-      run(
-        () => import('./commands/secrets.ts'),
-        module => module.secrets.remove(targetOf(config), { alias: config.alias, yes: config.yes }),
-      ),
-  ).pipe(described('secrets remove')),
-]
-
 /**
- * `mao secrets` lists the aliases this installation references, and carries the two hand-written verbs beside it
- * (`backends` is generated from the @admin exposure).
+ * `mao secrets` lists the aliases this installation references; `set` and `remove` are the secret-stores plugin's
+ * commands, and `backends` is generated from the @admin exposure.
  */
 const secrets = (generated: Generated) =>
   Command.make('secrets', {}, () =>
@@ -712,7 +667,10 @@ const secrets = (generated: Generated) =>
       () => import('./commands/secrets.ts'),
       module => module.secrets.list(),
     ),
-  ).pipe(described('secrets'), generatedCommands.withGenerated(generated, 'secrets', secretVerbs))
+  ).pipe(
+    described('secrets'),
+    generatedCommands.withGenerated(generated, 'secrets', [], contributedTree.children({ path: 'secrets', generated, parsers: buildingParsers })),
+  )
 
 const repeated = (name: string, description: string) => Flag.String(name).pipe(Flag.atLeast(0), Flag.withDescription(description))
 
@@ -744,54 +702,6 @@ const logs = Command.make(
         }),
     ),
 ).pipe(described('logs'))
-
-const mcp = (generated: Generated) =>
-  Command.make('mcp').pipe(
-    described('mcp'),
-    generatedCommands.withGenerated(generated, 'mcp', [
-      Command.make(
-        'serve',
-        {
-          expose: repeated('expose', 'Also serve this operation id or prefix.* (repeatable); plugins mark the rest.'),
-          exclude: repeated('exclude', 'Never serve this operation id or prefix.* (repeatable).'),
-        },
-        config =>
-          run(
-            () => import('./commands/mcp.ts'),
-            module => module.mcp.serve({ expose: config.expose, exclude: config.exclude }),
-          ),
-      ).pipe(described('mcp serve')),
-      Command.make(
-        'add',
-        {
-          name: Argument.String('name').pipe(Argument.withDescription('Server name: the <name> in mcp.<name>.<tool>.')),
-          command: Argument.variadic(Argument.String('command')).pipe(Argument.withDescription('After --: the stdio command and its arguments.')),
-          url: Flag.optional(Flag.String('url')).pipe(Flag.withDescription('Streamable HTTP endpoint instead of a command.')),
-          headers: repeated('header', 'HTTP header NAME=value; secret:ALIAS for credentials (repeatable).'),
-          env: repeated('env', 'Environment variable NAME=value for the command; secret:ALIAS for credentials (repeatable).'),
-          subscribe: repeated('subscribe', 'Resource URI to subscribe to; its updates become events (repeatable).'),
-          tools: repeated('tool', 'Register only this tool (repeatable). Default: every tool.'),
-          replace: Flag.Boolean('replace').pipe(Flag.withDefault(false), Flag.withDescription('Replace a server with the same name.')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/mcp.ts'),
-            module =>
-              module.mcp.add(targetOf(config), {
-                name: config.name,
-                command: config.command,
-                url: Option.getOrUndefined(config.url),
-                headers: config.headers,
-                env: config.env,
-                subscribe: config.subscribe,
-                tools: config.tools,
-                replace: config.replace,
-              }),
-          ),
-      ).pipe(described('mcp add')),
-    ]),
-  )
 
 const tool = Command.make(
   'tool',
@@ -1342,7 +1252,6 @@ const builders = [
   ['trust', (generated: Generated) => trust(generated)],
   ['secrets', (generated: Generated) => secrets(generated)],
   ['logs', () => logs],
-  ['mcp', (generated: Generated) => mcp(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['lkg', (generated: Generated) => lkg(generated)],
   ['upgrade', () => upgrade],
