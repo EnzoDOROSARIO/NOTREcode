@@ -12,12 +12,14 @@ import {
   type UiSnapshot,
   uiSnapshotFindings,
 } from '@maocode/ui-control'
-import { Deferred, Effect, Schema } from 'effect'
+import { Deferred, Effect, Option, Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
 import { type TuiAction, TuiActions } from './actions.ts'
 import { KeyHelp, type KeyBinding } from './key-help.ts'
 import { Lists } from './lists.ts'
 import type { Model, Msg } from './model.ts'
+import { ScreenRegistry } from './screens/index.ts'
+import { ScreenSpecs } from './screens/spec.ts'
 
 /**
  * The terminal as a controller (golden rule 12): the same five pieces the page publishes -- commands, a frame, `run`,
@@ -285,6 +287,74 @@ const keyBindingsOf = (): ReadonlyArray<TuiKeyBinding> => {
 /** Built once: a key's command is a declaration, so none of it can depend on the frame. A bad row fails here, at load. */
 const keyBindings = keyBindingsOf()
 
+/**
+ * What `tui.screen.act` names: the screen it acts on, the key a row answers, the row itself (absent for the row the screen
+ * is on) and the second press a `confirm` action needs. The call states the confirmation, so nothing confirms on a person's
+ * behalf.
+ */
+const ScreenActInput = Schema.Struct({
+  screen: Schema.String.check(Schema.isNonEmpty()),
+  key: Schema.String.check(Schema.isNonEmpty()),
+  row: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())),
+  confirm: Schema.optionalKey(Schema.Boolean),
+})
+type ScreenActInput = typeof ScreenActInput.Type
+
+/** The input as this terminal reads it: the same Schema the command decodes with, so a raw call and a decoded one agree. */
+const screenActOf = Schema.decodeUnknownOption(ScreenActInput)
+
+const press = (key: KeyPress): Msg => ({ _tag: 'Input', event: { _tag: 'Key', key } })
+
+/** The press an action's key is: one printable character, or Enter for the action a screen declares as `return`. */
+const pressOfAction = (key: string): KeyPress => (key === 'return' ? { id: 'return', text: '' } : { id: 'char', text: key })
+
+/**
+ * One row of the open screen, acted on by the key that row answers: the screen's own keys (claim, verify, mute, revoke) as
+ * a command, so a driver replays what a person presses instead of posting key events into the terminal. The key, its row
+ * and its confirmation come from the screen's own declaration; a key or a row the screen does not offer is refused with
+ * the ones it does, and a `confirm` action runs only when the call states the second press, exactly as a key press asks for
+ * it first and does it second.
+ */
+const screenActBinding = (): TuiCommandBinding => ({
+  command: defineUiCommand({
+    id: 'tui.screen.act',
+    label: 'Act on a row of the open screen',
+    input: commandInput(ScreenActInput),
+    authority: 'any',
+    affects: ['overlays', 'items'],
+    // A screen's own keys act on the screen it opened: with no screen there, nothing here applies.
+    when: snapshot => snapshot.overlays.some(overlay => overlay.kind === 'Screen'),
+  }),
+  messages: (input, model) => {
+    const act = Option.getOrUndefined(screenActOf(input))
+    if (act === undefined) return 'a screen act names the screen, the key and its row: send `{ screen, key, row }`'
+    const overlay = model.overlay
+    if (overlay._tag !== 'Screen') return 'this terminal shows no screen: `tui.screen.open` opens one, and its keys act from there'
+    if (overlay.id !== act.screen) return `the ${act.screen} screen is not open: this terminal shows ${overlay.id}`
+    const spec = ScreenRegistry.of(overlay.id)
+    if (spec === undefined) return `the ${overlay.id} screen has loaded no keys yet: read the frame again, then act`
+    const action = spec.actions.find(entry => entry.key === act.key)
+    if (action === undefined)
+      return `unknown key ${act.key} on the ${spec.title} screen: it answers ${spec.actions.map(entry => ScreenSpecs.keyLabel(entry.key)).join(', ')}`
+    if (overlay.filtering) return `the ${spec.title} screen is narrowing its rows: press enter to keep them, then act`
+    const listed = overlay.rows.map(row => row.key)
+    const index = act.row === undefined ? overlay.index : overlay.rows.findIndex(row => row.key === act.row)
+    if (act.row !== undefined && index === -1)
+      return `unknown row ${act.row} on the ${spec.title} screen: it lists ${listed.length === 0 ? 'no rows yet' : listed.join(', ')}`
+    const picked = overlay.rows[index]
+    if (picked === undefined && action.input.length > 0)
+      return `nothing to ${action.label.toLowerCase()} yet on the ${spec.title} screen: it lists no row, and \`${ScreenSpecs.keyLabel(action.key)}\` reads one`
+    if (action.confirm && act.confirm !== true)
+      return `${action.label} on ${picked === undefined ? 'this screen' : picked.key} changes something and takes a second press: send this act again with \`confirm: true\``
+    // The Messages the press sends, moved onto the named row first: the update sees the keys a person would have pressed.
+    const distance = index - overlay.index
+    const moves = Array.from({ length: Math.abs(distance) }, () => press({ id: distance > 0 ? 'down' : 'up', text: '' }))
+    const key = pressOfAction(action.key)
+    // A `confirm` action asks on its first press and runs on the second, so the confirming call sends the key twice.
+    return [...moves, press(key), ...(action.confirm ? [press(key)] : [])]
+  },
+})
+
 interface TuiUiControllerOptions {
   /** The terminal as it stands, read after every call. */
   readonly model: () => Model
@@ -294,6 +364,13 @@ interface TuiUiControllerOptions {
   readonly dispatch: (messages: ReadonlyArray<Msg>) => Effect.Effect<void>
 }
 
+/**
+ * The commands a screen brings: they are the screen module's own declaration, so they are declared with the controller
+ * rather than in `actions.ts`, which lists the actions this terminal declares itself. A screen's keys are therefore
+ * runnable through the controller before they are listed as a tool of their own.
+ */
+const screenCommands = (): ReadonlyArray<TuiCommandBinding> => [screenActBinding()]
+
 /** A controller over the terminal: the same order as the page -- decode, authority, `when`, Messages, one revision. */
 const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiController> =>
   Effect.gen(function* () {
@@ -302,6 +379,7 @@ const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiContro
     // `tui.panes.set`, and the press and the call share one declaration.
     const every = [
       ...bindings,
+      ...screenCommands(),
       ...keyBindings.map(entry => entry.command).filter(command => !bindings.some(published => published.command.id === command.command.id)),
     ]
     const byId = new Map(every.map(binding => [binding.command.id, binding]))

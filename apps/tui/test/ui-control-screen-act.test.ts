@@ -88,7 +88,9 @@ describe('a screen key is a command', () => {
       const claimed = yield* terminal.control.run('tui.screen.act', { screen: 'tasks', key: 'c', row: 'b2' }, paired)
       // One claim, on the row the call named: the same Message the `c` key sends, not a second path.
       assert.deepEqual(
-        terminal.commands.map(command => (command._tag === 'ScreenAction' ? `${command._tag}:${command.operation}:${JSON.stringify(command.input)}` : command._tag)),
+        terminal.commands.map(command =>
+          command._tag === 'ScreenAction' ? `${command._tag}:${command.operation}:${JSON.stringify(command.input)}` : command._tag,
+        ),
         ['ScreenAction:tasks.claim:{"task":"b2"}'],
       )
       assert.equal(claimed.record.id, 'tui.screen.act')
@@ -130,7 +132,8 @@ describe('a screen key is a command', () => {
       assert.equal(armed.code, 'precondition')
       assert.match(armed.message, /confirm: true/u)
       assert.deepEqual(terminal.commands, [])
-      assert.equal(terminal.model().overlay._tag === 'Screen' && terminal.model().overlay.confirming, null)
+      const overlay = terminal.model().overlay
+      assert.isTrue(overlay._tag === 'Screen' && overlay.confirming === null)
       const verified = yield* terminal.control.run('tui.screen.act', { screen: 'tasks', key: 'v', row: 'b1', confirm: true }, paired)
       assert.deepEqual(
         terminal.commands.map(command => (command._tag === 'ScreenAction' ? command.operation : command._tag)),
