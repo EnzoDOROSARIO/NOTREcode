@@ -51,14 +51,7 @@ const renderEntry = (entry: QueueEntry) => [entry.workspace, ...entry.tests].joi
 
 /** The test paths the queue already records for a workspace, so a retry that names none keeps them. */
 const knownTests = (text: string, workspace: string): ReadonlyArray<string> =>
-  text
-    .split('\n')
-    .filter(raw => raw.trim() !== '' && !isComment(raw))
-    .map(raw => {
-      const [first = '', ...tests] = tokensOf(raw.trim())
-      return { workspace: first, tests }
-    })
-    .find(row => row.workspace === workspace)?.tests ?? []
+  parseQueue(text).entries.find(entry => entry.workspace === workspace)?.tests ?? []
 
 /**
  * Append, moving a re-queued workspace to the end instead of leaving two lines for it. An empty test list means the
