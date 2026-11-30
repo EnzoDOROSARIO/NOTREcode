@@ -4,7 +4,7 @@ import { Kernel } from '@maocode/kernel'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem } from 'effect'
 import { agentContext, agentsList } from '../src/index.ts'
-import { Mentions } from '../src/mention-tokens.ts'
+import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { scratch, session } from './harness.ts'
 
 describe('the `@` mention grammar', () => {

@@ -8,7 +8,6 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./context": "./src/context-contracts.ts",
-    "./mention-tokens": "./src/mention-tokens.ts",
     "./modes": "./src/mode-contracts.ts",
     "./notification": "./src/notification.ts",
     "./questions": "./src/question-contracts.ts",

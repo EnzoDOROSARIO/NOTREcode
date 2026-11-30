@@ -13,7 +13,7 @@
  * earlier draft, or a tap on the retired rows, is dropped instead of painted or inserted. The list leaves only when the
  * draft asks for no mention at all — it must not flicker shut and open on every keystroke.
  */
-import { Mentions } from '@maocode/agent-loop/mention-tokens'
+import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { Deferred, Effect, Fiber, Queue, Stream } from 'effect'
 import { css } from '../design/css.ts'
 import { KernelClient, pageClient } from '../kernel-client.ts'

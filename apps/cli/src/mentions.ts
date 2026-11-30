@@ -1,4 +1,4 @@
-import { Mentions } from '@maocode/agent-loop/mention-tokens'
+import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import type { AttachmentInput, MessagePart } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { Base64 } from 'effect/encoding'

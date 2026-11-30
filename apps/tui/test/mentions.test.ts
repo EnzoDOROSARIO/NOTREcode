@@ -14,7 +14,7 @@ import { charInput, keyInput } from './harness.ts'
 /**
  * VISION 4.14 in the terminal: `@` in the composer offers the thread workspace's files (`fs.mentions`), the other
  * threads and the agents a delegation can name, and picking one inserts the token the agent loop resolves
- * (`@maocode/agent-loop/mention-tokens`). Driven through the real decoder, `step` and `view`, so every assertion is
+ * (`@maocode/runtime-contracts/mention-tokens`). Driven through the real decoder, `step` and `view`, so every assertion is
  * about the screen a person would see.
  */
 

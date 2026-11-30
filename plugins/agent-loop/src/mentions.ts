@@ -3,7 +3,7 @@ import { type Message, messagesList, threadsGet } from '@maocode/threads/contrac
 import { fsRead, workspaceRoot } from '@maocode/tools-core/contracts'
 import { Effect, Predicate } from 'effect'
 import { agentsList } from './contracts.ts'
-import { type Mention, Mentions } from './mention-tokens.ts'
+import { type Mention, Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { registered } from './registry.ts'
 
 /**

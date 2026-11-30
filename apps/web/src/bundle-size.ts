@@ -60,7 +60,7 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * completion landed: entry 66 323 / initial 321 450 over budgets 65 000 / 320 000 → 64 844 / 319 971. The feature was
  * eager because the view's Model carried the rows (`Schema.Array` of five-string rows) and its view drew the list from
  * them. It is now an island (`views/mention-composer.ts`, 4 664 B gz): the page keeps an empty host and the mount that
- * loads it with the composer, and the rows, the grammar (`plugins/agent-loop/src/mention-tokens.ts`) and the keys of the
+ * loads it with the composer, and the rows, the grammar (`packages/runtime-contracts/src/mention-tokens.ts`) and the keys of the
  * list live in that chunk. Tried first, measured: the rows and menu lazy while the Model kept them (66 056); the grammar
  * still imported by the page (65 594). The seam costs the page 164 B gz.
  *

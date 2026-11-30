@@ -2,14 +2,14 @@
  * What the thread composer's `@` completion offers, loaded with the composer's own chunk (`mention-composer.ts`, a lazy
  * island): files in the thread's workspace (`fs.mentions`, the same .gitignore-aware walk as `fs.glob`, fuzzy-ranked
  * there), the installation's threads by title, and the agents a delegation can name (`agent.delegate`). Picking one
- * inserts the typed token the loop resolves (`@maocode/agent-loop/mention-tokens`), never a pasted path: the message the
+ * inserts the typed token the loop resolves (`@maocode/runtime-contracts/mention-tokens`), never a pasted path: the message the
  * person sent stays what they typed.
  *
  * Everything here works at the end of the draft, where the caret follows a person typing a mention. A mention typed in
  * the middle of a message is completed once the draft ends with it, which is how `/` opens the command list too.
  */
 import { agentsList } from '@maocode/agent-loop/contracts'
-import { Mentions, mentionKinds } from '@maocode/agent-loop/mention-tokens'
+import { Mentions, mentionKinds } from '@maocode/runtime-contracts/mention-tokens'
 import { threadsList } from '@maocode/threads/contracts'
 import { fsMentions } from '@maocode/tools-core/contracts'
 import { Effect } from 'effect'

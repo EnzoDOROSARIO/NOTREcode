@@ -4,7 +4,7 @@ import { MentionRows } from '../src/web/views/mention-rows.ts'
 
 /**
  * VISION 4.14: the thread composer's `@` offers the workspace's files, the other threads and the agents a delegation can
- * name, and picking one inserts the typed token the loop resolves (`@maocode/agent-loop/mention-tokens`). The rows come
+ * name, and picking one inserts the typed token the loop resolves (`@maocode/runtime-contracts/mention-tokens`). The rows come
  * from `fs.mentions` / `threads.list` / `agents.list`; the completion's keys, its list in the DOM and its screenshots are
  * the real browser test (`mentions.system.test.ts`), and its chunk the page's bundle budget.
  */

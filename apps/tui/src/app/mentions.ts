@@ -1,4 +1,4 @@
-import { type Mention, Mentions } from '@maocode/agent-loop/mention-tokens'
+import { type Mention, Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { rankByLabel } from './fuzzy.ts'
 import type { Command, Model } from './model.ts'
 

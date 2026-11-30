@@ -11,6 +11,7 @@
     "./config-resolve": "./src/config-resolve.ts",
     "./decision-advice": "./src/decision-advice.ts",
     "./kebab": "./src/kebab.ts",
+    "./mention-tokens": "./src/mention-tokens.ts",
     "./notifications": "./src/notifications.ts",
     "./profile": "./src/profile.ts",
     "./render": "./src/render.ts",
