@@ -216,7 +216,7 @@ export const runLocalTui = (
         Effect.provide(Layer.merge(held.layer, Logger.layer([heldLogger]))),
         Effect.forkScoped,
       )
-      const remember = yield* rememberFrames({ home: settings.value.options.home, env })
+      const remember = yield* rememberFrames({ home: settings.value.options.home, env, target: undefined })
       const connection = lazyConnection({ channel: 'local', load: Deferred.await(booted).pipe(Effect.catchCause(() => Effect.never)) })
       const loop = runTui({
         connection,

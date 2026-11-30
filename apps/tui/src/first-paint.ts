@@ -31,7 +31,7 @@ export const firstPaint = (options: {
       env: options.env,
       color: parsed.options.color,
       mouse,
-      channel: parsed.options.url === undefined ? 'local' : 'remote',
+      target: parsed.options.url,
     })
     return { mouse }
   })

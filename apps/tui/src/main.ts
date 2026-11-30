@@ -45,18 +45,20 @@ const run = (options: TuiArguments, env: Readonly<Record<string, string | undefi
     const mouse = mouseEnabled({ flag: options.mouse, setting, env })
     // The first frame comes from the file the previous session left: one file read, then a paint. Nothing has loaded a
     // screen, a transport or a kernel, so the terminal shows the app instead of holding a blank screen.
+    // `target` is the server this start connects to: a remote session keeps its rows in its own file, so they never
+    // show up as a local start's threads.
     yield* FirstFrame.paint({
       home: options.home,
       env,
       color: options.color,
       mouse,
-      channel: options.url === undefined ? 'local' : 'remote',
+      target: options.url,
     })
     timings['firstFrameMs'] = performance.now()
     // The loop, its screens and the transport load after that frame: nothing they carry is needed to draw it.
     const connection = connectionFor(options)
     const { runTui } = yield* Effect.promise(() => import('./runtime.ts'))
-    const remember = yield* rememberFrames({ home: options.home, env })
+    const remember = yield* rememberFrames({ home: options.home, env, target: options.url })
     const base = {
       connection,
       color: options.color,

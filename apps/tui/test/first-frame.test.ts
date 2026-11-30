@@ -39,9 +39,11 @@ describe('the first frame', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          yield* FirstFrame.remember({ home, env: {}, threads: [earlier] })
+          yield* FirstFrame.remember({ home, env: {}, target: undefined, threads: [earlier] })
           const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
-          yield* FirstFrame.paint({ home, env: {}, color: '256', mouse: false, channel: 'local' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal))
+          yield* FirstFrame.paint({ home, env: {}, color: '256', mouse: false, target: undefined }).pipe(
+            Effect.provideService(Terminal.Terminal, term.terminal),
+          )
           // The bytes the terminal received: this frame is written before any loop, connection or kernel exists.
           const written = term.output.join('')
           assert.include(written, earlier.title)
@@ -89,23 +91,22 @@ describe('the first frame', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
+          const server = 'https://x.example'
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
           // A fresh installation has no cache: the frame still comes, without rows.
-          yield* FirstFrame.paint({ home, env: {}, color: 'none', mouse: false, channel: 'remote' }).pipe(
-            Effect.provideService(Terminal.Terminal, term.terminal),
-          )
+          yield* FirstFrame.paint({ home, env: {}, color: 'none', mouse: false, target: server }).pipe(Effect.provideService(Terminal.Terminal, term.terminal))
           assert.include(term.output.join(''), 'connecting to that server')
-          assert.strictEqual(yield* FirstFrame.read({ home, env: {} }), undefined)
+          assert.strictEqual(yield* FirstFrame.read({ home, env: {}, target: server }), undefined)
 
-          yield* FirstFrame.remember({ home, env: {}, threads: [earlier] })
-          assert.strictEqual((yield* FirstFrame.read({ home, env: {} }))?.threads[0]?.title, earlier.title)
+          yield* FirstFrame.remember({ home, env: {}, target: server, threads: [earlier] })
+          assert.strictEqual((yield* FirstFrame.read({ home, env: {}, target: server }))?.threads[0]?.title, earlier.title)
 
           // A cache another version wrote, or half of one, is not a start that fails: it reads as no cache at all.
           const file = path.join(home, 'tui', 'first-frame.json')
           yield* fs.writeFileString(file, '{"version":2,"at":0,"threads":[]}')
-          assert.strictEqual(yield* FirstFrame.read({ home, env: {} }), undefined)
+          assert.strictEqual(yield* FirstFrame.read({ home, env: {}, target: undefined }), undefined)
         }).pipe(Effect.scoped),
       30_000,
     )
@@ -119,7 +120,7 @@ describe('the first frame', () => {
           const host = yield* Host
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           const home = yield* scratchHome({})
-          yield* FirstFrame.remember({ home, env: {}, threads: [earlier] })
+          yield* FirstFrame.remember({ home, env: {}, target: undefined, threads: [earlier] })
           const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-first-frame-' })
           const entry = path.join(import.meta.dirname, '..', 'src', 'main.ts')
           const child = yield* spawner.spawn(

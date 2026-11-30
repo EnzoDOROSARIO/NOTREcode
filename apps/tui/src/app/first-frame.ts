@@ -1,5 +1,6 @@
 import { Thread } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import * as Terminal from 'effect/Terminal'
 import { Paint } from '../render/paint.ts'
 import { Canvas, type Screen } from '../render/screen.ts'
@@ -23,22 +24,48 @@ const encodeFirstFrame = Schema.encodeEffect(Schema.fromJsonString(FirstFrameDoc
 const rowsShown = 8
 
 /**
- * Where the cache lives: `<home>/tui/first-frame.json`, with the home read the way `readMouseSetting` reads it
- * (`--home`, else `MAOCODE_HOME`, else `$HOME/.maocode`). Reading it is one file read, which is the point: the frame it
- * carries must not wait for a runtime, a socket or a plugin.
+ * The 16 hex characters a server's cache file is keyed by, over the origin: the scheme, the host and the port, so two
+ * servers never read each other's rows and neither does a local start. WebCrypto is provided here, so a caller needs no
+ * crypto service to paint: the hash is this file's business.
  */
-const cacheFile = (options: { readonly home: string | undefined; readonly env: Readonly<Record<string, string | undefined>> }) =>
+const targetKey = (target: string): Effect.Effect<string> =>
+  Effect.gen(function* () {
+    const digest = yield* Digest.Digest
+    let origin = target
+    try {
+      origin = new URL(target).origin
+    } catch {
+      // Not a URL the parser knows: the file stays this target's own, keyed by what the person typed.
+    }
+    return (yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(origin))).slice(0, 16)
+  }).pipe(Effect.provide(Digest.layerWebCrypto))
+
+/**
+ * Where the cache lives: `<home>/tui/first-frame.json` for a local start, `<home>/tui/first-frame-<key>.json` for
+ * `--url <server>`, with the home read the way `readMouseSetting` reads it (`--home`, else `MAOCODE_HOME`, else
+ * `$HOME/.maocode`). Reading it is one file read, which is the point: the frame it carries must not wait for a runtime,
+ * a socket or a plugin.
+ */
+const cacheFile = (options: {
+  readonly home: string | undefined
+  readonly env: Readonly<Record<string, string | undefined>>
+  readonly target: string | undefined
+}): Effect.Effect<string | undefined, never, Path.Path> =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const userHome = options.env['HOME']
     const home = options.home ?? options.env['MAOCODE_HOME'] ?? (userHome === undefined ? undefined : path.join(userHome, '.maocode'))
-    return home === undefined ? undefined : path.join(path.resolve(home), 'tui', 'first-frame.json')
+    if (home === undefined) return undefined
+    const directory = path.join(path.resolve(home), 'tui')
+    if (options.target === undefined) return path.join(directory, 'first-frame.json')
+    return path.join(directory, `first-frame-${yield* targetKey(options.target)}.json`)
   })
 
 /** The cache a previous session left, or `undefined` when there is none, it is unreadable, or it is another version. */
 const readFirstFrame = (options: {
   readonly home: string | undefined
   readonly env: Readonly<Record<string, string | undefined>>
+  readonly target: string | undefined
 }): Effect.Effect<typeof FirstFrameDocument.Type | undefined, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -55,6 +82,7 @@ const readFirstFrame = (options: {
 const rememberThreads = (options: {
   readonly home: string | undefined
   readonly env: Readonly<Record<string, string | undefined>>
+  readonly target: string | undefined
   readonly threads: ReadonlyArray<Thread>
 }): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
@@ -124,6 +152,9 @@ const firstFrameBytes = (options: {
  * The frame a person reads while the runtime boots, and the list it drew. `paint` puts it on the terminal before anything
  * is asked of a kernel: the threads a previous session left (a file read), the size, and the color depth are all it
  * needs. `remember` writes that list back once the session's loop knows better, so the next start has rows to draw.
+ *
+ * `target` is the `--url` this start connects to, or `undefined` for the local runtime: it chooses the cache file, and
+ * with it which rows this terminal may paint. Nothing a server drew is ever a local start's rows.
  */
 export class FirstFrame {
   static readonly read = readFirstFrame
@@ -134,7 +165,7 @@ export class FirstFrame {
     readonly env: Readonly<Record<string, string | undefined>>
     readonly color: ColorDepth
     readonly mouse: boolean
-    readonly channel: 'local' | 'remote'
+    readonly target: string | undefined
   }): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | Terminal.Terminal> =>
     Effect.gen(function* () {
       const terminal = yield* Terminal.Terminal
@@ -147,7 +178,7 @@ export class FirstFrame {
           size: { columns, rows },
           color: options.color,
           mouse: options.mouse,
-          channel: options.channel,
+          channel: options.target === undefined ? 'local' : 'remote',
         }),
       )
     }).pipe(Effect.ignore)
