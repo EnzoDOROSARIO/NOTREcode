@@ -1,8 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { toolsCorePlugin } from '@maocode/tools-core'
 import { Effect, FileSystem, Path, Ref, Schema } from 'effect'
+import { workspacesCreate } from '../src/contracts.ts'
+import { workspaceJjPlugin } from '../src/index.ts'
 import { WorkspaceRecipes } from '../src/recipe.ts'
+import { initRepo, services } from './harness.ts'
 
 /**
  * The `trust.status` peer: the recipe asks the runtime's own operation through the kernel, so the test serves one and
@@ -24,27 +28,27 @@ const trustStatus = defineOperation({
 
 type Verdict = (typeof TrustReport.Type)['status']
 
-/** A kernel serving `trust.status` with whatever verdict the test set, or failing when `verdict` is `undefined`. */
-const trustKernel = (verdict: Ref.Ref<Verdict | undefined>) =>
-  Effect.gen(function* () {
-    const plugin = definePlugin({
-      id: 'recipe-trust-peer',
-      version: '0.0.0',
-      operations: [trustStatus],
-      setup: Effect.succeed([
-        contribute(trustStatus).impl({
-          name: 'fixture',
-          run: input =>
-            Effect.gen(function* () {
-              const status = yield* Ref.get(verdict)
-              if (status === undefined) return yield* Effect.fail(new TrustUnreadable({ reason: 'the trust store is unreadable' }))
-              return { project: input.project ?? '', status }
-            }),
-        }),
-      ]),
-    })
-    return yield* makeKernel([plugin])
+/** The `trust.status` plugin: answers whatever verdict the test set, or fails when `verdict` is `undefined`. */
+const trustPeer = (verdict: Ref.Ref<Verdict | undefined>) =>
+  definePlugin({
+    id: 'recipe-trust-peer',
+    version: '0.0.0',
+    operations: [trustStatus],
+    setup: Effect.succeed([
+      contribute(trustStatus).impl({
+        name: 'fixture',
+        run: input =>
+          Effect.gen(function* () {
+            const status = yield* Ref.get(verdict)
+            if (status === undefined) return yield* Effect.fail(new TrustUnreadable({ reason: 'the trust store is unreadable' }))
+            return { project: input.project ?? '', status }
+          }),
+      }),
+    ]),
   })
+
+/** A kernel serving `trust.status` with whatever verdict the test set, or failing when `verdict` is `undefined`. */
+const trustKernel = (verdict: Ref.Ref<Verdict | undefined>) => makeKernel([trustPeer(verdict)])
 
 /** A scratch project whose only `.maocode/` file is the recipe, and nothing granted it trust. */
 const scratch = Effect.gen(function* () {
@@ -160,5 +164,54 @@ describe('a kernel that registers no trust operation', () => {
         assert.isUndefined(loaded.refusal)
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+/**
+ * The workspace plugin in the same kernel as the trust peer, so a create goes through the real provisioning path: only
+ * the trust store is a stand-in, because the runtime owns it.
+ */
+const creatingKernel = (verdict: Ref.Ref<Verdict | undefined>) =>
+  makeKernel([
+    trustPeer(verdict),
+    // Git needs a committer, and a local submodule needs the file protocol: both are set per child, never globally.
+    workspaceJjPlugin({
+      command: 'jj',
+      git: { command: 'git' },
+      environment: {
+        JJ_USER: 'Recipe Trust',
+        JJ_EMAIL: 'recipe@maocode.test',
+        GIT_AUTHOR_NAME: 'Recipe Trust',
+        GIT_AUTHOR_EMAIL: 'recipe@maocode.test',
+        GIT_COMMITTER_NAME: 'Recipe Trust',
+        GIT_COMMITTER_EMAIL: 'recipe@maocode.test',
+        GIT_ALLOW_PROTOCOL: 'file',
+      },
+    }),
+    toolsCorePlugin(),
+  ])
+
+describe('creating a workspace in a project whose recipe is withheld', () => {
+  it.live(
+    'reports what it withheld and the command that loads it, and runs no setup command',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.makeDirectory(path.join(root, '.maocode'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(root, '.maocode', 'workspace.json'),
+          JSON.stringify({ setup: ['touch ran'], env: { DATABASE_URL: 'postgres://cloned' } }),
+        )
+        const verdict = yield* Ref.make<Verdict | undefined>('untrusted')
+        const kernel = yield* creatingKernel(verdict)
+        const created = yield* kernel.invoke(workspacesCreate, { thread: 'withheld', project: root })
+        assert.deepStrictEqual(created.recipe?.withheld.setup, ['touch ran'], 'the output names the setup commands that did not run')
+        assert.deepStrictEqual(created.recipe?.withheld.env, ['DATABASE_URL'], 'and the variables that were not exported')
+        assert.include(created.recipe?.withheld.hint ?? '', 'mao trust grant', 'with the one command that loads the recipe')
+        assert.isFalse(yield* fs.exists(path.join(created.path, 'ran')), 'and nothing ran, in the project or the workspace')
+      }).pipe(Effect.provide(services)),
+    60_000,
   )
 })
