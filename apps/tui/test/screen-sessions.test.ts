@@ -175,7 +175,12 @@ describe('the sessions screen', () => {
         const confirmed = yield* frameMatching(frames, seen => armed(seen, 'i'), 'the armed import')
         assert.include(confirmed.text, 'press i again to run it', 'importing writes a thread, so it asks first')
         yield* term.type('i')
-        const imported = yield* frameMatching(frames, seen => shows(seen, 'sessions.import', 'imported as thread '), 'the imported thread')
+        // The sidebar refreshes its thread list after the result renders: the recorded frame is the one that counts the new thread.
+        const imported = yield* frameMatching(
+          frames,
+          seen => shows(seen, 'sessions.import', 'imported as thread ') && seen.text.includes('threads 1 '),
+          'the imported thread',
+        )
         assert.include(imported.text, 'imported as thread ', 'the result names the thread it made')
         assert.include(imported.text, 'Add rate limiting to', 'the thread is named after the session it came from')
         yield* snapshot('sessions-imported', imported)
