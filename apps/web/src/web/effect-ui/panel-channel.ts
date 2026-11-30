@@ -1,10 +1,11 @@
 import { Effect, Stream, SubscriptionRef } from 'effect'
 
 /**
- * The facts a Foldkit view publishes for the Effect UI island it hosts, one channel per panel: two thread tabs each
- * draw their own composer, so a single page channel (`shell-channel.ts`) would hand one tab the other's draft. An
- * island root's props are fixed at mount, so a fact the view changes later arrives here instead of through a remount,
- * which would throw away the island's caret and focus (`plans/30-effect-ui.md`, phase 3).
+ * The facts a part of the shell root publishes for the child component it draws, one channel per panel: two thread tabs
+ * each draw their own composer, so a single page channel (`shell-channel.ts`) would hand one tab the other's draft. A
+ * child is made once with its props (`shell/children.ts` keeps one per entry and params), so a fact the part changes
+ * later arrives here instead of through a new child, which would throw away the component's caret and focus
+ * (`plans/30-effect-ui.md`, phase 3).
  */
 interface PanelChannel<A> {
   /** The facts right now: an island reads this at init, before its subscription's first emission. */

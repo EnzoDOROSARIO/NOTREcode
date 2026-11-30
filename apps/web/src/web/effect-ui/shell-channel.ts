@@ -1,9 +1,9 @@
 import { Effect, Schema, Stream, SubscriptionRef } from 'effect'
 
 /**
- * What the Foldkit shell publishes for its Effect UI islands: an island root's props are fixed at mount
- * (`BrowserHost.mountEffect`), so a fact the shell changes later — the thread it shows, the threads open in other
- * panels — reaches an island through this channel instead of a remount, which would throw away its rows, scroll and
+ * What the shell root publishes for its child panels: a child is made once with its props (`shell/children.ts` keeps one
+ * per entry and params), so a fact the root changes later — the thread it shows, the threads open in other panels —
+ * reaches a panel through this channel instead of through a new child, which would throw away its rows, scroll and
  * search (`plans/30-effect-ui.md`, phase 3).
  */
 export const ShellSnapshot = Schema.Struct({

@@ -42,8 +42,8 @@ export interface IslandEntry {
 
 /**
  * Every registered island. Adding a view is one entry here and one line in `effect-ui/island-loaders.ts`: the layout
- * registers its panel kind (`ShellLayout.registerKinds`), the palette lists its row (`islandActions`), and the host mounts it
- * with its panel's params.
+ * registers its panel kind (`ShellLayout.registerKinds`), the palette lists its row (`islandActions`), and the shell root
+ * mounts it with its panel's params (`shell/children.ts`).
  */
 export const islands: ReadonlyArray<IslandEntry> = [
   {
@@ -68,8 +68,8 @@ export const islands: ReadonlyArray<IslandEntry> = [
     id: 'health',
     label: 'Health',
     icon: iconMasks.check,
-    // Things you configure, so a Settings tab: each island gets its own host slot (`island:<id>`), or two Settings tabs in
-    // one dialog collide on Foldkit's `h.submodel` slotId.
+    // Things you configure, so a Settings tab: its section is `island:<id>`, the value the list's row and the
+    // `settings.section` command carry (`shell/settings-sections-part.ts`).
     place: 'settings',
     load: islandLoader('health'),
   },
