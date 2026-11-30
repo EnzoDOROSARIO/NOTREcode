@@ -28,9 +28,13 @@ const hashedAsset = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/
 const storable = response => response.ok && !(response.headers.get('content-type') ?? '').includes('text/html')
 
 const offlineNotice =
-  '<div data-offline-shell style="font:15px/1.6 system-ui,sans-serif;max-width:28rem;margin:20vh auto;padding:0 24px;color:#48484f">' +
+  // The page carries `<meta name="color-scheme" content="light dark">`, so the canvas already follows the system; the
+  // text follows it too, `light-dark()` keeping one declaration readable on both.
+  '<div data-offline-shell role="status" style="font:15px/1.6 system-ui,sans-serif;max-width:28rem;margin:20vh auto;padding:0 24px;color:light-dark(#48484f,#c9c9cf)">' +
   '<p style="margin:0 0 8px;font-weight:600;color:inherit">maocode is offline</p>' +
-  '<p style="margin:0">Your threads are on the machine running maocode. This page reconnects when the network is back.</p></div>'
+  // The one next step: the machine's own maocode, then a reload. The page comes back by itself once the network does.
+  '<p style="margin:0">Your threads are on the machine running maocode. Start it there with <code>mao serve</code>, then reload this page. It reconnects on its own when the network is back.</p>' +
+  '</div>'
 
 /** The page without its secret: the token meta tag goes, the offline notice fills the empty app container. */
 const sanitize = html =>
