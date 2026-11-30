@@ -214,7 +214,7 @@ describe('the browsers screen', () => {
         yield* frameMatching(frames, seen => seen.text.includes('/browsers') && seen.model.focus === 'composer', 'the slash row')
         yield* term.press('return')
         const opened = yield* frameMatching(frames, seen => inScreen(seen, 1), 'the browsers screen')
-        assert.include(said(opened), 'no idle window', 'an installation that configured no idle window says so')
+        assert.include(said(opened), 'idle until', 'an installation that configured no idle window shows the default one')
 
         yield* term.type('e')
         yield* frameMatching(

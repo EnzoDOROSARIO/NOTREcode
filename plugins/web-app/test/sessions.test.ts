@@ -81,7 +81,7 @@ describe('web app sessions', () => {
       const redeemed = yield* redeem(kernel, code)
       assert.match(redeemed.token, /^mws_[A-Za-z0-9_-]{43}$/)
       assert.deepStrictEqual(redeemed.participant, { id: 'alice', kind: 'human' })
-      assert.strictEqual(redeemed.expiresAt, start + 30 * 24 * 60 * 60 * 1000)
+      assert.strictEqual(redeemed.expiresAt, start + 7 * 24 * 60 * 60 * 1000)
 
       const replayed = yield* Effect.flip(redeem(kernel, code))
       assert.strictEqual(replayed._tag, 'WebFailure')

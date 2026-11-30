@@ -7,11 +7,11 @@ import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type WebAppPluginOptions, webAppPlugin, WebSessions, webExtend, webLogin, webRedeem, webSessions } from '../src/index.ts'
+import { resolveWebAppOptions } from '../src/settings.ts'
 
 /**
  * The idle window (VISION V284): a browser session that nobody used for `sessionIdleHours` is signed out, so a laptop
- * left on a train stops being a door. Unset — the shipped default — keeps today's behaviour: a session lives until it
- * expires, however long it sits unused.
+ * left on a train stops being a door. Unset, the window is the shipped default of 8 hours.
  */
 
 /** Alice is the person who mints a login link; the browser redeems it, so its session answers as her. */
@@ -56,7 +56,7 @@ const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void,
         const kernel = yield* makeKernel([webAppPlugin(options)])
         const sql = yield* SqlClient.SqlClient
         // The host wires the same idle window into the resolver the transport asks (`web-app-builtin`).
-        const credentials = yield* WebSessions.fromSql({ sql, idleHours: options.sessionIdleHours })
+        const credentials = yield* WebSessions.fromSql({ sql, idleHours: resolveWebAppOptions(options).sessionIdleHours })
         yield* body({ kernel, credentials })
       }).pipe(Effect.provide(node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -125,12 +125,12 @@ describe('web app idle sessions', () => {
     { sessionIdleHours: 8 },
   )
 
-  scenario('no idle window: a session left untouched for days still resolves, and the list names none', ({ kernel, credentials }) =>
+  scenario('no configured idle window: the 8-hour default signs an untouched session out, and the list names when', ({ kernel, credentials }) =>
     Effect.gen(function* () {
-      const redeemed = yield* browserSession(kernel, 365)
-      yield* TestClock.adjust('100 hours')
-      assert.isTrue(Option.isSome(yield* credentials(redeemed.token)), 'unset means today’s behaviour: no idle sign-out')
-      assert.isUndefined((yield* listed(kernel)).sessions[0]?.idleAt, 'with no window there is no idle moment to show')
+      const redeemed = yield* browserSession(kernel)
+      assert.strictEqual((yield* listed(kernel)).sessions[0]?.idleAt, start + 8 * hour, 'unset means the default window')
+      yield* TestClock.adjust('481 minutes')
+      assert.isTrue(Option.isNone(yield* credentials(redeemed.token)), 'past the default window the session is refused')
     }),
   )
 
