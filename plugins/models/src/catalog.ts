@@ -289,7 +289,13 @@ export class ModelCatalog {
    * keeps: any other provider's models reach `models.list` through its own catalog, or not at all.
    */
   static readonly knownProviderIds: ReadonlySet<string> = new Set(['anthropic', 'openai', 'deepseek', 'openrouter', 'opencode-go'])
-  /** Where `models.catalog.refresh` reads by default: models.dev publishes its catalog as one MIT-licensed document. */
+  /**
+   * Where `models.catalog.refresh` reads by default: models.dev publishes its catalog as one MIT-licensed document.
+   * Refreshing the bundled rows is the same URL: `node --run models:snapshot` rewrites `catalog-snapshot.ts` from it
+   * (`node --run models:snapshot ../api.json` from a saved copy), then commit the file with its new `fetchedAt`. A model
+   * models.dev has dropped while its provider still serves it goes in `publishedRows` above, with the page and the day
+   * it was read, so the next snapshot refresh keeps it.
+   */
   static readonly defaultUrl = 'https://models.dev/api.json'
   static readonly fromModelsDev = fromModelsDev
   static readonly rowsOfSnapshot = rowsOfSnapshot
