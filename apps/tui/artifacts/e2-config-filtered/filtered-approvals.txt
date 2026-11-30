@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Config · runtime · 1 ───────────────────────────────────────────────────┐ │
+│ │ / approvals                                                              │ │
+│ │ › approvals.mode ask · default                                           │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ type to narrow · enter keeps it · esc clears                             │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ starter tasks ──────────────────────────────────────┐
+│                      ││ ctrl+1 Map the project                               │
+│                      ││ ctrl+2 Fix one real bug                              │
+│                      ││ ctrl+3 Write how to verify a change                  │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>      esc close · ↑↓ move · u Unset twice
