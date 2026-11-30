@@ -220,7 +220,11 @@ describe('the first screen', () => {
             // Each width gets its own installation: nothing an earlier one adopted can answer for this one.
             yield* Effect.scoped(
               Effect.gen(function* () {
+                const fs = yield* FileSystem.FileSystem
                 const path = yield* Path.Path
+                // The captures below live in their own directory; the earlier `first-view-*.png` stay as they were.
+                if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
+                  yield* fs.makeDirectory(path.join(import.meta.dirname, '..', 'artifacts', 'g2-onboarding-touch'), { recursive: true })
                 const { home, loginHome, env, paths, open, pageErrors } = yield* pristineInstallation(viewport.name)
                 const page = yield* open(viewport)
                 yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
