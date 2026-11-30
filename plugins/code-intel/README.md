@@ -229,7 +229,9 @@ const applied = await kernel.invoke(codeRename, {
 4. Detection walks only up to the workspace root: a monorepo package above the root's parent is not consulted.
 5. Formatting runs every matching file of a patch sequentially; a large generated patch can add one process per file.
    Capping formatting per patch is a deliberate non-goal for now.
-6. Rename and code actions are covered, with these remaining gaps: `textDocument/prepareRename` is not called (the
-   preview reports a caret that names no symbol instead), server `Command`s and server-initiated `workspace/applyEdit`
-   are refused rather than executed, the client never sends `didClose`, and a file the hunk form cannot reproduce is
-   refused rather than written as one full-file chunk outside the preview's own fallback.
+6. Rename and code actions are covered, with these remaining gaps: server `Command`s and server-initiated
+   `workspace/applyEdit` are refused rather than executed, the client never sends `didClose`, and a file the hunk form
+   cannot reproduce is refused rather than written as one full-file chunk outside the preview's own fallback. A rename
+   does ask the server what is under the caret first: `textDocument/prepareRename` is sent when the server's
+   `renameProvider` carries `prepareProvider`, its null answer is the "no symbol to rename here" refusal a caller reads,
+   and the range it returns is where the rename is asked ([`test/prepare-rename.test.ts`](test/prepare-rename.test.ts)).
