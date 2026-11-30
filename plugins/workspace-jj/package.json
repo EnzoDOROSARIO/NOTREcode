@@ -9,7 +9,8 @@
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/pull-request": "./src/ui/pull-request.ts",
-    "./cli/workspaces": "./src/cli/workspaces.ts"
+    "./cli/workspaces": "./src/cli/workspaces.ts",
+    "./tui/pull-requests": "./src/tui/pull-requests.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -70,6 +71,18 @@
         "env": {
           "thread": "MAO_THREAD_ID"
         }
+      }
+    ],
+    "tui": [
+      {
+        "screen": "pull-requests",
+        "title": "Pull requests",
+        "slash": "pr",
+        "module": "./tui/pull-requests",
+        "operations": [
+          "thread.pullRequest.list",
+          "threads.get"
+        ]
       }
     ]
   }

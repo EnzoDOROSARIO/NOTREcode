@@ -48,4 +48,5 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "triggers", title: "Triggers", slash: "triggers", operations: ["triggers.list","triggers.history","triggers.enable","triggers.disable","triggers.fire","triggers.remove"], load: () => import('@maocode/triggers/tui/triggers').then(module => module.default) },
   { screen: "watchtower", title: "Watchtower", slash: "watchtower", operations: ["watchtower.featuremap","watchtower.diff","watchtower.scan"], load: () => import('@maocode/watchtower/tui/watchtower').then(module => module.default) },
   { screen: "browsers", title: "Browsers", slash: "browsers", operations: ["web.sessions","web.extend","web.revoke"], load: () => import('@maocode/web-app/tui/browsers').then(module => module.default) },
+  { screen: "pull-requests", title: "Pull requests", slash: "pr", operations: ["thread.pullRequest.list","threads.get"], load: () => import('@maocode/workspace-jj/tui/pull-requests').then(module => module.default) },
 ]
