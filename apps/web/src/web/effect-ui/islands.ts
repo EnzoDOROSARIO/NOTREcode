@@ -233,7 +233,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'improve',
     label: 'Improve',
-    icon: sm('plan'),
+    icon: iconMasks.plan,
     // The installation's own friction and proposals, not one thread's: a thing you review, so a Settings tab.
     place: 'settings',
     load: islandLoader('improve'),
