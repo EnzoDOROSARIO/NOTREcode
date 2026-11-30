@@ -122,8 +122,21 @@ describe('the drafts screen filter', () => {
         yield* frameMatching(frames, settled, 'the ready runtime')
 
         const listed = yield* openDrafts(term, frames)
-        yield* frameMatching(frames, seen => inScreen(seen) && rows(seen).length === 50, 'the fifty newest drafts')
+        const page = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && rows(seen).length === 51,
+          'the fifty newest drafts and the row that says more exist',
+        )
         assert.include(listed.text, '[/] filter', 'the footer names the key that narrows the list')
+        assert.strictEqual(rows(page).at(-1)?.key, 'more', 'the last row is the hint, not a draft')
+        assert.include(page.text, 'more drafts than shown', 'the list says drafts exist past the page it drew')
+        assert.include(page.text, '/ narrows to any of them', 'and names the key that reaches any of them')
+        assert.strictEqual(
+          rows(page).filter(row => row.label.startsWith('▤')).length,
+          50,
+          'the page still draws the fifty newest drafts, the hint takes the next row',
+        )
+        assert.include(page.text, 'Drafts · 51', 'the header counts the rows it drew: fifty drafts and the hint')
 
         const narrowed = yield* narrow(term, frames, token)
         assert.strictEqual(rows(narrowed).length, 1, 'the query narrows the list to the one draft it matches')
@@ -165,7 +178,7 @@ describe('the drafts screen filter', () => {
 
         // Esc goes back to the screen: an answer opened without a query lists the fifty newest again, filter cleared.
         yield* term.press('escape')
-        const back = yield* frameMatching(frames, seen => inScreen(seen) && rows(seen).length === 50, 'the whole list again')
+        const back = yield* frameMatching(frames, seen => inScreen(seen) && rows(seen).length === 51, 'the whole list again')
         assert.strictEqual(query(back), '', 'the screen opens on its own load, not on the query it was left with')
 
         // A query nothing matches says so in its own words, not in the empty installation's.
@@ -181,10 +194,10 @@ describe('the drafts screen filter', () => {
         yield* term.press('escape')
         const cleared = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && !filtering(seen) && query(seen) === '' && rows(seen).length === 50,
+          seen => inScreen(seen) && !filtering(seen) && query(seen) === '' && rows(seen).length === 51,
           'the unfiltered list',
         )
-        assert.include(cleared.text, 'Drafts · 50', 'the header counts the drafts stored')
+        assert.include(cleared.text, 'Drafts · 51', 'the header counts the rows stored: fifty drafts and the hint that says more exist')
 
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)

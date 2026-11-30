@@ -250,9 +250,16 @@ describe('the landing queue screen’s cancel key', () => {
         )
         yield* capture('queue-settled-cancel-refused', refused)
 
-        // The same refusal at a wider terminal: the reason is one line, and the recorded frames are both sizes.
+        // The same refusal at a wider terminal: the reason is one line, and the recorded frames are both sizes. The command
+        // it names is the whole one: the row already knows this entry's thread, so the person pastes an id, never a
+        // placeholder they would have to fill in from another screen.
         yield* term.resize(120, 40)
         const wide = yield* frameMatching(frames, seen => seen.model.width === 120 && seen.text.includes('already landed'), 'the wide refusal')
+        assert.include(
+          wide.text,
+          `mao integrations enqueue ${landed.thread}`,
+          'the refusal names the row’s own thread, so queueing it again is one paste',
+        )
         yield* capture('queue-settled-cancel-wide', wide)
         yield* term.resize(80, 24)
         yield* frameMatching(frames, seen => seen.model.width === 80 && onRow(0)(seen), 'the narrow screen again')
