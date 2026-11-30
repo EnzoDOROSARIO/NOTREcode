@@ -238,13 +238,6 @@ const chat = Command.make(
   },
 ).pipe(described('chat'))
 
-          ...remoteFlags,
-        },
-        config =>
-          run(
-    ]),
-  )
-
 const serveInstall = Command.make(
   'install',
   {
