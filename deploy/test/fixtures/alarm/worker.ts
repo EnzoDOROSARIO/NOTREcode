@@ -11,6 +11,19 @@ const AlarmRequest = Schema.Struct({
 const decodeAlarmRequest = Schema.decodeUnknownOption(AlarmRequest)
 
 /**
+ * The body `POST /alarms/claim` takes: the instant to claim at. Stated by the caller so the proof drives a claim on its
+ * own clock instead of racing workerd's alarm.
+ */
+const ClaimRequest = Schema.Struct({ now: Schema.Number })
+const decodeClaimRequest = Schema.decodeUnknownOption(ClaimRequest)
+
+/** The body `POST /alarms/settle` takes: the id of a wake an alarm already handed to its consumer. */
+const SettleRequest = Schema.Struct({ id: Schema.String })
+const decodeSettleRequest = Schema.decodeUnknownOption(SettleRequest)
+
+const invalid = (message: string): Response => Response.json({ _tag: 'InvalidInput', message }, { status: 400 })
+
+/**
  * The key this fixture's delivery appends to: every wake the alarm actually delivered, in delivery order, so a second
  * delivery of one wake is visible as a second entry.
  */
@@ -21,8 +34,9 @@ const readFired = async (state: DurableObjectState): Promise<ReadonlyArray<Schem
 
 /**
  * The production `ThreadsObject` plus the routes this proof drives: schedule a wake, list what is pending and where the
- * alarm is armed, force one extra alarm tick (workerd's at-least-once redelivery), read the delivery log, cancel a wake.
- * Every other route is the kernel's own, answered by the base class.
+ * alarm is armed, force one extra alarm tick (workerd's at-least-once redelivery), read the delivery log, cancel a wake,
+ * claim at a supplied instant and settle a claimed wake. Every other route is the kernel's own, answered by the base
+ * class.
  */
 export class AlarmObject extends ThreadsObject {
   readonly #state: DurableObjectState
@@ -44,8 +58,18 @@ export class AlarmObject extends ThreadsObject {
     if (url.pathname === '/alarms/fired') return Response.json({ fired: await readFired(this.#state) })
     if (url.pathname === '/alarms/schedule' && request.method === 'POST') {
       const body = decodeAlarmRequest(await request.json())
-      if (body._tag === 'None') return Response.json({ _tag: 'InvalidInput', message: 'at (number), thread (string)' }, { status: 400 })
+      if (body._tag === 'None') return invalid('at (number), thread (string)')
       return Response.json({ wake: await this.alarms.schedule(body.value) })
+    }
+    if (url.pathname === '/alarms/claim' && request.method === 'POST') {
+      const body = decodeClaimRequest(await request.json())
+      if (body._tag === 'None') return invalid('now (number)')
+      return Response.json({ wakes: await this.alarms.claim(body.value.now) })
+    }
+    if (url.pathname === '/alarms/settle' && request.method === 'POST') {
+      const body = decodeSettleRequest(await request.json())
+      if (body._tag === 'None') return invalid('id (string)')
+      return Response.json({ settled: await this.alarms.settle(body.value.id) })
     }
     if (url.pathname === '/alarms/alarm' && request.method === 'POST') {
       await this.alarm()

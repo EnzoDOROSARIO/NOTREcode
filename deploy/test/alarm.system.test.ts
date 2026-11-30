@@ -15,11 +15,15 @@ const Wake = Schema.Struct({
 type Wake = typeof Wake.Type
 const Listed = Schema.Struct({ wakes: Schema.Array(Wake), alarmAt: Schema.NullOr(Schema.Number) })
 const Scheduled = Schema.Struct({ wake: Wake })
+const Claimed = Schema.Struct({ wakes: Schema.Array(Wake) })
+const Settled = Schema.Struct({ settled: Schema.Boolean })
 const Fired = Schema.Struct({ fired: Schema.Array(Wake) })
 const Cancelled = Schema.Struct({ cancelled: Schema.Boolean })
 
 const decodeListed = Schema.decodeUnknownEffect(Listed)
 const decodeScheduled = Schema.decodeUnknownEffect(Scheduled)
+const decodeClaimed = Schema.decodeUnknownEffect(Claimed)
+const decodeSettled = Schema.decodeUnknownEffect(Settled)
 const decodeFired = Schema.decodeUnknownEffect(Fired)
 const decodeCancelled = Schema.decodeUnknownEffect(Cancelled)
 
@@ -41,6 +45,29 @@ const withWorkerd = <A, E>(options: { readonly config: string; readonly persist:
     use,
     worker => Effect.promise(() => worker.dispose()),
   )
+
+/** Bundles the fixture and writes its `wrangler.json` into `directory`, returning where workerd reads them. */
+const fixture = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const entry = yield* path.fromFileUrl(new URL('./fixtures/alarm/worker.ts', import.meta.url))
+    yield* bundleWorker({ entry, file: path.join(directory, 'worker.js'), minify: true })
+    const config = path.join(directory, 'wrangler.json')
+    yield* fs.writeFileString(
+      config,
+      JSON.stringify({
+        name: 'maocode-alarm-test',
+        main: 'worker.js',
+        compatibility_date: '2026-11-01',
+        no_bundle: true,
+        durable_objects: { bindings: [{ name: 'THREADS', class_name: 'AlarmObject' }] },
+        migrations: [{ tag: 'v1', new_sqlite_classes: ['AlarmObject'] }],
+        vars: { MAOCODE_TOKEN: 'local-test-token' },
+      }),
+    )
+    return { config, persist: path.join(directory, 'state') }
+  })
 
 const request = (worker: DevWorker, method: string, path: string, body?: Schema.Json) =>
   Effect.promise(async () => {
@@ -71,6 +98,16 @@ const cancel = (worker: DevWorker, id: string) =>
     Effect.map(request(worker, 'DELETE', `/alarms/${id}`), result => result.json),
     decodeCancelled,
   )
+const claim = (worker: DevWorker, now: number) =>
+  Effect.flatMap(
+    Effect.map(request(worker, 'POST', '/alarms/claim', { now }), result => result.json),
+    decodeClaimed,
+  )
+const settle = (worker: DevWorker, id: string) =>
+  Effect.flatMap(
+    Effect.map(request(worker, 'POST', '/alarms/settle', { id }), result => result.json),
+    decodeSettled,
+  )
 const tick = (worker: DevWorker) =>
   Effect.flatMap(
     Effect.map(request(worker, 'POST', '/alarms/alarm'), result => result.json),
@@ -100,25 +137,8 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
           const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-alarm-' })
-          const entry = yield* path.fromFileUrl(new URL('./fixtures/alarm/worker.ts', import.meta.url))
-          const file = path.join(directory, 'worker.js')
-          yield* bundleWorker({ entry, file, minify: true })
-          const config = path.join(directory, 'wrangler.json')
-          yield* fs.writeFileString(
-            config,
-            JSON.stringify({
-              name: 'maocode-alarm-test',
-              main: 'worker.js',
-              compatibility_date: '2026-11-01',
-              no_bundle: true,
-              durable_objects: { bindings: [{ name: 'THREADS', class_name: 'AlarmObject' }] },
-              migrations: [{ tag: 'v1', new_sqlite_classes: ['AlarmObject'] }],
-              vars: { MAOCODE_TOKEN: 'local-test-token' },
-            }),
-          )
-          const persist = path.join(directory, 'state')
+          const { config, persist } = yield* fixture(directory)
           // The instants are workerd's alarm clock, so the test states them in wall-clock time. The far ones are never
           // reached (they only prove what is pending and where the alarm points); the 1 s and 4 s pair is the scenario:
           // a wake due before the restart and the next one armed behind it.
@@ -191,6 +211,63 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
       // Justified: one bundle of the production object, two workerd boots (the restart is the persistence claim), and up
       // to 3 s of the host's alarm clock between the two due instants.
       30_000,
+    )
+
+    it.effect(
+      'refuses a cancel on a claimed wake and a settle on a pending one, and keeps the alarm on the earliest pending',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-alarm-phase-' })
+          const { config, persist } = yield* fixture(directory)
+          // Both instants sit past workerd's own alarm clock for the length of this proof, so the claim below happens at
+          // an instant this test supplies and no alarm of workerd's races the assertions.
+          // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
+          const now = Date.now()
+          const dueClaimed = now + 60_000
+          const duePending = now + 90_000
+
+          yield* withWorkerd({ config, persist }, worker =>
+            Effect.gen(function* () {
+              const claimed = yield* schedule(worker, { at: dueClaimed, thread: 'thread-claimed' })
+              const pending = yield* schedule(worker, { at: duePending, thread: 'thread-pending' })
+
+              const due = yield* claim(worker, dueClaimed)
+              assert.deepStrictEqual(ids(due.wakes), [claimed.wake.id], 'a claim marks every wake due at the instant it is given')
+
+              assert.deepStrictEqual(
+                yield* cancel(worker, claimed.wake.id),
+                { cancelled: false },
+                'a wake an alarm already handed to its consumer is no longer the caller cancels',
+              )
+              assert.deepStrictEqual(yield* settle(worker, pending.wake.id), { settled: false }, 'a wake no alarm claimed is not available to settle')
+              const intact = yield* listed(worker)
+              assert.deepStrictEqual(
+                intact.wakes.map(wake => [wake.thread, wake.firedAt]),
+                [
+                  ['thread-claimed', dueClaimed],
+                  ['thread-pending', null],
+                ],
+                'both refusals leave the rows as the claim left them',
+              )
+              assert.strictEqual(intact.alarmAt, duePending, 'the alarm stays armed for the earliest pending wake')
+
+              assert.deepStrictEqual(yield* settle(worker, claimed.wake.id), { settled: true }, 'the claimed wake settles')
+              assert.deepStrictEqual(yield* settle(worker, claimed.wake.id), { settled: false }, 'settling it a second time names nothing')
+              const settled = yield* listed(worker)
+              assert.deepStrictEqual(ids(settled.wakes), [pending.wake.id], 'a settled wake leaves no row behind')
+              assert.strictEqual(settled.alarmAt, duePending, 'settling a claimed wake leaves the alarm on the pending one')
+
+              assert.deepStrictEqual(yield* cancel(worker, pending.wake.id), { cancelled: true }, 'the pending wake cancels')
+              const empty = yield* listed(worker)
+              assert.deepStrictEqual(empty.wakes, [], 'removing the last pending wake removes the last row')
+              assert.strictEqual(empty.alarmAt, null, 'with nothing pending the alarm is cleared')
+              assert.deepStrictEqual(yield* tick(worker), { fired: [] }, 'an alarm tick on an empty object delivers nothing')
+            }),
+          )
+        }),
+      // Justified: one bundle of the production object and one workerd boot; no instant here is waited for.
+      20_000,
     )
   })
 })
