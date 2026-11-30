@@ -1,0 +1,97 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { Schema } from 'effect'
+import { agentChildren, ChildStatus } from '../contracts.ts'
+
+/**
+ * The open thread's subagents (`agent.children`) in the TUI: one row per child the coordinator delegated to, with the
+ * task it was given, the agent that ran it, the state its run reached and, once it settled, what it reported back
+ * (`delegation.report` posts that same answer into the coordinator's thread). `r` reads the children again, so a row
+ * that was running when the screen opened shows its outcome without leaving the screen.
+ *
+ * A read, not a control: stopping a child is a person's decision and the TUI keeps it out of a list's keys.
+ */
+
+/** One row's own data: the child its Enter opens, and the coordinator a re-read asks about. */
+const RowKey = Schema.Struct({ threadId: Schema.String, parentThreadId: Schema.String })
+
+/**
+ * What the row that stands where no child is says, and what a key on it answers: the operation that fills the screen,
+ * first, because a 78-column row cuts everything after it.
+ */
+const NOTHING_DELEGATED = 'an agent starts one with agent.delegate; `mao tool agent.delegate` runs it too'
+
+const keyOf = (row: ScreenRow) => {
+  if (row.key === 'nothing-delegated') throw new Error(`nothing to read again yet: ${NOTHING_DELEGATED}`)
+  return ScreenSpecs.decode(RowKey, row.data)
+}
+
+/** The mark a run state gets, so a settled child reads at a glance; a state this build does not know keeps a neutral one. */
+const marks: Readonly<Record<string, string>> = {
+  queued: '○',
+  running: '◐',
+  waitingApproval: '⏸',
+  waiting: '⏸',
+  paused: '⏸',
+  completed: '✓',
+  failed: '✗',
+  cancelled: '✗',
+}
+
+const markOf = (state: string): string => marks[state] ?? '·'
+
+/** How much of a task or a report one row shows: an index of children, never a transcript. */
+const lineLimit = 120
+
+const oneLine = (text: string, max: number): string => {
+  const flat = text.replaceAll(/\s+/gu, ' ').trim()
+  return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 1))}…`
+}
+
+/** What the row says under its title: its run state, its agent, whether it reported, and the answer it reported. */
+const facts = (child: ChildStatus): string =>
+  [
+    child.state,
+    child.agent ?? 'no agent named',
+    child.reported ? 'reported' : 'not reported',
+    child.depth > 1 ? `depth ${child.depth}` : '',
+    child.reported && child.result !== null ? `↩ ${oneLine(child.result, lineLimit)}` : oneLine(child.task, lineLimit),
+  ]
+    .filter(entry => entry !== '')
+    .join(' · ')
+
+/** One row per child, oldest first, or the one row that says how a child is started. */
+const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const children = ScreenSpecs.decode(Schema.Array(ChildStatus), output)
+  if (children.length === 0) return [{ key: 'nothing-delegated', label: '○ no subagent yet', detail: NOTHING_DELEGATED, section: 'children', data: {} }]
+  return children.map(child => ({
+    key: `child:${child.runId}`,
+    label: `${markOf(child.state)} ${child.title}`,
+    detail: facts(child),
+    section: 'children',
+    data: { threadId: child.threadId, parentThreadId: child.parentThreadId },
+  }))
+}
+
+/** The subagents of the open thread: their states, what they reported, and the thread each one opens. */
+const subagentsScreen: ScreenSpec = {
+  id: 'subagents',
+  title: 'Subagents',
+  slash: 'subagents',
+  load: { operation: agentChildren.id, input: context => ({ threadId: context.thread ?? '' }) },
+  rows,
+  actions: [
+    {
+      key: 'r',
+      label: 'Read the children again',
+      operation: agentChildren.id,
+      // The coordinator's thread, as the row knew it: a child row names its own parent, so a re-read never drifts to the
+      // thread the reader happened to open meanwhile.
+      input: row => ({ threadId: keyOf(row).parentThreadId }),
+      confirm: false,
+      after: 'reload',
+    },
+  ],
+}
+
+/** The `./tui/subagents` module `maocode.tui` declares: the TUI loads it the first time `/subagents` opens. */
+export default subagentsScreen

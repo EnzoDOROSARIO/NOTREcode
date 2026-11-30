@@ -8,11 +8,13 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/children": "./src/ui/children.ts"
+    "./ui/children": "./src/ui/children.ts",
+    "./tui/subagents": "./src/tui/subagents.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -22,5 +24,19 @@
     "@maocode/triggers": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "delegation",
+    "tui": [
+      {
+        "screen": "subagents",
+        "title": "Subagents",
+        "slash": "subagents",
+        "module": "./tui/subagents",
+        "operations": [
+          "agent.children"
+        ]
+      }
+    ]
   }
 }

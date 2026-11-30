@@ -28,6 +28,7 @@
     "@maocode/code-intel": "workspace:*",
     "@maocode/compute": "workspace:*",
     "@maocode/config": "workspace:*",
+    "@maocode/delegation": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/discovery": "workspace:*",
     "@maocode/docklayout": "workspace:*",
