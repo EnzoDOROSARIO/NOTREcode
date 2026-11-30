@@ -60,6 +60,21 @@ const homebrewOf = (realPath: string | undefined) => {
   return root === undefined || formula === undefined ? undefined : { root, formula }
 }
 
+/**
+ * The package a Nix store entry installs, from `<hash>-<name>-<version>`: Nix appends the version to the name, and
+ * `nix profile upgrade` is given the name. `undefined` when the path is not a store entry at all.
+ */
+const nixStorePackage = (realPath: string | undefined) => {
+  const name = /^\/nix\/store\/[a-z0-9]{32}-([^/]+)\//u.exec(posix(realPath ?? ''))?.[1]
+  return name === undefined ? undefined : name.replace(/-[0-9][0-9A-Za-z.!+_-]*$/u, '')
+}
+
+/** The profile directory a Nix install's launcher lives in: what `nix profile upgrade` rewrites a generation of. */
+const nixProfileRoot = (resolvedPath: string | undefined) => {
+  const found = /^(.*)\/bin\/[^/]+$/u.exec(posix(resolvedPath ?? ''))
+  return found?.[1]
+}
+
 /** The install kind of one row: path evidence only, so a wrapper or a shim never becomes a driven upgrade. */
 const installKindOf = (row: Pick<VersionRow, 'installOwner' | 'resolvedPath' | 'realPath'>): HarnessInstallKind => {
   switch (row.installOwner) {
@@ -104,6 +119,28 @@ export const installStepOf = (row: VersionRow): InstallStep | undefined => {
           lockKey: homebrew.root,
         },
         hint: `Runs \`brew ${args.join(' ')}\`, then re-reads ${row.executable} to prove the version changed.`,
+      }
+    }
+    case 'nix-profile': {
+      const pkg = nixStorePackage(row.realPath)
+      const profile = nixProfileRoot(row.resolvedPath)
+      if (pkg === undefined || profile === undefined)
+        return {
+          kind,
+          hint: `A Nix profile owns this copy, but its store path does not name the package: run \`nix profile list\` to name the entry, then \`nix profile upgrade <name>\`, then re-read.`,
+        }
+      const args = ['profile', 'upgrade', pkg]
+      return {
+        kind,
+        driven: {
+          installer: 'nix',
+          args,
+          channel: 'nix profile',
+          effects: `Runs Nix's own profile upgrade for the ${pkg} entry of ${profile}, which replaces it with what the flake or channel it was installed from pins now.`,
+          rollback: `\`nix profile rollback\` returns the profile to its previous generation; \`nix profile list\` shows what is installed now.`,
+          lockKey: profile,
+        },
+        hint: `Runs \`nix ${args.join(' ')}\`, then re-reads ${row.executable} to prove the version changed.`,
       }
     }
     default:

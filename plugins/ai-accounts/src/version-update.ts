@@ -93,6 +93,7 @@ const npmManager = (row: VersionRow) =>
 interface Managers {
   readonly npm: Option.Option<string>
   readonly brew: Option.Option<string>
+  readonly nix: Option.Option<string>
 }
 
 /**
@@ -129,11 +130,12 @@ const decide = (input: { readonly row: VersionRow; readonly targetVersion: strin
       hint: `${row.executable} already reports ${targetVersion}; nothing to do.`,
     })
   // An install its own package manager owns is upgraded by that manager, not by npm: brew's Cellar and Caskroom are two
-  // different commands, and a store path outside a user profile belongs to a configuration maocode does not rebuild.
+  // different commands, `nix profile upgrade` rewrites a profile generation, and a store path outside a user profile
+  // belongs to a configuration maocode does not rebuild.
   const step = installStepOf(row)
   if (step !== undefined) {
     const driven = step.driven
-    const installer = driven === undefined ? undefined : Option.getOrUndefined(input.managers.brew)
+    const installer = driven === undefined ? undefined : Option.getOrUndefined(input.managers[driven.installer])
     if (driven === undefined || installer === undefined) return seal({ ...identity, ...untouched, state: 'manual', hint: step.hint })
     const argv = [installer, ...driven.args]
     return seal({
@@ -228,8 +230,8 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
    * row it owns stays manual: an absent `brew` never turns into a shell lookup or an interactive prompt.
    */
   const resolveManagers = Effect.gen(function* () {
-    const [npm, brew] = yield* Effect.all([findOnPath('npm'), findOnPath('brew')], { concurrency: 'unbounded' })
-    return { npm, brew } satisfies Managers
+    const [npm, brew, nix] = yield* Effect.all([findOnPath('npm'), findOnPath('brew'), findOnPath('nix')], { concurrency: 'unbounded' })
+    return { npm, brew, nix } satisfies Managers
   })
 
   const plan = Effect.fn('harness update plan')(function* (input: {
