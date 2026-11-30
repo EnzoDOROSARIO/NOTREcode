@@ -1,11 +1,11 @@
-┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/ search              ││                                                      │
-│ no threads yet       ││                                                      │
-│                      ││                                                      │
-│                      ││                                                      │
-│ ┌─ Awake · 1 ──────────────────────────────────────────────────────────────┐ │
-│ │ › ○ nothing holds this machine awake <inhibitor> is not held              │ │
-│ │                                                                          │ │
+┌─ threads 1 ──────────┐┌─ Do the thing ───────────────────────────────────────┐
+│/ search              ││ you                                                  │
+│  Do the thing        ││  Do the thing                                        │
+│                      ││  ── Model scripted/default ──                        │
+│                      ││  ▸ demo.wait                               … running │
+│ ┌─ Awake · 2 ──────────────────────────────────────────────────────────────┐ │
+│ │ › ◐ held by systemd-inhibit one piece of work is holding it · until it … │ │
+│ │   a run in flight           since just now · runs.drive · <id>           │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │ [esc] close                                                              │ │
@@ -18,7 +18,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
-│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      │┌─ steer · enter next step · meta+enter now ───────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local    idle  default  pair <lease>                      esc close · ↑↓ move
+ local  ▶ step 1  default · scripted/default  pair <lease>           esc close

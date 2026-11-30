@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Do the thing ───────────────────────────────────────┐
+│/ search              ││ you                                                  │
+│  Do the thing        ││  Do the thing                                        │
+│                      ││  ── Model scripted/default ──                        │
+│                      ││  ▸ demo.wait                               … running │
+│ ┌─ Awake · 2 ──────────────────────────────────────────────────────────────┐ │
+│ │ › ◐ held by caffeinate one piece of work is holding it · until it ends   │ │
+│ │   a run in flight      since just now · runs.drive · <id>                │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [esc] close                                                              │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ steer · enter next step · meta+enter now ───────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ▶ step 1  default · scripted/default  pair <lease>           esc close

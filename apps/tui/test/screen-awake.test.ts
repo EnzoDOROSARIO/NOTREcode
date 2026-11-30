@@ -16,19 +16,21 @@ import { frameMatching } from './screen-frames.ts'
  */
 
 /**
- * Thread and run ids are minted per run, and the inhibitor is the machine's own: the snapshots keep the frame's shape
- * with both folded, so the same file holds on a Mac (`caffeinate`) and on a Linux box (`systemd-inhibit`). A folded id
- * keeps its width, since the row's own truncation is part of what the frame shows.
+ * Thread and run ids are minted per run, so the snapshots fold them; a folded id keeps its width, since the row's own
+ * truncation is part of what the frame shows. The inhibitor is the machine's own and its name sets the label column and
+ * where a row truncates, so no fold keeps one frame for a Mac (`caffeinate`) and a Linux box (`systemd-inhibit`): each
+ * inhibitor keeps its own file.
  */
 const clean = (text: string) =>
   text
     .replace(/●/gu, ' ')
-    .replace(/caffeinate|systemd-inhibit|powershell/gu, '<inhibitor>')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, match => '<id>'.padEnd(match.length))
     .replace(/[0-9a-f]{6,}[0-9a-f-]*…/gu, match => '<id>'.padEnd(match.length))
 
-const snapshot = (name: string, seen: Seen) =>
-  Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
+const snapshot = (name: string, seen: Seen, inhibitor: string) =>
+  Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${inhibitor}-${seen.model.width}x${seen.model.height}.txt`))
+
+const Status = Schema.Struct({ inhibited: Schema.Boolean, inhibitor: Schema.String, holders: Schema.Array(Schema.Struct({ label: Schema.String })) })
 
 const settled = (seen: Seen) => seen.model.connection === 'ready'
 const inScreen = (seen: Seen, id: string, rows: number) =>
@@ -80,12 +82,14 @@ describe('the awake screen', () => {
         assert.include(opened.text, 'nothing holds this machine awake')
         assert.include(opened.text, '[esc] close', 'read-only: esc is the only key the footer offers')
         assert.notMatch(opened.text, /\[(?!esc\])[^\]]+\]/u, 'no action key is offered')
-        yield* snapshot('awake', opened)
+        const idle = Schema.decodeUnknownSync(Status)(yield* connection.invokeEncoded('keepAwake.status', {}))
+        assert.include(opened.text, `${idle.inhibitor} is not held`, 'the header line names this machine’s inhibitor')
+        yield* snapshot('awake', opened, idle.inhibitor)
 
         // A wide terminal keeps the same two lines: the screen grows its box, not its content.
         yield* term.resize(120, 40)
         const wide = yield* frameMatching(frames, seen => shows(seen) && seen.model.width === 120, 'the wide frame')
-        yield* snapshot('awake', wide)
+        yield* snapshot('awake', wide, idle.inhibitor)
 
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
@@ -124,9 +128,7 @@ describe('the awake screen', () => {
 
         // The frame below says the machine is held: this machine's inhibitor must start for it, and `keepAwake.status`
         // names the fix when it cannot (`unavailable` is what `mao doctor` reports as its `inhibitor` finding).
-        const held = Schema.decodeUnknownSync(
-          Schema.Struct({ inhibited: Schema.Boolean, inhibitor: Schema.String, holders: Schema.Array(Schema.Struct({ label: Schema.String })) }),
-        )(yield* connection.invokeEncoded('keepAwake.status', {}))
+        const held = Schema.decodeUnknownSync(Status)(yield* connection.invokeEncoded('keepAwake.status', {}))
         assert.strictEqual(held.inhibited, true, 'the sleep inhibitor must start for the held frame; keepAwake.status.unavailable says why it did not')
         assert.deepStrictEqual(
           held.holders.map(holder => holder.label),
@@ -144,11 +146,11 @@ describe('the awake screen', () => {
         assert.include(opened.text, 'since just now', 'the row says since when, and the run just started')
         // The rule the status itself keeps: a run's subject and operation, never a command line or a path.
         assert.notInclude(said(opened), 'Do the thing', 'no row carries the run’s input')
-        yield* snapshot('awake-held', opened)
+        yield* snapshot('awake-held', opened, held.inhibitor)
 
         yield* term.resize(120, 40)
         const wide = yield* frameMatching(frames, seen => shows(seen) && seen.model.width === 120, 'the wide frame')
-        yield* snapshot('awake-held', wide)
+        yield* snapshot('awake-held', wide, held.inhibitor)
 
         // Esc closes the screen; the gate opens the tool, the run finishes, and the machine lets go.
         yield* term.press('escape')

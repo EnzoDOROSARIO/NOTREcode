@@ -1,16 +1,16 @@
-┌─ threads 1 ──────────────────┐┌─ Do the thing ───────────────────────────────────────────────────────────────────────┐
-│/ search                      ││ you                                                                                  │
-│  Do the thing                ││  Do the thing                                                                        │
-│                              ││  ── Model scripted/default ──                                                        │
-│                              ││  ▸ demo.wait                                                               … running │
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│ no threads yet               ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ Awake · 2 ────────────────────────────────────────────────────────────────────────────┐              │
-│              │ › ◐ held by <inhibitor> one piece of work is holding it · until it ends                 │              │
-│              │   a run in flight      since just now · runs.drive · <id>                              │              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Awake · 1 ────────────────────────────────────────────────────────────────────────────┐              │
+│              │ › ○ nothing holds this machine awake caffeinate is not held                            │              │
+│              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │ [esc] close                                                                            │              │
@@ -34,7 +34,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              │└──────────────────────────────────────────────────────────────────────────────────────┘
-│                              │┌─ steer · enter next step · meta+enter now ───────────────────────────────────────────┐
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ▶ step 1  default · scripted/default  pair <lease>  ctx 0.1%                               esc close · ↑↓ move
+ local    idle  default  pair <lease>                                                              esc close · ↑↓ move
