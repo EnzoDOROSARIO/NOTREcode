@@ -1,0 +1,120 @@
+$ mao tui, scratch home, scripted model; checkpoints.diff answered three ways, frames at 80x24 and the cut patch at 120x40
+1. 80x24 · the patch was cut: the counts stay, the view says it is incomplete and names the read-only read
+┌─ threads 1 ──────────┐┌─ Fix the watcher test ───────────────────────────────┐
+│/┌─ checkpoints.diff ───────────────────────────────────────────────────────┐ │
+│●│ 2 files, +45 −1 · 2 messages after                                       │ │
+│ │ added  apps/tui/src/app/screens/checkpoints.ts  +42 −0                   │ │
+│ │ modified  apps/tui/src/app/view.ts  +3 −1                                │ │
+│ │                                                                          │ │
+│ │ diff --git a/apps/tui/src/app/view.ts b/apps/tui/src/app/view.ts         │ │
+│ │ #--- a/apps/tui/src/app/view.ts                                          │ │
+│ │ #+++ b/apps/tui/src/app/view.ts                                          │ │
+│ │ @@ -1 +1,2 @@                                                            │ │
+│ │ -old                                                                     │ │
+│ │ +new                                                                     │ │
+│ │                                                                          │ │
+│ │ … the patch was cut at the size bound: this view is incomplete.          │ │
+│ │ read-only next step:                                                     │ │
+│ │ mao checkpoints diff --thread t-1 --checkpoint cp2 --max-bytes 5000000   │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · n/N hunk · c copy · [esc] close                              │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
+
+2. 80x24 · nothing changed: no file, no message, no cut
+┌─ threads 1 ──────────┐┌─ Fix the watcher test ───────────────────────────────┐
+│/┌─ checkpoints.diff ───────────────────────────────────────────────────────┐ │
+│●│ 0 files, +0 −0 · 0 messages after                                        │ │
+│ │                                                                          │ │
+│ │ nothing changed since this checkpoint: no file and no message.           │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · n/N hunk · c copy · [esc] close                              │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
+
+3. 80x24 · files changed and the checkpoint holds no patch: not "nothing changed"
+┌─ threads 1 ──────────┐┌─ Fix the watcher test ───────────────────────────────┐
+│/┌─ checkpoints.diff ───────────────────────────────────────────────────────┐ │
+│●│ 2 files, +45 −1 · 0 messages after                                       │ │
+│ │ added  apps/tui/src/app/screens/checkpoints.ts  +42 −0                   │ │
+│ │ modified  apps/tui/src/app/view.ts  +3 −1                                │ │
+│ │                                                                          │ │
+│ │ … this diff is incomplete: the checkpoint holds no patch for these       │ │
+│ │ files.                                                                   │ │
+│ │ read-only next step:                                                     │ │
+│ │ mao checkpoints diff --thread t-1 --checkpoint cp2                       │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · n/N hunk · c copy · [esc] close                              │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
+
+4. 120x40 · the cut patch at the wide size
+┌─ threads 1 ──────────────────┐┌─ Fix the watcher test ───────────────────────────────────────────────────────────────┐
+│/ search      ┌─ checkpoints.diff ─────────────────────────────────────────────────────────────────────┐              │
+│● Fix the watc│ 2 files, +45 −1 · 2 messages after                                                     │              │
+│              │ added  apps/tui/src/app/screens/checkpoints.ts  +42 −0                                 │              │
+│              │ modified  apps/tui/src/app/view.ts  +3 −1                                              │              │
+│              │                                                                                        │              │
+│              │ diff --git a/apps/tui/src/app/view.ts b/apps/tui/src/app/view.ts                       │              │
+│              │ #--- a/apps/tui/src/app/view.ts                                                        │              │
+│              │ #+++ b/apps/tui/src/app/view.ts                                                        │              │
+│              │ @@ -1 +1,2 @@                                                                          │              │
+│              │ -old                                                                                   │              │
+│              │ +new                                                                                   │              │
+│              │                                                                                        │              │
+│              │ … the patch was cut at the size bound: this view is incomplete.                        │              │
+│              │ read-only next step:                                                                   │              │
+│              │ mao checkpoints diff --thread t-1 --checkpoint cp2 --max-bytes 5000000                 │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │ ↑↓ scroll · n/N hunk · c copy · [esc] close                                            │──────────────┘
+│              └────────────────────────────────────────────────────────────────────────────────────────┘──────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>  ctx 1%                                    esc back · ↑↓ scroll · pgup pgdn page
