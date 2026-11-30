@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ goals.get ──────────────────────────────────────────────────────────────┐ │
+│ │ ! Ship the rounds view                                                   │ │
+│ │ blocked · round 3/3 · 2 idle                                             │ │
+│ │ round-limit: all 3 rounds ran without the goal complete                  │ │
+│ │ thread <id>                              │ │
+│ │                                                                          │ │
+│ │ created · local · Ship the rounds view                                   │ │
+│ │ round 1 · <when> · started                                     │ │
+│ │ round 2 · <when> · started · produced nothing new (1/3)        │ │
+│ │ round 3 · <when> · started · produced nothing new (2/3)        │ │
+│ │ blocked · trigger:goal-<id> ·            │ │
+│ │ round-limit: all 3 rounds ran without the goal complete                  │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
