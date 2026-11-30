@@ -22,6 +22,12 @@ const appRoot = (path: Effect.Success<typeof Path.Path>) => path.join(import.met
 /** Whether two pictures are the same bytes: a capture that repeats another proves nothing about its own scene. */
 const samePicture = (one: Uint8Array, other: Uint8Array) => one.length === other.length && one.every((byte, index) => byte === other[index])
 
+/** The pixel size a captured PNG declares in its header: the picture's own edges, which the box assertions read. */
+const pictureSize = (bytes: Uint8Array) => {
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  return { width: header.getUint32(16), height: header.getUint32(20) }
+}
+
 describe('the scene captures', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect('names one PNG per scene by its stable id, at its declared viewport and the canonical scheme', () =>
@@ -153,6 +159,50 @@ describe('the scene captures', () => {
             assert.isFalse(
               samePicture(committed, beside),
               `${path.basename(one.file)} and ${path.basename(other.file)} are one picture on disk: re-record them with MAOCODE_SCREENSHOTS=1`,
+            )
+          }
+        }),
+      120_000,
+    )
+
+    /**
+     * The picture of a phone scene is the island, edge to edge: its top edge is the island's top as the page lays it out,
+     * and its other edges are the island's box. A 390 × 844 viewport capture got the top right and spent the rest of the
+     * picture on the empty page below a 295-px island — nine phone captures that framed a phone, only one of which was
+     * taller than its own content — and cut the one island taller than the screen.
+     */
+    it.effect(
+      'captures each phone scene as its island’s own box, not the 390 × 844 viewport around it',
+      () =>
+        Effect.gen(function* () {
+          const pages = yield* serveSandbox()
+          const index = yield* sandboxIndex()
+          const phone = index.flatMap(entry => entry.scenes.scenes).filter(scene => scene.viewport === 'phone')
+          assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene')
+          const browser = yield* Effect.acquireRelease(
+            Effect.promise(() => chromium.launch()),
+            closed => Effect.promise(() => closed.close()),
+          )
+          for (const found of phone) {
+            const page = yield* Effect.acquireRelease(
+              Effect.promise(async () => {
+                const opened = await browser.newPage({ viewport: captureViewport('390'), reducedMotion: 'reduce', colorScheme: 'dark' })
+                await opened.goto(`${pages.url}${captureLink(found.id, '390')}`)
+                return opened
+              }),
+              (page: Page) => Effect.promise(() => page.close()),
+            )
+            yield* sceneReady(page, found)
+            // The island the plugin mounted into the frame: its own box is what the picture has to be.
+            const box = yield* Effect.promise(() => page.locator('#scene-frame > :first-child').boundingBox())
+            assert.isNotNull(box, `${found.id}: the page draws the island whose box the picture has to be`)
+            const picture = pictureSize(yield* Effect.promise(() => page.screenshot({ animations: 'disabled' })))
+            assert.isAtMost(box.y, 1, `${found.id}: the island starts at the picture's top edge, at ${box.y} px from it`)
+            assert.isAtMost(Math.abs(picture.width - box.width), 1, `${found.id}: the picture is ${box.width} px wide, the island's own width`)
+            assert.isAtMost(
+              Math.abs(picture.height - box.height),
+              1,
+              `${found.id}: the picture is the island's ${box.height} px box, not the ${captureViewport('390').height} px viewport around it`,
             )
           }
         }),
