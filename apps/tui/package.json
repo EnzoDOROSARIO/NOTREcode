@@ -18,6 +18,7 @@
     "@maocode/activity": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-mail": "workspace:*",
+    "@maocode/agent-plan": "workspace:*",
     "@maocode/backlog": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",

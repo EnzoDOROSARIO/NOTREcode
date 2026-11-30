@@ -6,9 +6,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./tui/plan": "./src/tui/plan.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -18,5 +20,19 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:"
+  },
+  "maocode": {
+    "id": "agent-plan",
+    "tui": [
+      {
+        "screen": "plan",
+        "title": "Plan",
+        "slash": "plan",
+        "module": "./tui/plan",
+        "operations": [
+          "todos.get"
+        ]
+      }
+    ]
   }
 }
