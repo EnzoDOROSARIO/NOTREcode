@@ -34,6 +34,12 @@ describe('describeError', () => {
     }
   })
 
+  it('directs a signed-out browser to a fresh login link', () => {
+    const text = explainError({ _tag: 'Unauthenticated' }).text
+    assert.include(text, '`mao web login`')
+    assert.notInclude(text, 'Accounts')
+  })
+
   it('gives an unknown tag with no hint the one next step the page always has', () => {
     for (const tag of ['MysteryFailure', 'ResolutionError']) {
       const text = describeError(wire({ _tag: tag }))

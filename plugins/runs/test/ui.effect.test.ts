@@ -5,6 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { IslandEvents } from '@maocode/web-plugin'
+import { explainError } from '@maocode/web-plugin/errors'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { runsList, type RunSummary, runsPlugin } from '../src/index.ts'
 import { runsPanel } from '../src/ui-metadata.ts'
@@ -107,19 +108,30 @@ describe('Runs on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: denied trace access shows the tracing notice', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
+        .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
+        .resolve(LoadRunTrace, RunsMessage.TraceFailed({ message: explainError({ _tag: 'OperationDenied', reason: 'traces.list' }).text, tag: 'OperationDenied' }))
+        .expect(Locator.attr('data-runs-notice'))
+        .toHaveText(/Tracing was off while this run ran/)
+    }),
+  )
+
   it.effect('scene: a list that failed keeps its reason and names the one step that turns the runs plugin back on', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RunsNoDeps, {})
-      s.resolve(LoadRuns, RunsMessage.Failed({ message: 'ResolutionError: runs.list' }))
+      s.resolve(LoadRuns, RunsMessage.Failed({ message: explainError({ _tag: 'ResolutionError', reason: 'runs.list' }).text, tag: 'ResolutionError' }))
         .expect(Locator.attr('data-runs-error'))
-        .toHaveText(/ResolutionError: runs\.list[\s\S]*turn .* on[\s\S]*mao plugins enable runs/)
+        .toHaveText(/^(?![\s\S]*⌘K › Traces to see why)[\s\S]*mao plugins enable runs/)
     }),
   )
 
   it.effect('scene: any other failed list keeps its reason and says Refresh tries again, never a dead end', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RunsNoDeps, {})
-      s.resolve(LoadRuns, RunsMessage.Failed({ message: 'OperationFailed: the store is locked' }))
+      s.resolve(LoadRuns, RunsMessage.Failed({ message: 'OperationFailed: the store is locked', tag: 'OperationFailed' }))
         .expect(Locator.attr('data-runs-error'))
         .toHaveText(/OperationFailed: the store is locked[\s\S]*Refresh to try again/)
         .expect(Locator.attr('data-runs-notice'))
@@ -133,7 +145,7 @@ describe('Runs on Effect UI', () => {
       s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
         .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
         .expectExact(LoadRunTrace.make({ runId: 'run_aaaaaaaa' }))
-        .resolve(LoadRunTrace, RunsMessage.TraceFailed({ message: 'TraceStoreError: x' }))
+        .resolve(LoadRunTrace, RunsMessage.TraceFailed({ message: 'TraceStoreError: x', tag: 'TraceStoreError' }))
         .expect(Locator.attr('data-runs-error'))
         .toHaveText(/TraceStoreError: x[\s\S]*mao runs show run_aaaaaaaa/)
         .expect(Locator.attr('data-runs-notice'))
