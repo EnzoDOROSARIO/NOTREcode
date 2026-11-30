@@ -34,6 +34,33 @@ Write one row per round below: wall seconds, each shard's seconds, balance, slow
 four prerequisites below failed (the work order names `emi` + `m1`). No number above is a placeholder to be trusted —
 the table is the shape the run fills in.
 
+## The attempt from `cachyos-x8664-alex`, 2026-11-30 07:45–08:00 CET
+
+Second attempt, from the Linux executor instead of the Mac, and it reached no run either: this coordinator cannot
+authenticate to a single worker, so the four commands above have still never run together. The two named workers are
+`emi` (`emi-fixe`, Windows + WSL2, 16 cores) and `actual` (Linux); no shard started, so there is no wall, no transfer
+time and no slowest file to record — only the reason.
+
+One command per row. "unreachable" is a `connect` timeout on the port, not an auth refusal:
+
+| target                             | address                             | `:22`       | verdict                                                                                                       |
+| ---------------------------------- | ----------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `emi-fixe`                         | `100.118.78.54` (`emi@emi-fixe`)    | unreachable | the 2026-11-29 PowerShell default-shell fix never landed: `ssh emi@emi-fixe` no longer answers at all         |
+| `actual`                           | `100.84.196.80`                     | unreachable | tailscale `ping` answers in 2 ms; `:22` over the tailnet is dropped                                            |
+| `ops-pi`, `raspberrypi`, `dokploy` | `100.74.173.9`, `100.79.137.75`, `100.90.142.88` | unreachable | same: tailscale transport up, `:22` dropped                                                        |
+| `m1-perso`                         | `100.107.228.50`                    | unreachable | tailscale `ping` 62 ms, `:22` dropped; and it is a Mac, so it is no second Linux worker either                  |
+| `actual`, `m1-perso`               | `192.168.1.37`, `192.168.1.24` (LAN) | open        | `Permission denied (publickey)`: the LAN path works, the coordinator holds no key to walk it                    |
+| coordinator itself                 | `cachyos-x8664-alex`, `192.168.1.78` | —           | load average 12.24 / 10.75 / 11.52 after 3 d 20 h up: not an idle coordinator                                   |
+
+The key is the blocker, and it is outside the workspace: `~/.ssh` here holds `authorized_keys`, `config`, `known_hosts*`
+and the GitHub deploy key `maocode_deploy`. `id_ed25519` — the one the `Host *` block names, hence ssh's `no such
+identity` warning on every attempt — is absent, and `SSH_AUTH_SOCK` is unset, so no agent answers either. Nothing in
+`tooling/test-remote` can compensate.
+
+`node bench/test-remote/probe.ts emi=emi@emi-fixe actual=astahmer@actual` printed its header and then the first worker's
+line without finishing: one connect timeout per step, so the probe cannot report a prerequisite the ssh channel never
+opens. `node --run test:remote -- system` with no worker configured still refuses, as designed and as quoted above.
+
 ## What a worker needs, in the order the run checks it
 
 `verification/README.md` has the operator's version of this list; `node bench/test-remote/probe.ts` checks all four in
@@ -87,7 +114,13 @@ key; `dokploy-ubuntu-4gb-fsn1-2` fails host-key verification.
    worker.
 3. `cachyos-x8664-alex`: free its `/tmp` — then it is a ready 12-core worker. Letting the worker bootstrap honour
    `TMPDIR` would need a change in `tooling/test-remote/main.ts`, outside this bench.
+4. The coordinator's own SSH identity (2026-11-30): from `cachyos-x8664-alex` the LAN reaches `actual` and `m1-perso` on
+   `:22` and only authentication fails. Put the private key `~/.ssh/config` already names on that home, or start an
+   agent, before scheduling another attempt from there.
+5. `:22` over the tailnet (2026-11-30): every peer answers `tailscale ping` and drops `:22`, so a run over `100.x`
+   addresses needs the tailnet ACL or host firewall to allow it; the LAN path is the working one today.
 
-With (1) and (2) satisfied, the four commands above are the whole measurement. Above a 30 % balance the follow-up is a
+With (1) and (2) satisfied, and a coordinator that can authenticate as in (4), the four commands above are the whole
+measurement. Above a 30 % balance the follow-up is a
 duration-aware split in `tooling/test-remote/shard.ts`, tested against a skewed per-file duration fixture; until then
 `shards.ts` keeps its one-shard-per-worker split, because nothing measured justifies changing it.
