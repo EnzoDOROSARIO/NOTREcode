@@ -35,32 +35,49 @@ const confirmKey = (tool: PaletteTool) => fieldsOf(tool.inputSchema).find(field 
 
 const isDestructive = (tool: PaletteTool) => tool.destructive || confirmKey(tool) !== undefined
 
-/** One raw form value as the JSON the operation's schema expects, or the reason it is not. */
-const valueOf = (field: FieldSpec, raw: string): { readonly value: unknown } | { readonly error: string } => {
+/** Why one text value is not a value of a field's type, after the name of what it should have been (`needs an integer`). */
+const scalarOf = (field: FieldSpec, raw: string): { readonly value: unknown } | { readonly reason: string } => {
   const text = raw.trim()
-  if (field.repeated) {
-    const items = text
-      .split(/[\n,]/u)
-      .map(item => item.trim())
-      .filter(item => item !== '')
-    return { value: field.type === 'integer' || field.type === 'number' ? items.map(Number) : items }
-  }
   switch (field.type) {
     case 'integer':
     case 'number': {
       const number = Number(text)
       if (!Number.isFinite(number) || (field.type === 'integer' && !Number.isInteger(number)))
-        return { error: `${field.flag} needs a${field.type === 'integer' ? 'n integer' : ' number'}` }
+        return { reason: `needs a${field.type === 'integer' ? 'n integer' : ' number'}` }
       return { value: number }
     }
     case 'boolean':
       return { value: text === 'true' }
     case 'json':
-      return Option.match(parseJson(text), { onNone: () => ({ error: `${field.flag} is not JSON` }), onSome: value => ({ value }) })
+      return Option.match(parseJson(text), { onNone: () => ({ reason: 'is not JSON' }), onSome: value => ({ value }) })
     case 'string':
     case 'choice':
       return { value: raw }
   }
+}
+
+/**
+ * One raw form value as the JSON the operation's schema expects, or the reason it is not. A repeated field is one value
+ * per comma or newline, and each of them is checked as a lone value would be: a bad token names the field and the item,
+ * so nothing the server would reject is dispatched. An empty token is not a value and keeps the blank-field policy.
+ */
+const valueOf = (field: FieldSpec, raw: string): { readonly value: unknown } | { readonly error: string } => {
+  if (!field.repeated) {
+    const scalar = scalarOf(field, raw)
+    return 'reason' in scalar ? { error: `${field.flag} ${scalar.reason}` } : scalar
+  }
+  const items = raw
+    .trim()
+    .split(/[\n,]/u)
+    .map(item => item.trim())
+    .filter(item => item !== '')
+  const values: Array<unknown> = []
+  for (const [index, item] of items.entries()) {
+    const scalar = scalarOf(field, item)
+    if ('reason' in scalar) return { error: `${field.flag} item ${index + 1} ${scalar.reason}` }
+    values.push(scalar.value)
+  }
+  return { value: values }
 }
 
 /**
