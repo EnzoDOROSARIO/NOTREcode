@@ -48,7 +48,7 @@ describe('wide overwrite', () => {
   it('filling only the continuation blanks the lead too, and the ASCII after it keeps its column', () => {
     const before = canvas(() => {})
     const after = canvas(screen => Canvas.fill(screen, { x: 5, y: 0, width: 1, height: 1 }, highlight))
-    assert.strictEqual(Canvas.toPlainText(before).split('\n')[0], 'abcd界 gh', 'the glyph covers columns 4 and 5')
+    assert.strictEqual(Canvas.toPlainText(before).split('\n')[0], 'abcd界gh', 'the glyph covers columns 4 and 5, which join to no character')
     assert.strictEqual(after.chars[4], ' ', 'the lead half cannot stay behind')
     assert.strictEqual(after.chars[5], ' ')
     assert.strictEqual(after.chars[3], 'd', 'an unrelated cell is not blanked')

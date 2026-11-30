@@ -40,6 +40,24 @@ const setCell = (screen: Screen, x: number, y: number, char: string, style: Styl
   screen.keys[index] = key
 }
 
+/** The columns of the canvas unit holding `x`: a wide grapheme's lead and its continuation, or the cell alone. */
+const unitSpan = (screen: Screen, x: number, y: number) => {
+  const row = y * screen.width
+  if (screen.chars[row + x] === '') return x > 0 ? { start: x - 1, end: x } : { start: x, end: x }
+  if (Text.graphemeWidth(screen.chars[row + x] ?? '') === 2 && x + 1 < screen.width && screen.chars[row + x + 1] === '') return { start: x, end: x + 1 }
+  return { start: x, end: x }
+}
+
+/**
+ * Blanks every cell of the grapheme covering `x, y`, each keeping its own style: half a wide grapheme is not a state the
+ * terminal can show or the diff can reconstruct, so an overwritten half takes the other half with it.
+ */
+const clearUnit = (screen: Screen, x: number, y: number): void => {
+  if (y < 0 || y >= screen.height || x < 0 || x >= screen.width) return
+  const { start, end } = unitSpan(screen, x, y)
+  for (let column = start; column <= end && column < screen.width; column++) screen.chars[y * screen.width + column] = ' '
+}
+
 /**
  * Writes `text` (one line; newlines are not interpreted) at `x, y`, clipped to `maxX` (default: the screen's right
  * edge). Returns the column after the last written cell. A wide grapheme that would straddle the edge is not drawn.
@@ -54,6 +72,7 @@ const put = (screen: Screen, x: number, y: number, text: string, style: Style = 
     if (width === 0) continue
     if (column + width > limit) break
     if (column >= 0) {
+      for (let covered = column; covered < column + width; covered++) clearUnit(screen, covered, y)
       setCell(screen, column, y, grapheme, style, key)
       if (width === 2) setCell(screen, column + 1, y, '', style, key)
     }
@@ -66,7 +85,10 @@ const put = (screen: Screen, x: number, y: number, text: string, style: Style = 
 const fill = (screen: Screen, rect: Rect, style: Style = plain): void => {
   const key = Colors.key(style)
   for (let y = Math.max(0, rect.y); y < Math.min(screen.height, rect.y + rect.height); y++)
-    for (let x = Math.max(0, rect.x); x < Math.min(screen.width, rect.x + rect.width); x++) setCell(screen, x, y, ' ', style, key)
+    for (let x = Math.max(0, rect.x); x < Math.min(screen.width, rect.x + rect.width); x++) {
+      clearUnit(screen, x, y)
+      setCell(screen, x, y, ' ', style, key)
+    }
 }
 
 /** Restyles cells without changing their text (a selected row keeps its content and gets the highlight). */
