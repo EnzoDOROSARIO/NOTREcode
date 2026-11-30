@@ -25,7 +25,10 @@
  * column, and records stdout bytes, p50/p90 and whether stderr carried the opt-in boot table. A side that exits nonzero
  * or prints nothing fails the run: a faster failure is not a measurement.
  */
-import { Result, Schema } from 'effect'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Clock, Console, Effect, Result, Schema, Stdio, Stream } from 'effect'
 
 /** One command a person's shell runs between keystrokes, or the `--help` they type when nothing answers. */
 export interface Workload {
@@ -151,3 +154,186 @@ export const invocationOf = (plan: BenchPlan, cell: Cell, side: Side): { readonl
 
 /** The pairs in the order the cell names, so a whole cell is one alternating sequence. */
 export const sidesInOrder = (order: Order): ReadonlyArray<Side> => (order === 'a-first' ? sides : [...sides].reverse())
+
+interface Sample {
+  readonly side: Side
+  readonly millis: number
+  /** Bytes the invocation wrote on stdout: a cell whose output shrank is not the same work. */
+  readonly bytes: number
+  readonly bootTrace: boolean
+}
+
+export interface Measurement {
+  readonly cell: Cell
+  readonly samples: ReadonlyArray<Sample>
+}
+
+const encoder = new TextEncoder()
+
+/**
+ * One invocation must exit zero and print something. Either failure is a refusal: a `mao` that dies early, or one whose
+ * output went missing, is faster than the command it was supposed to run and would tilt the column it lands in.
+ */
+const runOnce = (options: {
+  readonly plan: BenchPlan
+  readonly cell: Cell
+  readonly side: Side
+  readonly env?: Record<string, string> | undefined
+  readonly cwd?: string | undefined
+}): Effect.Effect<Sample, Refusal, ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const { command, args } = invocationOf(options.plan, options.cell, options.side)
+    const started = yield* Clock.currentTimeNanos
+    const run = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* spawner.spawn(ChildProcess.make(command, [...args], { cwd: options.cwd, env: options.env, extendEnv: true }))
+        const [stdout, stderr, exitCode] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+          { concurrency: 'unbounded' },
+        )
+        return { stdout, stderr, exitCode }
+      }),
+    )
+    const finished = yield* Clock.currentTimeNanos
+    if (run.exitCode !== 0)
+      return yield* new BenchRefusal({
+        message: `${idOf(options.cell)} · ${options.side} exited ${run.exitCode}`,
+        hint: `Run the same artifact by hand to see why it failed (${command} ${[...args].join(' ')}): a failed invocation has no startup time to compare.`,
+      })
+    const bytes = encoder.encode(run.stdout).length
+    if (bytes === 0)
+      return yield* new BenchRefusal({
+        message: `${idOf(options.cell)} · ${options.side} printed nothing on stdout`,
+        hint: 'Check the artifact is this CLI and that its home has a current manifest: an empty answer measures a missing output, not a startup.',
+      })
+    return {
+      side: options.side,
+      millis: Number(finished - started) / 1_000_000,
+      bytes,
+      bootTrace: run.stderr.includes('mao boot phases'),
+    }
+  }).pipe(
+    Effect.mapError(error =>
+      error instanceof BenchRefusal
+        ? error
+        : new BenchRefusal({
+            message: `${idOf(options.cell)} · ${options.side} could not run`,
+            hint: `${error.message}: build both artifacts of that runtime (the recipe at the top of this file) before measuring.`,
+          }),
+    ),
+  )
+
+/**
+ * One cell: `pairs` pairs, each pair alternating in the cell's order, one after another on purpose — each sample is one
+ * invocation of the same command, and a concurrent pair would measure the machine's scheduler.
+ */
+export const measure = (options: {
+  readonly plan: BenchPlan
+  readonly cell: Cell
+  readonly env?: Record<string, string> | undefined
+  readonly cwd?: string | undefined
+}): Effect.Effect<Measurement, Refusal, ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    const env = options.plan.bootTrace ? { ...options.env, MAOCODE_BOOT_TRACE: '1' } : options.env
+    const samples: Array<Sample> = []
+    for (let pair = 0; pair < options.plan.pairs; pair++)
+      for (const side of sidesInOrder(options.cell.order)) samples.push(yield* runOnce({ plan: options.plan, cell: options.cell, side, env, cwd: options.cwd }))
+    return { cell: options.cell, samples }
+  })
+
+/** The p50 and p90 of a column, on the convention `bench/generated-table.ts` uses: a sorted index, never an average. */
+export const percentile = (samples: ReadonlyArray<number>, q: number): number => {
+  const sorted = [...samples].toSorted((left, right) => left - right)
+  return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN
+}
+
+export interface Row {
+  readonly runtime: Runtime
+  readonly workload: string
+  readonly side: Side
+  readonly samples: number
+  readonly p50: number
+  readonly p90: number
+  /** The distinct stdout sizes the column printed: more than one means the commands did not agree with each other. */
+  readonly bytes: ReadonlyArray<number>
+  readonly bootTrace: boolean
+}
+
+/** One row per runtime × workload × side, both orders merged: the order is a control, not a column. */
+export const rowsOf = (measurements: ReadonlyArray<Measurement>): ReadonlyArray<Row> => {
+  const rows: Array<Row> = []
+  for (const runtime of runtimes)
+    for (const workload of workloads)
+      for (const side of sides) {
+        const samples = measurements
+          .filter(measurement => measurement.cell.runtime === runtime && measurement.cell.workload.name === workload.name)
+          .flatMap(measurement => measurement.samples)
+          .filter(sample => sample.side === side)
+        if (samples.length === 0) continue
+        rows.push({
+          runtime,
+          workload: workload.name,
+          side,
+          samples: samples.length,
+          p50: percentile(
+            samples.map(sample => sample.millis),
+            0.5,
+          ),
+          p90: percentile(
+            samples.map(sample => sample.millis),
+            0.9,
+          ),
+          bytes: [...new Set(samples.map(sample => sample.bytes))].toSorted((left, right) => left - right),
+          bootTrace: samples.every(sample => sample.bootTrace),
+        })
+      }
+  return rows
+}
+
+const column = (value: string, width: number, align: 'left' | 'right' = 'left') => (align === 'left' ? value.padEnd(width) : value.padStart(width))
+
+/** The report as one plain table: the numbers a reader copies into `generated-command-startup.md`, and its provenance. */
+export const table = (rows: ReadonlyArray<Row>): string => {
+  const header = [
+    column('runtime', 8),
+    column('workload', 16),
+    column('side', 4),
+    column('n', 4, 'right'),
+    column('p50 ms', 9, 'right'),
+    column('p90 ms', 9, 'right'),
+    column('stdout bytes', 13, 'right'),
+    column('boot trace', 10, 'right'),
+  ].join('  ')
+  const body = rows.map(row =>
+    [
+      column(row.runtime, 8),
+      column(row.workload, 16),
+      column(row.side, 4),
+      column(String(row.samples), 4, 'right'),
+      column(row.p50.toFixed(1), 9, 'right'),
+      column(row.p90.toFixed(1), 9, 'right'),
+      column(row.bytes.join('|'), 13, 'right'),
+      column(row.bootTrace ? 'yes' : 'no', 10, 'right'),
+    ].join('  '),
+  )
+  return [header, ...body].join('\n')
+}
+
+const program = Effect.gen(function* () {
+  const argv = yield* (yield* Stdio.Stdio).args
+  const plan = yield* Result.match(parsePlan(argv), {
+    onFailure: refusal => Effect.fail(refusal),
+    onSuccess: Effect.succeed,
+  })
+  yield* Console.log(
+    `artifacts A node ${plan.artifacts.node.a} · B node ${plan.artifacts.node.b} · A bun ${plan.artifacts.bun.a} · B bun ${plan.artifacts.bun.b}`,
+  )
+  yield* Console.log(`${plan.pairs} pairs per side per cell · ${cells.length} cells · boot trace ${plan.bootTrace ? 'recorded' : 'off'}`)
+  const measurements: Array<Measurement> = []
+  // One cell after another: the machine's load is shared by both sides of a cell, not raced inside it.
+  for (const cell of cells) measurements.push(yield* measure({ plan, cell }))
+  yield* Console.log(table(rowsOf(measurements)))
+})
+
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
