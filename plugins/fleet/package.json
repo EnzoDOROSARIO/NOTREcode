@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./worker-main": "./src/worker-main.ts",
+    "./move-exposures": "./src/move-exposures.ts",
     "./cli/fleet": "./src/cli/fleet.ts",
     "./cli/tests": "./src/cli/tests.ts",
     "./cli/worker": "./src/cli/worker.ts"
