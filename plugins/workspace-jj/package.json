@@ -81,7 +81,8 @@
         "module": "./tui/pull-requests",
         "operations": [
           "thread.pullRequest.list",
-          "threads.get"
+          "threads.get",
+          "thread.pullRequest.open"
         ]
       }
     ]
