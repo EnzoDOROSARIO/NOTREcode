@@ -1,0 +1,62 @@
+$ mao tui in tmux at 80x24, scratch home, scripted 120-row reply; SGR 1006 wheel reports sent with
+`tmux send-keys -l`, the bytes a terminal writes while the application asks for mouse reporting.
+
+1. after the reply, first transcript row in view: line 103
+
+┌─ threads 1 ──────────┐┌─ hello from tmux ───────────────────────── ↑ 107 ────┐
+│/ search              ││  line 103 of the transcript                          │
+│● hello from tmux     ││  line 104 of the transcript                          │
+│                      ││  line 105 of the transcript                          │
+│                      ││  line 106 of the transcript                          │
+│                      ││  line 107 of the transcript                          │
+│                      ││  line 108 of the transcript                          │
+│                      ││  line 109 of the transcript                          │
+│                      ││  line 110 of the transcript                          │
+│                      ││  line 111 of the transcript                          │
+│                      ││  line 112 of the transcript                          │
+│                      ││  line 113 of the transcript                          │
+
+2. after three side-wheel reports (66 left, 67 right, 70 shift+left): first row still line 103
+
+┌─ threads 1 ──────────┐┌─ hello from tmux ───────────────────────── ↑ 107 ────┐
+│/ search              ││  line 103 of the transcript                          │
+│● hello from tmux     ││  line 104 of the transcript                          │
+│                      ││  line 105 of the transcript                          │
+│                      ││  line 106 of the transcript                          │
+│                      ││  line 107 of the transcript                          │
+│                      ││  line 108 of the transcript                          │
+│                      ││  line 109 of the transcript                          │
+│                      ││  line 110 of the transcript                          │
+│                      ││  line 111 of the transcript                          │
+│                      ││  line 112 of the transcript                          │
+│                      ││  line 113 of the transcript                          │
+
+3. after three vertical notches up (64): first row line 094, nine rows back
+
+┌─ threads 1 ──────────┐┌─ hello from tmux ───────────────────────── ↑ 98 ─────┐
+│/ search              ││  line 094 of the transcript                          │
+│● hello from tmux     ││  line 095 of the transcript                          │
+│                      ││  line 096 of the transcript                          │
+│                      ││  line 097 of the transcript                          │
+│                      ││  line 098 of the transcript                          │
+│                      ││  line 099 of the transcript                          │
+│                      ││  line 100 of the transcript                          │
+│                      ││  line 101 of the transcript                          │
+│                      ││  line 102 of the transcript                          │
+│                      ││  line 103 of the transcript                          │
+│                      ││  line 104 of the transcript                          │
+
+4. after a side-wheel report on the scrolled view: first row still line 094
+
+┌─ threads 1 ──────────┐┌─ hello from tmux ───────────────────────── ↑ 98 ─────┐
+│/ search              ││  line 094 of the transcript                          │
+│● hello from tmux     ││  line 095 of the transcript                          │
+│                      ││  line 096 of the transcript                          │
+│                      ││  line 097 of the transcript                          │
+│                      ││  line 098 of the transcript                          │
+│                      ││  line 099 of the transcript                          │
+│                      ││  line 100 of the transcript                          │
+│                      ││  line 101 of the transcript                          │
+│                      ││  line 102 of the transcript                          │
+│                      ││  line 103 of the transcript                          │
+│                      ││  line 104 of the transcript                          │
