@@ -12,6 +12,15 @@ const path = (value: string) => {
   return value
 }
 
+/**
+ * A commit's object name cannot move. A symbolic ref (`HEAD`, a branch, a tag, `refs/heads/x`, `HEAD~1`) resolves to a
+ * different commit in every worktree it is read in, so the branch and the patch would describe two different bases.
+ */
+const commit = (value: string) => {
+  if (!/^[0-9a-f]{7,64}$/.test(value)) throw new Error('Expected a pinned commit id, never a symbolic ref')
+  return value
+}
+
 /** Preservation only; resumption is blocked until all listed steps are verified. */
 export const planRescue = (options: {
   readonly source: Host
@@ -23,14 +32,16 @@ export const planRescue = (options: {
   const worktree = path(options.worktree)
   const patch = path(options.patch)
   const branch = token(options.branch)
-  const revision = token(options.revision)
+  const base = commit(options.revision)
   return {
+    base,
     commands: [
-      { host: options.source.name, program: 'git', args: ['-C', worktree, 'diff', '--binary', 'HEAD'], stdoutFile: patch },
-      { host: options.source.name, program: 'git', args: ['-C', worktree, 'branch', branch, revision] },
+      { host: options.source.name, program: 'git', args: ['-C', worktree, 'diff', '--binary', base], stdoutFile: patch },
+      { host: options.source.name, program: 'git', args: ['-C', worktree, 'branch', branch, base] },
     ],
     blocked: [
       'Preserve and verify untracked and ignored files separately; the patch contains tracked changes only.',
+      'The branch and the patch share one pinned commit: whatever the worktree committed after it, and its uncommitted tracked edits, both ride in the patch.',
       'Transfer and verify the branch and patch on the destination, then apply the patch and verify the worktree before resuming.',
     ],
   }
