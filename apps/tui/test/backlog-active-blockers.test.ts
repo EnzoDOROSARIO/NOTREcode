@@ -149,8 +149,16 @@ describe('the backlog screen’s active blockers', () => {
         assert.include(ready.text, `start b:${blocker.id}`, 'the blocker itself has nothing in its way')
         yield* record('ready', ready)
 
-        // Esc closes the readiness result, Esc the screen, and ctrl+q ends the run: the steps a person takes out of a view.
-        yield* term.press('escape', 'escape', 'ctrl+q')
+        // The same row at a narrow terminal, where the box names one column at a time.
+        yield* term.press('escape')
+        yield* frameMatching(frames, seen => inScreen(seen) && detailOf(seen, waiter.id) !== undefined, 'the board again')
+        yield* term.resize(80, 24)
+        const narrow = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 80, 'the narrow frame')
+        assert.include(narrow.text, 'Backlog · ', 'the box names the column on a narrow terminal too')
+        yield* record('blocked-narrow', narrow)
+
+        // Esc closes the screen and ctrl+q ends the run: the steps a person takes out of a view.
+        yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
       }),
     90_000,
