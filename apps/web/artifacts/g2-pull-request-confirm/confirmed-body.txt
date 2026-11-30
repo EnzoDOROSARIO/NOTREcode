@@ -1,0 +1,5 @@
+The last step before publishing shows what it publishes.
+
+- the title, trimmed
+- the body, byte for byte
+- nothing left to edit
