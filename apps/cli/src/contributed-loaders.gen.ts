@@ -72,4 +72,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['threads new', () => import('@maocode/threads/cli/threads').then(module => module.newThread)],
   ['threads show', () => import('@maocode/threads/cli/threads').then(module => module.showThread)],
   ['threads import', () => import('@maocode/threads/cli/threads').then(module => module.importExport)],
+  ['servers add', () => import('@maocode/web-app/cli/servers').then(module => module.addCommand)],
+  ['servers list', () => import('@maocode/web-app/cli/servers').then(module => module.listCommand)],
+  ['servers remove', () => import('@maocode/web-app/cli/servers').then(module => module.removeCommand)],
 ])

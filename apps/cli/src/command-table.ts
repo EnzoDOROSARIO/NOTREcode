@@ -571,25 +571,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: "lists this machine's configuration and stores; `mao secrets set --remote` stores a key on a server" },
   },
   {
-    path: 'servers add',
-    summary:
-      'Pair a remote `mao serve`: redeem the one-time code from its `mao web login` for a token stored through the secret store, recorded in web-app.servers.',
-    target: local('redeem a server pairing code and store its token as a secret'),
-    json: '{name, url, reference} (never the token)',
-  },
-  {
-    path: 'servers list',
-    summary: 'The servers `--server <name>` can reach, with their addresses; never their tokens.',
-    target: local('list the paired servers in web-app.servers'),
-    json: '{servers: [{name, url}]}',
-  },
-  {
-    path: 'servers remove',
-    summary: 'Forget a paired server and delete the secret its token lived in; asks first, or takes --yes.',
-    target: local('forget a paired server and delete its stored token'),
-    json: '{name, removed: true}',
-  },
-  {
     path: 'secrets set',
     summary: 'Store a pasted key on this machine: the value comes from a masked prompt or stdin, never a flag; says which store took it and where.',
     target: ops('secrets.set'),

@@ -1,5 +1,4 @@
 import { type CallerShape, type CliFailure, Caller, Confirm, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
-import { configGet, configSet, configUnset } from '@maocode/config/contracts'
 import { secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { ServerList, serversConfigKey, WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'
@@ -11,6 +10,12 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
  * `web-app.servers` — the same entries `web.servers` lists and `web.open` signs into, so a server paired here also shows
  * in the web UI. The setting and those operations are this plugin's, which is why the commands are too.
  */
+
+/**
+ * `config.get`'s answer, decoded here: the commands name the operations they call instead of depending on the config
+ * plugin's package, which the runtime depends on in turn and would close a cycle through this plugin.
+ */
+const ConfigSettings = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })) })
 
 /** The server answers the one-time code with the browser session token that replaces it. */
 const Redeemed = Schema.Struct({ token: Schema.String, participant: Schema.Unknown, expiresAt: Schema.Int })
@@ -97,13 +102,19 @@ const redeem = (options: { readonly url: string; readonly code: string }) =>
 
 /** The `web-app.servers` value as `config.get` reported it, an absent setting being none. */
 const configured = (caller: CallerShape): Effect.Effect<ReadonlyArray<WebServer>, CliFailure> =>
-  caller.invoke(configGet, { key: serversConfigKey }).pipe(Effect.flatMap(found => decodeServers(found.settings[0]?.value)))
+  caller.invokeEncoded('config.get', { key: serversConfigKey }).pipe(
+    Effect.flatMap(answer =>
+      Schema.decodeUnknownEffect(ConfigSettings)(answer).pipe(Effect.mapError(error => malformed(`config.get answered something else: ${error.message}`))),
+    ),
+    Effect.flatMap(found => decodeServers(found.settings[0]?.value)),
+  )
 
+/** Writes the whole list back, or removes the setting when the last server is gone. */
 const write = (caller: CallerShape, servers: ReadonlyArray<WebServer>): Effect.Effect<void, CliFailure> =>
   servers.length === 0
-    ? caller.invoke(configUnset, { key: serversConfigKey }).pipe(Effect.asVoid)
+    ? caller.invokeEncoded('config.unset', { key: serversConfigKey }).pipe(Effect.asVoid)
     : caller
-        .invoke(configSet, {
+        .invokeEncoded('config.set', {
           key: serversConfigKey,
           value: servers.map(entry => ({ name: entry.name, url: entry.url, token: entry.token })),
         })

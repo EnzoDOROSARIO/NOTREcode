@@ -12,11 +12,11 @@
     "./route": "./src/route.ts",
     "./assets-source": "./src/assets-source.ts",
     "./embedded-assets": "./src/embedded-assets.ts",
-    "./tui/browsers": "./src/tui/browsers.ts"
+    "./tui/browsers": "./src/tui/browsers.ts",
+    "./cli/servers": "./src/cli/servers.ts"
   },
   "dependencies": {
     "@maocode/cli-plugin": "workspace:*",
-    "@maocode/config": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
@@ -27,6 +27,70 @@
   },
   "maocode": {
     "id": "web-app",
+    "cli": [
+      {
+        "path": [
+          "servers",
+          "add"
+        ],
+        "summary": "Pair a remote `mao serve`: redeem the one-time code from its `mao web login` for a token stored through the secret store, recorded in web-app.servers.",
+        "module": "./cli/servers",
+        "export": "addCommand",
+        "operations": [
+          "config.get",
+          "config.set",
+          "secrets.set"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{name, url, reference} (never the token)",
+        "remote": {
+          "localOnly": "edits this installation's server list"
+        }
+      },
+      {
+        "path": [
+          "servers",
+          "list"
+        ],
+        "summary": "The servers `--server <name>` can reach, with their addresses; never their tokens.",
+        "module": "./cli/servers",
+        "export": "listCommand",
+        "operations": [
+          "config.get"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{servers: [{name, url}]}",
+        "remote": {
+          "localOnly": "edits this installation's server list"
+        }
+      },
+      {
+        "path": [
+          "servers",
+          "remove"
+        ],
+        "summary": "Forget a paired server and delete the secret its token lived in; asks first, or takes --yes.",
+        "module": "./cli/servers",
+        "export": "removeCommand",
+        "operations": [
+          "config.get",
+          "config.set",
+          "config.unset",
+          "secrets.remove"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{name, removed: true}",
+        "remote": {
+          "localOnly": "edits this installation's server list"
+        }
+      }
+    ],
     "tui": [
       {
         "screen": "browsers",

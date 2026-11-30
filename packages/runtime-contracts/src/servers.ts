@@ -23,7 +23,7 @@ export const WebUrl = Schema.String.check(
 export type WebUrl = typeof WebUrl.Type
 
 /** A `secret:ALIAS` reference, the only spelling a stored credential may take. */
-export const ServerToken = Schema.String.check(Schema.isPattern(/^secret:/u, { message: 'a secret:ALIAS reference' }))
+const ServerToken = Schema.String.check(Schema.isPattern(/^secret:/u, { message: 'a secret:ALIAS reference' }))
 
 /** One server this installation can sign into: its name, address and the `secret:ALIAS` its token resolves from. */
 export const WebServer = Schema.Struct({
