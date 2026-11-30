@@ -20,7 +20,7 @@ const coreCommands = {
   'headless.ts': 'keep: `-p/--print` one-shot turn entry',
   'identity.ts': 'moves to plugins/federation (plugin-first-cli federation batch)',
   'lkg.ts': 'keep: last-known-good recovery must run without a kernel',
-  'logs.ts': 'moves to plugins/processes (plugin-first-cli streams batch)',
+  'logs.ts': 'keep: reads this CLI’s own shared-server log slot',
   'mcp.ts': 'moves to plugins/mcp (plugin-first-cli transports batch)',
   'ops.ts': 'keep: registry introspection (`mao ops *`)',
   'packs.ts': 'keep: pack management is plugin management',
