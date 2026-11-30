@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { contextVariables as pluginContextVariables } from '@maocode/tools-core/context-env'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { contextVariables } from '../src/context-env.ts'
 
 /**
  * The core seams the CLI boots on: the shared server it hosts, the profile it composes and the runtime it builds. They
@@ -86,6 +88,18 @@ describe('the CLI core names no plugin', () => {
         offenders.flat(),
         [],
         'a core seam imports a plugin: call its operation by id, read its tag from @maocode/runtime-contracts, or let the profile load it as a built-in entry',
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('the turn context', () => {
+  it.effect('the CLI reports the variables the tools plugin exports, not a list of its own', () =>
+    Effect.sync(() => {
+      assert.deepStrictEqual(
+        [...contextVariables],
+        [...pluginContextVariables],
+        'the two lists drifted: `mao status` would report a variable no shell call exports, or miss one it does',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

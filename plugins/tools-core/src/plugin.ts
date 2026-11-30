@@ -9,6 +9,7 @@ import { defaultLimits, type ToolLimits } from './limits.ts'
 import { makeReadLedger } from './read-ledger.ts'
 import { type ResolvedSandbox, resolveSandbox, type SandboxOptions } from './sandbox-settings.ts'
 import { sandboxContributions } from './sandbox.ts'
+import { contextEnv } from './context-env.ts'
 import { sharedServerEnvironment } from './shared-server-environment.ts'
 import { type ShellOptions, shellContributions } from './shell.ts'
 import { makeResolver, Workspace } from './workspace.ts'
@@ -20,6 +21,11 @@ export interface ToolsCoreOptions {
   readonly sandbox?: SandboxOptions
   /** Tell the next step which files it read changed on disk since. Off by default: `enabled` adds the contribution. */
   readonly fileChanged?: FileChangedOptions
+  /**
+   * Export the calling turn's context (`MAO_THREAD_ID`, `MAO_RUN_ID`, …) into every `shell.run`, so a nested `mao` call
+   * targets the same run and project. Off by default: a kernel that is not the CLI's exports nothing.
+   */
+  readonly turnContext?: { readonly project: string } | undefined
 }
 
 /**
@@ -59,8 +65,10 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       // process's environment. Every other kernel (a one-shot command, the dev app, a test) has no shared server, so the
       // process environment is the only answer and nothing is added.
       const sessions = yield* Effect.serviceOption(SharedServerEnvironment)
+      const context = options.turnContext === undefined ? [] : [yield* contextEnv(options.turnContext)]
       return [
         root,
+        ...context,
         ...files,
         ...shell,
         ...sandboxed,

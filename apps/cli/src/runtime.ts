@@ -1,9 +1,7 @@
 import { Kernel, type KernelShape, Notices, type Plugin } from '@maocode/kernel'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import type { DecisionRing, UsageStore } from '@maocode/observability'
 import {
   Runtime,
-  RuntimeConfig,
   Secrets,
   builtinPlugins,
   type BuiltinPlugin,
@@ -16,15 +14,14 @@ import {
   type RuntimeServices,
   type RuntimeShape,
 } from '@maocode/runtime'
-import { Cause, Config, Context, Effect, Exit, FileSystem, Option, Ref, Stdio, type Layer, type Terminal } from 'effect'
+import { Cause, Config, Context, Effect, Exit, FileSystem, Option, Ref, Stdio, type Terminal } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
 import { commandBuiltins, invokedCommand } from './exposed/command-boot.ts'
 import { watchedKernel } from './exposed/watched-kernel.ts'
 import { noticeSink } from './notices.ts'
 import { Output } from './output.ts'
-import type { Capability, PlatformServices } from './profile.ts'
+import type { Capability, PlatformServices, ProfileLayer } from './profile.ts'
 import { projectPath } from './project.ts'
 import { loadScriptedTurns } from './scripted.ts'
 
@@ -36,13 +33,6 @@ export type CliEnvironment = PlatformServices | Stdio.Stdio | Terminal.Terminal 
 
 /** What the caller must provide: everything a command may use that the profile does not build itself. */
 export type CliRequirements = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output
-
-/** What every profile layer provides (the runtime's output plus the kernel and the boot services). */
-type ProfileLayer = Layer.Layer<
-  Kernel | Runtime | RuntimeConfig | Secrets | SqlClient.SqlClient | UsageStore | DecisionRing,
-  unknown,
-  PlatformServices | Stdio.Stdio | Terminal.Terminal
->
 
 export interface CliServices {
   readonly kernel: KernelShape

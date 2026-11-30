@@ -1,11 +1,16 @@
 import type { Plugin } from '@maocode/kernel'
-import { capabilityBuiltins, type PlatformServices } from '@maocode/capability-builtins/builtins'
+import { type CapabilityBuiltinsOptions, capabilityBuiltins, type PlatformServices } from '@maocode/capability-builtins/builtins'
 import { capabilities, type Capability } from './capabilities.ts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { builtinPlugins, local, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
 import { Effect, Layer } from 'effect'
-import type { ScriptedStep } from '@maocode/models'
+
+/**
+ * One turn of a `MAOCODE_SCRIPTED_MODEL` script: the shape `capabilityBuiltins` hands the models entry, read off that
+ * entry's own signature so this file names no plugin (`@maocode/models` owns it, and the CLI must not import it).
+ */
+type ScriptedStep = NonNullable<CapabilityBuiltinsOptions['scriptedTurns']>[number]
 
 /** Optional capabilities: the ids live in `./capabilities.ts`, so a command that reads them never loads this profile. */
 export { capabilities, type Capability } from './capabilities.ts'
@@ -45,7 +50,7 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
       scriptedModel: options.scriptedModel,
       autoWorkspace: options.autoWorkspace,
       // The turn's context variables (`MAO_THREAD_ID`, `MAO_CLI`, …) so a nested `mao` call targets the same run.
-      toolsPlugins: async () => [(await import('./context-env.ts')).contextEnvPlugin({ project: options.project })],
+      turnContext: true,
     }),
   ]
   // `config` comes last: its settings registry covers every entry before it, so a pinned set narrows the registry too.
@@ -107,3 +112,10 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
     }
     return options.mode === 'server' ? server(profileOptions) : local(profileOptions)
   })
+
+/**
+ * The services every profile layer provides: the kernel, the runtime and what a command handler may use. Read off
+ * `cliRuntimeLayer`'s own answer so the CLI names no plugin for the services a plugin also provides (`UsageStore` and
+ * `DecisionRing` are `@maocode/observability`'s).
+ */
+export type ProfileLayer = Effect.Success<ReturnType<typeof cliRuntimeLayer>>

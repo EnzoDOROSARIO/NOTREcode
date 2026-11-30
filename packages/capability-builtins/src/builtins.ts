@@ -6,7 +6,7 @@ import { CodemodeSettings, ToolMode } from '@maocode/codemode/contracts'
 import { definePlugin, type Plugin } from '@maocode/kernel'
 import type { ScriptedStep } from '@maocode/models'
 import { ModelsSettings } from '@maocode/models/settings'
-import { builtin, resolveSetting, RuntimeConfig, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
+import { builtin, resolveSetting, RuntimeConfig, type BuiltinPlugin } from '@maocode/runtime'
 import { SessionsSettings } from '@maocode/sessions/contracts'
 import { ApprovalMode, approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
 import { SandboxOptions } from '@maocode/tools-core/sandbox-settings'
@@ -61,10 +61,13 @@ export interface CapabilityBuiltinsOptions {
   readonly scriptedModelIds?: ReadonlyArray<string>
   /** The id those models answer as when a file names one (`scripted/alt`): the model a scripted turn that names none starts on. */
   readonly scriptedModel?: string | undefined
+  /**
+   * Export the calling turn's context (`MAO_THREAD_ID`, `MAO_RUN_ID`, `MAO_CLI`, …) into every `shell.run`, so a nested
+   * `mao` call targets the same run and project. The CLI turns it on; every other profile exports nothing.
+   */
+  readonly turnContext?: boolean
   /** `mao chat new --workspace`: provision each new thread's JJ workspace in `threads.create`. */
   readonly autoWorkspace?: boolean
-  /** Plugins the `tools` entry loads beside the file and shell tools: the CLI's turn context variables. */
-  readonly toolsPlugins?: () => Promise<ReadonlyArray<Plugin<RuntimeServices>>>
   /** Defaults the agent loop starts from, under its config: the dev app's one default agent and its tool list. */
   readonly agentLoop?: AgentLoopSettings
   /** The profile renders the web shell: the agent loop then serves its timeline views from its `ui/` folder. */
@@ -116,8 +119,7 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: withProject(options, 'tools'),
     config: ToolsConfig,
     load: async config => {
-      const extra = options.toolsPlugins === undefined ? [] : await options.toolsPlugins()
-      if (options.project === null) return extra
+      if (options.project === null) return []
       const project = options.project
       // The entry's own config, read before the setup below shadows `config` with the runtime's.
       const { riskAdvice } = config
@@ -144,11 +146,13 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       })
       return [
         withSetupServices<never, Workspace | ShellJobs | PlatformServices>(
-          toolsCorePlugin(config.sandbox === undefined ? {} : { sandbox: config.sandbox }),
+          toolsCorePlugin({
+            ...(config.sandbox === undefined ? {} : { sandbox: config.sandbox }),
+            ...(options.turnContext === true ? { turnContext: { project } } : {}),
+          }),
           Layer.mergeAll(Workspace.layer(project), ShellJobs.layer, options.platform),
         ),
         configApprovals,
-        ...extra,
       ]
     },
   })

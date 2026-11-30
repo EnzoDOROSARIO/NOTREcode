@@ -75,6 +75,7 @@ describe('toolsCoreFsPlugin', () => {
         )
         assert.deepStrictEqual(manifest.exports, {
           '.': './src/index.ts',
+          './context-env': './src/context-env.ts',
           './contracts': './src/contracts.ts',
           './fs': './src/fs-plugin.ts',
           './notification': './src/notification.ts',
