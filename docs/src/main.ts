@@ -11,6 +11,7 @@ import { collectInstallation } from './collect.ts'
 import { CommandMentions } from './command-mentions.ts'
 import { ReferencePages } from './reference.ts'
 import { Site } from './site.ts'
+import { stagedDist } from './staged-dist.ts'
 import { type PathKind, type SitePage, Starlight } from './starlight.ts'
 
 const usage = `node docs/src/main.ts build      regenerate docs/reference/ from the registry, then build the Starlight site into docs/site/dist/
@@ -213,7 +214,7 @@ const builderData = (catalog: CatalogData, entries: ReadonlyArray<CatalogEntry>)
   )}\n`
 
 /** `astro build` in docs/site with the absolute node binary (a PATH lookup can stall under Nix shims), writing `dist` under `out` when a test named one. */
-const astroBuild = (options: { readonly site: string; readonly out: string | undefined }) =>
+const astroBuild = (options: { readonly site: string; readonly out: string }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const host = yield* Host
@@ -221,8 +222,7 @@ const astroBuild = (options: { readonly site: string; readonly out: string | und
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       // `builder.astro` imports `src/generated/builder-data.json` from the site tree, so an out-of-tree build still
       // imports the manifests of a real build. It therefore only runs once the site tree holds them (see runDocs).
-      const outDirectory =
-        options.out === undefined ? { MAOCODE_DOCS_OUT_DIR: path.join(options.site, 'dist') } : { MAOCODE_DOCS_OUT_DIR: path.join(options.out, 'dist') }
+      const outDirectory = { MAOCODE_DOCS_OUT_DIR: options.out }
       const env = { ASTRO_TELEMETRY_DISABLED: '1', ...outDirectory }
       const handle = yield* spawner.spawn(
         ChildProcess.make(host.execPath, [path.join(options.site, '..', 'node_modules', 'astro', 'bin', 'astro.mjs'), 'build'], {
@@ -238,7 +238,7 @@ const astroBuild = (options: { readonly site: string; readonly out: string | und
       const code = yield* handle.exitCode
       if (code !== 0)
         return yield* new DocsFailed({
-          message: `astro build exited ${code}:\n${`${stdout}\n${stderr}`.trim().split('\n').slice(-40).join('\n')}`,
+          message: `astro build exited ${code}:\n${`${stdout}\n${stderr}`.trim().split('\n').slice(-40).join('\n')} docs/site/dist was left as it was.`,
           hint: 'Fix the page or link it names (generated pages come from the source shown in their editUrl), then run pnpm run docs:build again.',
         })
       return stdout
@@ -446,7 +446,6 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     yield* writeTree({ root: path.join(out, 'public', 'reference'), files: schemas.map(([file, text]) => [`schemas/${file}`, text] as const) })
     // The site tree keeps `src/generated/`: `builder.astro` imports that path at build time whatever the output directory,
     // and it is gitignored, so a test's build writes the same manifests a real build does and only `dist` moves.
-    const testOut = options.outDirectory !== undefined
     yield* writeTree({
       root: path.join(site, 'src', 'generated'),
       files: [
@@ -455,7 +454,8 @@ export const runDocs = (args: ReadonlyArray<string>) =>
         ['catalog-projection.json', `${JSON.stringify(projection, null, 2)}\n`],
       ],
     })
-    yield* astroBuild({ site, out: testOut ? out : undefined })
+    const inventory = yield* stagedDist({ out, build: staging => Effect.gen(function* () {
+    yield* astroBuild({ site, out: staging })
     // The projection's inventory lands after the build, which owns public/: a consumer reads the JSON and fetches each
     // path it lists. Only paths the projection lists are copied, so a stray file cannot leak through the export.
     const inventory = yield* Effect.forEach(
@@ -466,9 +466,11 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     yield* Effect.forEach(
       inventory,
       ([file, bytes]) =>
-        Effect.andThen(fs.makeDirectory(path.dirname(path.join(out, 'dist', file)), { recursive: true }), fs.writeFile(path.join(out, 'dist', file), bytes)),
+        Effect.andThen(fs.makeDirectory(path.dirname(path.join(staging, file)), { recursive: true }), fs.writeFile(path.join(staging, file), bytes)),
       { concurrency: 16, discard: true },
     )
+    return inventory
+    }) })
     yield* Console.log(
       `built ${path.relative(repo, out)}/dist: ${generatedPages.pages.length} pages (${catalog.plugins.length} catalog pages, ${media.length} images); projection: ${projection.entries.length} entries, ${inventory.length} artifacts at /catalog-media/; docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
     )
