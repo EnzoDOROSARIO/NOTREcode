@@ -1,43 +1,4 @@
-export { dropTopic, dropPlugin, makeDropPlugin, resolveDropOptions } from './plugin.ts'
-export { DropOptions } from './settings.ts'
-export type { DropPluginOptions, ResolvedDropOptions } from './plugin.ts'
+export { makeDropPlugin } from './plugin.ts'
+export type { DropPluginOptions } from './plugin.ts'
 export { DropCryptoLayer, openEnvelope, seal } from './seal.ts'
-export { base64Bytes, extensionOf, riskyFileName, safeFileName } from './file-name.ts'
-export {
-  DeviceTarget,
-  Drop,
-  DropEvent,
-  DropEventKind,
-  DropFailure,
-  DropId,
-  DropKind,
-  DropStatus,
-  dropAccept,
-  dropAudit,
-  dropDecline,
-  dropKeysGet,
-  dropKeysRegister,
-  dropList,
-  dropOpen,
-  dropRevoke,
-  dropSend,
-  dropTargets,
-  dropWatch,
-  dropWatchEvent,
-  EnvelopeHeader,
-  OpenedDrop,
-  OpenedPayload,
-  operations,
-  ParticipantTarget,
-  Payload,
-  PeerTarget,
-  SealedEnvelope,
-  SecretRef,
-  Target,
-  TargetCandidate,
-  TargetKind,
-  dropProtocolId,
-  maxTtlSeconds,
-  minTtlSeconds,
-  textLimitBytes,
-} from './contracts.ts'
+export { DropFailure, dropAccept, dropAudit, dropDecline, dropKeysRegister, dropList, dropOpen, dropRevoke, dropSend, dropTargets } from './contracts.ts'

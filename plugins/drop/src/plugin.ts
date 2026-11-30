@@ -64,7 +64,7 @@ export interface ResolvedDropOptions {
   readonly agentSecrets: boolean
 }
 
-export const resolveDropOptions = (options: DropOptions): ResolvedDropOptions => ({
+const resolveDropOptions = (options: DropOptions): ResolvedDropOptions => ({
   maxBytes: options.maxBytes ?? defaultMaxBytes,
   ttlSeconds: options.ttlSeconds ?? defaultTtlSeconds,
   preview: options.preview ?? defaultPreview,
@@ -79,7 +79,7 @@ export interface DropPluginOptions extends DropOptions {
 }
 
 /** Tells every `drop.watch` follower in every process that a drop arrived for one recipient. */
-export const dropTopic = EventTopic.make({
+const dropTopic = EventTopic.make({
   name: 'drop.arrived',
   schema: Schema.Struct({ id: Schema.String, recipient: Schema.String }),
 })
@@ -750,5 +750,3 @@ export const makeDropPlugin = (options: DropPluginOptions = {}) =>
       ]
     }),
   })
-
-export const dropPlugin = makeDropPlugin()
