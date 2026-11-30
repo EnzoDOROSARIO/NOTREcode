@@ -1,0 +1,87 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Layout, LayoutDocument } from '@maocode/docklayout'
+import { applyThreadUrl } from '../src/web/layout-url.ts'
+import { PageUrl } from '../src/web/url-state.ts'
+
+/**
+ * A device with its own minted ids: its `p2` is Traces and its `p5` is Usage. A link from another device carries the
+ * sender's ids, so the same `p2` there may be the Usage view — the kind is the part both devices agree on.
+ */
+const device: Layout = {
+  root: { _tag: 'Leaf', group: 'g1' },
+  groups: { g1: { id: 'g1', panels: ['p1', 'p2', 'p5'], active: 'p1' } },
+  panels: {
+    p1: { id: 'p1', kind: 'thread', params: { threadId: '' } },
+    p2: { id: 'p2', kind: 'traces', params: {} },
+    p5: { id: 'p5', kind: 'usage', params: {} },
+  },
+  floating: [],
+  active: 'g1',
+  maximized: null,
+  seq: 6,
+}
+
+const documentOf = (layout: Layout): LayoutDocument => ({ version: 2, layout, states: {} })
+
+const withoutUsage: Layout = {
+  ...device,
+  groups: { g1: { id: 'g1', panels: ['p1', 'p2'], active: 'p1' } },
+  panels: { p1: device.panels['p1']!, p2: device.panels['p2']! },
+}
+
+describe('a shared panel link lands on its view, not on a coincidental local tab id', () => {
+  it('focuses the tab of the kind the link names when this device uses that id for another kind', () => {
+    const landed = applyThreadUrl(documentOf(device), { ...PageUrl.initial, panel: 'p2', view: 'usage' })
+    assert.strictEqual(landed.layout.groups['g1']?.active, 'p5', 'p2 here is Traces; the link means Usage')
+  })
+
+  it('keeps the named tab when its kind is the view the link names', () => {
+    const landed = applyThreadUrl(documentOf(device), { ...PageUrl.initial, panel: 'p2', view: 'traces' })
+    assert.strictEqual(landed.layout.groups['g1']?.active, 'p2', 'the id agrees with the kind, so it is the tab meant')
+  })
+
+  it('keeps the named tab for a link that carries only a panel id', () => {
+    const landed = applyThreadUrl(documentOf(device), { ...PageUrl.initial, panel: 'p2' })
+    assert.strictEqual(landed.layout.groups['g1']?.active, 'p2', 'a same-device link names the tab directly')
+  })
+
+  it('leaves the layout alone when the link names a kind this device has no tab of', () => {
+    const untouched = documentOf(withoutUsage)
+    const landed = applyThreadUrl(untouched, { ...PageUrl.initial, panel: 'p2', view: 'usage' })
+    assert.strictEqual(landed, untouched, 'no Usage tab is mounted, so nothing is opened or focused')
+  })
+})
+
+describe('a shared thread link', () => {
+  /** The same thread open twice — once in the tree, once in the left dock — with the dock copy minted later. */
+  const duplicated: Layout = {
+    ...device,
+    groups: {
+      g1: { id: 'g1', panels: ['p6'], active: 'p6' },
+      g2: { id: 'g2', panels: ['p7'], active: 'p7' },
+    },
+    panels: {
+      p6: { id: 'p6', kind: 'thread', params: { threadId: 't7' } },
+      p7: { id: 'p7', kind: 'thread', params: { threadId: 't7' } },
+    },
+    docks: { left: { group: 'g2', collapsed: false, width: 280 }, right: { group: null, collapsed: false, width: 320 } },
+  }
+
+  it('focuses the duplicate the panel hint names', () => {
+    const landed = applyThreadUrl(documentOf(duplicated), { ...PageUrl.initial, thread: 't7', panel: 'p7' })
+    assert.strictEqual(landed.layout.active, 'g2', 'the dock copy the link hints at is the one focused')
+    assert.strictEqual(landed.layout.groups['g2']?.active, 'p7')
+  })
+
+  it('falls back to the first duplicate when the hint names no copy of that thread', () => {
+    const foreign = applyThreadUrl(documentOf(duplicated), { ...PageUrl.initial, thread: 't7', panel: 'p9-elsewhere' })
+    assert.strictEqual(foreign.layout.active, 'g1', 'an id this device never minted still lands on the thread')
+    const odd: Layout = {
+      ...duplicated,
+      groups: { ...duplicated.groups, g1: { id: 'g1', panels: ['p6', 'p8'], active: 'p6' } },
+      panels: { ...duplicated.panels, p8: { id: 'p8', kind: 'usage', params: {} } },
+    }
+    const notAThread = applyThreadUrl(documentOf(odd), { ...PageUrl.initial, thread: 't7', panel: 'p8' })
+    assert.strictEqual(notAThread.layout.active, 'g1', 'a hint naming another panel does not outrank the thread')
+  })
+})
