@@ -1,10 +1,16 @@
-import { definePlugin, Kernel } from '@maocode/kernel'
+import { definePlugin, Kernel, KernelHandle, withInvocation } from '@maocode/kernel'
 import { activity, runKind } from '@maocode/runs/authoring'
-import { Clock, Effect, Schema } from 'effect'
+import { migrate } from '@maocode/storage'
+import { Cause, Clock, Effect, Exit, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { watchtowerReport, watchtowerScan, watchtowerSources } from './contracts.ts'
 import { WeeklyOptions } from './options.ts'
+import { makeStore, migrations } from './store.ts'
 
 const dayMillis = 24 * 60 * 60 * 1000
+
+/** The id the schedule's trigger is registered under: one restart updates that trigger instead of adding a second. */
+export const watchtowerScheduleId = 'watchtower-weekly'
 
 /** What the weekly run did: `skipped` when every watched source was scanned within `intervalDays` and `force` was not set. */
 export const WeeklyResult = Schema.Struct({
@@ -13,21 +19,142 @@ export const WeeklyResult = Schema.Struct({
   reportId: Schema.NullOr(Schema.String),
 })
 
+/** How the plugin keeps its own time, instead of cron or launchd starting the run. */
+export const WeeklySchedule = Schema.Struct({
+  /** Off unless set, because a scan fetches every watched repository. */
+  enabled: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Keep the weekly run on the plugin’s own trigger. Off by default: a scan fetches every watched repository.',
+  }),
+  /** How often the trigger fires. Default `1 day`; the run still skips while every source is inside `intervalDays`. */
+  cadence: Schema.optionalKey(Schema.String).annotate({
+    description: 'How often the trigger fires (`1 day`, `12 hours`). Default 1 day; the run itself still skips while every source is inside `intervalDays`.',
+  }),
+})
+export type WeeklySchedule = typeof WeeklySchedule.Type
+
 const WeeklyInput = Schema.Struct({ force: Schema.optionalKey(Schema.Boolean), offline: Schema.optionalKey(Schema.Boolean) })
+
+/** The scan's journaled output: enough to write the receipt without re-reading the store. */
+const ScanActivity = Schema.Struct({ scanId: Schema.String, sourcesScanned: Schema.Number, newItems: Schema.Number })
+const ReportActivity = Schema.Struct({ reportId: Schema.String, written: Schema.NullOr(Schema.String) })
+
+/** What a receipt keeps besides the run's own result. */
+interface ReceiptFacts {
+  readonly sourcesScanned: number
+  readonly newItems: number
+  readonly reportPath: string | null
+}
+
+const noFacts: ReceiptFacts = { sourcesScanned: 0, newItems: 0, reportPath: null }
+
+/** One bounded line: the receipt is a receipt, not a log. */
+const describeCause = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause)
+  const message =
+    error instanceof Error ? error.message : typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error)
+  return message.split('\n', 1)[0]?.slice(0, 500) ?? 'the scheduled run failed'
+}
+
+/**
+ * Registers the schedule the plugin owns: a `timer` trigger (`every` `cadence`) whose action starts the weekly run, under
+ * one fixed id, so a restart updates it instead of adding another. Registering happens once the generation is live (a
+ * setup cannot call the kernel), and the setting's off state disables the trigger it created.
+ */
+const registerSchedule = (input: { readonly enabled: boolean; readonly cadence: string }) =>
+  Effect.gen(function* () {
+    const handle = yield* KernelHandle
+    const kernel = yield* handle.ready
+    const call = (operation: string, payload: unknown) =>
+      kernel
+        .invokeEncoded(operation, payload)
+        .pipe(withInvocation({ participant: { id: `automation:${watchtowerScheduleId}`, kind: 'automation' }, scope: {}, correlationId: watchtowerScheduleId }))
+    if (!input.enabled) {
+      // A trigger this plugin never created is not ours to delete: disabling is the reversible stop.
+      yield* Effect.ignore(call('triggers.disable', { id: watchtowerScheduleId }))
+      return
+    }
+    const spec = {
+      name: 'watchtower weekly scan',
+      source: { type: 'timer', config: { every: input.cadence } },
+      action: { _tag: 'StartRun', kind: 'watchtower.weekly', input: {} },
+    }
+    const updated = yield* Effect.result(call('triggers.update', { id: watchtowerScheduleId, ...spec }))
+    if (updated._tag === 'Failure') yield* call('triggers.create', { id: watchtowerScheduleId, ...spec })
+    yield* call('triggers.enable', { id: watchtowerScheduleId })
+  })
 
 /**
  * Run kind `watchtower.weekly`: scan, then render (and optionally write) the report, each a journaled activity, so a
  * crash between them resumes at the report instead of scanning twice. It only calls watchtower operations, so it needs
- * `@maocode/runs` and `watchtowerPlugin` loaded beside it. Until a schedules plugin exists, cron or launchd starts it
- * daily or weekly with `mao op run runs.start '{"kind":"watchtower.weekly","input":{}}'`; the interval check makes a
- * daily trigger cheap.
+ * `@maocode/runs` and `watchtowerPlugin` loaded beside it. With `schedule.enabled` the plugin registers its own `timer`
+ * trigger (`watchtowerScheduleId`) that starts it; without it, cron or launchd can (`mao op run runs.start
+ * '{"kind":"watchtower.weekly","input":{}}'`), and the interval check makes a daily trigger cheap. Every run records a
+ * receipt (`watchtower.runs`): started and finished, how many sources it scanned, what they added, the report path and why
+ * it failed, inserted at the start so a crash still leaves the trace.
  */
-export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}) =>
+export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: WeeklySchedule = {}) =>
   definePlugin({
     id: 'watchtower-weekly',
     version: '0.1.0',
-    setup: Effect.map(Schema.decodeUnknownEffect(WeeklyOptions)(options), settings => {
+    setup: Effect.gen(function* () {
+      const settings = yield* Schema.decodeUnknownEffect(WeeklyOptions)(options)
+      const wanted = yield* Schema.decodeUnknownEffect(WeeklySchedule)(schedule)
+      const sql = yield* SqlClient.SqlClient
+      const store = makeStore(sql)
+      // The receipts table lives in the watchtower database; applying its migrations here keeps the weekly run usable
+      // without `watchtowerPlugin`'s rows, and is a no-op when that plugin already ran them.
+      yield* migrate({ plugin: 'watchtower', migrations })
       const intervalMillis = (settings.intervalDays ?? 7) * dayMillis
+
+      yield* Effect.forkScoped(
+        registerSchedule({ enabled: wanted.enabled === true, cadence: wanted.cadence ?? '1 day' }).pipe(
+          Effect.catchCause(cause =>
+            Effect.logWarning(
+              'watchtower: the schedule could not be registered (is the triggers plugin loaded?); the weekly run still starts from cron or `mao runs start`',
+              cause,
+            ),
+          ),
+        ),
+      )
+
+      const body = (input: typeof WeeklyInput.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const due = yield* activity(
+            'due',
+            Effect.gen(function* () {
+              const sources = yield* kernel.invoke(watchtowerSources, {})
+              const now = yield* Clock.currentTimeMillis
+              // Per source, not the newest one: a manual scan of one source must not defer every stale one. A source with
+              // no scan yet is due, and an empty list is nothing to scan, so it stays skipped unless `force` was set.
+              return input.force === true || sources.some(entry => entry.lastScanAt === null || now - entry.lastScanAt >= intervalMillis)
+            }),
+            { output: Schema.Boolean },
+          )
+          if (!due) return { result: { skipped: true, scanId: null, reportId: null }, facts: noFacts }
+          const scanned = yield* activity(
+            'scan',
+            Effect.map(kernel.invoke(watchtowerScan, input.offline === undefined ? {} : { offline: input.offline }), result => ({
+              scanId: result.scanId,
+              sourcesScanned: result.sources.length,
+              newItems: result.sources.reduce((total, source) => total + source.commits.length + source.changelog.length + source.featuresAdded.length, 0),
+            })),
+            { output: ScanActivity },
+          )
+          const reported = yield* activity(
+            'report',
+            Effect.map(kernel.invoke(watchtowerReport, settings.reportPath === undefined ? {} : { writeTo: settings.reportPath }), result => ({
+              reportId: result.reportId,
+              written: result.written,
+            })),
+            { output: ReportActivity },
+          )
+          return {
+            result: { skipped: false, scanId: scanned.scanId, reportId: reported.reportId },
+            facts: { sourcesScanned: scanned.sourcesScanned, newItems: scanned.newItems, reportPath: reported.written },
+          }
+        })
+
       return runKind({
         kind: 'watchtower.weekly',
         description: `Scan every watched harness and render the comparison report, unless every one was scanned within the last ${settings.intervalDays ?? 7} days (force: true scans anyway). Runs only when the user or a schedule started it.`,
@@ -39,30 +166,17 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}) =>
         output: WeeklyResult,
         run: input =>
           Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const due = yield* activity(
-              'due',
-              Effect.gen(function* () {
-                const sources = yield* kernel.invoke(watchtowerSources, {})
-                const now = yield* Clock.currentTimeMillis
-                // Per source, not the newest one: a manual scan of one source must not defer every stale one. A source with
-                // no scan yet is due, and an empty list is nothing to scan, so it stays skipped unless `force` was set.
-                return input.force === true || sources.some(entry => entry.lastScanAt === null || now - entry.lastScanAt >= intervalMillis)
-              }),
-              { output: Schema.Boolean },
-            )
-            if (!due) return { skipped: true, scanId: null, reportId: null }
-            const scanId = yield* activity(
-              'scan',
-              Effect.map(kernel.invoke(watchtowerScan, input.offline === undefined ? {} : { offline: input.offline }), result => result.scanId),
-              { output: Schema.String },
-            )
-            const reportId = yield* activity(
-              'report',
-              Effect.map(kernel.invoke(watchtowerReport, settings.reportPath === undefined ? {} : { writeTo: settings.reportPath }), result => result.reportId),
-              { output: Schema.String },
-            )
-            return { skipped: false, scanId, reportId }
+            const startedAt = yield* Clock.currentTimeMillis
+            const id = `weekly-${startedAt.toString(36)}-${crypto.randomUUID().slice(0, 8)}`
+            yield* store.startRun({ id, startedAt })
+            const exit = yield* Effect.exit(body(input))
+            const finishedAt = yield* Clock.currentTimeMillis
+            if (Exit.isSuccess(exit)) {
+              yield* store.finishRun({ id, finishedAt, ...exit.value.facts, error: null })
+              return exit.value.result
+            }
+            yield* store.finishRun({ id, finishedAt, ...noFacts, error: describeCause(exit.cause) })
+            return yield* Effect.failCause(exit.cause)
           }),
       })
     }),
