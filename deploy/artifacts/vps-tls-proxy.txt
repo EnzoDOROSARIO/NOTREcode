@@ -1,0 +1,48 @@
+# plans/17-verification-debt.md D6: a deployment behind TLS/reverse proxy serves the same contracts
+#
+# The controlled half of D6, recorded on the Linux box (vibe-linux, cachyos 6.18.65-1-cachyos-lts, x86_64) on
+# 2026-11-30. Caddy was not installed on the machine, so the run took the second command the test itself knows
+# (`nix build nixpkgs#caddy --no-link`) and put it on PATH:
+#
+#   PATH=$(nix build --no-link --print-out-paths nixpkgs#caddy)/bin:$PATH \
+#     pnpm exec vitest run --project system deploy/test/vps-tls-proxy.system.test.ts
+#
+# caddy version: v2.11.9
+# vitest: 5.1.1
+#
+# What this proves: a real `vpsLayer` behind a real Caddy terminating TLS with a CA it generated for the run — /health,
+# the owner's threads.list and a 401 for a synthetic bearer answer the same over TLS as directly; the owner's WebSocket
+# round-trips with the same participant and thread, and a bad bearer is refused after TLS; a proxy that drops the
+# WebSocket upgrade keeps every HTTP route and loses only the socket; and a client that does not trust that one CA
+# reaches nothing. What it does not prove (a provisioned host, public DNS, a production certificate, a firewall) is
+# listed in deploy/test/fixtures/vps-tls-proxy/README.md; the live half is `curl https://host/health` on a real host.
+#
+# Recorded output, verbatim (ANSI colour stripped):
+
+
+ RUN  v5.1.1 <checkout>
+
+stdout | deploy/test/vps-tls-proxy.system.test.ts > the vps profile behind a disposable TLS reverse proxy > HTTP answers the same over TLS as directly: /health, the owner’s threads.list, and a 401 for a synthetic bearer
+[<time>] INFO (#24): maocode VPS listening on http://127.0.0.1:<port> (home /tmp/maocode-vps-tls-<home>, sqlite /tmp/maocode-vps-tls-<home>/data/maocode.sqlite)
+
+stdout | deploy/test/vps-tls-proxy.system.test.ts > the vps profile behind a disposable TLS reverse proxy > the owner’s WebSocket round-trips over TLS: the same participant, the same threads, and a refusal for a bad bearer
+[<time>] INFO (#449): maocode VPS listening on http://127.0.0.1:<port> (home /tmp/maocode-vps-tls-<home>, sqlite /tmp/maocode-vps-tls-<home>/data/maocode.sqlite)
+
+stdout | deploy/test/vps-tls-proxy.system.test.ts > the vps profile behind a disposable TLS reverse proxy > a proxy that drops the upgrade keeps every HTTP route and loses the WebSocket: the mutation the proof rests on
+[<time>] INFO (#872): maocode VPS listening on http://127.0.0.1:<port> (home /tmp/maocode-vps-tls-<home>, sqlite /tmp/maocode-vps-tls-<home>/data/maocode.sqlite)
+
+stdout | deploy/test/vps-tls-proxy.system.test.ts > the vps profile behind a disposable TLS reverse proxy > the client trusts only the CA this run generated: without it nothing reaches the proxy, over HTTP or a WebSocket
+[<time>] INFO (#1259): maocode VPS listening on http://127.0.0.1:<port> (home /tmp/maocode-vps-tls-<home>, sqlite /tmp/maocode-vps-tls-<home>/data/maocode.sqlite)
+
+ ✓  system  deploy/test/vps-tls-proxy.system.test.ts (4 tests) 9584ms
+   ✓ the vps profile behind a disposable TLS reverse proxy (4)
+     ✓ HTTP answers the same over TLS as directly: /health, the owner’s threads.list, and a 401 for a synthetic bearer 5343ms
+     ✓ the owner’s WebSocket round-trips over TLS: the same participant, the same threads, and a refusal for a bad bearer 1757ms
+     ✓ a proxy that drops the upgrade keeps every HTTP route and loses the WebSocket: the mutation the proof rests on 835ms
+     ✓ the client trusts only the CA this run generated: without it nothing reaches the proxy, over HTTP or a WebSocket 1475ms
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  12:24:44
+   Duration  13.07s (tests 77%, transform 16%, import 6%, setup 2%)
+
