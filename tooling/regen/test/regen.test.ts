@@ -56,6 +56,7 @@ describe('the generated list', () => {
   it('owns the lockfile, SDK registry, plugin island, command surface, exposed snapshot and TUI screen tables and reference pages', () => {
     assert.deepStrictEqual([...generatedPaths].sort(), [
       '.circleci/github-actions-ci.yml',
+      'apps/cli/src/contributed-entries.gen.ts',
       'apps/cli/src/contributed-loaders.gen.ts',
       'apps/cli/src/contributed-syntax.gen.ts',
       'apps/cli/src/contributed.gen.ts',
@@ -65,6 +66,7 @@ describe('the generated list', () => {
       'docs/reference/commands.md',
       'docs/reference/config.md',
       'docs/reference/operations.md',
+      'packages/runtime/src/plugin-loaders.gen.ts',
       'packages/sdk/src/generated/operations.ts',
       'pnpm-lock.yaml',
     ])
@@ -73,7 +75,7 @@ describe('the generated list', () => {
   it('checks every generator whose output this repo writes, and only those', () => {
     assert.deepStrictEqual(
       generated.filter(entry => entry.verify !== undefined).map(entry => entry.name),
-      ['packages/sdk', 'docs/reference', 'plugin-islands', 'plugin-surfaces', 'cli-exposed', 'ci-circleci'],
+      ['packages/sdk', 'docs/reference', 'plugin-islands', 'plugin-surfaces', 'cli-exposed', 'distribution-loaders', 'ci-circleci'],
     )
   })
 
@@ -99,7 +101,7 @@ describe('the generated list', () => {
     )
     assert.deepStrictEqual(
       generated.filter(entry => entry.inputs.includes('plugins/*/package.json')).map(entry => entry.name),
-      ['packages/sdk', 'docs/reference', 'plugin-islands', 'plugin-surfaces', 'cli-exposed'],
+      ['packages/sdk', 'docs/reference', 'plugin-islands', 'plugin-surfaces', 'cli-exposed', 'distribution-loaders'],
     )
   })
 
