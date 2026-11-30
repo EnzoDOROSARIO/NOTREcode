@@ -166,9 +166,13 @@ For workers on another machine, `fleet.listen.host` must be an address they can 
   before the worker caches a single blob, and with no cap set a big workspace and a big file travel exactly as before.
 - `test/worker-loss.system.test.ts` — the one cross-process claim: a `worker-main.ts` OS process is `SIGKILL`ed mid-shard;
   its lease (400 ms) expires, the shard is rescheduled to the live worker, and every result is still correct.
+- `test/stale-reply.system.test.ts` — the partitioned counterpart of that claim: a worker process is `SIGSTOP`ed mid-shard,
+  another worker finishes the shard after the lease expires, and on `SIGCONT` the frozen worker's late reply is rejected
+  (`StaleReplyRejected`) and the shard has exactly one result, committed by the live worker.
 
-Leases are long (10 s) in the fast tests so a loaded machine cannot expire a live worker; only the worker-loss test runs a
-short lease and one worker process. Run `pnpm exec vitest run plugins/fleet`, or `node plugins/fleet/bench/wall-clock.ts`
+Leases are long (10 s) in the fast tests so a loaded machine cannot expire a live worker; only the worker-loss and
+stale-reply tests run a short lease and a worker OS process of their own (15 s for the stale-reply test: the worker boots,
+the 400 ms lease expires, the 800 ms fixture runs twice and the resumed worker ends). Run `pnpm exec vitest run plugins/fleet`, or `node plugins/fleet/bench/wall-clock.ts`
 for the timings.
 
 ## Platform
@@ -228,11 +232,9 @@ two runs:
    are separate capabilities.
 9. **Worker capabilities are cpus/slots/tools/platform plus free-form labels** (`--labels gpu,region=eu`). Architecture, repositories, accelerators and trust are
    planned (`plans/05-execution-durability.md`, Fleet).
-10. **No test for `StaleReplyRejected` with a live but partitioned worker** (for example SIGSTOP then SIGCONT). The code
-    path exists; the spike had the same gap.
-11. **Shard assignment in the plan is advisory** (the pull queue decides at run time), and a worker runs one shard at a
+10. **Shard assignment in the plan is advisory** (the pull queue decides at run time), and a worker runs one shard at a
     time even with several slots.
-12. **`fleet.exec` reports `signal: null`.** Effect's process handle surfaces a signal-killed child as a failed exit code,
+11. **`fleet.exec` reports `signal: null`.** Effect's process handle surfaces a signal-killed child as a failed exit code,
     not a signal name, so a cancel or timeout is visible as `exitCode: null` (`timedOut` says which). Reading the signal
     would need a platform-specific handle this package deliberately does not take.
 
