@@ -98,7 +98,19 @@
     "@maocode/workflows",
     "@maocode/workspace-jj"
   ],
-  "core": ["@maocode/capability-builtins", "@maocode/config", "@maocode/federation", "@maocode/plugin-manager", "@maocode/tui"],
+  "core": [
+    "@maocode/agent-loop",
+    "@maocode/capability-builtins",
+    "@maocode/checkpoints",
+    "@maocode/config",
+    "@maocode/federation",
+    "@maocode/inbox",
+    "@maocode/memory",
+    "@maocode/observability",
+    "@maocode/plugin-manager",
+    "@maocode/processes",
+    "@maocode/tui"
+  ],
   "profile": {
     "format": "maocode.profile",
     "version": 1,
