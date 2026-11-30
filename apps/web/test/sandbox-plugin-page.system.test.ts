@@ -138,7 +138,7 @@ describe('the per-plugin sandbox page', () => {
     )
 
     it.effect(
-      'a phone page crops to the island: the frame wraps the scene, and nothing is drawn above it',
+      'a phone page crops to the island: the frame’s bounds are the island’s on every edge, so a picture of the frame is a picture of the island',
       () =>
         Effect.gen(function* () {
           const url = yield* serveViewer

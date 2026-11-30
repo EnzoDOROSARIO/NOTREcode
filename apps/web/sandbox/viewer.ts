@@ -27,6 +27,8 @@ const layout = `<style>
   /* A plugin page's features: one row per declared feature, its proofs under it (plans/sandbox.md §5B). */
   /* The rows a filter writes into, in their own box: a keystroke replaces what it holds and never the input above it. */
   #scene-results { display: flex; flex-direction: column; gap: 0.5rem; }
+  /* The way back to the list, drawn only where the crop takes the list away: never on a window that still shows it. */
+  #scene-nav { display: none; }
   #scene-features { display: flex; flex-direction: column; gap: 0.75rem; margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid rgba(128, 128, 128, 0.3); }
   #scene-features-title { margin: 0; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
   #scene-features [data-feature] { display: flex; flex-direction: column; gap: 0.25rem; }
@@ -48,6 +50,17 @@ const layout = `<style>
     #viewer[data-viewport="390"]:has(#scene-frame) #scene-panel { display: block; padding: 0; overflow: visible; }
     #viewer[data-viewport="390"]:has(#scene-frame) #scene-header, #viewer[data-viewport="390"]:has(#scene-frame) #viewer-toolbar { display: none; }
     #viewer[data-viewport="390"]:has(#scene-frame) #scene-frame { box-sizing: border-box; position: static; inline-size: 100%; block-size: 100dvh; max-inline-size: none; padding: 0; border-width: 0; border-radius: 0; background: none; box-shadow: none; }
+    /* The crop hides the list, so the page keeps one way back to it: a pill pinned over the scene, outside the frame and
+       above whatever stacking the island brought, that opens the list in place. Choosing a row is what closes it again.
+       The pill carries its own box here rather than a styles.ts class: the atomic stylesheet is scanned from the app's
+       sources, not from this viewer, so only the viewer's own style element is a rule this page can count on. */
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-nav { display: block; position: fixed; inset-block-end: 0.75rem; inset-inline-start: 0.75rem; z-index: 60; }
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-back { box-sizing: border-box; min-block-size: 44px; padding-block: 0.5rem; padding-inline: 0.875rem; border: 1px solid var(--mao-color-border, #e5e5e5); border-radius: 999px; background: var(--mao-color-bg-raised, #ffffff); color: var(--mao-color-fg, #171717); font-family: inherit; font-size: 0.8125rem; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16); }
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-back:hover { background: var(--mao-color-bg-hover, #f0f0f0); }
+    #viewer[data-viewport="390"]:has(#scene-frame)[data-listing="true"] #scene-nav { display: none; }
+    /* The list is the page while it is open: the crop's scene steps aside, and the deep link is untouched behind it. */
+    #viewer[data-viewport="390"]:has(#scene-frame)[data-listing="true"] > #viewer-list { display: flex; block-size: 100dvh; max-block-size: none; }
+    #viewer[data-viewport="390"]:has(#scene-frame)[data-listing="true"] > main { display: none; }
   }
 </style>`
 
@@ -56,10 +69,12 @@ interface State {
   readonly query: string
   /** What the filter holds, not yet in the URL. */
   readonly search: string
+  /** Whether a phone page shows the list instead of the scene: the page's own state, never the link's. */
+  readonly listing: boolean
 }
 
-/** The viewer's own state: the URL it shows, and the filter being typed. */
-let current: State = { query: globalThis.location.search, search: '' }
+/** The viewer's own state: the URL it shows, the filter being typed, and the list a phone page has open. */
+let current: State = { query: globalThis.location.search, search: '', listing: false }
 
 const viewer = document.querySelector('#viewer')
 if (viewer === null) throw new Error('the viewer needs a #viewer element')
@@ -99,7 +114,8 @@ const normalize = (query: string): string => (query === '' ? '/' : `/${query.rep
 /**
  * Writes the next URL and redraws. `scene` omitted keeps the selected one, so a viewport or scheme toggle never moves the
  * scene. The link is read as written — `?…` from the URL bar, `/?…` from `history` — so a page loaded at a deep link
- * selects the same scene as the same link typed by hand.
+ * selects the same scene as the same link typed by hand. Every navigation is a choice of scene, so it closes the list a
+ * phone page had open: the scene the link names is the page again.
  */
 const navigate = (options: { readonly scene?: string; readonly viewport?: Viewport; readonly scheme?: Scheme; readonly search?: string }) => {
   const query = normalize(current.query)
@@ -110,9 +126,19 @@ const navigate = (options: { readonly scene?: string; readonly viewport?: Viewpo
   current = {
     query: scene === undefined ? query : Link.deepLink({ scene, viewport, scheme, plugin: Plugins.named(query) }),
     search: options.search ?? current.search,
+    listing: false,
   }
   if (scene !== undefined) history.replaceState(null, '', bare(current.query))
   draw()
+}
+
+/**
+ * Shows or hides the list on a phone page. The list is the page's own state and never the link's: the link still names the
+ * scene a person followed, so a reload and a shared link draw that scene, and a row is what closes the list.
+ */
+const showList = (listing: boolean) => {
+  current = { ...current, listing }
+  viewer.setAttribute('data-listing', String(listing))
 }
 
 /** The card a scene that cannot render shows, scoped to its frame: the scene, why, and what to change. */
@@ -344,6 +370,16 @@ const toolbar = (query: string, scene: ListedScene | undefined) => {
   ])
 }
 
+/**
+ * The phone page's way back to the list the crop hides. It sits outside the frame — over the scene, which is the only room a
+ * full-screen island leaves — so a picture clipped to the island is still the island.
+ */
+const backToScenes = () => {
+  const made = element('button', { id: 'scene-back', type: 'button' }, ['Back to scenes'])
+  onPress(made, () => showList(true))
+  return element('div', { id: 'scene-nav' }, [made])
+}
+
 let mountedScene: MountedScene | undefined
 
 /** Draws one scene into its frame, once anything drawn before it closed: a scene's mount never outlives its frame. */
@@ -399,9 +435,10 @@ const draw = () => {
   const previous = mountedScene
   const viewport = Link.viewport(query, found === undefined ? '1280' : Scenes.viewportOf(found.scene))
   document.documentElement.dataset['scheme'] = Link.scheme(query, 'light')
-  // What the page is (`all` or one plugin's) and the frame it draws: the phone rule that crops to the island reads both.
+  // What the page is (`all` or one plugin's), the frame it draws and whether its list is open: the phone rules read all three.
   viewer.setAttribute('data-mode', named === undefined ? 'all' : 'plugin')
   viewer.setAttribute('data-viewport', viewport)
+  viewer.setAttribute('data-listing', String(current.listing))
   mountedScene = undefined
   const before = linkScene(current.query)
   const list = viewer.querySelector('#viewer-list')
@@ -442,14 +479,17 @@ const draw = () => {
   ])
   const scene = found.scene
   // A viewport or scheme toggle keeps the list (its filter included); a scene change redraws it, so the new row is current.
-  viewer.append(list !== null && before === scene.id ? list : sidebar(query), element('main', { class: styles.main }, [toolbar(query, scene), stage]))
+  viewer.append(
+    list !== null && before === scene.id ? list : sidebar(query),
+    element('main', { class: styles.main }, [toolbar(query, scene), stage, backToScenes()]),
+  )
   document.title = named === undefined ? `${found.scene.id} · scene viewer` : `${named} · plugin scenes`
   after(previous, () => show(found.plugin, found.scene, viewport, frame))
 }
 
 /** A back or forward step is a new link: the scene it names is drawn from scratch, with its own mount. */
 globalThis.addEventListener('popstate', () => {
-  current = { query: globalThis.location.search, search: '' }
+  current = { query: globalThis.location.search, search: '', listing: false }
   draw()
 })
 
