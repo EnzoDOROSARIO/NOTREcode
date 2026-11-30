@@ -1,7 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host, type HostShape } from '@maocode/host'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Ref, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Ref, type Scope, Sink, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { upgradeCommand } from '../src/commands/upgrade.ts'
 import { serveRestart } from '../src/commands/serve-restart.ts'
+import { bufferedOutput } from '../src/output.ts'
 
 const { managedUnit, receiptLines, restartCommand, restartManagedService } = serveRestart
 
@@ -19,6 +23,44 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 /** One machine's observations, in the order the step produced them: the drain and the command the service manager got. */
 const recorded = () => Ref.make<ReadonlyArray<string>>([])
+
+/** The handle an external command resolves to here: exit 0, no output. */
+const quietHandle = ChildProcessSpawner.makeHandle({
+  pid: ChildProcessSpawner.ProcessId(4321),
+  exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+  isRunning: Effect.succeed(false),
+  kill: () => Effect.void,
+  stdin: Sink.drain,
+  stdout: Stream.empty,
+  stderr: Stream.empty,
+  all: Stream.empty,
+  getInputFd: () => Sink.drain,
+  getOutputFd: () => Stream.empty,
+  unref: Effect.succeed(Effect.void),
+})
+
+/**
+ * A spawner that runs nothing: it records the argv of every command and answers exit 0. The update path spawns the
+ * install kind's own update command and the service manager, and neither may run on the machine that tests this.
+ */
+const recordingSpawner = (ran: Ref.Ref<ReadonlyArray<string>>) =>
+  ChildProcessSpawner.make(command =>
+    Ref.update(ran, seen => [...seen, command._tag === 'StandardCommand' ? [command.command, ...command.args.map(String)].join(' ') : '<piped>']).pipe(
+      Effect.as(quietHandle),
+    ),
+  )
+
+/**
+ * A machine that reports itself as an npm install with a managed systemd unit in `home`: `mao upgrade --run --yes` then
+ * has one update command to run and one unit that must be restarted, and both go through the recording spawner.
+ */
+const machine = (host: HostShape, home: string): HostShape => ({
+  ...host,
+  platform: 'linux',
+  execPath: '/usr/bin/node',
+  script: '/usr/lib/node_modules/@maocode/cli/dist/mao.mjs',
+  env: Effect.succeed({ HOME: home }),
+})
 
 const home = { platform: 'linux', userHome: '/home/alice', xdgConfigHome: undefined }
 
@@ -124,6 +166,57 @@ describe('serve restart after an update', () => {
       assert.include(receipt.problem, 'Bootstrap failed')
       assert.include(receipt.hint, 'launchctl print gui/$(id -u)/com.maocode.serve')
       assert.include(receiptLines(receipt)[0], 'not restarted')
+    }),
+  )
+
+  live('mao upgrade --run --yes restarts the unit that serves the machine, and prints the receipt', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-service-' })
+      const userHome = path.join(root, 'home')
+      const unit = path.join(userHome, '.config', 'systemd', 'user', 'maocode-serve.service')
+      yield* fs.makeDirectory(path.dirname(unit), { recursive: true })
+      yield* fs.writeFileString(unit, '[Unit]\nDescription=maocode server\n')
+      const ran = yield* recorded()
+      const buffered = yield* bufferedOutput
+      const host = machine(yield* Host, userHome)
+
+      yield* upgradeCommand
+        .upgrade({ version: '0.0.1', mode: 'apply', from: Option.none(), source: Option.none(), binaries: false, run: true, yes: true })
+        .pipe(
+          Effect.provide(buffered.layer),
+          Effect.provideService(Host, host),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner(ran)),
+        )
+
+      // The install kind's own update command, then the service manager: an update that leaves the unit serving the
+      // build it started with is not an update.
+      assert.deepStrictEqual(yield* Ref.get(ran), ['npm install --global @maocode/cli@latest', 'systemctl --user restart maocode-serve.service'])
+      const text = yield* buffered.text
+      assert.include(text, 'service      restarted maocode-serve.service (systemd --user) after draining')
+      assert.include(text, 'next         `systemctl --user restart maocode-serve.service`')
+    }),
+  )
+
+  live('mao upgrade --run --yes says nothing about a service where no unit manages this machine', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-service-' })
+      const ran = yield* recorded()
+      const buffered = yield* bufferedOutput
+
+      yield* upgradeCommand
+        .upgrade({ version: '0.0.1', mode: 'apply', from: Option.none(), source: Option.none(), binaries: false, run: true, yes: true })
+        .pipe(
+          Effect.provide(buffered.layer),
+          Effect.provideService(Host, machine(yield* Host, path.join(root, 'home'))),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner(ran)),
+        )
+
+      assert.deepStrictEqual(yield* Ref.get(ran), ['npm install --global @maocode/cli@latest'], 'nothing restarts: no unit exists')
+      assert.notInclude(yield* buffered.text, 'service ', 'a laptop with no managed unit has no service to report on')
     }),
   )
 })

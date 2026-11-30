@@ -37,6 +37,8 @@ interface Fixture {
   readonly baseUrl: string
   /** `…/releases`: the release list, in the shape `api.github.com/repos/<owner>/<repo>/releases` answers. */
   readonly apiUrl: string
+  /** Every path the fixture was asked for, in order: the proof that an upgrade downloaded nothing. */
+  readonly requests: Ref.Ref<ReadonlyArray<string>>
 }
 
 /**
@@ -46,6 +48,7 @@ interface Fixture {
 const releaseServer = (options: { readonly sums?: string }) =>
   Effect.gen(function* () {
     const listings = yield* Ref.make('')
+    const requests = yield* Ref.make<ReadonlyArray<string>>([])
     const newer = encode(stub('0.0.2'))
     const older = encode(stub('0.0.1'))
     const digest = yield* sha256(newer)
@@ -56,6 +59,7 @@ const releaseServer = (options: { readonly sums?: string }) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest
           const url = request.url
+          yield* Ref.update(requests, seen => [...seen, url])
           if (url.endsWith('/releases')) return HttpServerResponse.text(yield* Ref.get(listings))
           if (url.endsWith('/cli-v0.0.2/SHA256SUMS')) return HttpServerResponse.text(`${sums}\n`)
           if (url.endsWith(`/cli-v0.0.2/mao-${hostAsset}`)) return HttpServerResponse.uint8Array(newer)
@@ -77,7 +81,7 @@ const releaseServer = (options: { readonly sums?: string }) =>
       yield* Ref.set(listings, JSON.stringify([release('0.0.2'), release('0.0.1')]))
       return address
     }).pipe(Effect.provideContext(context))
-    return { baseUrl, apiUrl: `${baseUrl}/releases` } satisfies Fixture
+    return { baseUrl, apiUrl: `${baseUrl}/releases`, requests } satisfies Fixture
   })
 
 /** An installation of `mao 0.0.1`: the binary a swap replaces, and the LKG store beside it. */
@@ -130,6 +134,52 @@ describe('mao upgrade: the release binary', () => {
       expect(yield* fs.readFileString(installed.target)).toBe(stub('0.0.1'))
       const restored = yield* capture({ command: installed.target, args: ['--version'], cwd: installed.scratch, timeout: '30 seconds' })
       expect(restored.stdout.trim()).toBe('mao 0.0.1')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('on the newest release, or ahead of it, it reports the running version and changes nothing', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const installed = yield* installation()
+      const release = yield* releaseServer({})
+
+      // The newest release *is* the running version: a swap would rewrite the same bytes and move the running binary
+      // aside, so it reports the version and downloads nothing.
+      const current = yield* ReleaseSwap.swap({
+        target: installed.target,
+        store: installed.store,
+        platform,
+        arch,
+        apiUrl: release.apiUrl,
+        current: '0.0.2',
+        apply: true,
+      })
+      expect(current.action).toBe('current')
+      expect(current.applied).toBe(false)
+      expect(current.version).toBe('0.0.2')
+      expect(yield* fs.readFileString(installed.target)).toBe(stub('0.0.1'))
+      expect((yield* fs.readDirectory(path.dirname(installed.target))).sort()).toEqual(['mao'])
+      expect(yield* fs.exists(path.join(installed.store, 'release.json'))).toBe(false)
+
+      // A build newer than the newest release (a dev build) is not silently downgraded: the `--from` path refuses that
+      // too, so the release path must not be the one hole it goes through.
+      const ahead = yield* ReleaseSwap.swap({
+        target: installed.target,
+        store: installed.store,
+        platform,
+        arch,
+        apiUrl: release.apiUrl,
+        current: '99.0.0',
+        apply: true,
+      })
+      expect(ahead.applied).toBe(false)
+      expect(ahead.version).toBe('99.0.0')
+      expect(yield* fs.readFileString(installed.target)).toBe(stub('0.0.1'))
+
+      // Only the release list answered: not `SHA256SUMS`, not an asset.
+      expect((yield* Ref.get(release.requests)).map(url => url.replace(release.baseUrl, ''))).toEqual(['/releases', '/releases'])
+      expect(yield* fs.exists(path.join(installed.store, 'release.json'))).toBe(false)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
