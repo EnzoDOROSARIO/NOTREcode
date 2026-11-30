@@ -6,9 +6,14 @@
  *
  * The keys it takes while the list shows arrive from a capture listener, before the composer's own keydown: the list owns
  * the arrows, Enter, Tab and Escape, so a menu never sends the message it is completing.
+ *
+ * A lookup is slow enough to answer the wrong draft: the person types on while a read is out, and that read's rows belong
+ * to a mention nobody is typing. The mount owns the generation of the list on screen and of the read it has out, so an
+ * edit closes the list and forgets both — an answer that comes back for an earlier draft, or a tap on an earlier list, is
+ * dropped instead of painted or inserted.
  */
 import { Mentions } from '@maocode/agent-loop/mention-tokens'
-import { Deferred, Effect, Queue, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Queue, Stream } from 'effect'
 import { css } from '../design/css.ts'
 import { KernelClient, pageClient } from '../kernel-client.ts'
 import { type MentionRow, MentionRows } from './mention-rows.ts'
@@ -37,8 +42,9 @@ export class MentionCompletion {
   static readonly asked = (draft: string): string | null => Mentions.queryOf(draft)
 
   /**
-   * The list a read answers with, or `null` when the answer no longer speaks for the draft: a newer draft owns the list,
-   * and a read that says the draft holds no mention closes it.
+   * The list a read answers with, or `null` when the answer no longer speaks for the draft: `draft` is the field's value
+   * when the answer lands, so a read that started before the person typed on does not paint over what they type, and a
+   * read that says the draft holds no mention closes it.
    */
   static readonly arrived = (input: { readonly draft: string; readonly answer: MentionAnswer }): MentionList | null => {
     const { query, rows, error } = input.answer
@@ -50,10 +56,19 @@ export class MentionCompletion {
   static readonly moved = (input: { readonly active: number; readonly count: number; readonly delta: number }): number =>
     Math.max(0, Math.min(input.active + input.delta, Math.max(input.count - 1, 0)))
 
-  /** The draft a pick produces, or `null` when the list has no row at that position. */
+  /**
+   * The draft a pick produces for a named row, or `null` when the list no longer holds that row: a tap is bound to the row
+   * it landed on, so a list that changed under the finger never inserts the row the next one put at that position.
+   */
+  static readonly chosen = (input: { readonly draft: string; readonly list: MentionList; readonly key: string }): string | null => {
+    const row = input.list.rows.find(candidate => candidate.key === input.key)
+    return row === undefined ? null : Mentions.replace({ text: input.draft, mention: { kind: row.kind, target: row.target }, tail: ' ' })
+  }
+
+  /** The draft a pick of the list's `index`-th row produces — the keyboard path, which acts on the row it moved to. */
   static readonly picked = (input: { readonly draft: string; readonly list: MentionList; readonly index: number }): string | null => {
     const row = input.list.rows[input.index]
-    return row === undefined ? null : Mentions.replace({ text: input.draft, mention: { kind: row.kind, target: row.target }, tail: ' ' })
+    return row === undefined ? null : MentionCompletion.chosen({ draft: input.draft, list: input.list, key: row.key })
   }
 }
 
@@ -136,7 +151,7 @@ const rowButton = (input: { readonly row: MentionRow; readonly active: boolean; 
 }
 
 /** What the list draws for a state: one group head per kind, a row per offer, and the notes a read left behind. */
-const drawn = (state: MentionList, pick: (index: number) => void): ReadonlyArray<Node> => {
+const drawn = (state: MentionList, pick: (key: string) => void): ReadonlyArray<Node> => {
   const built: Array<Node> = []
   let group = ''
   for (const [index, row] of state.rows.entries()) {
@@ -144,7 +159,7 @@ const drawn = (state: MentionList, pick: (index: number) => void): ReadonlyArray
       group = row.kind
       built.push(paragraph(groupOf[row.kind], styles.group))
     }
-    built.push(rowButton({ row, active: index === state.active, pick: () => pick(index) }))
+    built.push(rowButton({ row, active: index === state.active, pick: () => pick(row.key) }))
   }
   if (state.rows.length === 0) built.push(paragraph('No match', styles.empty))
   if (state.error !== '') {
@@ -155,12 +170,21 @@ const drawn = (state: MentionList, pick: (index: number) => void): ReadonlyArray
   return built
 }
 
-/** What the field, the keys and a tap report while the list is open. */
+/**
+ * What the field, the keys and a tap report while the list is open. A read answers on its own fiber, so it names the
+ * list generation it was started for: the mount drops every answer and every pick of a generation it has left behind.
+ */
 type OpenEvent =
   | { readonly _tag: 'Drafted' }
   | { readonly _tag: 'Keyed'; readonly key: string }
-  | { readonly _tag: 'Picked'; readonly index: number }
+  | { readonly _tag: 'Picked'; readonly row: string; readonly generation: number }
   | { readonly _tag: 'Closed' }
+  | {
+      readonly _tag: 'Answered'
+      readonly generation: number
+      readonly threadId: string
+      readonly answer: MentionAnswer
+    }
 
 export interface Host {
   /** The empty host the composer draws before its form: the list hangs here while a mention is open. */
@@ -190,9 +214,16 @@ export const compose = (host: Host) =>
       menu.className = styles.menu
       menu.setAttribute('role', 'listbox')
       menu.setAttribute('aria-label', 'Mentions')
-      const pick = (index: number) => Queue.offerUnsafe(events, { _tag: 'Picked', index })
+      /**
+       * The list generation: bumped by every edit and every close, so an answer or a tap that belongs to an earlier list
+       * is recognised and dropped. A tap names the generation of the rows it landed on, never a position in a later list.
+       */
+      let generation = 0
+      const pick = (rowsGeneration: number) => (key: string) => Queue.offerUnsafe(events, { _tag: 'Picked', row: key, generation: rowsGeneration })
       /** The list as the page shows it: `null` while it is closed, which is also what the keys consult. */
       let list: MentionList | null = null
+      /** The read the draft has out: an edit interrupts it rather than waiting for an answer nobody is left to want. */
+      let lookup: Fiber.Fiber<void> | null = null
       const shown = (): MentionList | null => list
 
       /**
@@ -212,12 +243,12 @@ export const compose = (host: Host) =>
         menu.style.top = `${Math.max(visibleTop, fieldBox.top - menu.offsetHeight - gap)}px`
       }
 
-      const paint = (next: MentionList | null) => {
+      const paint = (next: MentionList | null, rowsGeneration: number) => {
         if (next === null) {
           menu.remove()
           return
         }
-        menu.replaceChildren(...drawn(next, pick))
+        menu.replaceChildren(...drawn(next, pick(rowsGeneration)))
         if (!menu.isConnected) globalThis.document.body.append(menu)
         place()
         const active = menu.querySelector('[data-active="true"]')
@@ -270,50 +301,82 @@ export const compose = (host: Host) =>
           Effect.flatMap(client => MentionRows.load({ draft, threadId: mode.dataset.thread ?? '' }).pipe(Effect.provideService(KernelClient, client))),
         )
 
+      /**
+       * Writes a picked token into the field and closes the list. The new draft is reported as a real `input` event, the
+       * same one typing produces: the composer records the draft on that path alone, so a pick cannot land after the send
+       * it raced and put the sent token back in the field.
+       */
+      const take = (value: string) => {
+        field.value = value
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        field.focus()
+        close()
+      }
+
+      /** Closes the list and retires its generation: no read still out, and no tap already queued, may answer for it. */
       const close = () => {
-        paint(null)
+        generation += 1
         list = null
+        paint(null, generation)
       }
 
       while (true) {
         const event = yield* Queue.take(events)
-        const draft = field.value
         if (event._tag === 'Closed' || (event._tag === 'Keyed' && event.key === 'Escape')) {
           close()
           continue
         }
-        if (event._tag === 'Keyed' || event._tag === 'Picked') {
+        if (event._tag === 'Answered') {
+          // A read answers for the generation it was started for and the thread it read: a draft that moved on, or a
+          // thread the person switched to, is a list this answer cannot speak for.
+          if (event.generation !== generation || event.threadId !== (mode.dataset.thread ?? '')) continue
+          const next = MentionCompletion.arrived({ draft: field.value, answer: event.answer })
+          if (next === null) {
+            close()
+            continue
+          }
+          list = next
+          paint(next, generation)
+          continue
+        }
+        if (event._tag === 'Picked') {
+          // A tap takes the row it landed on, and only from the list it landed on: a list the next draft replaced inserts
+          // nothing, instead of handing the row of its own that moved into that position.
+          if (event.generation !== generation || list === null) continue
+          const value = MentionCompletion.chosen({ draft: field.value, list, key: event.row })
+          if (value === null) continue
+          take(value)
+          continue
+        }
+        if (event._tag === 'Keyed') {
           if (list === null) continue
           // oxlint-disable-next-line antislop/no-passthrough-variable -- a narrowing snapshot: the branch below reassigns `list`
           const current: MentionList = list
-          if (event._tag === 'Keyed' && event.key !== 'Enter' && event.key !== 'Tab') {
+          if (event.key !== 'Enter' && event.key !== 'Tab') {
             const active = MentionCompletion.moved({ active: current.active, count: current.rows.length, delta: event.key === 'ArrowDown' ? 1 : -1 })
             list = { ...current, active }
-            paint(list)
+            paint(list, generation)
             continue
           }
-          const value = MentionCompletion.picked({ draft, list: current, index: event._tag === 'Picked' ? event.index : current.active })
+          const value = MentionCompletion.picked({ draft: field.value, list: current, index: current.active })
           if (value === null) continue
-          field.value = value
-          // The composer learns the new draft from the field itself, on the path typing already takes.
-          field.dispatchEvent(new Event('input', { bubbles: true }))
-          field.focus()
-          close()
+          take(value)
           continue
         }
-        const query = MentionCompletion.asked(draft)
-        if (query === null) {
-          close()
-          continue
-        }
-        const answer = yield* read(draft)
-        const next = MentionCompletion.arrived({ draft, answer })
-        if (next === null) {
-          close()
-          continue
-        }
-        list = next
-        paint(next)
+        // Drafted: the field holds a draft the list on screen did not answer, so it is gone before the first lookup.
+        const draft = field.value
+        if (lookup !== null) yield* Fiber.interrupt(lookup)
+        lookup = null
+        close()
+        if (MentionCompletion.asked(draft) === null) continue
+        const threadId = mode.dataset.thread ?? ''
+        // oxlint-disable-next-line antislop/no-passthrough-variable -- a required snapshot: the answer names the generation the read started in, not the one the field is in when it lands
+        const answered = generation
+        lookup = yield* read(draft).pipe(
+          Effect.flatMap(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
+          Effect.asVoid,
+          Effect.forkScoped,
+        )
       }
     }),
   )
