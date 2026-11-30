@@ -11,12 +11,20 @@ import { sharedServerSlots } from './shared-server/attach.ts'
  * dead end. The daemon's slot files (`servers/<build>-<envKey>/server.json`) record the shared server, not `mao serve`.
  */
 export const ServedAddress = Schema.Struct({
-  schema: Schema.Literal(1),
+  schema: Schema.Literal(2),
   /** The `mao serve` pid, so an exit removes only its own record. */
   pid: Schema.Int,
   /** `http://host:port`: the bound origin, never a wildcard host (the runtime does not record one). */
   url: Schema.String,
   startedAt: Schema.Number,
+  /**
+   * The recovery boot: `mao serve --safe` / `MAOCODE_SAFE=1` boots core plugins only, with no profile, project config or
+   * plugin file. The record is the boot answer every other reader sees (`mao web login`, a page), so it says which boot
+   * this server is: without it a page cannot tell a core-only server from a fully configured one.
+   */
+  safe: Schema.Boolean,
+  /** The way out of safe mode, for whoever reads the record and wonders why nothing installed is running. */
+  safeHint: Schema.NullOr(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
 
@@ -38,6 +46,12 @@ const installationHome: Effect.Effect<string, CliFailure, Path.Path> = Effect.ge
   return yield* cliErrors.failure('no installation home', 'Set MAOCODE_HOME to the directory maocode keeps its data in.', 'config_invalid')
 })
 
+/** What a person reads when the record says `safe: true`: the two ways back to the configured boot. */
+const safeLeaveHint = "Restart without --safe or unset MAOCODE_SAFE to boot with this installation's profile, project config and plugin files."
+
+/** Whether this process runs the recovery boot: the same provider read the runtime makes, so `--safe` and the variable agree. */
+const safeBoot: Effect.Effect<boolean> = Effect.map(configOption('MAOCODE_SAFE'), Option.match({ onNone: () => false, onSome: value => value !== '' }))
+
 /** Records the bound address of this `mao serve`: a temporary neighbour renamed over it, mode 0600, like the slot files. */
 const record = (options: { readonly home: string; readonly url: string }) =>
   Effect.gen(function* () {
@@ -45,8 +59,16 @@ const record = (options: { readonly home: string; readonly url: string }) =>
     const path = yield* Path.Path
     const host = yield* Host
     const file = yield* recordFile(options.home)
+    const safe = yield* safeBoot
     yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: 0o700 })
-    const address: ServedAddress = { schema: 1, pid: host.pid, url: options.url.replace(/\/$/u, ''), startedAt: yield* Clock.currentTimeMillis }
+    const address: ServedAddress = {
+      schema: 2,
+      pid: host.pid,
+      url: options.url.replace(/\/$/u, ''),
+      startedAt: yield* Clock.currentTimeMillis,
+      safe,
+      safeHint: safe ? safeLeaveHint : null,
+    }
     yield* fs.writeFileString(`${file}.tmp`, JSON.stringify(address), { mode: 0o600 })
     yield* fs.rename(`${file}.tmp`, file)
   }).pipe(Effect.catchCause(() => Effect.void))
