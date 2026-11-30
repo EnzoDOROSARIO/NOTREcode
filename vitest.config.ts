@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
 
 /** Tests that start real processes, browsers or workerd. Everything else runs in-process. */
-const system = ['poc/interop/test/*.test.ts', 'poc/agent-browser/test/*.test.ts']
+const system = ['poc/interop/test/*.test.ts', 'poc/agent-browser/test/*.test.ts', 'poc/machine-home-handoff/test/*.test.ts']
 
 /**
  * The hook budget of a project whose hooks start a dev server, a browser, a daemon or workerd: the layer a block shares,
