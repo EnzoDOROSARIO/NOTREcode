@@ -381,6 +381,13 @@ export const adminOperations: ReadonlyArray<string> = [
   // Running the project's declared checks executes its commands in the thread's workspace: the same decision as
   // starting a process, above. The Results card's "Run again" is the owner's action.
   'checks.run',
+  // Running a command on a machine, local or not: `fleet.run` starts `/bin/sh -c` in a caller-chosen workspace, and
+  // `tests.run` spawns the project's test command the same way. Both are the decision `checks.run` is, so owner only.
+  'fleet.run',
+  'tests.run',
+  // Enrolling a worker mints the token that machine joins with, and every workspace snapshot it is then handed: issuing
+  // an identity is the same owner decision as `devices.pair`, below.
+  'fleet.enroll',
   // A stored trace holds the spans of a run: tool inputs, paths and payloads. Rule 11 keeps traces and run inspection
   // on @admin, and the Traces page asks as the owner.
   'traces.list',
