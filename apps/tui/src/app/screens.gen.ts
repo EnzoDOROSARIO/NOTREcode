@@ -6,6 +6,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "activity", title: "Activity", slash: "activity", operations: ["activity.list"], load: () => import('@maocode/activity/tui/activity').then(module => module.default) },
   { screen: "mail", title: "Mail", slash: "mail", operations: ["agents.read","agents.mail","agents.send"], load: () => import('@maocode/agent-mail/tui/mail').then(module => module.default) },
   { screen: "plan", title: "Plan", slash: "plan", operations: ["todos.get"], load: () => import('@maocode/agent-plan/tui/plan').then(module => module.default) },
+  { screen: "agents", title: "Agents", slash: "agents", operations: ["agentPresets.list","agentPresets.resolve","agentPresets.show","agentPresets.set"], load: () => import('@maocode/agent-presets/tui/agents').then(module => module.default) },
   { screen: "harnesses", title: "Harnesses", slash: "harnesses", operations: ["harness.updatePlan","harness.fleetPlan","harness.fleetUpdate"], load: () => import('@maocode/ai-accounts/tui/harnesses').then(module => module.default) },
   { screen: "backlog", title: "Backlog", slash: "backlog", operations: ["backlog.list","backlog.get","backlog.move","backlog.claim","backlog.start","backlog.ready"], load: () => import('@maocode/backlog/tui/board').then(module => module.default) },
   { screen: "best-of", title: "Best of", slash: "bestof", operations: ["bestof.list","bestof.get","bestof.compare","bestof.discard","bestof.cancel"], load: () => import('@maocode/best-of/tui/best-of').then(module => module.default) },
