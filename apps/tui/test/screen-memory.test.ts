@@ -9,8 +9,8 @@ import { frameMatching } from './screen-frames.ts'
 
 /**
  * The Memory screen (VISION 3.24, the TUI half): the notes a future thread could not cheaply rediscover. `/memory` lists
- * them newest first under the scope each one lives in, `/` searches them, `n` writes one and `x` forgets one after a
- * second press. Nothing is mocked: the real memory plugin answers over SQLite, and the notes this test reads were written
+ * them newest first under the scope each one lives in, `/` narrows that list in place through `memory.search`, `n`
+ * writes one and `x` forgets one after a second press. Nothing is mocked: the real memory plugin answers over SQLite, and the notes this test reads were written
  * through the same `memory.note` the form calls.
  */
 
@@ -48,7 +48,7 @@ const reminder = 'Pnpm 12 needs a frozen lockfile in a detached checkout.'
 
 describe('the memory screen', () => {
   live(
-    'lists the notes by scope, searches them, writes one and forgets one after a second press',
+    'lists the notes by scope, narrows them with a filter, writes one and forgets one after a second press',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome(config)
@@ -76,7 +76,7 @@ describe('the memory screen', () => {
         assert.include(shown.text, `◇ ${kubernetes.slice(0, 20)}`, 'the project note follows it')
         assert.include(shown.text, 'user · personal', 'each row says what the note is and where it lives')
         assert.include(shown.text, 'project · project')
-        assert.include(shown.text, '[/] Search  [n] Add a note  [x] Forget twice  [esc] close', 'every key the screen answers is in the footer')
+        assert.include(shown.text, '[n] Add a note  [x] Forget twice  [/] filter  [esc] close', 'every key the screen answers is in the footer')
         yield* snapshot('memory', shown)
 
         // `n` opens the note form on the real operation; Enter runs it once and the note it wrote comes back.
@@ -105,30 +105,25 @@ describe('the memory screen', () => {
         assert.include(listed.text, `◇ ${reminder.slice(0, 20)}`, 'the note just written is on the screen')
         assert.include(listed.text, 'Memory · personal · 3', 'the written note joined the project section')
 
-        // `/` searches the notes: the form runs memory.search, and the answer narrows to the one note that matches.
+        // `/` narrows the same screen through memory.search: the answer stays a list, and esc brings all three back.
         yield* term.type('/')
-        const searching = yield* frameMatching(frames, seen => inForm(seen, 'memory.search'), 'the search form')
-        yield* snapshot('memory-search-form', searching)
-        yield* term.press('end', 'left', 'left')
+        yield* frameMatching(frames, seen => memory(seen)?.filtering === true, 'the filter line')
         yield* term.type('kubernetes')
-        yield* term.press('return')
-        const hits = yield* frameMatching(frames, seen => shows(seen, 'memory.search'), 'the search hits')
-        assert.include(hits.text, 'kubernetes', 'the note that matches is the answer')
+        const hits = yield* frameMatching(frames, seen => memory(seen)?.query.text === 'kubernetes' && memory(seen)?.rows.length === 1, 'the filtered list')
+        assert.include(hits.text, 'kubernetes', 'the note that matches is the only row')
         assert.notInclude(hits.text, 'sourdough', 'a note that does not match is narrowed out')
-        yield* snapshot('memory-search', hits)
-
-        // `x` asks first, runs nothing on the first press, and forgets the note on the second: the row disappears.
+        assert.match(hits.text, /Memory · project · 1/u, 'the header counts what the query kept')
         yield* term.press('escape')
-        yield* term.type('/memory')
-        yield* frameMatching(frames, seen => seen.text.includes('/memory') && seen.model.focus === 'composer', 'the slash row after the search')
+        yield* frameMatching(frames, seen => memory(seen)?.rows.length === 3 && memory(seen)?.filtering === false, 'the whole list again')
+
+        // `x` asks first, runs nothing on the first press, and forgets the note on the second — a filtered note too: the
+        // query narrows the written note to the one row, Enter keeps that answer and leaves the line to the screen's keys.
+        yield* term.type('/')
+        yield* frameMatching(frames, seen => memory(seen)?.filtering === true, 'the filter line again')
+        yield* term.type('frozen')
+        yield* frameMatching(frames, seen => memory(seen)?.query.text === 'frozen' && memory(seen)?.rows.length === 1, 'the written note alone')
         yield* term.press('return')
-        yield* frameMatching(
-          frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.rows.length === 3,
-          'the notes before the forget',
-        )
-        // The written note is the newest project row: one past the personal one.
-        yield* term.press('down')
+        yield* frameMatching(frames, seen => memory(seen)?.filtering === false && memory(seen)?.rows.length === 1, 'the kept filter')
         yield* term.type('x')
         const armed = yield* frameMatching(
           frames,
@@ -225,7 +220,9 @@ describe('the memory screen', () => {
         // Enter keeps the empty answer so the screen's own keys act on it: `x` runs nothing on a row that names no note.
         yield* term.press('return')
         yield* frameMatching(frames, seen => memory(seen)?.filtering === false && memory(seen)?.rows.length === 1, 'the kept empty answer')
-        yield* term.type('x', 'x')
+        yield* term.type('x')
+        yield* frameMatching(frames, seen => memory(seen)?.confirming?.action === 'x', 'the armed forget on the hint')
+        yield* term.type('x')
         yield* frameMatching(frames, seen => (memory(seen)?.error ?? '') !== '', 'the refusal on the empty answer')
         // SAFETY: `memory.list` answers an array of notes; this test counts them and looks for the two texts.
         const kept = (yield* connection.invokeEncoded('memory.list', {})) as ReadonlyArray<{ readonly text: string }>

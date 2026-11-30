@@ -4,11 +4,11 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Memory · personal · 2 ──────────────────────────────────────────────────┐ │
+│ │ / filter                                                                 │ │
 │ │ › ◇ The sourdough starter needs a twel… user · personal                  │ │
 │ │   ◇ Deploys go through the kubernetes … project · project                │ │
 │ │                                                                          │ │
-│ │                                                                          │ │
-│ │ [/] Search  [n] Add a note  [x] Forget twice  [esc] close                │ │
+│ │ [n] Add a note  [x] Forget twice  [/] filter  [esc] close                │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

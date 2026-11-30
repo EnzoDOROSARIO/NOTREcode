@@ -3,10 +3,10 @@
 │ no threads yet       ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│ ┌─ Memory · personal · 3 ──────────────────────────────────────────────────┐ │
-│ │   ◇ The sourdough starter needs a twel… user · personal                  │ │
+│ ┌─ Memory · project · 1 ───────────────────────────────────────────────────┐ │
+│ │ / frozen                                                                 │ │
 │ │ › ◇ Pnpm 12 needs a frozen lockfile in… project · project                │ │
-│ │   ◇ Deploys go through the kubernetes … project · project                │ │
+│ │                                                                          │ │
 │ │                                                                          │ │
 │ │ press x again to run it · any other key cancels                          │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │

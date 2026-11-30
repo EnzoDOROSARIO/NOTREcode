@@ -19,6 +19,9 @@ const Note = Schema.Struct({
 
 const Forgotten = Schema.Struct({ id: Schema.String, forgotten: Schema.Boolean })
 
+/** `memory.search`: the same notes, ranked by the plugin, with the score the ranking gave each one. */
+const SearchHit = Schema.Struct({ note: Note, score: Schema.Number })
+
 const RowKey = Schema.Struct({ id: Schema.String })
 
 const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).id
@@ -48,17 +51,33 @@ const order = (left: Schema.Schema.Type<typeof Note>, right: Schema.Schema.Type<
   right.createdAt - left.createdAt ||
   (left.text < right.text ? -1 : left.text > right.text ? 1 : 0)
 
+/** One row per note: the label says what it is, the section where it lives and the data its keys act on. */
+const rowOf = (note: Schema.Schema.Type<typeof Note>): ScreenRow => ({
+  key: note.id,
+  label: `◇ ${firstLine(note.text)}`,
+  detail: detailOf(note),
+  section: note.scope,
+  data: { id: note.id },
+})
+
+/** A hint row: what the list has instead of a note, and the key that changes that. It carries no id, so no key acts on it. */
+const hint = (key: string, label: string, detail: string): ScreenRow => ({ key, label, detail, section: '', data: {} })
+
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const notes = ScreenSpecs.decode(Schema.Array(Note), output).toSorted(order)
   // No note at all: one row names the key that writes the first one, instead of an empty list whose own keys do nothing.
-  if (notes.length === 0) return [{ key: 'empty', label: 'No note yet', detail: 'press n to write one', section: '', data: {} }]
-  return notes.map(note => ({
-    key: note.id,
-    label: `◇ ${firstLine(note.text)}`,
-    detail: detailOf(note),
-    section: note.scope,
-    data: { id: note.id },
-  }))
+  if (notes.length === 0) return [hint('empty', 'No note yet', 'press n to write one')]
+  return notes.map(rowOf)
+}
+
+/**
+ * The query's own rows: `memory.search`'s hits in the order the ranking returned them, not in the scope order the list
+ * uses, because a search is answerable only in its own order; `x` on a hit forgets the note it names like any other row.
+ */
+const searchRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const hits = ScreenSpecs.decode(Schema.Array(SearchHit), output)
+  if (hits.length === 0) return [hint('no-match', 'No note matches', 'esc clears the filter')]
+  return hits.map(hit => rowOf(hit.note))
 }
 
 const forgottenText = (output: Schema.Json): string => {
@@ -67,25 +86,18 @@ const forgottenText = (output: Schema.Json): string => {
 }
 
 /**
- * The notes this installation keeps: `/memory` lists them, `/` searches them, `n` writes one and `x` forgets one. Every
- * key runs an operation the kernel exposes, so the same screen works on a remote connection that offers them; `x` asks
- * before it runs, because a forgotten note is gone for good.
+ * The notes this installation keeps: `/memory` lists them, `/` narrows that same list through `memory.search`, `n` writes
+ * one and `x` forgets one, on a filtered row as on any other. Every key runs an operation the kernel exposes, so the same
+ * screen works on a remote connection that offers them; `x` asks before it runs, because a forgotten note is gone for good.
  */
 const memoryScreen: ScreenSpec = {
   id: 'memory',
   title: 'Memory',
   slash: 'memory',
   load: { operation: 'memory.list', input: () => ({}) },
+  filter: { operation: 'memory.search', input: query => ({ query }), rows: searchRows },
   rows,
   actions: [
-    {
-      key: '/',
-      label: 'Search',
-      operation: 'memory.search',
-      input: () => ({ query: '' }),
-      confirm: false,
-      after: 'form',
-    },
     {
       key: 'n',
       label: 'Add a note',
@@ -100,6 +112,7 @@ const memoryScreen: ScreenSpec = {
       operation: 'memory.forget',
       input: row => {
         if (row.key === 'empty') throw new Error('there is no note to forget yet: press n to write one')
+        if (row.key === 'no-match') throw new Error('no note matches the filter: press esc to clear it, then pick one')
         return { id: keyOf(row), confirm: true }
       },
       confirm: true,
