@@ -21,13 +21,17 @@ const shellScreen = '\u001b[?1049l'
  * The typed word inside one synchronized paint: drawn by the loop. Before the loop puts the terminal in raw mode, the pty
  * itself echoes what is typed, outside any paint, so the word alone proves nothing.
  */
-const drawnByTheLoop = /\u001b\[\?2026h(?:(?!\u001b\[\?2026l)[^])*ttiquartz(?:(?!\u001b\[\?2026l)[^])*\u001b\[\?2026l/u
+const drawnByTheLoop = (seen: string) =>
+  seen
+    .split('\u001b[?2026h')
+    .slice(1)
+    .some(paint => paint.includes('\u001b[?2026l') && paint.split('\u001b[?2026l')[0]?.includes('ttiquartz') === true)
 
 const waitForDrawnKey = (terminal: PtySession, what: string) =>
   Effect.gen(function* () {
     const found = yield* terminal
       .text()
-      .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: seen => drawnByTheLoop.test(seen) }), Effect.timeoutOption('20 seconds'))
+      .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: drawnByTheLoop }), Effect.timeoutOption('20 seconds'))
     if (Option.isNone(found)) return yield* Effect.fail(new Error(`${what}; saw: ${JSON.stringify((yield* terminal.text()).slice(-1500))}`))
   })
 
