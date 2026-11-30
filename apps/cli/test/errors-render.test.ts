@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
-import { OperationFailed } from '@maocode/kernel'
-import { Cause, Schema } from 'effect'
-import { cliErrors } from '../src/errors.ts'
+import { OperationFailed, resolutionError } from '@maocode/kernel'
+import { Cause, Effect, Schema } from 'effect'
+import { type CliFailure, cliErrors } from '../src/errors.ts'
 
 /**
- * What a person reads when a command fails (TRACKER G6): one sentence saying what went wrong, then one `→ <hint>` line
- * saying what to do next. The kernel kinds (`SchemaError`, `UnknownOperation`, `OperationFailed`), an Effect `Cause` and
- * a value nothing could name are the renderer's problem, never the reader's — and only with `--verbose` may it add the
- * tags and the cause chain, between the sentence and the hint.
+ * What a person reads when a command fails (TRACKER G6): one sentence saying what went wrong, then the recovery path
+ * under it. The kernel kinds (`SchemaError`, `UnknownOperation`, `OperationFailed`), an Effect `Cause` and a value
+ * nothing could name are the renderer's problem, never the reader's — and only with `--verbose` may it add the tag and
+ * the cause chain, under the recovery path.
  */
 
 /** The sentence the renderer must print once: no tag, no `Cause([Fail(…)])`, no `[object Object]`. */
@@ -26,6 +26,34 @@ const assertOnePlainSentence = (text: string, expected: string) => {
   const last = text.split('\n').at(-1) ?? ''
   assert.isTrue(last.startsWith('→ '), `the hint is last, got:\n${text}`)
 }
+
+const internalName = /_tag|CliFailure|OperationFailed|SchemaError|ParseError|ResolutionError|Cause\(|Cause\./u
+
+/** The lines `mao` prints for a failure on stderr: the sentence, then the recovery path under it (cli.ts). */
+const block = (failure: CliFailure): ReadonlyArray<string> => [`error: ${failure.message}`, `hint: ${failure.hint}`]
+
+/** What every failure must read like, whatever shape it arrived in. */
+const assertPlain = (failure: CliFailure): void => {
+  assert.notMatch(failure.message, /\n/u, 'one message line: a cause chain is not a paragraph')
+  assert.isAbove(failure.message.length, 0)
+  assert.isAbove(failure.hint.length, 0, 'every failure names its recovery path')
+  assert.notMatch(failure.message, internalName, 'the sentence names no internal type')
+  const lines = block(failure)
+  assert.strictEqual(lines.length, 2, 'one sentence, one hint')
+  assert.strictEqual(lines.at(-1), `hint: ${failure.hint}`, 'the hint comes last')
+}
+
+const decodeError = Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, name: Schema.String }))({})))
+
+/** The same message at three depths: what `Cause.pretty` of a nested failure hands the renderer today. */
+interface NestedFailure {
+  readonly _tag: string
+  readonly message: string
+  readonly cause?: NestedFailure
+}
+
+const repeated = (message: string, depth = 3): NestedFailure =>
+  depth === 1 ? { _tag: 'RunFailed', message } : { _tag: 'RunFailed', message, cause: repeated(message, depth - 1) }
 
 describe('a failure renders as one plain sentence, then its hint', () => {
   it('a cause chain that repeats its message prints it once', () => {
@@ -69,5 +97,91 @@ describe('a failure renders as one plain sentence, then its hint', () => {
     assert.strictEqual(messageLines(verbose).length, 1, `still one sentence, got:\n${verbose}`)
     assert.isTrue((verbose.split('\n').at(-1) ?? '').startsWith('→ '), `the hint stays last, got:\n${verbose}`)
     assertOnePlainSentence(cliErrors.render(chain, { verbose: false }), 'thread nope')
+  })
+})
+
+describe('a failure reads as one sentence', () => {
+  it('prints a message repeated at three depths once', () => {
+    const failure = cliErrors.renderError(new OperationFailed({ operationId: 'runs.start', error: repeated('the model timed out') }))
+    assertPlain(failure)
+    assert.strictEqual(failure.message, 'runs.start failed: the model timed out')
+    assert.strictEqual(failure.message.split('the model timed out').length - 1, 1, 'said once')
+  })
+
+  it('says a message that arrived as a cause dump once, not as three lines', () => {
+    const dumped = new Error('the model timed out\nthe model timed out\nthe model timed out')
+    const failure = cliErrors.renderError(dumped)
+    assertPlain(failure)
+    assert.strictEqual(failure.message, 'the model timed out')
+  })
+
+  it('turns a decode error into a sentence, never a schema dump', () => {
+    const failure = cliErrors.renderError(new OperationFailed({ operationId: 'runs.start', error: decodeError }))
+    assertPlain(failure)
+    assert.strictEqual(failure.message, 'runs.start got an answer it could not read')
+    assert.include(failure.hint, 'mao plugins update runs')
+    assert.notInclude(failure.message, 'Missing key')
+  })
+
+  it('says the same for a decode error that was never wrapped in a call', () => {
+    const failure = cliErrors.renderError(decodeError)
+    assertPlain(failure)
+    assert.strictEqual(failure.message, 'the answer could not be read')
+    assert.include(failure.hint, 'mao doctor')
+  })
+
+  it('keeps the operation id a command reads its decode error under, said once', () => {
+    const failure = cliErrors.renderCommandError(new OperationFailed({ operationId: 'threads.list', error: decodeError }))
+    assertPlain(failure)
+    assert.strictEqual(failure.message, 'threads.list got an answer it could not read')
+    assert.strictEqual(failure.message.split('threads.list').length - 1, 1, 'named once')
+    assert.include(failure.hint, 'mao plugins update threads')
+  })
+
+  it('leaves an unknown operation one line with its recovery path, and no tag of the error itself', () => {
+    const failure = cliErrors.renderError(
+      resolutionError({ operationId: 'runs.retry', kind: 'UnknownOperation', involved: [], message: 'runs.retry is not registered in this generation' }),
+    )
+    assertPlain(failure)
+    assert.include(failure.hint, 'mao plugins enable runs', 'the hint names the command that brings the plugin back')
+  })
+
+  it('flattens a schema issue that arrived with its own indented lines', () => {
+    const failure = cliErrors.renderError(
+      new OperationFailed({ operationId: 'runs.retry', error: { _tag: 'InvalidContract', message: 'Missing key\n  at ["runId"]' } }),
+    )
+    assertPlain(failure)
+    assert.notInclude(failure.message, '\n  ')
+  })
+})
+
+/**
+ * `--verbose` is where the internals belong: the tag and the cause chain a maintainer needs are printed under the
+ * recovery path, and never in the sentence a person reads.
+ */
+describe('only --verbose shows the tag and the cause chain', () => {
+  const failed = () => new OperationFailed({ operationId: 'runs.start', error: repeated('the model timed out') })
+
+  it('keeps them out of the quiet frame', () => {
+    const failure = cliErrors.renderError(failed())
+    assert.notInclude(failure.hint, 'tag:')
+    assert.notInclude(failure.hint, 'cause:')
+    assert.notInclude(failure.message, 'RunFailed')
+  })
+
+  it('prints the tag and every level under the recovery path', () => {
+    const quiet = cliErrors.renderError(failed())
+    const loud = cliErrors.renderError(failed(), { verbose: true })
+    assert.strictEqual(loud.message, quiet.message, 'the sentence is the same at both settings')
+    assert.isTrue(loud.hint.startsWith(quiet.hint), 'the recovery path stays the first thing read')
+    assert.include(loud.hint, 'tag: RunFailed')
+    assert.strictEqual(loud.hint.split('cause:').length - 1, 2, 'each nested level, once')
+    assert.isAbove(loud.hint.indexOf('tag: RunFailed'), quiet.hint.length, 'the detail sits under the recovery path')
+  })
+
+  it('names the tag of a decode error nobody can act on', () => {
+    const loud = cliErrors.renderError(decodeError, { verbose: true })
+    assert.include(loud.hint, 'tag: SchemaError')
+    assert.notInclude(loud.message, 'SchemaError', 'the sentence stays plain')
   })
 })

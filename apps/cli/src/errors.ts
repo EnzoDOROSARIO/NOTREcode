@@ -43,8 +43,19 @@ const hintOf = (value: unknown): string | undefined => detailOf(value)?.hint
 
 const ScalarFields = Schema.Record(Schema.String, Schema.Unknown)
 
-/** A terminal draws one line at a time: a message that arrives wrapped, or carrying a stack-shaped path, is not an answer. */
-const oneLine = (text: string): string => text.replace(/\s+/gu, ' ').trim()
+/**
+ * A failure says its thing once, on one line: a message that reached the CLI as a cause dump (`Cause.pretty` of three
+ * nested failures that all say the same) or as a Schema issue with its own indented lines is the same sentence with
+ * line breaks in it, and a person reads one sentence.
+ */
+const oneSentence = (text: string): string => {
+  const lines = text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.length > 0)
+  const distinct = lines.filter((line, index) => lines.indexOf(line) === index)
+  return distinct.length === 0 ? text.trim() : distinct.join(' — ')
+}
 
 /**
  * The chain a failure carries its causes on: an Effect `Cause` collapsed to the failure it holds, an `OperationFailed`'s
@@ -67,9 +78,50 @@ const isParseTag = (tag: string | undefined): boolean => tag === 'SchemaError' |
 /** A decode failure anywhere in the chain: the call got an answer, and this generation cannot read it. */
 const isParseFailure = (value: unknown): boolean => chainOf(value).some(link => isParseTag(detailOf(link)?._tag))
 
+/** The plugin an operation id belongs to: its first segment, in every first-party and documented plugin. */
+const pluginOf = (operationId: string): string | undefined => {
+  const at = operationId.indexOf('.')
+  return at > 0 ? operationId.slice(0, at) : undefined
+}
+
 /** The sentence for an answer nobody can decode: it names the operation, never the schema node that rejected it. */
 const unreadable = (operationId?: string): string =>
-  operationId === undefined ? 'the operation got an answer it could not read' : `${operationId} got an answer it could not read`
+  operationId === undefined ? 'the answer could not be read' : `${operationId} got an answer it could not read`
+
+/** A shape the CLI could not read is a version disagreement between two programs, said as such. */
+const unreadableHint = (operationId: string | undefined): string => {
+  const plugin = operationId === undefined ? undefined : pluginOf(operationId)
+  if (operationId === undefined || plugin === undefined) return 'Run `mao doctor` to see which plugin versions this installation reads, then retry the command.'
+  return `Update the plugin that serves ${operationId} (\`mao plugins update ${plugin}\`); if that does not change it, \`mao doctor\` says which versions answered.`
+}
+
+/**
+ * One diagnostic line per link of the chain — `tag:` for the failure itself, `cause:` for each level under it. What a
+ * maintainer needs and a person must never read unasked: `--verbose` is the only way here.
+ */
+const chainLines = (value: unknown): ReadonlyArray<string> => {
+  const lines: Array<string> = []
+  // The frame is the kernel's, the failure inside it is the operation's own typed error, and that is what a maintainer needs the tag of.
+  const frame = detailOf(value)
+  const root = frame?._tag === 'OperationFailed' && frame.error !== undefined ? frame.error : value
+  for (const [depth, link] of chainOf(root).entries()) {
+    const detail = detailOf(link)
+    const tag = detail?._tag ?? (link instanceof Error ? link.name : undefined)
+    if (tag === undefined) continue
+    const said = detail?.message === undefined ? '' : oneSentence(detail.message)
+    lines.push(lines.length === 0 && depth === 0 ? `tag: ${tag}` : `cause: ${tag}${said.length === 0 ? '' : `: ${said}`}`)
+  }
+  return lines
+}
+
+/** What decides whether the internals are printed: the CLI's own `--verbose` setting, taken in its own shape. */
+interface RenderOptions {
+  readonly verbose?: boolean
+}
+
+/** The one place the internals are added, under the recovery path, so every failure stays plain by default. */
+const withDetail = (error: CliFailure, lines: ReadonlyArray<string>, options: RenderOptions): CliFailure =>
+  options.verbose !== true || lines.length === 0 ? error : failure(error.message, `${error.hint}\n${lines.join('\n')}`, error.code)
 
 /** `ThreadNotFound (thread nope)`: a tagged error without a `message` says what went wrong through its tag and fields. */
 const describeTagged = (tag: string, value: unknown): string => {
@@ -119,14 +171,14 @@ const messageOf = (value: unknown): string => {
   const chain = chainOf(value)
   for (const link of chain) {
     const message = detailOf(link)?.message
-    if (message !== undefined && oneLine(message).length > 0) return oneLine(message)
+    if (message !== undefined && oneSentence(message).length > 0) return oneSentence(message)
   }
   for (const link of chain) {
     const tag = detailOf(link)?._tag
     if (tag !== undefined) return plainTag(tag, link)
   }
-  if (value instanceof Error) return oneLine(value.message).length > 0 ? oneLine(value.message) : value.name
-  return typeof value === 'string' ? oneLine(value) : oneLine(jsonOf(value))
+  if (value instanceof Error) return oneSentence(value.message).length > 0 ? oneSentence(value.message) : value.name
+  return typeof value === 'string' ? oneSentence(value) : oneSentence(jsonOf(value))
 }
 
 /** Domain errors name themselves: `ThreadNotFound`, `RunNotFound`, `AgentNotFound` are a missing target (exit 4). */
@@ -153,17 +205,18 @@ const unknownOperationHint = (operationId: string): string => {
 
 /**
  * The kernel and transports put the recovery path on the wire error (`hint`); the CLI keeps its own wording only where a
- * `mao` command says it better (unknown operations, input that fails the operation's Schema at the boundary).
+ * `mao` command says it better (unknown operations, input that fails the operation's Schema at the boundary, an answer
+ * this generation cannot decode).
  */
 const renderWireError = (error: WireError): CliFailure => {
   switch (error._tag) {
     case 'OperationDenied':
-      return failure(`${error.operationId} was refused by ${error.by}: ${error.reason}`, error.hint ?? deniedHint)
+      return failure(oneSentence(`${error.operationId} was refused by ${error.by}: ${error.reason}`), error.hint ?? deniedHint)
     case 'ApprovalRequired':
-      return failure(`${error.operationId} needs approval from ${error.by}: ${error.reason}`, error.hint ?? approvalHint)
+      return failure(oneSentence(`${error.operationId} needs approval from ${error.by}: ${error.reason}`), error.hint ?? approvalHint)
     case 'ResolutionError':
       return failure(
-        `${error.operationId}: ${error.kind} — ${error.message}`,
+        oneSentence(`${error.operationId}: ${error.kind} — ${error.message}`),
         error.kind === 'UnknownOperation'
           ? unknownOperationHint(error.operationId)
           : (error.hint ?? `Check the plugins that provide ${error.operationId} (${error.involved.join(', ') || 'none loaded'}).`),
@@ -171,7 +224,7 @@ const renderWireError = (error: WireError): CliFailure => {
       )
     case 'InvalidInput':
       return failure(
-        `invalid input for ${error.operationId}: ${error.message}`,
+        oneSentence(`invalid input for ${error.operationId}: ${error.message}`),
         error.message.includes('streamEncoded')
           ? `Use \`mao ops watch ${error.operationId} [json]\` for a streaming operation.`
           : error.by === 'boundary' || error.hint === undefined
@@ -185,11 +238,13 @@ const renderWireError = (error: WireError): CliFailure => {
         error.hint ?? `Reinstall the removed plugins (${error.removed.join(', ') || 'none named'}), or resume on the current plugins.`,
       )
     case 'OperationFailed':
-      return failure(
-        isParseFailure(error.error) ? unreadable(error.operationId) : `${error.operationId} failed: ${messageOf(error.error)}`,
-        hintOf(error.error) ?? error.hint ?? 'Fix the input or the environment the operation needs, then retry.',
-        codeOfTag(detailOf(error.error)?._tag),
-      )
+      return isParseFailure(error.error)
+        ? failure(unreadable(error.operationId), unreadableHint(error.operationId), codeOfTag(detailOf(error.error)?._tag))
+        : failure(
+            oneSentence(`${error.operationId} failed: ${messageOf(error.error)}`),
+            hintOf(error.error) ?? error.hint ?? 'Fix the input or the environment the operation needs, then retry.',
+            codeOfTag(detailOf(error.error)?._tag),
+          )
   }
 }
 
@@ -211,11 +266,13 @@ const renderRejected = (error: GenerationRejected): CliFailure =>
  */
 const renderCommandError = (error: WireError): CliFailure =>
   error._tag === 'OperationFailed'
-    ? failure(
-        isParseFailure(error.error) ? unreadable(error.operationId) : messageOf(error.error),
-        hintOf(error.error) ?? error.hint ?? 'Fix the input or the environment the operation needs, then retry.',
-        codeOfTag(detailOf(error.error)?._tag),
-      )
+    ? isParseFailure(error.error)
+      ? failure(unreadable(error.operationId), unreadableHint(error.operationId), codeOfTag(detailOf(error.error)?._tag))
+      : failure(
+          oneSentence(messageOf(error.error)),
+          hintOf(error.error) ?? error.hint ?? 'Fix the input or the environment the operation needs, then retry.',
+          codeOfTag(detailOf(error.error)?._tag),
+        )
     : renderWireError(error)
 
 /** Narrow an unknown thrown value for main's last-resort renderer. */
@@ -229,40 +286,29 @@ const genericHint = 'Run the command with `--help`, or `mao ops` to see what is 
 /**
  * Renders any call failure: a kernel wire error, an operation's own typed error (every contract error carries a
  * `hint`), or whatever else escaped. The CLI never prints a bare stack for an expected failure, and never an internal
- * name: one sentence says what went wrong, the hint says what to do next.
+ * name: one sentence says what went wrong, the hint says what to do next, and only `--verbose` adds the tag and the
+ * cause chain under the recovery path.
  */
-const renderError = (error: unknown): CliFailure => {
+const renderError = (error: unknown, options: RenderOptions = {}): CliFailure => {
   if (isCliFailure(error)) return error
-  if (Schema.is(GenerationRejected)(error)) return renderRejected(error)
-  if (isWireError(error)) return renderWireError(error)
+  const internals = chainLines(error)
+  if (Schema.is(GenerationRejected)(error)) return withDetail(renderRejected(error), internals, options)
+  if (isWireError(error)) return withDetail(renderWireError(error), internals, options)
   const hint = hintOf(error)
   const code = codeOfTag(detailOf(error)?._tag)
-  if (isParseFailure(error)) return failure(unreadable(), hint ?? genericHint, code)
-  if (hint !== undefined) return failure(messageOf(error), hint, code)
-  return failure(messageOf(error), genericHint, code)
+  if (isParseFailure(error)) return withDetail(failure(unreadable(), unreadableHint(undefined), code), internals, options)
+  if (hint !== undefined) return withDetail(failure(messageOf(error), hint, code), internals, options)
+  return withDetail(failure(messageOf(error), genericHint, code), internals, options)
 }
 
-/** One diagnostic line per link of the chain: `--verbose` is where a person asks for the kernel's own words. */
-const diagnosticLines = (error: unknown): ReadonlyArray<string> =>
-  chainOf(error).map(link => {
-    const detail = detailOf(link)
-    const tag = detail?._tag ?? (link instanceof Error ? link.name : 'cause')
-    const message = detail?.message
-    return `  ${tag}: ${message === undefined || oneLine(message).length === 0 ? 'no message' : oneLine(message)}`
-  })
-
 /**
- * The failure as a person reads it (TRACKER G6): one sentence, then one `→ <hint>` line, and — with `--verbose` only —
- * the tag and cause chain between them, so a bug report can carry the kernel's own words without every failure printing
- * them at someone who only wanted to know what to do next.
+ * The failure as a person reads it (TRACKER G6): one sentence, then the recovery path as `→ <hint>` lines, and — with
+ * `--verbose` only — the tag and cause chain under the recovery path, so a bug report can carry the kernel's own words
+ * without every failure printing them at someone who only wanted to know what to do next.
  */
-const render = (error: unknown, options: { readonly verbose?: boolean } = {}): string => {
-  const rendered = renderError(error)
-  return [
-    `error: ${rendered.message}`,
-    ...(options.verbose === true ? diagnosticLines(error) : []),
-    ...rendered.hint.split('\n').map(line => `→ ${line}`),
-  ].join('\n')
+const render = (error: unknown, options: RenderOptions = {}): string => {
+  const rendered = renderError(error, options)
+  return [`error: ${rendered.message}`, ...rendered.hint.split('\n').map(line => `→ ${line}`)].join('\n')
 }
 
 const exitCodeOf = (error: CliFailure): number => errorCodes[error.code]
