@@ -24,7 +24,6 @@ const coreCommands = {
   'mcp.ts': 'moves to plugins/mcp (plugin-first-cli transports batch)',
   'ops.ts': 'keep: registry introspection (`mao ops *`)',
   'packs.ts': 'keep: pack management is plugin management',
-  'page.ts': 'moves to plugins/webmcp (plugin-first-cli transports batch)',
   'plugins.ts': 'keep: plugin management',
   'portals.ts': 'moves to plugins/portals (plugin-first-cli workspaces batch)',
   'repl.ts': 'keep: the REPL entry',
@@ -45,7 +44,6 @@ const coreCommands = {
   'tui.ts': 'keep: the TUI entry',
   'upgrade.ts': 'keep: upgrade must run without a kernel',
   'wake.ts': 'moves to plugins/triggers (plugin-first-cli streams batch)',
-  'workspaces.ts': 'moves to plugins/workspace-jj (plugin-first-cli workspaces batch)',
 } satisfies Record<string, string>
 
 describe('core command files', () => {
