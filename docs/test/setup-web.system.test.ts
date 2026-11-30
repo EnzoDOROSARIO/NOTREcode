@@ -97,7 +97,7 @@ const setupWeb = (page?: SetupPage) =>
     const url = yield* Deferred.make<string>()
     yield* Effect.forkScoped(
       Stream.runForEach(Stream.splitLines(Stream.decodeText(child.stdout)), line => {
-        const found = /^setup: (http:\/\/\S+)/u.exec(line)?.[1]
+        const found = /^ready +setup: (http:\/\/\S+)/u.exec(line)?.[1]
         return found === undefined ? Effect.void : Deferred.succeed(url, found)
       }),
     )

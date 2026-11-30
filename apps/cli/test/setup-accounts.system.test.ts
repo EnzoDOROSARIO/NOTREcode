@@ -163,9 +163,9 @@ describe('mao setup --web lists and adopts the CLI logins already on this machin
         assert.strictEqual(Number(yield* configured.exitCode), 0)
 
         const child = yield* spawnCli({ args: ['setup', '--web', '--port', '0', '--page', 'app'], env })
-        const printed = yield* firstLine(child, line => line.startsWith('setup: '))
+        const printed = yield* firstLine(child, line => line.startsWith('ready    setup: '))
         if (Option.isNone(printed)) return yield* Effect.die(new Error('mao setup --web never printed its URL'))
-        const [base = '', bootstrap = ''] = printed.value.slice('setup: '.length).split('#')
+        const [base = '', bootstrap = ''] = printed.value.slice('ready    setup: '.length).split('#')
         const address = base.replace(/\/$/u, '')
 
         const exchanged = yield* request({ method: 'POST', url: address + '/api/setup/session', origin: address, body: JSON.stringify({ bootstrap }) })
