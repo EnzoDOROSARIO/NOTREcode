@@ -156,6 +156,13 @@ is dropped, so create either returns a ready workspace or fails with `WorkspaceS
 tail of its output) and nothing half provisioned. `WorkspaceRecipeInvalid` (bad JSON, unknown key, wrong type) is
 reported before JJ runs. The setup timeout is 10 minutes per command (`setupTimeoutMs`).
 
+**Trust.** `.maocode/workspace.json` is a cloned repository's to write, so `setup` and `env` apply only where the
+runtime trusts the project: the recipe asks the runtime's `trust.status` through the kernel, and a project that is
+`untrusted`, `changed` since it was granted, or whose verdict cannot be read keeps its `copy` and `ports` but not its
+commands. The workspace is still created, its `setup` reads empty in `workspaces.recipe`, and a warning row says what
+was withheld and names `mao trust grant`, the one command that loads it. A kernel that registers no `trust.status` (an
+embedding, this plugin's own tests) has no trust model and applies the recipe as written.
+
 ## Plugin, options, layers
 
 `workspaceJjPlugin(options?)`:
@@ -289,6 +296,9 @@ program.pipe(
   `MAOCODE_PORT_*`, workspace variables), recipe parsing with `.worktreeinclude` merging, invalid JSON and unknown keys,
   the `allowSecrets` opt-in read from the file, copy matching that skips tracked files and generated directories and
   withholds secrets (a `.env` template is not one), and copying with parent creation.
+- `test/recipe-trust.test.ts` (in-process, a kernel serving `trust.status`): an untrusted project keeps its copy rules
+  and ports but not its `setup` or `env`, with a refusal row naming `mao trust grant`; a `changed` project and an
+  unreadable verdict withhold them too; a trusted project and a kernel with no trust operation keep them.
 - `test/recipe.system.test.ts` (real `jj` and real shell commands): create carries only the ignored files its copy rules
   select and never `.env` or a key file, exports the slot and ports to setup commands, and a second workspace gets the
   next slot; `allowSecrets: true` carries them and `withheld` records what stayed behind; a failing setup command
@@ -336,9 +346,10 @@ program.pipe(
     withheld.
 11. Setup output is only kept in the error; a successful setup's output is discarded (a `pnpm install` log is noise).
 12. Relative `directory` and `workspacesDirectory` paths resolve against the process working directory, not the project.
-13. A recipe runs shell commands from the repository (and the same happens through `autoWorkspace`). Treat
-    `.maocode/workspace.json` as trusted project configuration: a workspace created from an untrusted repository runs
-    whatever its setup lists, with the full host environment.
+13. A recipe runs shell commands from the repository (and the same happens through `autoWorkspace`), so they apply only
+    while the runtime trusts the project (`trust.status`). `copy` and `ports` are not gated: they run no command. The
+    trust verdict is read when a workspace is created or a recipe previewed, so a grant lands on the next create; a
+    workspace created before the grant keeps the empty `setup` it was provisioned with.
 14. A folder scan is one level deep: nested repositories below a wrapper folder are not members unless a
     `.code-workspace` file names them.
 15. Nothing pushes, opens a PR or updates submodule remote URLs. `workspaces.integrate` is local; opening the PRs stays
