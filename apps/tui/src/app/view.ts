@@ -4,6 +4,7 @@ import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
+import { Fuzzy } from './fuzzy.ts'
 import { Layout } from './layout.ts'
 import { Pastes } from './pastes.ts'
 import { Selection } from './selection.ts'
@@ -363,6 +364,29 @@ interface ListRow {
   readonly detail: string
 }
 
+/** The two columns before a row's label: the selection arrow, or its absence. */
+const rowMark = 2
+
+/**
+ * Redraws the characters of `label` that `query` matched in the accent style, over the row already drawn: the row says
+ * why it is in the list, not only that it is. `x` is where the label starts and `width` how far it may draw.
+ */
+const drawMatches = (screen: Screen, x: number, y: number, width: number, label: string, query: string, base: Style, theme: Theme) => {
+  const positions = Fuzzy.positions(query, label)
+  if (positions === null || positions.length === 0) return
+  const matched = new Set(positions)
+  const style = { ...base, ...theme.accent }
+  let column = x
+  let offset = 0
+  for (const grapheme of Text.graphemes(label)) {
+    const graphemeWidth = Text.graphemeWidth(grapheme)
+    if (column + graphemeWidth > x + width) break
+    if (matched.has(offset)) Canvas.put(screen, column, y, grapheme, style, x + width)
+    column += graphemeWidth
+    offset += grapheme.length
+  }
+}
+
 const drawList = <Entry extends ListRow>(
   screen: Screen,
   rect: Rect,
@@ -371,6 +395,8 @@ const drawList = <Entry extends ListRow>(
   theme: Theme,
   hits: Array<Hit>,
   list: 'overlay' | 'slash' | 'mention' = 'overlay',
+  /** What the user typed to narrow the list: the letters it matched are drawn in the accent style. */
+  query = '',
   empty = 'nothing matches',
 ) => {
   const visible = rect.height
@@ -379,8 +405,10 @@ const drawList = <Entry extends ListRow>(
     const y = rect.y + offset
     hits.push({ rect: { x: rect.x, y, width: rect.width, height: 1 }, target: { _tag: 'Row', list, index: start + offset } })
     const active = start + offset === index
+    const base = active ? theme.selected : theme.overlay
     const labelWidth = Math.min(Math.max(...rows.map(entry => Text.width(entry.label)), 10) + 2, Math.floor(rect.width * 0.55))
-    Canvas.put(screen, rect.x, y, Text.fit(`${active ? '›' : ' '} ${row.label}`, labelWidth), active ? theme.selected : theme.overlay)
+    Canvas.put(screen, rect.x, y, Text.fit(`${active ? '›' : ' '} ${row.label}`, labelWidth), base)
+    drawMatches(screen, rect.x + rowMark, y, labelWidth - rowMark, row.label, query, base, theme)
     Canvas.put(
       screen,
       rect.x + labelWidth,
@@ -424,7 +452,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       Canvas.box(screen, rect, theme.focusBorder, overlay._tag === 'Palette' ? 'palette' : 'agent · model')
       const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
       const cursor = drawQueryLine(screen, { ...inner, height: 1 }, '› ', overlay.query, theme)
-      drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits)
+      drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits, 'overlay', overlay.query.text)
       return { cursor, rect }
     }
     case 'Inbox': {
@@ -520,7 +548,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Canvas.put(screen, inner.x, inner.y, Text.fit(line, inner.width), style)
       }
       const rows: ReadonlyArray<Row<number>> = overlay.rows.map((row, index) => ({ key: row.key, label: row.label, detail: row.detail, action: index }))
-      drawList(screen, list, rows, overlay.index, theme, hits, 'overlay', overlay.loading ? 'loading…' : 'nothing yet')
+      drawList(screen, list, rows, overlay.index, theme, hits, 'overlay', '', overlay.loading ? 'loading…' : 'nothing yet')
       const footer = rect.y + rect.height - 2
       const actions = (spec?.actions ?? []).map(action => `[${ScreenSpecs.keyLabel(action.key)}] ${action.label}${action.confirm ? ' twice' : ''}`).join('  ')
       const footerText = overlay.filtering
@@ -602,7 +630,16 @@ const drawSlash = (screen: Screen, composer: Rect, model: Model, theme: Theme, h
   const rect: Rect = { x: composer.x, y: composer.y - height, width: Math.min(composer.width, 78), height }
   overlayBox(screen, rect, theme, hits)
   Canvas.box(screen, rect, theme.focusBorder, `commands ${rows.length}`)
-  drawList(screen, { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }, rows, model.slash.index, theme, hits, 'slash')
+  drawList(
+    screen,
+    { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 },
+    rows,
+    model.slash.index,
+    theme,
+    hits,
+    'slash',
+    Slash.queryOf(model.composer.text) ?? '',
+  )
 }
 
 /**
