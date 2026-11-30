@@ -290,7 +290,7 @@ export const shoot = Effect.fn('scratch shot')(function* (
           if (options.phoneTap !== undefined && viewport.touch) await page.getByText(options.phoneTap, { exact: true }).first().click()
           await runSteps(page, options.steps)
           if (options.expect !== undefined) await page.getByText(options.expect).first().waitFor({ state: 'visible', timeout: 30_000 })
-          return await page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' })
+          return await page.screenshot({ fullPage: true, animations: 'disabled' })
         } catch (error) {
           // What the page showed when the wait gave up: the first thing to look at.
           await page.screenshot({ path: file.replace(/\.png$/u, '-failed.png'), fullPage: true }).catch(() => undefined)

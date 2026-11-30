@@ -22,7 +22,7 @@ const layout = Effect.map(Path.Path, path => {
     shoot: (page: Page, name: string) =>
       screenshots
         ? Effect.gen(function* () {
-            const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }))
+            const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
             yield* writeScreenshotReported({ file: path.join(artifacts, name), bytes })
           })
         : Effect.void,

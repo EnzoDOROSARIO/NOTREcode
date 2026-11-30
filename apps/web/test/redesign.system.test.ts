@@ -152,8 +152,7 @@ const tabWalk = (page: Page, limit: number) =>
       await page.keyboard.press('Tab')
       const stop = await page.evaluate(async () => {
         const element = document.activeElement
-        // The dev-only Foldkit devtools panel ends the page's own Tab order.
-        if (element === null || element === document.body || element.closest('#foldkit-devtools') !== null) return null
+        if (element === null || element === document.body) return null
         await Promise.all(element.getAnimations({ subtree: false }).map(animation => animation.finished.catch(() => undefined)))
         const style = getComputedStyle(element)
         const box = element.getBoundingClientRect()

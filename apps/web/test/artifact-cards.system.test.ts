@@ -108,9 +108,7 @@ describe('web: HTML and Mermaid artifact cards', () => {
             Effect.gen(function* () {
               if (globalThis.process?.env.MAOCODE_SCREENSHOTS !== '1') return
               yield* fs.makeDirectory(cards, { recursive: true })
-              const bytes = yield* Effect.promise(() =>
-                page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }),
-              )
+              const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
               yield* writeScreenshotReported({ file: path.join(cards, name), bytes })
             })
 

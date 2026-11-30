@@ -131,9 +131,7 @@ const shoot = (page: Page, name: string) =>
     const fs = yield* FileSystem.FileSystem
     const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
     yield* fs.makeDirectory(directory, { recursive: true })
-    yield* Effect.promise(() =>
-      page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }),
-    )
+    yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled' }))
   })
 
 /** A bounded wait that names the selector: an open-ended one only stalls until the test's own deadline. */

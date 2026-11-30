@@ -123,7 +123,7 @@ const bindingOf = (name: string, input: Schema.Json, islands: ReadonlyArray<Isla
 
 /** One key the page answers outside a field, and the command it runs. */
 export interface WebKeyBinding {
-  /** The key as `foldkit/dom` spells it. */
+  /** The key in the shell's grammar: `Mod+K`, `Escape`. */
   readonly keys: string
   /** Only while the frame shows this; absent means always. */
   readonly when?: (snapshot: UiSnapshot) => boolean

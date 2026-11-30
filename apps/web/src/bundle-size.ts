@@ -109,8 +109,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * `Component.lazy` children, as their islands were 330 899; the plugin UI sources loaded with the first
  * `ui.contributions` read 326 899 (327 104 once the Settings dialog's popup carries its role). The next cut is the
  * layout's group menu and drop overlays behind a lazy child.
+ *
+ * Initial lowered 333 400 → 331 900 on 2026-11-30 (the v1 plugin UI host and Foldkit removed, AGENTS.md "Pre-release"),
+ * same command and Mac. Before, on main@origin `0b383c28`: entry 48 527, initial 328 439, all 1 196 560 B gz. After:
+ * entry 48 325, initial 325 378, all 1 103 747; initial is that plus ~2 %, entry keeps 48 700 (measured plus 2 % is
+ * above it).
  */
-export const webBudgets = { entryGzipBytes: 48_700, initialGzipBytes: 333_400 } as const
+export const webBudgets = { entryGzipBytes: 48_700, initialGzipBytes: 331_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 export const gzipBytes = (text: string) =>

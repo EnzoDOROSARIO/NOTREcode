@@ -28,11 +28,9 @@
     "@maocode/storage": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
-    "foldkit": "catalog:",
     "xstate": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-browser": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@maocode/kernel-test": "workspace:*",

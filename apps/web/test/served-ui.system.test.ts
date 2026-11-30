@@ -119,7 +119,7 @@ const shoot = (page: Page, name: string) =>
     const fs = yield* FileSystem.FileSystem
     const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
     yield* fs.makeDirectory(directory, { recursive: true })
-    const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }))
+    const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
     yield* writeScreenshotReported({ file: path.join(directory, name), bytes })
   })
 

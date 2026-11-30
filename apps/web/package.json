@@ -71,7 +71,6 @@
     "@maocode/webmcp": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:",
-    "foldkit": "catalog:",
     "pele": "1.8.0",
     "uqr": "0.1.3",
     "yjs": "13.6.33",

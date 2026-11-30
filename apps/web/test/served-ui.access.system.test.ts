@@ -121,9 +121,7 @@ const shoot = (page: Page, name: string) =>
     const fs = yield* FileSystem.FileSystem
     const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
     yield* fs.makeDirectory(directory, { recursive: true })
-    yield* Effect.promise(() =>
-      page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }),
-    )
+    yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled' }))
   })
 
 const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))

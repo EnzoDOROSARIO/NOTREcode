@@ -71,17 +71,12 @@ describe('web bundle budget', () => {
           [],
           'code loaded on first open is in the first load',
         )
-        // Foldkit is the v1 plugin UI host's alone (plans/work/effect-ui-phase4.md §2): no chunk but that host's holds a
-        // Foldkit module, and the host is a lazy chunk a page fetches only for a v1 module.
+        // The v1 plugin UI API and its Foldkit host are gone (AGENTS.md, "Pre-release"): no chunk holds a Foldkit module.
         const foldkitModule = /\/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:@foldkit\/[^/]+|foldkit[^/]*)\//u
-        const v1Host = measured.chunks.filter(chunk => chunk.modules.some(module => module.id.endsWith('/web/effect-ui/v1-host.ts')))
-        assert.isTrue(v1Host.length === 1 && v1Host[0]!.isDynamicEntry && !v1Host[0]!.initial, 'the v1 host must be a lazy dynamic entry of its own')
         assert.deepStrictEqual(
-          measured.chunks
-            .filter(chunk => !v1Host.includes(chunk))
-            .flatMap(chunk => chunk.modules.filter(module => foldkitModule.test(module.id)).map(module => `${chunk.fileName}: ${module.id}`)),
+          measured.chunks.flatMap(chunk => chunk.modules.filter(module => foldkitModule.test(module.id)).map(module => `${chunk.fileName}: ${module.id}`)),
           [],
-          'a Foldkit module rides in a chunk other than the v1 host: only `effect-ui/v1-host.ts` may import foldkit',
+          'a Foldkit module is in the build',
         )
         // The thread header draws the wake button before any wake exists, so its contract (`wake.me`, `triggers.list`,
         // `triggers.disable`) loads with the menu's first call: eager, it was 1 707 B gz of the entry (65 235 → 63 528).

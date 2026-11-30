@@ -333,9 +333,7 @@ describe('web: a viewer session', () => {
               if (!screenshots) return
               const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
               yield* fs.makeDirectory(directory, { recursive: true })
-              yield* Effect.promise(() =>
-                page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }),
-              )
+              yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled' }))
             })
           const open = (viewport: Viewport, label: string) =>
             Effect.gen(function* () {

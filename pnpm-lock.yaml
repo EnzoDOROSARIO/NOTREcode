@@ -240,9 +240,6 @@ catalogs:
     effect:
       specifier: 4.1.5
       version: 4.1.5
-    foldkit:
-      specifier: 0.171.0
-      version: 0.171.0
     happy-dom:
       specifier: 21.0.4
       version: 21.0.4
@@ -959,9 +956,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
-      foldkit:
-        specifier: 'catalog:'
-        version: 0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)
       pele:
         specifier: 1.8.0
         version: 1.8.0
@@ -1335,16 +1329,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
-      foldkit:
-        specifier: 'catalog:'
-        version: 0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)
       xstate:
         specifier: 'catalog:'
         version: 6.0.0-beta.5
     devDependencies:
-      '@effect/platform-browser':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
@@ -2456,13 +2444,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
-    devDependencies:
-      '@maocode/kernel-test':
-        specifier: workspace:*
-        version: link:../../packages/kernel/test
-      happy-dom:
-        specifier: 'catalog:'
-        version: 21.0.4
 
   plugins/artifacts/test:
     devDependencies:
@@ -2487,6 +2468,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/assist:
     dependencies:
@@ -4774,10 +4758,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
-    devDependencies:
-      happy-dom:
-        specifier: 'catalog:'
-        version: 21.0.4
 
   plugins/presence/test:
     devDependencies:
@@ -4814,6 +4794,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/processes:
     dependencies:
@@ -5246,10 +5229,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
-    devDependencies:
-      happy-dom:
-        specifier: 'catalog:'
-        version: 21.0.4
 
   plugins/server-clients/test:
     devDependencies:
@@ -5295,6 +5274,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/sessions:
     dependencies:
@@ -8986,13 +8968,6 @@ packages:
     resolution: {integrity: sha512-9UbaD6XdAL97+k/n+N7JwX46K/M6Zc6KcFYskrYL8wbBV/Uyk0CTAMY0VT+qiK5PM7AIc9aTWYtq65U7T+aCNQ==}
     engines: {node: '>=8'}
 
-  foldkit@0.171.0:
-    resolution: {integrity: sha512-85T5T69XJd8S6hcjU9d8uXje8UmPf+WIvQvQVYyQvJYPo3L8iLl+W62Req7PxOiQtCw0AuSNPJfiyy+A1OBucA==}
-    engines: {node: '>=20.19.0'}
-    peerDependencies:
-      '@effect/platform-browser': ~4.1.0
-      effect: ~4.1.0
-
   fontace@0.4.1:
     resolution: {integrity: sha512-lDMvbAzSnHmbYMTEld5qdtvNH2/pWpICOqpean9IgC7vUbUJc3k+k5Dokp85CegamqQpFbXf0rAVkbzpyTA8aw==}
 
@@ -12287,12 +12262,6 @@ snapshots:
   find-proc@0.1.0: {}
 
   flattie@1.1.1: {}
-
-  foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5):
-    dependencies:
-      '@effect/platform-browser': 4.1.5(effect@4.1.5)
-      effect: 4.1.5
-      parse5: 8.1.1
 
   fontace@0.4.1:
     dependencies:

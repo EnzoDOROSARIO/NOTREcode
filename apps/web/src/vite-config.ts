@@ -54,8 +54,7 @@ const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:discover-ui|dockla
 export const cssExtractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
 
 /** Libraries only a lazy chunk uses stay out of `vendor` (a group takes every match): Effect's crypto (the relay
- * handshake), Foldkit (the v1 plugin UI host, `effect-ui/v1-host.ts`, loaded only for a v1 module), the opt-in WebMCP
- * polyfill (`@mcp-b/*` with its MCP SDK and zod, plugins/webmcp) and Yjs with lib0 (the shared-draft editor,
+ * handshake), the opt-in WebMCP polyfill (`@mcp-b/*` with its MCP SDK and zod, plugins/webmcp) and Yjs with lib0 (the shared-draft editor,
  * `draft-sync.ts`). */
 const lazyOnly = [
   '/effect/dist/crypto/',
@@ -63,7 +62,6 @@ const lazyOnly = [
   // renderer, into the initial load); the bundler keeps what the shell draws with in the page's own chunks.
   '/@effect/ui/',
   '/@effect/ui-kit/',
-  '/foldkit/',
   '/xstate/',
   '/@mcp-b/',
   '/@w3c/webmcp-polyfill/',
