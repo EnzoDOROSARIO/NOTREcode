@@ -7,7 +7,15 @@ import { viewer } from '../viewer.ts'
 import { ShellLayout } from './shell-layout.ts'
 
 const deviceKey = 'maocode.device'
-const legacyKey = 'maocode.layout'
+/** A guest's layout lives in this browser under this prefix, per participant: `@guest` cannot save to the kernel. */
+const guestLayoutKeyPrefix = 'maocode.layout'
+
+/**
+ * A guest's layout is this browser's: `@guest` has no `docklayout.set` (an invitation guest reads the installation, it
+ * never writes it), so the server would refuse every save and the page would repeat a "not saved" notice. It lives under
+ * the guest's own participant, so two people in one browser profile keep their own arrangement.
+ */
+const guestStore = (participant: string, storage: Storage) => browserStore({ key: `${guestLayoutKeyPrefix}.${participant}`, storage })
 
 /** This browser profile's device id: minted once, kept in `localStorage`; layouts are saved per device. */
 const deviceId = (storage: Storage): string => {
@@ -18,20 +26,6 @@ const deviceId = (storage: Storage): string => {
   const minted = `web-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`
   storage.setItem(deviceKey, minted)
   return minted
-}
-
-/**
- * The layout lives in the kernel (`docklayout.*`, per device, presets per user), so every channel sees it and a
- * reinstalled browser profile restores its presets. A layout an older build kept in `localStorage` is read once when
- * the device has none on the server; the next change saves it to the kernel and the browser copy is dropped.
- */
-const withBrowserFallback = (kernel: LayoutStoreShape, storage: Storage): LayoutStoreShape => {
-  const legacy = browserStore({ key: legacyKey, storage })
-  return {
-    ...kernel,
-    load: kernel.load.pipe(Effect.flatMap(document => (document !== null || storage.getItem(legacyKey) === null ? Effect.succeed(document) : legacy.load))),
-    save: document => kernel.save(document).pipe(Effect.tap(() => Effect.sync(() => storage.removeItem(legacyKey)))),
-  }
 }
 
 /**
@@ -52,20 +46,20 @@ const withThreadUrl = (kernel: LayoutStoreShape): LayoutStoreShape => ({
   ),
 })
 
+/**
+ * An owner's layout lives in the kernel (`docklayout.*`, per device, presets per user), so every channel sees it and a
+ * reinstalled browser profile restores its presets. Nothing keeps a copy in this browser: the shared `maocode.layout`
+ * key an older build wrote is retired, neither read nor cleared here.
+ */
 export const layoutStoreLayer = Layer.effect(
   LayoutStore,
   KernelClient.use(client =>
     Effect.sync(() => {
       const storage = globalThis.localStorage
-      // A guest's layout is this browser's: `@guest` has no `docklayout.set` (an invitation guest reads the installation,
-      // it never writes it), so the server would refuse every save and the page would repeat a "not saved" notice. It
-      // lives under the guest's own participant, so two people in one browser profile keep their own arrangement.
       const store = Option.match(viewer.participant, {
-        onNone: () => withBrowserFallback(kernelStore({ device: deviceId(storage), invoke: client.invoke }), storage),
+        onNone: () => kernelStore({ device: deviceId(storage), invoke: client.invoke }),
         onSome: participant =>
-          participant.startsWith('guest:')
-            ? browserStore({ key: `${legacyKey}.${participant}`, storage })
-            : withBrowserFallback(kernelStore({ device: deviceId(storage), invoke: client.invoke }), storage),
+          participant.startsWith('guest:') ? guestStore(participant, storage) : kernelStore({ device: deviceId(storage), invoke: client.invoke }),
       })
       return LayoutStore.of(withThreadUrl(store))
     }),
