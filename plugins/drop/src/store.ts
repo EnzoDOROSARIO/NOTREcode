@@ -280,6 +280,15 @@ export const makeDropStore = Effect.fn('drop store open')(function* (sql: SqlCli
           ),
     )
 
+  /** What one sender still has queued for a peer, oldest first: the rows the outbox retries, never a whole table. */
+  const queued = (options: { readonly owner: string; readonly now: number; readonly limit: number }) =>
+    run(
+      Effect.flatMap(
+        sql`SELECT * FROM drops WHERE sender = ${options.owner} AND status = 'queued' AND target_kind = 'peer' AND expires_at > ${options.now} ORDER BY created_at ASC LIMIT ${options.limit}`,
+        rows => Effect.flatMap(decodeSome(decodeRaw(rows), 'drop'), decoded => Effect.forEach(decoded, toStored)),
+      ),
+    )
+
   /** Expired rows go before their payload is readable: bounded so one call never sweeps an unbounded table. */
   const sweep = (options: { readonly now: number; readonly limit: number }) =>
     run(
@@ -343,7 +352,7 @@ export const makeDropStore = Effect.fn('drop store open')(function* (sql: SqlCli
       Effect.map(rows => rows.map(row => ({ id: row.id, drop: row.drop_id, at: row.at, event: row.event, actor: row.actor, targetKind: row.target_kind }))),
     )
 
-  return { find, read, consume, removeExpired, insert, list, sweep, setStatus, clearEnvelope, putKey, keyOf, appendEvent, events }
+  return { find, read, consume, removeExpired, insert, list, queued, sweep, setStatus, clearEnvelope, putKey, keyOf, appendEvent, events }
 })
 
 export type DropStore = Effect.Success<ReturnType<typeof makeDropStore>>

@@ -33,6 +33,7 @@ import {
 import { dropActivity, dropActivityKind, type ScanInput } from './audit.ts'
 import { base64Bytes, riskyFileName, safeFileName } from './file-name.ts'
 import { type DropNotice, publishDropNotice } from './notification.ts'
+import { dropOutboxDrain, dropPeerDeliver, makeDropOutbox } from './outbox.ts'
 import { DropCryptoLayer, openEnvelope, seal } from './seal.ts'
 import { DropOptions } from './settings.ts'
 import { makeDropStore, type DropStore, type StoredDrop, viewOf } from './store.ts'
@@ -240,6 +241,16 @@ const makeDrop = (deps: DropPluginDeps) => {
       yield* publishDropNotice(notice)
     }).pipe(Effect.withSpan('drop notify', { attributes: { drop: options.drop.id } }))
 
+  /**
+   * The peer half: a queued row is delivered over the federation seam, and a peer's hand-over lands here as `delivered`.
+   * The bus publish is the same topic `drop.watch` follows, so an arrival on this installation behaves like a local one.
+   */
+  const outbox = makeDropOutbox({
+    store,
+    now: deps.now,
+    announce: arrival => Effect.asVoid(bus.publish(dropTopic, arrival)),
+  })
+
   const send = (input: typeof dropSend.input.Type) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
@@ -378,7 +389,17 @@ const makeDrop = (deps: DropPluginDeps) => {
       if (status === 'delivered') yield* store.appendEvent({ drop: id, at: now, event: 'delivered', actor: caller.id, targetKind: stored.targetKind })
       if (resolved.recipientKind !== 'peer') yield* bus.publish(dropTopic, { id, recipient: resolved.recipient })
 
-      const drop = viewOf(stored)
+      // A peer target is queued first, then delivered here, so a send answers what actually happened to the row; a
+      // failure leaves it queued with the reason in the drain's report, never a lost send.
+      const attempted =
+        status === 'queued'
+          ? yield* outbox
+              .deliver({ id, now })
+              .pipe(Effect.catch(error => Effect.succeed({ status: 'failed' as const, reason: error.message, hint: error.hint })))
+          : undefined
+      const finalStatus: Drop['status'] = attempted?.status === 'delivered' ? 'delivered' : status
+
+      const drop = viewOf({ ...stored, status: finalStatus })
       const senderLabel = yield* labelOf(kernel, caller.id)
       yield* notify({ drop, recipient: resolved.recipient, recipientKind: resolved.recipientKind, note: stored.note, text, senderLabel, thread: stored.thread })
       return { drop }
@@ -647,7 +668,7 @@ const makeDrop = (deps: DropPluginDeps) => {
     }),
   )
 
-  return { send, list, watch, open, accept, decline, revoke, keysRegister, keysGet, targets, audit, scan }
+  return { send, list, watch, open, accept, decline, revoke, keysRegister, keysGet, targets, audit, scan, drain: outbox.drain, receive: outbox.receive }
 }
 
 /** An agent may not open or accept a secret unless `drop.agentSecrets` is on: the guard runs before the store is touched. */
@@ -669,7 +690,7 @@ export const makeDropPlugin = (options: DropPluginOptions = {}) =>
   definePlugin({
     id: 'drop',
     version: '0.1.0',
-    operations,
+    operations: [...operations, dropPeerDeliver, dropOutboxDrain],
     setup: Effect.gen(function* () {
       const settings = resolveDropOptions(yield* Schema.decodeUnknownEffect(DropOptions)(options))
       const sql = yield* SqlClient.SqlClient
@@ -696,6 +717,19 @@ export const makeDropPlugin = (options: DropPluginOptions = {}) =>
         contribute(dropKeysGet).impl({ name: 'sqlite', strength: 'default', run: drop.keysGet }),
         contribute(dropTargets).impl({ name: 'sqlite', strength: 'default', run: drop.targets }),
         contribute(dropAudit).impl({ name: 'sqlite', strength: 'default', run: drop.audit }),
+        // Peer delivery (D5): the sender's drain, and the inbound hand-over the federation allowlist names below.
+        contribute(dropOutboxDrain).impl({ name: 'sqlite', strength: 'default', run: drop.drain }),
+        contribute(dropPeerDeliver).impl({ name: 'sqlite', strength: 'default', run: drop.receive }),
+        // The inbound half is reachable only from another installation: one resource-free entry in the federation peer
+        // allowlist, selected by id so drop loads without the federation plugin.
+        contributeEach({
+          select: operation => operation.id === 'peers.operations',
+          build: () => ({
+            phase: 'finalize',
+            name: 'drop-peer',
+            map: (entries: ReadonlyArray<unknown>) => Effect.succeed([...entries, { operation: 'drop.peer.deliver' }]),
+          }),
+        }),
         // The activity plugin is another plugin: `contributeEach` selects its seam by id, so drop loads without it.
         contributeEach({
           select: operation => operation.id === 'activity.scan',
