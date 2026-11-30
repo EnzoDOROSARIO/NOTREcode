@@ -20,6 +20,18 @@ const workOf = (workerId: string, frame: string): KeepAwakeWork | null => {
 }
 
 /**
+ * The work of reaping what an old epoch left on this worker: stopping processes, deleting roots and clearing the handles
+ * a move reserved. It is not a coordinator frame, so it names its own work instead of going through `workOf`; it shares
+ * the worker's key, because one machine holds one assertion however much work it does.
+ */
+const reapWork = (workerId: string): KeepAwakeWork => ({
+  key: `fleet-worker:${workerId}`,
+  label: 'reaping what an old epoch left on this worker',
+  operation: 'fleet.moveCleanup',
+  subject: workerId,
+})
+
+/**
  * Runs `effect` with one keep-awake reference held: the machine stays awake for exactly as long as the work does,
  * whether it answers, fails or is interrupted, and a frame that is not work runs untouched.
  */
@@ -66,6 +78,8 @@ const make = (options: WorkerHoldOptions = {}) =>
 
 /**
  * The worker daemon's own keep-awake seam: a worker holds one assertion for this machine while a shard, a command or a
- * remote turn runs here, and gives it back when that work ends, when it fails and when the daemon stops.
+ * remote turn runs here, and while it reaps what an old epoch left; it gives the assertion back when that work ends,
+ * when it fails and when the daemon stops. Nothing holds between pieces of work: a worker waiting for a frame asks the
+ * platform for nothing.
  */
-export const WorkerHold = { workOf, hold, make }
+export const WorkerHold = { workOf, hold, make, reapWork }

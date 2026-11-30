@@ -142,6 +142,58 @@ describe('a worker holds the machine awake while it works', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.live('a reap holds the machine awake for its length, gives it back when it fails, and leaves no wake reference behind', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const keepAwake = yield* WorkerHold.make({ inhibitor: fake.service })
+      const reaped = yield* WorkerHold.hold(
+        keepAwake,
+        WorkerHold.reapWork('worker-1'),
+      )(
+        Effect.gen(function* () {
+          assert.strictEqual(yield* fake.holds(), 1, 'reaping a move keeps the machine awake while it runs')
+          assert.deepStrictEqual(shown(yield* keepAwake.status), [
+            { label: 'reaping what an old epoch left on this worker', operation: 'fleet.moveCleanup', subject: 'worker-1' },
+          ])
+          return 3
+        }),
+      )
+      assert.strictEqual(reaped, 3, 'the hold never changes what the reap answers')
+      assert.strictEqual(yield* fake.releases(), 1, 'the end of the reap gives the assertion back')
+      assert.deepStrictEqual((yield* keepAwake.status).holders, [])
+
+      // A reap that cannot read a record still gives the assertion back: the failure path is the one a crash reports.
+      const failed = yield* Effect.exit(WorkerHold.hold(keepAwake, WorkerHold.reapWork('worker-1'))(Effect.fail('the cleanup ledger could not be read')))
+      assert.strictEqual(failed._tag, 'Failure')
+      assert.strictEqual(yield* fake.releases(), 2)
+      assert.deepStrictEqual((yield* keepAwake.status).holders, [])
+
+      // Two reaps at once join the one assertion, and the last handle releases it: no wake reference outlives the work.
+      const held = yield* fake.holds()
+      const leftStarted = yield* Deferred.make<void>()
+      const leftRelease = yield* Deferred.make<void>()
+      const rightStarted = yield* Deferred.make<void>()
+      const rightRelease = yield* Deferred.make<void>()
+      const left = yield* Effect.forkChild(
+        WorkerHold.hold(keepAwake, WorkerHold.reapWork('worker-1'))(Effect.andThen(Deferred.succeed(leftStarted, undefined), Deferred.await(leftRelease))),
+      )
+      const right = yield* Effect.forkChild(
+        WorkerHold.hold(keepAwake, WorkerHold.reapWork('worker-1'))(Effect.andThen(Deferred.succeed(rightStarted, undefined), Deferred.await(rightRelease))),
+      )
+      yield* Deferred.await(leftStarted)
+      yield* Deferred.await(rightStarted)
+      assert.strictEqual((yield* fake.holds()) - held, 1, 'the one assertion was never taken twice')
+      yield* Deferred.succeed(leftRelease, undefined)
+      yield* Fiber.join(left)
+      assert.strictEqual(yield* fake.releases(), 2, 'the second reap still running keeps it')
+      yield* Deferred.succeed(rightRelease, undefined)
+      yield* Fiber.join(right)
+      assert.strictEqual(yield* fake.releases(), 3)
+      assert.deepStrictEqual((yield* keepAwake.status).holders, [])
+      assert.strictEqual(yield* fake.holds(), yield* fake.releases(), 'every assertion taken was given back')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('holds the platform tool itself when no inhibitor is substituted: a worker boots no plugins', () =>
     Effect.gen(function* () {
       const host = yield* Host
