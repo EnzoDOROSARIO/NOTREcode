@@ -133,3 +133,27 @@ export const parseRemoteWorkers = (input: {
 
   return { _tag: 'Unconfigured', message: 'no remote worker is configured', hint: workersHint }
 }
+
+/** Why a shard holds the machine it runs on awake: both tools record this one line. */
+/** Why a shard holds the machine it runs on awake: both tools record this one line. */
+export const keepAwakeWhy = 'maocode test shard'
+
+/** The programs a worker found on its PATH; an absent one is a tool that machine does not have. */
+export interface KeepAwakeTools {
+  readonly systemdInhibit?: string | undefined
+  readonly caffeinate?: string | undefined
+}
+
+export type KeepAwakeKind = 'systemd-inhibit' | 'caffeinate' | 'none'
+
+export interface KeepAwake {
+  readonly kind: KeepAwakeKind
+  readonly argv: ReadonlyArray<string>
+  readonly note: string
+}
+
+export const keepAwakeFor = (input: { readonly platform: string; readonly tools: KeepAwakeTools; readonly shard: ReadonlyArray<string> }): KeepAwake => ({
+  kind: 'none',
+  argv: input.shard,
+  note: '',
+})
