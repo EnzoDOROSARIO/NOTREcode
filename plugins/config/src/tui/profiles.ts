@@ -1,5 +1,6 @@
-import { Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { Schema } from 'effect'
+import { profilesDiff } from '../profile-contracts.ts'
 
 const ProfileRow = Schema.Struct({
   name: Schema.String,
@@ -21,22 +22,6 @@ const UseOutput = Schema.Struct({
   previous: Schema.NullOr(Schema.String),
   key: Schema.String,
   hint: Schema.String,
-})
-
-/** `profiles.diff`: what one profile changes against the defaults, or against another profile (`against`). */
-const Diff = Schema.Struct({
-  name: Schema.String,
-  against: Schema.NullOr(Schema.String),
-  rows: Schema.Array(
-    Schema.Struct({
-      key: Schema.String,
-      value: Schema.Json,
-      /** The value it replaces: the setting's default, or what `against` gives. */
-      base: Schema.Json,
-      baseSource: Schema.Literals(['default', 'installation', 'profile', 'project', 'thread', 'env']),
-    }),
-  ),
-  count: Schema.Int,
 })
 
 const RowKey = Schema.Struct({ profile: Schema.String })
@@ -75,7 +60,7 @@ const valueText = (value: Schema.Json): string => {
  * it replaces. A profile that changes nothing says so, in as many words.
  */
 const diffText = (output: Schema.Json): string => {
-  const diff = ScreenSpecs.decode(Diff, output)
+  const diff = ScreenSpecs.decode(profilesDiff.output, output)
   const base = diff.against === null ? 'the defaults' : diff.against
   const head =
     diff.count === 0 ? `${diff.name} against ${base}: no changes` : `${diff.name} against ${base}: ${diff.count} setting${diff.count === 1 ? '' : 's'}`

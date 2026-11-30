@@ -1,60 +1,18 @@
-import { Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { Schema } from 'effect'
+import { configDiff, configSearch, type DiffEntry, type LayerValue, type ValueSource } from '../contracts.ts'
 
-/** Where an effective value came from, weakest first: the file layers this screen can write, and the three it cannot. */
-const sources = ['default', 'installation', 'profile', 'project', 'thread', 'env'] as const
-const Source = Schema.Literals(sources)
-type Source = (typeof sources)[number]
-
-const Layer = Schema.Struct({
-  source: Source,
-  active: Schema.Boolean,
-  value: Schema.Json,
-  location: Schema.NullOr(Schema.String),
-})
-type Layer = Schema.Schema.Type<typeof Layer>
-
-const DiffEntry = Schema.Struct({
-  key: Schema.String,
-  value: Schema.Json,
-  default: Schema.Json,
-  hasDefault: Schema.Boolean,
-  source: Source,
-  layers: Schema.Array(Layer),
-  apply: Schema.Literals(['live', 'reconnect', 'restart']),
-})
-
-/** `config.diff`: every setting a file or the environment sets, grouped by plugin. */
-const Diff = Schema.Struct({
-  groups: Schema.Array(Schema.Struct({ plugin: Schema.String, settings: Schema.Array(DiffEntry) })),
-  count: Schema.Int,
-})
-
-/** `config.search`: the same settings found by key, plugin or description; `modified` keeps the non-defaults only. */
-const Search = Schema.Struct({
-  hits: Schema.Array(
-    Schema.Struct({
-      setting: Schema.Struct({
-        key: Schema.String,
-        plugin: Schema.String,
-        value: Schema.Json,
-        source: Source,
-        apply: Schema.Literals(['live', 'reconnect', 'restart']),
-        layers: Schema.Array(Layer),
-      }),
-      score: Schema.Number,
-    }),
-  ),
-  total: Schema.Int,
-})
-
-/** The provenance both reads carry: the value on screen and the layers that set it, this file or one it cannot write. */
+/**
+ * The provenance both reads carry: the value on screen and the layers that set it, this file or one it cannot write. The
+ * shape is the contracts' own (`DiffEntry`, whose `layers` are `LayerValue`s), so a setting the diff gains or a source the
+ * runtime learns reads here without a second copy to keep in step.
+ */
 interface Provenance {
   readonly key: string
   readonly value: Schema.Json
-  readonly source: Source
+  readonly source: ValueSource
   readonly apply: string
-  readonly layers: ReadonlyArray<Layer>
+  readonly layers: ReadonlyArray<LayerValue>
 }
 
 /** The file layers `config.unset` writes: a key comes off the installation or the project file, and off nothing else. */
@@ -105,7 +63,7 @@ const unsetData = (setting: Provenance): Schema.Json => {
   return { key: setting.key, scope, why: scope === null ? uneditable(setting) : '' }
 }
 
-const rowOf = (entry: Schema.Schema.Type<typeof DiffEntry>, plugin: string): ScreenRow => ({
+const rowOf = (entry: DiffEntry, plugin: string): ScreenRow => ({
   key: entry.key,
   label: entry.key,
   detail: detailOf(entry),
@@ -115,7 +73,7 @@ const rowOf = (entry: Schema.Schema.Type<typeof DiffEntry>, plugin: string): Scr
 
 /** Every setting that differs from its default, one section per plugin: the list `mao config diff` prints. */
 const diffRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
-  const diff = ScreenSpecs.decode(Diff, output)
+  const diff = ScreenSpecs.decode(configDiff.output, output)
   const rows = diff.groups.flatMap(group => group.settings.map(entry => rowOf(entry, group.plugin)))
   if (rows.length > 0) return rows
   // Nothing changed: one row says so and names the command that changes something, instead of an empty box.
@@ -124,7 +82,7 @@ const diffRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 
 /** The query's own rows: `config.search` with `modified`, so the filter never lists a setting nobody changed. */
 const searchRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
-  const search = ScreenSpecs.decode(Search, output)
+  const search = ScreenSpecs.decode(configSearch.output, output)
   const rows = search.hits.map(hit => ({
     key: hit.setting.key,
     label: hit.setting.key,
