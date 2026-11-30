@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { pageTools } from '@maocode/webmcp/driver'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
@@ -45,7 +45,10 @@ const runIn = (options: { readonly home: string; readonly args: ReadonlyArray<st
     )
   })
 
-/** `mao serve --json` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+/** What `mao serve --json` prints once bound: the endpoints it serves. */
+const Endpoints = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String }))
+
+/** `mao serve --json` prints its endpoints on stdout once bound; stderr is drained so the server never blocks on a pipe. */
 const startServe = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* runIn({ home: options.home, args: [cliMain, 'serve', '--json', '--port', '0'], env: options.env })
@@ -53,11 +56,12 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
     const line = yield* child.stdout.pipe(
       Stream.decodeText,
       Stream.splitLines,
-      Stream.filter(candidate => candidate.startsWith('http://')),
+      Stream.filter(candidate => candidate.startsWith('{')),
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
-    return { child, url: line.value }
+    const endpoints = yield* Schema.decodeUnknownEffect(Endpoints)(line.value)
+    return { child, url: endpoints.url }
   })
 
 /** One shell command in this checkout's environment, for the machine facts the test needs (no `node:*` here). */
