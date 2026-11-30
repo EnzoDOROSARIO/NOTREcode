@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, type KernelShape } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { threadsTree } from '@maocode/threads/contracts'
+import { threadsArchive, threadsPurge, threadsTree } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
 import { sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
 import { createThread, messagesOf, prompt, say, scratch, session, settled, textOf, transcript } from './harness.ts'
@@ -49,6 +49,31 @@ describe('side chat', () => {
             const node = tree.nodes.find(candidate => candidate.thread.id === first.sideChat.threadId)
             assert.strictEqual(node?.parent?.threadId, parent.id, 'the tree records the side chat under its thread')
             assert.strictEqual(node?.parent?.kind, 'side-chat')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'a purged side chat is opened again with a fresh link instead of the dead one it left behind',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* createThread(kernel, 'Parser drops the last line')
+            const first = yield* sideOf(kernel, parent.id)
+            yield* kernel.invoke(threadsArchive, { thread: first.sideChat.threadId })
+            const purged = yield* kernel.invoke(threadsPurge, { threads: [first.sideChat.threadId], confirm: true })
+            assert.deepStrictEqual(purged.purged, [first.sideChat.threadId], 'the side chat was purged for real')
+
+            const reopened = yield* sideOf(kernel, parent.id)
+            assert.isTrue(reopened.sideChat.created, 'a purged side chat is opened again, not reused')
+            assert.notStrictEqual(reopened.sideChat.threadId, first.sideChat.threadId, 'the reopened side chat is a new thread')
+            assert.lengthOf(reopened.messages, 0, 'the reopened side chat starts empty')
           }),
         )
       }),
