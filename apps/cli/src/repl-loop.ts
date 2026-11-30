@@ -82,6 +82,11 @@ export interface ReplLoopOptions {
    * in-process `commands/repl.ts`) starts its boot there, so nothing expensive is parsed before a person can type.
    */
   readonly onPromptShown?: Effect.Effect<void> | undefined
+  /**
+   * Lines that arrive while the prompt is on screen (the shared server's attach, or its fallback, finishing behind it):
+   * each is printed above the line being edited, which is drawn again with what was typed. Between prompts they wait.
+   */
+  readonly notices?: Queue.Dequeue<string> | undefined
 }
 
 const historyLimit = 1_000
@@ -339,7 +344,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       /** Raw mode: the line editor. Line mode (pipes, `mao repl` without a terminal): Terminal.readLine. */
       const readLine: Effect.Effect<Read> = Effect.gen(function* () {
         const shown = yield* prompt
+        const notices = options.notices
         if (keys === undefined) {
+          if (notices !== undefined) yield* out.diagnostic((yield* Queue.clear(notices)).join(''))
           yield* out.diagnostic(shown)
           yield* announcePrompt
           const terminal = yield* Terminal.Terminal
@@ -350,8 +357,21 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         }
         yield* out.diagnostic(lineEditor.render(shown, yield* Ref.get(editor)))
         yield* announcePrompt
+        const nextKey = Effect.map(Queue.take(keys).pipe(Effect.option), key => ({ _tag: 'Key' as const, key }))
+        const next =
+          notices === undefined
+            ? nextKey
+            : Effect.raceFirst(
+                nextKey,
+                Effect.map(Queue.take(notices), text => ({ _tag: 'Notice' as const, text })),
+              )
         while (true) {
-          const key = yield* Queue.take(keys).pipe(Effect.option)
+          const event = yield* next
+          if (event._tag === 'Notice') {
+            yield* out.diagnostic(`\r\u001b[2K${event.text}${lineEditor.render(shown, yield* Ref.get(editor))}`)
+            continue
+          }
+          const key = event.key
           if (Option.isNone(key)) return Option.none<string>()
           const step = lineEditor.step(yield* Ref.get(editor), key.value)
           yield* Ref.set(editor, step.state)
