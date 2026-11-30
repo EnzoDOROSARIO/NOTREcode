@@ -79,7 +79,7 @@ const styles = {
     backgroundColor: 'transparent',
     color: 'fg',
     fontFamily: 'sans',
-    '&:hover': { backgroundColor: 'bg-hover' },
+    _hover: { backgroundColor: 'bg-hover' },
   }),
   thread: css.class({ fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
