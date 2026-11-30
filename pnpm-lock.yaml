@@ -766,6 +766,9 @@ importers:
       '@maocode/team':
         specifier: workspace:*
         version: link:../../plugins/team
+      '@maocode/thread-notify':
+        specifier: workspace:*
+        version: link:../../plugins/thread-notify
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
@@ -5831,6 +5834,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/goals':
         specifier: workspace:*
         version: link:../goals

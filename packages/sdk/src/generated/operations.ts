@@ -274,6 +274,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.import",
   "threads.list",
   "threads.model",
+  "threads.mute",
   "threads.purge",
   "threads.purgeable",
   "threads.rename",
@@ -282,6 +283,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.side.ask",
   "threads.side.open",
   "threads.side.promote",
+  "threads.subscriptions",
   "threads.tree",
   "threads.unarchive",
   "threads.unshare",
@@ -515,6 +517,7 @@ export type Left2 = { readonly thread: ThreadsArchiveOutput; readonly messages: 
 export type ThreadsExportOutput = { readonly format: "maocode.threads.export"; readonly version: 1; readonly exportedAt: number; readonly thread: ThreadsArchiveOutput; readonly messages: ReadonlyArray<MessagesItem> }
 export type Current = { readonly model: string; readonly provider: string; readonly effort: string | null }
 export type SideChat = { readonly threadId: string; readonly parentThreadId: string; readonly title: string; readonly created: boolean; readonly parentSeq: number }
+export type WatchingItem = { readonly thread: string; readonly title: string | null; readonly muted: boolean; readonly source: string; readonly since: number }
 export type StepsItem4 = { readonly content: string; readonly status: "pending" | "in_progress" | "completed"; readonly startedAt: number | null; readonly completedAt: number | null; readonly elapsedMs: number | null }
 export type TodosGetOutput = { readonly threadId: string; readonly writes: number; readonly updatedAt: number | null; readonly label: string; readonly total: number; readonly completed: number; readonly current: number | null; readonly done: boolean; readonly steps: ReadonlyArray<StepsItem4> }
 export type Where = { readonly field: string; readonly equals: string }
@@ -828,6 +831,7 @@ export interface ExposedOperations {
   readonly "threads.import": { readonly kind: "mutation"; readonly input: { readonly document: ThreadsExportOutput; readonly asNew: true }; readonly output: ThreadsArchiveOutput }
   readonly "threads.list": { readonly kind: "query"; readonly input: { readonly project?: string; readonly includeArchived?: boolean; readonly limit?: number; readonly cursor?: string }; readonly output: { readonly threads: ReadonlyArray<ThreadsArchiveOutput>; readonly next: string | null } }
   readonly "threads.model": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly current: Current | null; readonly changes: ReadonlyArray<{ readonly from: Current | null; readonly to: Current; readonly reason: "initial" | "selected" | "effort" | "failover" | "restored"; readonly by: string | null; readonly detail: string | null; readonly runId: string | null; readonly seq: number; readonly at: number }>; readonly parent: { readonly threadId: string; readonly kind: string; readonly model: Current | null } | null; readonly origin: "own" | "inherited" | "overridden" } }
+  readonly "threads.mute": { readonly kind: "mutation"; readonly input: { readonly thread?: string; readonly target: string; readonly muted: boolean }; readonly output: { readonly changed: boolean; readonly muted: boolean } }
   readonly "threads.purge": { readonly kind: "mutation"; readonly input: { readonly threads: ReadonlyArray<string>; readonly confirm: true }; readonly output: { readonly purged: ReadonlyArray<string>; readonly skipped: ReadonlyArray<{ readonly thread: string; readonly reason: "not-found" | "not-archived" }> } }
   readonly "threads.purgeable": { readonly kind: "query"; readonly input: { readonly olderThanDays?: number; readonly project?: string; readonly limit?: number }; readonly output: { readonly threads: ReadonlyArray<{ readonly thread: ThreadsArchiveOutput; readonly messages: number }>; readonly more: boolean } }
   readonly "threads.rename": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly title: string }; readonly output: ThreadsArchiveOutput }
@@ -836,6 +840,7 @@ export interface ExposedOperations {
   readonly "threads.side.ask": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly text: string; readonly wait?: boolean }; readonly output: { readonly sideChat: SideChat; readonly messageId: string; readonly runId: string; readonly state: string } }
   readonly "threads.side.open": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: { readonly sideChat: SideChat; readonly messages: ReadonlyArray<MessagesItem> } }
   readonly "threads.side.promote": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly messageId: string }; readonly output: { readonly threadId: string; readonly sideChat: SideChat; readonly note: MessagesItem } }
+  readonly "threads.subscriptions": { readonly kind: "query"; readonly input: { readonly thread?: string }; readonly output: { readonly thread: string; readonly watching: ReadonlyArray<WatchingItem>; readonly watchers: ReadonlyArray<WatchingItem> } }
   readonly "threads.tree": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly limit?: number }; readonly output: { readonly rootId: string; readonly focusId: string; readonly nodes: ReadonlyArray<{ readonly thread: ThreadsArchiveOutput; readonly parent: { readonly threadId: string; readonly kind: string; readonly seq: number | null } | null; readonly depth: number; readonly messages: number; readonly lastSeq: number }>; readonly truncated: boolean } }
   readonly "threads.unarchive": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.unshare": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly with?: string }; readonly output: ThreadsAccessOutput }

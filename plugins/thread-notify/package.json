@@ -6,10 +6,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./tui/subscriptions": "./src/tui/subscriptions.ts"
   },
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -17,5 +19,21 @@
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "thread-notify",
+    "tui": [
+      {
+        "screen": "subscriptions",
+        "title": "Subscriptions",
+        "slash": "subscriptions",
+        "module": "./tui/subscriptions",
+        "operations": [
+          "threads.subscriptions",
+          "threads.mute",
+          "threads.unsubscribe"
+        ]
+      }
+    ]
   }
 }

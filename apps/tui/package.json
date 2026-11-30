@@ -63,6 +63,7 @@
     "@maocode/starters": "workspace:*",
     "@maocode/task-collab": "workspace:*",
     "@maocode/team": "workspace:*",
+    "@maocode/thread-notify": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "@maocode/triggers": "workspace:*",

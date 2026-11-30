@@ -29,7 +29,7 @@ export interface WatchRecord {
 }
 
 /** A watch as the wake path reads it: who hears a turn end, and whether that subscriber is woken for it. */
-export interface Wake {
+interface Wake {
   readonly subscriber: string
   readonly muted: boolean
 }
