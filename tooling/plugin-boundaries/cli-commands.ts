@@ -4,14 +4,14 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { PluginImports, type SourceFile } from './imports.ts'
 
 /**
- * A CLI command module that imports one plugin's operations and nothing of the CLI's own: the command belongs in that
- * plugin (golden rule 1, "everything is a plugin"; A1, "a capability the user has, the agent gets").
+ * A CLI command module that imports a plugin's operations belongs in that plugin (A1).
  */
 export interface OffendingCommand {
   /** The module, relative to `apps/cli/src`: `commands/runs.ts`. */
   readonly command: string
-  /** The one plugin whose `contracts` it imports: `@maocode/runs`. */
+  /** A plugin whose `contracts` it imports: `@maocode/runs`. */
   readonly plugin: string
+  readonly split: boolean
 }
 
 /** A module of the CLI that is its own wiring, and why a command module may import it without being a plugin's. */
@@ -66,34 +66,18 @@ const pluginsOf = (file: SourceFile): ReadonlyArray<string> => {
   return names
 }
 
-/** A relative specifier resolved against the importing module's directory, with no `.` or `..` left. */
-const resolveRelative = (from: string, specifier: string): string => {
-  const base = from.split('/').slice(0, -1)
-  for (const segment of specifier.split('/')) {
-    if (segment === '' || segment === '.') continue
-    if (segment === '..') base.pop()
-    else base.push(segment)
-  }
-  return base.join('/')
-}
-
-/** Whether one file imports a CLI-core module: the resolved target of one of its relative imports is on the allowlist. */
-const importsCore = (file: SourceFile): boolean =>
-  PluginImports.of(file).some(({ specifier }) => specifier.startsWith('.') && coreModules.some(core => core.module === resolveRelative(file.path, specifier)))
-
 const offendersIn = (options: { readonly files: ReadonlyArray<SourceFile> }): ReadonlyArray<OffendingCommand> =>
   options.files.flatMap((file): ReadonlyArray<OffendingCommand> => {
     // A core command may import one plugin: moving it would move the installation's own wiring into a plugin.
     if (coreModules.some(core => core.module === file.path)) return []
-    const [plugin, ...others] = pluginsOf(file)
-    // Zero plugins imports nothing this check owns; two or more could not move wholesale into either.
-    if (plugin === undefined || others.length > 0) return []
-    if (importsCore(file)) return []
-    return [{ command: file.path, plugin: `@maocode/${plugin}` }]
+    const plugins = pluginsOf(file)
+    return plugins.map(plugin => ({ command: file.path, plugin: `@maocode/${plugin}`, split: plugins.length > 1 }))
   })
 
 const describe = (offender: OffendingCommand): string =>
-  `${offender.command} imports only ${offender.plugin}/contracts: a command with no CLI-core wiring belongs in the plugin (A1)`
+  offender.split
+    ? `${offender.command} imports ${offender.plugin}/contracts beside another plugin’s: split it so each part moves into its plugin (A1)`
+    : `${offender.command} imports ${offender.plugin}/contracts: a command outside the CLI core belongs in the plugin (A1)`
 
 const same = (left: OffendingCommand, right: OffendingCommand): boolean => left.command === right.command && left.plugin === right.plugin
 
@@ -115,6 +99,7 @@ const Ratchet = Schema.Struct({
     Schema.Struct({
       command: Schema.String,
       plugin: Schema.String,
+      split: Schema.Boolean,
     }),
   ),
 })

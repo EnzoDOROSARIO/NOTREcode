@@ -41,11 +41,9 @@ through the plugin itself.
 ### What counts
 
 `tooling/plugin-boundaries/cli-commands.ts` reads every `apps/cli/src/commands/*.ts` with the same parser as the import
-check, and reports a module whose `@maocode/<plugin>/contracts` imports name exactly one plugin **and** which imports no
-CLI-core module:
+check, and reports each plugin named by a module's `@maocode/<plugin>/contracts` imports, even when it imports CLI-core
+modules. A command naming several plugins is marked split so each part can move into its plugin.
 
-- one plugin is the rule. Two plugins is not an offender: folding either one into its plugin would leave the other
-  imported from the CLI.
 - CLI-core modules are the allowlist `CliCommands.core` in `cli-commands.ts`, each entry with its reason: `runtime.ts`,
   `served.ts`, and the core commands `serve*`, `setup*`, `lkg`, `upgrade`. A command that boots the kernel, supervises
   the served server, provisions the home directory, moves the installation between builds or upgrades it is the CLI's
