@@ -1871,6 +1871,9 @@ const cachedGenerated = Effect.gen(function* () {
   const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
   const { exposedPlan } = yield* Effect.promise(() => import('./exposed/plan.ts'))
   const manifest = yield* exposedManifest.inspect
+  // Which plugin serves each operation, for the recovery path a failure prints: `origin` read here, because a command
+  // renders its own failure where it happens and the printer cannot add it afterwards. No manifest, no claim.
+  cliErrors.printWith({ owners: cliErrors.ownersOf(manifest.operations) })
   // The built-in snapshot lists a default installation's commands, so it lacks the group a project's config enables
   // (`dsh`, from `dsh-compat`). Only this project's own manifest may condemn a word: a snapshot-sourced list judges none.
   return {

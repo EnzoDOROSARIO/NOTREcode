@@ -78,21 +78,41 @@ const isParseTag = (tag: string | undefined): boolean => tag === 'SchemaError' |
 /** A decode failure anywhere in the chain: the call got an answer, and this generation cannot read it. */
 const isParseFailure = (value: unknown): boolean => chainOf(value).some(link => isParseTag(detailOf(link)?._tag))
 
-/** The plugin an operation id belongs to: its first segment, in every first-party and documented plugin. */
-const pluginOf = (operationId: string): string | undefined => {
-  const at = operationId.indexOf('.')
-  return at > 0 ? operationId.slice(0, at) : undefined
+/**
+ * The plugin that serves one operation, as the exposed manifest's `origin` records it. The operation id is no source for
+ * it: `agent.tools` belongs to the `delegation` plugin, and `mao plugins update agent` names nothing.
+ */
+interface OperationOrigin {
+  readonly plugin: string
+  readonly kind: 'builtin' | 'installed' | 'hot'
 }
+
+/** Every owner one exposed table records, keyed by operation id. */
+type OperationOwners = ReadonlyMap<string, OperationOrigin>
+
+/** The owners an exposed table declares, for the arming below: the one place a plugin field is read off a manifest. */
+const ownersOf = (operations: ReadonlyArray<{ readonly operation: string; readonly origin?: OperationOrigin }>): OperationOwners =>
+  new Map(operations.flatMap(entry => (entry.origin === undefined ? [] : [[entry.operation, entry.origin] as const])))
 
 /** The sentence for an answer nobody can decode: it names the operation, never the schema node that rejected it. */
 const unreadable = (operationId?: string): string =>
   operationId === undefined ? 'the answer could not be read' : `${operationId} got an answer it could not read`
 
-/** A shape the CLI could not read is a version disagreement between two programs, said as such. */
+/**
+ * A shape the CLI could not read is a version disagreement between two programs, said as such. The recovery path names
+ * the plugin the manifest says serves the operation — `mao upgrade` for one of maocode's own, `mao plugins update` for an
+ * installed one — and, when this invocation read no manifest, only `mao doctor`, which is true whatever the answer was.
+ */
 const unreadableHint = (operationId: string | undefined): string => {
-  const plugin = operationId === undefined ? undefined : pluginOf(operationId)
-  if (operationId === undefined || plugin === undefined) return 'Run `mao doctor` to see which plugin versions this installation reads, then retry the command.'
-  return `Update the plugin that serves ${operationId} (\`mao plugins update ${plugin}\`); if that does not change it, \`mao doctor\` says which versions answered.`
+  const owner = operationId === undefined ? undefined : invocation.owners?.get(operationId)
+  if (operationId === undefined || owner === undefined) {
+    return operationId === undefined
+      ? 'Run `mao doctor` to see which plugin versions this installation reads, then retry the command.'
+      : `Run \`mao doctor\` to see which plugin serves ${operationId} and which versions this installation reads, then retry the command.`
+  }
+  return owner.kind === 'builtin'
+    ? `Update maocode (\`mao upgrade\`): ${operationId} comes from its built-in ${owner.plugin} plugin. If that does not change it, \`mao doctor\` says which versions answered.`
+    : `Update the plugin that serves ${operationId} (\`mao plugins update ${owner.plugin}\`); if that does not change it, \`mao doctor\` says which versions answered.`
 }
 
 /**
@@ -114,16 +134,18 @@ const chainLines = (value: unknown): ReadonlyArray<string> => {
   return lines
 }
 
-/** What decides how a failure prints: the CLI's own `--verbose` setting, in its own shape. */
+/** What decides how a failure prints: the CLI's own `--verbose` setting, and the owners this invocation read. */
 interface RenderOptions {
-  readonly verbose?: boolean
+  readonly verbose?: boolean | undefined
+  /** `undefined` clears what an earlier arming recorded, which is what a test of the quiet path wants. */
+  readonly owners?: OperationOwners | undefined
 }
 
 /**
  * How this invocation prints its failures. The renderer runs where the failure happens — a command maps its failure
- * through `cliErrors.renderError` before the printer ever holds it — so `--verbose` cannot be passed at the printing
- * site alone: `runMain` reads `CliSettings.verbose` once, before the command runs, arms it here, and every render of the
- * process then prints the same shape. An option a caller passes still wins.
+ * through `cliErrors.renderError` before the printer ever holds it — so neither can be passed at the printing site alone:
+ * `runMain` reads `CliSettings.verbose` once and `runCli` hands over the owners of the manifest it read, both before the
+ * command runs, and every render of the process then prints the same shape. An option a caller passes still wins.
  */
 let invocation: RenderOptions = {}
 
@@ -323,4 +345,14 @@ const exitCodeOf = (error: CliFailure): number => errorCodes[error.code]
 const envelope = (error: CliFailure) => ({ schemaVersion: 1, ok: false, error: { code: error.code, message: error.message, hint: error.hint } })
 
 /** One export for the boundary: build, detect, render and classify command failures. */
-export const cliErrors = { envelope, exitCodeOf, failure, isCliFailure, printWith, renderCommandError, renderError, renderWireError }
+export const cliErrors = {
+  envelope,
+  exitCodeOf,
+  failure,
+  isCliFailure,
+  ownersOf,
+  printWith,
+  renderCommandError,
+  renderError,
+  renderWireError,
+}

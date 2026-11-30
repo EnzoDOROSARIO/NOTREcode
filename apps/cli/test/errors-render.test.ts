@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { OperationFailed, resolutionError } from '@maocode/kernel'
 import { Cause, Effect, Schema, type Scope } from 'effect'
 import { type CliFailure, cliErrors } from '../src/errors.ts'
+import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import { runMainIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -124,7 +125,7 @@ describe('a failure reads as one sentence', () => {
     const failure = cliErrors.renderError(new OperationFailed({ operationId: 'runs.start', error: decodeError }))
     assertPlain(failure)
     assert.strictEqual(failure.message, 'runs.start got an answer it could not read')
-    assert.include(failure.hint, 'mao plugins update runs')
+    assert.include(failure.hint, 'mao doctor', 'with no manifest read, the version check is the recovery path')
     assert.notInclude(failure.message, 'Missing key')
   })
 
@@ -140,7 +141,7 @@ describe('a failure reads as one sentence', () => {
     assertPlain(failure)
     assert.strictEqual(failure.message, 'threads.list got an answer it could not read')
     assert.strictEqual(failure.message.split('threads.list').length - 1, 1, 'named once')
-    assert.include(failure.hint, 'mao plugins update threads')
+    assert.include(failure.hint, 'mao doctor', 'with no manifest read, the version check is the recovery path')
   })
 
   it('leaves an unknown operation one line with its recovery path, and no tag of the error itself', () => {
@@ -218,9 +219,53 @@ describe('only --verbose shows the tag and the cause chain', () => {
  * reader ran a command that cannot work. The owner is the exposed manifest's `origin`, and nothing else.
  */
 describe('a hint names the plugin the manifest records, never a guess', () => {
+  /** The owners a default installation's manifest declares, from the generated snapshot the CLI ships. */
+  const declared = cliErrors.ownersOf(builtinOperations)
+
+  const unreadableFor = (operationId: string) => {
+    const failure = cliErrors.renderError(new OperationFailed({ operationId, error: decodeError }))
+    return { failure, hint: failure.hint }
+  }
+
   it('does not read a plugin out of the operation id', () => {
-    const failure = cliErrors.renderError(new OperationFailed({ operationId: 'agent.tools', error: decodeError }))
-    assert.notInclude(failure.hint, 'plugins update agent', 'no plugin is called `agent`')
-    assert.include(failure.hint, 'mao doctor', 'and it still says what to run to find the version that answered wrong')
+    cliErrors.printWith({ verbose: false, owners: undefined })
+    const { hint } = unreadableFor('agent.tools')
+    assert.notInclude(hint, 'plugins update agent', 'no plugin is called `agent`')
+    assert.include(hint, 'mao doctor', 'and it still says what to run to find the version that answered wrong')
+  })
+
+  it('sends a reader of a built-in plugin to `mao upgrade`, naming the plugin the manifest records', () => {
+    cliErrors.printWith({ owners: declared })
+    const { failure, hint } = unreadableFor('agent.tools')
+    assert.strictEqual(failure.message, 'agent.tools got an answer it could not read')
+    assert.include(hint, 'mao upgrade', 'a built-in plugin is updated with maocode')
+    assert.include(hint, 'agent-loop', 'the plugin the manifest says serves it')
+    assert.include(hint, 'mao doctor', 'and the version check stays the fallback')
+  })
+
+  /**
+   * The wiring, not just the resolver: a generated verb dispatches from the exposed table, so the invocation reads it
+   * before the command runs, and the failure that command renders names the plugin that table recorded. Without an
+   * invocation that read a manifest, the same failure cannot know and says `mao doctor` instead.
+   */
+  live(
+    'arms the owners of the manifest the invocation read',
+    () =>
+      Effect.gen(function* () {
+        cliErrors.printWith({ verbose: false, owners: undefined })
+        assert.notInclude(unreadableFor('agent.tools').hint, 'agent-loop', 'nothing is armed before a manifest is read')
+        const dirs = yield* scratch
+        const ran = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['memory', 'search', 'hello'] })
+        assert.strictEqual(ran.exitCode, 0)
+        assert.include(unreadableFor('agent.tools').hint, 'agent-loop', 'the manifest this invocation read says who serves it')
+      }),
+    20_000,
+  )
+
+  it('sends a reader of an installed plugin to that plugin’s own update command', () => {
+    cliErrors.printWith({ owners: new Map([['greeter.greet', { plugin: 'greeter', kind: 'installed' as const }]]) })
+    const { hint } = unreadableFor('greeter.greet')
+    assert.include(hint, 'mao plugins update greeter')
+    assert.notInclude(hint, 'mao upgrade', 'an installed plugin is not maocode’s to update')
   })
 })
