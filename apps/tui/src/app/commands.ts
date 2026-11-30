@@ -76,6 +76,20 @@ const isMissing = (error: unknown) => error instanceof ResolutionError || (error
 const failure = (error: unknown, feature: Feature | undefined): Msg =>
   feature !== undefined && isMissing(error) ? { _tag: 'Unavailable', feature } : { _tag: 'Failed', message: describe(error) }
 
+/**
+ * The send's own failures, as `SendFailed`: the draft the composer cleared comes back only when the operation that posts
+ * the prompt, or the one that starts the turn, failed. Every other failure in this file is another command's, and the
+ * send it does not name may still land, so restoring the draft there would offer to send one prompt twice. An interrupt
+ * is not a failure of anything: it travels on to `runCommand`, which drops it.
+ */
+const asSendFailure = (emit: Emit, send: Effect.Effect<void, unknown>): Effect.Effect<void, unknown> =>
+  send.pipe(
+    Effect.catchCause(cause => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause)
+      return emit({ _tag: 'SendFailed', message: describe(Cause.squash(cause)) })
+    }),
+  )
+
 /** The `inbox.act` input: the row and event reference, plus `confirm` only when the card already printed its prompt. */
 const decideInput = (command: Extract<Command, { _tag: 'DecideInbox' }>) => {
   const input = { id: command.id, eventId: command.eventId, action: command.action }
@@ -120,16 +134,19 @@ const sendAndRun = (
   emit: Emit,
   options: { readonly thread: string; readonly text: string; readonly agent: string | null; readonly model: string | null },
 ) =>
-  Effect.gen(function* () {
-    yield* connection.invoke(messagesSend, { thread: options.thread, parts: [{ _tag: 'Text', text: options.text }] })
-    const started = yield* connection.invoke(agentRun, {
-      threadId: options.thread,
-      wait: false,
-      ...(options.agent === null ? {} : { agent: options.agent }),
-      ...(options.model === null ? {} : { model: options.model }),
-    })
-    yield* emit({ _tag: 'RunStarted', thread: options.thread, runId: started.runId })
-  })
+  asSendFailure(
+    emit,
+    Effect.gen(function* () {
+      yield* connection.invoke(messagesSend, { thread: options.thread, parts: [{ _tag: 'Text', text: options.text }] })
+      const started = yield* connection.invoke(agentRun, {
+        threadId: options.thread,
+        wait: false,
+        ...(options.agent === null ? {} : { agent: options.agent }),
+        ...(options.model === null ? {} : { model: options.model }),
+      })
+      yield* emit({ _tag: 'RunStarted', thread: options.thread, runId: started.runId })
+    }),
+  )
 
 const body = (connection: Connection, command: Command, emit: Emit): Effect.Effect<void, unknown> => {
   switch (command._tag) {
@@ -140,11 +157,14 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         emit({ _tag: 'SearchHits', query: command.query, hits: result.hits }),
       )
     case 'CreateThread':
-      return Effect.gen(function* () {
-        const thread = yield* connection.invoke(threadsCreate, { title: command.title })
-        yield* emit({ _tag: 'ThreadCreated', thread })
-        yield* sendAndRun(connection, emit, { thread: thread.id, text: command.text, agent: command.agent, model: command.model })
-      })
+      return asSendFailure(
+        emit,
+        Effect.gen(function* () {
+          const thread = yield* connection.invoke(threadsCreate, { title: command.title })
+          yield* emit({ _tag: 'ThreadCreated', thread })
+          yield* sendAndRun(connection, emit, { thread: thread.id, text: command.text, agent: command.agent, model: command.model })
+        }),
+      )
     case 'SendAndRun':
       return sendAndRun(connection, emit, command)
     case 'Steer':

@@ -340,6 +340,8 @@ export type Msg =
   | { readonly _tag: 'ThreadCreated'; readonly thread: Thread }
   | { readonly _tag: 'Steered'; readonly mode: SteerMode; readonly runId: string; readonly delivered: 'next-step' | 'new-run' }
   | { readonly _tag: 'Failed'; readonly message: string }
+  /** The send itself was refused (`commands.ts`): the only failure that gives the composer back the draft it cleared. */
+  | { readonly _tag: 'SendFailed'; readonly message: string }
   | { readonly _tag: 'Unavailable'; readonly feature: Feature }
   | { readonly _tag: 'AgentsLoaded'; readonly agents: ReadonlyArray<AgentInfo> }
   | { readonly _tag: 'ModelsLoaded'; readonly models: ReadonlyArray<ModelInfo> }

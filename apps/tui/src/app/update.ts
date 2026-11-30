@@ -1626,7 +1626,11 @@ const update = (model: Model, msg: Msg): Next => {
       return msg.delivered === 'new-run' && model.run?.runId !== msg.runId
         ? stay({ ...model, run: { runId: msg.runId, state: 'queued', step: 0 }, notice: 'the turn had ended: started a new one' })
         : stay({ ...model, notice: msg.mode === 'now' ? 'steered now' : 'steer queued for the next step' })
-    case 'Failed': {
+    // A command that has nothing to do with a send failed: the banner says so, and the draft the composer cleared while a
+    // send is out stays out, because that send is still the one the person is waiting on.
+    case 'Failed':
+      return stay({ ...model, error: msg.message, notice: '' })
+    case 'SendFailed': {
       const send = model.drafts.inFlight
       if (send === undefined) return stay({ ...model, error: msg.message, notice: '' })
       // A refused send gives back exactly what the composer cleared: the text, the caret, the collapsed pastes. The banner
