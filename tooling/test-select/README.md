@@ -1,0 +1,96 @@
+# test-select
+
+Which `unit` test files a change has to run, answered from Vitest's own record of the modules every test file loaded —
+and refused, with the whole project, in the three cases no record can carry. `node --run test:select` prints the answer
+and `--run` hands it to `vitest run`; `node --run test:record` writes the map.
+
+## Why the record, and not a graph
+
+[bench/test-select](../../bench/test-select/README.md) planted one regression in each of ten real commits and scored five
+selectors against single-file-verified ground truth. Vitest 5.1.1's `experimental.recordDependencies` caught **8 of 8**
+catchable bugs with **0 false-safe**, picked a **median of 116 files** against the static walk's 296, and answered in
+**0.9 s** (5.1 s for `vitest related`). `@astahmer/module-graph` and land's recorder, run as-is, added nothing over it,
+so the decision is to reuse Vitest and write no selector of our own
+([plans/work/test-select.md](../../plans/work/test-select.md), status 2026-11-30).
+
+What that buys on one real commit, from the bench: 29 files instead of 297 on a plugin fix, 2 instead of 18 on a web fix,
+12 instead of 307 on the fleet fix — and where an import reaches everything (the kernel, `plugin-host`,
+`runtime-contracts`) it picks what the static walk picks, which is the ceiling of either.
+
+## When the map is refreshed
+
+`vitest.config.ts` turns the record on for the whole run (`test.experimental.recordDependencies`) and pins Vite's
+`cacheDir` to `node_modules/.vitest`, so the map lives inside the checkout that wrote it — a `jj workspace` has its own,
+and `git clean` can never commit one. Any run of the `unit` project refreshes it; `node --run test:record` is the same
+run spelled out, and it is what CI's unit job uses.
+
+The record is a per-checkout artifact: a fresh clone, a new workspace or a cache that was removed has no map until one
+full run writes it. Until then every test file runs, because a file with no record always runs (Vitest's own rule, which
+is why an unrecorded file can never be silently skipped).
+
+## What forces the whole project
+
+| Rule        | Why nothing may be carried                                                                                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toolchain` | The file decides which files run or what they load: `vitest.config.ts`, any `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig*.json`, `.node-version`, `tooling/vitest/**` |
+| `added`     | A new file is in no record, so no record can name the test file that loads it                                                                                                               |
+| `deleted`   | Every record that read it is stale, and a deleted file's imports no longer exist                                                                                                            |
+| `no-record` | This checkout has no map, so nothing can answer for it                                                                                                                                      |
+
+The first matching rule wins, in that order. A path that is both added and a toolchain file therefore reports
+`toolchain`: the rule that names the file's role is the one a reader needs.
+
+## Usage
+
+```sh
+node --run test:select                      # the files this change must run, one per line
+node --run test:select -- --json            # the `Selection` as JSON
+node --run test:select -- --run             # run them
+node --run test:select -- --base origin/main
+node --run test:select -- --help
+```
+
+`--base` names the revision the change is read against; it defaults to `@-` in a jj workspace and `HEAD` in a git
+checkout, and `MAOCODE_TEST_SELECT_BASE` overrides that default. Exit codes: `0` answered, `1` the answer could not be
+read, `2` bad usage.
+
+The answer is a Schema (`tooling/test-select/select.ts`):
+
+```ts
+Selection =
+  | { _tag: 'Selected'; files: string[]; recorded: number; unrecorded: string[] }
+  | { _tag: 'Full'; reason: 'toolchain' | 'added' | 'deleted' | 'no-record'; paths: string[] }
+```
+
+`recorded` counts the selected files the map knows, and `unrecorded` names the selected files that run only because they
+have no record. `Full.paths` are the changed paths that decided the reason; `no-record` names none, because no path did.
+
+## Two deviations from a bare `vitest list --changed <base>`, both measured
+
+1. **The change is read from jj.** `vitest list --changed <base>` uses Vitest's `git` provider, which runs `git diff` in
+   the working copy. A jj workspace has no git working copy, so the call fails with `VITEST_GIT_COMMAND_FAILED` — before
+   it reads a single record. `select` therefore lists the change itself (`jj diff --summary --from <base>`, `git
+   diff --name-status` plus `git ls-files --others` when the checkout has no `.jj`) and keeps jj's status letter, which
+   the added/deleted rules need.
+2. **Vitest is asked with `--sinceLastRun`, not `--changed`.** Only the jj/git filesystem side of `--changed` is broken,
+   but it is enough to fail the call; `--sinceLastRun` compares the record against the files of the checkout that wrote
+   it, needs no VCS, and answers from the same map. The record lives in that checkout's own `node_modules/.vitest`, so
+   the comparison is inside one checkout by construction.
+
+Both are what the bench measured on a git worktree, restated for a jj workspace; the base still decides every refusal.
+
+## What it cannot see
+
+- **A `system` file is never selected.** The `system` project spawns processes, and no in-process record sees what a
+  child loaded. `select` only ever reads `projects.unit`, so a `system` file runs when CI's own system job runs it.
+- **A data file a test reads is invisible.** A test that reads `apps/cli/artifacts/help-tiers.txt` or a fixture records
+  no edge to it; the bench scored two such commits and both were caught by other files' records, not by the reader's.
+  This is the one place a wrong answer can be a missed test, and it is why the tool is a convenience for the inner loop
+  rather than a gate: CI keeps running the whole suite.
+
+## Tests
+
+`test/select.test.ts` builds one scratch jj repository with its own two-file `unit` project and its own
+`node_modules/.vitest`, records it with a real Vitest run, and asks the tool for its answer five times: no record, a
+recorded edit (one file), a toolchain edit, an added file and a deleted file. Real processes, no mocks, because the
+contract is three of them: `jj`, `vitest list` and the record file in the middle.
