@@ -20,11 +20,15 @@ const RowKey = Schema.Struct({
   contributions: Schema.Int,
 })
 
-/** The row a fresh installation lists instead of an empty screen names no task, so no key can act on it. */
-const NOTHING_PUBLISHED = 'nothing is published here yet: `mao tool tasks.publish item=<id>` turns a backlog item into a task'
+/**
+ * The row a fresh installation lists instead of an empty screen names no task, so no key can act on it: each key refuses
+ * it with what it wanted to do, that nothing is published, and the two commands that publish the first task.
+ */
+const nothingPublished = (refused: string) =>
+  `${refused}: nothing is published here yet; publish a backlog item as a task first: \`mao tool backlog.create title="…"\`, then \`mao tool tasks.publish item=<id>\``
 
-const keyOf = (row: ScreenRow) => {
-  if (row.key === 'nothing-published') throw new Error(NOTHING_PUBLISHED)
+const keyOf = (row: ScreenRow, refused: string) => {
+  if (row.key === 'nothing-published') throw new Error(nothingPublished(refused))
   return ScreenSpecs.decode(RowKey, row.data)
 }
 
@@ -83,13 +87,9 @@ const detailText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
-/** What a key on the row that names what publishes the first task says: there is no task on it to act on yet. */
-const publishFirst = 'publish a backlog item as a task first: `mao tool backlog.create title="…"`, then `mao tool tasks.publish item=<id>`'
-
 /** What `c` sends, or why this row takes no claim: a refusal reads as the next step, never as a dead end. */
 const claimInput = (row: ScreenRow): Schema.Json => {
-  const key = keyOf(row)
-  if (key.task === '') throw new Error(`nothing to claim yet: ${publishFirst}`)
+  const key = keyOf(row, 'nothing to claim yet')
   if (key.state === 'completed') throw new Error('that task is done: a claim on it would have nothing left to contribute; publish another item instead')
   if (key.state === 'cancelled') throw new Error('that task was withdrawn: nobody claims it any more; publish another item instead')
   return { task: key.task }
@@ -97,8 +97,7 @@ const claimInput = (row: ScreenRow): Schema.Json => {
 
 /** What `v` sends, or why this row cannot be verified: a task with no contribution has nothing to check. */
 const verifyInput = (row: ScreenRow): Schema.Json => {
-  const key = keyOf(row)
-  if (key.task === '') throw new Error(`nothing to verify yet: ${publishFirst}`)
+  const key = keyOf(row, 'nothing to verify yet')
   if (key.state === 'completed') throw new Error('that task already passed its verification: publish another item to check the work again')
   if (key.state === 'cancelled') throw new Error('that task was withdrawn: nothing verifies it now; publish another item instead')
   if (key.contributions === 0)
@@ -175,7 +174,7 @@ const tasksScreen: ScreenSpec = {
       key: 'r',
       label: 'Receipts',
       operation: 'tasks.receipts',
-      input: row => ({ task: keyOf(row).task }),
+      input: row => ({ task: keyOf(row, 'no receipts yet').task }),
       confirm: false,
       after: 'result',
       format: receiptsText,
@@ -184,7 +183,7 @@ const tasksScreen: ScreenSpec = {
       key: 'return',
       label: 'Detail',
       operation: 'tasks.get',
-      input: row => ({ task: keyOf(row).task }),
+      input: row => ({ task: keyOf(row, 'no task to read yet').task }),
       confirm: false,
       after: 'result',
       format: detailText,
