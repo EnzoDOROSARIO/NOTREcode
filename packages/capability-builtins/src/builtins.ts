@@ -425,7 +425,9 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
         {
           id: 'adopt-logins',
           title: 'Use the CLI logins already on this machine',
-          hint: 'Claude Code, Codex, OpenCode or Copilot CLI profiles were found: adopt them as accounts. maocode runs the official CLI on its own profile and never reads its tokens.',
+          // One hint for both states: it may not claim a profile exists before the check looked, and on a machine with
+          // none it says the step is not needed and what to do instead.
+          hint: 'Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account: maocode runs the official CLI on its own profile and never reads its tokens. No CLI login found: the step is not needed — sign in to one of those CLIs, then check again.',
           // An adopted login, not `settled`: `settled` is true when no login is *waiting*, which also holds when the
           // machine has none at all, so reading it said ✓ on a machine with nothing to adopt.
           check: { operation: 'accounts.detect', path: 'logins.0.account' },
