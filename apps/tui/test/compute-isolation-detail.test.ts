@@ -198,6 +198,22 @@ describe('the compute detail', () => {
         assert.deepStrictEqual((yield* Ref.get(calls)).at(-1), { operation: 'compute.get', input: { machineId: 'plain-box' } })
         yield* snapshot('plain-machine', plain)
 
+        // The same detail wide, the frame a desktop terminal draws: the warning and the isolation stay one rule each.
+        yield* term.press('escape')
+        yield* frameMatching(frames, inScreen, 'the screen after the detail')
+        yield* term.resize(120, 40)
+        yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120 && seen.model.height === 40, 'the wide screen')
+        yield* term.type('k')
+        yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.rowKey === 'fc-copy',
+          'the forked copy selected again',
+        )
+        yield* term.type('d')
+        const wide = yield* frameMatching(frames, seen => shows(seen, 'forked from fc-base') && seen.model.width === 120, 'the wide forked machine detail')
+        assert.include(wide.text, `warning ${weaker}`)
+        yield* snapshot('forked-copy-wide', wide)
+
         // Esc closes the result and leaves the screen, then one more closes the screen: an overlay holds the keys, so
         // `ctrl+q` only quits once none is left.
         yield* term.press('escape')
