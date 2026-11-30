@@ -42,6 +42,43 @@ describe('spaces: pure page text operations', () => {
     )
   })
 
+  it('matches a tilde fence and closes it only with a run at least as long as the opener', () => {
+    assert.strictEqual(
+      appended({ text: '## Steps\n~~~\n## Risks\n~~~\n## Risks\n- r1\n', add: '- two', under: 'Steps' }),
+      '## Steps\n~~~\n## Risks\n~~~\n- two\n\n## Risks\n- r1\n',
+    )
+    assert.strictEqual(
+      appended({ text: '## Steps\n````md\n```\n## Risks\n`````\n## Risks\n- r1\n', add: '- two', under: 'Steps' }),
+      '## Steps\n````md\n```\n## Risks\n`````\n- two\n\n## Risks\n- r1\n',
+      'a shorter run inside the fence is example text, not a closer',
+    )
+    assert.strictEqual(
+      appended({ text: '## Steps\n~~~\n```\n## Risks\n~~~\n## Risks\n- r1\n', add: '- two', under: 'Steps' }),
+      '## Steps\n~~~\n```\n## Risks\n~~~\n- two\n\n## Risks\n- r1\n',
+      'a backtick run does not close a tilde fence',
+    )
+  })
+
+  it('treats an unclosed fence as running to the end of the page', () => {
+    assert.strictEqual(appended({ text: '## Steps\n```\n## Risks\n- r1\n', add: '- two', under: 'Steps' }), '## Steps\n```\n## Risks\n- r1\n- two\n')
+    const missing = PageText.append({ text: '## Steps\n```\nx\n## Risks\n', add: 'y', under: 'Risks' })
+    assert.isTrue(Result.isFailure(missing), 'a heading the unclosed fence swallows is not a target')
+    if (Result.isFailure(missing)) assert.deepStrictEqual(missing.failure.headings, ['Steps'])
+  })
+
+  it('keeps the heading level rules outside fences', () => {
+    assert.strictEqual(
+      appended({ text: '## Steps\n### Sub\ntext\n## Next\nz\n', add: '- two', under: 'Steps' }),
+      '## Steps\n### Sub\ntext\n- two\n\n## Next\nz\n',
+      'a deeper heading stays inside the section',
+    )
+    assert.strictEqual(
+      appended({ text: '## Steps\ntext\n# Top\nz\n', add: '- two', under: 'Steps' }),
+      '## Steps\ntext\n- two\n\n# Top\nz\n',
+      'a higher heading ends the section',
+    )
+  })
+
   it('refuses an append under a heading the page does not have, listing the headings it does', () => {
     const missing = PageText.append({ text: '# Plan\n\n## Steps\n', add: 'x', under: 'Schedule' })
     assert.isTrue(Result.isFailure(missing))
