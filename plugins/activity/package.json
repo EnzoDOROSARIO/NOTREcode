@@ -8,11 +8,13 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./exposures": "./src/exposures.ts",
-    "./tui/activity": "./src/tui/activity.ts"
+    "./tui/activity": "./src/tui/activity.ts",
+    "./cli/activity": "./src/cli/activity.ts"
   },
   "dependencies": {
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
     "effect": "catalog:"
   },
   "maocode": {
@@ -24,6 +26,23 @@
         "slash": "activity",
         "module": "./tui/activity",
         "operations": [
+          "activity.list"
+        ]
+      }
+    ],
+    "cli": [
+      {
+        "path": [
+          "activity"
+        ],
+        "summary": "One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first, with the kinds that could not be read or that you may not read.",
+        "module": "./cli/activity",
+        "export": "activityCommand",
+        "operations": [
+          "activity.list"
+        ],
+        "json": "{entries: ActivityEntry[], kinds: KindReport[]}",
+        "replaces": [
           "activity.list"
         ]
       }

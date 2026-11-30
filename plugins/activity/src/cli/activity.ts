@@ -1,11 +1,8 @@
 import { type ActivityEntry, activityList, type KindReport } from '@maocode/activity/contracts'
 import { activityExposureEntries } from '@maocode/activity/exposures'
+import { Caller, defineCliCommand, failure, Output, render, renderElement } from '@maocode/cli-plugin'
 import { RenderSpec, renderOutput } from '@maocode/mcp/render'
 import { Effect, Option, Ref, Schema } from 'effect'
-import { type Caller, withCaller } from '../caller.ts'
-import { cliErrors } from '../errors.ts'
-import { Output, render, renderElement } from '../output.ts'
-import type { RemoteTarget } from '../remote-flags.ts'
 
 /**
  * `mao activity`: the one timeline `activity.list` merges, in the exposure's own rendering, with `-f/--follow` adding the
@@ -82,57 +79,84 @@ const optional = <Key extends keyof Schema.Schema.Type<typeof activityList.input
   value: Schema.Schema.Type<typeof activityList.input>[Key] | undefined,
 ) => (value === undefined ? {} : { [key]: value })
 
-export interface ActivityOptions {
-  /** `30m`, `2h`, `7d`: how far back to look. */
-  readonly since?: string | undefined
-  /** Only these kinds; every configured one when empty. */
-  readonly kinds?: ReadonlyArray<string> | undefined
-  /** `warn` drops info, `error` keeps only errors. */
-  readonly level?: string | undefined
-  readonly thread?: string | undefined
-  readonly project?: string | undefined
-  readonly limit?: number | undefined
-  /** Keep printing the entries that appear after the first page. */
-  readonly follow: boolean
-  /** How often follow reads the timeline, in milliseconds. */
-  readonly intervalMs?: number | undefined
-  readonly target: RemoteTarget
-}
-
 /** The exposure's render spec, or a failure naming what is missing instead of printing nothing. */
 const specOrFail = (spec: Option.Option<RenderSpec>) =>
   Option.isSome(spec)
     ? Effect.succeed(spec.value)
-    : cliErrors.failure(
+    : failure(
         'activity.list has no text rendering in this build, so `mao activity` cannot print it.',
         'Run `mao activity --json` for the operation output, or `mao tool activity.list` to call it directly.',
         'not_found',
       )
 
-const list = (options: ActivityOptions) =>
-  withCaller(options.target, {}, (caller: Caller) =>
-    Effect.gen(function* () {
-      const spec = yield* specOrFail(renderSpec)
-      const input = {
-        ...optional('since', options.since),
-        ...optional('kinds', options.kinds === undefined || options.kinds.length === 0 ? undefined : [...options.kinds]),
-        ...optional('level', minimumLevel(options.level)),
-        ...optional('thread', options.thread),
-        ...optional('project', options.project),
-        ...optional('limit', options.limit),
-      }
-      const call = caller.invoke(activityList, input).pipe(Effect.map((page): Page => ({ entries: page.entries, kinds: page.kinds })))
-      const first = yield* call
-      yield* render(first, writeLines(spec, first))
-      if (!options.follow) return
-      yield* followTimeline({
-        call,
-        emit: page => renderElement(page, writeLines(spec, page)),
-        intervalMs: options.intervalMs ?? 1000,
-        initial: cursorOf(first.entries),
-      })
-    }),
-  )
+const list = (options: {
+  readonly since: string | undefined
+  readonly kinds: ReadonlyArray<string> | undefined
+  readonly level: string | undefined
+  readonly thread: string | undefined
+  readonly project: string | undefined
+  readonly limit: number | undefined
+  readonly follow: boolean
+  readonly intervalMs: number | undefined
+}) =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const spec = yield* specOrFail(renderSpec)
+    const input = {
+      ...optional('since', options.since),
+      ...optional('kinds', options.kinds === undefined || options.kinds.length === 0 ? undefined : [...options.kinds]),
+      ...optional('level', minimumLevel(options.level)),
+      ...optional('thread', options.thread),
+      ...optional('project', options.project),
+      ...optional('limit', options.limit),
+    }
+    const call = caller.invoke(activityList, input).pipe(Effect.map((page): Page => ({ entries: page.entries, kinds: page.kinds })))
+    const first = yield* call
+    yield* render(first, writeLines(spec, first))
+    if (!options.follow) return
+    yield* followTimeline({
+      call,
+      emit: page => renderElement(page, writeLines(spec, page)),
+      intervalMs: options.intervalMs ?? 1000,
+      initial: cursorOf(first.entries),
+    })
+  })
 
-/** The activity command, grouped so the module has one export. */
-export const activity = { list }
+/**
+ * `mao activity`: one timeline of what happened recently, newest first, and with `-f` the entries that appear after the
+ * first page. `replaces: ['activity.list']` in the manifest row keeps the generated `mao activity list` away: this is the
+ * one timeline command, with the cursor the operation does not carry.
+ */
+export const activityCommand = defineCliCommand({
+  args: Schema.Struct({}),
+  flags: Schema.Struct({
+    since: Schema.optionalKey(Schema.String.annotate({ description: 'How far back to look: 30m, 2h, 7d (default: every row the kinds still keep).' })),
+    kinds: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: 'Only these kinds (run, decision, trace, health, trigger, plugin, session); repeat the flag for several.',
+      }),
+    ),
+    level: Schema.optionalKey(Schema.String.annotate({ description: 'Minimum level: warn drops info, error keeps only errors.' })),
+    thread: Schema.optionalKey(Schema.String.annotate({ description: 'Only entries about this thread.' })),
+    project: Schema.optionalKey(Schema.String.annotate({ description: 'Only entries about this project (its absolute path).' })),
+    limit: Schema.optionalKey(Schema.Int.annotate({ description: 'Newest n entries (default 100, at most 500).' })),
+    follow: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Keep printing: read the timeline again and print only the entries that appeared since the last one.',
+      }),
+    ),
+    interval: Schema.optionalKey(Schema.Int.annotate({ description: 'Follow poll interval in milliseconds (default 1000).' })),
+  }),
+  flagAliases: { follow: ['f'] },
+  run: ({ flags }) =>
+    list({
+      since: flags.since,
+      kinds: flags.kinds,
+      level: flags.level,
+      thread: flags.thread,
+      project: flags.project,
+      limit: flags.limit,
+      follow: flags.follow ?? false,
+      intervalMs: flags.interval,
+    }),
+})

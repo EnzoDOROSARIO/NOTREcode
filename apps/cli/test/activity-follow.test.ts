@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { cursorOf, followTimeline } from '@maocode/activity/cli/activity'
 import type { ActivityEntry } from '@maocode/activity/contracts'
 import { Effect, Fiber, FileSystem, Path, Ref, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
-import { cursorOf, followTimeline } from '../src/commands/activity.ts'
 import { runCliIn, scratch, startCli } from './harness.ts'
 
 /**

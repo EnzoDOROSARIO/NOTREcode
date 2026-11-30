@@ -2,9 +2,9 @@
   "manifest": "packages/runtime/distribution.json",
   "imports": [
     {
-      "file": "apps/cli/src/commands/activity.ts",
-      "specifier": "@maocode/mcp/render",
-      "reason": "The exposure output path renders a plugin's rows through @maocode/mcp's renderer; a pure formatter that belongs in the core."
+      "file": "apps/cli/src/commands/acp.ts",
+      "specifier": "@maocode/acp",
+      "reason": "`mao acp serve` loads the ACP transport on demand: a command that is not acp never pays for it."
     },
     {
       "file": "apps/cli/src/commands/drop.ts",

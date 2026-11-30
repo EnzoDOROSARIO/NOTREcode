@@ -887,41 +887,6 @@ const portals = (generated: Generated) =>
 
 const repeated = (name: string, description: string) => Flag.String(name).pipe(Flag.atLeast(0), Flag.withDescription(description))
 
-const activityCommand = Command.make(
-  'activity',
-  {
-    since: Flag.optional(Flag.String('since')).pipe(Flag.withDescription('How far back to look: 30m, 2h, 7d (default: every row the kinds still keep).')),
-    kinds: repeated('kinds', 'Only these kinds (run, decision, trace, health, trigger, plugin, session); repeat the flag for several.'),
-    level: Flag.optional(Flag.String('level')).pipe(Flag.withDescription('Minimum level: warn drops info, error keeps only errors.')),
-    thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only entries about this thread.')),
-    project: Flag.optional(Flag.String('project')).pipe(Flag.withDescription('Only entries about this project (its absolute path).')),
-    limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Newest n entries (default 100, at most 500).')),
-    follow: Flag.Boolean('follow').pipe(
-      Flag.withAlias('f'),
-      Flag.withDefault(false),
-      Flag.withDescription('Keep printing: read the timeline again and print only the entries that appeared since the last one.'),
-    ),
-    interval: Flag.optional(Flag.Int('interval')).pipe(Flag.withDescription('Follow poll interval in milliseconds (default 1000).')),
-    ...remoteFlags,
-  },
-  config =>
-    run(
-      () => import('./commands/activity.ts'),
-      module =>
-        module.activity.list({
-          since: Option.getOrUndefined(config.since),
-          kinds: config.kinds,
-          level: Option.getOrUndefined(config.level),
-          thread: Option.getOrUndefined(config.thread),
-          project: Option.getOrUndefined(config.project),
-          limit: Option.getOrUndefined(config.limit),
-          follow: config.follow,
-          intervalMs: Option.getOrUndefined(config.interval),
-          target: targetOf(config),
-        }),
-    ),
-).pipe(described('activity'))
-
 const logs = Command.make(
   'logs',
   {
@@ -1610,7 +1575,6 @@ const builders = [
   ['drafts', (generated: Generated) => drafts(generated)],
   ['wake', (generated: Generated) => generatedCommands.attach(generated, wake)],
   ['triggers', (generated: Generated) => triggers(generated)],
-  ['activity', () => activityCommand],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
   ['tui', (generated: Generated) => generatedCommands.attach(generated, tui)],
   ['replay', () => replay],

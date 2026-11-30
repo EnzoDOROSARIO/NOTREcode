@@ -335,16 +335,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: 'runs the trigger supervisor in this process; a server already runs it under `mao serve`' },
   },
   {
-    path: 'activity',
-    summary:
-      'One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first, with the kinds that could not be read or that you may not read.',
-    target: ops('activity.list'),
-    // The one flag the generated command cannot carry: following by cursor (`activity.list` has none of its own).
-    replaces: ['activity.list'],
-    json: '{entries: ActivityEntry[], kinds: KindReport[]}',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'server run',
     summary: 'The shared terminal server daemon: one per home, build and secret set, started on demand by the first terminal.',
     target: local('shared server daemon (long-running): one runtime per project, started on first attach'),
