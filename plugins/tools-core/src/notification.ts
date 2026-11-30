@@ -1,5 +1,12 @@
 import { CallerGrant, type Kernel, type Participant, withInvocation } from '@maocode/kernel'
-import { type NotificationKind, NotificationKinds, type NotificationSubject, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import {
+  type NotificationKind,
+  NotificationKinds,
+  type NotificationSubject,
+  notificationOccurrenceKey,
+  notificationText,
+  type PublishReceipt,
+} from '@maocode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 
 /** The producer identity a shell command's terminal notification is published under. */
@@ -28,18 +35,23 @@ export const shellNotificationKinds: ReadonlyArray<{
   readonly owner: { readonly id: string; readonly kind: Participant['kind']; readonly installation: string | null }
 }> = [{ kind: shellOscKind, owner: { ...toolsCoreProducer, installation: null } }]
 
-/** One escape of one run is one notice: the same command's nth escape resolves to the same key. */
-export const shellOscDedupeKey = (input: { readonly command: string; readonly index: number }): string =>
-  `shell.osc:${input.command}:${input.index}`.slice(0, 400)
+/** One escape of one execution is one notice: the nth escape of the same execution resolves to the same key. */
+export const shellOscDedupeKey = (input: { readonly execution: string; readonly index: number }): string =>
+  notificationOccurrenceKey({ kind: shellOscKind.id, execution: input.execution, index: input.index })
 
 /** What one terminal notification says, and who reads it. */
 export interface ShellOsc {
+  /**
+   * Which spawn of the command raised it: the shell allocates one per process it starts, so two launches of the same
+   * command line are two occurrences and a re-read of one is still one.
+   */
+  readonly execution: string
   /** The command line, shortened to what a row can show; the same text the legacy `shell <command>` source carried. */
   readonly command: string
   readonly thread: string | null
   /** The human behind the call that ran the command. */
   readonly recipient: string
-  /** Which escape of this run it is. */
+  /** Which escape of this execution it is. */
   readonly index: number
   readonly title: string
   readonly body: string
@@ -52,10 +64,8 @@ export interface ShellOsc {
 export const publishShellOsc = (input: ShellOsc): Effect.Effect<PublishReceipt, never, Kernel> =>
   Effect.gen(function* () {
     const command = input.command.slice(0, 200)
-    const fallback = `shell ${command}`
-    const title = input.title.trim() === '' ? fallback : input.title.trim()
-    const body = input.body.trim() === '' ? title : input.body.trim()
-    const dedupeKey = shellOscDedupeKey({ command, index: input.index })
+    const { title, body } = notificationText({ fallback: `shell ${command}`, title: input.title, body: input.body })
+    const dedupeKey = shellOscDedupeKey({ execution: input.execution, index: input.index })
     const subject: NotificationSubject = { kind: 'shell', id: command }
     const scoped = input.thread === null ? subject : { ...subject, thread: input.thread }
     return yield* NotificationKinds.publish({
@@ -65,8 +75,8 @@ export const publishShellOsc = (input: ShellOsc): Effect.Effect<PublishReceipt, 
       eventId: dedupeKey.slice(0, 200),
       dedupeKey,
       subject: scoped,
-      title: title.slice(0, 200),
-      body: body.slice(0, 2_000),
+      title,
+      body,
       occurredAt: yield* Clock.currentTimeMillis,
     }).pipe(
       withInvocation({

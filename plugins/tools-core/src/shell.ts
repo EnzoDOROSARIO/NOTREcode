@@ -71,10 +71,11 @@ const humanBehind = (participant: Invocation['participant']): string | null => {
 
 /**
  * Records a command's terminal notifications for the human behind the call as one neutral event each, which a center
- * stores if one is loaded. `index` counts the escapes of this run, so the same escape never becomes two rows.
+ * stores if one is loaded. `index` counts the escapes of one execution, so the same escape never becomes two rows, and
+ * `execution` names that spawn, so the same command run twice is two notices.
  */
-const notifyTerminal = (command: string) => {
-  const short = command.length <= 200 ? command : `${command.slice(0, 199)}…`
+const notifyTerminal = (input: { readonly command: string; readonly execution: string }) => {
+  const short = input.command.length <= 200 ? input.command : `${input.command.slice(0, 199)}…`
   let index = 0
   return (found: ReadonlyArray<TerminalNotification>) =>
     Effect.gen(function* () {
@@ -89,6 +90,7 @@ const notifyTerminal = (command: string) => {
         found,
         notification =>
           publishShellOsc({
+            execution: input.execution,
             command: short,
             thread,
             recipient,
@@ -228,11 +230,14 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
       Effect.scoped(
         Effect.gen(function* () {
           const env = yield* environment
+          // One spawn is one execution, named before the process starts: the escapes it prints belong to this launch,
+          // so the same command run again is a second notice rather than a replay of the first.
+          const execution = crypto.randomUUID()
           const handle = yield* spawner.spawn(
             ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
           )
           if (params.spawned !== undefined) yield* Deferred.succeed(params.spawned, undefined)
-          const notify = notifyTerminal(params.command)
+          const notify = notifyTerminal({ command: params.command, execution })
           const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, tail: Tail) => {
             const filter = escapeFilter(tail, notify)
             return Effect.ensuring(Stream.runForEach(stream, filter.push), filter.end)

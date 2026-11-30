@@ -3,7 +3,7 @@ import { contribute, definePlugin, withInvocation } from '@maocode/kernel'
 import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { Effect, Queue, Tracer } from 'effect'
 import { fsWrite, shellKill, shellOutput, shellRun } from '../src/contracts.ts'
-import { shellOscDedupeKey, shellOscKind } from '../src/notification.ts'
+import { shellOscKind } from '../src/notification.ts'
 import { agentIn, workspace } from './harness.ts'
 
 /** Captures the spans the effect under it opens, so a case can read what the run recorded. */
@@ -232,11 +232,14 @@ describe.concurrent('background jobs', () => {
             },
           ],
         )
-        // One escape of one run is one notice: the key names the command and which escape it was.
-        assert.deepStrictEqual(
-          [...new Set(events.map(event => event.dedupeKey))].sort(),
-          [shellOscDedupeKey({ command, index: 0 }), shellOscDedupeKey({ command, index: 1 })].sort(),
-        )
+        // One escape of one execution is one notice: the key names that execution and which escape of it this was,
+        // never the command text, which two launches of the same command share.
+        const keys = [...new Set(events.map(event => event.dedupeKey ?? ''))]
+        assert.lengthOf(keys, 2)
+        for (const key of keys) {
+          assert.match(key, /^shell\.osc:[^:]+:\d+$/u)
+          assert.notInclude(key, command)
+        }
       }),
     spawns(1),
   )

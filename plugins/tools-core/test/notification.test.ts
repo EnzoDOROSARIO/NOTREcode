@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeInboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
-import { type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { notificationRoutingPlugin } from '@maocode/notification-routing'
 import {
   notificationsMute,
@@ -13,15 +13,20 @@ import {
   type RouteRequest,
 } from '@maocode/notification-routing/contracts'
 import { runsPlugin } from '@maocode/runs'
+import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
-import { Effect, FileSystem, Path } from 'effect'
+import { threadsCreate } from '@maocode/threads/contracts'
+import { Effect, FileSystem, Path, Queue } from 'effect'
+import { shellRun } from '../src/contracts.ts'
 import { publishShellOsc, shellNotificationKinds, shellOscDedupeKey, shellOscKind } from '../src/notification.ts'
+import { agentIn, workspace } from './harness.ts'
 
 /** The human behind the agent that ran the command: the only one a shell escape reaches. */
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
 
 const notice = {
+  execution: 'exec-1',
   command: 'make test',
   thread: null,
   recipient: alice.participant.id,
@@ -29,6 +34,9 @@ const notice = {
   title: '',
   body: 'Build finished',
 }
+
+/** Two real shells: the claim is about two processes, so the deadline only bounds a hung run. */
+const spawns = (count: number) => 10_000 + count * 2_000
 
 /** A fresh SQLite file per test: rows and preferences are stored, and no test may see another's. */
 const temporary = <A, E>(body: (kernel: KernelShape) => Effect.Effect<A, E>) =>
@@ -79,11 +87,37 @@ describe('shell.osc notification', () => {
         if (recorded === null) return yield* Effect.die('a center row carries its notice')
         assert.strictEqual(recorded.kind, shellOscKind.id)
         assert.strictEqual(recorded.severity, 'info')
-        assert.strictEqual(recorded.eventId, shellOscDedupeKey({ command: notice.command, index: notice.index }))
+        assert.strictEqual(recorded.eventId, shellOscDedupeKey({ execution: notice.execution, index: notice.index }))
         assert.deepStrictEqual(recorded.subject, { kind: 'shell', id: notice.command })
         // Draining the same stream again is the same escape, not a second row.
         yield* publishShellOsc(notice).pipe(Effect.provideService(Kernel, kernel))
         assert.lengthOf((yield* rowsFor(kernel, alice)).items, 1)
+      }),
+    ),
+  )
+
+  it.effect('the same command launched twice is two occurrences, and re-reading one occurrence of it stays one row', () =>
+    temporary(kernel =>
+      Effect.gen(function* () {
+        const first = yield* kernel.invoke(threadsCreate, { title: 'first run' }).pipe(withInvocation(alice))
+        const second = yield* kernel.invoke(threadsCreate, { title: 'second run' }).pipe(withInvocation(alice))
+        // One command line, launched twice: the escapes it prints are the same text, and each launch is its own
+        // occurrence, in its own thread. Nothing here may collapse them into one notice.
+        const launch = (execution: string, thread: string) => publishShellOsc({ ...notice, execution, thread }).pipe(Effect.provideService(Kernel, kernel))
+        yield* launch('exec-1', first.id)
+        yield* launch('exec-2', second.id)
+        const rows = (yield* rowsFor(kernel, alice)).items
+        assert.lengthOf(rows, 2, 'a second launch of the same command is a second notice')
+        const recorded = rows.map(row => row.notification)
+        assert.lengthOf(new Set(recorded.map(entry => entry?.eventId ?? '')), 2, 'the two occurrences are addressed by distinct keys')
+        assert.deepStrictEqual(
+          recorded.map(entry => entry?.subject.thread).sort(),
+          [first.id, second.id].sort(),
+          'each notice names the thread whose execution raised it',
+        )
+        // Re-reading the first occurrence — the first escape of that one execution — is that same notice.
+        yield* launch('exec-1', first.id)
+        assert.lengthOf((yield* rowsFor(kernel, alice)).items, 2, 're-reading an occurrence is not a new notice')
       }),
     ),
   )
@@ -111,5 +145,49 @@ describe('shell.osc notification', () => {
         assert.lengthOf((yield* rowsFor(kernel, alice)).items, 1, 'routing decides channels, never the record')
       }),
     ),
+  )
+
+  it.live(
+    'two shells running the same command publish the same escapes as two occurrences, and the escapes leave no trace in the output',
+    () =>
+      Effect.gen(function* () {
+        const recorded = yield* Queue.unbounded<typeof notifyPublish.input.Type>()
+        // The neutral contract, implemented by a capture so the test needs no center and no database.
+        const center = definePlugin({
+          id: 'capture-center',
+          version: '1.0.0',
+          operations: [notifyPublish],
+          setup: Effect.succeed([
+            contribute(notifyPublish).impl({
+              name: 'capture',
+              run: input => Effect.as(Queue.offer(recorded, input), PublishReceipt.make({ _tag: 'Accepted' })),
+            }),
+          ]),
+        })
+        const { kernel } = yield* workspace({ plugins: [center] })
+        const command = "printf '\\033]9;tests passed\\007'; printf '\\033]777;notify;Build;done\\033\\\\' >&2"
+        const first = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-a')))
+        const second = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-b')))
+        // Stripping is untouched: the escapes reach the reader as notifications, never as output bytes.
+        assert.deepInclude(first, { stdout: '', stderr: '', exitCode: 0 })
+        assert.deepInclude(second, { stdout: '', stderr: '', exitCode: 0 })
+        const events = yield* Queue.takeAll(recorded)
+        assert.lengthOf(events, 4, 'two launches of one command print two escapes each')
+        // Identical text, in two executions: the display is the same and the occurrence is not.
+        const launchOf = (thread: string) => events.filter(event => event.subject.thread === thread)
+        assert.deepStrictEqual(
+          launchOf('thread-a')
+            .map(event => [event.title, event.body])
+            .sort(),
+          launchOf('thread-b')
+            .map(event => [event.title, event.body])
+            .sort(),
+        )
+        assert.lengthOf(launchOf('thread-a'), 2)
+        const keys = events.map(event => event.dedupeKey ?? '')
+        assert.lengthOf(new Set(keys), 4, 'every escape of every execution is addressed on its own')
+        for (const key of keys) assert.notInclude(key, command, 'the command text is display, never identity')
+      }),
+    spawns(2),
   )
 })

@@ -286,7 +286,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         yield* post(parts)
       })
 
-    /** Which escape of this turn the next terminal notification is: one key per escape, not per turn. */
+    /**
+     * Which escape of this turn the next terminal notification is: one key per escape, not per turn. The counter spans
+     * the whole run, so an escape printed again after a retried account does not reuse the key of the first attempt.
+     */
     let escapeIndex = 0
     /** The CLI asked for attention with a terminal escape: one neutral event for the user, sourced to this agent and thread. */
     const onNotifications = (found: ReadonlyArray<TerminalNotification>) => {
@@ -297,6 +300,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         found,
         notification =>
           publishAgentOsc({
+            // The run is the source: two turns of the same agent are two occurrences, and a re-read is still one.
+            execution: runId,
             agent: input.agent,
             thread: input.threadId,
             recipient,

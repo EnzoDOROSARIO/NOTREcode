@@ -1,6 +1,6 @@
 import { type AgentOsc, agentOscDedupeKey, agentOscKind, agentRuntimesProducer } from '@maocode/agent-runtime-contracts'
 import { CallerGrant, type Kernel, withInvocation } from '@maocode/kernel'
-import { NotificationKinds, type NotificationSubject, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import { NotificationKinds, type NotificationSubject, notificationText, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { Clock, Effect } from 'effect'
 
 export { agentOscDedupeKey, agentOscKind, agentRuntimeNotificationKinds } from '@maocode/agent-runtime-contracts'
@@ -12,10 +12,8 @@ export { agentOscDedupeKey, agentOscKind, agentRuntimeNotificationKinds } from '
 export const publishAgentOsc = (input: AgentOsc): Effect.Effect<PublishReceipt, never, Kernel> =>
   Effect.gen(function* () {
     const agent = input.agent.slice(0, 200)
-    const fallback = `agent ${agent}`
-    const title = input.title.trim() === '' ? fallback : input.title.trim()
-    const body = input.body.trim() === '' ? title : input.body.trim()
-    const dedupeKey = agentOscDedupeKey({ agent, index: input.index })
+    const { title, body } = notificationText({ fallback: `agent ${agent}`, title: input.title, body: input.body })
+    const dedupeKey = agentOscDedupeKey({ execution: input.execution, index: input.index })
     const subject: NotificationSubject = { kind: 'agent', id: agent, thread: input.thread }
     return yield* NotificationKinds.publish({
       kind: agentOscKind,
@@ -24,8 +22,8 @@ export const publishAgentOsc = (input: AgentOsc): Effect.Effect<PublishReceipt, 
       eventId: dedupeKey.slice(0, 200),
       dedupeKey,
       subject,
-      title: title.slice(0, 200),
-      body: body.slice(0, 2_000),
+      title,
+      body,
       occurredAt: yield* Clock.currentTimeMillis,
     }).pipe(
       withInvocation({

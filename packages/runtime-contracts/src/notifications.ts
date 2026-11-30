@@ -16,6 +16,32 @@ const BoundedLabel = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLeng
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /**
+ * How a producer addresses one occurrence of a notification: its kind, the execution that raised it, and which escape of
+ * that execution it was. The execution is what makes two runs distinct — the same command line launched twice, or the
+ * same agent taking two turns, is two occurrences — and a re-read of one occurrence stays one. Never the display text,
+ * which is what a row shows and not what it is. Bounded well inside `BoundedKey`, since every producer builds one.
+ */
+export const notificationOccurrenceKey = (input: { readonly kind: string; readonly execution: string; readonly index: number }): string =>
+  [input.kind.slice(0, 60), input.execution.slice(0, 120), input.index].join(':')
+
+/** The title and body `notificationText` normalizes to: both non-blank and inside the envelope's bounds. */
+export interface NotificationText {
+  readonly title: string
+  readonly body: string
+}
+
+/**
+ * The bounded title and body one event carries, from what its producer knows: a blank title stays readable with the
+ * fallback, a blank body repeats the title, and both fit the envelope. Shared so every typed producer of an escape
+ * normalizes the same way; each keeps its own payload Schema and producer identity.
+ */
+export const notificationText = (input: { readonly fallback: string; readonly title: string; readonly body: string }): NotificationText => {
+  const title = input.title.trim() === '' ? input.fallback : input.title.trim()
+  const body = input.body.trim() === '' ? title : input.body.trim()
+  return { title: title.slice(0, 200), body: body.slice(0, 2_000) }
+}
+
+/**
  * Who receives an event: a selector, not an authorization grant. The receiver resolves it against current membership
  * and visibility at publish, read and action time, and never guesses a missing resolver.
  */
