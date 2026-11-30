@@ -47,18 +47,29 @@ const providerSmoke = (options: ProviderSmokeOptions): Check => ({
     }),
 })
 
-export const deepseekFlash = providerSmoke({
+const deepseekFlashOptions: ProviderSmokeOptions = {
   id: 'models/deepseek-flash',
-  title: 'A real DeepSeek V4.1 flash turn streams parts, a tool call and usage',
-  model: 'deepseek/deepseek-v4.1-flash',
+  title: 'A real DeepSeek flash turn streams parts, a tool call and usage',
+  model: 'deepseek/deepseek-flash',
   keyEnv: 'DEEPSEEK_API_KEY',
   ledger: 'M1',
-})
+}
 
-export const anthropicHaiku = providerSmoke({
+const anthropicHaikuOptions: ProviderSmokeOptions = {
   id: 'models/anthropic-haiku',
   title: 'A real Anthropic haiku turn streams parts, a tool call and usage',
   model: 'anthropic/claude-haiku-4-5',
   keyEnv: 'ANTHROPIC_API_KEY',
   ledger: 'M2',
-})
+}
+
+/**
+ * Every model a periodic check asks a real provider for, as data: `verification/test/models-check.test.ts` reads each
+ * one back out of its provider's catalog, which is how a gateway name (`deepseek/deepseek-v4.1-flash`, which
+ * `api.deepseek.com` never serves) is caught without a key.
+ */
+export const providerSmokes: ReadonlyArray<ProviderSmokeOptions> = [deepseekFlashOptions, anthropicHaikuOptions]
+
+export const deepseekFlash = providerSmoke(deepseekFlashOptions)
+
+export const anthropicHaiku = providerSmoke(anthropicHaikuOptions)
