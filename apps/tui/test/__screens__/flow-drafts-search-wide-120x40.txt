@@ -3,28 +3,28 @@
 │ no threads yet               ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ Drafts · 50 ──────────────────────────────────────────────────────────────────────────┐              │
-│              │ / filter                                                                               │              │
-│              │ › ▤ Filler 49 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 48 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 47 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 46 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 45 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 44 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 43 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 42 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 41 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 40 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 39 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 38 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 37 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 36 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 35 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 34 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 33 9 characters · seq 0                                                     │              │
-│              │   ▤ Filler 32 9 characters · seq 0                                                     │              │
-│              │ [⏎] Read  [n] New draft  [x] Remove twice  [/] filter  [esc] close                     │              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Drafts · 1 ───────────────────────────────────────────────────────────────────────────┐              │
+│              │ / lanternfish                                                                          │              │
+│              │ › ▤ Lanternfish sweep 52 characters · seq 0                                            │              │
+│              │                                                                                        │              │
+│              │                                                                                        │              │
+│              │ type to narrow · enter keeps it · esc clears                                           │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
