@@ -5,6 +5,7 @@ runs: Durable runs: journal, approvals, pins, recovery at boot.
   runs.timerPollIntervalMillis (integer; installation/project; live) default (plugin default)
   runs.leaseMillis (integer; installation/project; live) default (plugin default)
   runs.heartbeatMillis (integer; installation/project; live) default (plugin default)
+  runs.maxRedrives (integer; installation/project; live) default (plugin default)
   runs.records (boolean; installation/project; live) default (plugin default)
   runs.retention (object; installation/project; live) default (plugin default)
   runs.storageWarning (object; installation/project; live) default (plugin default)

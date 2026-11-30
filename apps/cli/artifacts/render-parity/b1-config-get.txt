@@ -5,4 +5,5 @@ $ mao config get --plugin threads
    threads.settleAfterHours   24     default
    threads.archiveAfterDays   7      default
    threads.sweepEveryMinutes  60     default
+   threads.respectHolds       true   default
 
