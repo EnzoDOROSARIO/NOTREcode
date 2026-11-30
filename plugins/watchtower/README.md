@@ -22,28 +22,38 @@ Open-source projects are read from `~/.references/<id>` (`git clone --depth 50`;
 | `watchtower.featuremap` | query    | Features × projects, `yes`/`partial`/`no`/`unknown` with evidence, plus `ours` from the live operation registry and maocode's plugin READMEs. Curated statuses win; disagreements land in `review`.                                       |
 | `watchtower.report`     | mutation | Renders COMPARISON.md (matrix, “they have, we don’t” prioritized, “we have, they don’t”, recent notable changes, needs review), records it, writes it when `writeTo` is set.                                                              |
 | `watchtower.diff`       | query    | Since the last recorded report: commits and detected features per project, and feature-map status changes.                                                                                                                                |
+| `watchtower.runs`       | query    | The receipts of the schedule, newest first: each run's start and finish, how many sources it scanned, what the scan added, the report path it wrote and why it failed.                                                                    |
 
-Plugins: `watchtowerPlugin(options)` (needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; uses an `HttpClient` for `docsUrls` when one is provided) and `watchtowerWeeklyPlugin({ intervalDays, reportPath })`, which registers run kind `watchtower.weekly` for `@maocode/runs` (activities `due` → `scan` → `report`).
+Plugins: `watchtowerPlugin(options)` (needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; uses an `HttpClient` for `docsUrls` when one is provided) and `watchtowerWeeklyPlugin({ intervalDays, reportPath }, { enabled, cadence })`, which registers run kind `watchtower.weekly` for `@maocode/runs` (activities `due` → `scan` → `report`), writes a receipt per run (`watchtower.runs`) and, with `enabled`, registers its own `timer` trigger (`watchtower-weekly`).
 
 ## Use
 
 ```ts
 import { runsPlugin } from '@maocode/runs'
+import { triggersPlugin } from '@maocode/triggers'
 import { watchtowerPlugin, watchtowerWeeklyPlugin } from '@maocode/watchtower'
 
-makeKernel([runsPlugin(), watchtowerPlugin({ oursRoot: '~/dev/maocode' }), watchtowerWeeklyPlugin({ reportPath: '~/dev/maocode/COMPARISON.md' })])
+makeKernel([
+  runsPlugin(),
+  triggersPlugin(),
+  watchtowerPlugin({ oursRoot: '~/dev/maocode' }),
+  watchtowerWeeklyPlugin({ reportPath: '~/dev/maocode/COMPARISON.md' }, { enabled: true, cadence: '1 day' }),
+])
 ```
 
 ```sh
 mao op run watchtower.scan                                   # all sources; '{"offline":true}' skips git fetches
 mao op run watchtower.report '{"writeTo":"COMPARISON.md"}'
 mao op run watchtower.diff
+mao op run watchtower.runs '{"limit":5}'                     # the schedule's receipts
 node plugins/watchtower/scripts/generate-comparison.ts       # offline regeneration before the runtime registers the plugin
 ```
 
-**Schedule.** There is no schedules plugin yet (plans/14 H17), so the durable weekly run is started from cron or launchd. The run is due when any watched source was never scanned or was scanned longer ago than `intervalDays` (default 7), so one source read by hand never defers the rest and a daily trigger is cheap; an empty catalog skips, and `{"force":true}` scans anyway.
+**Schedule.** With `watchtowerWeeklyPlugin(weekly, { enabled: true, cadence: '1 day' })` the weekly plugin owns the recurring job: once the generation is live it registers one trigger through the triggers plugin, under a fixed id (`watchtower-weekly`), so a restart or a cadence change updates that trigger instead of adding another, and turning the setting off disables it again. The trigger is a plain `timer` whose action is `StartRun watchtower.weekly`, so the supervisor of whatever process runs the triggers plugin (`mao serve`) is what fires it; nothing is registered while the setting is off, and it is off by default because a scan fetches. Without a triggers plugin, cron or launchd still works, and the run is due when any watched source was never scanned or was scanned longer ago than `intervalDays` (default 7), so one source read by hand never defers the rest and a daily trigger is cheap; an empty catalog skips, and `{"force":true}` scans anyway.
 
-A schedule is only worth installing where the database it writes is the one you read: the recurring job belongs to a persistent runtime's home (`mao serve` on the installation, `MAOCODE_HOME` unchanged), not to a scratch home. `node plugins/watchtower/scripts/generate-comparison.ts` is the other path and is deliberately different: it renders one report from a disposable SQLite database, so it records no receipts and never counts as coverage. Two checks say which happened, without starting a run:
+**Receipts.** Every run inserts its receipt before it starts and closes it when it ends, in `watchtower_runs`: `startedAt`, `finishedAt`, `sourcesScanned`, `newItems` (new commits + the newest changelog entries + features detected now), `reportPath` and `error`. A run that crashes leaves its open receipt behind, which is how a reader tells "never ran" from "never finished"; `watchtower.runs` lists them newest first.
+
+A schedule is only worth installing where the database it writes is the one you read: the recurring job belongs to a persistent runtime's home (`mao serve` on the installation, `MAOCODE_HOME` unchanged), not to a scratch home. `node plugins/watchtower/scripts/generate-comparison.ts` is the other path and is deliberately different: it renders one report from a disposable SQLite database, so it records no receipts (nothing counts as a scheduled run) and never counts as coverage. Two checks say which happened, without starting a run:
 
 ```sh
 mao watchtower sources --json   # per source: lastScanAt and lastHead; null means never scanned in this home
@@ -84,18 +94,18 @@ mao watchtower diff --json      # since the last recorded report: commits and fe
 2. **Curated baseline wins, extractors keep it honest.** `src/catalog.ts` holds the hand-checked status per project (dated `curatedAt`, evidence from plans/14-gap-audit.md, plans/26-tool-context.md, plans/13-cli.md, the checkouts at their tip and `--help`). A cell that names a commit, a changelog version or a date was read at that commit or on that day; a competitor change seen only in a secondary source is `partial` and says so. When extractors strongly see a feature the baseline says is absent, the report lists it under “Needs review”. The first real run found t3code's scheduled tasks and `/goal` support this way; the 2026-11-25 refresh found opencode's built-in browser and automations, t3code's durable workflows, and codex's model-scored approvals.
 3. **Read-only.** A local checkout is read in place, never fetched or pulled; remote sources live in watchtower's own cache (blobless clone, `fetch --prune`, detached checkout of `origin/HEAD`). `GIT_TERMINAL_PROMPT=0` so a scheduled scan cannot hang on credentials. Nothing fails a scan: a missing path, failed clone or absent CLI becomes a warning with the fix.
 4. **Snapshots in SQLite** (`watchtower_scans`, `watchtower_snapshots` with the signals, `watchtower_reports` with the rendered map), so the feature map rebuilds without re-reading and `diff` compares against the last report. An offline scan or a failed docs fetch keeps the last signals for that URL; a successful fetch replaces them.
-5. **The weekly run is a separate plugin**, so `watchtowerPlugin` loads without `@maocode/runs`; each step is a journaled activity, so a crash after the scan resumes at the report. Its due check looks at every source separately, because the date it compares is the latest _attempt_ per source, not proof that attempt succeeded: a scan that only warned still counts as read, and the warning stays in the report.
+5. **The weekly run is a separate plugin**, so `watchtowerPlugin` loads without `@maocode/runs`; each step is a journaled activity, so a crash after the scan resumes at the report, and the run's receipt (`watchtower_runs`) is opened before the first activity: a crash between them is visible as an unfinished receipt instead of a silent gap. Its due check looks at every source separately, because the date it compares is the latest _attempt_ per source, not proof that attempt succeeded: a scan that only warned still counts as read, and the warning stays in the report.
 6. **A second opinion, off by default.** `advisory: 'decide'` puts each weak detection to the decision seam, `decide.ask` by id (`Extractors.kernelJudge`), with the feature name as the question, the bar the extractors apply as the criteria and the matched signals as the evidence. The verdict lands in `Detection.advice` (`{ status, reason, decidedBy }`) beside the rule's own `status`, which is never rewritten; a call that fails (no judge loaded, an abstention, a refusal, a spent budget) leaves the rule's result alone. The seam is exported (`Extractors.advise`) and needs no `@maocode/decide` dependency, so an installation without the judge simply gets the deterministic answer.
 7. **Spans:** `watchtower scan`, `watchtower source scan`, `watchtower source read`, `watchtower git sync`, `watchtower help read`, `watchtower page fetch`, `watchtower report` (ids and counts only).
 
 ## Tests
 
-`pnpm exec vitest run plugins/watchtower`: extractors on real `--help` excerpts and fixture Markdown (`extract.test.ts`); feature map from fixture projects with the registry and README `ours` column, report rendering and write, diff between scans, model summary on/off with the scripted provider, the weekly run kind under `TestClock` (`watchtower.test.ts`); the advisory judge on and off against a rules judge over a hand-labeled corpus, with the rule's status checked to survive every verdict (`advisory.test.ts`); pure rendering and ranking (`report.test.ts`); two temp git repositories — one cloned and fetched, one read in place — across three scans, a report and a diff (`scan.system.test.ts`).
+`pnpm exec vitest run plugins/watchtower`: extractors on real `--help` excerpts and fixture Markdown (`extract.test.ts`); feature map from fixture projects with the registry and README `ours` column, report rendering and write, diff between scans, model summary on/off with the scripted provider, the weekly run kind under `TestClock` (`watchtower.test.ts`); the schedule it owns, its trigger and the receipt a fired day leaves behind, on and off (`runs.test.ts`, `TestClock`); the advisory judge on and off against a rules judge over a hand-labeled corpus, with the rule's status checked to survive every verdict (`advisory.test.ts`); pure rendering and ranking (`report.test.ts`); two temp git repositories — one cloned and fetched, one read in place — across three scans, a report and a diff (`scan.system.test.ts`).
 
 ## Open
 
 1. The CLI registers `watchtowerPlugin` (`mao op run watchtower.*` works); the script still mirrors `mao ops --json` for the `ours` column, minus the `watchtower.*` operations it loads itself.
-2. A schedules plugin should start `watchtower.weekly` itself instead of cron/launchd.
+2. The schedule is registered from the plugin's own setup through `triggers.create`/`update` by id; a config field for it still has to be threaded through `capability-builtins` (`weekly` today carries only `WeeklyOptions`), so the CLI/TUI path reaches it by passing the second argument.
 3. No release-feed reader (GitHub releases / RSS); `docsUrls` reads pages, the changelog file (its first 256 KB, where the newest section is) covers most projects. The offline script provides no `HttpClient`, so docs-only sources (Conductor, Cursor, Zed, Amp, Delta, Factory) show only their curated cells until an online scan through the runtime.
 4. DSH's default `localPath` is the versioned pnpm store path of this machine; it breaks on a DSH upgrade (the scan then warns). The runtime knows the DSH checkout path and could pass it.
 5. Extra catalog features come from code (`catalog.ts`); configuration can override statuses but not add features yet.
