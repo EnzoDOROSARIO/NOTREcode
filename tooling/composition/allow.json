@@ -2,11 +2,6 @@
   "manifest": "packages/runtime/distribution.json",
   "imports": [
     {
-      "file": "apps/cli/src/commands/drop.ts",
-      "specifier": "@maocode/drop/seal",
-      "reason": "The CLI seals a drop locally (DropCryptoLayer, seal) instead of asking the running plugin, so a send works with no server."
-    },
-    {
       "file": "apps/cli/src/commands/logs.ts",
       "specifier": "@maocode/memory/redaction",
       "reason": "`mao logs` redacts secrets with the one redaction implementation, so log output and the memory plugin agree on what a secret is."
@@ -20,11 +15,6 @@
       "file": "apps/cli/src/commands/mcp.ts",
       "specifier": "@maocode/mcp",
       "reason": "`mao mcp serve` loads the MCP server plugin on demand: only a command that serves MCP imports it."
-    },
-    {
-      "file": "apps/cli/src/context-env.ts",
-      "specifier": "@maocode/runs/scope",
-      "reason": "RunScope is the context variable a nested `mao` call inherits from the run that spawned it; the tag lives beside the run engine."
     },
     {
       "file": "apps/cli/src/contributed-entries.gen.ts",
