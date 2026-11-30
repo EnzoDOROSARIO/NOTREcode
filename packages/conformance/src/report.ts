@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 
 /** Every check `runConformance` knows, in the order it reports them. */
-export const checkIds = [
+const checkIds = [
   'contracts-serialize',
   'writes-say-when',
   'destructive-confirm',

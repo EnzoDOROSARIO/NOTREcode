@@ -11,7 +11,7 @@ const JsonText = Schema.fromJsonString(Schema.Json)
 const asList = (value: unknown): ReadonlyArray<unknown> => Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(value), () => [])
 
 /** The document `mao ops describe` and `tools.list` publish: JSON Schema 2020-12 with shared definitions under `$defs`. */
-export const jsonSchemaOf = (codec: Schema.Top): JsonObject => {
+const jsonSchemaOf = (codec: Schema.Top): JsonObject => {
   const document = Schema.toJsonSchemaDocument(codec)
   const definitions = Object.keys(document.definitions).length === 0 ? {} : { $defs: document.definitions }
   return { $schema: 'https://json-schema.org/draft/2020-12/schema', ...document.schema, ...definitions }
