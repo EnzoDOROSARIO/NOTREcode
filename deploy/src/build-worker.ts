@@ -16,6 +16,28 @@ const paths = Effect.gen(function* () {
   return { bundle: yield* local('../dist/worker.js'), manifest: yield* local('../dist/worker.inputs.json'), entry: yield* local('./worker.ts') }
 })
 
+/** The three files one build reads and writes: the entry module, the bundle, and the manifest recording what it came from. */
+interface Locations {
+  readonly entry: string
+  readonly file: string
+  /** `undefined` for a bundle outside `dist`: a `--out` build records no manifest and is never reused. */
+  readonly manifest: string | undefined
+}
+
+/**
+ * Where a build reads and writes. The defaults are the checkout's own `dist/`, which the workerd tests and the deploy
+ * use; a caller may place the whole set under a scratch directory instead, and then only that directory is touched.
+ */
+const locations = (overrides: { readonly entry?: string | undefined; readonly file?: string | undefined; readonly manifest?: string | undefined }) =>
+  Effect.map(paths, defaults => {
+    const file = overrides.file ?? defaults.bundle
+    return {
+      entry: overrides.entry ?? defaults.entry,
+      file,
+      manifest: overrides.manifest ?? (file === defaults.bundle ? defaults.manifest : undefined),
+    } satisfies Locations
+  })
+
 const fingerprint = (file: string): Effect.Effect<Fingerprint | undefined, never, FileSystem.FileSystem> =>
   // Rolldown's own virtual modules (`\0rolldown/runtime.js`) have no file to stat.
   file.startsWith('\0')
@@ -63,23 +85,27 @@ export const bundleWorker = Effect.fn('worker bundle')(function* (options: { rea
   }
 })
 
-const buildWorker = Effect.fn('worker build')(function* (options: { readonly minify: boolean; readonly file?: string | undefined }) {
+const buildWorker = Effect.fn('worker build')(function* (options: {
+  readonly minify: boolean
+  readonly entry?: string | undefined
+  readonly file?: string | undefined
+  readonly manifest?: string | undefined
+}) {
   const fs = yield* FileSystem.FileSystem
-  const defaults = yield* paths
-  const file = options.file ?? defaults.bundle
+  const where = yield* locations(options)
   const started = performance.now()
-  const bundleGraph = yield* bundleWorker({ entry: defaults.entry, file, minify: options.minify })
+  const bundleGraph = yield* bundleWorker({ entry: where.entry, file: where.file, minify: options.minify })
   const milliseconds = Math.round(performance.now() - started)
   const inputs = (yield* Effect.forEach(bundleGraph.moduleIds, fingerprint, { concurrency: 'unbounded' })).filter(input => input !== undefined)
-  const bundle = yield* fingerprint(file)
-  if (bundle === undefined) return yield* Effect.die(new Error(`rolldown reported success but wrote no ${file}`))
-  if (file === defaults.bundle) yield* fs.writeFileString(defaults.manifest, encodeManifest({ minify: options.minify, bundle, inputs }))
-  return { ...(yield* sizes(file)), milliseconds, reused: false }
+  const bundle = yield* fingerprint(where.file)
+  if (bundle === undefined) return yield* Effect.die(new Error(`rolldown reported success but wrote no ${where.file}`))
+  if (where.manifest !== undefined) yield* fs.writeFileString(where.manifest, encodeManifest({ minify: options.minify, bundle, inputs }))
+  return { ...(yield* sizes(where.file)), milliseconds, reused: false }
 })
 
-const isFresh = Effect.fn('worker freshness')(function* (minify: boolean) {
-  const defaults = yield* paths
-  const manifest = yield* (yield* FileSystem.FileSystem).readFileString(defaults.manifest).pipe(Effect.flatMap(decodeManifest), Effect.option)
+const isFresh = Effect.fn('worker freshness')(function* (minify: boolean, where: Locations) {
+  if (where.manifest === undefined) return false
+  const manifest = yield* (yield* FileSystem.FileSystem).readFileString(where.manifest).pipe(Effect.flatMap(decodeManifest), Effect.option)
   if (Option.isNone(manifest) || manifest.value.minify !== minify) return false
   const unchanged = yield* Effect.forEach(
     [manifest.value.bundle, ...manifest.value.inputs],
@@ -94,9 +120,15 @@ const isFresh = Effect.fn('worker freshness')(function* (minify: boolean) {
  * module rolldown reported, and of the bundle itself), otherwise a fresh build. An edit to any input, or a new import
  * (which edits an input), rebuilds.
  */
-export const ensureWorker = Effect.fn('worker ensure')(function* (options: { readonly minify: boolean }) {
-  if (!(yield* isFresh(options.minify))) return yield* buildWorker(options)
-  return { ...(yield* sizes((yield* paths).bundle)), milliseconds: 0, reused: true }
+export const ensureWorker = Effect.fn('worker ensure')(function* (options: {
+  readonly minify: boolean
+  readonly entry?: string | undefined
+  readonly file?: string | undefined
+  readonly manifest?: string | undefined
+}) {
+  const where = yield* locations(options)
+  if (!(yield* isFresh(options.minify, where))) return yield* buildWorker(options)
+  return { ...(yield* sizes(where.file)), milliseconds: 0, reused: true }
 })
 
 if (import.meta.main) {
