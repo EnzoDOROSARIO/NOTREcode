@@ -19,6 +19,7 @@ import {
   linkToken,
   MermaidDocument,
   parseBlocks,
+  tableFrame,
   tableScroll,
   tableStyle,
   topHeadingStyle,
@@ -132,35 +133,40 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
 
 const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>) =>
   h.div
-    .class(tableScroll)
-    .attr('data-markdown-table', 'scroll')
+    .class(tableFrame)
+    .attr('data-markdown-table-frame', '')
     .children(
-      h.table.class(tableStyle).children(
-        h.thead.children(
-          h.tr.children(
-            ...item.header.map((text, column) => {
-              const align = item.align[column] ?? 'left'
-              return h.th
-                .class(headerCell[align])
-                .attr('data-align', align)
-                .children(...inline(h, text))
-            }),
-          ),
-        ),
-        h.tbody.children(
-          ...item.rows.map(row =>
-            h.tr.children(
-              ...row.map((text, column) => {
-                const align = item.align[column] ?? 'left'
-                return h.td
-                  .class(cell[align])
-                  .attr('data-align', align)
-                  .children(...inline(h, text))
-              }),
+      h.div
+        .class(tableScroll)
+        .attr('data-markdown-table', 'scroll')
+        .children(
+          h.table.class(tableStyle).children(
+            h.thead.children(
+              h.tr.children(
+                ...item.header.map((text, column) => {
+                  const align = item.align[column] ?? 'left'
+                  return h.th
+                    .class(headerCell[align])
+                    .attr('data-align', align)
+                    .children(...inline(h, text))
+                }),
+              ),
+            ),
+            h.tbody.children(
+              ...item.rows.map(row =>
+                h.tr.children(
+                  ...row.map((text, column) => {
+                    const align = item.align[column] ?? 'left'
+                    return h.td
+                      .class(cell[align])
+                      .attr('data-align', align)
+                      .children(...inline(h, text))
+                  }),
+                ),
+              ),
             ),
           ),
         ),
-      ),
     )
 
 const block = <Msg>(h: Html.H<Msg>, item: Block) => {

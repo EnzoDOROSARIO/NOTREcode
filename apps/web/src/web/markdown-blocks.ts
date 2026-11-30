@@ -216,6 +216,25 @@ export const linkStyle = css.class({
   '& code': { color: 'inherit' },
 })
 
+/**
+ * A table's frame: the scroller below it stays inside the prose column, and a table wider than the column fades at this
+ * frame's right edge, so a phone reads "there is more" instead of "the table stops here".
+ */
+export const tableFrame = css.class({
+  position: 'relative',
+  maxWidth: '100%',
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: '20px',
+    pointerEvents: 'none',
+    $raw: { backgroundImage: 'linear-gradient(to right, transparent, var(--mao-color-bg))' },
+  },
+})
+
 export const tableScroll = css.class({
   maxWidth: '100%',
   overflowX: 'auto',
