@@ -1,0 +1,78 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { CliCommands, type OffendingCommand } from '../cli-commands.ts'
+
+/** A command module of `apps/cli/src/commands`, named the way the check reads it. */
+const command = (name: string, lines: ReadonlyArray<string>) => ({ path: `commands/${name}`, text: lines.join('\n') })
+
+const entry = (file: string, plugin: string): OffendingCommand => ({ command: `commands/${file}`, plugin })
+
+describe('cli commands', () => {
+  it('reports a module that imports one plugin’s operations and no CLI-core module, and keeps the modules that also wire the CLI', () => {
+    const offenders = CliCommands.offenders({
+      files: [
+        // One plugin, nothing else: this command belongs in the plugin.
+        command('a.ts', ["import { draftsGet } from '@maocode/drafts/contracts'"]),
+        // One plugin plus the CLI's own wiring: a command that boots the kernel is the CLI's business.
+        command('b.ts', ["import { draftsGet } from '@maocode/drafts/contracts'", "import type { CliRequirements } from '../runtime.ts'"]),
+        // Two plugins: folding either one in would leave the other imported from the CLI.
+        command('c.ts', ["import { draftsGet } from '@maocode/drafts/contracts'", "import { runsGet } from '@maocode/runs/contracts'"]),
+        // A package library is not a plugin: no plugin's operations are imported at all.
+        command('d.ts', ["import { codec } from '@maocode/runtime-contracts'"]),
+        // A CLI-core command may import one plugin: moving `lkg` into a plugin would move the installation's own.
+        command('lkg.ts', ["import { hostInstall } from '@maocode/host/contracts'"]),
+      ],
+    })
+    assert.deepStrictEqual(offenders.map(CliCommands.describe), [
+      'commands/a.ts imports only @maocode/drafts/contracts: a command with no CLI-core wiring belongs in the plugin (A1)',
+    ])
+  })
+
+  it('names every reviewed CLI-core module with a reason, so an exemption is argued and not assumed', () => {
+    const core = CliCommands.core
+    assert.isAbove(core.length, 5, 'the allowlist names the CLI-core modules a command may import')
+    for (const entry of core) assert.isAbove(entry.reason.trim().length, 20, `${entry.module} carries a reason`)
+    const modules = core.map(entry => entry.module)
+    assert.includeMembers(modules, ['runtime.ts', 'served.ts', 'commands/lkg.ts'])
+  })
+
+  it('fails only on an offender the ratchet file does not list, and reports a listed row that stopped offending', () => {
+    const found = [entry('a.ts', '@maocode/drafts'), entry('b.ts', '@maocode/runs')]
+    const ratchet = [entry('a.ts', '@maocode/drafts')]
+    assert.deepStrictEqual(CliCommands.unlisted({ found, ratchet }), [entry('b.ts', '@maocode/runs')])
+    assert.deepStrictEqual(CliCommands.stale({ found, ratchet: [...ratchet, entry('gone.ts', '@maocode/wake')] }), [
+      entry('gone.ts', '@maocode/wake'),
+    ])
+    assert.deepStrictEqual(CliCommands.unlisted({ found: ratchet, ratchet }), [], 'a listed offender stays green until it is fixed')
+  })
+
+  // reason: reads every command module of apps/cli/src/commands, which a loaded machine slows further
+  it.effect(
+    'every command module that imports only one plugin’s operations is in the ratchet, which may only shrink',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const ratchet = yield* fs
+          .readFileString(path.join(root, 'tooling/plugin-boundaries/cli-commands.json'))
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(CliCommands.ratchetFromJson)))
+        const files = yield* CliCommands.sources(root)
+        // A scan that read nothing would pass whichever way the commands import: say what it covered.
+        assert.isAbove(files.length, 30, 'the scan reads every command module of the CLI')
+        const found = CliCommands.offenders({ files })
+        assert.deepStrictEqual(
+          CliCommands.unlisted({ found, ratchet }).map(CliCommands.describe),
+          [],
+          'a command module that imports one plugin’s operations and no CLI-core module belongs in the plugin (A1)',
+        )
+        assert.deepStrictEqual(
+          CliCommands.stale({ found, ratchet }).map(CliCommands.describe),
+          [],
+          'a row the ratchet file lists no longer offends: drop it with `node tooling/plugin-boundaries/cli-commands.ts --write`',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})
