@@ -1,13 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
+import { improveRecord } from '../src/contracts.ts'
 import { makeSelfImprovePlugin, selfImprovePlugin } from '../src/index.ts'
 import { database, demoFlaky, demoPlugin, inThread } from './harness.ts'
 
 const failKey = 'failure:demo.flaky:DemoFailure'
 
 const failIn = (kernel: KernelShape, thread: string) => Effect.ignore(kernel.invoke(demoFlaky, { fail: true }).pipe(withInvocation(inThread(thread))))
+
+const reportIn = (kernel: KernelShape, thread: string, key: string) =>
+  Effect.ignore(kernel.invoke(improveRecord, { kind: 'reported', key, excerpt: `${key} friction` }).pipe(withInvocation(inThread(thread))))
 
 /*
  * The wake itself belongs to the triggers plugin (`wake.me` posts a message and runs the retro thread's agent), which
@@ -19,17 +23,19 @@ interface Woke {
   readonly message: string | undefined
 }
 
+const wakeMeInput = Schema.Struct({
+  threadId: Schema.optionalKey(Schema.String),
+  on: Schema.String,
+  target: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  once: Schema.optionalKey(Schema.Boolean),
+})
+
 const wakeMeSeam = defineOperation({
   id: 'wake.me',
   kind: 'mutation',
   description: 'Wakes a thread when its watched thing happened. Runs only when the user asked.',
-  input: Schema.Struct({
-    threadId: Schema.optionalKey(Schema.String),
-    on: Schema.String,
-    target: Schema.optionalKey(Schema.String),
-    message: Schema.optionalKey(Schema.String),
-    once: Schema.optionalKey(Schema.Boolean),
-  }),
+  input: wakeMeInput,
   output: Schema.Struct({ summary: Schema.String }),
 })
 
@@ -46,6 +52,48 @@ const wakeRecorder = (wakes: Array<Woke>) =>
             wakes.push({ threadId: input.threadId, message: input.message })
             return { summary: 'recorded' }
           }),
+      }),
+    ]),
+  })
+
+/**
+ * The same seam, but the first request stays open until the test releases it: that is how a second caller reaches the
+ * same recurring key while the first wake is still in flight.
+ */
+const heldWakeRecorder = (wakes: Array<Woke>, arrived: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
+  definePlugin({
+    id: 'wake-held',
+    version: '1.0.0',
+    operations: [wakeMeSeam],
+    setup: Effect.succeed([
+      contribute(wakeMeSeam).impl({
+        name: 'held',
+        run: input =>
+          Effect.gen(function* () {
+            wakes.push({ threadId: input.threadId, message: input.message })
+            if (wakes.length === 1) {
+              yield* Deferred.succeed(arrived, void 0)
+              yield* Deferred.await(release)
+            }
+            return { summary: 'recorded' }
+          }),
+      }),
+    ]),
+  })
+
+/** A `wake.me` that dies after it may already have posted: the caller cannot tell whether a wake happened. */
+const dyingWakeRecorder = (attempts: Array<Woke>) =>
+  definePlugin({
+    id: 'wake-dying',
+    version: '1.0.0',
+    operations: [wakeMeSeam],
+    setup: Effect.succeed([
+      contribute(wakeMeSeam).impl({
+        name: 'die',
+        run: input =>
+          Effect.sync(() => {
+            attempts.push({ threadId: input.threadId, message: input.message })
+          }).pipe(Effect.andThen(Effect.die(new WakeCrashed({ message: 'the wake died before it answered' })))),
       }),
     ]),
   })
@@ -94,6 +142,26 @@ describe('retro wake', () => {
         wakes.map(wake => wake.threadId),
         ['retro-b'],
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('issues one wake when a second caller reaches the same recurring key while the first wake is open', () =>
+    Effect.gen(function* () {
+      const wakes: Array<Woke> = []
+      const arrived = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const kernel = yield* makeKernel([demoPlugin, makeSelfImprovePlugin({ retroThread: 'retro' }), heldWakeRecorder(wakes, arrived, release)])
+      yield* failIn(kernel, 't1')
+      assert.deepStrictEqual(wakes, [], 'one thread is below the recurring threshold')
+      const accepted = yield* Effect.forkChild(failIn(kernel, 't2'))
+      yield* Deferred.await(arrived)
+      yield* failIn(kernel, 't3')
+      assert.lengthOf(wakes, 1, 'the second caller must not issue a wake the first one is already sending')
+      yield* Deferred.succeed(release, void 0)
+      yield* Fiber.join(accepted)
+      assert.lengthOf(wakes, 1, 'the accepted wake counts once, and its receipt holds the window')
+      yield* failIn(kernel, 't4')
+      assert.lengthOf(wakes, 1, 'after the accepted wake the key stays quiet')
     }).pipe(Effect.provide(database)),
   )
 })
