@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Schema } from 'effect'
-import { EvalReport, runEval, tasks } from '../src/index.ts'
+import { EvalReport, runEval } from '../src/runner.ts'
+import { tasks } from '../src/tasks.ts'
 
 /** 16 runs on fresh runtimes (SQLite files), 8 sandbox processes and two `node` test runs: a few seconds locally. */
 const suiteTimeout = 90_000
