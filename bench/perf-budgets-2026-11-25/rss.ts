@@ -15,7 +15,12 @@
  *
  * Variants: the bundle runs the way its shebang does (`node --max-semi-space-size=2`, the V8 young-generation cap that
  * takes idle footprint from 144–148 MB to 83–85), the same bundle with Node's default flags for comparison, and the Bun
- * bytecode binary. Appends JSON lines to `results/rss.jsonl`.
+ * bytecode binary. `MAO_PERF_NODE_FLAGS` appends V8 flags to the shebang's line, so one invocation compares a candidate
+ * flag with the shipped one; that row carries no budget, since only the shipped line has one.
+ *
+ *   MAO_PERF_NODE_FLAGS=--optimize-for-size node bench/perf-budgets-2026-11-25/rss.ts 20
+ *
+ * Appends JSON lines to `results/rss.jsonl`.
  *
  * The artifacts are built by `node apps/cli/build.ts --out-dir /tmp/mao-perf-budgets-2026-11-25/dist` and live outside
  * the repo.
@@ -101,11 +106,15 @@ const program = Effect.gen(function* () {
       yield* fs.writeFileString(results, `${line}\n`, { flag: 'a' })
     })
 
+  // `MAO_PERF_NODE_FLAGS` adds flags after the shebang's own, so one invocation compares a candidate with the shipped
+  // line. A run with extra flags names them and carries no budget: the ceilings belong to what ships.
+  const extraFlags = (globalThis.process?.env?.MAO_PERF_NODE_FLAGS ?? '').split(/\s+/u).filter(word => word !== '')
+  const shippedFlags = ['--max-semi-space-size=2', ...extraFlags]
   const variants: ReadonlyArray<Variant> = [
     {
-      name: 'node (--max-semi-space-size=2)',
-      command: [node, '--max-semi-space-size=2', bundle],
-      budget: { idleMb: 80, versionMb: 45, threadsListMb: 65 },
+      name: `node (${shippedFlags.join(' ')})`,
+      command: [node, ...shippedFlags, bundle],
+      ...(extraFlags.length === 0 ? { budget: { idleMb: 80, versionMb: 45, threadsListMb: 65 } } : {}),
     },
     { name: 'node (default flags)', command: [node, bundle] },
     { name: 'bun bytecode binary', command: [binary], budget: { idleMb: 115, versionMb: 70, threadsListMb: 90 } },
