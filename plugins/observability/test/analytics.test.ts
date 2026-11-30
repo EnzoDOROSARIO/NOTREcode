@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { Clock, Effect, Layer } from 'effect'
 import { analyticsOperations } from '../src/analytics.ts'
-import { memoryUsageStore } from '../src/index.ts'
+import { memoryUsageStore, usagePlugin } from '../src/index.ts'
 import type { FinishedSpan } from '../src/tracer-exporter.ts'
 import { makeTraceStore, makeTracingPlugin } from '../src/tracing-entry.ts'
 import { chatPlugin } from './fixtures.ts'
@@ -21,12 +21,7 @@ const services = () => Layer.mergeAll(memoryUsageStore, SqliteClient.layer({ fil
 let sequence = 0
 
 /** One span as the store receives it: an operation call that took `durationMs`, started at an epoch millisecond. */
-const spanOf = (options: {
-  readonly operation: string
-  readonly startedAt: number
-  readonly durationMs: number
-  readonly failed?: boolean
-}): FinishedSpan => {
+const spanOf = (options: { readonly operation: string; readonly startedAt: number; readonly durationMs: number; readonly failed?: boolean }): FinishedSpan => {
   sequence++
   const id = sequence.toString(16).padStart(16, '0')
   return {
@@ -50,7 +45,7 @@ const seeded = (spans: ReadonlyArray<FinishedSpan>) =>
     }),
   )
 
-const reader = () => makeKernel([makeTracingPlugin({ store: {} }), chatPlugin])
+const reader = () => makeKernel([makeTracingPlugin({ store: {} }), usagePlugin, chatPlugin])
 
 describe('analytics.operations', () => {
   it.effect('reports calls, failures, failure rate and the nearest-rank p50/p95 per operation, and no payload', () =>

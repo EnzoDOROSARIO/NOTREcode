@@ -1,0 +1,127 @@
+import { CurrentInvocation, defineOperation, Kernel, type Invocation, type KernelShape } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+import { SqlClient, SqlSchema } from 'effect/sql'
+import { TraceStoreError } from './traces-contracts.ts'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/**
+ * One operation's row: how many times it ran in the window, how many of those runs failed with it, and how long it
+ * took. Durations are milliseconds, nearest rank (the p95 of 20 calls is the slowest by construction), measured on the
+ * stored spans of the calls themselves — a span carries identities and counts, never a payload, so neither does this.
+ */
+export const OperationStats = Schema.Struct({
+  operationId: Schema.String,
+  /** The plugin whose implementation serves it in the current generation; `null` when no loaded plugin declares it any more. */
+  plugin: Schema.NullOr(Schema.String),
+  calls: Count,
+  failures: Count,
+  /** `failures / calls`, `0` when it never ran. */
+  failureRate: Schema.Number,
+  p50Ms: Schema.Number,
+  p95Ms: Schema.Number,
+})
+
+const AnalyticsQuery = Schema.Struct({
+  /** Epoch milliseconds, inclusive: only calls that started since. */
+  since: Schema.optionalKey(Count),
+  /** Only the operations the plugin serves in the current generation. */
+  plugin: Schema.optionalKey(Schema.String),
+  /** How many of the totalled operations to answer. Default 20. */
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+})
+type AnalyticsQuery = typeof AnalyticsQuery.Type
+
+export const analyticsOperations = defineOperation({
+  id: 'analytics.operations',
+  kind: 'query',
+  description:
+    'Latency and failure rate per operation for the calls the local trace store kept, busiest first: calls, failures, failure rate, p50 and p95 duration, and the plugin that serves each one today. Bounded to the 200 busiest operations and never reads a payload. Needs the tracing plugin with its store.',
+  input: AnalyticsQuery,
+  output: Schema.Struct({ operations: Schema.Array(OperationStats) }),
+  error: TraceStoreError,
+})
+
+/** The busiest operations one query totals, before `plugin` narrows and `limit` cuts: bounded, never the whole store. */
+const maxOperations = 200
+
+/** A span's seconds the way a person reads them: microseconds to milliseconds, to the microsecond. */
+const toMs = (micros: number) => Math.round(micros) / 1_000
+
+/** A contribution id is `<plugin>/<name>`; the plugin that serves an operation is the one its winning impl belongs to. */
+const owningPlugin = (contribution: string) => contribution.slice(0, contribution.lastIndexOf('/'))
+
+/**
+ * The plugin a stored operation id belongs to now: the live generation answers it, so a plugin loaded (or unloaded)
+ * after those spans were written is reported as it stands, and an operation nothing declares any more gets `null`
+ * instead of failing the report.
+ */
+const pluginFor = (kernel: KernelShape, invocation: Invocation, operationId: string) =>
+  kernel.operation(operationId).pipe(
+    Effect.flatMap(operation => kernel.explain(operation, invocation)),
+    Effect.map(plan => owningPlugin(plan.impl.winner)),
+    Effect.orElseSucceed((): string | null => null),
+  )
+
+const TotalsRequest = Schema.Struct({ sinceUs: Schema.NullOr(Schema.Number), rows: Schema.Int })
+
+const TotalsRow = Schema.Struct({
+  operationId: Schema.String,
+  calls: Schema.Number,
+  failures: Schema.Number,
+  p50Us: Schema.Number,
+  p95Us: Schema.Number,
+})
+
+/**
+ * `analytics.operations`: the trace store read as statistics. One query totals every operation in the window (nearest
+ * rank for the percentiles, so the numbers are the calls' own durations and never an interpolation), then the live
+ * generation names the plugin behind each one. `sql` is the store's own client, captured by the plugin's setup.
+ */
+export const operationAnalytics =
+  (sql: SqlClient.SqlClient) =>
+  (input: AnalyticsQuery): Effect.Effect<{ readonly operations: ReadonlyArray<typeof OperationStats.Type> }, TraceStoreError, Kernel> => {
+    const totals = SqlSchema.findAll({
+      Request: TotalsRequest,
+      Result: TotalsRow,
+      execute: query => sql`WITH spans AS (
+          SELECT operation_id, status, MAX(0, end_us - start_us) AS duration_us
+          FROM trace_spans
+          WHERE operation_id IS NOT NULL AND (${query.sinceUs} IS NULL OR start_us >= ${query.sinceUs})
+        ),
+        tallies AS (
+          SELECT operation_id, COUNT(*) AS calls, SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS failures
+          FROM spans GROUP BY operation_id
+        ),
+        ranked AS (
+          SELECT operation_id, duration_us,
+            ROW_NUMBER() OVER (PARTITION BY operation_id ORDER BY duration_us) AS position,
+            COUNT(*) OVER (PARTITION BY operation_id) AS total
+          FROM spans
+        )
+        SELECT tallies.operation_id AS "operationId", tallies.calls, tallies.failures,
+          (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (ranked.total + 1) / 2) AS "p50Us",
+          (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (95 * ranked.total + 99) / 100) AS "p95Us"
+        FROM tallies ORDER BY calls DESC, operation_id ASC LIMIT ${query.rows}`,
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const invocation = yield* CurrentInvocation
+      const rows = yield* totals({ sinceUs: input.since === undefined ? null : input.since * 1_000, rows: maxOperations }).pipe(
+        Effect.mapError(error => new TraceStoreError({ reason: `trace store query failed: ${error.message}` })),
+      )
+      const named = yield* Effect.forEach(rows, row =>
+        Effect.map(pluginFor(kernel, invocation, row.operationId), plugin => ({
+          operationId: row.operationId,
+          plugin,
+          calls: row.calls,
+          failures: row.failures,
+          failureRate: row.calls === 0 ? 0 : row.failures / row.calls,
+          p50Ms: toMs(row.p50Us),
+          p95Ms: toMs(row.p95Us),
+        })),
+      )
+      const narrowed = input.plugin === undefined ? named : named.filter(row => row.plugin === input.plugin)
+      return { operations: narrowed.slice(0, input.limit ?? 20) }
+    })
+  }
