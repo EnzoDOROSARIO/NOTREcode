@@ -66,6 +66,30 @@
       ]
     },
     {
+      "id": "draft-from-todos",
+      "title": "The todo list becomes a plan draft without starting anything",
+      "summary": "plans.fromTodos reads the thread’s todo list as a plan draft: one step per open todo, in order, each with the recorded-check condition; a completed todo is left out. The draft is the `plan` plans.start takes, so drafting spends nothing and starting stays the caller’s decision. A thread with no open todo is refused with the two ways forward.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["plans.fromTodos"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/from-todos.test.ts",
+          "test": "turns three open todos into three steps, in the order they were written"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/from-todos.test.ts",
+          "test": "hands up a draft plans.start accepts, so drafting spends nothing and starting stays the caller’s call"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/from-todos.test.ts",
+          "test": "refuses a thread with no open todo, naming the two ways forward"
+        }
+      ]
+    },
+    {
       "id": "stop-and-resume",
       "title": "Pause, extend and cancel a plan that is not moving",
       "summary": "plans.pause stops a plan at its next activity boundary and plans.resume continues it from its journal; only a person may resume, and the same holds for approving a gate. plans.extend adds rounds to the step parked at its cap, naming the justification, and plans.cancel settles the plan with the reason the caller gave.",
