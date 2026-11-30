@@ -32,9 +32,11 @@ export type BuiltFile = BuiltAsset | BuiltChunk
  * test can read what would ship without touching `dist/`.
  *
  * "Production" is pinned for the build's own run: Vite decides `isProduction` from `process.env.NODE_ENV` (it ignores
- * `mode` for it), and a test runner sets that to `test`. Under Vitest the build kept Foldkit's dev-only styles in the
- * vendor chunk (measured +735 B gz of initial), so the budget test measured a bundle no one downloads. The script, the
- * budget test and the CLI's embedded assets now measure the same artifact, whichever process runs the build.
+ * `mode` for it), and a test runner sets that to `test`. A build under `test` is not the artifact anyone downloads, and
+ * it is bigger rather than smaller: measured 2026-11-30 on this commit, the chunk text is 3 406 325 B against
+ * 3 235 106 B in one extra chunk, because xstate picks its `development` build and `@effect/ui-devtools` stays in the
+ * graph — which `test/bundle-budget.test.ts` fails on. The script, the budget test and the CLI's embedded assets now
+ * measure the same artifact, whichever process runs the build.
  */
 export const buildWeb = Effect.fn('web build')(function* (options: { readonly write: boolean }) {
   const config = webViteConfig({ root: packageDirectory })
