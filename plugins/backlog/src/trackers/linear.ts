@@ -39,24 +39,29 @@ const UpdateData = Schema.Struct({ issueUpdate: Schema.Struct({ success: Schema.
 const envelope = <S extends Schema.Top>(data: S) =>
   Schema.Struct({ data: Schema.optionalKey(Schema.NullOr(data)), errors: Schema.optionalKey(Schema.Array(Schema.Struct({ message: Schema.String }))) })
 
-const issuesQuery = `query Issues($team: String!) {
+/**
+ * The four documents this tracker sends, exported as they are written so a test validates them against Linear's own SDL
+ * (`test/linear-schema.test.ts`) instead of against a copy of them.
+ */
+export const linearIssuesQuery = `query Issues($team: String!) {
   issues(first: 250, filter: { team: { key: { eq: $team } } }) {
     nodes { identifier url title description updatedAt state { type } labels { nodes { name } }
       comments { nodes { id body createdAt user { name } } } }
   }
 }`
-const statesQuery = `query States($id: String!) { issue(id: $id) { id team { states { nodes { id type } } } } }`
-const commentMutation = `mutation Comment($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { comment { id } } }`
-const updateMutation = `mutation Update($id: String!, $stateId: String!) { issueUpdate(id: $id, input: { stateId: $stateId }) { success } }`
+export const linearStatesQuery = `query States($id: String!) { issue(id: $id) { id team { states { nodes { id type } } } } }`
+export const linearCommentMutation = `mutation Comment($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { comment { id } } }`
+export const linearUpdateMutation = `mutation Update($id: String!, $stateId: String!) { issueUpdate(id: $id, input: { stateId: $stateId }) { success } }`
 
-const closedTypes: ReadonlySet<string> = new Set(['completed', 'canceled'])
+/** The `WorkflowState.type` values a reader calls done; the schema documents the full set on the field itself. */
+export const linearClosedStateTypes: ReadonlySet<string> = new Set(['completed', 'canceled'])
 
 const toIssue = (issue: typeof LinearIssue.Type): TrackerIssue => ({
   key: issue.identifier,
   url: issue.url,
   title: issue.title,
   body: issue.description ?? '',
-  state: closedTypes.has(issue.state.type) ? 'closed' : 'open',
+  state: linearClosedStateTypes.has(issue.state.type) ? 'closed' : 'open',
   labels: issue.labels.nodes.map(label => label.name),
   version: issue.updatedAt,
   comments: issue.comments.nodes.map(comment => ({
@@ -114,7 +119,7 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
 
     const fetch = (source: TrackerSource) =>
       Effect.gen(function* () {
-        const data = yield* call(source, issuesQuery, { team: yield* teamOf(source) }, IssuesData)
+        const data = yield* call(source, linearIssuesQuery, { team: yield* teamOf(source) }, IssuesData)
         const labels = source.labels ?? []
         return {
           issues: data.issues.nodes.filter(issue => labels.every(label => issue.labels.nodes.some(each => each.name === label))).map(toIssue),
@@ -124,10 +129,10 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
     const push = (source: TrackerSource, key: string, change: TrackerChange) =>
       Effect.gen(function* () {
         if (change._tag === 'Comment') {
-          const data = yield* call(source, commentMutation, { issueId: key, body: change.body }, CommentData)
+          const data = yield* call(source, linearCommentMutation, { issueId: key, body: change.body }, CommentData)
           return { externalId: data.commentCreate.comment.id }
         }
-        const states = yield* call(source, statesQuery, { id: key }, StatesData)
+        const states = yield* call(source, linearStatesQuery, { id: key }, StatesData)
         const wanted = change.state === 'closed' ? ['completed'] : ['unstarted', 'started', 'backlog']
         const target = states.issue.team.states.nodes.find(state => wanted.includes(state.type))
         if (target === undefined)
@@ -136,8 +141,8 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
             message: `the team has no ${wanted.join('/')} state`,
             hint: 'add a workflow state of that type to the Linear team',
           })
-        if (change.comment !== null) yield* call(source, commentMutation, { issueId: key, body: change.comment }, CommentData)
-        const update = yield* call(source, updateMutation, { id: states.issue.id, stateId: target.id }, UpdateData)
+        if (change.comment !== null) yield* call(source, linearCommentMutation, { issueId: key, body: change.comment }, CommentData)
+        const update = yield* call(source, linearUpdateMutation, { id: states.issue.id, stateId: target.id }, UpdateData)
         // `success: false` is Linear refusing the transition (permissions, a workflow rule): not a push.
         if (!update.issueUpdate.success)
           return yield* new TrackerFailure({
