@@ -446,7 +446,9 @@ export const pluginSource = triggerSource({
           Stream.map((event): SourceEvent => {
             const named = outcomePlugins(event.outcome)
             return {
-              key: `plugin:${event.seq}`,
+              // A process numbers its outcomes from 0 again, so the sequence alone names nothing across a restart: the
+              // history entry and generation it names are what stay unique.
+              key: `plugin:${event.outcome.entry ?? '-'}:${event.outcome.generation ?? '-'}:${event.seq}`,
               subject: named.length === 1 ? `plugin:${named[0]}` : null,
               summary: pluginSummary(event.outcome),
               data: {
