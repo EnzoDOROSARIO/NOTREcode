@@ -37,14 +37,27 @@ export interface Placement {
 /** Vibe sessions die with ENOSPC, so a host under this much free disk counts as full (launch-pending.sh, 2026-11-29). */
 const minimumFreeDisk = 8 * 1024 ** 3
 
+const diskIndex = (readings: NonNullable<PlacementInput['freeDisk']>): ReadonlyMap<string, number | null> => {
+  const disk = new Map<string, number | null>()
+  for (const reading of readings) {
+    const earlier = disk.get(reading.host)
+    if (!Number.isFinite(reading.bytes) || reading.bytes < 0 || earlier === null || (earlier !== undefined && earlier !== reading.bytes)) {
+      disk.set(reading.host, null)
+    } else {
+      disk.set(reading.host, reading.bytes)
+    }
+  }
+  return disk
+}
+
 /**
  * A supplied reading list means every host must carry one: a probe that failed for one host is a host that may be full, and
  * treating a missing measurement as unlimited space is how a session lands on the disk that just ran out.
  */
-const hasDiskRoom = (readings: PlacementInput['freeDisk'], host: string): boolean => {
-  if (readings === undefined) return true
-  const bytes = readings.find(reading => reading.host === host)?.bytes
-  return bytes !== undefined && Number.isFinite(bytes) && bytes >= minimumFreeDisk
+const hasDiskRoom = (disk: ReadonlyMap<string, number | null> | undefined, host: string): boolean => {
+  if (disk === undefined) return true
+  const bytes = disk.get(host)
+  return bytes !== undefined && bytes !== null && bytes >= minimumFreeDisk
 }
 
 export const place = (input: PlacementInput): Placement => {
@@ -82,10 +95,11 @@ export const place = (input: PlacementInput): Placement => {
   // An invalid reading leaves no room to trust, so that host carries no capacity at all rather than a guessed one.
   const remaining = new Map(eligible.map(host => [host.name, invalidCounts.includes(host.name) ? 0 : host.sessions - activeOf(host.name)]))
   const assignments: Array<string> = []
+  const disk = input.freeDisk === undefined ? undefined : diskIndex(input.freeDisk)
 
   for (let index = 0; index < need; index += 1) {
     const candidate = eligible
-      .filter(host => (remaining.get(host.name) ?? 0) > 0 && hasDiskRoom(input.freeDisk, host.name))
+      .filter(host => (remaining.get(host.name) ?? 0) > 0 && hasDiskRoom(disk, host.name))
       .sort((left, right) => {
         const byRoom = (remaining.get(right.name) ?? 0) - (remaining.get(left.name) ?? 0)
         if (byRoom !== 0) return byRoom
