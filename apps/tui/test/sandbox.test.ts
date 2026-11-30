@@ -57,11 +57,17 @@ describe('the TUI scene picker', () => {
 
   it('leaves out a screen this connection refuses to open, so no row opens nothing', () => {
     // A scene opens its screen by that screen's slash command; /portals answers one only while a thread is open, and no
-    // scene picks a thread, so the picker must not offer its rows.
+    // scene picks a thread, so the picker must not offer its rows. /elsewhere opens only while the connection offers
+    // runs.elsewhere, and this one offers no tools.
     const noThread = { channel: 'local', selected: null, tools: null } as const
     assert.deepStrictEqual(
       Sandbox.openable(ScreenRegistry.core, noThread).map(screen => screen.id),
-      ScreenRegistry.core.filter(screen => screen.id !== 'portals').map(screen => screen.id),
+      ScreenRegistry.core.filter(screen => screen.id !== 'portals' && screen.id !== 'elsewhere').map(screen => screen.id),
+    )
+    assert.include(
+      Sandbox.openable(ScreenRegistry.core, { ...noThread, tools: [{ operation: 'runs.elsewhere' }] }).map(screen => screen.id),
+      'elsewhere',
+      'with runs.elsewhere offered the screen can open, so it is offered',
     )
     assert.include(
       Sandbox.openable(ScreenRegistry.core, { ...noThread, selected: 't1' }).map(screen => screen.id),
@@ -146,7 +152,7 @@ describe('the terminal scene browser', () => {
 
         // The first frame is the whole list: every screen, with the Health scenes under it and the first one selected.
         const first = yield* nextPicker(pickers)
-        assert.include(first, 'maocode TUI scenes · 9 screens · ')
+        assert.include(first, 'maocode TUI scenes · 8 screens · ')
         assert.include(first, '› health-empty', 'the first scene starts selected')
 
         // Three rows down: health-empty, loading, error, then populated. The arrows move scene rows, never screens.
@@ -176,7 +182,7 @@ describe('the terminal scene browser', () => {
         // Esc closes the screen; the picker takes the terminal back and draws the same list, still on that scene.
         yield* Queue.offerAll(chunks, ['\u001b'])
         const back = yield* nextPicker(pickers)
-        assert.include(back, 'maocode TUI scenes · 9 screens · ')
+        assert.include(back, 'maocode TUI scenes · 8 screens · ')
         assert.include(back, '› health-populated', 'the picker kept the selection across the preview')
 
         yield* Queue.offerAll(chunks, ['q'])
