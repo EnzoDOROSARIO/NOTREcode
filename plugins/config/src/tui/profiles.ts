@@ -23,6 +23,22 @@ const UseOutput = Schema.Struct({
   hint: Schema.String,
 })
 
+/** `profiles.diff`: what one profile changes against the defaults, or against another profile (`against`). */
+const Diff = Schema.Struct({
+  name: Schema.String,
+  against: Schema.NullOr(Schema.String),
+  rows: Schema.Array(
+    Schema.Struct({
+      key: Schema.String,
+      value: Schema.Json,
+      /** The value it replaces: the setting's default, or what `against` gives. */
+      base: Schema.Json,
+      baseSource: Schema.Literals(['default', 'installation', 'profile', 'project', 'thread', 'env']),
+    }),
+  ),
+  count: Schema.Int,
+})
+
 const RowKey = Schema.Struct({ profile: Schema.String })
 
 const profileOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).profile
@@ -48,10 +64,29 @@ const useText = (output: Schema.Json): string => {
   return [changed, result.hint].join('\n')
 }
 
+/** A setting's value in one line: a scalar reads as itself, a list or an object as its JSON. */
+const valueText = (value: Schema.Json): string => {
+  const text = typeof value === 'string' ? value : JSON.stringify(value)
+  return text === undefined ? 'null' : text
+}
+
 /**
- * Settings › Profile for a terminal: the profile in effect here and where it came from, one key to switch to another
- * (`u`, applied live — an enabled or disabled plugin appears without restarting the TUI) and one to go back to the
- * defaults (`d`). The screen is the palette's "Open Profiles" row and `/profiles`.
+ * What the preview answered, one line per setting the profile changes: the key, its new value, and the value and source
+ * it replaces. A profile that changes nothing says so, in as many words.
+ */
+const diffText = (output: Schema.Json): string => {
+  const diff = ScreenSpecs.decode(Diff, output)
+  const base = diff.against === null ? 'the defaults' : diff.against
+  const head =
+    diff.count === 0 ? `${diff.name} against ${base}: no changes` : `${diff.name} against ${base}: ${diff.count} setting${diff.count === 1 ? '' : 's'}`
+  return [head, ...diff.rows.map(row => `  ${row.key} = ${valueText(row.value)}  [was ${valueText(row.base)} · ${row.baseSource}]`)].join('\n')
+}
+
+/**
+ * Settings › Profile for a terminal: the profile in effect here and where it came from, Enter to see what the highlighted
+ * one changes before switching to it (`profiles.diff`, read-only), one key to switch to another (`u`, applied live — an
+ * enabled or disabled plugin appears without restarting the TUI) and one to go back to the defaults (`d`). The screen is
+ * the palette's "Open Profiles" row and `/profiles`.
  */
 const profilesScreen: ScreenSpec = {
   id: 'profiles',
@@ -60,6 +95,15 @@ const profilesScreen: ScreenSpec = {
   load: { operation: 'profiles.list', input: () => ({}) },
   rows,
   actions: [
+    {
+      key: 'return',
+      label: 'Preview',
+      operation: 'profiles.diff',
+      input: row => ({ name: profileOf(row) }),
+      confirm: false,
+      after: 'result',
+      format: diffText,
+    },
     {
       key: 'u',
       label: 'Use',
