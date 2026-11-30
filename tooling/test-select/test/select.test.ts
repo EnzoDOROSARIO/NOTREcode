@@ -1,0 +1,173 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { afterAll, beforeAll, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
+import { expect } from 'vitest'
+import { Gates } from '../../land/gates.ts'
+import { select } from '../select.ts'
+
+/**
+ * `select.ts` answers "which test files must run" from Vitest's own record of what each file loaded
+ * (`experimental.recordDependencies`), and refuses that answer when the record cannot carry it: a toolchain file, a file
+ * added or deleted, or no record at all.
+ *
+ * Real processes, because that is the tool's contract: `jj diff` names what changed, and `vitest list` answers from the
+ * records in the fixture's own `node_modules/.vitest`. One scratch jj repository for the whole file — the recording run
+ * is a Vitest child this file pays once — and each case opens a new jj change, so its diff is only its own edit.
+ */
+
+const repo = new URL('../../../', import.meta.url).pathname
+
+/** The fixture's manifest, and the toolchain edit a later case makes to it. */
+const manifest = `${JSON.stringify({ name: 'test-select-fixture', private: true, type: 'module' }, undefined, 2)}\n`
+const editedManifest = manifest.replace('"type": "module"', '"type": "module", "scripts": {}')
+
+/** One `unit` project whose records land inside the fixture, never in this checkout's own cache. */
+const config = `import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  cacheDir: 'node_modules/.vitest',
+  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', include: ['*.test.ts'] } }] },
+})
+`
+
+/** Two modules with one test file each, so a selection is one file or neither. The value the module returns changes
+ * between cases while the test stays green: only what a file loaded decides the selection, never what it returns. */
+const moduleFile = (name: string, value: number) => `export const ${name} = (): number => ${value}\n`
+const testFile = (name: string) =>
+  `import { expect, it } from 'vitest'\nimport { ${name} } from './${name}.ts'\n\nit('${name}', () => {\n  expect(${name}()).toBeGreaterThan(0)\n})\n`
+
+interface Fixture {
+  readonly root: string
+  /** Write one file of the fixture project. */
+  readonly write: (relative: string, contents: string) => Effect.Effect<void>
+  /** Open a new jj change, so the next edits are the only diff the selection sees. */
+  readonly next: Effect.Effect<void>
+  /** The recording run: the whole `unit` project, which writes what every file loaded. */
+  readonly record: Effect.Effect<void>
+}
+
+const build = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectory({ prefix: 'test-select-' })
+  const write = (relative: string, contents: string) =>
+    Effect.gen(function* () {
+      const target = path.join(root, relative)
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+      yield* fs.writeFileString(target, contents)
+    })
+  // jj reads `JJ_CONFIG` in place of the user's own files: a scratch repository needs no identity from this machine.
+  yield* write('jj-config.toml', 'user.name = "Test Select"\nuser.email = "test-select@example.invalid"\n')
+  const env = { JJ_CONFIG: path.join(root, 'jj-config.toml') }
+  const jj = (args: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const result = yield* Gates.runCommand({ command: 'jj', args, cwd: root, env, timeout: '30 seconds' })
+      expect(result.code, `jj ${args.join(' ')}: ${result.stdout}${result.stderr}`).toBe(0)
+    })
+  yield* write('.gitignore', 'node_modules/\njj-config.toml\n')
+  yield* write('package.json', manifest)
+  yield* write('vitest.config.ts', config)
+  yield* write('a.ts', moduleFile('a', 1))
+  yield* write('b.ts', moduleFile('b', 2))
+  yield* write('a.test.ts', testFile('a'))
+  yield* write('b.test.ts', testFile('b'))
+  // The fixture resolves `vitest` through its own `node_modules`, so the records it writes stay inside the fixture.
+  yield* fs.makeDirectory(path.join(root, 'node_modules'), { recursive: true })
+  yield* fs.symlink(path.join(repo, 'node_modules/vitest'), path.join(root, 'node_modules/vitest'))
+  yield* jj(['git', 'init'])
+  yield* jj(['describe', '-m', 'base'])
+  const next = jj(['new'])
+  const record = Effect.gen(function* () {
+    const result = yield* Gates.runCommand({
+      command: 'node',
+      args: [path.join(repo, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit'],
+      cwd: root,
+      env: { ...env, CI: '1', NO_COLOR: '1' },
+      timeout: '120 seconds',
+    })
+    expect(result.code, `the recording run: ${result.stdout}${result.stderr}`).toBe(0)
+  })
+  return { root, write, next, record } satisfies Fixture
+})
+
+let fixture: Fixture
+
+beforeAll(
+  () =>
+    Effect.runPromise(build.pipe(Effect.provide(NodeServices.layer))).then(built => {
+      fixture = built
+    }),
+  60_000,
+)
+
+afterAll(() =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      yield* Effect.ignore(fs.remove(fixture.root, { recursive: true, force: true }))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+)
+
+/** The tool's own answer, in this file's scratch repository. */
+const selection = (base = '@-') => select({ base, cwd: fixture.root })
+
+describe('test selection', () => {
+  it.live(
+    'runs the whole unit project when no record exists, because nothing can answer for it',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.write('a.ts', moduleFile('a', 7))
+        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'no-record', paths: [] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'answers from the record: an edit to one module selects only the test file that loaded it',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.record
+        yield* fixture.next
+        yield* fixture.write('b.ts', moduleFile('b', 3))
+        expect(yield* selection()).toStrictEqual({ _tag: 'Selected', files: ['b.test.ts'], recorded: 1, unrecorded: [] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'refuses the record when the change touches the toolchain that decides which files run',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.write('package.json', editedManifest)
+        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['package.json'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'refuses the record when the change adds a file that no record can name',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.write('c.ts', moduleFile('c', 3))
+        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'added', paths: ['c.ts'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'refuses the record when the change deletes a file',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.next
+        yield* fs.remove(path.join(fixture.root, 'a.ts'))
+        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'deleted', paths: ['a.ts'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})
