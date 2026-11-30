@@ -187,7 +187,7 @@ describe('the traces and decisions screens', () => {
         assert.include(listed.text, '3 spans · 1.24 s · run run-1', 'a trace from a run names the run it drove')
         assert.include(listed.text, '· op threads.list')
         assert.include(listed.text, '1 span · 3.2 ms · no thread', 'a plain read is a row too')
-        assert.include(listed.text, '[s] Spans  [esc] close')
+        assert.include(listed.text, '[s] Spans  [/] filter  [esc] close')
         assert.notInclude(listed.text, 'secret', 'a row never carries a span payload')
         assert.deepStrictEqual(yield* Ref.get(calls), [{ operation: 'traces.list', input: { limit: 50 } }])
         yield* snapshot('traces', listed)
