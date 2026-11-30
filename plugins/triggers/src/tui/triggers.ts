@@ -34,7 +34,13 @@ const Fired = Schema.Struct({
 /** What a row carries: the trigger its keys act on, and whether it is on already. */
 const Row = Schema.Struct({ id: Schema.String, name: Schema.String, enabled: Schema.Boolean })
 
-const rowOf = (row: ScreenRow) => ScreenSpecs.decode(Row, row.data)
+/** The row a fresh installation lists instead of an empty screen carries no trigger, so no key can act on it. */
+const NO_TRIGGER = 'there is no trigger here yet: `mao triggers create <name>` names one'
+
+const rowOf = (row: ScreenRow) => {
+  if (row.key === 'empty') throw new Error(NO_TRIGGER)
+  return ScreenSpecs.decode(Row, row.data)
+}
 
 /** `now`, `4m ago`, `3h ago`: the screen is about what just happened, so it says how long ago and not a wall clock. */
 const ago = (at: number): string => {
