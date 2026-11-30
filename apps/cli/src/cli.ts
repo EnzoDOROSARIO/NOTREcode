@@ -1376,7 +1376,14 @@ const replCommand = (options: {
       )
     const thin = yield* Effect.flatMap(
       Effect.promise(() => import('./shared-server/thin-repl.ts')),
-      module => module.runThinRepl(options),
+      module =>
+        module.runThinRepl({
+          repl: options,
+          inProcess: Effect.flatMap(
+            Effect.promise(() => import('./commands/repl.ts')),
+            repl => repl.inProcessRepl,
+          ).pipe(Effect.mapError(cliErrors.renderError)),
+        }),
     ).pipe(Effect.mapError(cliErrors.renderError))
     if (thin) return
     return yield* run(
