@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts'
-import { scratch } from './harness.ts'
+import { recordOutput, scratch } from './harness.ts'
 
 /**
  * plans/17 SEC3: `mao serve install` writes a launchd agent on macOS, and nothing ever made launchd start one. The unit
@@ -12,12 +13,14 @@ import { scratch } from './harness.ts'
  * label unique to this run in the caller's own `gui/$UID` domain, on a scratch home and an ephemeral port, then booted
  * out and checked gone.
  *
- * This is the parser lane: it runs on any macOS and proves the escaping, so a wrong `&` is red without a machine whose
- * launchd may register an agent. It never writes to `~/Library/LaunchAgents`, and it names neither the production label
- * nor the default port: the fixture replaces only the plist `Label`.
+ * Two lanes, because they answer different questions: the parser lane runs on any macOS and proves the escaping, so a
+ * wrong `&` is red everywhere; the service lane needs a machine whose launchd may register an agent, so it is opt-in and
+ * reports the `/health` answer and the cleanup as its own evidence. Neither writes to `~/Library/LaunchAgents`, and no
+ * lane names the production label or the default port: the fixture replaces only the plist `Label`.
  */
 
 const darwin = globalThis.process.platform === 'darwin'
+const optedIn = globalThis.process.env.MAOCODE_SERVE_INSTALL_LIVE === '1'
 
 /** One finished command: what it wrote and how it exited; a command the platform cannot spawn is exit 1 with its message. */
 const run = (command: string, args: ReadonlyArray<string>, cwd: string) =>
@@ -84,6 +87,39 @@ const escapeProof = (input: { readonly file: string; readonly text: string; read
     return { accepted: accepted.stdout.trim(), rejected: `${rejected.stderr}${rejected.stdout}`.trim().split('\n')[0] ?? '', plist }
   })
 
+/** Waits for a probe to hold, polling a signal (a file line, a registration) rather than sleeping a fixed time. */
+const waitFor = <R>(probe: Effect.Effect<boolean, never, R>, attempts: number) =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      if (yield* probe) return true
+      yield* Effect.sleep('250 millis')
+    }
+    return false
+  })
+
+/** The `http://127.0.0.1:<port>` line `mao serve` prints once it is bound; launchd redirects it into the agent's log. */
+const boundAddress = (logFile: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    for (let attempt = 0; attempt < 160; attempt += 1) {
+      if (yield* fs.exists(logFile)) {
+        const written = yield* fs.readFileString(logFile)
+        const line = /^http:\/\/127\.0\.0\.1:\d+$/mu.exec(written)?.[0]
+        if (line !== undefined) return Option.some(line)
+      }
+      yield* Effect.sleep('250 millis')
+    }
+    return Option.none<string>()
+  })
+
+/** `GET <url>`: the status and body a caller would see, as a failure when the connection is refused. */
+const get = (url: string) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const response = yield* client.execute(HttpClientRequest.get(url))
+    return { status: response.status, body: yield* response.text }
+  }).pipe(Effect.provide(FetchHttpClient.layer))
+
 describe.skipIf(!darwin)('mao serve install: the launchd agent', () => {
   it.live(
     'parses under plutil and gives back the argv it was generated from, with spaces and & intact',
@@ -125,5 +161,117 @@ describe.skipIf(!darwin)('mao serve install: the launchd agent', () => {
       ),
     // Two `plutil` runs on a file this test wrote; a loaded machine is the only reason it would need more than a second.
     30_000,
+  )
+
+  it.live.skipIf(!optedIn)(
+    'starts under a unique label in the caller’s own launchd domain, answers /health and boots out',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = path.resolve(import.meta.dirname, '..', '..', '..')
+          const entry = path.join(project, 'apps', 'cli', 'src', 'main.ts')
+          // The same two characters, now in front of a real binary: a symlink to this process's own Node keeps the agent
+          // runnable from a path with a space and `&` (launchd starts it with no PATH of the caller's).
+          const space = path.join(dirs.root, 'mao proof & co')
+          const bin = path.join(space, 'bin')
+          const home = path.join(space, 'home & data')
+          const working = path.join(space, 'project & notes')
+          yield* fs.makeDirectory(bin, { recursive: true })
+          yield* fs.makeDirectory(home, { recursive: true })
+          yield* fs.makeDirectory(working, { recursive: true })
+          const executable = path.join(bin, 'node copy')
+          yield* fs.symlink(globalThis.process.execPath, executable)
+
+          const label = uniqueLabel()
+          const command: ServiceCommand = { executable, args: [entry, 'serve', '--port', '0'] }
+          const text = agentFor({ command, home, workingDirectory: working, host: '127.0.0.1', port: 0 }, label)
+          const file = path.join(dirs.root, `${label}.plist`)
+          yield* fs.writeFileString(file, text)
+          const proof = yield* escapeProof({ file, text, command, cwd: dirs.root })
+
+          const uid = (yield* run('id', ['-u'], dirs.root)).stdout.trim()
+          const domain = `gui/${uid}`
+          // Never leave a registration behind, even when an assertion below fails.
+          yield* Effect.addFinalizer(() => run('launchctl', ['bootout', `${domain}/${label}`], dirs.root).pipe(Effect.ignore))
+          yield* Effect.addFinalizer(() => run('launchctl', ['bootout', domain, file], dirs.root).pipe(Effect.ignore))
+
+          const bootstrapped = yield* run('launchctl', ['bootstrap', domain, file], dirs.root)
+          assert.strictEqual(bootstrapped.exitCode, 0, `launchctl bootstrap refused the generated agent: ${bootstrapped.stderr}`)
+
+          const registered = yield* waitFor(run('launchctl', ['print', `${domain}/${label}`], dirs.root).pipe(Effect.map(result => result.exitCode === 0)), 40)
+          assert.isTrue(registered, `launchd never registered ${label}`)
+
+          const logFile = path.join(home, 'logs', 'serve.log')
+          const address = yield* boundAddress(logFile)
+          assert.isTrue(Option.isSome(address), `the agent never printed a bound address; its log at ${logFile} holds what it said`)
+          const url = Option.getOrThrow(address)
+          const port = new URL(url).port
+
+          const health = yield* waitFor(
+            get(`${url}/health`).pipe(
+              Effect.map(answer => answer.status === 200),
+              Effect.orElseSucceed(() => false),
+            ),
+            80,
+          )
+          assert.isTrue(health, `${url}/health never answered 200 under launchd`)
+          const answer = yield* get(`${url}/health`)
+          assert.strictEqual(answer.status, 200)
+          assert.strictEqual(answer.body, '{"status":"ok"}')
+
+          const bootedOut = yield* run('launchctl', ['bootout', `${domain}/${label}`], dirs.root)
+          assert.strictEqual(bootedOut.exitCode, 0, `launchctl bootout answered ${bootedOut.exitCode}: ${bootedOut.stderr}`)
+          const unregistered = yield* waitFor(
+            run('launchctl', ['print', `${domain}/${label}`], dirs.root).pipe(Effect.map(result => result.exitCode !== 0)),
+            40,
+          )
+          assert.isTrue(unregistered, `${label} is still registered after bootout`)
+          const gone = yield* waitFor(
+            get(`${url}/health`).pipe(
+              Effect.as(false),
+              Effect.orElseSucceed(() => true),
+            ),
+            40,
+          )
+          assert.isTrue(gone, `${url}/health still answers after bootout: the agent outlived its label`)
+
+          yield* recordOutput({
+            name: 'serve-install-launchd',
+            command: 'MAOCODE_SERVE_INSTALL_LIVE=1 pnpm exec vitest run apps/cli/test/serve-install-launchd.system.test.ts',
+            text: [
+              `launchd agent for ${command.executable}`,
+              `argv: ${String(proof.plist.ProgramArguments.length)} arguments, spaces and & included`,
+              `plutil -lint: ${proof.accepted}`,
+              'plutil -convert json: ProgramArguments round-trips to the argv it was generated from',
+              `one unescaped &amp; → &: ${proof.rejected}`,
+              `launchctl bootstrap ${domain} <plist>: exit 0`,
+              `launchctl print ${domain}/<label>: registered`,
+              `GET ${url}/health: 200 ${answer.body}`,
+              `launchctl bootout ${domain}/<label>: exit 0`,
+              `launchctl print ${domain}/<label>: not found`,
+              `GET ${url}/health: connection refused`,
+              '',
+              '# The label is unique to this run and lives in the caller’s own gui/$UID domain: no line here names the',
+              '# production label, the default port, or the owner’s LaunchAgents directory. The scratch home is removed with',
+              '# the run, so a stale plutil or launchctl state is not what a later refresh records.',
+              '# Only the opt-in lane writes this file: refresh it with MAOCODE_SERVE_INSTALL_LIVE=1 MAOCODE_SCREENSHOTS=1.',
+              '',
+            ].join('\n'),
+            replace: [
+              [dirs.root, '<scratch>'],
+              [file, '<plist>'],
+              [label, '<label>'],
+              [uid, '<uid>'],
+              [port, '<port>'],
+            ],
+          })
+        }).pipe(Effect.provide(NodeServices.layer), Effect.orDie),
+      ),
+    // A serve boot from source under launchd (Node starts `main.ts`), the migrations on a fresh home and two bootout
+    // polls; 40 attempts of 250 ms on each signal is the ceiling, not the expectation.
+    120_000,
   )
 })
