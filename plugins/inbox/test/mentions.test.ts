@@ -56,4 +56,35 @@ describe('mentions', () => {
       }
     }),
   )
+
+  it.effect('a token with no exact id pins the first display-name collision, so one text never fans out', () =>
+    Effect.sync(() => {
+      const candidates = [
+        { id: 'alice-a', kind: 'human' as const, name: 'Alice' },
+        { id: 'alice-b', kind: 'human' as const, name: 'alice' },
+      ]
+      assert.deepStrictEqual(
+        resolveMentions({ text: '@alice', candidates }).map(entry => entry.id),
+        ['alice-a'],
+      )
+      assert.deepStrictEqual(
+        resolveMentions({ text: '@ALICE', candidates }).map(entry => entry.id),
+        ['alice-a'],
+      )
+    }),
+  )
+
+  it.effect('keeps the order of distinct mentions and deduplicates the same participant twice', () =>
+    Effect.sync(() => {
+      const candidates = [
+        { id: 'alice-b', kind: 'human' as const, name: 'alice' },
+        { id: 'alice', kind: 'agent' as const },
+        { id: 'bob', kind: 'human' as const, name: 'Bob' },
+      ]
+      assert.deepStrictEqual(
+        resolveMentions({ text: '@bob @alice @alice-B @bob @Alice', candidates }).map(entry => entry.id),
+        ['bob', 'alice', 'alice-b'],
+      )
+    }),
+  )
 })
