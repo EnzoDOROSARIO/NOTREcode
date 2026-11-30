@@ -17,7 +17,7 @@ const remedies = new Map([
   // transport lost
   ['TransportError', 'the connection dropped; retry when the dot turns green'],
   ['Disconnected', 'the connection dropped; retry when the dot turns green'],
-  ['Unauthenticated', 'the session ended — sign in again from Settings › Accounts'],
+  ['Unauthenticated', 'the session ended — open a fresh link from `mao web login` on the host'],
   // run gone
   ['RunNotFound', 'send a new message, or ⌘K › Traces to see how it ended'],
   // model missing
