@@ -6,56 +6,41 @@ import * as NodeStdio from '@effect/platform-node/NodeStdio'
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { Host } from '@maocode/host'
 import type { Connection } from '@maocode/sdk/client'
-import { Console, Deferred, Effect, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
+import { Console, Deferred, Effect, Layer, Stdio, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { mouseEnabled, parseArguments, type TuiArguments, usage } from './arguments.ts'
 import { FirstFrame } from './app/first-frame.ts'
 import type { Model } from './app/model.ts'
 import type { Frame } from './app/view.ts'
 import { processInput } from './input/stdin.ts'
+import { lazyConnection } from './lazy-connection.ts'
 import { readMouseSetting } from './mouse-setting.ts'
+import { rememberFrames } from './remember-frames.ts'
 import { type HotCandidate } from './hot/swap.ts'
 import { hotSource } from './hot/vite-source.ts'
-
-/**
- * A connection whose target loads on the first call. The first frame draws before the runtime (or the socket) exists,
- * so startup feels instant; `@maocode/sdk`'s local runtime is imported only when it is used.
- */
-const lazyConnection = (channel: 'local' | 'remote', load: () => Promise<Connection>): Connection => {
-  const loaded = Effect.runSync(Effect.cached(Effect.promise(load)))
-  return {
-    channel,
-    participant: Effect.flatMap(loaded, connection => connection.participant),
-    invoke: (operation, input) => Effect.flatMap(loaded, connection => connection.invoke(operation, input)),
-    stream: (operation, input) => Stream.unwrap(Effect.map(loaded, connection => connection.stream(operation, input))),
-    invokeEncoded: (operationId, input) => Effect.flatMap(loaded, connection => connection.invokeEncoded(operationId, input)),
-    streamEncoded: (operationId, input) => Stream.unwrap(Effect.map(loaded, connection => connection.streamEncoded(operationId, input))),
-    close: Effect.flatMap(loaded, connection => connection.close),
-  }
-}
 
 const connectionFor = (options: TuiArguments): Connection => {
   const url = options.url
   if (url !== undefined)
-    return lazyConnection('remote', () =>
-      import('@maocode/sdk/client')
-        .then(sdk => sdk.connect(url, { token: options.token ?? '', client: { kind: 'tui', name: 'mao tui' } }))
-        .then(client => client.effect),
-    )
+    return lazyConnection({
+      channel: 'remote',
+      load: Effect.promise(() =>
+        import('@maocode/sdk/client')
+          .then(sdk => sdk.connect(url, { token: options.token ?? '', client: { kind: 'tui', name: 'mao tui' } }))
+          .then(client => client.effect),
+      ),
+    })
   const local: { home?: string; project?: string } = {}
   if (options.home !== undefined) local.home = options.home
   if (options.project !== undefined) local.project = options.project
   // The `config` built-in, so Settings › Profile is a palette row and switching applies live here too.
-  return lazyConnection('local', () => import('@maocode/sdk').then(sdk => sdk.localConnection({ ...local, config: true })))
+  return lazyConnection({ channel: 'local', load: Effect.promise(() => import('@maocode/sdk').then(sdk => sdk.localConnection({ ...local, config: true }))) })
 }
 
 const run = (options: TuiArguments, env: Readonly<Record<string, string | undefined>>) =>
   Effect.gen(function* () {
     const ready = yield* Deferred.make<void>()
     const timings: Record<string, number> = {}
-    // Held for `remember` below: the cache is written from the loop's frame callback, which carries no requirements.
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
     const setting = options.mouse === undefined ? yield* readMouseSetting({ home: options.home, env }) : undefined
     const mouse = mouseEnabled({ flag: options.mouse, setting, env })
     // The first frame comes from the file the previous session left: one file read, then a paint. Nothing has loaded a
@@ -71,28 +56,19 @@ const run = (options: TuiArguments, env: Readonly<Record<string, string | undefi
     // The loop, its screens and the transport load after that frame: nothing they carry is needed to draw it.
     const connection = connectionFor(options)
     const { runTui } = yield* Effect.promise(() => import('./runtime.ts'))
-    /** The thread list the cache holds now: what was last written, so the file is not rewritten on every frame. */
-    let remembered: string | undefined
+    const remember = yield* rememberFrames({ home: options.home, env })
     const base = {
       connection,
       color: options.color,
       mouse,
       input: processInput,
-      onFrame: (_frame: Frame, model: Model) =>
+      onFrame: (frame: Frame, model: Model) =>
         Effect.gen(function* () {
           timings['firstFrameMs'] ??= performance.now()
           if (model.connection === 'connecting') return
           timings['connectedMs'] ??= performance.now()
           yield* Deferred.succeed(ready, undefined)
-          // A connection that failed knows nothing about the threads: keeping the previous list beats erasing it.
-          if (model.connection === 'failed') return
-          const signature = model.threads.map(thread => `${thread.id}:${String(thread.updatedAt)}`).join(',')
-          if (signature === remembered) return
-          remembered = signature
-          yield* FirstFrame.remember({ home: options.home, env, threads: model.threads }).pipe(
-            Effect.provideService(FileSystem.FileSystem, fs),
-            Effect.provideService(Path.Path, path),
-          )
+          yield* remember(frame, model)
         }),
     }
     const draw = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot })

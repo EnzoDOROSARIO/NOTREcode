@@ -2,6 +2,8 @@ export { mouseEnabled, parseArguments, type Parsed, type TuiArguments, usage } f
 export { type HotCandidate } from './hot/swap.ts'
 export { hotSource } from './hot/vite-source.ts'
 export { kernelConnection } from './kernel-connection.ts'
+export { lazyConnection } from './lazy-connection.ts'
+export { rememberFrames } from './remember-frames.ts'
 export { runTui, type TuiOptions } from './runtime.ts'
 export { processInput } from './input/stdin.ts'
 export { type ColorDepth, detectColorDepth } from './render/style.ts'
