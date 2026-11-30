@@ -1362,6 +1362,305 @@
     ]
   },
   {
+    "plugin": "config",
+    "file": "plugins/config/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "config-empty",
+        "label": "Every setting is at its default",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "config.diff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [],
+                "count": 0
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1766000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "config-loading",
+        "label": "Reading what differs from the defaults",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1766000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "config-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "config.diff",
+            "reply": {
+              "ok": false,
+              "error": "ConfigStoreFailure: database is locked — check the SQLite file"
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1766000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "config-populated",
+        "label": "Two settings changed, from two layers, and one a project file sets to its default",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "config.diff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": [
+                  {
+                    "plugin": "approvals",
+                    "settings": [
+                      {
+                        "key": "approvals.mode",
+                        "value": "auto-edit",
+                        "default": "ask",
+                        "hasDefault": true,
+                        "source": "installation",
+                        "layers": [
+                          {
+                            "source": "default",
+                            "active": false,
+                            "value": "ask",
+                            "location": null
+                          },
+                          {
+                            "source": "installation",
+                            "active": true,
+                            "value": "auto-edit",
+                            "location": "~/.maocode/config.json"
+                          }
+                        ],
+                        "apply": "live"
+                      }
+                    ]
+                  },
+                  {
+                    "plugin": "tui",
+                    "settings": [
+                      {
+                        "key": "tui.mouse",
+                        "value": "false",
+                        "default": "true",
+                        "hasDefault": true,
+                        "source": "project",
+                        "layers": [
+                          {
+                            "source": "default",
+                            "active": false,
+                            "value": "true",
+                            "location": null
+                          },
+                          {
+                            "source": "project",
+                            "active": true,
+                            "value": "false",
+                            "location": "<project>/.maocode/config.json"
+                          }
+                        ],
+                        "apply": "live"
+                      }
+                    ]
+                  },
+                  {
+                    "plugin": "trust",
+                    "settings": [
+                      {
+                        "key": "trust.reaskOnChange",
+                        "value": "true",
+                        "default": "true",
+                        "hasDefault": true,
+                        "source": "project",
+                        "layers": [
+                          {
+                            "source": "default",
+                            "active": false,
+                            "value": "true",
+                            "location": null
+                          },
+                          {
+                            "source": "project",
+                            "active": true,
+                            "value": "true",
+                            "location": "<project>/.maocode/config.json"
+                          }
+                        ],
+                        "apply": "live"
+                      }
+                    ]
+                  }
+                ],
+                "count": 3
+              }
+            }
+          },
+          {
+            "operation": "config.search",
+            "reply": {
+              "ok": true,
+              "output": {
+                "hits": [
+                  {
+                    "setting": {
+                      "key": "approvals.mode",
+                      "plugin": "approvals",
+                      "value": "auto-edit",
+                      "source": "installation",
+                      "default": "ask",
+                      "hasDefault": true,
+                      "modified": true,
+                      "layers": [
+                        {
+                          "source": "default",
+                          "active": false,
+                          "value": "ask",
+                          "location": null
+                        },
+                        {
+                          "source": "installation",
+                          "active": true,
+                          "value": "auto-edit",
+                          "location": "~/.maocode/config.json"
+                        }
+                      ],
+                      "apply": "live",
+                      "scopes": ["installation", "project"],
+                      "secret": false,
+                      "description": "What the agent may change without asking",
+                      "note": null
+                    },
+                    "score": 3
+                  },
+                  {
+                    "setting": {
+                      "key": "tui.mouse",
+                      "plugin": "tui",
+                      "value": "false",
+                      "source": "project",
+                      "default": "true",
+                      "hasDefault": true,
+                      "modified": true,
+                      "layers": [
+                        {
+                          "source": "default",
+                          "active": false,
+                          "value": "true",
+                          "location": null
+                        },
+                        {
+                          "source": "project",
+                          "active": true,
+                          "value": "false",
+                          "location": "<project>/.maocode/config.json"
+                        }
+                      ],
+                      "apply": "live",
+                      "scopes": ["installation", "project"],
+                      "secret": false,
+                      "description": "Turn the mouse on for the terminal UI",
+                      "note": null
+                    },
+                    "score": 3
+                  },
+                  {
+                    "setting": {
+                      "key": "trust.reaskOnChange",
+                      "plugin": "trust",
+                      "value": "true",
+                      "source": "project",
+                      "default": "true",
+                      "hasDefault": true,
+                      "modified": true,
+                      "layers": [
+                        {
+                          "source": "default",
+                          "active": false,
+                          "value": "true",
+                          "location": null
+                        },
+                        {
+                          "source": "project",
+                          "active": true,
+                          "value": "true",
+                          "location": "<project>/.maocode/config.json"
+                        }
+                      ],
+                      "apply": "live",
+                      "scopes": ["installation", "project"],
+                      "secret": false,
+                      "description": "Ask again when a project’s files change",
+                      "note": null
+                    },
+                    "score": 3
+                  }
+                ],
+                "total": 3
+              }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "33333333-4444-5555-6666-777777777777",
+                "expiresAt": 1766000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "health",
     "file": "plugins/observability/ui/scenes.ts",
     "scenes": [
