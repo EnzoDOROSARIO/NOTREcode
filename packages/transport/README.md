@@ -59,6 +59,41 @@ yield * client.stream(threadsWatch, { project: 'p1' }).pipe(Stream.runForEach(re
 
 HTTP: `curl -X POST -H 'Authorization: Bearer <token>' -H 'x-correlation-id: …' -d '{"project":"p1"}' http://host/invoke/threads.list`. Status by `WireError` tag: `InvalidInput` 400, missing or refused token 401, `OperationDenied`/`ApprovalRequired`/not exposed 403, `ResolutionError` 404, `PlanDrift` 409, `OperationFailed` 422 (body carries the operation's encoded error). A server started with `health: true` answers `GET /health` with `{ "status": "ok" }` and no token: liveness only, no operation and no data.
 
+## Callers in other languages
+
+A caller written in any language needs two calls and no per-language wire format. `POST /invoke/operations.contracts`
+is the describe document (`mao ops describe <id>` prints the same one): for each operation its kind, JSON Schema draft
+2020-12 for its input, output and error, and a `fingerprint` — the first 16 hex characters of the SHA-256 of the
+canonical JSON of `{ id, kind, input, output[, error] }`. A caller rebuilds that hash from the schemas it was served, so
+it knows whether the contract it was written against still holds, and refuses a call that drifted **before sending it**
+(the server decodes with the operation's own Schema and never learns which contract the caller remembers).
+`POST /invoke/<operation id>` with `Authorization: Bearer <token>` then runs one unary operation.
+
+```sh
+curl -s -X POST -H 'Authorization: Bearer <token>' -d '{"ids":["threads.list"]}' http://127.0.0.1:7340/invoke/operations.contracts
+curl -s -X POST -H 'Authorization: Bearer <token>' -d '{}' http://127.0.0.1:7340/invoke/threads.list
+```
+
+```py
+# Standard library only: python3 -I fixtures/foreign/client.py --base-url http://127.0.0.1:7340
+import hashlib, json, urllib.request
+call = lambda path, body: json.load(urllib.request.urlopen(urllib.request.Request(
+    base_url + path, json.dumps(body).encode(), {"authorization": f"Bearer {token}",
+    "content-type": "application/json"}, method="POST")))
+contract = call("/invoke/operations.contracts", {"ids": ["threads.list"]})["operations"][0]
+fingerprint = lambda c: hashlib.sha256(json.dumps(
+    {k: c[k] for k in ("id", "kind", "input", "output")}, separators=(",", ":"), ensure_ascii=False
+).encode()).hexdigest()[:16]
+assert fingerprint(contract) == contract["fingerprint"]  # no drift: the call may be sent
+threads = call("/invoke/threads.list", {})
+```
+
+`test/foreign-http-caller.system.test.ts` runs `test/fixtures/foreign/client.py` this way against `mao serve --port 0`
+on a scratch installation: it rebuilds the fingerprint of two operations, reads its describe document over HTTP, calls
+`threads.list`, is refused `threads.create` with no token (401 `Unauthenticated`), and refuses a `threads.create` whose
+remembered fingerprint drifted — the thread list is unchanged afterwards, so neither write reached the server. Ported
+from `poc/interop/src/python/maocode_client.py`, which stays as the prototype.
+
 ## Protocol
 
 Client → server: `Hello { token, protocol?: { min, max } }`, `Invoke { id, operation, input, correlationId? }`, `Stream { id, operation, input, correlationId?, cursor?, credit? }`, `Credit { id, n }` (2), `Cancel { id }`.
