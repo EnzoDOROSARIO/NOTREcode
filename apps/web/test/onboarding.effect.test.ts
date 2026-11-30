@@ -393,4 +393,49 @@ describe('the first-run card', () => {
         .toExist()
     }),
   )
+
+  /**
+   * Golden rule 11: a step the card can run shows its form, and the form is the step — the terminal twin would only
+   * repeat it. `mao plugins configure models '{"accounts":[…]'` was printed under the API-key form and cut off mid-JSON.
+   * A step with no form left (done, unavailable, skipped) keeps its command: it is the one next step the card can give.
+   */
+  it.effect('scene: a step the card runs shows its form and no CLI line, and a step it cannot run keeps its command', () =>
+    Effect.gen(function* () {
+      const pending = report([
+        step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done', command: 'mao trust' }),
+        step({
+          plugin: 'harness',
+          id: 'default-model',
+          title: 'Pick a default model',
+          action: {
+            operation: 'config.set',
+            input: { key: 'agent-loop.defaultModel', value: '{{model}}' },
+            label: 'Use this model',
+            prompts: [{ key: 'model', label: 'Model', default: 'claude-haiku', choices: ['claude-haiku'] }],
+          },
+          command: 'mao config set agent-loop.defaultModel claude-haiku',
+        }),
+        step({
+          plugin: 'sessions',
+          id: 'import-recent',
+          title: 'Import your most recent sessions',
+          optional: true,
+          status: 'skipped',
+          command: 'mao sessions index && mao sessions import <id>',
+        }),
+      ])
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(pending) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
+        // The form is the step: its select, its button, and no command line under them.
+        .expect(inStep('harness/default-model', button('Use this model')))
+        .toExist()
+        .expect(inStep('harness/default-model', Locator.text('mao config set', { exact: false })))
+        .toBeAbsent()
+        // A step the card cannot run keeps the command that does the same from a terminal.
+        .click(button(/More \(optional\)/u))
+        .click(button('Import your most recent sessions'))
+        .expect(inStep('sessions/import-recent', Locator.text('mao sessions index', { exact: false })))
+        .toExist()
+    }),
+  )
 })

@@ -418,6 +418,13 @@ const featureLines = (model: Model, step: Step, h: H) => {
   ]
 }
 
+/**
+ * The card runs a pending step in place — its prompts and button, or the inline Accounts view — so the step is the form
+ * and the terminal command would only repeat it (`mao plugins configure models '{"accounts":…}'` was cut off there).
+ * A step with no form left (done, unavailable, skipped) keeps its command: it is the only next step the card can give.
+ */
+const runsHere = (step: Step) => step.status === 'todo' && step.action !== null
+
 const stepDetails = (model: Model, step: Step, h: H) => [
   h.p.class(styles.hint).children(step.hint),
   ...featureLines(model, step, h),
@@ -462,7 +469,7 @@ const stepDetails = (model: Model, step: Step, h: H) => [
           .children('Offer again'),
       ]
     : []),
-  ...(step.command === null ? [] : [h.span.class(styles.command).children(step.command)]),
+  ...(runsHere(step) || step.command === null ? [] : [h.span.class(styles.command).children(step.command)]),
 ]
 
 /** One step: a row with its mark and title that opens or closes it; only one step is open at a time. */
