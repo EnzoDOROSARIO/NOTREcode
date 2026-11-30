@@ -46,9 +46,6 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
           : [],
       )
       if (refs.length === 0) return withToolImages === request.messages ? request : { ...request, messages: withToolImages }
-      // The newest images win the budget.
-      const imageRefs = refs.filter(ref => viewable.has(ref.mediaType))
-      const sendable = new Set(imageRefs.slice(Math.max(0, imageRefs.length - options.maxImagesPerRequest)))
       const uris = [...new Set(refs.flatMap(ref => (ref._tag === 'Ref' ? [ref.uri] : [])))]
       const results = yield* Effect.forEach(
         uris,
@@ -63,11 +60,23 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
         { concurrency: 4 },
       )
       const loaded = new Map(uris.map((uri, index) => [uri, results[index]] as const))
-      const messages = withToolImages.map((message): ModelMessage => {
+      // Images are what the store holds, not what a reference claims to be; the newest of them win the budget.
+      const images = withToolImages.flatMap((message, messageIndex) =>
+        message.role === 'user' && message.attachments !== undefined
+          ? message.attachments.flatMap((attachment, attachmentIndex) => {
+              if (attachment._tag !== 'Ref' || artifactIdOf(attachment.uri) === undefined) return []
+              const found = loaded.get(attachment.uri)
+              if (found === undefined || typeof found === 'string') return []
+              return viewable.has(found.artifact.mediaType) && found.base64 !== null ? [`${messageIndex}:${attachmentIndex}`] : []
+            })
+          : [],
+      )
+      const sendable = new Set(images.slice(Math.max(0, images.length - options.maxImagesPerRequest)))
+      const messages = withToolImages.map((message, messageIndex): ModelMessage => {
         if (message.role !== 'user' || message.attachments === undefined) return message
         const kept: Array<UserAttachment> = []
         const notes: Array<string> = []
-        for (const attachment of message.attachments) {
+        for (const [attachmentIndex, attachment] of message.attachments.entries()) {
           if (attachment._tag !== 'Ref' || artifactIdOf(attachment.uri) === undefined) {
             kept.push(attachment)
             continue
@@ -80,7 +89,7 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
           }
           const artifact = found.artifact
           if (viewable.has(artifact.mediaType)) {
-            if (!sendable.has(attachment) || found.base64 === null) {
+            if (!sendable.has(`${messageIndex}:${attachmentIndex}`) || found.base64 === null) {
               notes.push(`[earlier image ${label} (${sizeLabel(artifact.size)}) omitted to bound the prompt; artifacts.get ${artifact.id} shows it again]`)
               continue
             }
