@@ -1,9 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
-import { computeGet, computeList, computeProviders, computeProvision, computeRelease } from '@maocode/compute/contracts'
+import { computeFork, computeGet, computeList, computeProviders, computeProvision, computeRelease } from '@maocode/compute/contracts'
+import { Kernel } from '@maocode/kernel'
+import { toolsExposed } from '@maocode/mcp/contracts'
+import { Effect, Layer } from 'effect'
 import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@maocode/fleet/contracts'
 import { pairingAccept } from '@maocode/pairing/contracts'
 import { relayPair } from '@maocode/relay/contracts'
-import { adminOperations, exposureOf, toolsExposure } from '../src/index.ts'
+import { adminOperations, exposureOf, operationsList, server, toolsExposure } from '../src/index.ts'
+import { environment, platform, scratch } from './harness.ts'
 
 /**
  * What one credential reaches, as `grantOf` (packages/runtime/src/server.ts) builds it: the expanded `server.expose`,
@@ -18,7 +22,7 @@ const toolsTokenGrant = (expose: ReadonlyArray<string>, tools: ReadonlyArray<str
 /**
  * Running commands on this machine, spending money or machine time, and deciding whom this installation pairs with.
  * Each one is a `Tool` entry in no static group — `fleet.run`/`fleet.enroll`/`tests.run` (plugins/fleet/src/plugin.ts),
- * `compute.provision`/`compute.release` (plugins/compute/src/exposures.ts), `processes.shutdown`
+ * `compute.provision`/`compute.release`/`compute.fork` (plugins/compute/src/exposures.ts), `processes.shutdown`
  * (plugins/mcp/src/harness-exposures.ts), `relay.pair` (plugins/relay/src/plugin.ts) and `pairing.accept`
  * (plugins/pairing/src/plugin.ts) — so a `@tools` token reached them, and until T1 did so through a device grant too.
  * `checks.run` and `processes.start` are the precedent: work that runs here is the owner's.
@@ -29,6 +33,7 @@ const ownerOnly: ReadonlyArray<string> = [
   testsRun.id,
   computeProvision.id,
   computeRelease.id,
+  computeFork.id,
   'processes.shutdown',
   relayPair.id,
   pairingAccept.id,
@@ -69,4 +74,41 @@ describe('running, spending and pairing this installation away', () => {
       assert.isTrue(grant.has(operation), `a @tools token reached ${operation} before this change and still must`)
     }
   })
+
+  /**
+   * The list above is hand-kept; this reads the generation instead, so the next Tool that spends money fails here. Only
+   * the server profile with `fleet.compute` loads the coordinator and compute, so that is the boot this sweep reads.
+   */
+  it.live(
+    'holds every loaded Tool whose operation says it spends money, compute and fleet included',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, {
+          server: { port: 0, tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }] },
+          fleet: { enabled: true, listen: { port: 0 }, compute: { enabled: true } },
+        })
+        const spending = yield* Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const exposed = yield* kernel.invoke(toolsExposed, {})
+          const tools = new Set(exposed.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))
+          const listed = yield* kernel.invoke(operationsList, {})
+          return listed.operations.filter(row => tools.has(row.id) && row.description.includes('Spends money')).map(row => row.id)
+        }).pipe(
+          Effect.provide(
+            server({ project: dirs.project, pluginLoad: 'off' }).pipe(
+              Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_OWNER: 'owner-token-5c1e' })),
+            ),
+          ),
+        )
+        assert.include(spending, computeProvision.id, 'compute is loaded, so this sweep reads its tools and is not vacuous')
+        assert.deepStrictEqual(
+          spending.filter(operation => !adminOperations.includes(operation)),
+          [],
+          'a Tool that spends money reached a @tools token: add it to adminOperations',
+        )
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // It boots the server profile with the fleet coordinator and compute hosted, the only profile that loads them.
+    30_000,
+  )
 })
