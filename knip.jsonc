@@ -34,6 +34,9 @@
         "tooling/cli-exposed-snapshot/main.ts",
         // `node tooling/composition/inventory.ts` prints the CLI's @maocode imports by kind, and its bundle's graph.
         "tooling/composition/inventory.ts",
+        // `node tooling/release-sign/main.ts sign <dist>` writes the release's `SHA256SUMS.sig`; `.github/workflows/release-cli.yml`
+        // is the only caller, so nothing in the repository imports it.
+        "tooling/release-sign/main.ts",
       ],
       "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path, and tooling/typecheck spawns
