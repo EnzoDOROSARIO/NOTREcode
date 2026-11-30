@@ -148,7 +148,7 @@ export const installStepOf = (row: VersionRow, options: { readonly releasePage?:
       return {
         kind,
         // Never `nix profile`: this copy is not in a profile, so the profile command would rewrite nothing it owns.
-        hint: `A Nix configuration owns this copy (\`/run/current-system\`, home-manager or nix-darwin), not a profile \`nix profile install\` wrote: change ${pkg === undefined ? 'the package that installs it' : `\`pkgs.${pkg}\``} in that configuration and rebuild it (\`nixapply\`, \`home-manager switch\` or \`darwin-rebuild switch\`), then re-read.`,
+        hint: `A Nix configuration owns this copy (\`/run/current-system\`, home-manager or nix-darwin), not a profile \`nix profile install\` wrote: change ${pkg === undefined ? 'the package that installs it' : `\`pkgs.${pkg}\``} in that configuration and rebuild it (\`nixos-rebuild switch\`, \`home-manager switch\` or \`darwin-rebuild switch\`), then re-read.`,
       }
     }
     case 'binary':
