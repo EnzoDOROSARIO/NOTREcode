@@ -2,8 +2,9 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { Config, Effect, Layer, Option, Path } from 'effect'
+import { Config, Console, Effect, Layer, Option, Path } from 'effect'
 import { Command, Flag } from 'effect/cli'
+import type { CleanupReport } from './move-cleanup.ts'
 import type { CoordinatorMessage } from './protocol.ts'
 import { runWorker } from './worker.ts'
 
@@ -42,6 +43,21 @@ const homeFor = (workerId: string) =>
     return path.join(temporaryRoot, `maocode-worker-${workerId}`)
   })
 
+/**
+ * The one line a person gets when a restart could not clean up after the daemon before it: what is left, and the step
+ * that clears it. A drained pass says nothing, because a worker starting normally must print no logs.
+ */
+const reportLine = (report: CleanupReport) =>
+  report.state === 'drained'
+    ? Effect.void
+    : Console.error(
+        [
+          `fleet worker ${report.worker}: epoch ${report.epoch} left cleanup ${report.state}.`,
+          ...report.receipts.filter(receipt => receipt.state === 'pending' || receipt.state === 'refused').map(receipt => `${receipt.id}: ${receipt.message}`),
+          'The worker serves work anyway: stop what is named here (kill <pid>), then restart it to reap it on the next epoch.',
+        ].join(' '),
+      )
+
 /** The worker daemon behind `mao worker join`: dial out, enroll, then serve until the connection closes. */
 export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = {}) =>
   Effect.gen(function* () {
@@ -61,6 +77,7 @@ export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = 
         keepAwake: input.keepAwake ?? true,
         ...(options.onJoined === undefined ? {} : { onJoined: options.onJoined }),
         ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
+        onReconcile: options.onReconcile ?? reportLine,
       }),
     )
   })
@@ -70,6 +87,8 @@ export interface JoinWorkerOptions {
   readonly onJoined?: Effect.Effect<void> | undefined
   /** Observes each coordinator frame, for status lines and readiness signals. */
   readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
+  /** Replaces the line a person gets when an earlier epoch's resources could not be reaped; a test observes it here. */
+  readonly onReconcile?: ((report: CleanupReport) => Effect.Effect<void>) | undefined
 }
 
 const splitList = (value: string) =>

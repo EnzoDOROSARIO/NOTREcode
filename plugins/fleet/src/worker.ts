@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
 import type { CommandResult } from './contracts.ts'
 import { type ChangedFile, type CoordinatorMessage, CoordinatorMessageJson, type FileEntry, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
+import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
 import { defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
@@ -39,6 +40,8 @@ export interface WorkerOptions {
   readonly onJoined?: Effect.Effect<void> | undefined
   /** Observes each frame the coordinator sends, for progress lines and tests; never changes the work. */
   readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
+  /** Sees the cleanup pass that greets this epoch: what an earlier daemon left, and what could not be reaped. */
+  readonly onReconcile?: ((report: CleanupReport) => Effect.Effect<void>) | undefined
   /** Bounds the blob cache and snapshot directories, applied at start (defaults: 2 GiB, 20 snapshots). */
   readonly cache?: { readonly maxBytes?: number | undefined; readonly maxRuns?: number | undefined } | undefined
   /** Keep each run's materialized snapshot after it ends, for debugging. Default false: the run directory is deleted. */
@@ -71,6 +74,16 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     return back === '' || (!back.startsWith('..') && !path.isAbsolute(back)) ? joined : undefined
   }
   yield* fs.makeDirectory(blobDirectory, { recursive: true }).pipe(Effect.mapError(toWorkerError))
+  /**
+   * This daemon's epoch and the ledger the last one left: a worker that died mid-turn left snapshot roots, a move spool
+   * and the processes it started behind, and the new epoch reaps them before it serves a frame.
+   */
+  const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: options.homeDirectory, worker: options.workerId }).pipe(Effect.mapError(toWorkerError))
+  /** One keep-awake reference for this daemon: the machine stays awake while a shard, a command or a turn runs here. */
+  const keepAwake = yield* WorkerHold.make({
+    enabled: options.keepAwake ?? true,
+    ...(options.inhibitor === undefined ? {} : { inhibitor: options.inhibitor }),
+  })
   yield* pruneWorkerCache({
     blobDirectory,
     runDirectory,
@@ -121,12 +134,26 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   if (welcome._tag === 'Denied') return yield* new WorkerError({ message: `enrollment denied: ${welcome.reason}` })
   if (welcome._tag !== 'Welcome') return yield* new WorkerError({ message: `expected Welcome, got ${welcome._tag}` })
   if (options.onJoined !== undefined) yield* options.onJoined
+  /**
+   * The reap runs once enrollment answered and before the first frame is served: what the last epoch left on this
+   * machine is gone before this one executes anything. The pass is bounded (50 records) and holds the machine awake for
+   * its length, because stopping processes and deleting roots is real work. A pass that could not finish says so and
+   * leaves the record; it never reports a machine clean that a person still has to look at.
+   */
+  const report = yield* WorkerHold.hold(keepAwake, WorkerHold.reapWork(options.workerId))(cleanup.reconcile()).pipe(Effect.mapError(toWorkerError))
+  if (options.onReconcile !== undefined) yield* options.onReconcile(report)
   yield* Effect.forkScoped(send({ _tag: 'Heartbeat' }).pipe(Effect.ignore, Effect.repeat(Schedule.spaced(welcome.heartbeatMs))))
 
   const materialize = Effect.fn('worker materialize')(function* (snapshotId: string, manifest: ReadonlyArray<FileEntry>) {
     const root = path.join(runDirectory, snapshotId)
     // An empty workspace is a valid snapshot: its run directory still has to exist, or a command in it fails to start.
     yield* fs.makeDirectory(root, { recursive: true }).pipe(Effect.mapError(toWorkerError))
+    // Recorded under this epoch so a daemon that dies with the run still in flight is reaped by the next one; a run
+    // directory the caller asked to keep is not recorded, because keeping it is the point.
+    if (options.keepRunDirectories !== true)
+      yield* cleanup
+        .acquire({ kind: 'root', key: `runs/${snapshotId}`, title: `the run directory of snapshot ${snapshotId}`, path: root })
+        .pipe(Effect.mapError(toWorkerError))
     yield* Effect.forEach(
       manifest,
       entry => {
@@ -233,6 +260,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             }),
         ),
       )
+      // The record goes with the directory it proved: a reap has nothing left to look for, and the ledger stays bounded.
+      yield* cleanup.release(`root:runs/${snapshotId}`).pipe(Effect.mapError(toWorkerError))
     })
   /** Deletes an idle snapshot now, or after the last running shard ends (the coordinator released it mid-shard). */
   const requestCleanup = (snapshotId: string): Effect.Effect<void, WorkerError> =>
@@ -468,11 +497,6 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     }
   }
 
-  /** One keep-awake reference for this daemon: the machine stays awake while a shard, a command or a turn runs here. */
-  const keepAwake = yield* WorkerHold.make({
-    enabled: options.keepAwake ?? true,
-    ...(options.inhibitor === undefined ? {} : { inhibitor: options.inhibitor }),
-  })
   /** Every frame first reaches the observer (a progress line, a test's signal), then the worker's own handling. */
   const handle = (message: CoordinatorMessage): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner> =>
     WorkerHold.hold(
