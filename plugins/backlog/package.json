@@ -50,5 +50,8 @@
         ]
       }
     ]
+  },
+  "devDependencies": {
+    "graphql": "17.1.0"
   }
 }
