@@ -26,6 +26,14 @@ const nextTarget = (events: Queue.Queue<ConfigTarget>, expected: string) =>
 /** What the store published while nothing that belongs to it happened: an empty answer at a bounded deadline. */
 const nothingArrived = (events: Queue.Queue<ConfigTarget>) => Effect.map(Queue.take(events).pipe(Effect.timeoutOption('500 millis')), Option.isNone)
 
+/**
+ * Waits for the store to go quiet. A target means "this document may have changed", so the file the store was armed on
+ * can be published twice — once from the directory's contents and once from the event that created it — and a repeat is
+ * not a change. Draining them here keeps the next target the one the test caused.
+ */
+const settle = (events: Queue.Queue<ConfigTarget>): Effect.Effect<void> =>
+  Queue.take(events).pipe(Effect.timeoutOption('500 millis'), Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: () => settle(events) })))
+
 describe('a config store whose watched directory is not there yet', () => {
   // Live clock: the watchers are real file-system ones, and the watchdog is a real deadline, not a test-clock one.
   it.live(
@@ -59,6 +67,7 @@ describe('a config store whose watched directory is not there yet', () => {
           })
 
           // A second save: only a watcher on `.maocode` itself sees an edit of a file inside it.
+          yield* settle(events)
           yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'plan' } }))
           assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the second edit'), {
             scope: 'project',
@@ -68,6 +77,89 @@ describe('a config store whose watched directory is not there yet', () => {
       ),
     // Waits on real file-system events: over 2 s when the full suite saturates the CPU, the same reason the live
     // configuration test states its own budget.
+    10_000,
+  )
+
+  it.live(
+    'picks up a fresh installation home the same way: its first config.json arrives once the home appears',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          // The home directory itself does not exist yet; its parent, the temp root, does.
+          const store = yield* ConfigStores.file({ home: dirs.home })
+          const events = yield* Queue.unbounded<ConfigTarget>()
+          yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
+          yield* store.armed
+
+          yield* dirs.writeJson(dirs.installationFile, { approvals: { mode: 'auto-edit' } })
+          assert.deepStrictEqual(yield* nextTarget(events, 'the installation target for the first home/config.json'), { scope: 'installation' })
+        }).pipe(Effect.provide(platform)),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'keeps watching a directory that was already there, and publishes nothing for another file inside it',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const maocode = path.join(dirs.project, '.maocode')
+          // This project already has its `.maocode`, so the store watches it directly: no parent phase at all.
+          yield* dirs.writeJson(dirs.projectFile, { approvals: { mode: 'auto-edit' } })
+          const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project })
+          const events = yield* Queue.unbounded<ConfigTarget>()
+          yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
+          yield* store.armed
+
+          yield* fs.writeFileString(path.join(maocode, 'README.md'), 'not a configuration\n')
+          assert.isTrue(yield* nothingArrived(events), 'a file next to config.json published no config change')
+
+          yield* fs.writeFileString(dirs.projectFile, JSON.stringify({ approvals: { mode: 'plan' } }))
+          assert.deepStrictEqual(yield* nextTarget(events, 'the project target for an edit of an existing .maocode'), {
+            scope: 'project',
+            project: dirs.project,
+          })
+        }).pipe(Effect.provide(platform)),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'releases both watchers with the store scope: a save afterwards publishes nothing and no finalizer throws',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const maocode = path.join(dirs.project, '.maocode')
+          const configFile = path.join(maocode, 'config.json')
+          const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project })
+          const events = yield* Queue.unbounded<ConfigTarget>()
+          // A consumer whose own scope ends: the parent watcher and the one it re-arms into are acquired in it, so both
+          // are released here, and the file it was following is nobody's to report after that.
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
+              yield* store.armed
+              yield* fs.makeDirectory(maocode, { recursive: true })
+              yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'auto-edit' } }))
+              assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the file that created .maocode'), {
+                scope: 'project',
+                project: dirs.project,
+              })
+              yield* settle(events)
+            }),
+          )
+
+          yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'plan' } }))
+          assert.isTrue(yield* nothingArrived(events), 'a save after the scope closed published nothing')
+        }).pipe(Effect.provide(platform)),
+      ),
     10_000,
   )
 })
