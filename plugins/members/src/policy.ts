@@ -156,10 +156,22 @@ const matches = (pattern: string, operation: string) =>
 /** A browser joiner of one invitation: `guest:<inviteId>:<n>`. Numbered per use, minted only by `web.guestLogin`. */
 const isGuest = (subject: string) => subject.startsWith('guest:')
 
-/** The one grant pattern a caller may use: an invitation's guests, never a bare wildcard. */
-const guestGrantPattern = /^guest:[a-z0-9_]+:\*$/
+/**
+ * The invite ids no grant pattern may name. `chat` is the chat-bridge's own guest prefix: a chat guest is
+ * `guest:chat:<binding>:<user>`, exact and never a wildcard, so a pattern over `chat` would hand one share to every
+ * chat guest of every binding — anyone posting in an open channel, spending the owner's tokens.
+ */
+const reservedInviteIds: ReadonlySet<string> = new Set(['chat'])
 
-const isGuestGrantPattern = (grant: string) => guestGrantPattern.test(grant)
+/** The one grant pattern a caller may use: an invitation's guests, never a bare wildcard and never a reserved id. */
+const guestGrantPattern = /^guest:([a-z0-9_]+):\*$/
+
+const inviteIdOf = (grant: string) => guestGrantPattern.exec(grant)?.[1]
+
+const isGuestGrantPattern = (grant: string) => {
+  const inviteId = inviteIdOf(grant)
+  return inviteId !== undefined && !reservedInviteIds.has(inviteId)
+}
 
 /** Whether a thread grant names the subject: exactly, or one invitation's guests through `guest:<inviteId>:*`. */
 const grantMatches = (grant: string, subject: string) => grant === subject || (isGuestGrantPattern(grant) && subject.startsWith(grant.slice(0, -1)))
