@@ -13,12 +13,14 @@ import {
   Path,
   Queue,
   Ref,
+  Schema,
   type Scope,
   Stdio,
   Stream,
   Terminal,
 } from 'effect'
 import { registerPluginApiModules } from '@maocode/runtime/plugin-api-registry'
+import { expect } from 'vitest'
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
@@ -44,6 +46,56 @@ export interface Scratch {
   readonly read: (name: string) => Effect.Effect<string, unknown>
 }
 
+/**
+ * The test file that made a scratch home: the path vitest reports for the running test, else this harness (a helper that
+ * builds one outside a test, where nothing names a file). A scratch home is made inside a test body or its suite, so a
+ * home a crashed worker leaves behind names the file that leaked it.
+ */
+const testFileOf = (): string => {
+  const testPath = expect.getState().testPath
+  return typeof testPath === 'string' && testPath !== '' ? testPath : 'apps/cli/test/harness.ts'
+}
+
+/**
+ * Records the scratch home in its own ownership ledger (`<home>/leftovers/owners.json`), before a command can use it: a
+ * home a crashed worker leaves behind is exactly the directory nobody comes back for, and `leftovers.list` names it from
+ * this row — the test file that made it, the worker's pid, and the marker file inside the root that removal proves before
+ * deleting anything. Written here rather than through `leftovers.own`, which needs the kernel this home is the argument
+ * of: the row has to exist before the process that would boot one. The fields are the ones that operation writes
+ * (`plugins/leftovers/src/contracts.ts` `OwnedInput`), so a preview and a removal read the row unchanged.
+ */
+const recordScratchHome = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string; readonly home: string }) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const id = `owned:scratch/${deps.root}`
+    const file = deps.path.join(deps.home, 'leftovers', 'owners.json')
+    const marker = deps.path.join(deps.root, '.maocode-owned')
+    const existing: ReadonlyArray<unknown> = yield* deps.fs.readFileString(file).pipe(
+      Effect.map(text =>
+        Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(text), (): ReadonlyArray<unknown> => []),
+      ),
+      Effect.catch(() => Effect.succeed<ReadonlyArray<unknown>>([])),
+    )
+    const record = {
+      id,
+      kind: 'scratch',
+      key: deps.root,
+      title: 'test scratch home',
+      detail: `the temporary home ${deps.home} a test made`,
+      startedAt: now,
+      owner: { thread: null, by: { id: testFileOf(), kind: 'test' }, test: true, pid: process.pid, since: now },
+      pid: null,
+      command: null,
+      path: deps.root,
+      marker,
+    }
+    yield* deps.fs.makeDirectory(deps.path.dirname(file), { recursive: true })
+    yield* deps.fs.writeFileString(marker, `${id}\n`)
+    const temporary = `${file}.tmp`
+    yield* deps.fs.writeFileString(temporary, `${JSON.stringify([record, ...existing], null, 2)}\n`)
+    yield* deps.fs.rename(temporary, file)
+  })
+
 /** A fresh installation home and project directory, both temporary; the caller scopes it. */
 export const scratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -55,6 +107,7 @@ export const scratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(project, { recursive: true })
+  yield* recordScratchHome({ fs, path, root, home })
   return {
     root,
     home,
