@@ -222,10 +222,10 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'status',
     alias: 's',
     featured: true,
-    summary: 'What the runtime booted: profile, home, participant, project, database, plugins, approvals, trust, inbox counts, context variables.',
+    summary: 'What the runtime booted: mode, home, participant, project, database, plugins, approvals, trust, inbox counts, context variables.',
     target: ops('runtime.info', 'inbox.counts'),
     replaces: ['runtime.info'],
-    json: 'RuntimeInfo & {inbox: InboxCounts|null}: {profile, home, project, participant, sqlite, plugins, approvals, trust, bootMillis, server, inbox}',
+    json: 'RuntimeInfo & {inbox: InboxCounts|null}: {mode, home, project, participant, sqlite, plugins, approvals, trust, bootMillis, server, inbox}',
     remote: { via: 'remote' },
   },
   {

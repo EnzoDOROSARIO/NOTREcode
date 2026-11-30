@@ -193,7 +193,9 @@ describe.concurrent('json contract and exit codes', () => {
         const quiet = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '-q'] })
         assert.strictEqual(quiet.stdout, '')
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status', '--json'] })
-        const info = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ profile: Schema.String, home: Schema.String })))(status.stdout)
+        const info = Schema.decodeUnknownSync(
+          Schema.fromJsonString(Schema.Struct({ mode: Schema.Literals(['local', 'server', 'worker']), home: Schema.String })),
+        )(status.stdout)
         assert.strictEqual(info.home, dirs.home)
       }),
     // Four in-process CLI boots (~0.7 s idle, 1.96 s in a green full run): measured alone at load 37, 4.4 s.

@@ -9,14 +9,14 @@ It is a thin boundary. Commands parse argv with `effect/cli`, boot a runtime pro
 
 ## Entry points
 
-| Invocation                                 | Behavior                                                                                                                     |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `mao` on a terminal                        | The interactive REPL (plan 13 decision 1). `mao "<prompt>"` opens it with a first message.                                   |
-| `mao` without a terminal                   | The generated help, exit 0. A stray word (`mao thraeds`) is `unknown_command` (2) with the nearest match.                    |
-| `mao -p "<prompt>"` / `printf … \| mao -p` | One headless turn; `--output-format text\|json\|stream-json` ([Headless](#headless-mao--p)).                                 |
-| `mao repl`                                 | The REPL even when stdin is a pipe (line mode); `-c`, `-r` with no id (a picker on a terminal), `--agent`, `--model`.        |
-| `mao status`                               | The old bare-`mao` summary: profile, home, participant, project, database, plugins, approvals, trust, inbox counts, `MAO_*`. |
-| `mao <group> <command>`                    | One-shot commands, below. `mao guide commands [group] [--json]` prints them all with what they call.                         |
+| Invocation                                 | Behavior                                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `mao` on a terminal                        | The interactive REPL (plan 13 decision 1). `mao "<prompt>"` opens it with a first message.                                |
+| `mao` without a terminal                   | The generated help, exit 0. A stray word (`mao thraeds`) is `unknown_command` (2) with the nearest match.                 |
+| `mao -p "<prompt>"` / `printf … \| mao -p` | One headless turn; `--output-format text\|json\|stream-json` ([Headless](#headless-mao--p)).                              |
+| `mao repl`                                 | The REPL even when stdin is a pipe (line mode); `-c`, `-r` with no id (a picker on a terminal), `--agent`, `--model`.     |
+| `mao status`                               | The old bare-`mao` summary: mode, home, participant, project, database, plugins, approvals, trust, inbox counts, `MAO_*`. |
+| `mao <group> <command>`                    | One-shot commands, below. `mao guide commands [group] [--json]` prints them all with what they call.                      |
 
 Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--no-color` (also `NO_COLOR`,
 `TERM=dumb`), `--safe` (the recovery boot, below), `--help`, `--version`. `mao --profile <name> <command>` (before the command only, so a command's own

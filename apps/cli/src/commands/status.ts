@@ -211,7 +211,7 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
  * adds the diagnosis a bug report needs (the database file, the boot time, the builtin names in columns); `--json` is
  * the same reading as data, unchanged.
  *
- * With `--remote` it describes the running server instead (its profile, its boot time, the participant its token runs
+ * With `--remote` it describes the running server instead (its mode, its boot time, the participant its token runs
  * as); the `MAO_*` variables stay this shell's, because they say where this command ran.
  */
 export const runStatus = (target: RemoteTarget) =>
@@ -242,6 +242,10 @@ export const runStatus = (target: RemoteTarget) =>
         { concurrency: 'unbounded' },
       )
       const now = yield* Clock.currentTimeMillis
+      // `runtime.info` names `local`/`server`/`worker` a `profile`; this command may not, because `mao profiles` owns
+      // that word for the settings profile, and `mao status --json | jq .profile` read `local` as the answer to
+      // "which profile am I on". The mode is the mode; the profile is `mao profiles list`.
+      const { profile: mode, ...runtime } = info
       const running: RunningHere = {
         runs,
         processes: processes === null ? null : processes.filter(process => process.status === 'running'),
@@ -250,7 +254,7 @@ export const runStatus = (target: RemoteTarget) =>
         leftovers: leftovers === null || leftovers.items.length === 0 ? null : leftovers,
       }
       yield* render(
-        { ...info, inbox, model: modelJson(model), running },
+        { ...runtime, mode, inbox, model: modelJson(model), running },
         Effect.gen(function* () {
           const settings = yield* CliSettings
           // A terminal that reports no columns (`0`, or nothing measured one) gets the width these screens are drawn at.
@@ -271,7 +275,7 @@ export const runStatus = (target: RemoteTarget) =>
           yield* print(
             block([
               // Which runtime answered: this shell's own, or the server a `--remote` call reached.
-              { key: 'profile', value: info.profile },
+              { key: 'mode', value: mode },
               { key: 'home', value: short(info.home) },
               { key: 'project', value: info.project === null ? null : short(info.project) },
               { key: 'who', value: `${info.participant.id} (${info.participant.kind})` },
