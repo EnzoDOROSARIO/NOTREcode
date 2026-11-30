@@ -49,8 +49,8 @@ export const WebSession = Schema.Struct({
   userAgent: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
   address: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
   /**
-   * When this session goes idle, with `plugins.builtin.web-app.config.sessionIdleHours` set: its last authenticated
-   * call plus the window, after which its token is refused. Absent when the installation configured no idle window.
+   * When this session goes idle: its last authenticated call (or creation) plus the configured idle window,
+   * after which its token is refused.
    */
   idleAt: Schema.optionalKey(Millis),
 })

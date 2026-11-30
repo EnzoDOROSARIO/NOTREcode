@@ -4,6 +4,7 @@ import { migrate } from '@maocode/storage'
 import { Clock, Context, Effect, Layer, Option } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
+import { webAppDefaults } from './settings.ts'
 import { idleAtOf, lastSeenEveryMillis, type LiveSession, makeWebStore, migrations, type WebStore } from './store.ts'
 
 /**
@@ -17,11 +18,8 @@ export interface WebCredentialsOptions {
   /** SHA-256 hex of the presented token: the same hash the store keyed the session by. */
   readonly hash: (value: string) => Effect.Effect<string>
   readonly now: Effect.Effect<number>
-  /**
-   * Hours a session may go unused before its token is refused (`plugins.builtin.web-app.config.sessionIdleHours`);
-   * `undefined` — the default — means no idle window, so a session lives until it expires however long it sits unused.
-   */
-  readonly idleHours?: number | undefined
+  /** Hours a session may go unused before its token is refused. */
+  readonly idleHours: number
   /**
    * The operations one ceiling name stands for, like `@guest` and its group. A session whose stored ceiling name this
    * does not resolve is refused: a host that wired no ceiling resolver must not turn a capped session into a wide one.
@@ -33,7 +31,7 @@ export interface WebResolverOptions {
   /** The process's SQL client: the plugin's migrations run first, which is idempotent, so a host may call this alone. */
   readonly sql: SqlClient.SqlClient
   readonly now?: Effect.Effect<number> | undefined
-  /** The idle window to enforce, in hours; omitted means no idle window. */
+  /** The idle window to enforce, in hours; defaults to `webAppDefaults.sessionIdleHours`. */
   readonly idleHours?: number | undefined
   /** Reuse the host's digest instead of building another WebCrypto one. */
   readonly digest?: PlatformCrypto['digest'] | undefined
@@ -70,7 +68,7 @@ const liveSession = (options: WebCredentialsOptions, token: string): Effect.Effe
     if (session.revokedAt !== null || session.expiresAt <= at) return { _tag: 'Ended' } as const
     // An unused session is a door nobody is watching: past the window it is refused, and still listed until swept.
     const idleAt = idleAtOf(session, options.idleHours)
-    if (idleAt !== null && at > idleAt) return { _tag: 'Idle', hours: options.idleHours ?? 0 } as const
+    if (at > idleAt) return { _tag: 'Idle', hours: options.idleHours } as const
     yield* options.store.touchSession({ id: session.id, at, staleBefore: at - lastSeenEveryMillis })
     return { _tag: 'Live', session } as const
   }).pipe(
@@ -127,12 +125,13 @@ export class WebSessions {
     Effect.gen(function* () {
       yield* migrate({ plugin: 'web-app', migrations })
       const digest = options.digest ?? (yield* WebSessions.crypto).digest
+      const idleHours = options.idleHours ?? webAppDefaults.sessionIdleHours
       const credentials: MutableCredentials = {
-        store: makeWebStore(options.sql),
+        store: makeWebStore(options.sql, idleHours),
         hash: WebSessions.hash(digest),
         now: options.now ?? Clock.currentTimeMillis,
+        idleHours,
       }
-      if (options.idleHours !== undefined) credentials.idleHours = options.idleHours
       if (options.ceilingOf !== undefined) credentials.ceilingOf = options.ceilingOf
       return webCredentials(credentials)
     })

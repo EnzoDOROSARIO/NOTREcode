@@ -80,8 +80,8 @@ export interface ResolvedWebAppOptions {
   readonly loginTtlSeconds: number
   readonly sessionDays: number
   readonly sessionMaxDays: number
-  /** Hours a session may go unused before it is refused; `undefined` when this installation configured no idle window. */
-  readonly sessionIdleHours: number | undefined
+  /** Hours a session may go unused before it is refused. */
+  readonly sessionIdleHours: number
   readonly requestTtlSeconds: number
   readonly requestLimitPerAddress: number
   readonly requestLimit: number

@@ -169,10 +169,10 @@ const hourMillis = 60 * 60 * 1000
 
 /**
  * When one session goes idle: its last authenticated call (or its creation, while it was never used) plus the configured
- * window. `null` when this installation configured no idle window, so nothing goes idle for being unused.
+ * window.
  */
-export const idleAtOf = (session: { readonly createdAt: number; readonly lastSeenAt: number | null }, hours: number | undefined): number | null =>
-  hours === undefined ? null : (session.lastSeenAt ?? session.createdAt) + hours * hourMillis
+export const idleAtOf = (session: { readonly createdAt: number; readonly lastSeenAt: number | null }, hours: number): number =>
+  (session.lastSeenAt ?? session.createdAt) + hours * hourMillis
 
 const sessionOf = (row: SessionRow, participant: WebParticipant): LiveSession => ({
   id: row.id,
@@ -186,18 +186,16 @@ const sessionOf = (row: SessionRow, participant: WebParticipant): LiveSession =>
   ceiling: row.ceiling,
 })
 
-export const makeWebStore = (sql: SqlClient.SqlClient, idleHours?: number | undefined) => {
+export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
   const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address')
 
   /**
-   * The public session of one row (never its ceiling name); list and revoke both show this shape. With an idle window
-   * configured the session also carries `idleAt`, the moment it goes idle unless it is used again.
+   * The public session of one row (never its ceiling name); `idleAt` is the moment it goes idle unless used again.
    */
   const publicSession = (row: SessionRow) =>
     Effect.map(decodeParticipant(row.participant), (participant): WebSession => {
       const { ceiling: _ceiling, ...shown } = sessionOf(row, participant)
-      const idleAt = idleAtOf(shown, idleHours)
-      return idleAt === null ? shown : { ...shown, idleAt }
+      return { ...shown, idleAt: idleAtOf(shown, idleHours) }
     }).pipe(Effect.mapError(corrupt))
 
   /** The same row as the resolver needs it, ceiling name included. */
