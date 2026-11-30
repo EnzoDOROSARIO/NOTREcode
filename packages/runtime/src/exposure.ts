@@ -439,7 +439,6 @@ export const adminOperations: ReadonlyArray<string> = [
   'web.login',
   'web.sessions',
   'web.revoke',
-  'web.extend',
   'web.servers',
   'web.open',
   // The sign-in request family: listing asks who wants in (addresses and clients), approving signs a browser in as the
