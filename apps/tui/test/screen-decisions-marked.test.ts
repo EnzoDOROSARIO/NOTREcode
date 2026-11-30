@@ -1,3 +1,6 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { localConnection } from '@maocode/sdk'
+import { Policies } from '@maocode/tui-mcp/policy'
 import { assert, describe, it } from '@effect/vitest'
 import budgetsScreen from '@maocode/budgets/tui/budgets'
 import type { ScreenSpec } from '@maocode/cli-plugin/tui'
@@ -8,6 +11,7 @@ import { type Command, type Model, type Msg, TuiModel } from '../src/app/model.t
 import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { contributedScreens } from '../src/app/screens.gen.ts'
 import { TuiControl } from '../src/app/ui-control.ts'
+import { scratchHome } from './harness.ts'
 
 /**
  * Every screen key whose operation is a person's decision says so, and the driver that is not the person is refused it.
@@ -20,33 +24,19 @@ import { TuiControl } from '../src/app/ui-control.ts'
  * runs a spent budget holds in one press, and the server's `budgets.resume` guard only ever sees the press' caller.
  */
 
-/** The operations that are a person's decision: a parked gate, a consent, or a plugin's own person-only guard. */
-const decisions: ReadonlySet<string> = new Set([
-  // The kernel's `approval: true` family: an operation that decides a parked gate or grants an admission.
-  'runs.approve',
-  'reviews.accept',
-  'agent.plan.approve',
-  'approvals.setMode',
-  'compositions.approve',
-  'plans.approve',
-  'plans.reject',
-  'capabilities.accept',
-  'capabilities.revoke',
-  'devices.confirm',
-  'devices.revoke',
-  'hooks.approve',
-  'pairing.decide',
-  'members.decide',
-  // The ones a plugin guards itself: `goals.resume` and `goals.complete` refuse an agent in the goals plugin, the four
-  // `budgets.*` writes in the budgets plugin (`humansOnly`), and rejecting a composition proposal in its own admit hook.
-  'goals.resume',
-  'goals.complete',
-  'budgets.set',
-  'budgets.remove',
-  'budgets.override',
-  'budgets.resume',
-  'compositions.reject',
-])
+const decisionRows = Schema.Struct({ operations: Schema.Array(Schema.Struct({ id: Schema.String, approval: Schema.Boolean })) })
+
+const decisions = Effect.gen(function* () {
+  const home = yield* scratchHome({})
+  const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+  yield* Effect.addFinalizer(() => connection.close)
+  const result = yield* connection.invokeEncoded('operations.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(decisionRows)))
+  return new Set([
+    ...result.operations.filter(operation => operation.approval).map(operation => operation.id),
+    ...Policies.consentDecisions,
+    'goals.resume', 'goals.complete', 'budgets.set', 'budgets.remove', 'budgets.override', 'budgets.resume', 'compositions.reject',
+  ])
+})
 
 /** Every registered screen's spec: the shell's own, and each plugin's module loaded as its first `/slash` would. */
 const everyScreen = (): Effect.Effect<ReadonlyArray<ScreenSpec>> =>
@@ -119,20 +109,29 @@ const operations = (commands: ReadonlyArray<Command>) =>
   commands.map(command => (command._tag === 'ScreenAction' ? `${command.operation}:${JSON.stringify(command.input)}` : command._tag))
 
 describe("a screen key that decides is marked as a person's", () => {
-  it.effect('marks every action that runs a decision `confirm: true` or `human: true`', () =>
+  it.live("the registry's decisions include sign-in approval and answering a question", () =>
     Effect.gen(function* () {
+      const ids = yield* decisions
+      assert.isTrue(ids.has('web.approveAccess'))
+      assert.isTrue(ids.has('questions.answer'))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('marks every action that runs a decision `confirm: true` or `human: true`', () =>
+    Effect.gen(function* () {
+      const ids = yield* decisions
       const specs = yield* everyScreen()
       assert.isAbove(specs.length, 40, 'the guard reads every registered screen, the shell’s and every plugin’s')
       const unmarked = specs
         .flatMap(spec => spec.actions.map(action => ({ spec, action })))
-        .filter(({ action }) => decisions.has(action.operation) && !action.confirm && action.human !== true)
+        .filter(({ action }) => ids.has(action.operation) && !action.confirm && action.human !== true)
         .map(({ spec, action }) => `${spec.id} ${action.key} ${action.operation}`)
       assert.deepEqual(
         unmarked,
         [],
         'An action that runs a person’s decision must say so, or `tui.screen.act` runs it from a paired agent’s call as if the person pressed it: mark it `confirm: true` (the key asks, then runs) or `human: true` (one press, still the person’s).',
       )
-    }),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.effect('refuses a paired agent releasing a spent budget’s held run, and releases it for the person', () =>
