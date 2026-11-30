@@ -7,7 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CacheContext } from '../../cache/cache.ts'
 import { readTree } from '../../cache/inputs.ts'
 import { Stores } from '../../cache/store.ts'
-import { gateKey, openCache } from '../cache.ts'
+import { cacheSummary, gateKey, openCache } from '../cache.ts'
 import { type Gate, Gates } from '../gates.ts'
 
 /**
@@ -180,6 +180,22 @@ describe('openCache', () => {
         }),
       ).pipe(Effect.provide(layer)),
     20_000,
+  )
+})
+
+describe('cacheSummary', () => {
+  it.effect('counts the gates a pass carried against every gate the land ran', () =>
+    Effect.sync(() => {
+      const outcome = (name: string, detail: string) => ({ name, ok: true, millis: 0, detail })
+      const mixed = [
+        outcome('typecheck', 'cached 0123456789ab from vibe-linux'),
+        outcome('lint', 'cached 0123456789ab from emi-wsl'),
+        outcome('fmt', ''),
+        outcome('tests', '91/91 tests passed'),
+      ]
+      assert.strictEqual(cacheSummary(mixed), 'cached 2/4 gates')
+      assert.strictEqual(cacheSummary([]), 'cached 0/0 gates', 'a land with no gate still says the cache carried nothing')
+    }),
   )
 })
 

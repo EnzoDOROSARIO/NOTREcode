@@ -8,7 +8,7 @@ import type { Tree } from '../cache/inputs.ts'
 import { readSignerFile, signerFileOf, signerOf, trustedKeysFile } from '../cache/keys.ts'
 import { type Entry, Stores, TrustedKeys } from '../cache/store.ts'
 import type { Task } from '../cache/tasks.ts'
-import type { Gate } from './gates.ts'
+import type { Gate, GateOutcome } from './gates.ts'
 
 /**
  * The land's side of the shared result cache: a gate is turned into a cache task, its key is that task's key, and only a
@@ -70,6 +70,16 @@ export const passFor = (input: { readonly gate: Gate; readonly tree: Tree; reado
     })
     return Option.map(found, hit => ({ ...keyed.value, machine: hit.entry.signer ?? hit.from, at: hit.entry.at }) satisfies CachedPass)
   }).pipe(Effect.provide(dependencies))
+
+/**
+ * How much of a finished land the cache carried, as the one clause its summary line adds: `cached n/m gates`. A gate
+ * reports `cached <key> from <machine>` only when the store served it instead of the process, so that detail is the
+ * marker — `gates.ts` has no field of its own for it. Every gate counts, including the tests, which are never served.
+ */
+export const cacheSummary = (outcomes: ReadonlyArray<GateOutcome>) => {
+  const cached = outcomes.filter(outcome => outcome.detail.startsWith('cached ')).length
+  return `cached ${cached}/${outcomes.length} gates`
+}
 
 /**
  * Write a fresh pass back, signed with this machine's key. Without a key nothing is written: a gate counts only a
