@@ -77,7 +77,7 @@ What chunk B promised (§3.1 above), what chunk A/C left behind, and what this c
 Resume here: B8 is the only row left (`◐`). `budgetMicros` sets one `budgets.set` row scoped to the plan's run, so a
 guard refuses an overspending call inside a step; what is missing is a _per-step_ `loop.maxCostMicros` accumulator, which
 needs the cost a round spent reported back by `agent.run` (today only `decide.ask` reports `costMicros`). Pick it up
-with the budget work in [plans/24](24-budgets-and-limits.md), not by guessing a cost in the step runner.
+with the budget work in [plans/17 §BU](17-verification-debt.md#bu--budgets), not by guessing a cost in the step runner.
 
 ## 4. Evidence
 
