@@ -1,8 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { Kernel } from '@maocode/kernel'
 import { Effect, Schema, type Scope } from 'effect'
+import type { Readiness } from '../src/contracts.ts'
+import Island, { LoadReady, ReadyEvents, ReadyMessage, ReadyNoDeps } from '../src/ui/ready.ts'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -25,6 +29,38 @@ import { scratch, session } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)), 20_000) // boots the local runtime
+
+/** One item as `backlog.ready` answers it: every field, so a row draws from the contract and not from a shortcut. */
+const item = (over: Partial<Readiness> = {}): Readiness => ({
+  id: 'aaaa',
+  title: 'Ship the release notes',
+  status: 'todo',
+  priority: 'high',
+  ready: false,
+  reasons: [],
+  dependsOn: [],
+  children: [],
+  ...over,
+})
+
+/** The three rows this panel exists to tell apart: one waits on another item, one is taken, one can start now. */
+const blocked = item({ id: 'aaaa', reasons: [{ _tag: 'BlockedBy', item: 'bbbb', status: 'doing' }], dependsOn: ['bbbb'] })
+const claimed = item({
+  id: 'cccc',
+  title: 'Rewrite the scheduler',
+  priority: 'medium',
+  reasons: [{ _tag: 'Claimed', holder: { id: 'agent:bob', kind: 'agent' }, until: 1_767_226_200_000 }],
+})
+const ready = item({ id: 'dddd', title: 'Pin the timezone', priority: 'low', ready: true })
+
+const row = (id: string) => Locator.attr('data-ready-row', id)
+
+/** The panel with the one read its `init` asks for already answered: every scene starts settled. */
+const opened = (entries: ReadonlyArray<Readiness>) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(ReadyNoDeps, {})
+    return s.resolve(LoadReady, ReadyMessage.Loaded({ entries: [...entries] }))
+  })
 
 describe('Ready work panel', () => {
   live('the backlog plugin contributes one panel kind, drawn by its own Effect UI island', () =>
@@ -51,8 +87,107 @@ describe('Ready work panel', () => {
             // One Ready work panel: a second one would answer the same question with the same read.
             [['backlog.ready', 'Ready work', false, 'Island', '@maocode/backlog/ui/ready']],
           )
+          // The contributed module is this package's own `./ui/ready` export: a mountable component and the island's events.
+          assert.isDefined(Island.component)
+          assert.strictEqual(Island.events, ReadyEvents)
         }),
       )
+    }),
+  )
+})
+
+describe('Ready work on Effect UI', () => {
+  it.effect('scene: a blocked, a claimed and a ready item draw three rows, each with its own reason', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([ready, claimed, blocked])
+      s.expect(Locator.attr('data-ready-row')).toHaveCount(3)
+      // The ready one: its id, its column, its priority and the one word that says it can start now.
+      s.expect(row('dddd')).toHaveText(/b:dddd · todo · low/)
+      s.expect(row('dddd')).toHaveText(/Pin the timezone/)
+      s.expect(row('dddd')).toHaveText(/ready/)
+      // The claimed one: who holds it, as the operation named the holder.
+      s.expect(row('cccc')).toHaveText(/claimed by agent:bob/)
+      // The blocked one: the item it waits on and what that item is doing.
+      s.expect(row('aaaa')).toHaveText(/blocked by b:bbbb \(doing\)/)
+    }),
+  )
+
+  it.effect("scene: every reason reads in the frame's own words, one joined line per item", () =>
+    Effect.gen(function* () {
+      const closed = item({ id: 'eeee', status: 'done', reasons: [{ _tag: 'Closed', status: 'done' }] })
+      const doing = item({ id: 'ffff', status: 'doing', reasons: [{ _tag: 'InProgress', status: 'doing' }] })
+      const children = item({ id: 'gggg', reasons: [{ _tag: 'OpenChildren', items: ['1111', '2222'] }] })
+      const oneChild = item({ id: 'hhhh', reasons: [{ _tag: 'OpenChildren', items: ['1111'] }] })
+      const both = item({
+        id: 'iiii',
+        reasons: [
+          { _tag: 'Claimed', holder: { id: 'agent:bob', kind: 'agent' }, until: 1_767_226_200_000 },
+          { _tag: 'BlockedBy', item: 'bbbb', status: 'doing' },
+        ],
+      })
+      const s = yield* opened([closed, doing, children, oneChild, both])
+      s.expect(row('eeee')).toHaveText(/ · done · /)
+      s.expect(row('ffff')).toHaveText(/in progress \(doing\)/)
+      s.expect(row('gggg')).toHaveText(/2 open children/)
+      s.expect(row('hhhh')).toHaveText(/1 open child/)
+      // Two reasons join in the order the operation answered them.
+      s.expect(row('iiii')).toHaveText(/claimed by agent:bob · blocked by b:bbbb \(doing\)/)
+    }),
+  )
+
+  it.effect('scene: a row opens its item, listing each reason and the items it waits on, and closing runs nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([ready, blocked])
+      s.expect(Locator.attr('data-ready-open', 'aaaa')).toBeAbsent()
+      s.click(row('aaaa'))
+        .expect(Locator.attr('data-ready-open', 'aaaa'))
+        .toExist()
+        .expect(Locator.attr('data-ready-reason', 'BlockedBy'))
+        .toHaveText('blocked by b:bbbb (doing)')
+        .expect(Locator.attr('data-ready-depends', 'bbbb'))
+        .toHaveText('b:bbbb')
+        .expectNone()
+      // Pressing the open row again closes it, and the panel asked the kernel for nothing either time.
+      s.click(row('aaaa')).expect(Locator.attr('data-ready-open', 'aaaa')).toBeAbsent().expectNone()
+    }),
+  )
+
+  it.effect('scene: nothing ready says so once, and claims nothing about the items themselves', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([])
+      s.expect(Locator.attr('data-ready-empty', '')).toHaveText('Nothing ready.')
+      s.expect(Locator.attr('data-ready-row')).toHaveCount(0)
+    }),
+  )
+
+  it.effect('scene: a read that failed says why, draws no empty state and offers the retry', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ReadyNoDeps, {})
+      const failed = s.resolve(LoadReady, ReadyMessage.Failed({ message: 'backlog.ready failed: the store is locked' }))
+      failed.expect(Locator.attr('data-ready-error')).toHaveAttribute('role', 'alert')
+      failed.expect(Locator.attr('data-ready-error')).toHaveText(/the store is locked/)
+      // A failed read knows nothing about the list: no empty state may claim there is nothing to start.
+      failed.expect(Locator.attr('data-ready-empty', '')).toBeAbsent()
+      failed.expect(Locator.attr('data-ready-row')).toHaveCount(0)
+      const after = failed.click(Locator.attr('data-ready-retry', '')).expectExact(LoadReady.make({}))
+      after
+        .resolve(LoadReady, ReadyMessage.Loaded({ entries: [ready] }))
+        .expect(row('dddd'))
+        .toExist()
+        .expect(Locator.attr('data-ready-error'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: two panels are two views, and a row opened in one leaves the other closed', () =>
+    Effect.gen(function* () {
+      const left = yield* opened([ready, blocked])
+      const right = yield* opened([ready, blocked])
+      left.click(row('aaaa')).expect(Locator.attr('data-ready-open', 'aaaa')).toExist()
+      right.expect(Locator.attr('data-ready-open', 'aaaa')).toBeAbsent()
+      right.click(row('dddd')).expect(Locator.attr('data-ready-open', 'dddd')).toExist()
+      left.expect(Locator.attr('data-ready-open', 'dddd')).toBeAbsent()
+      left.expect(row('dddd')).toHaveText(/ready/)
     }),
   )
 })
