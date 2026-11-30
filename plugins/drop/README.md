@@ -5,22 +5,48 @@ thread, or another installation. Every target kind is authorized by an existing 
 on Tailscale: the same code serves a phone over the relay, a laptop on a LAN address, a federation peer and a browser on
 the served UI.
 
-This is chunk D1 of `.tmp/plans/share-drop.md` in the planning workspace: the core only. Runtime wiring and exposure
-groups are D3, the CLI is D4, peer delivery and the outbox are D5, the web island is D6. The plugin ships **off by
-default** until the two-installation proof (D8) passes.
+This is chunk D1 of `.tmp/plans/share-drop.md` in the planning workspace, plus D5's peer delivery: the core, the outbox
+and the peer-facing hand-over. Runtime wiring and exposure groups are D3, the CLI is D4, the web island is D6. The plugin
+ships **off by default** until the two-installation proof (D8) passes.
 
 ## What a send does
 
 1. Resolve the target and authorize it (`targets.ts`): a `device` comes from `devices.list` (the owner's own devices, or
    a device whose exposure carries `drop.send`); a `participant` is `threads.access` checked twice, as the caller
-   (`queue`) and as the recipient (`read`); a `peer` is another installation named by its did, stored as `queued` for
-   D5's outbox.
+   (`queue`) and as the recipient (`read`); a `peer` is another installation named by its did, queued for the outbox.
 2. Check the payload: text is at most 64 KiB of UTF-8, a file at most `maxBytes`, and a client-chosen `id`/`expiresAt`
    is honoured so a locally sealed secret's header covers the row it lands in.
 3. Store the row and, for a file, the bytes through `artifacts.put` (holder `drop:<id>`, TTL = the drop's TTL).
-4. Announce one notification through `notify.ts` — the single call site a future neutral `notifications.publish` replaces.
+4. Deliver it: a local recipient is already there, and a peer row is handed to the outbox (`outbox.ts`), which delivers
+   it inline and answers what actually happened to the row.
+5. Announce one notification through `notify.ts` — the single call site a future neutral `notifications.publish` replaces.
    The body is the sender's note (or an 80-character preview of a text drop when `preview` is on), never the payload and
    never a secret.
+
+## Peer delivery and the outbox (`outbox.ts`)
+
+A peer target names another installation by its did. Nothing about it needs a new transport: the row is stored `queued`
+and then delivered over the federation seam, which is a signed, resource-free `peers.ask` call.
+
+1. **Address.** The sender reads `capabilities.list`: a capability it holds names a resource that peer owns and the host
+   that serves it, so a grant is also the address book. No capability for that did, no address — the row stays `queued`
+   with the command that fixes it (`mao agents share … --with <did>`, or `mao peers discover <url> --accept`).
+2. **Hand-over.** The payload rides inline (text, a file's bytes, or a sealed envelope, never a decrypted secret) to
+   `drop.peer.deliver`, an operation the recipient serves to peers only: it is one resource-free entry in
+   `peers.operations`, added by a `finalize` contribution selected by id, so drop loads without the federation plugin.
+3. **Acceptance.** The recipient stores the drop as `delivered` for the participant it names (or for its own
+   installation did), audits the delivery, announces it on `drop.arrived` and publishes the same notice a local drop
+   does. The sender is the authenticated peer, never a field of the input, so a peer cannot post as somebody else. A
+   replay of the same drop id answers the row that is already there.
+4. **Policy (`receiveFrom`).** `off` refuses every peer drop; `known` (default) accepts only an installation this one
+   already works with, meaning a live, unrevoked share it granted that did (`shares.list`); `ask` accepts any peer and
+   leaves the decision to the recipient. A refusal is audited as `refused` and stores nothing.
+5. **Retry.** `drop.outbox.drain` re-attempts what the caller still has queued, oldest first, and reports
+   `{ delivered, expired, failed }`; a failed row stays `queued` with the reason and the recovery command. Delivery is
+   driven, never timed: no background timer decides when the outbox moves.
+
+Files are re-stored on the recipient through `artifacts.put` under `drop:<id>`, so the two installations keep their own
+stores; a secret crosses as the envelope its sender sealed and is opened only where its key lives.
 
 ## Secrets
 
@@ -49,22 +75,24 @@ never from input.
 | `maxBytes`     | 20 MiB  | Largest file; never above `artifacts.maxBytes`, which refuses first.                            |
 | `ttlSeconds`   | 86400   | Default lifetime, clamped to 60 s – 7 days.                                                     |
 | `preview`      | `false` | Put an 80-character preview of a **text** drop in the notification body. Secrets never get one. |
-| `receiveFrom`  | `known` | `known` / `ask` / `off`; the peer-acceptance policy is enforced by D5's delivery.               |
+| `receiveFrom`  | `known` | `known` / `ask` / `off`; enforced on every inbound peer drop by the outbox's hand-over.         |
 | `agentSecrets` | `false` | Let an agent open or accept a secret.                                                           |
 
 ## Operations
 
 `drop.targets` (query), `drop.send`, `drop.list`, `drop.watch` (subscription), `drop.open`, `drop.accept`,
-`drop.decline`, `drop.revoke`, `drop.keys.register`, `drop.keys.get`, `drop.audit` (owner only). Each one names, in its
-description, who may call it and when; the refusals are `DropFailure` with a `reason` and the command that recovers.
-Actor events (`sent`, `delivered`, `opened`, `accepted`, `declined`, `revoked`, `expired`, `refused`) land in
+`drop.decline`, `drop.revoke`, `drop.keys.register`, `drop.keys.get`, `drop.audit` (owner only), `drop.outbox.drain`.
+`drop.peer.deliver` is the peer-facing half: served to other installations only, never to people. Each operation names,
+in its description, who may call it and when; the refusals are `DropFailure` with a `reason` and the command that
+recovers. Actor events (`sent`, `delivered`, `opened`, `accepted`, `declined`, `revoked`, `expired`, `refused`) land in
 `drop_events`, newest 200 per read, and never carry a payload.
 
 ## Storage
 
 Created by the first drop call, never at boot: `drops` (payload columns in the row, so a one-time open is one
 `DELETE … RETURNING`), `drop_keys` (one public key per participant), `drop_events`. Expired rows are swept on every drop
-call, at most 100 at a time; a file's bytes expire with the artifact's own TTL.
+call, at most 100 at a time; a file's bytes expire with the artifact's own TTL. A queued peer row is one `SELECT` over
+`(sender, status, target_kind)`, bounded by the drain's limit.
 
 ## Tests
 
@@ -74,12 +102,18 @@ rows), accepting into a secret store, expiry under `TestClock`, the oversize ref
 refusals (queue right, unreadable recipient, non-recipient, agent on a secret, peer target from an agent, audit owner,
 decline/revoke).
 
+`test/peer-outbox.test.ts` boots **two real installations** (two sqlite files, two loopback ports) and proves the peer
+half end to end: a capability is also the address, the queued row is delivered and stored on the recipient, a drop with
+no known address stays queued until the drain retries it, and `receiveFrom` refuses an unknown installation and
+everything under `off`.
+
 `harness.ts` warms `participants` and `members` in sequence: on this base two lazy migrations racing inside one members
 operation fail with `Failed to execute statement`. That is a repo-wide defect outside this plugin, not worked around in
 production code.
 
 ## Not here yet
 
-Runtime built-in wiring and exposure (D3), CLI (D4), peer delivery/outbox/installation key generation (D5), the web
-island (D6), the activity scan and audit rendering (D7), two-installation proof (D8). `drop-taildrop` is D2 and is
-strictly optional: this plugin never imports it and no setting assumes a tailnet.
+Runtime built-in wiring and exposure (D3), CLI (D4), installation key generation (the runtime expects `secret:DROP_KEY`
+to be set), the web island (D6), the activity scan and audit rendering (D7), two-installation proof with a phone (D8),
+and Workers delivery. `drop-taildrop` is D2 and is strictly optional: this plugin never imports it and no setting
+assumes a tailnet.
