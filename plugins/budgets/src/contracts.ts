@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Percent = Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))
 
-export const BudgetId = Schema.String.check(
+const BudgetId = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/, { message: 'a budget id is lowercase letters, digits, ".", "_" or "-", at most 64 characters' }),
 )
 
@@ -36,7 +36,7 @@ export const budgetWindows = ['run', 'day', 'week', 'month', 'rolling', 'total']
 export const BudgetWindow = Schema.Literals(budgetWindows)
 export type BudgetWindow = typeof BudgetWindow.Type
 
-export const BudgetFields = Schema.Struct({
+const BudgetFields = Schema.Struct({
   id: BudgetId,
   scope: BudgetScope,
   /** The one project, thread, agent, participant, trigger or root run id this budget covers. Omitted: each gets its own limit. */
@@ -78,8 +78,8 @@ const coherent = (budget: typeof BudgetFields.Type): true | string => {
 export const Budget = BudgetFields.check(Schema.makeFilter(coherent))
 export type Budget = typeof Budget.Type
 
-export const BudgetSource = Schema.Literals(['config', 'stored'])
-export type BudgetSource = typeof BudgetSource.Type
+const BudgetSource = Schema.Literals(['config', 'stored'])
+type BudgetSource = typeof BudgetSource.Type
 
 export const BudgetEntry = Schema.Struct({
   budget: Budget,
@@ -97,8 +97,8 @@ export const HeldRun = Schema.Struct({
 })
 export type HeldRun = typeof HeldRun.Type
 
-export const BudgetState = Schema.Literals(['ok', 'alert', 'exhausted'])
-export type BudgetState = typeof BudgetState.Type
+const BudgetState = Schema.Literals(['ok', 'alert', 'exhausted'])
+type BudgetState = typeof BudgetState.Type
 
 export const BudgetStatus = Schema.Struct({
   id: BudgetId,
