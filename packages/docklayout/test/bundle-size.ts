@@ -31,7 +31,9 @@ const pureCalls = [
  * History: on Foldkit the eager declaration was 4 860 B gz and the lazy body 17 106 B gz (2026-11-27), 21 966 B gz
  * together. The Effect UI layout draws on the first frame, so the body is no longer split from the declaration:
  * measured 2026-11-29 with `node packages/docklayout/test/print-bundle-size.ts` (this Mac, Node 24.11), eager 20 352 B
- * gz; the budget is that plus ~2 %.
+ * gz; the budget is that plus ~2 %. Until 2026-11-30 `@effect/ui` missed the external pattern and the chunk imported it
+ * by its absolute pnpm path, so the number grew with the checkout path (20 803 B gz on emi, 20 818 on this Mac); with the
+ * bare specifier it is 20 677 B gz on emi (Node 24.11).
  */
 export const layoutBudgets = { eagerGzipBytes: 20_800 } as const
 
@@ -61,7 +63,7 @@ export const measureLayout = Effect.fn('layout bundle measure')(function* (optio
         minify: true,
         lib: { entry: options.entry, formats: ['es'], fileName: 'eager' },
         rolldownOptions: {
-          external: id => /^(effect|xstate|@effect\/|yumcss)(\/|$)/.test(id) || id.includes('/node_modules/'),
+          external: id => /^(effect|xstate|@effect\/[^/]+|yumcss)(\/|$)/.test(id) || id.includes('/node_modules/'),
           // @maocode/design only builds values (the css instance and its preset); once every call is folded nothing reads it.
           treeshake: { manualPureFunctions: pureCalls, moduleSideEffects: id => !id.includes('/packages/design/') },
         },
