@@ -29,106 +29,124 @@ export { ReplInput, type ReplOptions } from '../repl-loop.ts'
 export const runRepl = (options: ReplOptions) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const scope = yield* Effect.scope
-      const path = yield* Path.Path
-      // Both are read without a boot: the loop draws its banner and its prompt before the runtime exists.
-      const project = yield* projectPath
-      const flags = {
-        MAOCODE_HOME: Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_HOME'))),
-        HOME: Option.getOrUndefined(yield* Config.option(Config.String('HOME'))),
-      }
-      const home =
-        installationHome(flags, path) ??
-        (yield* Effect.fail(
-          cliErrors.failure('neither MAOCODE_HOME nor HOME is set', 'Set MAOCODE_HOME to the directory maocode should keep its data in.', 'invalid_value'),
-        ))
-      // Only what a table command needs: the kernel, runtime and secrets arrive with the boot, not from here.
-      const environment = yield* Effect.context<CliRequirements>()
-      const booted = yield* Deferred.make<ReplCalls, CliFailure>()
-      const shared = yield* Deferred.make<SharedRuntimeShape, CliFailure>()
-      const leaving = yield* Deferred.make<void>()
-      /** The boot's own failure, so the loop can end on it instead of waiting for a runtime that is not coming. */
-      const failed = yield* Deferred.make<void, CliFailure>()
-
-      /** `/runs list`, `/ops describe x`…: the table command, run in this REPL's runtime (no second boot, no recovery race). */
-      const slashFallback = (words: ReadonlyArray<string>): Effect.Effect<void, never, CliRequirements> =>
-        Effect.gen(function* () {
-          const out = yield* Output
-          const bootedRuntime = yield* Deferred.await(shared)
-          const [first] = words
-          const [{ generatedFor }, { exposedPlan }] = yield* Effect.all(
-            [Effect.promise(() => import('../exposed/load.ts')), Effect.promise(() => import('../exposed/plan.ts'))] as const,
-            { concurrency: 'unbounded' },
-          )
-          const generated = yield* generatedFor.current
-          const entries = [...commandTable, ...exposedPlan.entries(generated.commands)].filter(candidate => candidate.hidden !== true)
-          // The longest path the words start with (`/runs list` is not `/runs watch`), else any command of the group.
-          const matched = entries
-            .filter(candidate => candidate.path.split(' ').every((word, index) => words[index] === word))
-            .toSorted((left, right) => right.path.length - left.path.length)[0]
-          const entry = matched ?? entries.find(candidate => candidate.path.split(' ')[0] === first)
-          if (entry === undefined) return yield* out.status(`unknown command /${words.join(' ')}; /help lists what you can run.`)
-          if (entry.repl === false) return yield* out.status(`/${entry.path} cannot run inside the REPL; run \`mao ${entry.path}\` in another shell.`)
-          const [{ runMain }, { SharedRuntime }] = yield* Effect.all(
-            [Effect.promise(() => import('../cli.ts')), Effect.promise(() => import('../shared-runtime.ts'))] as const,
-            { concurrency: 'unbounded' },
-          )
-          yield* runMain(words).pipe(Effect.asVoid, Effect.provideService(SharedRuntime, bootedRuntime))
-        }).pipe(
-          Effect.provide(environment),
-          // The loop reports a failing command and goes on: the table command's exit code is not the REPL's.
-          Effect.orElseSucceed(() => undefined),
-        )
-
-      const boot = Effect.flatMap(
-        Effect.promise(() => import('../runtime.ts')),
-        runtime =>
-          runtime.withCliRuntime(
-            ({ kernel, runtime: bootedRuntime, project: bootedProject }) =>
-              Effect.scoped(
-                Effect.gen(function* () {
-                  // `mao` with nothing to run opens this loop: name it, so a process list shows a REPL and not a bare `mao`.
-                  titleProcess('mao repl')
-                  const context = yield* Effect.context<Kernel | Runtime | Secrets>()
-                  // A plugin reloaded while the REPL is open changes the generated commands; `/help` and `mao --help` see it.
-                  const { exposedManifest } = yield* Effect.promise(() => import('../exposed/manifest.ts'))
-                  yield* Effect.forkScoped(exposedManifest.follow(kernel))
-                  // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.
-                  const { TriggersRuntime } = yield* Effect.promise(() => import('@maocode/runtime'))
-                  if (TriggersRuntime.supervise(bootedRuntime.config) && (yield* kernel.operations).some(operation => operation.id === 'triggers.run'))
-                    yield* Effect.forkScoped(
-                      kernel.streamEncoded('triggers.run', {}).pipe(
-                        Stream.runDrain,
-                        Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; mao triggers run restarts it', cause)),
-                      ),
-                    )
-                  const services = { kernel, runtime: bootedRuntime, project: bootedProject }
-                  yield* Deferred.succeed(booted, kernel)
-                  yield* Deferred.succeed(shared, { services, context })
-                  // The runtime outlives the prompt and lives exactly as long as the loop that reads it.
-                  yield* Deferred.await(leaving)
-                }),
-              ),
-            longLived,
-          ),
-      )
-
-      /** Boots this installation's runtime and leaves it open for the loop; its failure is the REPL's to report. */
-      const bootRecordingFailure = Effect.gen(function* () {
-        const exit = yield* Effect.exit(boot)
-        if (Exit.isFailure(exit)) yield* Deferred.failCause(failed, exit.cause)
-      }).pipe(Effect.provideContext(environment))
-      /** Starts the boot once, whoever asks first: the first prompt, or a call that comes before it (`-c`, `--resume <id>`). */
-      const start = yield* Effect.cached(Effect.asVoid(Effect.forkIn(bootRecordingFailure, scope)))
-
+      const repl = yield* inProcessRepl
       const loop = replLoop({
-        calls: pendingCalls(booted, start),
-        home,
-        project,
+        calls: repl.calls,
+        home: repl.home,
+        project: repl.project,
         options,
-        slashFallback,
-        onPromptShown: start,
-      }).pipe(Effect.ensuring(Effect.asVoid(Deferred.succeed(leaving, undefined))))
-      yield* Effect.raceFirst(loop, Deferred.await(failed))
+        slashFallback: repl.slashFallback,
+        onPromptShown: repl.start,
+      }).pipe(Effect.ensuring(repl.leave))
+      yield* Effect.raceFirst(loop, repl.failed)
     }),
   )
+
+/**
+ * This installation's runtime for a REPL loop, in the caller's scope: the calls and the `/command` fallback a loop runs on,
+ * `start` (the boot, once, whoever asks first), `failed` (the boot's own failure) and `leave` (the loop is done, so the
+ * runtime may close). `runRepl` runs its own loop on it; the thin REPL falls back to it, its prompt already drawn, when no
+ * shared server attaches.
+ */
+export const inProcessRepl = Effect.gen(function* () {
+  const scope = yield* Effect.scope
+  const path = yield* Path.Path
+  // Both are read without a boot: the loop draws its banner and its prompt before the runtime exists.
+  const project = yield* projectPath
+  const flags = {
+    MAOCODE_HOME: Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_HOME'))),
+    HOME: Option.getOrUndefined(yield* Config.option(Config.String('HOME'))),
+  }
+  const home =
+    installationHome(flags, path) ??
+    (yield* Effect.fail(
+      cliErrors.failure('neither MAOCODE_HOME nor HOME is set', 'Set MAOCODE_HOME to the directory maocode should keep its data in.', 'invalid_value'),
+    ))
+  // Only what a table command needs: the kernel, runtime and secrets arrive with the boot, not from here.
+  const environment = yield* Effect.context<CliRequirements>()
+  const booted = yield* Deferred.make<ReplCalls, CliFailure>()
+  const shared = yield* Deferred.make<SharedRuntimeShape, CliFailure>()
+  const leaving = yield* Deferred.make<void>()
+  /** The boot's own failure, so the loop can end on it instead of waiting for a runtime that is not coming. */
+  const failed = yield* Deferred.make<void, CliFailure>()
+
+  /** `/runs list`, `/ops describe x`…: the table command, run in this REPL's runtime (no second boot, no recovery race). */
+  const slashFallback = (words: ReadonlyArray<string>): Effect.Effect<void, never, CliRequirements> =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const bootedRuntime = yield* Deferred.await(shared)
+      const [first] = words
+      const [{ generatedFor }, { exposedPlan }] = yield* Effect.all(
+        [Effect.promise(() => import('../exposed/load.ts')), Effect.promise(() => import('../exposed/plan.ts'))] as const,
+        { concurrency: 'unbounded' },
+      )
+      const generated = yield* generatedFor.current
+      const entries = [...commandTable, ...exposedPlan.entries(generated.commands)].filter(candidate => candidate.hidden !== true)
+      // The longest path the words start with (`/runs list` is not `/runs watch`), else any command of the group.
+      const matched = entries
+        .filter(candidate => candidate.path.split(' ').every((word, index) => words[index] === word))
+        .toSorted((left, right) => right.path.length - left.path.length)[0]
+      const entry = matched ?? entries.find(candidate => candidate.path.split(' ')[0] === first)
+      if (entry === undefined) return yield* out.status(`unknown command /${words.join(' ')}; /help lists what you can run.`)
+      if (entry.repl === false) return yield* out.status(`/${entry.path} cannot run inside the REPL; run \`mao ${entry.path}\` in another shell.`)
+      const [{ runMain }, { SharedRuntime }] = yield* Effect.all(
+        [Effect.promise(() => import('../cli.ts')), Effect.promise(() => import('../shared-runtime.ts'))] as const,
+        { concurrency: 'unbounded' },
+      )
+      yield* runMain(words).pipe(Effect.asVoid, Effect.provideService(SharedRuntime, bootedRuntime))
+    }).pipe(
+      Effect.provide(environment),
+      // The loop reports a failing command and goes on: the table command's exit code is not the REPL's.
+      Effect.orElseSucceed(() => undefined),
+    )
+
+  const boot = Effect.flatMap(
+    Effect.promise(() => import('../runtime.ts')),
+    runtime =>
+      runtime.withCliRuntime(
+        ({ kernel, runtime: bootedRuntime, project: bootedProject }) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              // `mao` with nothing to run opens this loop: name it, so a process list shows a REPL and not a bare `mao`.
+              titleProcess('mao repl')
+              const context = yield* Effect.context<Kernel | Runtime | Secrets>()
+              // A plugin reloaded while the REPL is open changes the generated commands; `/help` and `mao --help` see it.
+              const { exposedManifest } = yield* Effect.promise(() => import('../exposed/manifest.ts'))
+              yield* Effect.forkScoped(exposedManifest.follow(kernel))
+              // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.
+              const { TriggersRuntime } = yield* Effect.promise(() => import('@maocode/runtime'))
+              if (TriggersRuntime.supervise(bootedRuntime.config) && (yield* kernel.operations).some(operation => operation.id === 'triggers.run'))
+                yield* Effect.forkScoped(
+                  kernel.streamEncoded('triggers.run', {}).pipe(
+                    Stream.runDrain,
+                    Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; mao triggers run restarts it', cause)),
+                  ),
+                )
+              const services = { kernel, runtime: bootedRuntime, project: bootedProject }
+              yield* Deferred.succeed(booted, kernel)
+              yield* Deferred.succeed(shared, { services, context })
+              // The runtime outlives the prompt and lives exactly as long as the loop that reads it.
+              yield* Deferred.await(leaving)
+            }),
+          ),
+        longLived,
+      ),
+  )
+
+  /** Boots this installation's runtime and leaves it open for the loop; its failure is the REPL's to report. */
+  const bootRecordingFailure = Effect.gen(function* () {
+    const exit = yield* Effect.exit(boot)
+    if (Exit.isFailure(exit)) yield* Deferred.failCause(failed, exit.cause)
+  }).pipe(Effect.provideContext(environment))
+  /** Starts the boot once, whoever asks first: the first prompt, or a call that comes before it (`-c`, `--resume <id>`). */
+  const start = yield* Effect.cached(Effect.asVoid(Effect.forkIn(bootRecordingFailure, scope)))
+  return {
+    home,
+    project,
+    calls: pendingCalls(booted, start),
+    slashFallback,
+    start,
+    failed: Deferred.await(failed),
+    leave: Effect.asVoid(Deferred.succeed(leaving, undefined)),
+  }
+})
