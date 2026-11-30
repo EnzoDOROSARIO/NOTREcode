@@ -462,7 +462,7 @@ describe('the pull request family reaches every channel', () => {
     const open = plan.get('workspaces pr open')
     assert.deepStrictEqual(
       open?.fields.map(field => field.flag),
-      ['thread', 'title', 'body', 'head', 'base'],
+      ['thread', 'repository', 'title', 'body', 'head', 'base'],
     )
     assert.strictEqual(open?.confirmKey, 'confirm')
   })
