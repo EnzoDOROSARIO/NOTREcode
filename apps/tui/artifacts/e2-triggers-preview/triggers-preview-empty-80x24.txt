@@ -1,4 +1,4 @@
-$ p twice with no trigger: the shared guard answers, nothing is previewed
+$ p once with no trigger: the shared guard answers, nothing is previewed
 
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/ search              ││                                                      │

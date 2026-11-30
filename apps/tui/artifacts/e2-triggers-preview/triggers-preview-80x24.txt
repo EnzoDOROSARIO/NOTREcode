@@ -1,4 +1,4 @@
-$ p twice: triggers.fire with dryRun: true answers the outcome and the reason, the action unrun
+$ p once: triggers.fire with dryRun: true answers the outcome and the reason, the action unrun
 
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ triggers.fire ──────────────────────────────────────────────────────────┐ │

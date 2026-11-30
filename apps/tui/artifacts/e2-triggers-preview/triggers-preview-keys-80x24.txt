@@ -9,7 +9,7 @@ $ ? on the triggers row: every key the screen binds, the preview among them
 │ │ e                   Enable twice                                         │ │
 │ │ d                   Disable twice                                        │ │
 │ │ f                   Fire twice                                           │ │
-│ │ p                   Preview twice                                        │ │
+│ │ p                   Preview                                              │ │
 │ │ x                   Remove twice                                         │ │
 │ │ ctrl+p              palette: actions and every exposed operation         │ │
 │ │ ctrl+k              the palette too, except in the composer (there it de │ │
