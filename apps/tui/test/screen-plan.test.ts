@@ -67,7 +67,10 @@ describe('the plan screen', () => {
         // nothing is named `plan` and the ranked list runs the first fuzzy match instead.
         const bare = yield* frameMatching(
           frames,
-          seen => seen.model.overlay._tag !== 'None' || seen.text.includes('unknown command /plan'),
+          // The screen opens on a loading frame with no rows; the answer is the frame its load settled.
+          seen =>
+            (seen.model.overlay._tag !== 'None' && !(seen.model.overlay._tag === 'Screen' && seen.model.overlay.loading)) ||
+            seen.text.includes('unknown command /plan'),
           'what `/plan` does',
         )
         assert.strictEqual(bare.model.overlay._tag === 'Screen' ? bare.model.overlay.id : bare.model.overlay._tag, 'plan', '`/plan` opens the plan screen')
