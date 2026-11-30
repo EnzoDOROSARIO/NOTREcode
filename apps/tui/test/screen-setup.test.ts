@@ -44,8 +44,22 @@ const reportOf = (output: Schema.Json) => Schema.decodeUnknownSync(Report)(outpu
 /** `invokeEncoded` answers untyped; a screen's boundary is typed, so the raw answer is read as the JSON it is. */
 const jsonOf = (value: unknown): Schema.Json => Schema.decodeUnknownSync(Schema.Json)(value)
 
+/**
+ * Three steps probe the machine, not the home: a usable model, a signed-in subscription CLI on the PATH and the network
+ * sandbox. The recorded frame leaves them out so it is the same on every host; the assertions read the full report.
+ */
+const hostProbed = new Set(['model-source', 'subscription-agent', 'network-sandbox'])
+const RawReport = Schema.Struct({
+  complete: Schema.Boolean,
+  steps: Schema.Array(Schema.StructWithRest(Schema.Struct({ id: Schema.String }), [Schema.Record(Schema.String, Schema.Json)])),
+})
+const withoutHostProbes = (output: Schema.Json): Schema.Json => {
+  const report = Schema.decodeUnknownSync(RawReport)(output)
+  return { complete: report.complete, steps: report.steps.filter(entry => !hostProbed.has(entry.id)) }
+}
+
 /** The screen open on an answer its load read: the same `ScreenLoaded` the loop takes, then the frame it draws. */
-const opened = (output: Schema.Json): { readonly model: Model; readonly text: string } => {
+const opened = (output: Schema.Json) => {
   const start: Model = {
     ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
     connection: 'ready',
@@ -77,45 +91,50 @@ const freshInstall = () =>
   })
 
 describe('the setup screen', () => {
-  it.effect('names the next required step and its command on a fresh install, and its frame lists every step', () =>
-    Effect.gen(function* () {
-      const connection = yield* freshInstall()
-      const report = jsonOf(yield* connection.invokeEncoded('onboarding.status', {}))
+  it.effect(
+    'names the next required step and its command on a fresh install, and its frame lists every step',
+    () =>
+      Effect.gen(function* () {
+        const connection = yield* freshInstall()
+        const report = jsonOf(yield* connection.invokeEncoded('onboarding.status', {}))
 
-      // A fresh home is not set up, and the next step it names is a required one the pane can print with its command.
-      assert.isFalse(reportOf(report).complete, 'a fresh home has setup left')
-      const next = nextStep(report)
-      if (next === null) return yield* Effect.die(new Error('a fresh home names the next step'))
-      assert.isFalse(next.optional, 'the next step it names is a required one')
-      assert.strictEqual(next.status, 'todo')
-      assert.strictEqual(
-        setupLine(report),
-        `Set up maocode: ${next.title} — ${next.command ?? 'mao setup'}`,
-        'the empty thread pane’s line names the step and the command that answers it',
-      )
+        // A fresh home is not set up, and the next step it names is a required one the pane can print with its command.
+        assert.isFalse(reportOf(report).complete, 'a fresh home has setup left')
+        const next = nextStep(report)
+        if (next === null) return yield* Effect.die(new Error('a fresh home names the next step'))
+        assert.isFalse(next.optional, 'the next step it names is a required one')
+        assert.strictEqual(next.status, 'todo')
+        assert.strictEqual(
+          setupLine(report),
+          `Set up maocode: ${next.title} — ${next.command ?? 'mao setup'}`,
+          'the empty thread pane’s line names the step and the command that answers it',
+        )
 
-      // The rows are grouped by status, the work left first, and the next step is the one the first press is spent on.
-      const { model, text } = opened(report)
-      const rows = model.overlay._tag === 'Screen' ? model.overlay.rows : []
-      assert.strictEqual(rows.length, reportOf(report).steps.length, 'every step is a row')
-      assert.strictEqual(rows[0]?.key, `${next.plugin}/${next.id}`, 'the next step is the first row')
-      assert.include(
-        rows.map(row => row.section),
-        'to do',
-      )
-      assert.include(
-        rows.map(row => row.section),
-        'done',
-      )
+        // The rows are grouped by status, the work left first, and the next step is the one the first press is spent on.
+        const { model, text } = opened(report)
+        const rows = model.overlay._tag === 'Screen' ? model.overlay.rows : []
+        assert.strictEqual(rows.length, reportOf(report).steps.length, 'every step is a row')
+        assert.strictEqual(rows[0]?.key, `${next.plugin}/${next.id}`, 'the next step is the first row')
+        assert.include(
+          rows.map(row => row.section),
+          'to do',
+        )
+        assert.include(
+          rows.map(row => row.section),
+          'done',
+        )
 
-      // The frame: the work left is the section it opens on, the next step and its command are readable, and the keys
-      // are the web card's own labels.
-      assert.include(text, 'Setup · to do', 'the frame draws the work left first')
-      assert.include(text, next.title, 'the frame names the next step')
-      assert.include(text, 'mao setup', 'and the command that answers a step with none of its own')
-      assert.include(text, '[s] Skip  [o] Offer again  [u] Use this login twice  [esc] close', 'the web card’s own labels, as keys')
-      yield* Effect.promise(() => expect(text).toMatchFileSnapshot('./__screens__/flow-setup-80x24.txt'))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+        // The frame: the work left is the section it opens on, the next step and its command are readable, and the keys
+        // are the web card's own labels.
+        assert.include(text, 'Setup · to do', 'the frame draws the work left first')
+        assert.include(text, next.title, 'the frame names the next step')
+        assert.include(text, 'mao setup', 'and the command that answers a step with none of its own')
+        assert.include(text, '[s] Skip  [o] Offer again  [u] Use this login twice  [esc] close', 'the web card’s own labels, as keys')
+        const recorded = opened(withoutHostProbes(report)).text
+        yield* Effect.promise(() => expect(recorded).toMatchFileSnapshot('./__screens__/flow-setup-80x24.txt'))
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    // A fresh install boots every built-in plugin to answer onboarding.status: about 6 s alone, more under a loaded suite.
+    30_000,
   )
 
   it.effect('skips a step and offers it again through the operations its keys name', () =>
