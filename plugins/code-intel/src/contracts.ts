@@ -23,7 +23,7 @@ export const FormatterSpec = Schema.Struct({
 })
 export type FormatterSpec = typeof FormatterSpec.Type
 
-export const FormatSettings = Schema.Struct({
+const FormatSettings = Schema.Struct({
   /** Defaults to true: formatting is local and fast. */
   enabled: Schema.optionalKey(Schema.Boolean),
   /** Detect oxfmt, prettier, biome, gofmt, rustfmt and ruff from package.json and config files. Defaults to true. */
@@ -33,7 +33,6 @@ export const FormatSettings = Schema.Struct({
   /** Extra formatters; they win over a detected one for the same extension. */
   formatters: Schema.optionalKey(Schema.Array(FormatterSpec)),
 })
-export type FormatSettings = typeof FormatSettings.Type
 
 export const LanguageServerSpec = Schema.Struct({
   /** Server family, e.g. `typescript` or `python`. Also the key that makes a configured entry replace the default. */
@@ -51,7 +50,7 @@ export const LanguageServerSpec = Schema.Struct({
 })
 export type LanguageServerSpec = typeof LanguageServerSpec.Type
 
-export const DiagnosticsSettings = Schema.Struct({
+const DiagnosticsSettings = Schema.Struct({
   /** Defaults to true. Servers start lazily, on the first edited file that matches. */
   enabled: Schema.optionalKey(Schema.Boolean),
   /** How long one file waits for `publishDiagnostics` after the change. Defaults to 1500 ms. */
@@ -63,7 +62,6 @@ export const DiagnosticsSettings = Schema.Struct({
   /** Files per mutation that get checked, so a large patch stays bounded. Defaults to 5. */
   maxFiles: Schema.optionalKey(Positive),
 })
-export type DiagnosticsSettings = typeof DiagnosticsSettings.Type
 
 export const CodeIntelSettings = Schema.Struct({
   /** Decorates tools-core's file mutations (format, then diagnostics). Defaults to true. */
@@ -137,7 +135,7 @@ export const symbolKinds = [
   'typeParameter',
 ] as const
 
-export const SymbolKind = Schema.Literals(symbolKinds)
+const SymbolKind = Schema.Literals(symbolKinds)
 
 export const CodeSymbol = Schema.Struct({
   name: Schema.String,
@@ -236,8 +234,6 @@ const ActionItem = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
   preview: Schema.NullOr(EditPreview),
 })
-
-export type RenamePreviewOutput = typeof RefactorOutput.Type
 
 export const codeRenamePreview = defineOperation({
   id: 'code.renamePreview',
