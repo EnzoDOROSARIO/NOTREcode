@@ -377,9 +377,11 @@ const heldRun = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatu
     .class(styles.heldItem)
     .children(
       h.div.class(styles.heldCard).children(
-        h.div
-          .class(styles.text)
-          .children(h.span.class(classes(styles.id, truncate)).children(`${run.runId} · ${run.mode}`), h.span.class(styles.meta).children(run.reason)),
+        h.div.class(styles.text).children(
+          h.span.class(classes(styles.id, truncate)).children(`${run.runId} · ${run.mode}`),
+          // The engine's reason is a whole sentence: one line in the card, all of it on hover and to a reader.
+          h.span.class(classes(styles.meta, truncate)).attr('title', run.reason).children(run.reason),
+        ),
         Button(h, {
           props: { type: 'button', disabled: model.busy },
           onPress: BudgetsMessage.ResumeAsked({ id: status.id, runId: run.runId, mode: run.mode }),
