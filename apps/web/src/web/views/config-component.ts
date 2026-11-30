@@ -218,7 +218,7 @@ const applyRoot = (model: ConfigModel, key: string, root: Schema.Json): ConfigSt
   const drafts = withoutPrefix(model.drafts, `${key}::`)
   const problem = problemOf(shapeFor(info), root)
   if (problem !== undefined) {
-    return { model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: { ...model.errors, [key]: problem } } }
+    return { model: { ...model, notice: '', drafts, pending: { ...model.pending, [key]: root }, errors: { ...model.errors, [key]: problem } } }
   }
   return {
     model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: withoutKey(model.errors, key) },
@@ -256,6 +256,7 @@ const commitAt = (model: ConfigModel, key: string, path: ReadonlyArray<string>, 
     onNone: () => ({
       model: {
         ...model,
+        notice: '',
         drafts: { ...model.drafts, [draftKey(key, path)]: text },
         errors: { ...model.errors, [key]: invalidText(shape, path) },
       },
@@ -326,6 +327,21 @@ const styles = {
 }
 
 const show = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.stringify(value))
+
+/**
+ * A refused value's reason as the field's one sentence. The operation's tag, the hint naming a CLI command, the config
+ * path it writes and the Schema trace under it serve the CLI and the MCP tool; a person reading the form gets the
+ * reason, and nothing they cannot act on from here.
+ */
+const refusalSentence = (message: string): string => {
+  const reason = (message.split(' — ')[0] ?? message).split('\n')[0] ?? message
+  return reason
+    .replace(/^[A-Za-z][\w.]*: /u, '')
+    .replace(/^[\w.]+: /u, '')
+    .replace(/^plugins\.builtin\.[\w.-]+\.config is invalid: /u, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+}
 
 const sourceText = (setting: EffectiveSetting) =>
   setting.modified
@@ -520,7 +536,9 @@ export const ConfigNoDeps = ConfigDef.make({
         drafts: withoutPrefix(withoutKey($.model.drafts, key), `${key}::`),
         errors: withoutKey($.model.errors, key),
       }).run(LoadConfig.make()),
-    Refused: ($, { key, message }) => $.evolve({ errors: { ...$.model.errors, [key]: message } }),
+    Refused: ($, { key, message }) =>
+      // A value that was not saved cannot sit under the notice of one that was: the form keeps only what is still true.
+      $.evolve({ notice: '', errors: { ...$.model.errors, [key]: refusalSentence(message) } }),
     Export: $ => $.run(ExportConfig.make()),
     Exported: ($, { text }) => $.evolve({ exported: text, error: '' }),
     ImportTyped: ($, { value }) => $.evolve({ importText: value, preview: null }),
