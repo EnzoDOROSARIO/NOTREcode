@@ -223,6 +223,12 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             // opened by its row, so the caret rule is asserted where a person reads the strip beside the panel.
             if (!phone(viewport)) {
               yield* pressKey(page, 'ArrowDown')
+              // The caret moves on the strip's next draw: wait for it rather than read the frame the key landed in.
+              yield* Effect.promise(() =>
+                page
+                  .waitForFunction(from => (document.activeElement?.getAttribute('data-settings-section') ?? from) !== from, start, { timeout: 3_000 })
+                  .catch(() => undefined),
+              )
               assert.notStrictEqual(yield* focusedSection(page), start, '↓ moves the caret to the next Settings section')
             }
             yield* shoot('02-settings')
@@ -267,9 +273,10 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 5_000 }))
             yield* seeVisible(page, '#backlog', 5_000)
-            // The sheet's own control is removed with the sheet, so focus lands on the body: closing a sheet does not
-            // hand focus back to the card that opened it (the half of W12 this bundle reports).
-            assert.strictEqual(yield* focused(page), 'body#', 'closing the sheet leaves focus on the page')
+            // The sheet's own control is removed with the sheet, so focus lands on the body, or, when the shell's Escape
+            // also closed an open drawer, on the drawer launcher (`ClosedSidebar` in shell-update.ts). Either way closing a
+            // sheet does not hand focus back to the card that opened it (the half of W12 this bundle reports).
+            assert.oneOf(yield* focused(page), ['body#', 'button#open-sidebar'], 'closing the sheet leaves focus on the page, not on the card')
             yield* focus(page, '#backlog-close')
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.locator('#backlog').waitFor({ state: 'detached', timeout: 5_000 }))
