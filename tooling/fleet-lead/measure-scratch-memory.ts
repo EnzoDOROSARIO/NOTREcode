@@ -1,4 +1,11 @@
 /* oxlint-disable antislop/no-export-bag -- one harness module: the parsers, the ownership rule, the totals and the report are imported together by the test and the CLI, and this order's Own list allows no second file. */
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { connect } from '@maocode/transport/client'
+import { Clock, Console, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Host } from '@maocode/host'
 
 /**
  * Memory this harness attributes to one scratch `mao serve` and the processes it started, read from `/proc` before and
@@ -205,3 +212,205 @@ export const renderReport = (input: ReportInput): string => {
   ]
   return lines.join('\n')
 }
+
+const procRoot = '/proc'
+
+/** One process's stat row, or `undefined` once it is gone (a read of a vanished pid fails instead of inventing one). */
+const readStat = (fs: FileSystem.FileSystem, pid: number) =>
+  fs.readFileString(`${procRoot}/${pid}/stat`).pipe(
+    Effect.map(parseStat),
+    Effect.orElseSucceed(() => undefined),
+  )
+
+/**
+ * Every process this user owns, from the `/proc` listing: a pid whose directory another user owns is never opened, and
+ * only the stat rows of the harness's own processes are read. `/proc/self/status` names the uid the filter compares.
+ */
+const ownedRows = Effect.fn('scratch memory listing')(function* (fs: FileSystem.FileSystem) {
+  const self = yield* fs.readFileString(`${procRoot}/self/status`)
+  const uidLine = self.split('\n').find(line => line.startsWith('Uid:'))
+  const uid = uidLine === undefined ? null : Number(uidLine.slice('Uid:'.length).trim().split(/\s+/u)[0])
+  const entries = yield* fs.readDirectory(procRoot).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const pids = entries.filter(entry => numeric.test(entry)).map(Number)
+  const rows: Array<ProcStat> = []
+  for (const pid of pids) {
+    const owner = yield* fs.stat(`${procRoot}/${pid}`).pipe(
+      Effect.map(info => Option.getOrNull(info.uid)),
+      Effect.orElseSucceed(() => null),
+    )
+    if (uid === null || owner !== uid) continue
+    const row = yield* readStat(fs, pid)
+    if (row !== undefined) rows.push(row)
+  }
+  return rows
+})
+
+/** One selected process's readings: `status` for RSS as a fallback, `smaps_rollup` for the number that splits shared pages. */
+const readMemory = (fs: FileSystem.FileSystem, stat: ProcStat): Effect.Effect<ProcessMemory> =>
+  Effect.gen(function* () {
+    const status = yield* fs.readFileString(`${procRoot}/${stat.pid}/status`).pipe(
+      Effect.map(parseStatus),
+      Effect.orElseSucceed(() => undefined),
+    )
+    const rollup = yield* fs.readFileString(`${procRoot}/${stat.pid}/smaps_rollup`).pipe(
+      Effect.map(parseSmapsRollup),
+      Effect.orElseSucceed(() => parseSmapsRollup('')),
+    )
+    const rssBytes = rollup.rssBytes ?? status?.rssBytes ?? null
+    return { stat, rssBytes, pssBytes: rollup.pssBytes }
+  })
+
+/** Every process the harness owns right now: a fresh listing, so a process that exited is not reported from an old read. */
+const sample = Effect.fn('scratch memory sample')(function* (root: ProcessIdentity) {
+  const fs = yield* FileSystem.FileSystem
+  const rows = yield* ownedRows(fs)
+  const selected = selectOwned(root, rows)
+  const memories = yield* Effect.forEach(selected, row => readMemory(fs, row))
+  return { memories, totals: totalsOf(memories), pids: selected.map(row => row.pid) }
+})
+
+/** The kernel and host banner: two static strings from `/proc/sys`, never a process's data. */
+const banner = (fs: FileSystem.FileSystem, name: string) =>
+  fs.readFileString(`${procRoot}/sys/kernel/${name}`).pipe(
+    Effect.map(text => text.trim()),
+    Effect.orElseSucceed(() => 'unknown'),
+  )
+
+const repoRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '..', '..')
+})
+
+/** What the served page and a scripted turn need exposed: `@default` reads plus the operations a client runs turns with. */
+const scratchConfig = {
+  server: { tokens: [{ token: 'secret:SCRATCH_MEMORY', participant: { id: 'owner', kind: 'human' } }], expose: ['@default', '@ui'] },
+} as const
+
+const scriptedTurns = [{ text: ['The scripted model answered one turn without a provider.'], usage: { inputTokens: 11, outputTokens: 12 } }]
+
+const run = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const host = yield* Host
+  const root = yield* repoRoot
+  const directory = yield* fs.makeTempDirectory({ prefix: 'maocode-scratch-memory-' })
+  const home = path.join(directory, 'home')
+  const project = path.join(directory, 'project')
+  const user = path.join(directory, 'user')
+  const script = path.join(directory, 'turns.json')
+  const log = path.join(directory, 'serve.log')
+  yield* Effect.addFinalizer(() => fs.remove(directory, { recursive: true }).pipe(Effect.ignore))
+  for (const made of [home, project, user]) yield* fs.makeDirectory(made, { recursive: true })
+  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(scratchConfig))
+  yield* fs.writeFileString(script, JSON.stringify(scriptedTurns))
+  yield* fs.writeFileString(log, '')
+  const token = `scratch-${yield* Clock.currentTimeMillis}-${Math.random().toString(36).slice(2)}`
+  const env = yield* host.env
+  const inherited = Object.fromEntries(
+    ['PATH', 'TMPDIR', 'LANG', 'TERM'].flatMap(name => {
+      const value = env[name]
+      return value === undefined ? [] : [[name, value] as const]
+    }),
+  )
+  const handle = yield* spawner.spawn(
+    // `exec` makes node the group leader, so one signal reaches the server and everything it started.
+    ChildProcess.make(
+      '/bin/sh',
+      ['-c', 'exec "$@" >"$MAOCODE_MEMORY_LOG" 2>&1', 'sh', host.execPath, path.join(root, 'apps', 'cli', 'src', 'main.ts'), 'serve', '--port', '0'],
+      {
+        cwd: project,
+        env: {
+          ...inherited,
+          HOME: user,
+          MAOCODE_HOME: home,
+          MAOCODE_PROJECT: project,
+          MAOCODE_SCRIPTED_MODEL: script,
+          MAOCODE_SECRET_SCRATCH_MEMORY: token,
+          MAOCODE_OPEN: '0',
+          MAOCODE_MEMORY_LOG: log,
+          NO_COLOR: '1',
+        },
+        extendEnv: false,
+        stdin: 'ignore',
+        stdout: 'ignore',
+        stderr: 'ignore',
+        detached: true,
+      },
+    ),
+  )
+  const pid = Number(handle.pid)
+  // The identity is read once, right after the spawn: every later sample compares against this start time.
+  const identity = yield* Effect.gen(function* () {
+    const row = yield* readStat(fs, pid)
+    if (row === undefined) return undefined
+    return { pid: row.pid, startTime: row.startTime }
+  })
+  if (identity === undefined) return yield* Effect.die(new Error(`pid ${pid} vanished before its identity could be read`))
+  /** The ws URL the server prints on its second line: the transport is bound and the first plugin load is done. */
+  const ws = yield* Effect.gen(function* () {
+    const ready = yield* Deferred.make<string>()
+    yield* fs.watch(log).pipe(
+      Stream.runForEach(() =>
+        fs.readFileString(log).pipe(
+          Effect.map(text => text.split('\n').find(line => line.startsWith('ws://'))),
+          Effect.flatMap(line => (line === undefined ? Effect.void : Deferred.succeed(ready, line).pipe(Effect.asVoid))),
+          Effect.ignore,
+        ),
+      ),
+      Effect.ignore,
+      Effect.forkScoped,
+    )
+    return yield* Effect.raceFirst(
+      Deferred.await(ready).pipe(Effect.map(Option.some)),
+      handle.exitCode.pipe(
+        Effect.map(() => Option.none<string>()),
+        Effect.orElseSucceed(() => Option.none<string>()),
+      ),
+    ).pipe(Effect.timeoutOption('90 seconds'), Effect.map(Option.flatten))
+  })
+  if (Option.isNone(ws)) {
+    const text = yield* fs.readFileString(log).pipe(Effect.orElseSucceed(() => ''))
+    yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+    return yield* Effect.die(new Error(`the scratch server printed no ws:// line. Its log:\n${text.trim().split('\n').slice(-15).join('\n')}`))
+  }
+  const readyPhase = yield* sample(identity)
+  const runId = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const client = yield* connect(ws.value, { token })
+      const created = yield* client.invokeById('threads.create', { title: 'scratch memory turn' })
+      const thread = yield* Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))(created)
+      yield* client.invokeById('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Answer in one line.' }] })
+      const started = yield* client.invokeById('agent.run', { threadId: thread.id, wait: true })
+      const run = yield* Schema.decodeUnknownEffect(Schema.Struct({ runId: Schema.String }))(started)
+      return `${run.runId} (thread ${thread.id})`
+    }),
+  ).pipe(Effect.provide(NodeSocket.layerWebSocketConstructor))
+  const turnPhase = yield* sample(identity)
+  // Teardown of the process this recipe spawned, and of nothing else: its group id is its pid.
+  yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+  yield* handle.exitCode.pipe(Effect.ignore)
+  const gone = yield* Effect.gen(function* () {
+    const still = yield* sample(identity)
+    return still.pids.length === 0
+  })
+  const afterPhase = yield* sample(identity)
+  const report = renderReport({
+    host: yield* banner(fs, 'hostname'),
+    kernel: yield* banner(fs, 'osrelease'),
+    root: identity,
+    phases: [
+      { label: 'ready', totals: readyPhase.totals, pids: readyPhase.pids },
+      { label: 'after-turn', totals: turnPhase.totals, pids: turnPhase.pids },
+      { label: 'after-teardown', totals: afterPhase.totals, pids: afterPhase.pids },
+    ],
+    notes: [
+      `turn: ${runId}`,
+      `teardown: ${gone ? 'every selected process is gone' : `still selected ${afterPhase.pids.join(', ')}`}`,
+      'the live service on this host was never read or signalled: only the pid this run spawned',
+    ],
+  })
+  yield* Console.log(report)
+})
+
+if (import.meta.main) Effect.scoped(run).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
