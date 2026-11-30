@@ -15,7 +15,7 @@ export class BlobStoreFailure extends Schema.TaggedError<BlobStoreFailure>()('Bl
  * Writes are idempotent: the same key always carries the same bytes.
  */
 export interface ArtifactStoreShape {
-  /** `filesystem`, `sqlite`, `r2`, …: shown by `artifacts.list` diagnostics and the README. */
+  /** `filesystem`, `sqlite`, `s3`, or the preset's name (`r2`): shown by `artifacts.list` diagnostics and the README. */
   readonly kind: string
   readonly write: (key: string, bytes: Uint8Array) => Effect.Effect<void, BlobStoreFailure>
   readonly read: (key: string) => Effect.Effect<Option.Option<Uint8Array>, BlobStoreFailure>

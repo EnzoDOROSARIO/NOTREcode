@@ -9,35 +9,77 @@ const SecretRef = Schema.String.check(
   }),
 )
 
-/** Where R2 bytes live: `<endpoint>/<bucket>/<prefix><sha256 hex>`. */
-const R2Options = Schema.Struct({
-  /** The Cloudflare account id: the endpoint is `https://<accountId>.r2.cloudflarestorage.com`. Omit it when `endpoint` is set. */
-  accountId: Schema.optionalKey(Schema.NonEmptyString),
-  /** The S3 API endpoint, when it is not Cloudflare: `http://127.0.0.1:9000`, MinIO, another S3-compatible store. Default `https://<accountId>.r2.cloudflarestorage.com`. */
+/**
+ * Where one S3-compatible bucket's bytes live: `<endpoint>/<bucket>/<prefix><sha256 hex>`, or with the bucket as a host
+ * when `pathStyle` is off. Every S3 API store (AWS, MinIO, R2, a garage or Ceph gateway) reads this one block.
+ */
+const S3Options = Schema.Struct({
+  /** The S3 API endpoint: `http://127.0.0.1:9000`, `https://s3.eu-west-3.amazonaws.com`, another S3-compatible store. Required, except under the `r2` preset. */
   endpoint: Schema.optionalKey(Schema.NonEmptyString),
+  /** The SigV4 region: `us-east-1` for AWS, whatever a self-hosted store expects. Default `us-east-1`, and `auto` under the `r2` preset. */
+  region: Schema.optionalKey(Schema.NonEmptyString),
+  /** The Cloudflare account id, R2 only: it gives the endpoint `https://<accountId>.r2.cloudflarestorage.com`. */
+  accountId: Schema.optionalKey(Schema.NonEmptyString),
   bucket: Schema.NonEmptyString,
   /** Key prefix inside the bucket. Default `artifacts/`. */
   prefix: Schema.optionalKey(Schema.NonEmptyString),
-  /** The R2 access key id as a reference. Default none: `store: 'r2'` then fails setup with a hint. */
+  /** Put the bucket in the path (`<endpoint>/<bucket>/<key>`) instead of in the host (`<bucket>.<endpoint>/<key>`). Default true. */
+  pathStyle: Schema.optionalKey(Schema.Boolean),
+  /** The access key id as a reference. Default none: the store then fails setup with a hint. */
   accessKeyId: SecretRef,
-  /** The R2 secret access key as a reference. */
+  /** The secret access key as a reference. */
   secretAccessKey: SecretRef,
 })
-export type R2Options = typeof R2Options.Type
+export type S3Options = typeof S3Options.Type
 
-/** The endpoint an `r2` store talks to: the configured one, else the account's Cloudflare URL, else undefined (setup says what is missing). */
-export const r2Endpoint = (r2: R2Options): string | undefined =>
-  r2.endpoint ?? (r2.accountId === undefined ? undefined : `https://${r2.accountId}.r2.cloudflarestorage.com`)
+/** One bucket, with its preset's defaults applied: what `s3ArtifactStore` needs to address an object. */
+export interface S3Target {
+  /** The API endpoint, without a trailing slash. */
+  readonly endpoint: string
+  readonly region: string
+  readonly bucket: string
+  /** Key prefix inside the bucket, as written. */
+  readonly prefix: string
+  readonly pathStyle: boolean
+}
+
+/** The region a store signs in when the config names none: R2's `auto`, AWS's default region otherwise. */
+const defaultRegion = (preset: 's3' | 'r2') => (preset === 'r2' ? 'auto' : 'us-east-1')
+
+/**
+ * The bucket a `store: 's3'` or `store: 'r2'` installation writes to, with the preset's defaults applied. `undefined` when no
+ * endpoint resolves: a generic S3 store names one, and the `r2` preset needs `accountId` or `endpoint` (setup says which).
+ */
+export const s3TargetOf = (block: S3Options, preset: 's3' | 'r2'): S3Target | undefined => {
+  const endpoint = block.endpoint ?? (block.accountId === undefined ? undefined : `https://${block.accountId}.r2.cloudflarestorage.com`)
+  if (endpoint === undefined) return undefined
+  return {
+    endpoint: endpoint.replace(/\/+$/u, ''),
+    region: block.region ?? defaultRegion(preset),
+    bucket: block.bucket,
+    prefix: block.prefix ?? 'artifacts/',
+    pathStyle: block.pathStyle ?? true,
+  }
+}
 
 /** `plugins.builtin.artifacts.config`. Every bound has a default, so the plugin works with `{}`. */
 export const ArtifactsOptions = Schema.Struct({
-  /** Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, or an R2 bucket. */
-  store: Schema.optionalKey(Schema.Literals(['filesystem', 'sqlite', 'r2'])).annotate({
-    description: 'Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, or an R2 bucket.',
+  /**
+   * Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, an S3
+   * bucket (`s3`), or a Cloudflare R2 bucket (`r2`, the S3 preset: `region: 'auto'` and the account's endpoint).
+   */
+  store: Schema.optionalKey(Schema.Literals(['filesystem', 'sqlite', 's3', 'r2'])).annotate({
+    description:
+      "Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home), the SQLite database, an S3 bucket (`s3`), or a Cloudflare R2 bucket (`r2`, the S3 preset: `region: 'auto'` and the account's endpoint).",
   }),
-  /** The bucket `store: 'r2'` writes to. Its credentials are references, never values; the filesystem stays the default store. */
-  r2: Schema.optionalKey(R2Options).annotate({
-    description: "The bucket `store: 'r2'` writes to. Its credentials are references, never values; the filesystem stays the default store.",
+  /** The bucket `store: 's3'` writes to: endpoint, region, bucket, path style. Its credentials are references, never values. */
+  s3: Schema.optionalKey(S3Options).annotate({
+    description: "The bucket `store: 's3'` writes to: endpoint, region, bucket, path style. Its credentials are references, never values.",
+  }),
+  /** The bucket `store: 'r2'` writes to: the same block as `s3`, with `region: 'auto'` and `https://<accountId>.r2.cloudflarestorage.com` defaulted. */
+  r2: Schema.optionalKey(S3Options).annotate({
+    description:
+      "The bucket `store: 'r2'` writes to: the same block as `s3`, with `region: 'auto'` and `https://<accountId>.r2.cloudflarestorage.com` defaulted.",
   }),
   /** Largest single artifact in bytes. Default 20 MiB. */
   maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * MiB }))).annotate({

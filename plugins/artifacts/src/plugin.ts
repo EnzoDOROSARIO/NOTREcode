@@ -35,8 +35,8 @@ import { makeHandles } from './handles.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource } from './local-source.ts'
 import { modelsAttachments } from './model-attachments.ts'
-import { ArtifactsOptions, type R2Options, resolveOptions, r2Endpoint } from './options.ts'
-import { r2ArtifactStore } from './r2-store.ts'
+import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
+import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { loadSource } from './sources.ts'
 import { threadsAttachments } from './thread-attachments.ts'
@@ -55,7 +55,7 @@ export interface ArtifactsPluginOptions extends ArtifactsOptions {
   readonly localParticipant?: Participant | undefined
   /** Name resolution for the URL address guard. Without DNS, non-allowlisted hostnames are refused. */
   readonly dns?: Layer.Layer<Dns.Dns> | undefined
-  /** Resolves the `store: 'r2'` credential references. Given by the runtime's Secrets; `store: 'r2'` fails setup without it. */
+  /** Resolves the `store: 's3'` and `store: 'r2'` credential references. Given by the runtime's Secrets; those stores fail setup without it. */
   readonly resolveSecret?: ResolveSecret | undefined
 }
 
@@ -70,33 +70,37 @@ const blobFailure = (error: BlobStoreFailure) =>
 const notFound = (id: string) =>
   new ArtifactNotFound({ id, hint: 'List what is stored with artifacts.list; a removed or pruned artifact has to be attached again.' })
 
-/** Where a `store: 'r2'` installation writes its bucket and the credential variables, when setup cannot use it. */
-const r2ConfigHint =
-  'Set plugins.builtin.artifacts.config.r2: { "accountId": "<account id>", "bucket": "<bucket>", "accessKeyId": "secret:<ALIAS>", "secretAccessKey": "secret:<ALIAS>" } (or "endpoint" for an S3-compatible store) and export MAOCODE_SECRET_<ALIAS> on the server, then retry. The filesystem store stays the default.'
+/** Where a bucket-backed installation writes its objects and the credential variables, when setup cannot use it. */
+const s3ConfigHint = (kind: 's3' | 'r2') =>
+  kind === 'r2'
+    ? 'Set plugins.builtin.artifacts.config.r2: { "accountId": "<account id>", "bucket": "<bucket>", "accessKeyId": "secret:<ALIAS>", "secretAccessKey": "secret:<ALIAS>" } (or "endpoint" for another S3-compatible store) and export MAOCODE_SECRET_<ALIAS> on the server, then retry. The filesystem store stays the default.'
+    : 'Set plugins.builtin.artifacts.config.s3: { "endpoint": "<S3 endpoint>", "region": "<region>", "bucket": "<bucket>", "accessKeyId": "secret:<ALIAS>", "secretAccessKey": "secret:<ALIAS>" } and export MAOCODE_SECRET_<ALIAS> on the server, then retry. The filesystem store stays the default.'
 
 const aliasOf = (ref: string) => (ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref).toUpperCase()
 
 /**
- * The R2 store layer `store: 'r2'` selects: credentials come from `secret:` references resolved here, and a missing bucket
- * setting or resolver fails setup with the recovery path instead of falling back to another store.
+ * The bucket layer `store: 's3'` selects, and `store: 'r2'` selects through the preset (same layer, `region: 'auto'` and the
+ * account's endpoint). Credentials come from `secret:` references resolved here; a missing setting or resolver fails setup
+ * with the recovery path instead of falling back to another store.
  */
-const r2LayerOf = (input: {
-  readonly r2: R2Options | undefined
+const s3LayerOf = (input: {
+  readonly kind: 's3' | 'r2'
+  readonly block: S3Options | undefined
   readonly resolveSecret: ResolveSecret | undefined
   readonly now: () => Date
 }): Effect.Effect<Layer.Layer<ArtifactStore, never, HttpClient.HttpClient | Digest.Digest | Mac.Mac>, ArtifactStorageFailure> =>
   Effect.gen(function* () {
-    const r2 = input.r2
-    if (r2 === undefined)
+    const { kind, block } = input
+    if (block === undefined)
       return yield* new ArtifactStorageFailure({
-        message: 'the artifact store is r2 but plugins.builtin.artifacts.config.r2 is not set',
-        hint: r2ConfigHint,
+        message: `the artifact store is ${kind} but plugins.builtin.artifacts.config.${kind} is not set`,
+        hint: s3ConfigHint(kind),
       })
     const resolveSecret = input.resolveSecret
     if (resolveSecret === undefined)
       return yield* new ArtifactStorageFailure({
-        message: `the artifact store is r2 but nothing resolves ${r2.accessKeyId} and ${r2.secretAccessKey} to credentials`,
-        hint: r2ConfigHint,
+        message: `the artifact store is ${kind} but nothing resolves ${block.accessKeyId} and ${block.secretAccessKey} to credentials`,
+        hint: s3ConfigHint(kind),
       })
     const resolve = (ref: string) =>
       resolveSecret(ref).pipe(
@@ -108,17 +112,19 @@ const r2LayerOf = (input: {
             }),
         ),
       )
-    const endpoint = r2Endpoint(r2)
-    if (endpoint === undefined)
+    const target = s3TargetOf(block, kind)
+    if (target === undefined)
       return yield* new ArtifactStorageFailure({
-        message: 'the artifact store is r2 but neither r2.endpoint nor r2.accountId says where the bucket is',
-        hint: r2ConfigHint,
+        message:
+          kind === 'r2'
+            ? 'the artifact store is r2 but neither r2.endpoint nor r2.accountId says where the bucket is'
+            : 'the artifact store is s3 but s3.endpoint does not say where the bucket is',
+        hint: s3ConfigHint(kind),
       })
-    const credentials = yield* Effect.all({ accessKeyId: resolve(r2.accessKeyId), secretAccessKey: resolve(r2.secretAccessKey) })
-    return r2ArtifactStore({
-      endpoint,
-      bucket: r2.bucket,
-      prefix: r2.prefix ?? 'artifacts/',
+    const credentials = yield* Effect.all({ accessKeyId: resolve(block.accessKeyId), secretAccessKey: resolve(block.secretAccessKey) })
+    return s3ArtifactStore({
+      ...target,
+      kind,
       credentials: Effect.succeed({ accessKeyId: Redacted.value(credentials.accessKeyId), secretAccessKey: Redacted.value(credentials.secretAccessKey) }),
       now: input.now,
     })
@@ -199,8 +205,8 @@ const exposures = exposeTools({
 })
 
 /**
- * Content-addressed artifacts: bytes in a pluggable `ArtifactStore` (filesystem, SQLite blobs, or any layer a caller
- * provides, such as R2), metadata in SQLite. Also turns `messages.send` attachments into `AttachmentRef` parts and
+ * Content-addressed artifacts: bytes in a pluggable `ArtifactStore` (filesystem, SQLite blobs, an S3 bucket or its R2
+ * preset, or any layer a caller provides), metadata in SQLite. Also turns `messages.send` attachments into `AttachmentRef` parts and
  * resolves `artifact:` references in `models.invoke` requests, so images reach vision models and text is inlined.
  */
 export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
@@ -239,11 +245,16 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         if (kind === 'filesystem' && root !== undefined && (Option.isNone(fs) || Option.isNone(path)))
           return yield* new ArtifactStorageFailure({
             message: 'the filesystem artifact store requires filesystem and path services',
-            hint: 'Provide filesystem and path services, or select the sqlite or r2 artifact store.',
+            hint: 'Provide filesystem and path services, or select the sqlite, s3 or r2 artifact store.',
           })
         const layer: Layer.Layer<ArtifactStore> =
-          kind === 'r2'
-            ? (yield* r2LayerOf({ r2: options.r2, resolveSecret: options.resolveSecret, now: () => new Date(clock.currentTimeMillisUnsafe()) })).pipe(
+          kind === 's3' || kind === 'r2'
+            ? (yield* s3LayerOf({
+                kind,
+                block: kind === 'r2' ? options.r2 : options.s3,
+                resolveSecret: options.resolveSecret,
+                now: () => new Date(clock.currentTimeMillisUnsafe()),
+              })).pipe(
                 Layer.provide(Layer.mergeAll(Layer.succeed(HttpClient.HttpClient, http), Layer.succeed(Digest.Digest, digest), Layer.succeed(Mac.Mac, mac))),
               )
             : kind === 'filesystem' && root !== undefined && Option.isSome(fs) && Option.isSome(path)
