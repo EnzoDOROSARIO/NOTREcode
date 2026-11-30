@@ -4,7 +4,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "check": "pnpm run typecheck && pnpm run lint && pnpm run fmt:check && pnpm run test",
+    "check": "node tooling/check-changed/main.ts",
     "typecheck": "node tooling/typecheck/main.ts",
     "typecheck:all": "node tooling/typecheck/main.ts --all",
     "typecheck:tsc": "tsc --noEmit -p tsconfig.json",
