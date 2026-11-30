@@ -81,7 +81,7 @@ export const safeFileName = (declared: string): string => {
   return trimmed === '' ? fallback : trimmed
 }
 
-export const extensionOf = (name: string): string => {
+const extensionOf = (name: string): string => {
   const dot = name.lastIndexOf('.')
   return dot === -1 || dot === name.length - 1 ? '' : name.slice(dot + 1).toLowerCase()
 }

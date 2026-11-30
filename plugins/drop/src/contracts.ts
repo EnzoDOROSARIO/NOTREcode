@@ -30,8 +30,8 @@ const Base64UrlText = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/))
 export const DropId = Schema.String.check(Schema.isPattern(/^drp_[0-9a-hjkmnp-tv-z]{16}$/))
 export type DropId = typeof DropId.Type
 
-export const SecretRef = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/))
-export type SecretRef = typeof SecretRef.Type
+const SecretRef = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/))
+type SecretRef = typeof SecretRef.Type
 
 /** A key or value long enough for any secret envelope; bounds the decode, not the secret's length. */
 const EnvelopePart = Base64UrlText.check(Schema.isMaxLength(400_000))
@@ -62,18 +62,18 @@ export const SealedEnvelope = Schema.Struct({
 export type SealedEnvelope = typeof SealedEnvelope.Type
 
 /** Where a drop goes. `kind` tags the union, so it decodes once at the boundary. */
-export const DeviceTarget = Schema.Struct({
+const DeviceTarget = Schema.Struct({
   kind: Schema.Literal('device'),
   /** The relay device's id (`devices.list`). */
   deviceId: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
 })
-export const ParticipantTarget = Schema.Struct({
+const ParticipantTarget = Schema.Struct({
   kind: Schema.Literal('participant'),
   /** The thread that authorizes the send: the caller needs `queue`, the recipient `read`. */
   thread: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
   participant: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
 })
-export const PeerTarget = Schema.Struct({
+const PeerTarget = Schema.Struct({
   kind: Schema.Literal('peer'),
   /** The other installation's did:key, as federation uses it. */
   installation: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
