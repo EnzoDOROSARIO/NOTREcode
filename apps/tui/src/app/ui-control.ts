@@ -154,6 +154,7 @@ const specs = {
   'tui.thread.rename': { affects: [threads] },
   'tui.thread.archive': { affects: [threads] },
   'tui.thread.restore': { affects: [threads] },
+  'tui.sidebar.archived': { affects: [threads] },
   'tui.composer.type': { affects: ['composer.length'], when: opened },
   'tui.composer.history.previous': { affects: ['composer.length'], when: opened },
   'tui.composer.history.next': { affects: ['composer.length'], when: opened },
