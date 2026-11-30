@@ -17,7 +17,7 @@ export const dropProtocolId = 'maocode-drop-v1'
 export const textLimitBytes = 64 * 1024
 
 export { minTtlSeconds, maxTtlSeconds, defaultTtlSeconds, defaultMaxBytes } from './settings.ts'
-export const maxNoteLength = 280
+const maxNoteLength = 280
 /** How much of a text drop `preview: true` puts in a notification body, never for a secret. */
 export const maxPreviewChars = 80
 
@@ -82,11 +82,11 @@ export const PeerTarget = Schema.Struct({
 })
 export const Target = Schema.Union([DeviceTarget, ParticipantTarget, PeerTarget])
 export type Target = typeof Target.Type
-export const targetKinds = ['device', 'participant', 'peer'] as const
+const targetKinds = ['device', 'participant', 'peer'] as const
 export const TargetKind = Schema.Literals(targetKinds)
 export type TargetKind = typeof TargetKind.Type
 
-export const dropKinds = ['text', 'file', 'secret'] as const
+const dropKinds = ['text', 'file', 'secret'] as const
 export const DropKind = Schema.Literals(dropKinds)
 export type DropKind = typeof DropKind.Type
 
@@ -109,7 +109,7 @@ export const Payload = Schema.Union([
 ])
 export type Payload = typeof Payload.Type
 
-export const dropStatuses = ['queued', 'delivered', 'opened', 'accepted', 'declined', 'revoked', 'expired'] as const
+const dropStatuses = ['queued', 'delivered', 'opened', 'accepted', 'declined', 'revoked', 'expired'] as const
 export const DropStatus = Schema.Literals(dropStatuses)
 export type DropStatus = typeof DropStatus.Type
 
@@ -161,7 +161,7 @@ export const TargetCandidate = Schema.Struct({
 })
 export type TargetCandidate = typeof TargetCandidate.Type
 
-export const dropEventKinds = ['sent', 'delivered', 'opened', 'accepted', 'declined', 'revoked', 'expired', 'refused'] as const
+const dropEventKinds = ['sent', 'delivered', 'opened', 'accepted', 'declined', 'revoked', 'expired', 'refused'] as const
 export const DropEventKind = Schema.Literals(dropEventKinds)
 export type DropEventKind = typeof DropEventKind.Type
 
@@ -175,7 +175,7 @@ export const DropEvent = Schema.Struct({
 })
 export type DropEvent = typeof DropEvent.Type
 
-export const dropFailureReasons = [
+const dropFailureReasons = [
   'forbidden',
   'not-found',
   'expired',
