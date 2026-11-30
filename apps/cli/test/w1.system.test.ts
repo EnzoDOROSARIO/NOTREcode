@@ -89,6 +89,9 @@ describe('W1 commands against real processes', () => {
         yield* dirs.write('local-settings.json', '{"offline":true}\n')
         yield* (yield* FileSystem.FileSystem).makeDirectory(`${dirs.project}/.maocode`)
         yield* dirs.write('.maocode/workspace.json', JSON.stringify({ setup: ['true'], copy: ['.env', 'local-settings.json'], ports: { app: 3000 } }))
+        // An untrusted project's recipe withholds its setup and env (08b04a62b): trust it, as its owner would.
+        const trusted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', '--yes'] })
+        assert.isTrue(trusted.success, trusted.output)
         const preview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['workspaces', 'recipe', '--json'] })
         assert.isTrue(preview.success, preview.output)
         const view = parse<{
