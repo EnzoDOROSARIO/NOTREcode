@@ -8,17 +8,24 @@ import { Schema } from 'effect'
  * terminal could not see what was queued, what batch was being tested, or which entry a bisection blamed.
  *
  * `t` on a row asks for confirmation and then cancels it (`integrations.cancel`): a cancel is a person's decision, and
- * the double press is the screen's own confirmation. There is no retry — an entry goes back in line only when its base
- * moved, which the queue does itself, bounded by its attempts. Enqueueing stays the CLI and agent path
- * (`mao integrations enqueue <thread>`), which is what the screen's first line points at.
+ * the double press is the screen's own confirmation. A settled entry — landed, parked or already cancelled — answers with
+ * the state it settled in and the command that queues its thread again, because there is nothing left to call off and the
+ * operation would only refuse it; a row can settle between the two presses, so that refusal stays the last word. There is
+ * no retry — an entry goes back in line only when its base moved, which the queue does itself, bounded by its attempts.
+ * Enqueueing stays the CLI and agent path (`mao integrations enqueue <thread>`), which is what the screen's first line
+ * points at.
  */
+
+/** The states an entry is in; the row's own mark and wording, and whether a cancel still has something to call off. */
+const Status = Schema.Literals(['queued', 'running', 'landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled'])
+type Status = Schema.Schema.Type<typeof Status>
 
 /** The fields a row and its detail read; `integrations.list` answers the whole entry, and this subset is what shows. */
 const QueueEntry = Schema.Struct({
   id: Schema.String,
   thread: Schema.String,
   target: Schema.String,
-  status: Schema.Literals(['queued', 'running', 'landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled']),
+  status: Status,
   attempts: Schema.Int,
   enqueuedAt: Schema.Int,
   failedChecks: Schema.Array(Schema.String),
@@ -26,10 +33,11 @@ const QueueEntry = Schema.Struct({
 })
 type QueueEntry = Schema.Schema.Type<typeof QueueEntry>
 
-/** What a row's key reads: the entry it cancels, and the thread Enter opens. */
-const RowKey = Schema.Struct({ id: Schema.String, thread: Schema.String })
+/** What a row's key reads: the entry it cancels, the thread Enter opens, and the state a refusal names. */
+const RowKey = Schema.Struct({ id: Schema.String, thread: Schema.String, status: Status })
 
-const idOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).id
+/** Whether a cancel still has something to call off: past these two the entry settled, and the queue moved on. */
+const cancellable = (status: Status): boolean => status === 'queued' || status === 'running'
 
 const threadOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).thread
 
@@ -106,7 +114,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     label: `${marks[entry.status]} ${short(entry.thread)} ${stateOf(entry, batchOf(entries, entry.target))}`,
     detail: detailOf(entry, now),
     section: entry.target,
-    data: { id: entry.id, thread: entry.thread },
+    data: { id: entry.id, thread: entry.thread, status: entry.status },
   }))
 }
 
@@ -116,7 +124,18 @@ const cancelledText = (output: Schema.Json) => {
   return `cancelled ${entry.id.slice(0, 8)} for thread ${entry.thread}\n${entry.target}: nothing was landed; queue the thread again to land it later.`
 }
 
-/** The landing queue: Enter opens the entry's thread, `t` asks once and then cancels it. */
+/**
+ * What `t` sends, or why this row cannot be cancelled from here: a settled entry is refused with its own state and the
+ * command that queues the thread again, so nothing reaches `integrations.cancel` with an entry it can only turn down. That
+ * operation keeps its guard — an entry settles between the two presses, and the screen loaded its rows before that.
+ */
+const cancelInput = (row: ScreenRow): Schema.Json => {
+  const key = ScreenSpecs.decode(RowKey, row.data)
+  if (!cancellable(key.status)) throw new Error(`already ${key.status}: mao integrations enqueue <thread> queues it again`)
+  return { id: key.id }
+}
+
+/** The landing queue: Enter opens the entry's thread, `t` asks once and then cancels it unless it already settled. */
 const queueScreen: ScreenSpec = {
   id: 'queue',
   title: 'Landing queue',
@@ -129,7 +148,7 @@ const queueScreen: ScreenSpec = {
       key: 't',
       label: 'Cancel the entry',
       operation: 'integrations.cancel',
-      input: row => ({ id: idOf(row) }),
+      input: cancelInput,
       confirm: true,
       after: 'result',
       format: cancelledText,
