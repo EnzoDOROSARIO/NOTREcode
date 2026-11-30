@@ -2,7 +2,7 @@ import { Duration, Effect, Layer } from 'effect'
 
 /** One row of the opt-in boot phase table (`MAOCODE_BOOT_TRACE=1`). */
 interface BootPhase {
-  /** What the row measures: `pre-runtime`, `plugin setup` (one row per plugin, `detail` names it), `registry build`, … */
+  /** What the row measures: `pre-runtime`, `plugin setup` (one row per plugin, `detail` names it; serial under the trace, so own time, while an untraced boot stays concurrent), `plugin setups` (the wall around every setup), `registry build`, … */
   readonly phase: string
   readonly millis: number
   /** The plugin a `plugin setup` row belongs to; nothing for a phase that happens once. */
