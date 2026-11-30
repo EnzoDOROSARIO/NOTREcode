@@ -46,12 +46,20 @@ const envParts = (names: ReadonlyArray<string>, environment: CacheContext['envir
 
 const fileParts = (inputs: ReadonlyArray<readonly [string, string]>) => inputs.map(([file, id]) => `${file} ${id}`)
 
+/**
+ * The command as one framed string: each argument is prefixed by its length, so the positions the runner hands to argv are
+ * the positions the key hashes. A plain join would let one value holding spaces collide with two arguments, and lose an
+ * empty one.
+ */
+const argvParts = (command: ReadonlyArray<string>) => command.map(argument => `${argument.length}:${argument}`)
+
 export const taskKey = Effect.fn('cache task key')(function* (input: { readonly task: Task; readonly tree: Tree; readonly context: CacheContext }) {
   const inputs = selectInputs({ tree: input.tree, roots: input.task.roots })
   const key = yield* digest([
-    'task v1',
+    // v2 frames every argument; a v1 key joined argv with spaces and must miss rather than be read back.
+    'task v2',
     input.task.name,
-    input.task.command.join(' '),
+    ...argvParts(input.task.command),
     ...(yield* toolchain(input.context.cwd)),
     ...envParts(input.task.env, input.context.environment),
     ...fileParts(inputs),
