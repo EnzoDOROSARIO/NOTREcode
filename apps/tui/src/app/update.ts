@@ -32,7 +32,7 @@ import { Results } from './result-content.ts'
 import type { Copy } from './selection.ts'
 import { Slash, type SlashRow } from './slash.ts'
 import { ScreenRegistry } from './screens/index.ts'
-import { ScreenSpecs, type ScreenSpec } from './screens/spec.ts'
+import { ScreenSpecs, type ScreenRow, type ScreenSpec } from './screens/spec.ts'
 import { type PaneIntent, PanePolicy } from './pane-policy.ts'
 import { DraftHistory } from './draft-history.ts'
 import { type FindMatch, TranscriptFind } from './transcript-find.ts'
@@ -300,6 +300,12 @@ const openHelp = (model: Model): Next => stay({ ...model, overlay: { _tag: 'Help
 /** The action a key runs on the picked row: one printable character, or Enter for the action a screen declares as `return`. */
 const screenActionOf = (spec: ScreenSpec | undefined, key: KeyPress) =>
   spec?.actions.find(entry => (key.id === 'return' ? entry.key === 'return' : key.id === 'char' && key.text.length === 1 && entry.key === key.text))
+
+/**
+ * The row an action that reads none is handed on an empty list: `input` takes a row whether or not it looks at one, so a
+ * screen whose input declares no parameter (`input: () => ({ limit: 100 })`) runs where there is no row to read.
+ */
+const noRow: ScreenRow = { key: '', label: '', detail: '', data: {} }
 
 /** The filter query a screen's overlay is narrowing by, `''` when it shows its own load's rows. */
 const queryOf = (model: Model): string => (model.overlay._tag === 'Screen' ? model.overlay.query.text.trim() : '')
@@ -861,10 +867,19 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       }
       const action = screenActionOf(spec, key)
       // Any other key cancels an armed action, as the footer says; an action key re-arms on the row under it.
-      if (spec === undefined || row === undefined || action === undefined)
+      if (spec === undefined || action === undefined)
         return overlay.confirming === null ? stay(model) : stay({ ...model, overlay: { ...overlay, confirming: null } })
-      if (action.confirm && (overlay.confirming?.action !== action.key || overlay.confirming.row !== row.key))
-        return stay({ ...model, overlay: { ...overlay, confirming: { action: action.key, row: row.key } } })
+      // An action whose input reads no row runs on an empty list too (a create form, a narrower read); one that reads the
+      // picked row has none to read, and says so where the footer promised the key, instead of leaving the frame identical.
+      const picked = row ?? (action.input.length === 0 ? noRow : undefined)
+      if (picked === undefined)
+        return stay({
+          ...model,
+          overlay: { ...overlay, confirming: null },
+          notice: `nothing to ${action.label.toLowerCase()} yet`,
+        })
+      if (action.confirm && (overlay.confirming?.action !== action.key || overlay.confirming.row !== picked.key))
+        return stay({ ...model, overlay: { ...overlay, confirming: { action: action.key, row: picked.key } } })
       if (action.after === 'form') {
         const tool = model.tools?.find(entry => entry.operation === action.operation)
         if (tool === undefined)
@@ -872,12 +887,12 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
             ...model,
             overlay: { ...overlay, confirming: null, error: `${action.operation} is not exposed: run it from the CLI, or open the palette` },
           })
-        const input = JSON.stringify(action.input(row))
+        const input = JSON.stringify(action.input(picked))
         return stay({ ...model, overlay: { _tag: 'OpForm', tool, input: { text: input, caret: 1 }, confirming: false, error: '' } })
       }
       let input: Schema.Json
       try {
-        input = action.input(row)
+        input = action.input(picked)
       } catch (error) {
         return stay({ ...model, overlay: { ...overlay, confirming: null, error: error instanceof Error ? error.message : String(error) } })
       }
