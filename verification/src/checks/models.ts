@@ -1,6 +1,6 @@
 import { Host } from '@maocode/host'
 import { Effect } from 'effect'
-import { type Check, Checks } from '../check.ts'
+import { type Check, type CheckResult, CheckFailure, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
 
 interface ProviderSmokeOptions {
@@ -10,6 +10,76 @@ interface ProviderSmokeOptions {
   readonly model: string
   readonly keyEnv: string
   readonly ledger: string
+}
+
+/** What one smoke script printed. A check judges this, so a test judges a recorded run the same way, without a key. */
+export interface SmokeRun {
+  readonly model: string
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
+/**
+ * A verdict before it becomes an Effect: `ok` carries the result the report prints, and the other arm the failure the
+ * runner records. The conditions live here, once, so the fixture tests in `verification/test/models-check.test.ts` fail
+ * exactly when a live run would.
+ */
+export type Judgement = { readonly ok: true; readonly result: CheckResult } | { readonly ok: false; readonly failure: CheckFailure }
+
+const better = (detail: string, evidence: string): Judgement => ({ ok: true, result: Checks.passed(detail, evidence) })
+const worse = (message: string, evidence?: string): Judgement => ({
+  ok: false,
+  failure: evidence === undefined ? new CheckFailure({ message }) : new CheckFailure({ message, evidence }),
+})
+
+/**
+ * What each title in this file promises, as a pure judgement over the script's output. plans/17 M1/M2: a real turn
+ * streams a **tool call** and **measured usage**, not just a `Finish`; X5: the 4 chars/token estimate the scripted
+ * provider bills with stays within a factor of two of what the provider measured.
+ */
+export class ModelSmoke {
+  /** How far the estimate may sit from the measured input, either way. `plugins/models/smoke.ts` prints both. */
+  static readonly estimateRatio = { low: 0.5, high: 2 } as const
+
+  /** `estimate: 30 measured: 26`: the line `plugins/models/smoke.ts` prints after its turn. */
+  static estimate(stdout: string): { readonly estimated: number; readonly measured: number; readonly ratio: number } | undefined {
+    const line = /^estimate: (\d+) measured: (\d+)$/m.exec(stdout)
+    if (line === null) return undefined
+    const estimated = Number(line[1])
+    const measured = Number(line[2])
+    return { estimated, measured, ratio: estimated === 0 ? Number.POSITIVE_INFINITY : measured / estimated }
+  }
+
+  static turn(run: SmokeRun): Judgement {
+    const quote = Checks.quote(run.stdout, 4)
+    if (run.exitCode !== 0)
+      return worse(
+        `${run.model} smoke exited ${run.exitCode}`,
+        `${Checks.tail(run.stdout, run.stderr)}\n→ run: SMOKE_MODEL=${run.model} node plugins/models/smoke.ts`,
+      )
+    if (!run.stdout.includes('"Finish"')) return worse('the stream carried no Finish part: the provider answered but the turn did not complete', quote)
+    if (!run.stdout.includes('"_tag":"ToolCall"'))
+      return worse(
+        `the turn never called the offered tool: no part with "_tag":"ToolCall" in the stream, so ${run.model} was not shown to follow a tool schema`,
+        quote,
+      )
+    if (!run.stdout.includes('usage: [{'))
+      return worse('no usage was recorded for the real call: the usage report came back empty, so no token was measured', quote)
+    const estimate = ModelSmoke.estimate(run.stdout)
+    if (estimate === undefined) return worse('the smoke printed no "estimate: <n> measured: <n>" line: X5 stays unproven', quote)
+    if (estimate.measured === 0) return worse(`the Finish carried no input tokens, so the estimate has nothing to be compared with`, quote)
+    const { low, high } = ModelSmoke.estimateRatio
+    if (estimate.ratio < low || estimate.ratio > high)
+      return worse(
+        `the 4 chars/token estimate (${estimate.estimated}) is ${estimate.ratio.toFixed(2)}× the ${estimate.measured} input tokens the provider measured: outside ${low}–${high}×`,
+        quote,
+      )
+    return better(
+      `${run.model} answered a live request: a Finish, a ToolCall and recorded usage; the estimate (${estimate.estimated} tokens) is ${estimate.ratio.toFixed(2)}× the ${estimate.measured} measured`,
+      quote,
+    )
+  }
 }
 
 /**
@@ -32,18 +102,8 @@ const providerSmoke = (options: ProviderSmokeOptions): Check => ({
         env: { SMOKE_MODEL: options.model },
         timeoutMs: 180_000,
       })
-      yield* Checks.requireThat(
-        result.exitCode === 0,
-        `${options.model} smoke exited ${result.exitCode}`,
-        `${Checks.tail(result.stdout, result.stderr)}\n→ run: SMOKE_MODEL=${options.model} node plugins/models/smoke.ts`,
-      )
-      yield* Checks.requireThat(
-        result.stdout.includes('"Finish"'),
-        'the stream carried no Finish part: the provider answered but the turn did not complete',
-        Checks.quote(result.stdout),
-      )
-      yield* Checks.requireThat(result.stdout.includes('usage:'), 'no usage was recorded for the real call', Checks.quote(result.stdout))
-      return Checks.passed(`${options.model} answered a live request: a Finish part and recorded usage`, Checks.quote(result.stdout, 4))
+      const judged = ModelSmoke.turn({ model: options.model, exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr })
+      return judged.ok ? judged.result : yield* Effect.fail(judged.failure)
     }),
 })
 

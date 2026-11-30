@@ -1,12 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { providerSmokes } from '../src/checks/models.ts'
+import { ModelSmoke, providerSmokes } from '../src/checks/models.ts'
 
 /**
  * plans/17 M1: `models/deepseek-flash` asked `api.deepseek.com` for `deepseek/deepseek-v4.1-flash`, a gateway name that
  * API never serves, and only a live key would have said so. The catalog rows are plain data in each provider file
  * (`plugins/models/src/deepseek.ts`, `anthropic.ts`), so a keyless unit test reads them back and compares.
+ *
+ * plans/17 M2, X5: the titles promise a tool call, recorded usage and honest token estimates. `ModelSmoke` judges what
+ * the smoke script printed, so these tests feed it the same lines a real turn prints — one per claim, one that breaks it.
  */
 
 /** The repository root: this file sits two directories below it. */
@@ -30,4 +33,72 @@ describe('the models periodic checks name a model their provider serves', () => 
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+})
+
+/** One part exactly as `plugins/models/smoke.ts` prints it: `Console.log(JSON.stringify(part))`, no spaces. */
+const textPart = '{"_tag":"TextDelta","delta":"Hello there, friend."}'
+const toolCallPart = '{"_tag":"ToolCall","id":"call_1","name":"get_time","params":{"timezone":"Europe/Paris"}}'
+const finishPart =
+  '{"_tag":"Finish","reason":"stop","model":"deepseek/deepseek-flash","provider":"deepseek","account":"smoke","usage":{"inputTokens":26,"outputTokens":5,"cachedTokens":0,"cacheWriteTokens":0},"costMicros":1,"measured":true}'
+const usageLine =
+  'usage: [{"key":"deepseek/deepseek-flash","calls":1,"inputTokens":26,"outputTokens":5,"cachedTokens":0,"cacheWriteTokens":0,"costMicros":1,"estimatedCalls":0}]'
+
+/** What the script prints for one finished turn, `estimate:` last. */
+const smokeOutput = (parts: ReadonlyArray<string>, estimate = 'estimate: 30 measured: 26') =>
+  ['→ deepseek/deepseek-flash', ...parts, usageLine, estimate].join('\n')
+
+const clean = { model: 'deepseek/deepseek-flash', exitCode: 0, stderr: '' }
+
+describe('a provider smoke turn', () => {
+  it('passes a turn that called its tool, recorded usage and estimated within twice the measured input', () => {
+    const judged = ModelSmoke.turn({ ...clean, stdout: smokeOutput([textPart, toolCallPart, finishPart]) })
+    expect(judged.ok).toBe(true)
+    if (!judged.ok) return
+    expect(judged.result.status).toBe('passed')
+    expect(judged.result.detail).toContain('0.87')
+  })
+
+  it('fails a turn that finished without calling the offered tool, naming the part it never saw', () => {
+    const judged = ModelSmoke.turn({ ...clean, stdout: smokeOutput([textPart, finishPart]) })
+    expect(judged.ok).toBe(false)
+    if (judged.ok) return
+    expect(judged.failure.message).toContain('"_tag":"ToolCall"')
+  })
+
+  it('fails a turn with no recorded usage: an empty report proves no token was measured', () => {
+    const judged = ModelSmoke.turn({ ...clean, stdout: smokeOutput([textPart, toolCallPart, finishPart]).replace(usageLine, 'usage: []') })
+    expect(judged.ok).toBe(false)
+    if (judged.ok) return
+    expect(judged.failure.message).toContain('usage')
+  })
+
+  it('fails an estimate more than twice the measured input, quoting both numbers and the ratio', () => {
+    const judged = ModelSmoke.turn({ ...clean, stdout: smokeOutput([textPart, toolCallPart, finishPart], 'estimate: 90 measured: 26') })
+    expect(judged.ok).toBe(false)
+    if (judged.ok) return
+    expect(judged.failure.message).toContain('90')
+    expect(judged.failure.message).toContain('26')
+    expect(judged.failure.message).toContain('0.29')
+  })
+
+  it('fails an estimate under half the measured input, the other side of the same band', () => {
+    const judged = ModelSmoke.turn({ ...clean, stdout: smokeOutput([textPart, toolCallPart, finishPart], 'estimate: 10 measured: 26') })
+    expect(judged.ok).toBe(false)
+    if (judged.ok) return
+    expect(judged.failure.message).toContain('2.60')
+  })
+
+  it('fails a script that printed no estimate line at all, so X5 is never silently unproven', () => {
+    const judged = ModelSmoke.turn({ ...clean, stdout: smokeOutput([textPart, toolCallPart, finishPart], '') })
+    expect(judged.ok).toBe(false)
+    if (judged.ok) return
+    expect(judged.failure.message).toContain('estimate:')
+  })
+
+  it('fails a non-zero exit before reading anything else out of its output', () => {
+    const judged = ModelSmoke.turn({ ...clean, exitCode: 1, stderr: 'DeepSeek rejected the model', stdout: '' })
+    expect(judged.ok).toBe(false)
+    if (judged.ok) return
+    expect(judged.failure.message).toContain('exited 1')
+  })
 })
