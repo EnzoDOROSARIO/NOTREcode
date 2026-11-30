@@ -60,6 +60,15 @@ export const SelfImproveOptions = Schema.Struct({
       "When a signal counts as recurring: seen in `threads` threads or `hits` times. Defaults 2 and 3, so one person's session proposes once the same failure comes back (3 and 10 proposed nothing in the first dogfooding pass).",
   }),
   /**
+   * The thread a recurring signal wakes, once per key per day: the plugin asks the triggers plugin to wake it with a
+   * one-line summary of the signal. Unset (the default) wakes nothing. Setting it spends that thread's tokens on every
+   * recurring key, which is why it takes a person.
+   */
+  retroThread: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description:
+      'The thread a recurring signal wakes, once per key per day: self-improve asks the triggers plugin to wake it with a one-line summary. Unset (the default) wakes nothing; setting it spends that thread’s tokens on every recurring key.',
+  }),
+  /**
    * Whether a judge may second-guess the session-pattern classifier: `off` (the default) keeps the heuristic final and
    * spends nothing, `decide` asks a cheap model once per classification that fires, and the only answer it can act on
    * demotes the pattern to a near miss. See `signal-advice.ts`.
