@@ -97,10 +97,13 @@ export interface Rendered {
 /** A JSON value inside an operation's output: what a template placeholder reads, or `undefined` where it reads nothing. */
 type Json = typeof Schema.Json.Type
 
-const asJson = (value: unknown): Json | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Json)(value))
-const asObject = (value: unknown): { readonly [key: string]: Json } | undefined =>
-  Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(value))
-const asArray = (value: unknown): ReadonlyArray<Json> | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Array(Schema.Json))(value))
+const decodeJson = Schema.decodeUnknownOption(Schema.Json)
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+const decodeJsonArray = Schema.decodeUnknownOption(Schema.Array(Schema.Json))
+
+const asJson = (value: unknown): Json | undefined => Option.getOrUndefined(decodeJson(value))
+const asObject = (value: unknown): { readonly [key: string]: Json } | undefined => Option.getOrUndefined(decodeJsonObject(value))
+const asArray = (value: unknown): ReadonlyArray<Json> | undefined => Option.getOrUndefined(decodeJsonArray(value))
 
 /** The rows a template sees, innermost first, and the list it belongs to. */
 interface Scope {
