@@ -712,6 +712,9 @@ importers:
       '@maocode/pairing':
         specifier: workspace:*
         version: link:../../plugins/pairing
+      '@maocode/participants':
+        specifier: workspace:*
+        version: link:../../plugins/participants
       '@maocode/policies':
         specifier: workspace:*
         version: link:../../plugins/policies
@@ -4476,6 +4479,9 @@ importers:
 
   plugins/participants:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation

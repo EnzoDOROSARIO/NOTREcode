@@ -44,6 +44,7 @@
     "@maocode/models": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/pairing": "workspace:*",
+    "@maocode/participants": "workspace:*",
     "@maocode/policies": "workspace:*",
     "@maocode/portals": "workspace:*",
     "@maocode/references": "workspace:*",

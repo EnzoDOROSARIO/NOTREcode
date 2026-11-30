@@ -26,6 +26,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "decisions", title: "Decisions", slash: "decisions", operations: ["decisions.recent"], load: () => import('@maocode/observability/tui/decisions').then(module => module.default) },
   { screen: "traces", title: "Traces", slash: "traces", operations: ["traces.list","traces.get"], load: () => import('@maocode/observability/tui/traces').then(module => module.default) },
   { screen: "pairing", title: "Pairing", slash: "pairing", operations: ["pairing.requests","pairing.methods","pairing.decide"], load: () => import('@maocode/pairing/tui/pairing').then(module => module.default) },
+  { screen: "people", title: "People", slash: "people", operations: ["participants.list","participants.get","participants.nickname"], load: () => import('@maocode/participants/tui/people').then(module => module.default) },
   { screen: "policies", title: "Policies", slash: "policies", operations: ["policies.list","policies.check","policies.remove"], load: () => import('@maocode/policies/tui/policies').then(module => module.default) },
   { screen: "references", title: "References", slash: "references", operations: ["references.list","references.attach","references.detach","references.remove"], load: () => import('@maocode/references/tui/references').then(module => module.default) },
   { screen: "devices", title: "Devices", slash: "devices", operations: ["devices.list","relay.status","devices.revoke"], load: () => import('@maocode/relay/tui/devices').then(module => module.default) },

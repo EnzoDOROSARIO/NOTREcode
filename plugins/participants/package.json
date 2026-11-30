@@ -7,13 +7,31 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./tui/people": "./src/tui/people.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "participants",
+    "tui": [
+      {
+        "screen": "people",
+        "title": "People",
+        "slash": "people",
+        "module": "./tui/people",
+        "operations": [
+          "participants.list",
+          "participants.get",
+          "participants.nickname"
+        ]
+      }
+    ]
   }
 }
