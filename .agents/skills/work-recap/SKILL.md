@@ -9,10 +9,26 @@ Establish the window and time zone; ask when ambiguous. Check main's landing his
 
 ## Output
 
-1. **TL;DR** — three lines on the most consequential status.
-2. **Done in window** — one line per item in product wording. Follow the changelog skill, or embed or link its output. IDs only on request.
-3. **In flight** — who, where and current state; include the next wake if known, otherwise say unknown.
-4. **Not finished / blocked** — distinguish unfinished from blocked; give the exact blocker and who can resolve it, or say unknown.
-5. **Remaining core + most important missing** — rank gaps by importance, explain user impact and tie each to a tracker row or golden rule. Separate verified gaps from hypotheses.
+In this order. Keep source evidence for each claim; do not invent missing details. State when a section has no confirmed items.
 
-Keep source evidence for each claim; do not invent missing details. State when a section has no confirmed items.
+### TL;DR
+
+Three lines on the most consequential status.
+
+### Done in window
+
+One line per item in product wording. Follow the changelog skill, or embed or link its output.
+
+### In flight
+
+Who, where and current state; include the next wake if known, otherwise say unknown.
+
+### Not finished / blocked
+
+Distinguish unfinished from blocked; give the exact blocker and who can resolve it, or say unknown.
+
+### Remaining core + most important missing
+
+Rank gaps by importance, explain user impact and tie each to a tracker row or golden rule. Separate verified gaps from hypotheses.
+
+Never print, unless the requester explicitly asks for them: commit IDs, jj changes or refs, tracker IDs, test names, file paths, operation IDs, span names, verdict codes, or a quote of a failure line. Keep that evidence for yourself and print it, entire, only when the requester asks for proof.
