@@ -97,7 +97,7 @@ const stale = (name: string, epoch: string, message: string) =>
   })
 
 const declarationHint =
-  'Declare it first: `mao ops run processes.scratchDeclare \'{"name":"<name>","kind":"restartable","data":["data"],"recipe":{"command":"…","readiness":{"port":"http"}}}\'`. A `discardable` one is stopped and thrown away on purpose; `blocking` means it must finish or supply a verified adapter before anything moves.'
+  'Declare it first with `processes.scratchDeclare` (`mao ops describe processes.scratchDeclare` lists its fields): its name, the kind `restartable`, the data paths to carry and a recipe with the command and the port that says it is ready. A `discardable` one is stopped and thrown away on purpose; `blocking` means it must finish or supply a verified adapter before anything moves.'
 
 /**
  * A declared path is relative to the workspace the process ran in and may not leave it: an absolute path, a `..`
