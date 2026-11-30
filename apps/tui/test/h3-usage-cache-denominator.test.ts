@@ -16,13 +16,13 @@ import { frameMatching } from './screen-frames.ts'
  */
 
 interface Call {
-  readonly provider: string
+  readonly provider?: string
   readonly model: string
   readonly inputTokens: number
   readonly outputTokens: number
   readonly cachedTokens: number
   readonly costMicros: number
-  readonly measured: boolean
+  readonly measured?: boolean
 }
 
 /** One recorded model call: the matrix below changes only the tokens each group totals. */
