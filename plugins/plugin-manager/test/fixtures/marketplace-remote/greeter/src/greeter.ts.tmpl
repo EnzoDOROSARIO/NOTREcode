@@ -1,0 +1,17 @@
+import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+
+const greet = defineOperation({
+  id: 'greet.say',
+  kind: 'query',
+  description: 'Greets.',
+  input: Schema.Struct({ name: Schema.String }),
+  output: Schema.String,
+})
+
+export default definePlugin({
+  id: 'greeter',
+  version: '1.0.0',
+  operations: [greet],
+  setup: Effect.succeed([contribute(greet).impl({ name: 'tagged', run: input => Effect.succeed(`hello ${input.name}`) })]),
+})

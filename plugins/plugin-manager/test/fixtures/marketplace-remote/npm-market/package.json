@@ -1,0 +1,9 @@
+{
+  "name": "maocode-remote-market",
+  "version": "1.0.0",
+  "description": "A marketplace index as an npm package.",
+  "files": [
+    "maocode.pack.json"
+  ],
+  "type": "module"
+}

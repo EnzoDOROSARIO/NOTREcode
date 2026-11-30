@@ -1,0 +1,8 @@
+{
+  "id": "greeter",
+  "name": "Greeter",
+  "description": "Greets people; published to an npm registry and installed from the registry's packument.",
+  "version": "1.0.0",
+  "entry": "src/greeter.ts",
+  "capabilities": { "operations": ["greet.say"], "permissions": [] }
+}

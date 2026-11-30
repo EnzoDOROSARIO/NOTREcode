@@ -1,0 +1,8 @@
+{
+  "format": "maocode.pack",
+  "schema": 2,
+  "name": "registry-market",
+  "description": "A marketplace published to an npm registry.",
+  "version": "1.0.0",
+  "plugins": [{ "id": "greeter", "source": "npm:maocode-greeter", "grant": ["trusted"] }]
+}

@@ -1,0 +1,15 @@
+{
+  "format": "maocode.pack",
+  "schema": 2,
+  "name": "remote-market",
+  "description": "A marketplace index served from a bare git repository over file://.",
+  "version": "1.0.0",
+  "plugins": [
+    {
+      "id": "greeter",
+      "source": "git+{{MARKET}}#v1",
+      "path": "plugin",
+      "grant": ["trusted"]
+    }
+  ]
+}

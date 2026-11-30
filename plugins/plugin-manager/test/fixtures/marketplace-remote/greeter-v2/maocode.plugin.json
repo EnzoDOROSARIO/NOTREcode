@@ -1,0 +1,8 @@
+{
+  "id": "greeter",
+  "name": "Greeter",
+  "description": "Greets people; version 2.0.0, the branch head the marketplace does not pin.",
+  "version": "2.0.0",
+  "entry": "src/greeter.ts",
+  "capabilities": { "operations": ["greet.say"], "permissions": [] }
+}
