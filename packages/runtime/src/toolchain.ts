@@ -34,23 +34,35 @@ export interface ToolRow extends ToolRequirement {
 }
 
 /** A floor one project raises above this build's manifest, and the `package.json` field that asks for it. */
-export interface RaisedFloor {
+interface RaisedFloor {
   /** The oldest release the project works with, `major.minor.patch`. */
   readonly floor: string
   /** The field that asks for it: `engines.node` or `packageManager`. */
   readonly field: string
 }
 
+/** A `package.json` range this check cannot order, named with the shape that would read instead of guessed at. */
+interface UnreadableRange {
+  /** The field: `engines.node` or `packageManager`. */
+  readonly field: string
+  /** What the field says, so the warning quotes the user's own text. */
+  readonly value: string
+  /** What to write instead, in the user's words: the shape this check reads, not a regular expression. */
+  readonly hint: string
+}
+
 /**
  * The floors one project raises over this build's manifest: `engines.node` and `packageManager` of the `package.json` the
- * project root carries. A project may only raise a floor: its manifest never talks this build below the version this
- * build's own code relies on.
+ * project root carries. A project may only raise a floor — its manifest never talks this build below the version this
+ * build's own code relies on — and a range this check cannot order is reported rather than read as a bare minimum.
  */
 export interface ProjectFloors {
   /** The `package.json` the floors were read from, so a finding can name the file. */
   readonly file: string
   /** `tool → floor` for the tools it lifts above the manifest; empty when it asks for nothing higher. */
   readonly raised: Readonly<Record<string, RaisedFloor>>
+  /** The fields it declares in a shape this check cannot compare, each with the shape to write instead. */
+  readonly unreadable: ReadonlyArray<UnreadableRange>
 }
 
 /**
@@ -67,6 +79,12 @@ const atLeast = /^>=\s*(\d+\.\d+\.\d+)$/u
 
 /** `pnpm@x.y.z`, and corepack's `+<integrity>` suffix on the same pin. `^x.y.z` or a bare `x` is not a floor. */
 const pnpmPin = /^pnpm@(\d+\.\d+\.\d+)(?:\+.+)?$/u
+
+/** What to write so this check can read a field, in the user's words: the field names itself, so nobody greps a regex. */
+const readableShape: Readonly<Record<string, string>> = {
+  'engines.node': 'Write `engines.node` as `>=x.y.z`: the oldest Node this project works with.',
+  packageManager: 'Write `packageManager` as `pnpm@x.y.z`: the release this project pins.',
+}
 
 /** `major.minor.patch` and nothing else: a banner's suffix (`2.43.0.windows.1`) and a leading `v` are not the floor. */
 const versionPattern = /(?:^|[^\d.])(\d+\.\d+\.\d+)/u
@@ -100,9 +118,12 @@ const isProblem = (row: ToolRow): boolean => {
   return !(status === 'missing' && !row.required)
 }
 
-const describe = (row: ToolRow): string => {
+const describe = (row: ToolRow, project?: ProjectFloors | undefined): string => {
   const status = statusOf(row)
-  if (status === 'below') return `${row.tool} ${row.version ?? ''} is below ${row.minimum}`
+  if (status === 'below') {
+    const raised = raisedFor(row, project)
+    return `${row.tool} ${row.version ?? ''} is below ${row.minimum}${raised === null ? '' : `, the floor package.json ${raised.field} raises`}`
+  }
   if (status === 'missing') return `${row.tool} is not installed`
   return `${row.tool} did not print a version`
 }
@@ -110,18 +131,22 @@ const describe = (row: ToolRow): string => {
 const absentOptional = (row: ToolRow): boolean => statusOf(row) === 'missing' && !row.required
 
 /**
- * The floors one manifest asks for, decoded once at the boundary: the tools it lifts above this build's own floors.
- * `none` when the manifest names no floor at all, and for input that is not an object — a `package.json` this check
- * cannot read is no floor, not a version.
+ * The floors one manifest asks for, decoded once at the boundary: the tools it lifts above this build's own floors, and
+ * the fields it writes in a shape this check cannot order. `none` when the manifest names no floor at all, and for input
+ * that is not an object — a `package.json` this check cannot read is no floor, not a version.
  */
 const floorsIn = (deps: { readonly file: string; readonly manifest: unknown }): Option.Option<ProjectFloors> => {
   const manifest = Option.getOrUndefined(Schema.decodeUnknownOption(ManifestFloors)(deps.manifest))
   if (manifest === undefined) return Option.none()
   const raised: Record<string, RaisedFloor> = {}
+  const unreadable: Array<UnreadableRange> = []
   const ask = (tool: string, field: string, value: string | undefined, pattern: RegExp): void => {
     if (value === undefined) return
     const floor = pattern.exec(value)?.[1]
-    if (floor === undefined) return
+    if (floor === undefined) {
+      unreadable.push({ field, value, hint: readableShape[field] ?? `Write ${field} as a bare version.` })
+      return
+    }
     // Only a floor above the manifest's is a raise: a project never talks this build below what its own code relies on.
     const minimum = Toolchain.requirements.find(requirement => requirement.tool === tool)?.minimum
     if (minimum !== undefined && Toolchain.compareVersions(floor, minimum) > 0) raised[tool] = { floor, field }
@@ -129,15 +154,19 @@ const floorsIn = (deps: { readonly file: string; readonly manifest: unknown }): 
   ask('node', 'engines.node', manifest.engines?.node, atLeast)
   // Another manager's pin says nothing about pnpm: a yarn or bun project has no pnpm floor to raise.
   ask('pnpm', 'packageManager', manifest.packageManager?.startsWith('pnpm@') === true ? manifest.packageManager : undefined, pnpmPin)
-  if (Object.keys(raised).length === 0) return Option.none()
-  return Option.some({ file: deps.file, raised })
+  if (Object.keys(raised).length === 0 && unreadable.length === 0) return Option.none()
+  return Option.some({ file: deps.file, raised, unreadable })
 }
 
 /**
  * The floors the project root carries in its `package.json`, read through the `FileSystem` this process has: a project
  * that pins no floor, or has no manifest, answers `none` and the manifest decides alone.
  */
-const readProjectFloors = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly project: string }): Effect.Effect<Option.Option<ProjectFloors>> =>
+const readProjectFloors = (deps: {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly project: string
+}): Effect.Effect<Option.Option<ProjectFloors>> =>
   Effect.gen(function* () {
     const file = deps.path.join(deps.project, 'package.json')
     if (!(yield* deps.fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return Option.none<ProjectFloors>()
@@ -161,10 +190,7 @@ const currentProjectFloors: Effect.Effect<Option.Option<ProjectFloors>> = Effect
 })
 
 /** The manifest with a project's floors applied: a floor raises a row's minimum, and never lowers one. */
-const withProjectFloors = (
-  requirements: ReadonlyArray<ToolRequirement>,
-  floors: Option.Option<ProjectFloors>,
-): ReadonlyArray<ToolRequirement> =>
+const withProjectFloors = (requirements: ReadonlyArray<ToolRequirement>, floors: Option.Option<ProjectFloors>): ReadonlyArray<ToolRequirement> =>
   Option.match(floors, {
     onNone: () => requirements,
     onSome: project =>
@@ -175,6 +201,19 @@ const withProjectFloors = (
           : { ...requirement, minimum: raised.floor }
       }),
   })
+
+/**
+ * How a finding names the floor a project raised for one row: `package.json engines.node`, short enough for a one-line
+ * summary, with the file's full path going in the hint. `null` when this row's floor is the manifest's own.
+ */
+const raisedFor = (row: ToolRow, project: ProjectFloors | undefined): RaisedFloor | null => {
+  if (project === undefined) return null
+  const raised = project.raised[row.tool]
+  return raised !== undefined && raised.floor === row.minimum ? raised : null
+}
+
+/** A field a project declares in a range this check cannot order, phrased for the summary: what to change comes next. */
+const unreadableSummary = (range: UnreadableRange): string => `package.json \`${range.field}\` \`${range.value}\` is a range this check cannot read`
 
 /** A process that did not print a version within this long is not the tool's version: it hangs, and the check moves on. */
 const probeTimeout = Duration.seconds(5)
@@ -292,8 +331,8 @@ export class Toolchain {
 
   /**
    * The floors a project's `package.json` raises over this build's manifest: `engines.node` (`>=x.y.z`) for node and
-   * `packageManager` (`pnpm@x.y.z`) for pnpm, decoded once at the boundary. `none` when the manifest names no floor, or
-   * names one at or below this build's own.
+   * `packageManager` (`pnpm@x.y.z`) for pnpm, decoded once at the boundary. `none` when the manifest names no floor, and
+   * a field written in a range this check cannot order comes back under `unreadable` instead of as a guessed minimum.
    */
   static readonly projectFloors = (deps: { readonly file: string; readonly manifest: unknown }): Option.Option<ProjectFloors> => floorsIn(deps)
 
@@ -306,24 +345,34 @@ export class Toolchain {
   static readonly finding = (rows: ReadonlyArray<ToolRow>, project?: ProjectFloors | undefined): DoctorFinding => {
     const problems = rows.filter(isProblem)
     const raised = project === undefined ? [] : Object.entries(project.raised)
+    const unreadable = project?.unreadable ?? []
+    const notes = unreadable.map(range => `${project?.file ?? 'package.json'} ${range.field} \`${range.value}\`: ${range.hint}`)
     if (problems.length === 0) {
       const recent = rows.filter(row => statusOf(row) === 'met').map(row => `${row.tool} ${row.version ?? ''}`)
       const absent = rows.filter(absentOptional).map(row => `${row.tool} is not installed`)
-      const lifted = raised.length === 0 ? '' : ` (package.json raises ${joinList(raised.map(([tool, floor]) => `${tool} to ${floor.floor} via ${floor.field}`))})`
-      const said = `${joinList(recent)} meet the minimums this build needs${lifted}`
-      return { check: 'tools', status: 'ok', summary: absent.length === 0 ? said : `${said} (${absent.join(', ')})`, hint: null }
+      const lifted =
+        raised.length === 0 ? '' : ` (package.json raises ${joinList(raised.map(([tool, floor]) => `${tool} to ${floor.floor} via ${floor.field}`))})`
+      const unread = unreadable.length === 0 ? '' : ` (${unreadable.map(unreadableSummary).join(', ')})`
+      const said = `${joinList(recent)} meet the minimums this build needs${lifted}${unread}`
+      const summary = absent.length === 0 ? said : `${said} (${absent.join(', ')})`
+      // A range this check cannot order is a warning even when every row it could read is met: silence would read as ok.
+      return unreadable.length === 0
+        ? { check: 'tools', status: 'ok', summary, hint: null }
+        : { check: 'tools', status: 'warn', summary, hint: notes.join('\n') }
     }
+    const hints = problems.map(row => {
+      const floorRaised = raisedFor(row, project)
+      if (statusOf(row) === 'unreadable')
+        return `${row.tool}: run \`${row.tool} ${(row.versionArgs ?? defaultVersionArgs).join(' ')}\` by hand: it must exit 0 and print a version. ${row.why}`
+      return floorRaised === null || project === undefined
+        ? `${row.tool}: ${row.why} → ${row.upgrade}`
+        : `${row.tool}: ${project.file} \`${floorRaised.field}\` raises the floor to ${floorRaised.floor}. ${row.why} → ${row.upgrade}`
+    })
     return {
       check: 'tools',
       status: problems.some(row => row.required) ? 'fail' : 'warn',
-      summary: joinList(problems.map(describe)),
-      hint: problems
-        .map(row =>
-          statusOf(row) === 'unreadable'
-            ? `${row.tool}: run \`${row.tool} ${(row.versionArgs ?? defaultVersionArgs).join(' ')}\` by hand: it must exit 0 and print a version. ${row.why}`
-            : `${row.tool}: ${row.why} → ${row.upgrade}`,
-        )
-        .join('\n'),
+      summary: joinList(problems.map(row => describe(row, project))),
+      hint: [...hints, ...notes].join('\n'),
     }
   }
 
@@ -352,9 +401,13 @@ export class Toolchain {
           Effect.gen(function* () {
             const cwd = yield* scratchDirectory
             const floors = yield* currentProjectFloors
-            const rows = yield* Effect.forEach(withProjectFloors(deps.requirements ?? Toolchain.requirements, floors), requirement => probe(spawner, requirement, cwd), {
-              concurrency: 4,
-            })
+            const rows = yield* Effect.forEach(
+              withProjectFloors(deps.requirements ?? Toolchain.requirements, floors),
+              requirement => probe(spawner, requirement, cwd),
+              {
+                concurrency: 4,
+              },
+            )
             return Toolchain.finding(rows, Option.getOrUndefined(floors))
           }),
         ),
