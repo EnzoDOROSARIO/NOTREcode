@@ -52,6 +52,27 @@ const refusal = (input: Omit<Refusal, 'admitted'>): Refusal => ({ admitted: fals
 
 const admitted: Admission = { admitted: true }
 
+/** A binding already spelled as a budget id, short enough that its `.speaker` suffix still fits in the 64 characters. */
+const canonicalBinding = /^[a-z0-9][a-z0-9._-]{0,49}$/
+
+/** Characters of the slug a hashed id keeps: 34 + `-` + 16 leaves the speaker budget exactly 64. */
+const slugLimit = 34
+
+/** FNV-1a, 32 bits, over the raw id's UTF-16 code units: a fingerprint with no dependency and no clock. */
+const fingerprintOf = (input: string, basis: number): string => {
+  let hash = basis
+  for (let index = 0; index < input.length; index++) {
+    hash = Math.imul(hash ^ input.charCodeAt(index), 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+/**
+ * The raw id's fingerprint, 16 hex characters: two passes with different seeds, so two bindings that slug alike still
+ * name different budgets.
+ */
+const digestOf = (binding: string): string => fingerprintOf(binding, 0x811c9dc5) + fingerprintOf(binding, 0x01000193)
+
 const messages = {
   paused: (binding: string) => `Chat is paused for ${binding}, so nothing was run. An owner resumes it with \`mao chat resume\`, then mention me again.`,
   notServed: (binding: string) =>
@@ -70,9 +91,14 @@ export class ChatBudget {
   /** Candidate defaults (CB3): 200k tokens per UTC day for the binding, 50k for one speaker. */
   static readonly ceilings: Ceilings = { bindingPerDay: 200_000, speakerPerDay: 50_000 }
 
-  /** The binding's own cap: `chat.<binding>`, in the one charset budgets ids accept (see `ChatBudget.slug`). */
+  /**
+   * The binding's own cap: `chat.<binding>` when the binding is already a budget id, else `chat.<slug>-<digest>` of the
+   * raw id. Two bindings never share an id: a slug alone would (`Discord:Guild 7 / General` and
+   * `discord-guild-7-general`), and so would two ids differing only past the slug's cut.
+   */
   static bindingId(binding: string): string {
-    return `chat.${ChatBudget.slug(binding)}`
+    if (canonicalBinding.test(binding)) return `chat.${binding}`
+    return `chat.${ChatBudget.slug(binding)}-${digestOf(binding)}`
   }
 
   /**
@@ -172,15 +198,15 @@ export class ChatBudget {
   /**
    * A budgets id allows lowercase letters, digits, `.`, `_` and `-` and at most 64 of them (BudgetId in
    * [plugins/budgets/src/contracts.ts](../../budgets/src/contracts.ts)), so the plan's `chat:<binding>` cannot be one: a
-   * binding id is already in that charset (`discord-guild-7-general`) and anything else becomes `-`. Room is left for the
-   * `.speaker` suffix.
+   * binding id is already in that charset (`discord-guild-7-general`) and anything else becomes `-`. Room is left for
+   * the digest `bindingId` appends and for the `.speaker` suffix.
    */
   private static slug(binding: string): string {
     return binding
       .toLowerCase()
       .replace(/[^a-z0-9._-]+/g, '-')
       .replace(/^[^a-z0-9]+/, '')
-      .slice(0, 50)
+      .slice(0, slugLimit)
   }
 
   /** The row for one budget id, and for a subject when the budget has no subject of its own (each speaker counts alone). */

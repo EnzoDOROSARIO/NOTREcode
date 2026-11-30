@@ -75,9 +75,14 @@ describe('the budgets chat.bind creates', () => {
   })
 
   it('is a budget budgets.set accepts, whatever characters the binding id has', () => {
+    // The slug for reading, then the raw id's digest: `Discord:Guild 7 / General` cannot take the id
+    // `discord-guild-7-general` already has (test/chat-budget-ids.test.ts has the collision and the length cut).
     const documents = ChatBudget.documents({ binding: 'Discord:Guild 7 / General', thread, owner })
     const decoded = documents.map(document => Schema.decodeUnknownSync(Budget)(document))
-    expect(decoded.map(budget => budget.id)).toEqual(['chat.discord-guild-7-general', 'chat.discord-guild-7-general.speaker'])
+    expect(decoded.map(budget => budget.id)).toEqual([
+      expect.stringMatching(/^chat\.discord-guild-7-general-[0-9a-f]{16}$/),
+      expect.stringMatching(/^chat\.discord-guild-7-general-[0-9a-f]{16}\.speaker$/),
+    ])
   })
 })
 
