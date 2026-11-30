@@ -1,4 +1,5 @@
 import { registryInputs } from '../gate-cache/inputs.ts'
+import { aliasLevelsFile } from './alias-levels.ts'
 import { pluginIslandsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
@@ -57,6 +58,15 @@ export const generated: ReadonlyArray<Generated> = [
     inputs: [...registryInputs, 'apps/tui/src/**/*.ts', 'docs/src/**/*.ts'],
     regenerate: root => ['node', 'docs/src/main.ts', 'reference', '--reference-dir', `${root}/docs/reference`],
     verify: root => ['node', 'docs/src/main.ts', 'check', '--reference-dir', `${root}/docs/reference`],
+  },
+  {
+    // The alias levels `mao` reads on every start: the declared commands and their letters, resolved once
+    // (`apps/cli/src/command-aliases.ts` reads the table instead of walking the paths).
+    name: 'cli-alias-levels',
+    paths: [aliasLevelsFile],
+    inputs: ['apps/cli/src/**/*.ts', 'plugins/*/package.json'],
+    regenerate: root => ['node', 'tooling/regen/alias-levels.ts', root],
+    verify: root => ['node', 'tooling/regen/alias-levels.ts', root, '--check'],
   },
   {
     name: 'plugin-islands',

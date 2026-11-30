@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { aliasDerivations, aliasTableOf, commandAliases, declaredAliases, declaredPaths, levelsOf } from '../src/command-aliases.ts'
+import { aliasTableOf, commandAliases } from '../src/command-aliases.ts'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
@@ -111,22 +111,30 @@ describe('one alias table, built from declarations', () => {
  */
 describe('the alias levels are written at build time, read at boot', () => {
   // Read while this module is evaluated, before any test in this file builds a table of its own.
-  const derivationsAtImport = aliasDerivations.count
+  const derivationsAtImport = commandAliases.derivations.count
 
   it('the generated levels are exactly what the declarations build', async () => {
     const { declaredLevels } = await import('../src/command-aliases.gen.ts')
-    assert.deepStrictEqual(declaredLevels, levelsOf({ paths: declaredPaths, declared: declaredAliases({}) }))
+    assert.deepStrictEqual(declaredLevels, commandAliases.levelsOf({ paths: commandAliases.declaredPaths, declared: commandAliases.declaredAliases({}) }))
   })
 
   it('a command and its letter added without regenerating are a stale table: the check has something to fail on', async () => {
     const { declaredLevels } = await import('../src/command-aliases.gen.ts')
-    const grown = levelsOf({
-      paths: [...declaredPaths, ['inbox', 'archive']],
-      declared: [...declaredAliases({}), { path: 'inbox archive', alias: 'a' }],
+    const grown = commandAliases.levelsOf({
+      paths: [...commandAliases.declaredPaths, ['toolbox', 'list']],
+      declared: [...commandAliases.declaredAliases({}), { path: 'toolbox list', alias: 'l' }],
     })
-    assert.notDeepStrictEqual(grown, declaredLevels)
-    // And the extra level is where the command sits, with the letters of its siblings intact.
-    assert.deepStrictEqual(grown.find(level => level.prefix === 'inbox')?.words, [['archive', 'a']])
+    // A plugin's new group and its letter are in the declarations and not in the file: `regen --check` is red until the
+    // table holds them, and green again once the generator has rewritten it.
+    assert.isUndefined(declaredLevels.find(level => level.prefix === '')?.words.find(([word]) => word === 'toolbox'))
+    assert.isUndefined(declaredLevels.find(level => level.prefix === 'toolbox'))
+    assert.isTrue(grown.find(level => level.prefix === '')?.words.some(([word]) => word === 'toolbox'))
+    assert.deepStrictEqual(grown.find(level => level.prefix === 'toolbox')?.words, [['list', 'l']])
+    // The letters the file already held are unchanged: an added level never repoints a sibling's.
+    assert.deepStrictEqual(
+      grown.find(level => level.prefix === '')?.words.filter(([, alias]) => alias !== undefined),
+      declaredLevels.find(level => level.prefix === '')?.words.filter(([, alias]) => alias !== undefined),
+    )
   })
 
   it('importing the module derives no level: boot reads the table instead of building it', () => {

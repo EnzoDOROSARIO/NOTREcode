@@ -1,5 +1,6 @@
 import { CliShortcuts } from '@maocode/runtime-contracts/cli-settings'
 import { Config, Effect, FileSystem, Option, Path, Schema, type PlatformError } from 'effect'
+import { declaredLevels } from './command-aliases.gen.ts'
 import { type CommandEntry, commandGroupAlias, commandGroups, commandTable } from './command-table.ts'
 import type { Generated } from './exposed/commands.ts'
 import { byCodeUnit } from './code-unit-order.ts'
@@ -79,18 +80,30 @@ const conflict = (options: {
   readonly hint: string
 }) => new CommandAliasConflict({ ...options })
 
+/** One level of the tree as the generator writes it: the prefix, then every word there with the letter it also answers to. */
+export interface AliasLevel {
+  readonly prefix: string
+  readonly words: ReadonlyArray<readonly [string, string | undefined]>
+}
+
 /**
- * The table one set of declarations builds. Throws `CommandAliasConflict` for a letter that is not one letter, for two
- * words at one level claiming the same letter, and for a letter that spells a sibling's own name — so a collision fails
- * the CLI's own tests instead of quietly changing what `mao t` means.
+ * How many times this process derived the levels from the command paths instead of reading the generated table. The
+ * generator derives them once, at build time (`tooling/regen/alias-levels.ts`); a boot that derives pays again for work
+ * the build already did, so the CLI's tests read this counter as the module is imported.
  */
-export const aliasTableOf = (options: {
-  /** Every command word: hand-written entries, groups, and the generated commands of this invocation. */
+const aliasDerivations = { count: 0 }
+
+/**
+ * The level map one set of paths and letters adds up to: what is either serialized into `command-aliases.gen.ts` or handed
+ * out as a table. `seed` holds the generated table's words — a boot reads those instead of walking the paths behind them —
+ * and every letter is accepted here, so a contradiction throws wherever the table is built.
+ */
+const levelsTable = (options: {
   readonly paths: ReadonlyArray<ReadonlyArray<string>>
+  readonly seed?: ReadonlyArray<AliasLevel> | undefined
   readonly declared: ReadonlyArray<CommandAlias>
-  /** Letters a generated command's verb took from its operation's group (`GeneratedCommand.alias`). */
   readonly derived: ReadonlyArray<CommandAlias>
-}): AliasTable => {
+}) => {
   const levels = new Map<string, Level>()
   const level = (prefix: string) => {
     const found = levels.get(prefix)
@@ -98,6 +111,10 @@ export const aliasTableOf = (options: {
     const made = { words: new Set<string>(), aliases: new Map<string, string>() }
     levels.set(prefix, made)
     return made
+  }
+  for (const given of options.seed ?? []) {
+    const here = level(given.prefix)
+    for (const [word] of given.words) here.words.add(word)
   }
   for (const path of options.paths) for (let index = 0; index < path.length; index += 1) level(path.slice(0, index).join(' ')).words.add(path[index] ?? '')
 
@@ -150,6 +167,40 @@ export const aliasTableOf = (options: {
   }
   for (const candidate of options.declared) accept(candidate)
   for (const candidate of options.derived) accept(candidate)
+  return { levels, claimed }
+}
+
+/**
+ * Every level the declared paths spell, with each declared letter on the word it abbreviates: the one derivation, done by
+ * the generator and never by a boot. Sorted, so the file it writes is a function of the declarations alone and a change
+ * to them is a diff a person reads.
+ */
+const levelsOf = (options: {
+  readonly paths: ReadonlyArray<ReadonlyArray<string>>
+  readonly declared: ReadonlyArray<CommandAlias>
+}): ReadonlyArray<AliasLevel> => {
+  aliasDerivations.count += 1
+  const { levels } = levelsTable({ paths: options.paths, declared: options.declared, derived: [] })
+  return [...levels.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([prefix, here]) => ({ prefix, words: [...here.words].sort().map(word => [word, here.aliases.get(word)] as const) }))
+}
+
+/**
+ * The table one set of declarations builds. Throws `CommandAliasConflict` for a letter that is not one letter, for two
+ * words at one level claiming the same letter, and for a letter that spells a sibling's own name — so a collision fails
+ * the CLI's own tests instead of quietly changing what `mao t` means.
+ */
+export const aliasTableOf = (options: {
+  /** The extra words this invocation adds to the generated ones: the generated commands it can reach. */
+  readonly paths?: ReadonlyArray<ReadonlyArray<string>>
+  /** The levels the build wrote (`declaredLevels`): a boot reads the words instead of walking the paths behind them. */
+  readonly levels?: ReadonlyArray<AliasLevel>
+  readonly declared: ReadonlyArray<CommandAlias>
+  /** Letters a generated command's verb took from its operation's group (`GeneratedCommand.alias`). */
+  readonly derived: ReadonlyArray<CommandAlias>
+}): AliasTable => {
+  const { levels, claimed } = levelsTable({ paths: options.paths ?? [], seed: options.levels, declared: options.declared, derived: options.derived })
 
   const childrenAt = (prefix: string) => {
     const here = levels.get(prefix)
@@ -200,7 +251,10 @@ const declaredAliases = (options: {
   }),
 ]
 
-/** Every command word of the declared table, without any generated command: enough to spell `t l` as `threads list`. */
+/**
+ * Every command word of the declared table, without any generated command: the paths the generator walks once to write
+ * the levels a boot reads, and enough to spell `t l` as `threads list`.
+ */
 const declaredPaths: ReadonlyArray<ReadonlyArray<string>> = [
   ...commandTable.filter(entry => entry.path !== '').map(entry => entry.path.split(' ')),
   ...Object.keys(commandGroups).map(path => path.split(' ')),
@@ -223,7 +277,7 @@ const levelOf = (alias: CommandAlias) => parentOf(alias.path)
 /** The conflict one table would throw on, in the words of the fix; `undefined` when it is sound. */
 const conflictIn = (options: { readonly paths: ReadonlyArray<ReadonlyArray<string>>; readonly declared: ReadonlyArray<CommandAlias> }): string | undefined => {
   try {
-    aliasTableOf({ paths: options.paths, declared: options.declared, derived: [] })
+    aliasTableOf({ levels: declaredLevels, paths: options.paths, declared: options.declared, derived: [] })
     return undefined
   } catch (error) {
     const named = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('CommandAliasConflict'), message: Schema.String }))(error)
@@ -306,9 +360,10 @@ const build = (options: {
   /** This installation's `cli.shortcuts`; absent runs the declarations alone. */
   readonly config?: ShortcutConfig | undefined
 }): ConfiguredAliasTable => {
-  const paths = [...declaredPaths, ...(options.paths ?? [])]
-  const effective = overlay({ declared: options.declared ?? declaredAliases({}), derived: options.derived, paths, config: options.config })
-  return { ...aliasTableOf({ paths, declared: effective.declared, derived: effective.derived }), refused: effective.refused }
+  const added = options.paths ?? []
+  const effective = overlay({ declared: options.declared ?? declaredAliases({}), derived: options.derived, paths: added, config: options.config })
+  // The declared words come from the generated table; only this invocation's generated commands are walked here.
+  return { ...aliasTableOf({ levels: declaredLevels, paths: added, declared: effective.declared, derived: effective.derived }), refused: effective.refused }
 }
 
 /** The table of one `mao` invocation: the declared words, the verbs the generated plan placed, every alias of both. */
@@ -323,7 +378,8 @@ const table = (options: { readonly generated: Generated; readonly config?: Short
  * What the CLI knows before any manifest is read: the hand-written commands, the plugin rows generated into it, and
  * every group. `mao t l` expands here first, so the words the pre-boot guard, the manifest's group choice, the help and
  * the parser see are already canonical; a generated verb's own letter (`threads list`'s `l`) arrives with the cached
- * manifest, and an alias never costs a boot.
+ * manifest, and the words themselves are the generated table's (`declaredLevels`), so neither an alias nor a level
+ * costs a boot.
  */
 const declaredOnly = build({ derived: [] })
 
@@ -394,4 +450,17 @@ const readConfig = (
     return { configured: decoded.value.cli?.shortcuts, problem: undefined }
   })
 
-export const commandAliases = { declared, declaredOnly, build, table, overlay, readConfig }
+export const commandAliases = {
+  declared,
+  declaredOnly,
+  build,
+  table,
+  overlay,
+  readConfig,
+  /** The derivation the generator runs once (`tooling/regen/alias-levels.ts`), and what it derives from. */
+  levelsOf,
+  declaredAliases,
+  declaredPaths,
+  /** How many times this process derived the levels itself: zero after a boot, which reads the generated table. */
+  derivations: aliasDerivations,
+}
