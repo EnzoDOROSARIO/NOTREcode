@@ -925,12 +925,13 @@ export const CreateInput = Schema.Struct({
   /** The new plugin's id: lower-case letters, digits and `-`, starting with a letter. */
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/, { message: 'a new plugin id is lower-case letters, digits and "-", starting with a letter' })),
   description: Schema.optionalKey(Schema.NonEmptyString),
-  /**
-   * Which scaffold to write. `hello` (the default) is the smallest complete plugin: one operation. `provider` is an
-   * adapter for a CLI maocode does not ship — the protocol `@maocode/agent-runtimes` drives, the plugin that registers
-   * it, and the conformance test every adapter passes (`plugins/plugin-manager/src/templates/provider/`).
-   */
-  template: Schema.optionalKey(Schema.Literals(['hello', 'provider'])),
+  /** The conformance test every provider adapter passes lives with the scaffold in `plugins/plugin-manager/src/templates/provider/`. */
+  template: Schema.optionalKey(
+    Schema.Literals(['hello', 'provider']).annotate({
+      description:
+        'Which scaffold to write: hello (the default) is the smallest complete plugin, one operation; provider is an adapter for a CLI maocode does not ship, with its protocol, the plugin that registers it and the conformance test.',
+    }),
+  ),
   /** The operation the template defines. Default `<id>.hello`, or `<id>.protocol` with `template: "provider"`. */
   operation: Schema.optionalKey(
     Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*\.[a-z][A-Za-z0-9]*$/, { message: 'an operation id is <plugin>.<verb>, like notes.create' })),
