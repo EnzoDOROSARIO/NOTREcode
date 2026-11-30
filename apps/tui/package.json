@@ -41,6 +41,7 @@
     "@maocode/observability": "workspace:*",
     "@maocode/policies": "workspace:*",
     "@maocode/portals": "workspace:*",
+    "@maocode/references": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/replay": "workspace:*",
     "@maocode/reviews": "workspace:*",

@@ -6,9 +6,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./tui/references": "./src/tui/references.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/instructions": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -19,5 +21,22 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/kernel-test": "workspace:*"
+  },
+  "maocode": {
+    "id": "references",
+    "tui": [
+      {
+        "screen": "references",
+        "title": "References",
+        "slash": "references",
+        "module": "./tui/references",
+        "operations": [
+          "references.list",
+          "references.attach",
+          "references.detach",
+          "references.remove"
+        ]
+      }
+    ]
   }
 }

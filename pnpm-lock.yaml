@@ -706,6 +706,9 @@ importers:
       '@maocode/portals':
         specifier: workspace:*
         version: link:../../plugins/portals
+      '@maocode/references':
+        specifier: workspace:*
+        version: link:../../plugins/references
       '@maocode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay
@@ -4911,6 +4914,9 @@ importers:
 
   plugins/references:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../instructions
