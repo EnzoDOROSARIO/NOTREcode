@@ -2,6 +2,7 @@
 export const pluginIslands = {
   '@maocode/agent-browser/ui/browser-panel': () => import('@maocode/agent-browser/ui/browser-panel'),
   '@maocode/agent-plan/ui/plan': () => import('@maocode/agent-plan/ui/plan'),
+  '@maocode/artifacts/ui/deliverables': () => import('@maocode/artifacts/ui/deliverables'),
   '@maocode/backlog/ui/ready': () => import('@maocode/backlog/ui/ready'),
   '@maocode/best-of/ui/best-of': () => import('@maocode/best-of/ui/best-of'),
   '@maocode/code-intel/ui/problems': () => import('@maocode/code-intel/ui/problems'),
