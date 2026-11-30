@@ -121,6 +121,8 @@ export const commandGroups: CommandGroupDescriptions = {
   discovery: 'Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers.',
   devices: 'Phones and other devices paired through the relay: list them, confirm one by its match code, revoke one.',
   relay: 'The end-to-end encrypted relay this installation is reachable through.',
+  accounts: 'Provider accounts used through their official CLIs: list, add, sign in, enable or disable them, and provision one onto another machine.',
+  'accounts provision': 'Hand one account to another enrolled machine: plan it, approve the plan, send it, list and revoke what was sent.',
   artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
   watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
   sessions: 'Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads: local, read only, redacted.',

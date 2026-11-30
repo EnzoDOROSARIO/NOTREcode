@@ -59,4 +59,5 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@maocode/reviews', operations: () => import('@maocode/reviews/contracts').then(module => module.envelopeOperations) },
   { package: '@maocode/skills', operations: () => import('@maocode/skills/contracts').then(module => module.operations) },
   { package: '@maocode/prompt-stash', operations: () => import('@maocode/prompt-stash/contracts').then(module => module.operations) },
+  { package: '@maocode/ai-accounts', operations: () => import('@maocode/ai-accounts/provision-contracts').then(module => module.provisionOperations) },
 ]

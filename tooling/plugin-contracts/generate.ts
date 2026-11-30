@@ -84,6 +84,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@maocode/reviews', subpath: 'contracts', array: 'envelopeOperations' },
   { package: '@maocode/skills', subpath: 'contracts' },
   { package: '@maocode/prompt-stash', subpath: 'contracts' },
+  { package: '@maocode/ai-accounts', subpath: 'provision-contracts', array: 'provisionOperations' },
 ]
 
 /** A row's operations: the array it reads, or the exports it wraps. */

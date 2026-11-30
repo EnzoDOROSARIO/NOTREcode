@@ -16,7 +16,13 @@ const Dependencies = Schema.fromJsonString(Schema.Struct({ dependencies: Schema.
  * (the 77 contracts the CLI never listed stay out, an owner question and not a regression). Sorted, so a row moving
  * around the table is not a change.
  */
-const recordedIds = `activity.list
+const recordedIds = `accounts.provision.approve
+accounts.provision.list
+accounts.provision.plan
+accounts.provision.receive
+accounts.provision.revoke
+accounts.provision.send
+activity.list
 agent.children
 agent.context
 agent.context.inject
