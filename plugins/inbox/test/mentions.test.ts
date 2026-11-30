@@ -36,4 +36,24 @@ describe('mentions', () => {
       )
     }),
   )
+
+  it.effect('an exact id wins over an earlier display-name collision, and over a later one', () =>
+    Effect.sync(() => {
+      // The collision: `alice` is another participant's display name and the exact id of the agent.
+      const nameFirst = [
+        { id: 'alice-human', kind: 'human' as const, name: 'alice' },
+        { id: 'alice', kind: 'agent' as const },
+      ]
+      const idFirst = [
+        { id: 'alice', kind: 'agent' as const },
+        { id: 'alice-human', kind: 'human' as const, name: 'alice' },
+      ]
+      for (const candidates of [nameFirst, idFirst]) {
+        assert.deepStrictEqual(
+          resolveMentions({ text: '@alice', candidates }).map(entry => entry.id),
+          ['alice'],
+        )
+      }
+    }),
+  )
 })
