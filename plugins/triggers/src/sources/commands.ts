@@ -109,6 +109,13 @@ const PrConfig = Schema.Struct({
   gh: Schema.optionalKey(Schema.String).annotate({ description: 'The gh executable (default `gh`), authenticated with `gh auth login`.' }),
 })
 
+/** One `statusCheckRollup` entry: a CheckRun (`status`/`conclusion`) or a legacy commit StatusContext (`state`). */
+const Check = Schema.Struct({
+  conclusion: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  state: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+
 const PrView = Schema.Struct({
   state: Schema.String,
   url: Schema.optionalKey(Schema.String),
@@ -117,17 +124,21 @@ const PrView = Schema.Struct({
   reviewDecision: Schema.optionalKey(Schema.NullOr(Schema.String)),
   headRefOid: Schema.optionalKey(Schema.String),
   comments: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-  statusCheckRollup: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ conclusion: Schema.optionalKey(Schema.NullOr(Schema.String)), status: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
-  ),
+  statusCheckRollup: Schema.optionalKey(Schema.Array(Check)),
 })
 const decodePrView = Schema.decodeUnknownOption(PrView)
+
+const checkPending = (check: typeof Check.Type) =>
+  (check.status !== undefined && check.status !== null && check.status !== 'COMPLETED') || check.state === 'PENDING'
+
+const checkFailing = (check: typeof Check.Type) =>
+  check.conclusion === 'FAILURE' || check.conclusion === 'TIMED_OUT' || check.conclusion === 'CANCELLED' || check.state === 'FAILURE' || check.state === 'ERROR'
 
 /** The fields of a PR whose changes are events; small, so it is the cursor itself. */
 const prSnapshot = (view: typeof PrView.Type): Json => {
   const checks = view.statusCheckRollup ?? []
-  const pending = checks.some(check => check.status !== undefined && check.status !== null && check.status !== 'COMPLETED')
-  const failing = checks.some(check => check.conclusion === 'FAILURE' || check.conclusion === 'TIMED_OUT' || check.conclusion === 'CANCELLED')
+  const pending = checks.some(checkPending)
+  const failing = checks.some(checkFailing)
   return {
     state: view.state,
     mergedAt: view.mergedAt ?? null,
@@ -152,7 +163,9 @@ const prEvents = (current: Json, previous: Json | null): ReadonlyArray<{ readonl
   }
   if (previous !== null) {
     if (changed('review') && Template.fieldOf(current, 'review') !== null) events.push({ name: 'review', detail: String(Template.fieldOf(current, 'review')) })
-    if (changed('checks') && Template.fieldOf(current, 'checks') !== 'pending')
+    // Keyed by head, not by the aggregate alone: a push whose checks finish before the next poll with the same result
+    // as the previous head must still say checks settled for the new head.
+    if ((changed('checks') || changed('head')) && Template.fieldOf(current, 'checks') !== 'pending')
       events.push({ name: 'checks', detail: `${String(Template.fieldOf(current, 'head'))}:${String(Template.fieldOf(current, 'checks'))}` })
     if (changed('comments') && Number(Template.fieldOf(current, 'comments')) > Number(Template.fieldOf(previous, 'comments')))
       events.push({ name: 'comment', detail: String(Template.fieldOf(current, 'comments')) })
