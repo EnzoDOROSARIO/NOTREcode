@@ -58,13 +58,44 @@ describe('Checkpoints diff race', () => {
         .send(CheckpointsMessage.ClickedDiff({ checkpointId: 'cp1' }))
         .send(CheckpointsMessage.ClickedDiff({ checkpointId: 'cp2' }))
       assert.strictEqual(s.model.diffOf, 'cp2')
+      assert.strictEqual(s.model.diffLoading, true)
       // cp1's read was cut by the second click; its message can still be delivered late.
       s.send(CheckpointsMessage.LoadedDiff({ checkpointId: 'cp1', diff: diff('cp1', { patch: '+stale' }) }))
       assert.strictEqual(s.model.diffOf, 'cp2')
       assert.strictEqual(s.model.diff, null)
+      assert.strictEqual(s.model.diffLoading, true)
       // The row clicked last settles on its own answer, and only that one.
       s.resolve(LoadDiff, CheckpointsMessage.LoadedDiff({ checkpointId: 'cp2', diff: diff('cp2') }))
       assert.strictEqual(s.model.diff?.checkpointId, 'cp2')
+      assert.strictEqual(s.model.diffLoading, false)
+    }),
+  )
+
+  it.effect('story: a stale diff failure leaves the selected row reading', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(CheckpointsNoDeps, {})
+      s.resolve(LoadCheckpoints, loaded([checkpoint('cp1'), checkpoint('cp2')]))
+        .send(CheckpointsMessage.ClickedDiff({ checkpointId: 'cp1' }))
+        .send(CheckpointsMessage.ClickedDiff({ checkpointId: 'cp2' }))
+        .send(CheckpointsMessage.DiffFailed({ checkpointId: 'cp1', message: 'CheckpointDiffFailure: unreadable tree' }))
+      assert.strictEqual(s.model.error, '')
+      assert.strictEqual(s.model.diffOf, 'cp2')
+      assert.strictEqual(s.model.diffLoading, true)
+      s.resolve(LoadDiff, CheckpointsMessage.LoadedDiff({ checkpointId: 'cp2', diff: diff('cp2') }))
+      assert.strictEqual(s.model.error, '')
+      assert.strictEqual(s.model.diff?.checkpointId, 'cp2')
+    }),
+  )
+
+  it.effect('story: the selected row keeps its own failure as the alert', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(CheckpointsNoDeps, {})
+      s.resolve(LoadCheckpoints, loaded([checkpoint('cp1')]))
+        .send(CheckpointsMessage.ClickedDiff({ checkpointId: 'cp1' }))
+        .resolve(LoadDiff, CheckpointsMessage.DiffFailed({ checkpointId: 'cp1', message: 'CheckpointDiffFailure: unreadable tree' }))
+      assert.strictEqual(s.model.error, 'CheckpointDiffFailure: unreadable tree')
+      assert.strictEqual(s.model.diffLoading, false)
+      assert.strictEqual(s.model.diff, null)
     }),
   )
 
@@ -76,11 +107,15 @@ describe('Checkpoints diff race', () => {
         .expectExact(LoadDiff.make({ checkpointId: 'cp2' }))
         .expect(inCheckpoint('cp2', Locator.attr('data-checkpoint-diff-loading', 'cp2')))
         .toExist()
+        .expect(Locator.text('Reading the diff…'))
+        .toExist()
         .resolve(LoadDiff, CheckpointsMessage.LoadedDiff({ checkpointId: 'cp1', diff: diff('cp1', { patch: '+stale' }) }))
         .expect(Locator.attr('data-checkpoint-diff', 'cp1'))
         .toBeAbsent()
         .expect(Locator.text('+stale'))
         .toBeAbsent()
+        .expect(Locator.attr('data-checkpoint-diff-loading'))
+        .toHaveCount(1)
         .expect(inCheckpoint('cp2', Locator.attr('data-checkpoint-diff-loading', 'cp2')))
         .toExist()
     }),
@@ -98,6 +133,8 @@ describe('Checkpoints diff race', () => {
       b.resolve(LoadDiff, CheckpointsMessage.LoadedDiff({ checkpointId: 'cp2', diff: diff('cp2') }))
       assert.strictEqual(a.model.diff?.checkpointId, 'cp1')
       assert.strictEqual(b.model.diff?.checkpointId, 'cp2')
+      assert.strictEqual(a.model.diffLoading, false)
+      assert.strictEqual(b.model.diffLoading, false)
     }),
   )
 })

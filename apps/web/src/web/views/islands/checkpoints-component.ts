@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList, checkpointsRewind, RewindResult } from '@maocode/checkpoints/contracts'
 import { Effect, Schema } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { inlineError, settingsNote, settingsPanel, srOnly } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
@@ -24,6 +24,8 @@ export const CheckpointsMessage = UiSchema.TaggedEnum({
   Loaded: { threadId: Schema.String, checkpoints: Schema.Array(Checkpoint) },
   LoadedDiff: { checkpointId: Schema.String, diff: CheckpointDiffResult },
   ClickedDiff: { checkpointId: Schema.String },
+  /** A diff read failed; `checkpointId` names the request it settles, so a stale one leaves the selected row alone. */
+  DiffFailed: { checkpointId: Schema.String, message: Schema.String },
   ClickedRewind: { checkpointId: Schema.String },
   Cancelled: {},
   Confirmed: {},
@@ -68,7 +70,7 @@ export class LoadDiff extends Command.Service<LoadDiff>()('checkpoints-island/Lo
         client.invoke(checkpointsDiff, { checkpointId }).pipe(
           Effect.match({
             onSuccess: diff => CheckpointsMessage.LoadedDiff({ checkpointId, diff }),
-            onFailure: error => CheckpointsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => CheckpointsMessage.DiffFailed({ checkpointId, message: describeError(error) }),
           }),
         )
     }),
@@ -122,8 +124,13 @@ const styles = {
     lineHeight: 'code',
     maxHeight: '320px',
     overflow: 'auto',
+    // The patch scrolls itself: on a phone the panel never pans sideways because a long line is wider than it.
+    overscrollBehavior: 'contain',
     whiteSpace: 'pre',
   }),
+  diffPending: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingBlock: 0.75 }),
+  diffPendingBar: css.class({ height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted', animation: 'pulse 1.6s ease-in-out infinite' }),
+  diffPendingBarShort: css.class({ width: '54%' }),
   confirm: css.class({
     display: 'flex',
     flexWrap: 'wrap',
@@ -141,8 +148,11 @@ const styles = {
 const CheckpointsModel = Schema.Struct({
   threadId: Schema.String,
   checkpoints: Schema.Array(Checkpoint),
+  /** The checkpoint whose diff the panel shows, or is reading; `''` when none. */
   diffOf: Schema.String,
   diff: Schema.NullOr(CheckpointDiffResult),
+  /** Whether the selected checkpoint's diff is still being read: the row keeps its shape with a skeleton until it lands. */
+  diffLoading: Schema.Boolean,
   /** The checkpoint whose rewind waits for its confirmation; `null` when none does. */
   pending: Schema.NullOr(Schema.String),
   notice: Schema.String,
@@ -211,6 +221,21 @@ const diffView = CheckpointsDef.fragment((h, model: CheckpointsModel) => {
     )
 })
 
+/** The selected checkpoint's diff is being read: the row keeps its shape instead of collapsing, then fills in. */
+const pendingDiffView = CheckpointsDef.fragment((h, checkpointId: string) =>
+  h.div
+    .attr('data-checkpoint-diff-loading', checkpointId)
+    .attr('role', 'status')
+    .class(styles.diff)
+    .children(
+      h.span.class(srOnly).children('Reading the diff…'),
+      h.div
+        .attr('aria-hidden', 'true')
+        .class(styles.diffPending)
+        .children(h.div.class(styles.diffPendingBar), h.div.class(styles.diffPendingBar).class(styles.diffPendingBarShort)),
+    ),
+)
+
 /** Rewind asks first: it restores files and forks the conversation, and nothing is discarded without the answer. */
 const confirmView = CheckpointsDef.fragment((h, pending: string) =>
   h.div
@@ -258,17 +283,23 @@ const rowView = CheckpointsDef.fragment((h, model: CheckpointsModel, checkpoint:
           .class(buttonClasses.danger)
           .children('Rewind to here'),
       ),
-      model.diffOf === checkpoint.id ? diffView(h, model) : [],
+      model.diffOf === checkpoint.id ? (model.diffLoading ? pendingDiffView(h, checkpoint.id) : diffView(h, model)) : [],
       pendingOf(model, checkpoint.id) ? confirmView(h, checkpoint.id) : [],
     ),
 )
 
 export const CheckpointsNoDeps = CheckpointsDef.make({
-  init: $ => $.set({ threadId: '', checkpoints: [], diffOf: '', diff: null, pending: null, notice: '', error: '', busy: false }).run(LoadCheckpoints.make()),
+  init: $ =>
+    $.set({ threadId: '', checkpoints: [], diffOf: '', diff: null, diffLoading: false, pending: null, notice: '', error: '', busy: false }).run(
+      LoadCheckpoints.make(),
+    ),
   update: {
     Loaded: ($, { threadId, checkpoints }) => $.evolve({ threadId, checkpoints, busy: false, error: '' }),
-    LoadedDiff: ($, { checkpointId, diff }) => $.evolve({ diffOf: checkpointId, diff }),
-    ClickedDiff: ($, { checkpointId }) => $.evolve({ diffOf: checkpointId, diff: null }).run(LoadDiff.make({ checkpointId })),
+    // The answer settles the request this island made, never a row it has since left: A finishing after B was clicked
+    // keeps B selected, so its patch cannot draw under the wrong checkpoint.
+    LoadedDiff: ($, { checkpointId, diff }) => (checkpointId === $.model.diffOf ? $.evolve({ diff, diffLoading: false }) : $.evolve({})),
+    DiffFailed: ($, { checkpointId, message }) => (checkpointId === $.model.diffOf ? $.evolve({ diffLoading: false, error: message }) : $.evolve({})),
+    ClickedDiff: ($, { checkpointId }) => $.evolve({ diffOf: checkpointId, diff: null, diffLoading: true }).run(LoadDiff.make({ checkpointId })),
     ClickedRewind: ($, { checkpointId }) => $.evolve({ pending: checkpointId, notice: '' }),
     Cancelled: $ => $.evolve({ pending: null }),
     Confirmed: $ => {
