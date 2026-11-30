@@ -281,6 +281,43 @@ export const inboxCounts = defineOperation({
   error: InboxStorageFailure,
 })
 
+/** The provenance of the notice a row carries: who stored it, which of its kinds, and the subject a surface would open. */
+const ReadReceiptNotice = Schema.Struct({
+  producer: Schema.String,
+  kind: Schema.String,
+  kindVersion: Schema.Int,
+  subject: Schema.Struct({ kind: Schema.String, id: Schema.String }),
+})
+
+/**
+ * One read transition the inbox committed: the row, its full recipient key (installation and participant id), when it
+ * changed, and the provenance of its notice. A contributor settles what a read means for the source it stores; the
+ * notice's display text never travels, so a row's wording cannot claim another producer's fact.
+ */
+export const InboxReadReceipt = Schema.Struct({
+  item: Schema.String,
+  participant: ParticipantRef,
+  readAt: Millis,
+  /** The stored notice's provenance; null for a derived row (a run's attention row, a mention). */
+  notice: Schema.NullOr(ReadReceiptNotice),
+})
+export type InboxReadReceipt = typeof InboxReadReceipt.Type
+
+/**
+ * The committed-read seam: every read the inbox commits — `inbox.markRead` and `inbox.markAllRead` alike — announces the
+ * rows that actually changed, one receipt each. A plugin that stores what a notice is about contributes a `finalize` tap
+ * to settle it (agent-mail marks the message read from the notice's producer, kind and subject, and from the receipt's
+ * recipient). Internal: the inbox is the only emitter, and no transport, CLI, MCP or peer exposure names it.
+ */
+export const inboxReadCommitted = defineOperation({
+  id: 'inbox.readCommitted',
+  kind: 'mutation',
+  description:
+    'Internal to the inbox plugin: the read transitions the inbox just committed, one receipt per changed row with its full recipient key and its notice’s provenance. Contribute a finalize tap to settle what a read means for a source. Runs only when the recipient marks items read.',
+  input: Schema.Struct({ receipts: Schema.Array(InboxReadReceipt) }),
+  output: Schema.Struct({ receipts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+})
+
 export const notificationsSend = defineOperation({
   id: 'notifications.send',
   kind: 'mutation',
@@ -369,6 +406,7 @@ export const operations = [
   inboxWatch,
   inboxMarkRead,
   inboxMarkAllRead,
+  inboxReadCommitted,
   inboxCounts,
   notificationsSend,
   notificationsTerminal,

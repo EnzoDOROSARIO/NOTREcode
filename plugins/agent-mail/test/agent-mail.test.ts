@@ -1,14 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, withInvocation } from '@maocode/kernel'
 import { agent, human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
-import { inboxList, inboxMarkRead } from '@maocode/inbox/contracts'
+import { inboxList, inboxMarkAllRead, inboxMarkRead, inboxReadCommitted, inboxSnooze } from '@maocode/inbox/contracts'
+import { notifyPublish, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { type Message, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
-import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Schema, type Scope, Stream } from 'effect'
+import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema, type Scope, Stream } from 'effect'
 import { budgetsGet, budgetsPlugin, type BudgetsOptions } from '@maocode/budgets'
 import { agentMailPlugin, type AgentMailOptions, agentsMail, agentsMailWatch, agentsRead, agentsSend, type Mail, type MailState } from '../src/index.ts'
 
@@ -46,8 +47,42 @@ const router =
     return { toolCalls: [{ name: 'agents_send', params: { replyTo: id, body: alpha ? 'ping' : '4' } }] }
   }
 
+/**
+ * Holds one person's mail notice where it really is published (`notify.publish`), so a test can read the notice in the
+ * window between its commit and the message's delivery, or refuse it as a broken receiver would. Not a mock: the real
+ * inbox still stores the row.
+ */
+const noticeGate = (gate: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void>; readonly refuse: boolean }) =>
+  definePlugin({
+    id: 'test-mail-notice-gate',
+    version: '0.0.0',
+    operations: [],
+    setup: Effect.succeed([
+      contribute(notifyPublish).around({
+        name: 'gate',
+        wrap: next => input =>
+          input.producer !== 'agent-mail' || input.subject.kind !== 'mail'
+            ? next(input)
+            : gate.refuse
+              ? Effect.succeed({ _tag: 'Failed', message: 'the notification receiver is unavailable' } satisfies PublishReceipt)
+              : Effect.gen(function* () {
+                  const receipt = yield* next(input)
+                  yield* Deferred.succeed(gate.entered, undefined)
+                  yield* Deferred.await(gate.release)
+                  return receipt
+                }),
+      }),
+    ]),
+  })
+
 const session = <A, E>(
-  options: { readonly pingPong: boolean; readonly mail?: AgentMailOptions; readonly budgets?: BudgetsOptions; readonly calls?: { count: number } },
+  options: {
+    readonly pingPong: boolean
+    readonly mail?: AgentMailOptions
+    readonly budgets?: BudgetsOptions
+    readonly calls?: { count: number }
+    readonly notice?: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void>; readonly refuse: boolean }
+  },
   use: Effect.Effect<A, E, Kernel | Scope.Scope>,
 ) =>
   Effect.gen(function* () {
@@ -92,7 +127,11 @@ const session = <A, E>(
       project: null,
       pluginLoad: 'off',
       builtins: [...builtinPlugins.filter(entry => entry.id !== 'agent-mail'), ...extra],
-      plugins: [agentMailPlugin(options.mail), ...(options.budgets === undefined ? [] : [budgetsPlugin(options.budgets)])],
+      plugins: [
+        agentMailPlugin(options.mail),
+        ...(options.budgets === undefined ? [] : [budgetsPlugin(options.budgets)]),
+        ...(options.notice === undefined ? [] : [noticeGate(options.notice)]),
+      ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
     return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
@@ -280,6 +319,158 @@ describe('agent mail', () => {
         }),
       ),
     // Boots the local runtime and runs one scripted turn.
+    15_000,
+  )
+
+  it.live(
+    'a bulk read settles only the mail it read: a snoozed message stays unread until its own markRead',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fromBeta = (body: string) =>
+            kernel
+              .invoke(agentsSend, { to: 'human:alice', body })
+              .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+          const shown = yield* fromBeta('FYI: the build is green.')
+          const sleeping = yield* fromBeta('FYI: the deploy is done.')
+          const items = (yield* kernel.invoke(inboxList, {})).items
+          const itemOf = (mail: Mail) => items.find(entry => entry.notification?.subject.id === mail.id)
+          const shownItem = itemOf(shown)
+          const sleepingItem = itemOf(sleeping)
+          if (shownItem === undefined || sleepingItem === undefined) return assert.fail('both messages are in alice’s inbox')
+          yield* kernel.invoke(inboxSnooze, {
+            ids: [sleepingItem.id],
+            snooze: { _tag: 'Until', at: (yield* Clock.currentTimeMillis) + 3_600_000 },
+          })
+
+          const reading = yield* Effect.forkChild(reaches(shown.id, 'read'), { startImmediately: true })
+          const marked = yield* kernel.invoke(inboxMarkAllRead, {})
+          assert.strictEqual(marked.marked, 1, 'the bulk read changed the one row it could see')
+          assert.isNotNull((yield* Fiber.join(reading)).readAt)
+
+          const waiting = yield* kernel.invoke(agentsMail, { id: sleeping.id })
+          assert.strictEqual(waiting.state, 'delivered', 'the snoozed notice was not read by the bulk read')
+          assert.isNull(waiting.readAt)
+
+          const settling = yield* Effect.forkChild(reaches(sleeping.id, 'read'), { startImmediately: true })
+          yield* kernel.invoke(inboxMarkRead, { ids: [sleepingItem.id] })
+          assert.isNotNull((yield* Fiber.join(settling)).readAt, 'the snoozed item’s own markRead reads its message')
+        }),
+      ),
+    // Boots the local runtime; nothing scripted runs.
+    15_000,
+  )
+
+  it.live(
+    'a committed read settles a message only for its own recipient and only from this plugin’s own notice',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const sent = yield* kernel
+            .invoke(agentsSend, { to: 'human:alice', body: 'FYI: only alice reads this.' })
+            .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+          const notice = (yield* kernel.invoke(inboxList, {})).items.find(entry => entry.notification?.subject.id === sent.id)
+          if (notice === undefined) return assert.fail('the notice is not in alice’s inbox')
+          const provenance = { producer: 'agent-mail', kind: 'mail.received', kindVersion: 1, subject: { kind: 'mail', id: sent.id } }
+          const receipts = (input: { readonly participant: typeof notice.participant; readonly producer: string; readonly at: number }) =>
+            kernel.invoke(inboxReadCommitted, {
+              receipts: [
+                {
+                  item: notice.id,
+                  participant: input.participant,
+                  readAt: input.at,
+                  notice: { ...provenance, producer: input.producer },
+                },
+              ],
+            })
+
+          // Another person's receipt names the same row: the mail is alice's, so bob reading it settles nothing.
+          yield* receipts({ participant: { id: 'bob', kind: 'human', installation: null }, producer: 'agent-mail', at: yield* Clock.currentTimeMillis })
+          assert.strictEqual((yield* kernel.invoke(agentsMail, { id: sent.id })).state, 'delivered', 'a stranger’s read is not the recipient’s')
+
+          // Another producer's `mail` subject is a different fact, however it is worded.
+          yield* receipts({ participant: notice.participant, producer: 'someone-else', at: yield* Clock.currentTimeMillis })
+          assert.strictEqual((yield* kernel.invoke(agentsMail, { id: sent.id })).state, 'delivered', 'a foreign mail subject forges nothing')
+
+          // The row's own markRead settles it, through the same signal the forged receipts used.
+          assert.strictEqual((yield* kernel.invoke(inboxMarkRead, { ids: [notice.id] })).marked, 1)
+          const read = yield* kernel.invoke(agentsMail, { id: sent.id })
+          assert.strictEqual(read.state, 'read')
+          assert.isNotNull(read.readAt)
+
+          // A repeated receipt of the same read changes nothing: the state machine is idempotent, not restamped.
+          yield* receipts({ participant: notice.participant, producer: 'agent-mail', at: (read.readAt ?? 0) + 1_000 })
+          assert.strictEqual((yield* kernel.invoke(agentsMail, { id: sent.id })).readAt, read.readAt, 'a repeated receipt is a no-op')
+        }),
+      ),
+    // Boots the local runtime; nothing scripted runs.
+    15_000,
+  )
+
+  it.live(
+    'a read that lands while the notice is published but before the message is delivered is kept, and settles once',
+    () =>
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        return yield* session(
+          { pingPong: false, notice: { entered, release, refuse: false } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const sending = yield* Effect.forkChild(
+              kernel
+                .invoke(agentsSend, { to: 'human:alice', body: 'FYI: sent while you were reading' })
+                .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' }))),
+              { startImmediately: true },
+            )
+            // The notice is committed and the message is still queued: this is the window the two paths race in.
+            yield* Deferred.await(entered)
+            const notice = (yield* kernel.invoke(inboxList, {})).items.find(entry => entry.notification?.kind === 'mail.received')
+            if (notice === undefined) return assert.fail('the notice is not in alice’s inbox')
+            const mailId = notice.notification?.subject.id ?? ''
+            yield* kernel.invoke(inboxMarkRead, { ids: [notice.id] })
+
+            const queued = yield* kernel.invoke(agentsMail, { id: mailId })
+            assert.strictEqual(queued.state, 'queued', 'the read did not wait for delivery')
+            assert.isNotNull(queued.readAt, 'the read is kept on the queued message instead of being lost')
+
+            yield* Deferred.succeed(release, undefined)
+            const sent = yield* Fiber.join(sending)
+            assert.strictEqual(sent.state, 'read', 'delivery kept the read that came first')
+            const settled = yield* kernel.invoke(agentsMail, { id: sent.id })
+            assert.strictEqual(settled.readAt, sent.readAt, 'the read was applied once, not restamped')
+          }),
+        )
+      }),
+    // Boots the local runtime and delivers one message to a person.
+    15_000,
+  )
+
+  it.live(
+    'a notice the receiver refused is recorded as failed, never reported as delivered',
+    () =>
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        return yield* session(
+          { pingPong: false, notice: { entered, release, refuse: true } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const sent = yield* kernel
+              .invoke(agentsSend, { to: 'human:alice', body: 'FYI: nobody will read this' })
+              .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+            assert.strictEqual(sent.state, 'failed', 'a refused notice is not a delivery')
+            assert.include(sent.reason ?? '', 'unavailable', 'the refusal names why the notice was not stored')
+            assert.deepStrictEqual((yield* kernel.invoke(inboxList, {})).items, [], 'nothing reached the inbox')
+            assert.strictEqual((yield* kernel.invoke(agentsMail, { id: sent.id })).state, 'failed', 'the recorded row agrees')
+          }),
+        )
+      }),
+    // Boots the local runtime; nothing scripted runs.
     15_000,
   )
 

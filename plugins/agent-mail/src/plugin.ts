@@ -14,7 +14,7 @@ import {
 } from '@maocode/federation/contracts'
 import { CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation, contribute } from '@maocode/kernel'
 import { contributeUi } from '@maocode/docklayout/contracts'
-import { inboxGet, inboxMarkAllRead, inboxMarkRead } from '@maocode/inbox/contracts'
+import { inboxReadCommitted, type InboxReadReceipt } from '@maocode/inbox/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -33,7 +33,7 @@ import {
   type ReplyAddress,
   type RecipientKind,
 } from './contracts.ts'
-import { publishReceivedMail } from './notification.ts'
+import { mailReceivedKind, publishReceivedMail } from './notification.ts'
 import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
 
 export interface AgentMailOptions {
@@ -461,7 +461,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const kernel = yield* Kernel
           const id = input.mail.to.slice('human:'.length)
           // One neutral event: a center stores the row if one is loaded, and the mail row is the record either way.
-          yield* publishReceivedMail({
+          const notice = yield* publishReceivedMail({
             participant: id,
             mailId: input.mail.id,
             from: input.mail.from.id,
@@ -470,8 +470,16 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             title: `Message from ${input.mail.from.id}`,
             body: input.mail.body,
           }).pipe(Effect.provideService(Kernel, kernel))
-          // The notice is the message: a person reading that row (inbox.markRead / markAllRead) reads the mail, resolved
-          // through the event's subject, so neither side stores the other's id.
+          // A receiver that refused the notice leaves the person nothing to read, so the mail failed with the receipt's
+          // reason instead of claiming a delivery. `NoAdapter` (no center loaded) still delivers: messaging a person never
+          // depends on an inbox.
+          if (notice._tag === 'Failed')
+            return yield* store.failed({
+              id: input.mail.id,
+              reason: `the notification receiver refused the notice: ${notice.message}`,
+            })
+          // The notice is the message: a person reading that row (inbox.markRead / markAllRead) reads the mail through the
+          // committed-read signal's provenance, so neither side stores the other's id.
           return yield* store.delivered({
             id: input.mail.id,
             thread: null,
@@ -482,6 +490,23 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             at: yield* Clock.currentTimeMillis,
           })
         })
+
+      /**
+       * A person read the notice for one message: the message is read. Only this plugin's own kind naming a `mail` subject
+       * settles it — the same subject text from another producer is a different fact — and the receipt's recipient must be
+       * the message's, so one person's read never settles another person's mail.
+       */
+      const settleReceipt = (receipt: InboxReadReceipt) =>
+        receipt.notice === null ||
+        receipt.notice.producer !== mailReceivedKind.producer ||
+        receipt.notice.kind !== mailReceivedKind.id ||
+        receipt.notice.kindVersion !== mailReceivedKind.version ||
+        receipt.notice.subject.kind !== 'mail'
+          ? Effect.void
+          : store.receipt({ id: receipt.notice.subject.id, recipient: `human:${receipt.participant.id}`, at: receipt.readAt }).pipe(
+              Effect.asVoid,
+              Effect.catch(error => Effect.logWarning('agent-mail: settling a read failed; the notice keeps its inbox state', { error: String(error) })),
+            )
 
       /** Where a reply goes: the thread the original came from, else the person's inbox. */
       const replyTarget = (original: Mail): Effect.Effect<Target, MailRefused> => {
@@ -864,39 +889,13 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             ),
         }),
         whenLoaded(exposures),
-        // A person reading the inbox item a message became reads the message: the stored notice's subject names it.
+        // The inbox committed a read: settle the message its notice names, for the recipient the notice was addressed to.
+        // A finalize tap, so the mark that produced it returns after the message is settled and a repeated receipt is a
+        // no-op; a receipt the guard refuses is not a read at all.
         whenLoaded(
-          contribute(inboxMarkRead).observe({
+          contribute(inboxReadCommitted).finalize({
             name: 'agent-mail-read',
-            tap: event =>
-              event._tag === 'Succeeded'
-                ? Effect.ignore(
-                    Effect.gen(function* () {
-                      const kernel = yield* Kernel
-                      const viewed = yield* Effect.forEach(event.input.ids, id => Effect.option(kernel.invoke(inboxGet, { id })))
-                      const mailIds = viewed.flatMap(item =>
-                        Option.isNone(item) || item.value.notification === null || item.value.notification.subject.kind !== 'mail'
-                          ? []
-                          : [item.value.notification.subject.id],
-                      )
-                      yield* store.readByIds({ ids: mailIds, at: yield* Clock.currentTimeMillis })
-                    }),
-                  )
-                : Effect.void,
-          }),
-        ),
-        whenLoaded(
-          contribute(inboxMarkAllRead).observe({
-            name: 'agent-mail-read-all',
-            tap: event =>
-              event._tag === 'Succeeded'
-                ? Effect.ignore(
-                    Effect.gen(function* () {
-                      const invocation = yield* CurrentInvocation
-                      yield* store.readAllFor({ person: invocation.participant.id, thread: event.input.thread, at: yield* Clock.currentTimeMillis })
-                    }),
-                  )
-                : Effect.void,
+            map: (output, input) => Effect.forEach(input.receipts, settleReceipt, { discard: true }).pipe(Effect.as(output)),
           }),
         ),
         // Peers may message an agent shared with them (the agents.remote.run grant covers it) and read their own messages.

@@ -41,6 +41,8 @@ import {
   inboxMarkRead,
   inboxMarkSeen,
   inboxMarkUnread,
+  inboxReadCommitted,
+  type InboxReadReceipt,
   inboxSnooze,
   inboxUnarchive,
   InboxEvent,
@@ -237,6 +239,45 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         { discard: true },
       )
       const withWrites = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(live.writes)(effect)
+
+      /**
+       * What one committed row tells the source it came from: the row's own recipient key, and the provenance of its
+       * notice rather than its wording, so only the producer that stored it can act on it.
+       */
+      const receiptOf = (change: InboxChange, readAt: number): InboxReadReceipt => {
+        const notice = change.item.notification
+        return {
+          item: change.item.id,
+          participant: change.item.participant,
+          readAt,
+          notice:
+            notice === null
+              ? null
+              : {
+                  producer: notice.producer,
+                  kind: notice.kind,
+                  kindVersion: notice.kindVersion,
+                  subject: { kind: notice.subject.kind, id: notice.subject.id },
+                },
+        }
+      }
+
+      /**
+       * Announces the reads one write committed, after the rows are stored: a contributor settles what a read means for
+       * the source it owns (agent-mail marks the message read). Best effort by design, like delivery — the rows are read
+       * whether or not a contributor is loaded or succeeds.
+       */
+      const announceReads = (input: { readonly change: RecipientChange; readonly changes: ReadonlyArray<InboxChange>; readonly at: number }) =>
+        input.change._tag !== 'Read' || input.changes.length === 0
+          ? Effect.void
+          : invoke(inboxReadCommitted, { receipts: input.changes.map(change => receiptOf(change, input.at)) }).pipe(
+              Effect.asVoid,
+              Effect.catchCause(cause =>
+                Effect.logWarning('inbox: announcing a committed read failed; the rows are read and the source keeps its own state', {
+                  cause: String(cause),
+                }),
+              ),
+            )
 
       const logFailure = (what: string) =>
         Effect.catchCause(cause =>
@@ -505,18 +546,22 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         })
 
       const changeSelected = (ids: ReadonlyArray<string>, change: RecipientChange) =>
-        withWrites(
-          Effect.gen(function* () {
-            const filter = yield* filterFor({})
-            const distinct = [...new Set(ids)]
-            const rows = yield* Effect.forEach(distinct, id => getOwned(filter.participant, id, filter.now), { concurrency: 4 })
-            const missing = distinct.filter((_id, index) => rows[index] === undefined)
-            if (missing.length !== 0) return yield* itemNotFound(missing)
-            const changes = yield* store.changeRecipientState({ participant: filter.participant, ids: distinct, change, now: filter.now })
-            yield* Effect.forEach(changes, publish, { discard: true })
-            return { marked: changes.length }
-          }),
-        )
+        Effect.gen(function* () {
+          const committed = yield* withWrites(
+            Effect.gen(function* () {
+              const filter = yield* filterFor({})
+              const distinct = [...new Set(ids)]
+              const rows = yield* Effect.forEach(distinct, id => getOwned(filter.participant, id, filter.now), { concurrency: 4 })
+              const missing = distinct.filter((_id, index) => rows[index] === undefined)
+              if (missing.length !== 0) return yield* itemNotFound(missing)
+              const changes = yield* store.changeRecipientState({ participant: filter.participant, ids: distinct, change, now: filter.now })
+              yield* Effect.forEach(changes, publish, { discard: true })
+              return { marked: changes.length, changes, at: filter.now }
+            }),
+          )
+          yield* announceReads({ change, changes: committed.changes, at: committed.at })
+          return { marked: committed.marked }
+        })
 
       const authenticated = (owner: ParticipantRef | undefined, invocation: Invocation, grant: ReadonlySet<string> | undefined) =>
         owner !== undefined &&
@@ -824,23 +869,29 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         contribute(inboxMarkAllRead).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input =>
-            withWrites(
-              Effect.gen(function* () {
-                const filter = { ...(yield* filterFor({})), thread: input.thread }
-                const items = yield* visible(yield* store.list(filter))
-                const changes = yield* store
-                  .changeRecipientState({ participant: filter.participant, ids: items.map(item => item.id), change: { _tag: 'Read' }, now: filter.now })
-                  .pipe(
-                    Effect.catchTag(
-                      'InboxItemNotFound',
-                      () => new InboxStorageFailure({ message: 'Inbox changed while marking items read', hint: 'Run inbox.markAllRead again.' }),
-                    ),
-                  )
-                yield* Effect.forEach(changes, publish, { discard: true })
-                return { marked: changes.length }
-              }),
-            ),
+          run: input => {
+            const change: RecipientChange = { _tag: 'Read' }
+            return Effect.gen(function* () {
+              const committed = yield* withWrites(
+                Effect.gen(function* () {
+                  const filter = { ...(yield* filterFor({})), thread: input.thread }
+                  const items = yield* visible(yield* store.list(filter))
+                  const changes = yield* store
+                    .changeRecipientState({ participant: filter.participant, ids: items.map(item => item.id), change, now: filter.now })
+                    .pipe(
+                      Effect.catchTag(
+                        'InboxItemNotFound',
+                        () => new InboxStorageFailure({ message: 'Inbox changed while marking items read', hint: 'Run inbox.markAllRead again.' }),
+                      ),
+                    )
+                  yield* Effect.forEach(changes, publish, { discard: true })
+                  return { marked: changes.length, changes, at: filter.now }
+                }),
+              )
+              yield* announceReads({ change, changes: committed.changes, at: committed.at })
+              return { marked: committed.marked }
+            })
+          },
         }),
         contribute(inboxCounts).impl({
           name: 'sqlite',
@@ -914,6 +965,11 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               )
               return { items }
             }),
+        }),
+        contribute(inboxReadCommitted).impl({
+          name: 'inbox',
+          strength: 'default',
+          run: input => Effect.succeed({ receipts: input.receipts.length }),
         }),
         contribute(notificationsDeliver).impl({ name: 'inbox', strength: 'default', run: input => Effect.succeed(input.item) }),
         contribute(notificationsCategories).impl({
