@@ -16,8 +16,8 @@ import { addedWarnings, selectLintable } from '../main.ts'
 const tool = new URL('../main.ts', import.meta.url).pathname
 
 /**
- * One file holding span-name findings of `maocode(effect-span-name-format)`, whose cap is 1: `LoadThing` breaks the
- * `<subject> <verb>` spelling, so each statement here is one finding.
+ * One file holding span-name findings of `maocode(effect-span-name-format)`, whose cap the scratch workspace sets to 1:
+ * `LoadThing` breaks the `<subject> <verb>` spelling, so each statement here is one finding.
  */
 const spanFile = (names: ReadonlyArray<string>) =>
   `import { Effect } from 'effect'\n\n${names.map((name, index) => `export const ${name} = Effect.succeed(${index + 1}).pipe(Effect.withSpan('${name}'))`).join('\n')}\n`
@@ -47,6 +47,10 @@ const scratch = Effect.gen(function* () {
       yield* fs.writeFileString(target, contents)
     })
   yield* jj(['git', 'init'])
+  // The tool reads the caps the linted workspace carries: the scratch one owns its caps, never the repository's live ones.
+  yield* write('tooling/lint-ratchet/caps.json', `${JSON.stringify({ 'maocode(effect-span-name-format)': 1 })}\n`)
+  yield* jj(['describe', '-m', 'caps'])
+  yield* jj(['new'])
   return {
     root,
     jj,

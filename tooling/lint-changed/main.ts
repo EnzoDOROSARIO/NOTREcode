@@ -13,8 +13,8 @@ import { LintRatchet } from '../lint-ratchet/ratchet.ts'
  * may keep what `@-` already held there and may not grow, which is the ratchet's rule (warnings only go down) read on
  * one change. `node --run lint` keeps judging the whole tree and owns `--write`; nothing here ever raises a cap.
  *
- * The oxlint binary and the config come from this checkout (`tooling/lint-ratchet/../..`), while the files come from the
- * jj workspace the command runs in, so the tool lints any workspace with the rules it lives next to. A deleted file stays
+ * The oxlint binary and the config come from this checkout (`tooling/lint-ratchet/../..`), while the files and the caps come
+ * from the jj workspace the command runs in, so the tool lints any workspace with the rules it lives next to. A deleted file stays
  * in `jj diff --name-only`: it is skipped rather than handed to oxlint, which cannot read a path that is not there.
  */
 
@@ -157,7 +157,9 @@ const program = Effect.gen(function* () {
     }),
   )
 
-  const caps = yield* Schema.decodeUnknownEffect(LintRatchet.capsFromJson)(yield* fs.readFileString(path.join(checkout, 'tooling/lint-ratchet/caps.json')))
+  // The caps the linted workspace carries, so a change that lowers one is judged against its own tree; none means cap 0.
+  const capsFile = path.join(root, 'tooling/lint-ratchet/caps.json')
+  const caps = (yield* fs.exists(capsFile)) ? yield* Schema.decodeUnknownEffect(LintRatchet.capsFromJson)(yield* fs.readFileString(capsFile)) : {}
   const errors = report.diagnostics.filter(diagnostic => diagnostic.severity === 'error')
   const counts = LintRatchet.countsOf(report.diagnostics)
   const added = addedWarnings({ now: counts, before })
