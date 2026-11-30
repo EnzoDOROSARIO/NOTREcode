@@ -1,10 +1,6 @@
 {
   "offenders": [
     {
-      "command": "commands/activity.ts",
-      "plugin": "@maocode/activity"
-    },
-    {
       "command": "commands/checkpoints.ts",
       "plugin": "@maocode/checkpoints"
     },
@@ -15,10 +11,6 @@
     {
       "command": "commands/page.ts",
       "plugin": "@maocode/webmcp"
-    },
-    {
-      "command": "commands/processes.ts",
-      "plugin": "@maocode/processes"
     },
     {
       "command": "commands/runs.ts",
