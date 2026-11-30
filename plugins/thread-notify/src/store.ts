@@ -7,6 +7,39 @@ const EdgeRow = Schema.Struct({ subscriber_thread: Schema.String, target_thread:
 const decodeEdges = Schema.decodeUnknownEffect(Schema.Array(EdgeRow))
 const InsertedRow = Schema.Struct({ subscriber_thread: Schema.String })
 const decodeInserted = Schema.decodeUnknownEffect(Schema.Array(InsertedRow))
+const WakeRow = Schema.Struct({ subscriber_thread: Schema.String, muted: Schema.Int })
+const decodeWakes = Schema.decodeUnknownEffect(Schema.Array(WakeRow))
+const WatchRow = Schema.Struct({
+  subscriber_thread: Schema.String,
+  target_thread: Schema.String,
+  created_at: Schema.Int,
+  source: Schema.String,
+  muted: Schema.Int,
+})
+const decodeWatches = Schema.decodeUnknownEffect(Schema.Array(WatchRow))
+const MuteRow = Schema.Struct({ muted: Schema.Int })
+const decodeMutes = Schema.decodeUnknownEffect(Schema.Array(MuteRow))
+
+/** One recorded subscription as a reader sees it: the thread at the other end, whether it wakes, and where it came from. */
+export interface WatchRecord {
+  readonly thread: string
+  readonly muted: boolean
+  readonly source: string
+  readonly since: number
+}
+
+/** A watch as the wake path reads it: who hears a turn end, and whether that subscriber is woken for it. */
+export interface Wake {
+  readonly subscriber: string
+  readonly muted: boolean
+}
+
+const recordOf = (row: typeof WatchRow.Type, watching: boolean): WatchRecord => ({
+  thread: watching ? row.target_thread : row.subscriber_thread,
+  muted: row.muted !== 0,
+  source: row.source,
+  since: row.created_at,
+})
 
 const failure = (what: string) => (cause: unknown) =>
   new ThreadNotifyStorageFailed({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`mao doctor`), then retry.' })
@@ -14,10 +47,6 @@ const failure = (what: string) => (cause: unknown) =>
 export interface WatchStore {
   /** Every recorded edge, for the cycle check and for tests. */
   readonly edges: Effect.Effect<ReadonlyArray<WatchEdge>, ThreadNotifyStorageFailed>
-  /** The threads that hear `target`'s turn ends, oldest first. */
-  readonly subscribersOf: (target: string) => Effect.Effect<ReadonlyArray<string>, ThreadNotifyStorageFailed>
-  /** The thread ends `subscriber` hears, for the reversal and for tests. */
-  readonly targetsOf: (subscriber: string) => Effect.Effect<ReadonlyArray<string>, ThreadNotifyStorageFailed>
   /** Insert one edge; false when the pair was already recorded. */
   readonly subscribe: (input: {
     readonly subscriber: string
@@ -26,6 +55,18 @@ export interface WatchStore {
     readonly source: 'create' | 'prompt'
     readonly at: number
   }) => Effect.Effect<boolean, ThreadNotifyStorageFailed>
+  /** The threads that hear `target`'s turn ends, oldest first, each with whether it is woken for them. */
+  readonly wakesOf: (target: string) => Effect.Effect<ReadonlyArray<Wake>, ThreadNotifyStorageFailed>
+  /** The subscriptions `subscriber` holds: what it hears, oldest first. */
+  readonly watchingOf: (subscriber: string) => Effect.Effect<ReadonlyArray<WatchRecord>, ThreadNotifyStorageFailed>
+  /** The subscriptions on `target`: who hears it, oldest first. */
+  readonly watchersOf: (target: string) => Effect.Effect<ReadonlyArray<WatchRecord>, ThreadNotifyStorageFailed>
+  /** Mute or unmute one recorded edge: `changed` is false when the pair was not recorded or already had that state. */
+  readonly mute: (input: {
+    readonly subscriber: string
+    readonly target: string
+    readonly muted: boolean
+  }) => Effect.Effect<{ readonly changed: boolean; readonly muted: boolean }, ThreadNotifyStorageFailed>
   /** Remove one edge; false when there was none. */
   readonly unsubscribe: (input: { readonly subscriber: string; readonly target: string }) => Effect.Effect<boolean, ThreadNotifyStorageFailed>
   /** Claim the one notice one subscriber gets for one turn: false when another process already claimed it. */
@@ -52,22 +93,44 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
     Effect.map(rows => rows.map(row => ({ subscriber: row.subscriber_thread, target: row.target_thread }))),
     Effect.mapError(failure('read subscriptions')),
   ),
-  subscribersOf: (target: string) =>
+  wakesOf: (target: string) =>
     Effect.flatMap(
-      sql`SELECT subscriber_thread, target_thread FROM thread_turn_watches WHERE target_thread = ${target} ORDER BY created_at, subscriber_thread`,
-      decodeEdges,
+      sql`SELECT subscriber_thread, muted FROM thread_turn_watches WHERE target_thread = ${target} ORDER BY created_at, subscriber_thread`,
+      decodeWakes,
     ).pipe(
-      Effect.map(rows => rows.map(row => row.subscriber_thread)),
+      Effect.map(rows => rows.map(row => ({ subscriber: row.subscriber_thread, muted: row.muted !== 0 }))),
       Effect.mapError(failure('read subscriptions')),
     ),
-  targetsOf: (subscriber: string) =>
+  watchingOf: (subscriber: string) =>
     Effect.flatMap(
-      sql`SELECT subscriber_thread, target_thread FROM thread_turn_watches WHERE subscriber_thread = ${subscriber} ORDER BY created_at, target_thread`,
-      decodeEdges,
+      sql`SELECT subscriber_thread, target_thread, created_at, source, muted FROM thread_turn_watches WHERE subscriber_thread = ${subscriber} ORDER BY created_at, target_thread`,
+      decodeWatches,
     ).pipe(
-      Effect.map(rows => rows.map(row => row.target_thread)),
+      Effect.map(rows => rows.map(row => recordOf(row, true))),
       Effect.mapError(failure('read subscriptions')),
     ),
+  watchersOf: (target: string) =>
+    Effect.flatMap(
+      sql`SELECT subscriber_thread, target_thread, created_at, source, muted FROM thread_turn_watches WHERE target_thread = ${target} ORDER BY created_at, subscriber_thread`,
+      decodeWatches,
+    ).pipe(
+      Effect.map(rows => rows.map(row => recordOf(row, false))),
+      Effect.mapError(failure('read subscriptions')),
+    ),
+  mute: input =>
+    Effect.gen(function* () {
+      const muted = input.muted ? 1 : 0
+      const changed = yield* sql`UPDATE thread_turn_watches SET muted = ${muted}
+          WHERE subscriber_thread = ${input.subscriber} AND target_thread = ${input.target} AND muted != ${muted}
+          RETURNING muted`.pipe(
+        Effect.flatMap(decodeMutes),
+        Effect.map(rows => rows.length > 0),
+      )
+      const recorded = yield* sql`SELECT muted FROM thread_turn_watches WHERE subscriber_thread = ${input.subscriber} AND target_thread = ${input.target}`.pipe(
+        Effect.flatMap(decodeMutes),
+      )
+      return { changed, muted: (recorded[0]?.muted ?? 0) !== 0 }
+    }).pipe(Effect.mapError(failure('mute a turn-end subscription'))),
   subscribe: input =>
     Effect.flatMap(
       sql`INSERT INTO thread_turn_watches (subscriber_thread, target_thread, created_at, created_by, source)

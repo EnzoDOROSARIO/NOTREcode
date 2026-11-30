@@ -28,4 +28,51 @@ export const threadsUnsubscribe = defineOperation({
   error: Schema.Union([ThreadWatchRefused, ThreadNotifyStorageFailed]),
 })
 
-export const operations = [threadsUnsubscribe] as const
+/** One recorded subscription, as `threads.subscriptions` reports it: the thread at the other end, and whether it wakes. */
+export const SubscriptionEntry = Schema.Struct({
+  /** The other end: the watched thread under `watching`, the subscribed thread under `watchers`. */
+  thread: Schema.String,
+  /** That thread's title, or null when it is gone. */
+  title: Schema.NullOr(Schema.String),
+  /** A muted subscription still records each turn's notice in the subscriber, and starts no turn to read it. */
+  muted: Schema.Boolean,
+  /** `create` when `threads.create` recorded it, `prompt` when `messages.send { watch: true }` did. */
+  source: Schema.String,
+  /** When it was recorded, in epoch milliseconds. */
+  since: Schema.Int,
+})
+export type SubscriptionEntry = typeof SubscriptionEntry.Type
+
+export const threadsSubscriptions = defineOperation({
+  id: 'threads.subscriptions',
+  kind: 'query',
+  description:
+    'The turn-end notices of one thread, both directions: `watching` is what it hears, `watchers` is who hears it, each with whether it wakes and since when. Defaults to the calling thread, and a thread reads only its own; a person with no thread scope passes `thread`.',
+  input: Schema.Struct({
+    thread: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The thread to read; defaults to the calling thread’s scope.' }),
+  }),
+  output: Schema.Struct({
+    thread: Schema.String,
+    watching: Schema.Array(SubscriptionEntry),
+    watchers: Schema.Array(SubscriptionEntry),
+  }),
+  error: Schema.Union([ThreadWatchRefused, ThreadNotifyStorageFailed]),
+})
+
+export const threadsMute = defineOperation({
+  id: 'threads.mute',
+  kind: 'mutation',
+  description:
+    'Stop one turn-end subscription from waking its subscriber, or let it wake again: the watch is kept, so a muted one still posts each turn’s notice into that thread and starts no turn to read it. `thread` is the subscriber and defaults to the calling thread; `muted: false` restores the wake. Idempotent, and a pair nobody recorded changes nothing. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'The subscribed thread, whose wake this changes; defaults to the calling thread’s scope.',
+    }),
+    target: Schema.NonEmptyString.annotate({ description: 'The thread whose turn ends the subscription reports.' }),
+    muted: Schema.Boolean.annotate({ description: 'True stops the wake, false starts it again.' }),
+  }),
+  output: Schema.Struct({ changed: Schema.Boolean, muted: Schema.Boolean }),
+  error: Schema.Union([ThreadWatchRefused, ThreadNotifyStorageFailed]),
+})
+
+export const operations = [threadsSubscriptions, threadsMute, threadsUnsubscribe] as const
