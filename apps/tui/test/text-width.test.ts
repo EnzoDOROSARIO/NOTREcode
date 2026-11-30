@@ -39,6 +39,13 @@ describe('text width against the Unicode tables', () => {
     expect(labels(merge(narrow))).toEqual(labels(stillOneColumn))
   })
 
+  it('pads a row of BMP symbols to the columns a terminal advances', () => {
+    // The literal is the point: two wide symbols around a space take five columns, so fitting to eight adds three.
+    // Measured against a one-column table this pads five and the frame's right border walks left of the others.
+    expect(Text.width('⌚ ⚡')).toBe(5)
+    expect(Text.fit('⌚ ⚡', 8)).toBe('⌚ ⚡   ')
+  })
+
   it('gives a combining mark no column of its own', () => {
     // VS16 (U+FE0F) is a variation selector, not a widthless mark: it asks its base for the emoji presentation, covered
     // by the next test.

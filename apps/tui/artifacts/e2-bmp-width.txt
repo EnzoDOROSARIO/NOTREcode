@@ -1,0 +1,96 @@
+e2 — BMP width, measured fixtures (a width dataset, not a speed claim)
+
+Source: Unicode 16.0.0 East_Asian_Width, `W` (wide) and `F` (fullwidth), clipped to the BMP. The same ranges
+live as checked-in data in apps/tui/test/fixtures/east-asian-width.ts, and apps/tui/test/text-width.test.ts
+asserts zero code points of those ranges measure one column. `A` (ambiguous) code points are not wide: a
+terminal in its default setting draws them in one column, so they stay one column here.
+
+Reproduce: the frames are `Canvas.toPlainText` of a fresh screen, drawn only with `Canvas.box` and
+`Canvas.put(…, Text.fit(line, inner))` from apps/tui/src/render/{screen,text}.ts — no terminal, no reflow.
+Every row is fitted to the inner width, so a width the renderer got wrong would move the right border of that row.
+
+## measured widths (`Text.width` of one code point)
+
+  ⌚  U+231A   2 columns  U+231A was one column before E12
+  ⏩  U+23E9   2 columns  U+23E9
+  ◽  U+25FD   2 columns  U+25FD
+  ✅  U+2705   2 columns  U+2705
+  ⚡  U+26A1   2 columns  U+26A1
+  ✨  U+2728   2 columns  U+2728
+  ☰  U+2630   2 columns  U+2630
+  ⚠  U+26A0   1 column   U+26A0 ambiguous, stays one column
+  ✓  U+2713   1 column   U+2713 ambiguous, stays one column
+  日  U+65E5   2 columns  U+65E5 CJK
+  Ａ  U+FF21   2 columns  U+FF21 fullwidth
+
+## frames
+
+### 80x24 — every row measures 80: yes
+
+┌─ width @ 80x24 ──────────────────────────────────────────────────────────────┐
+│CJK               日本語のテキストは二列                                      │
+│korean            안녕하세요                                                  │
+│fullwidth         ＡＢＣ１２３                                                │
+│symbols           ⌚ ⌛ ⏩ ⏰ ✅ ⚡ ✨ ☔                                     │
+│ascii             the quick brown fox                                         │
+│mixed             maocode 日本語 ✓ ⌚                                         │
+│ambiguous (1 col) ⚠ ✓ ▸ ● ★                                                   │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+### 120x40 — every row measures 120: yes
+
+┌─ width @ 120x40 ─────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│CJK               日本語のテキストは二列                                                                              │
+│korean            안녕하세요                                                                                          │
+│fullwidth         ＡＢＣ１２３                                                                                        │
+│symbols           ⌚ ⌛ ⏩ ⏰ ✅ ⚡ ✨ ☔                                                                             │
+│ascii             the quick brown fox                                                                                 │
+│mixed             maocode 日本語 ✓ ⌚                                                                                 │
+│ambiguous (1 col) ⚠ ✓ ▸ ● ★                                                                                           │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
