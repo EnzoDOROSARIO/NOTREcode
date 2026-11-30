@@ -1590,6 +1590,8 @@ interface OffPlugin {
   /** The command a person typed, spelled as the tree spells it (`mao code run`), never an argument. */
   readonly command: string
   readonly state: 'disabled' | 'builtin-off'
+  /** Found by the plugin's declaration of the typed line itself, not by its first word naming the plugin. */
+  readonly declared?: boolean
 }
 
 /** The refusal for a command whose plugin is off: which plugin, that it is off, and the one command that turns it on. */
@@ -1616,7 +1618,7 @@ const offPluginFor = (words: ReadonlyArray<string>): Effect.Effect<OffPlugin | u
     const named = yield* pluginStateOf(word)
     if (named === 'disabled' || named === 'builtin-off') return { id: word, command: `mao ${word}`, state: named }
     const owner = yield* offOwnerOf(words)
-    return owner === undefined ? undefined : { id: owner.plugin, command: `mao ${words.join(' ')}`, state: owner.state }
+    return owner === undefined ? undefined : { id: owner.plugin, command: `mao ${words.join(' ')}`, state: owner.state, declared: true }
   })
 
 /**
@@ -1731,7 +1733,9 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     // it pays for no lookup.
     const mayBeACommand = word !== '' && !/\s/u.test(word)
     const off = mayBeACommand ? yield* offPluginFor(words) : undefined
-    const parserJudgesBelow = !known && handWrittenPaths.some(path => path.length > 1 && path[0] === word)
+    // A line the off plugin declares (`mao accounts list`) is its command even below a group it fills itself
+    // (`mao accounts provision …`); a word only its group's name points at (`mao budgets lsit`) is the parser's typo.
+    const parserJudgesBelow = !known && off?.declared !== true && handWrittenPaths.some(path => path.length > 1 && path[0] === word)
     if (off !== undefined && !parserJudgesBelow) return yield* Effect.fail(offPluginFailure(off))
     if (certainTypo) {
       const asPrompt = `${words.join(' ')}`
