@@ -8,12 +8,14 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/problems": "./src/ui/problems.ts"
+    "./ui/problems": "./src/ui/problems.ts",
+    "./tui/problems": "./src/tui/problems.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
@@ -21,5 +23,20 @@
     "@maocode/tools-core": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "code-intel",
+    "tui": [
+      {
+        "screen": "problems",
+        "title": "Problems",
+        "slash": "problems",
+        "module": "./tui/problems",
+        "operations": [
+          "messages.list",
+          "code.diagnostics"
+        ]
+      }
+    ]
   }
 }
