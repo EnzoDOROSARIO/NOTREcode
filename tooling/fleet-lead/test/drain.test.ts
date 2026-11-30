@@ -89,6 +89,23 @@ exit 0`
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('keeps a queue line added while the stack is landing', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const cwd = yield* fs.makeTempDirectoryScoped()
+      const queue = `${cwd}/queue.txt`
+      yield* fs.writeFileString(queue, 'one\ntwo\n')
+      // The land stands in for the minutes a real one takes: a `fleet queue add` lands in the same window.
+      const script = `printf '%s\\n' late-ws >> "${queue}"\nexit 0`
+      const result = yield* drain({ ...base(cwd, queue), land: ['/bin/sh', '-c', script, 'drain'] })
+
+      expect(result.members.map(member => member.verdict)).toEqual(['pushed', 'pushed'])
+      expect(result.remaining).toEqual(['late-ws'])
+      expect(result.written).toBe(true)
+      expect(yield* fs.readFileString(queue)).toBe('late-ws\n')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('leaves an empty queue and an out-of-batch member alone', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
