@@ -3,11 +3,12 @@ import { Effect } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { GitCommandFailed, JjCommandFailed, Workspace, WorkspaceMissingDirectory, WorkspaceNotFound, WorkspaceStorageFailure } from './contracts.ts'
 import { makeGitHubForge } from './github-forge.ts'
-import { PullRequestRefused, threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
+import { makeGitLabForge } from './gitlab-forge.ts'
+import { PullRequestRefused, threadPullRequestList, threadPullRequestOpen, type PullRequestSummary } from './pull-request-contracts.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 
-/** What a workspace contributes to publishing: its branch, its GitHub origin, and whether it is safe to publish. */
+/** What a workspace contributes to publishing: its branch, its forge origin (owner and repository), and whether it is safe to publish. */
 export interface ForgeInspection {
   readonly supported: boolean
   readonly clean: boolean
@@ -76,6 +77,83 @@ export const makeForgeInspection =
       return { supported: true, clean, owner: match?.[1] ?? null, repo: match?.[2] ?? null, branch, base: workspace.base } satisfies ForgeInspection
     })
 
+/** A forge answers the same two calls, so the operations above never learn which host publishes the pull request. */
+interface Forge {
+  readonly list: (input: {
+    readonly head?: string | undefined
+    readonly state?: 'open' | 'closed' | 'all' | undefined
+  }) => Effect.Effect<ReadonlyArray<PullRequestSummary>, PullRequestRefused>
+  readonly create: (input: {
+    readonly title: string
+    readonly body: string
+    readonly head: string
+    readonly base: string
+  }) => Effect.Effect<PullRequestSummary, PullRequestRefused>
+}
+
+/**
+ * Which forge a workspace publishes to, and what it needs: GitHub from `<owner>/<repository>`, GitLab from one project
+ * path (subgroups included). GitLab is picked by the remote host, because a self-hosted GitLab cannot be told from any
+ * other host: `gitlab.com`, else `workspace.pullRequests.apiBase` when the installation sets the API origin of its own
+ * GitLab. Any other host is refused with that setting, never guessed.
+ */
+export type ForgeTarget =
+  | { readonly forge: 'github'; readonly apiBase: string | undefined; readonly owner: string; readonly repo: string }
+  | { readonly forge: 'gitlab'; readonly apiBase: string; readonly project: string }
+
+/** The host and project path of a remote URL, in every form jj and git accept: scp-like, `ssh://` and `https://`. */
+const parseRemote = (url: string): { readonly host: string; readonly path: string } | undefined => {
+  const rest = url.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//iu, '')
+  const match = /^(?:[^@/]+@)?([^:/]+)(?::\d+)?[:/](.+)$/u.exec(rest)
+  const host = match?.[1]?.toLowerCase() ?? ''
+  const path = (match?.[2] ?? '')
+    .replace(/^\/+/u, '')
+    .replace(/\.git$/u, '')
+    .replace(/\/+$/u, '')
+  return host.length > 0 && path.length > 0 ? { host, path } : undefined
+}
+
+/**
+ * Which forge a remote publishes to. Pure and total over the URL: an installation that publishes to `github.com` or
+ * `gitlab.com` needs no setting, and a self-hosted GitLab is the one the `workspace.pullRequests.apiBase` origin names.
+ */
+export const ForgeSelection = {
+  /** The forge of one remote, or the refusal that names the setting when the host is neither public forge nor named. */
+  of: (input: { readonly remote: string | undefined; readonly apiBase: string | undefined }): Effect.Effect<ForgeTarget, PullRequestRefused> =>
+    Effect.suspend(() => {
+      const remote = input.remote === undefined ? undefined : parseRemote(input.remote)
+      if (remote === undefined)
+        return Effect.fail(
+          refused(
+            // The wording the pull request tests assert; the hint carries the GitLab case.
+            'This workspace has no GitHub origin remote.',
+            'Add one inside the workspace (`git remote add origin git@github.com:<owner>/<repo>.git`, or a GitLab one once `workspace.pullRequests.apiBase` names that host), then retry.',
+          ),
+        )
+      if (remote.host === 'github.com') {
+        const [owner, repo, ...deeper] = remote.path.split('/')
+        if (owner === undefined || repo === undefined || owner.length === 0 || repo.length === 0 || deeper.length > 0)
+          return Effect.fail(
+            refused(
+              `This workspace GitHub origin names no single <owner>/<repository> (${remote.path}).`,
+              'Point origin at one repository (`git remote set-url origin git@github.com:<owner>/<repo>.git`), then retry.',
+            ),
+          )
+        return Effect.succeed<ForgeTarget>({ forge: 'github', apiBase: input.apiBase, owner, repo })
+      }
+      if (remote.host === 'gitlab.com')
+        return Effect.succeed<ForgeTarget>({ forge: 'gitlab', apiBase: input.apiBase ?? 'https://gitlab.com/api/v4', project: remote.path })
+      const configured = input.apiBase === undefined || input.apiBase.length === 0 ? undefined : input.apiBase
+      if (configured !== undefined) return Effect.succeed<ForgeTarget>({ forge: 'gitlab', apiBase: configured, project: remote.path })
+      return Effect.fail(
+        refused(
+          `The origin host ${remote.host} is not a forge this installation publishes to.`,
+          `Name that host GitLab API in the setting (\`mao config set workspace.pullRequests.apiBase https://${remote.host}/api/v4\`), then retry: GitHub and gitlab.com need no setting.`,
+        ),
+      )
+    }),
+}
+
 export interface PullRequestDependencies extends ForgeInspectionDependencies {
   /** The installation `secret:ALIAS` reference; `undefined` keeps publishing off. */
   readonly secret: string | undefined
@@ -85,8 +163,9 @@ export interface PullRequestDependencies extends ForgeInspectionDependencies {
 }
 
 /**
- * `thread.pullRequest.open` and `thread.pullRequest.list` over the workspace own GitHub origin. Off unless the
- * installation names a token reference; every refusal names one next step, and nothing here pushes or fetches.
+ * `thread.pullRequest.open` and `thread.pullRequest.list` over the workspace own forge origin, GitHub or GitLab by host.
+ * Off unless the installation names a token reference; every refusal names one next step, and nothing here pushes or
+ * fetches.
  */
 export const pullRequestContributions = (deps: PullRequestDependencies): ReadonlyArray<Contribution> => {
   const inspect = makeForgeInspection(deps)
@@ -94,23 +173,45 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
   const http = deps.http
 
   const off = refused(
-    'Pull request publishing is off: this installation configures no GitHub token reference.',
+    'Pull request publishing is off: this installation configures no forge token reference.',
     'Turn it on with `mao config set workspace.pullRequests.secret secret:GITHUB` (the alias, never the token itself), then retry.',
   )
 
-  /** The workspace inspection, with its own errors turned into refusals that name one next step. */
-  const inspectOf = (thread: string) =>
-    inspect(thread).pipe(
-      Effect.mapError(error =>
-        error._tag === 'WorkspaceNotFound'
-          ? refused(`Thread ${thread} has no workspace to publish.`, 'Create one (`mao workspaces create <project>`), then retry.')
-          : error._tag === 'WorkspaceMissingDirectory'
-            ? refused(`The workspace directory of thread ${thread} is gone.`, 'Recreate it (`mao workspaces create <project>`), then retry.')
-            : refused('The workspace could not be read.', 'Run `mao workspaces status` in the thread to see why, then retry.'),
-      ),
-    )
+  /** A workspace read failure as a refusal naming one next step. */
+  const refusalOf = (thread: string) => (error: ForgeError) =>
+    error._tag === 'WorkspaceNotFound'
+      ? refused(`Thread ${thread} has no workspace to publish.`, 'Create one (`mao workspaces create <project>`), then retry.')
+      : error._tag === 'WorkspaceMissingDirectory'
+        ? refused(`The workspace directory of thread ${thread} is gone.`, 'Recreate it (`mao workspaces create <project>`), then retry.')
+        : refused('The workspace could not be read.', 'Run `mao workspaces status` in the thread to see why, then retry.')
 
-  /** The workspace as the forge sees it: configured, single-repository, with a GitHub origin and a branch. */
+  /** The workspace inspection, with its own errors turned into refusals that name one next step. */
+  const inspectOf = (thread: string) => inspect(thread).pipe(Effect.mapError(refusalOf(thread)))
+
+  /**
+   * The workspace own `origin`, the one read the forge selection needs and the only place a host is learned from: a
+   * remote URL stays inside this module and never reaches an operation output. A multi-repository workspace has one
+   * origin per member, so it reports none and is refused by `prepare` before this matters.
+   */
+  const remoteOf = (thread: string) =>
+    Effect.gen(function* () {
+      const workspace = yield* deps.load(thread)
+      yield* deps.requireDirectory(workspace)
+      if (workspace.vcs === 'multi' || workspace.repos.length > 0) return undefined
+      const cwd = workspace.path
+      if (workspace.vcs !== 'jj') {
+        const config = yield* deps.git.raw(['config', '--get', 'remote.origin.url'], { cwd })
+        return config.exitCode === 0 ? config.stdout.trim() : undefined
+      }
+      const remotes = yield* deps.jj.text(['git', 'remote', 'list'], { cwd })
+      return remotes
+        .split('\n')
+        .find(line => line.startsWith('origin '))
+        ?.slice('origin '.length)
+        .trim()
+    }).pipe(Effect.mapError(refusalOf(thread)))
+
+  /** The workspace as the forge sees it: configured, single-repository, with a forge origin and a branch. */
   const prepare = (thread: string) =>
     Effect.gen(function* () {
       if (!configured || http === undefined) return yield* Effect.fail(off)
@@ -122,20 +223,17 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
             'Publish from a single-repository thread workspace; multi-repository publishing is not supported yet.',
           ),
         )
-      if (inspection.owner === null || inspection.repo === null)
-        return yield* Effect.fail(
-          refused(
-            'This workspace has no GitHub origin remote.',
-            'Add one inside the workspace (`git remote add origin git@github.com:<owner>/<repo>.git`), then retry.',
-          ),
-        )
-      const forge = makeGitHubForge({
-        owner: inspection.owner,
-        repo: inspection.repo,
-        secret: deps.secret ?? '',
-        client: http,
-        apiBase: deps.apiBase,
-      })
+      const target = yield* ForgeSelection.of({ remote: yield* remoteOf(thread), apiBase: deps.apiBase })
+      const forge: Forge =
+        target.forge === 'github'
+          ? makeGitHubForge({
+              owner: target.owner,
+              repo: target.repo,
+              secret: deps.secret ?? '',
+              client: http,
+              apiBase: target.apiBase,
+            })
+          : makeGitLabForge({ project: target.project, secret: deps.secret ?? '', client: http, apiBase: target.apiBase })
       return { inspection, forge }
     })
 
