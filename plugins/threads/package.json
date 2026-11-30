@@ -10,7 +10,8 @@
     "./portable": "./src/portable.ts",
     "./cli/message-text": "./src/cli/message-text.ts",
     "./cli/messages": "./src/cli/messages.ts",
-    "./cli/threads": "./src/cli/threads.ts"
+    "./cli/threads": "./src/cli/threads.ts",
+    "./tui/holds": "./src/tui/holds.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -134,6 +135,17 @@
         ],
         "capabilities": [],
         "json": "Thread"
+      }
+    ],
+    "tui": [
+      {
+        "screen": "holds",
+        "title": "Holds",
+        "slash": "holds",
+        "module": "./tui/holds",
+        "operations": [
+          "threads.archiveHolds"
+        ]
       }
     ]
   }
