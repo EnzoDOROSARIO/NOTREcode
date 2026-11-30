@@ -27,6 +27,26 @@ export const Reciprocity = Schema.Struct({
 })
 export type Reciprocity = typeof Reciprocity.Type
 
+/**
+ * How much of the lender's capacity a borrower may spend: an amount once, a share of the lender's plan window
+ * (`accounts.quota`), or an amount that comes back every period. Every spend is recorded against the grant it counted
+ * against, so a share never eats the lender's own window and an allowance never leaks into the next period.
+ */
+export const CapacityGrant = Schema.Union([
+  Schema.TaggedStruct('Fixed', { amount: Positive }),
+  Schema.TaggedStruct('Percent', {
+    /** The lender's plan window: its size is the 100% the `percent` is taken from. */
+    of: Schema.Literal('window'),
+    percent: Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+  }),
+  Schema.TaggedStruct('Recurring', {
+    amount: Positive,
+    /** The period the amount resets on: UTC days, weeks starting on Monday, and calendar months. */
+    every: Schema.Literals(['day', 'week', 'month']),
+  }),
+])
+export type CapacityGrant = typeof CapacityGrant.Type
+
 export const Pool = Schema.Struct({
   id: PoolName,
   /** `mao://<coordinator key>/pool/<id>`; `null` when the installation has no key (no SQL, a bare kernel). */

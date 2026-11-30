@@ -1,7 +1,19 @@
 import { type Migration, migrate } from '@maocode/storage'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { Capacity, type Lease, LeaseLimits, type Member, type Offer, Pool, PoolsFailure, Reciprocity, type Receipt, ReceiptBody } from './contracts.ts'
+import {
+  Capacity,
+  CapacityGrant,
+  type Lease,
+  LeaseLimits,
+  type Member,
+  type Offer,
+  Pool,
+  PoolsFailure,
+  Reciprocity,
+  type Receipt,
+  ReceiptBody,
+} from './contracts.ts'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -26,6 +38,22 @@ const migrations: ReadonlyArray<Migration> = [
             units INTEGER NOT NULL, body TEXT NOT NULL, signature TEXT, verified INTEGER NOT NULL, at INTEGER NOT NULL)`,
           sql`CREATE INDEX pool_receipts_pool ON pool_receipts (pool, at)`,
           sql`CREATE TABLE pool_owner_usage (lease TEXT PRIMARY KEY, units INTEGER NOT NULL, calls INTEGER NOT NULL) WITHOUT ROWID`,
+        ],
+        { discard: true },
+      ),
+    ),
+  },
+  {
+    id: '002-pool-grants',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all(
+        [
+          sql`CREATE TABLE pool_grants (id TEXT PRIMARY KEY, pool TEXT NOT NULL, offer TEXT NOT NULL, member TEXT NOT NULL, grant TEXT NOT NULL,
+            created_at INTEGER NOT NULL)`,
+          sql`CREATE INDEX pool_grants_offer ON pool_grants (offer, member)`,
+          // The ledger of what a grant's borrower spent: one row per spend, naming the grant it counted against.
+          sql`CREATE TABLE pool_grant_spends (grant TEXT NOT NULL, at INTEGER NOT NULL, units INTEGER NOT NULL)`,
+          sql`CREATE INDEX pool_grant_spends_grant ON pool_grant_spends (grant, at)`,
         ],
         { discard: true },
       ),
@@ -78,6 +106,57 @@ const LeaseRow = Schema.Struct({
 const ReceiptRow = Schema.Struct({ body: Schema.fromJsonString(ReceiptBody), signature: Schema.NullOr(Schema.String), verified: Schema.Number })
 const TotalRow = Schema.Struct({ member: Schema.String, units: Schema.Number })
 const UsageRow = Schema.Struct({ units: Schema.Number, calls: Schema.Number })
+const GrantRow = Schema.Struct({
+  id: Schema.String,
+  pool: Schema.String,
+  offer: Schema.String,
+  member: Schema.String,
+  grant: Schema.fromJsonString(CapacityGrant),
+  created_at: Schema.Number,
+})
+const SpentRow = Schema.Struct({ units: Schema.Number })
+const SpendRow = Schema.Struct({ at: Schema.Number, units: Schema.Number })
+
+/** A capacity grant as the coordinator keeps it: what it bounds, for whom, and how its capacity runs out. */
+export interface StoredGrant {
+  readonly id: string
+  readonly pool: string
+  /** The offer whose capacity it lends. */
+  readonly offer: string
+  /** The member allowed to spend it. */
+  readonly member: string
+  readonly grant: CapacityGrant
+  readonly createdAt: number
+}
+
+/**
+ * The lender's plan window a `Percent` grant lends from, as `accounts.quota` reports it: the window's size in units.
+ * The grant lends a share of that size, never of what happens to be left of it.
+ */
+export interface GrantWindow {
+  readonly limit: number
+}
+
+/**
+ * What a grant admits of one spend. `Refused` names why and the next step, and records nothing, so the borrower is
+ * never charged for a unit the grant did not lend.
+ */
+export type GrantVerdict =
+  | { readonly _tag: 'Admitted'; readonly allowance: number; readonly spent: number; readonly remaining: number }
+  | { readonly _tag: 'Refused'; readonly reason: 'unknown-grant' | 'window' | 'spent'; readonly message: string }
+
+const day = 86_400_000
+
+/** The UTC start of the period a recurring grant counts from: days and weeks floor, a month starts on the 1st. */
+const periodStart = (every: Extract<CapacityGrant, { readonly _tag: 'Recurring' }>['every'], at: number) => {
+  if (every === 'day') return Math.floor(at / day) * day
+  if (every === 'week') {
+    // 1970-01-01 was a Thursday: weeks start on Monday, as everywhere else in maocode.
+    return Math.floor(at / day) * day - ((Math.floor(at / day) + 3) % 7) * day
+  }
+  const date = new Date(at)
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)
+}
 
 const failed = (what: string) => (cause: unknown) =>
   new PoolsFailure({
@@ -117,6 +196,15 @@ const toOffer = (row: typeof OfferRow.Type): Offer => ({
   state: row.state,
   warning: row.warning,
   offeredAt: row.offered_at,
+})
+
+const toGrant = (row: typeof GrantRow.Type): StoredGrant => ({
+  id: row.id,
+  pool: row.pool,
+  offer: row.offer,
+  member: row.member,
+  grant: row.grant,
+  createdAt: row.created_at,
 })
 
 const toLease = (row: typeof LeaseRow.Type): Lease => ({
@@ -272,5 +360,75 @@ export const makeStore = Effect.gen(function* () {
     addOwnerUsage: (lease: string, units: number) =>
       sql`INSERT INTO pool_owner_usage (lease, units, calls) VALUES (${lease}, ${units}, 1)
         ON CONFLICT (lease) DO UPDATE SET units = units + ${units}, calls = calls + 1`.pipe(Effect.asVoid, Effect.mapError(failed('count the owner usage'))),
+    /** Bounds what the borrower may spend from an offer: the lease the pool issues against it carries the grant. */
+    putGrant: (grant: StoredGrant) =>
+      sql`INSERT INTO pool_grants (id, pool, offer, member, grant, created_at) VALUES (${grant.id}, ${grant.pool}, ${grant.offer}, ${grant.member},
+        ${encodeJson(CapacityGrant, grant.grant)}, ${grant.createdAt})
+        ON CONFLICT (id) DO UPDATE SET offer = excluded.offer, member = excluded.member, grant = excluded.grant`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failed('store the capacity grant')),
+      ),
+    grant: (id: string) =>
+      sql`SELECT * FROM pool_grants WHERE id = ${id}`.pipe(
+        Effect.flatMap(decodeAll(GrantRow)),
+        Effect.map(rows => rows.map(toGrant)[0]),
+        Effect.mapError(failed('read the capacity grant')),
+      ),
+    /** The spends recorded against one grant, oldest first: which grant each unit counted against, and when. */
+    grantSpends: (id: string) =>
+      sql`SELECT at, units FROM pool_grant_spends WHERE grant = ${id} ORDER BY rowid`.pipe(
+        Effect.flatMap(decodeAll(SpendRow)),
+        Effect.mapError(failed('read what a grant spent')),
+      ),
+    /**
+     * Admits one spend of `units` against a grant, recording it against that grant, or refuses it without charging
+     * anything. `Percent` needs the lender's plan window (`GrantWindow`, read with `accounts.quota`); a `Recurring`
+     * grant counts only the spends since its period began, so the allowance comes back at the boundary.
+     */
+    useGrant: (options: { readonly id: string; readonly units: number; readonly window?: GrantWindow | undefined }) =>
+      Effect.gen(function* () {
+        const stored = yield* sql`SELECT * FROM pool_grants WHERE id = ${options.id}`.pipe(
+          Effect.flatMap(decodeAll(GrantRow)),
+          Effect.map(rows => rows.map(toGrant)[0]),
+          Effect.mapError(failed('read the capacity grant')),
+        )
+        if (stored === undefined)
+          return {
+            _tag: 'Refused',
+            reason: 'unknown-grant',
+            message: `no capacity grant ${options.id} is stored here: issue the lease against it first (pools.lease), then spend it.`,
+          } as const
+        const at = yield* Clock.currentTimeMillis
+        const grant = stored.grant
+        if (grant._tag === 'Percent' && options.window === undefined)
+          return {
+            _tag: 'Refused',
+            reason: 'window',
+            message: `grant ${stored.id} lends ${grant.percent}% of a plan window whose size the account did not report: read the account again (accounts.quota) or lend a Fixed amount instead.`,
+          } as const
+        const allowance =
+          grant._tag === 'Fixed' ? grant.amount : grant._tag === 'Recurring' ? grant.amount : Math.floor((options.window?.limit ?? 0) * (grant.percent / 100))
+        const since = grant._tag === 'Recurring' ? periodStart(grant.every, at) : stored.createdAt
+        const spent = yield* sql`SELECT COALESCE(SUM(units), 0) AS units FROM pool_grant_spends WHERE grant = ${options.id} AND at >= ${since}`.pipe(
+          Effect.flatMap(decodeAll(SpentRow)),
+          Effect.map(rows => rows[0]?.units ?? 0),
+          Effect.mapError(failed('read what the grant spent')),
+        )
+        if (spent + options.units > allowance)
+          return {
+            _tag: 'Refused',
+            reason: 'spent',
+            message:
+              grant._tag === 'Percent'
+                ? `grant ${stored.id} lends ${grant.percent}% of the account's ${options.window?.limit ?? 0}-unit window (${allowance} units): ${spent} are spent and ${options.units} more were asked for. Wait for the window to reset (accounts.quota shows when) or lease another offer.`
+                : grant._tag === 'Recurring'
+                  ? `grant ${stored.id} lends ${grant.amount} units every ${grant.every}: ${spent} are spent this ${grant.every} and ${options.units} more were asked for. The allowance comes back at the next ${grant.every} boundary (UTC), or lease another offer.`
+                  : `grant ${stored.id} lends ${grant.amount} units once: ${spent} are spent and ${options.units} more were asked for. A Fixed grant does not renew: agree a Recurring or Percent grant, or lease another offer.`,
+          } as const
+        yield* sql`INSERT INTO pool_grant_spends (grant, at, units) VALUES (${options.id}, ${at}, ${options.units})`.pipe(
+          Effect.mapError(failed('record what the grant spent')),
+        )
+        return { _tag: 'Admitted', allowance, spent: spent + options.units, remaining: allowance - spent - options.units } as const
+      }),
   }
 })

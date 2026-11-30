@@ -17,6 +17,8 @@ export interface LeaseSlot {
   readonly pool: string
   readonly lease: string
   readonly holder: string
+  /** The capacity grant the spend counts against (the coordinator's `pool_grants` row); absent when the lease has none. */
+  readonly grant?: string | undefined
   /** Receives each usage recorded under the lease, so the receipt is measured from the records, not guessed. */
   readonly record: (usage: LeaseUsage) => Effect.Effect<void>
 }
