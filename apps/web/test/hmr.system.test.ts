@@ -1,0 +1,98 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect, FileSystem } from 'effect'
+import { fill, openSession, platform, press, seeText, seeVisible } from './dev-session.ts'
+
+/**
+ * Hot reload with state kept (plans/17 W1, `apps/web/README.md` Open 1): with `MAOCODE_EFFECT_UI_DEVTOOLS=1` the dev
+ * server's Effect UI devtools plugin adds HMR handlers for component exports, so editing a component redraws the mounted
+ * instance in place. The page keeps the thread it selected, the draft in the composer, a value on the window and the
+ * island's own model; nothing navigates. The default dev server has no such plugin, which is why this test passes the
+ * env: without it Vite full-reloads the page and every one of those is gone.
+ */
+declare global {
+  interface Window {
+    /** Set before the edit, read after: a full reload starts a new page and the marker is gone. */
+    __hmrMarker?: number
+  }
+}
+
+const fixture = `${import.meta.dirname}/fixtures/hmr-island.ts`
+
+/** The line the test appends to the island's source, and the text the page must then draw. */
+const appended = "\n// The HMR edit: this island draws one more line without the page reloading.\nlines.push('edited without a reload')\n"
+const edited = 'edited without a reload'
+
+/** The island's tap count, as it draws it: the model the swap keeps. */
+const taps = (page: Page) => Effect.promise(() => page.locator('#hmr-island [data-hmr-island]').getAttribute('data-hmr-island'))
+
+/** The island's drawn text, once it holds `text`. */
+const seeDrawn = (page: Page, text: string) =>
+  Effect.promise(() => page.locator('[data-hmr-lines]', { hasText: text }).waitFor({ state: 'visible', timeout: 20_000 }))
+
+describe('hot reload keeps the page’s state', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'edits a mounted island and redraws it in place, without a reload',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const source = yield* fs.readFileString(fixture)
+          // A test that fails mid-run must still leave the repository as it found it.
+          yield* Effect.addFinalizer(() => fs.writeFileString(fixture, source).pipe(Effect.orDie))
+
+          // `VITEST` unset: `@effect/ui-devtools`' Vite plugin refuses to apply when the marker is in the environment
+          // (it must not run inside a Vitest process), and this dev entry is a real `pnpm run dev` process, not a test.
+          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), {
+            env: { MAOCODE_EFFECT_UI_DEVTOOLS: '1', VITEST: undefined },
+          })
+          const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
+
+          // A thread to come back to: sending the message opens it, and its draft is what the edit must keep.
+          yield* seeVisible(page, '#message-draft')
+          yield* fill(page, '#message-draft', 'Which thread is open?')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Done.')
+          // Every navigation of the top page from here on: a full reload is one, a hot swap is none.
+          const navigations: Array<string> = []
+          page.on('framenavigated', frame => {
+            if (frame === page.mainFrame()) navigations.push(frame.url())
+          })
+          yield* fill(page, '#message-draft', 'keep this draft')
+
+          // The island, mounted as the shell mounts one. The page's own imports are bare specifiers Vite rewrites, so
+          // the start call goes through a module the dev server serves.
+          yield* Effect.promise(() => page.addScriptTag({ type: 'module', content: "import('/test/fixtures/hmr-island.ts').then(module => module.start())" }))
+          yield* seeVisible(page, '[data-hmr-island="0"]')
+          yield* Effect.promise(() => page.getByRole('button', { name: 'tap', exact: true }).click())
+          yield* Effect.promise(() => page.getByRole('button', { name: 'tap', exact: true }).click())
+          yield* seeVisible(page, '[data-hmr-island="2"]')
+          yield* Effect.promise(() =>
+            page.evaluate(() => {
+              window.__hmrMarker = 1
+            }),
+          )
+
+          // The edit: one appended line, which the island draws as a second line.
+          yield* fs.writeFileString(fixture, source + appended)
+          yield* seeDrawn(page, edited)
+
+          assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => window.__hmrMarker)), 1, 'the window kept its marker')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), 'keep this draft', 'the composer kept its draft')
+          assert.strictEqual(yield* taps(page), '2', 'the island kept its model')
+          assert.strictEqual(
+            yield* Effect.promise(() => page.locator('[data-hmr-lines]').getAttribute('data-hmr-lines')),
+            '2',
+            'the page ran the edited source: two lines',
+          )
+          assert.deepStrictEqual(navigations, [], 'nothing navigated: the update was a hot swap')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#thread-view').count()), 1, 'the thread stayed open')
+          assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
+        }).pipe(Effect.scoped),
+      // The dev server boots, a scripted turn answers, and the edit round-trips through Vite's watcher: three real
+      // processes, a file edit and six system files sharing the machine, so the budget is not the 10 s of an in-process
+      // test. The edit's own wait above is the tighter one, so a full reload fails on the missing line before this does.
+      { timeout: 90_000 },
+    )
+  })
+})

@@ -52,7 +52,8 @@ const startDev = (options: {
   readonly home: string
   readonly scriptFile: string
   readonly args: ReadonlyArray<string>
-  readonly env: Readonly<Record<string, string>>
+  /** A variable set to `undefined` is removed from the child's environment, as `ChildProcess` does. */
+  readonly env: Readonly<Record<string, string | undefined>>
 }) =>
   Effect.gen(function* () {
     const child = yield* ChildProcess.make(process.execPath, [options.paths.dev, '--port', '0', '--home', options.home, ...options.args], {
@@ -90,7 +91,7 @@ export const openSession = (
   script: string,
   options: {
     readonly devArgs?: ReadonlyArray<string>
-    readonly env?: Readonly<Record<string, string>>
+    readonly env?: Readonly<Record<string, string | undefined>>
     /** Chromium flags; `webmcpBrowser` turns on the WebMCP API (`document.modelContext`). */
     readonly browserArgs?: ReadonlyArray<string>
   } = {},
