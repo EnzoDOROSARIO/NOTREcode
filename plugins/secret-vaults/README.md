@@ -73,3 +73,20 @@ never appears in argv, so the fake records what it was asked.
 ```sh
 pnpm exec vitest run plugins/secret-vaults
 ```
+
+### The live `pass` proof
+
+One row is proven against a real backend: `pass`, with GnuPG, in a private `GNUPGHOME` and `PASSWORD_STORE_DIR` the test
+creates and deletes itself. It seeds one throwaway entry through `pass insert`, resolves it as `secret:ALIAS` through
+the whole chain, and checks that a name the store does not hold reports not found — without any output, log or failing
+assertion carrying the value. Opt-in, because it generates a real key:
+
+```sh
+MAOCODE_PASS_LIVE=1 pnpm exec vitest run plugins/secret-vaults/test/pass-live.system.test.ts
+```
+
+It needs `pass`, `gpg` and `gpg-connect-agent` on `PATH`; without them, without the opt-in, or on Windows it skips and
+says why, so a machine with no password store loses only this lane. Nothing outside the scratch directories is read or
+written: never your `~/.password-store` or `~/.gnupg`, no keyserver, no gpg setting. The gpg-agent the run starts is
+stopped in its own home on the way out. `artifacts/pass-live.txt` holds one run's evidence and what it leaves open; the
+other four vaults are still proven only against the fake CLIs.
