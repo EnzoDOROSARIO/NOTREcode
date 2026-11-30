@@ -1,0 +1,108 @@
+$ two mao serve processes, one loopback relay, no public URL: mao relay status (B) / mao devices pair --peer (B) / mao relay pair (A) / mao share (B) / mao accept (A) / mao threads messages (A)
+[B] $ mao relay status --json
+{
+  "relay": "wss://relay.example.com",
+  "rendezvous": "<rendezvous>",
+  "installation": "did:key:<B installation>",
+  "peerUrl": "relay://relay.example.com/v1/rendezvous/<rendezvous>/did:key:<B installation>",
+  "connection": null,
+  "path": null,
+  "direct": [],
+  "devicePaths": [],
+  "sessions": 0,
+  "devices": 0,
+  "pendingPairings": 0
+}
+
+[B] $ mao devices pair --peer --json
+{
+  "id": "<pairing>",
+  "link": "mao-relay-pair:#relay=wss%3A%2F%2Frelay.example.com&rv=<rendezvous>&did=did%3Akey%3A%3CB%20installation%3E&pid=<pairing>&sk=<one-time secret>",
+  "qr": "<terminal QR code of the link>",
+  "expiresAt": <ms>,
+  "relay": "wss://relay.example.com",
+  "rendezvous": "<rendezvous>",
+  "installation": "did:key:<B installation>",
+  "expose": [],
+  "deviceExpiresAt": null,
+  "approve": false,
+  "confirm": false
+}
+
+[A] $ mao relay pair --link mao-relay-pair:#relay=wss%3A%2F%2Frelay.example.com&rv=<rendezvous>&did=did%3Akey%3A%3CB%20installation%3E&pid=<pairing>&sk=<one-time secret> --name laptop-a
+{
+  "installation": "did:key:<B installation>",
+  "url": "relay://relay.example.com/v1/rendezvous/<rendezvous>/did:key:<B installation>",
+  "deviceId": "<device>"
+}
+
+[B] $ mao devices list
+<device>	laptop-a		seen never	no expiry	no approvals	confirmed
+
+[B] $ mao federation id
+did:key:<B installation>
+relay://relay.example.com/v1/rendezvous/<rendezvous>/did:key:<B installation>
+
+[B] $ mao threads new 'behind one relay'
+<thread>
+behind one relay
+
+[B] $ mao threads send <thread> 'seeded on B, read from A over one relay'
+1	<id-1>
+
+[A] $ mao ops run identities.ensure {"name":"local"}
+{
+  "did": "did:key:<A participant>"
+}
+
+[B] $ mao share <thread> --with did:key:<A participant>
+{"capability":{"capability":{"id":"<id-2>","resource":"mao://<B installation>/thread/<thread>","issuer":"did:key:<B installation>","grantee":"did:key:<A participant>","operations":["messages.send","messages.list","messages.watch"],"expiresAt":<ms>},"signature":"<signature>"},"host":{"record":{"resource":"mao://<B installation>/thread/<thread>","installation":"did:key:<B installation>","url":"relay://relay.example.com/v1/rendezvous/<rendezvous>/did:key:<B installation>","version":1,"issuedAt":<ms>},"signature":"<signature>"}}
+
+[A] $ mao accept {"capability":{"capability":{"id":"<id-2>","resource":"mao://<B installation>/thread/<thread>","issuer":"did:key:<B installation>","grantee":"did:key:<A participant>","operations":["messages.send","messages.list","messages.watch"],"expiresAt":<ms>},"signature":"<signature>"},"host":{"record":{"resource":"mao://<B installation>/thread/<thread>","installation":"did:key:<B installation>","url":"relay://relay.example.com/v1/rendezvous/<rendezvous>/did:key:<B installation>","version":1,"issuedAt":<ms>},"signature":"<signature>"}}
+mao://<B installation>/thread/<thread>
+relay://relay.example.com/v1/rendezvous/<rendezvous>/did:key:<B installation>
+
+[A] $ mao threads messages mao://<B installation>/thread/<thread> --json
+{
+  "messages": [
+    {
+      "id": "<id-1>",
+      "thread": "mao://<B installation>/thread/<thread>",
+      "seq": 1,
+      "parts": [
+        {
+          "_tag": "Text",
+          "text": "seeded on B, read from A over one relay"
+        }
+      ],
+      "author": {
+        "id": "owner-b",
+        "kind": "human",
+        "installation": null
+      },
+      "onBehalfOf": null,
+      "correlationId": "<id-3>",
+      "at": <ms>
+    }
+  ],
+  "next": null
+}
+
+[A] $ mao ops run resources.resolve {"resource":"mao://<B installation>/thread/<thread>"}
+{
+  "_tag": "Remote",
+  "host": {
+    "record": {
+      "resource": "mao://<B installation>/thread/<thread>",
+      "installation": "did:key:<B installation>",
+      "url": "relay://relay.example.com/v1/rendezvous/<rendezvous>/did:key:<B installation>",
+      "version": 1,
+      "issuedAt": <ms>
+    },
+    "signature": "<signature>"
+  }
+}
+
+[A] $ mao threads show <thread>
+error: ThreadNotFound (thread <thread>)
+hint: check the id; `mao threads list --all` lists every thread, archived ones included
