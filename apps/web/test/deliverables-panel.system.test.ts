@@ -213,7 +213,7 @@ describe('web: the Deliverables panel', () => {
             assert.isNotNull(href, 'the preview carries the read handle')
             assert.match(href ?? '', /^\/artifacts\/sha256%3A[0-9a-f]+\?token=/, 'the raw link is the read handle path')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-deliverable-raw]').first().getAttribute('target')), '_blank')
-            page.close()
+            yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
