@@ -11,6 +11,7 @@
     "./node": "./src/node.ts",
     "./redaction": "./src/redaction.ts",
     "./tui/federation": "./src/tui/federation.ts",
+    "./cli/identity": "./src/cli/identity.ts",
     "./cli/threads": "./src/cli/threads.ts"
   },
   "dependencies": {
@@ -43,6 +44,23 @@
         ],
         "capabilities": [],
         "json": "HeldCapability[]"
+      },
+      {
+        "path": [
+          "identity"
+        ],
+        "summary": "Who local calls run as: the configured participant, the federation did:key when federation is on, and project trust.",
+        "module": "./cli/identity",
+        "export": "identityCommand",
+        "operations": [
+          "runtime.info",
+          "installation.info"
+        ],
+        "capabilities": [],
+        "json": "{participant: {id, kind}, federation: {enabled, did, url}, project, trust: TrustInfo|null}",
+        "remote": {
+          "localOnly": "who this machine's own calls run as; `mao status --remote` shows the server's runtime"
+        }
       }
     ],
     "tui": [

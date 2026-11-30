@@ -561,13 +561,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'identity',
-    summary: 'Who local calls run as: the configured participant, the federation did:key when federation is on, and project trust.',
-    target: ops('runtime.info', 'installation.info'),
-    json: '{participant: {id, kind}, federation: {enabled, did, url}, project, trust: TrustInfo|null}',
-    remote: { localOnly: "who this machine's own calls run as; `mao status --remote` shows the server's runtime" },
-  },
-  {
     path: 'federation id',
     summary: "This installation's did:key and the URL peers reach it at; creates the key on first use.",
     target: ops('installation.info'),

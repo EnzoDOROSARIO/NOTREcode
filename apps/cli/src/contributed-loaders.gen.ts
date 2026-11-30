@@ -44,6 +44,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['drop decline', () => import('@maocode/drop/cli/drop').then(module => module.decline)],
   ['drop revoke', () => import('@maocode/drop/cli/drop').then(module => module.revoke)],
   ['threads remote list', () => import('@maocode/federation/cli/threads').then(module => module.listRemoteThreads)],
+  ['identity', () => import('@maocode/federation/cli/identity').then(module => module.identityCommand)],
   ['fleet enroll', () => import('@maocode/fleet/cli/fleet').then(module => module.fleetEnrollCommand)],
   ['fleet workers', () => import('@maocode/fleet/cli/fleet').then(module => module.fleetWorkersCommand)],
   ['worker join', () => import('@maocode/fleet/cli/worker').then(module => module.workerJoinCommand)],

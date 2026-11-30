@@ -850,13 +850,6 @@ const accept = Command.make(
     ),
 ).pipe(described('accept'))
 
-const identity = Command.make('identity', {}, () =>
-  run(
-    () => import('./commands/identity.ts'),
-    module => module.identity.show(),
-  ),
-).pipe(described('identity'))
-
 const lkgModule = () => import('./commands/lkg.ts')
 
 const upgradeModule = () => import('./commands/upgrade.ts')
@@ -1395,7 +1388,6 @@ const builders = [
   ['federation', (generated: Generated) => federation(generated)],
   ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
   ['accept', (generated: Generated) => generatedCommands.attach(generated, accept)],
-  ['identity', (generated: Generated) => generatedCommands.attach(generated, identity)],
   ['lkg', (generated: Generated) => lkg(generated)],
   ['upgrade', () => upgrade],
 ] as const
