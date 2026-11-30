@@ -17,8 +17,11 @@ import { frameMatching } from './screen-frames.ts'
  * answers `fleet.workers` and a real worker dials out over a loopback WebSocket, exactly as `plugins/fleet/test` does.
  */
 
-/** The platform is the machine's: the snapshots keep the row's shape on every host. */
-const clean = (text: string) => text.replace(new RegExp(process.platform, 'gu'), '<platform>')
+/**
+ * The platform is the machine's: the snapshots keep the row's shape on every host. Its name has a different length on
+ * each (linux, darwin), so the padding that follows it up to the frame is collapsed too.
+ */
+const clean = (text: string) => text.replace(new RegExp(`${process.platform}(.*?) +│`, 'gu'), '<platform>$1 │')
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
