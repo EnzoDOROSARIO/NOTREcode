@@ -951,33 +951,6 @@ const logs = Command.make(
     ),
 ).pipe(described('logs'))
 
-const processName = Argument.String('name').pipe(Argument.withDescription('Process name (`mao ps` lists them).'))
-
-const processes = (generated: Generated) =>
-  Command.make('processes').pipe(
-    described('processes'),
-    generatedCommands.withGenerated(generated, 'processes', [
-      Command.make(
-        'logs',
-        {
-          name: processName,
-          follow: Flag.Boolean('follow').pipe(
-            Flag.withAlias('f'),
-            Flag.withDefault(false),
-            Flag.withDescription('Keep printing new output until the process stops.'),
-          ),
-          tail: Flag.optional(Flag.Int('tail')).pipe(Flag.withDescription('Lines from the end (default 200).')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/processes.ts'),
-            module => module.processes.logs({ name: config.name, follow: config.follow, tail: Option.getOrUndefined(config.tail), target: targetOf(config) }),
-          ),
-      ).pipe(described('processes logs')),
-    ]),
-  )
-
 const mcp = (generated: Generated) =>
   Command.make('mcp').pipe(
     described('mcp'),
@@ -1654,7 +1627,6 @@ const builders = [
   ['servers', () => servers],
   ['checkpoints', (generated: Generated) => checkpoints(generated)],
   ['portals', (generated: Generated) => portals(generated)],
-  ['processes', (generated: Generated) => processes(generated)],
   ['logs', () => logs],
   ['mcp', (generated: Generated) => mcp(generated)],
   ['page', (generated: Generated) => page(generated)],

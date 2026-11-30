@@ -55,6 +55,12 @@ export interface CliSyntax {
    * which keeps `mao threads show` refusing a missing thread exactly like a hand-written argument did.
    */
   readonly env?: Readonly<Record<string, string>>
+  /**
+   * A flag's Schema field name → the short spellings it also answers to (`{ follow: ['f'] }`, so `-f` is `--follow`).
+   * The help lists them beside the flag, exactly as a hand-written `Flag.withAlias` does, and the parser accepts them
+   * before the module that declares them loads.
+   */
+  readonly flagAliases?: Readonly<Record<string, ReadonlyArray<string>>>
 }
 
 /**
@@ -117,6 +123,8 @@ export const defineCliCommand = <A extends Schema.Struct.Fields, F extends Schem
   readonly flags: Schema.Struct<F> & Schema.Decoder<Schema.Struct<F>['Type']>
   /** An argument's Schema field name → the environment variable the CLI reads when the caller omits it. */
   readonly env?: Readonly<Record<string, string>>
+  /** A flag's Schema field name → the letter or word it also answers to (`{ follow: ['f'] }` makes `-f` mean `--follow`). */
+  readonly flagAliases?: Readonly<Record<string, ReadonlyArray<string>>>
   /** What the profile this command boots must hold, computed before it boots; `run` gets `value` back as `prepared`. */
   readonly prepare?: (input: {
     readonly args: Schema.Struct<A>['Type']
@@ -140,10 +148,12 @@ export const defineCliCommand = <A extends Schema.Struct.Fields, F extends Schem
       ),
     )
   const prepare = options.prepare
-  const syntax = () => {
-    const declared = { args: documentOf(options.args), flags: documentOf(options.flags) }
-    return options.env === undefined ? declared : { ...declared, env: options.env }
-  }
+  const syntax = () => ({
+    args: documentOf(options.args),
+    flags: documentOf(options.flags),
+    ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.flagAliases === undefined ? {} : { flagAliases: options.flagAliases }),
+  })
   const run: CliCommand['run'] = input => {
     // SAFETY: `prepared` is what this command's own `prepare` returned — the dispatcher hands it back untouched, and the
     // only way it reaches a contribution is through `defineCliCommand`, which fixes `P` when it declares the hook.

@@ -81,10 +81,12 @@ export const parserFor = (syntax: CliSyntax) => {
   const args = fieldsOf(syntax.args, 'argument')
   const flags = fieldsOf(syntax.flags)
   const env = syntax.env ?? {}
+  const aliases = syntax.flagAliases ?? {}
   return {
     // An argument's environment fallback is declared per Schema field name; a field the row does not name has none.
     args: Object.fromEntries(args.map(field => [field.flag, argumentOf(field, env[field.key.join('.')])])),
-    flags: Object.fromEntries(flags.map(field => [field.flag, Flag.map(flagOf(field, [], false), jsonValue)])),
+    // A flag's short spellings too: `{ follow: ['f'] }` makes `-f` the flag, as a hand-written `Flag.withAlias` did.
+    flags: Object.fromEntries(flags.map(field => [field.flag, Flag.map(flagOf(field, aliases[field.key.join('.')] ?? [], false), jsonValue)])),
     input: (values: ContributedValues, usage: string) => Effect.all({ args: inputOf(args, values.args, usage), flags: inputOf(flags, values.flags, usage) }),
   }
 }

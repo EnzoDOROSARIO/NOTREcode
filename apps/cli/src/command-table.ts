@@ -624,13 +624,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
-    path: 'processes logs',
-    summary: "A process's last output lines; -f follows it until the process stops.",
-    target: ops('processes.logs', 'processes.follow'),
-    json: '{process, text, cursor, truncated}; -f: JSONL ProcessLogEvent',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'logs',
     summary: 'Diagnostic logs: this home’s shared server log (redacted), or a process’s output with a name; -f follows, --level drops lines below one.',
     target: ops('processes.logs', 'processes.follow'),

@@ -52,6 +52,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['usage report', () => import('@maocode/observability/cli/usage').then(module => module.usageCommand)],
   ['join', () => import('@maocode/pairing/cli/join').then(module => module.joinCommand)],
   ['plugins discover', () => import('@maocode/plugin-manager/cli/discover').then(module => module.discoverCommand)],
+  ['processes logs', () => import('@maocode/processes/cli/processes').then(module => module.processesLogsCommand)],
   ['pair', () => import('@maocode/relay/cli/relay').then(module => module.pair)],
   ['devices list', () => import('@maocode/relay/cli/relay').then(module => module.listDevices)],
   ['devices confirm', () => import('@maocode/relay/cli/relay').then(module => module.confirmDeviceCommand)],

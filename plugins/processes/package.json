@@ -9,12 +9,14 @@
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/processes": "./src/ui/processes.ts",
-    "./supervisor/daemon": "./src/supervisor/daemon.ts"
+    "./supervisor/daemon": "./src/supervisor/daemon.ts",
+    "./cli/processes": "./src/cli/processes.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
@@ -36,6 +38,27 @@
     "id": "processes",
     "entries": {
       "supervisor": "./supervisor/daemon"
-    }
+    },
+    "cli": [
+      {
+        "path": [
+          "processes",
+          "logs"
+        ],
+        "summary": "A process's last output lines; -f follows it until the process stops.",
+        "module": "./cli/processes",
+        "export": "processesLogsCommand",
+        "operations": [
+          "processes.logs",
+          "processes.follow"
+        ],
+        "capabilities": [
+          "tools",
+          "processes"
+        ],
+        "json": "{process, text, cursor, truncated}; -f: JSONL ProcessLogEvent",
+        "repl": false
+      }
+    ]
   }
 }

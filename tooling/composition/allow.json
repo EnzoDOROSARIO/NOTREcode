@@ -17,6 +17,11 @@
       "reason": "`mao logs` redacts secrets with the one redaction implementation, so log output and the memory plugin agree on what a secret is."
     },
     {
+      "file": "apps/cli/src/commands/logs.ts",
+      "specifier": "@maocode/processes/cli/processes",
+      "reason": "`mao logs <name>` prints one process's log through the read the processes plugin declares, so the command and `mao processes logs <name>` are one implementation; only a named process reaches it."
+    },
+    {
       "file": "apps/cli/src/commands/mcp.ts",
       "specifier": "@maocode/mcp",
       "reason": "`mao mcp serve` loads the MCP server plugin on demand: only a command that serves MCP imports it."

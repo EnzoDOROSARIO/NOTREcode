@@ -10,7 +10,12 @@ const Package = Schema.Struct({
 const packageJson = Schema.fromJsonString(Package)
 const pluginJson = Schema.fromJsonString(PluginManifest)
 const syntaxOf = Schema.decodeUnknownSync(
-  Schema.Struct({ args: Schema.Json, flags: Schema.Json, env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) }),
+  Schema.Struct({
+    args: Schema.Json,
+    flags: Schema.Json,
+    env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    flagAliases: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+  }),
 )
 /** An argument document's field names, so a manifest's `env` row names one that exists. */
 const argumentNamesOf = Schema.decodeUnknownSync(Schema.Struct({ properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)) }))
@@ -91,6 +96,12 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
           if (!argumentNames.includes(argument))
             return yield* new InvalidSurface({
               message: `mao ${route} fills "${argument}" from ${variable}, but that is not one of its arguments (${argumentNames.join(', ') || 'none'}).`,
+            })
+        const flagNames = Object.keys(argumentNamesOf(syntax.flags).properties ?? {})
+        for (const [flag, aliases] of Object.entries(syntax.flagAliases ?? {}))
+          if (!flagNames.includes(flag))
+            return yield* new InvalidSurface({
+              message: `mao ${route} gives ${aliases.join(', ')} as another spelling of "${flag}", but that is not one of its flags (${flagNames.join(', ') || 'none'}).`,
             })
         return {
           command,

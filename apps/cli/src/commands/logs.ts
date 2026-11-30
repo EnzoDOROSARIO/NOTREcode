@@ -1,10 +1,12 @@
+import { Caller } from '@maocode/cli-plugin'
 import { redactText } from '@maocode/memory/redaction'
+import { followProcessLog } from '@maocode/processes/cli/processes'
 import { Config, Effect, FileSystem, Option, Path, Ref } from 'effect'
+import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { sharedServerSlots } from '../shared-server/attach.ts'
-import { processes } from './processes.ts'
 
 /**
  * `mao logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file
@@ -106,13 +108,22 @@ export interface LogsOptions {
   readonly target: RemoteTarget
 }
 
+/** `processes.start` defaults `cwd` to the thread's workspace root, which tools-core (and workspace-jj) answer. */
+const processLogProfile = { capabilities: ['tools', 'processes'] } as const
+
 /** `mao logs`: the shared server's redacted tail, or one process's output when a name is given. */
 const logs = (options: LogsOptions) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const out = yield* Output
     const lines = options.lines ?? defaultLines
-    if (options.process !== undefined) return yield* processes.logs({ name: options.process, tail: lines, follow: options.follow, target: options.target })
+    // A named process reads that process's log, the same read `mao processes logs` runs: the plugin owns it, this command
+    // only picks which file to read when the name is absent.
+    const name = options.process
+    if (name !== undefined)
+      return yield* withCaller(options.target, processLogProfile, caller =>
+        followProcessLog({ name, tail: lines, follow: options.follow }).pipe(Effect.provideService(Caller, caller)),
+      )
     // The shared server's log is this machine's file: a remote target only makes sense with a process name.
     if (options.target._tag === 'Remote')
       return yield* cliErrors.failure(
