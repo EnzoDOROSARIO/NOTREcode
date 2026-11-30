@@ -414,6 +414,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'skills.import',
   'skills.remove',
   'instructions.resolve',
+  'instructions.list',
   // Settings › Past sessions searches, reads and imports the sessions other harnesses keep on this machine: their text
   // and their raw file paths, so the same @admin read as Memory and Instructions. Importing one writes a thread.
   'sessions.search',
