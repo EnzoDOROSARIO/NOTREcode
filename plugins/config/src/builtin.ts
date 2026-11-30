@@ -1,4 +1,4 @@
-import { builtin, type BuiltinPlugin } from '@maocode/runtime'
+import { builtin, type BuiltinPlugin } from '@maocode/runtime/builtin-kit'
 import { Schema } from 'effect'
 
 /** `plugins.builtin.config.config`: read on every export, so a change applies live. */

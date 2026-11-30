@@ -85,7 +85,9 @@ const render = (packages: ReadonlyArray<string>): string =>
 export const renderPluginLoaders = Effect.fn('plugin loaders generate')(function* (options: { readonly root: string; readonly distribution: Distribution }) {
   const workspace = yield* CompositionWorkspace.context(options.root)
   const plugins = new Set(workspace.plugins.map(plugin => plugin.name))
-  const files = yield* CompositionWorkspace.runtimeSources(options.root)
+  // The table's own rows are the answer, not a call site: read as a source, it would keep every row it ever wrote and a
+  // package whose entry moved into the plugin (`./builtin`) could never leave it.
+  const files = (yield* CompositionWorkspace.runtimeSources(options.root)).filter(file => file.path !== pluginLoadersFile)
   const loaded = loadedPackages({ files, plugins })
   const packages = [...loaded].filter(name => options.distribution.packages.has(name))
   return { text: render(packages), packages }

@@ -3616,6 +3616,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts

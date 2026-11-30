@@ -1,0 +1,54 @@
+import { definePlugin, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect } from 'effect'
+import { DropOptions } from './settings.ts'
+
+/**
+ * The `drop` built-in entry, as data. It lives in the package it loads rather than in the runtime's list: the runtime
+ * declares one row per package that carries a `./builtin` module (`builtin-entries.gen.ts`), so a build that leaves
+ * `@maocode/drop` out starts without this entry instead of naming a module it does not contain.
+ *
+ * The entry is a declaration, not a `BuiltinPlugin`: the runtime builds the registry entry from it with its own
+ * `builtin()` helper. That is what keeps this module free of a runtime import — the runtime imports it.
+ */
+export const dropBuiltin = {
+  id: 'drop',
+  description: 'Send one text, file or sealed secret to a paired device or a participant in a thread.',
+  enabledByDefault: false,
+  config: DropOptions,
+  manifest: {
+    name: 'Drop',
+    requires: { plugins: ['members'] },
+    capabilities: { operations: ['drop.*'] },
+  },
+  // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
+  load: async (config: DropOptions) => {
+    const { makeDropPlugin } = await import('./plugin.ts')
+    const { dropAccept, dropAudit, dropDecline, dropKeysGet, dropKeysRegister, dropList, dropOpen, dropRevoke, dropSend, dropTargets, dropWatch } =
+      await import('./contracts.ts')
+    const plugin = makeDropPlugin(config)
+    const exposure = whenLoaded(
+      exposeTools({
+        name: 'drop',
+        entries: [
+          ...[dropAccept, dropAudit, dropKeysGet, dropKeysRegister, dropList, dropOpen, dropRevoke, dropSend].map(operation => ({
+            _tag: 'Tool' as const,
+            operation: operation.id,
+          })),
+          { _tag: 'Tool', operation: dropDecline.id, destructive: true },
+          { _tag: 'Tool', operation: dropTargets.id, cli: { positional: ['query'] } },
+          {
+            _tag: 'Resource',
+            uri: 'maocode://drop/inbox',
+            name: 'Drop inbox',
+            description: 'Metadata of the caller’s inbound drops and a live stream of arrivals.',
+            read: dropList.id,
+            readInput: { box: 'inbox' },
+            watch: dropWatch.id,
+          },
+        ],
+      }),
+    )
+    return [definePlugin({ ...plugin, setup: plugin.setup.pipe(Effect.map(contributions => [...contributions, exposure])) })]
+  },
+}

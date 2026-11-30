@@ -31,7 +31,6 @@ type PluginModules = {
   '@maocode/delegation': typeof import('@maocode/delegation')
   '@maocode/discovery': typeof import('@maocode/discovery')
   '@maocode/drafts': typeof import('@maocode/drafts')
-  '@maocode/drop': typeof import('@maocode/drop')
   '@maocode/dsh-compat': typeof import('@maocode/dsh-compat')
   '@maocode/external-hooks': typeof import('@maocode/external-hooks')
   '@maocode/federation': typeof import('@maocode/federation')
@@ -79,7 +78,6 @@ type PluginModules = {
   '@maocode/tui-mcp': typeof import('@maocode/tui-mcp')
   '@maocode/web-app': typeof import('@maocode/web-app')
   '@maocode/web-tools': typeof import('@maocode/web-tools')
-  '@maocode/webmcp': typeof import('@maocode/webmcp')
   '@maocode/workflows': typeof import('@maocode/workflows')
 }
 
@@ -115,7 +113,6 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/delegation': () => import('@maocode/delegation'),
   '@maocode/discovery': () => import('@maocode/discovery'),
   '@maocode/drafts': () => import('@maocode/drafts'),
-  '@maocode/drop': () => import('@maocode/drop'),
   '@maocode/dsh-compat': () => import('@maocode/dsh-compat'),
   '@maocode/external-hooks': () => import('@maocode/external-hooks'),
   '@maocode/federation': () => import('@maocode/federation'),
@@ -163,7 +160,6 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/tui-mcp': () => import('@maocode/tui-mcp'),
   '@maocode/web-app': () => import('@maocode/web-app'),
   '@maocode/web-tools': () => import('@maocode/web-tools'),
-  '@maocode/webmcp': () => import('@maocode/webmcp'),
   '@maocode/workflows': () => import('@maocode/workflows'),
 }
 

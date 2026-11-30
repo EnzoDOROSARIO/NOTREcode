@@ -68,9 +68,7 @@ import { osNotificationsBuiltin } from './os-notifications-builtin.ts'
 import { resolveNotificationAudience } from './notification-audience.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
 import { invitesBuiltin } from './invites-builtin.ts'
-import { dropBuiltin } from './drop-builtin.ts'
 import { spacesBuiltin } from './spaces-builtin.ts'
-import { webmcpBuiltin } from './webmcp-builtin.ts'
 import { tuiBuiltin } from './tui-builtin.ts'
 import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
 import { DshPortsRuntime } from './dsh-ports-builtins.ts'
@@ -126,6 +124,7 @@ export interface BuiltinPlugin {
 
 export { builtin } from './builtin.ts'
 import { builtin } from './builtin.ts'
+import { pluginBuiltinEntries } from './builtin-entries.gen.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const NoConfig = Schema.Struct({})
@@ -461,7 +460,7 @@ const notificationDeliveryPolicy = {
  * tools, agent loop, …) append an entry here or pass `builtins: [...builtinPlugins, entry]` to a profile; no code path
  * changes.
  */
-const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
+export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   builtin({
     id: 'threads',
     description: 'Threads, messages and presence.',
@@ -769,9 +768,8 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     load: async config => [(await loadPlugin('@maocode/server-clients')).makeServerClientsPlugin(config)],
   }),
   layoutBuiltin(),
-  // After the layout: the web UI's WebMCP tools (the page half loads only in a browser that has WebMCP).
-  webmcpBuiltin(),
-  // After WebMCP: the terminal channel pairs a running `mao tui` the way WebMCP pairs a page.
+  // The web UI's WebMCP tools are the `webmcp` package's own entry, declared at the end of this list. After them: the
+  // terminal channel pairs a running `mao tui` the way WebMCP pairs a page.
   tuiBuiltin(),
   webBuiltin(),
   // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
@@ -782,7 +780,6 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // On by default: setup does no I/O and starts no fiber, and its tables appear with the first invitation. After the
   // grant, the browser link, the guest profile and the member rule it composes (invite-collab lead decision).
   invitesBuiltin(),
-  dropBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
   compositionsBuiltin(),
   externalHooksBuiltin(),
@@ -805,6 +802,9 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // After every owner: activity.list fans out over the kinds runs, observability, triggers, server-clients and the
   // plugin host contribute (the last one from this built-in, since the host has no package of its own).
   activityBuiltin(),
+  // The packages that carry their own entry, generated in `builtin-entries.gen.ts` from the distribution: declaring them
+  // keeps a build that ships one of them honest, and the profile above decides which of them boot.
+  ...Object.values(pluginBuiltinEntries).map(entry => entry()),
 ]
 
 /**
@@ -815,30 +815,32 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
 const distributedBuiltinIds = Object.keys(distributionProfile.document.config?.plugins?.builtin ?? {})
 
 /**
- * The registry the distribution's default profile names: every declared entry it lists, in that order. The two disagreeing
- * is a broken distribution, not a quiet boot — an entry the manifest omits would disappear from every runtime, and an id
- * it names that no entry declares has no code to load.
+ * The registry a distribution's default profile names: every entry it lists, in that order. An id it names that no entry
+ * declares has no code to load, so it is a broken distribution rather than a quiet boot. An entry it leaves out is
+ * skipped: a build that ships fewer packages boots the set it has, instead of refusing to start over a plugin it does
+ * not contain.
  */
-const fromDistribution = (declared: ReadonlyArray<BuiltinPlugin>): ReadonlyArray<BuiltinPlugin> => {
-  const byId = new Map(declared.map(entry => [entry.id, entry]))
-  const listed = new Set(distributedBuiltinIds)
-  const undeclared = distributedBuiltinIds.filter(id => !byId.has(id))
-  const unlisted = declared.filter(entry => !listed.has(entry.id)).map(entry => entry.id)
-  if (undeclared.length > 0 || unlisted.length > 0)
+export const fromDistribution = (options: {
+  readonly declared: ReadonlyArray<BuiltinPlugin>
+  /** The built-in ids the profile names, in its order. */
+  readonly ids: ReadonlyArray<string>
+}): ReadonlyArray<BuiltinPlugin> => {
+  const byId = new Map(options.declared.map(entry => [entry.id, entry]))
+  const undeclared = options.ids.filter(id => !byId.has(id))
+  if (undeclared.length > 0)
     throw new Error(
-      `packages/runtime/distribution.json disagrees with the built-in entries this package declares: ${[
-        ...undeclared.map(id => `${id} is listed but not declared`),
-        ...unlisted.map(id => `${id} is declared but not listed`),
-      ].join('; ')}`,
+      `packages/runtime/distribution.json disagrees with the built-in entries this package declares: ${undeclared
+        .map(id => `${id} is listed but not declared`)
+        .join('; ')}`,
     )
-  return distributedBuiltinIds.flatMap(id => {
+  return options.ids.flatMap(id => {
     const entry = byId.get(id)
     return entry === undefined ? [] : [entry]
   })
 }
 
 /** The built-in entries this package ships, in the order the distribution's default profile lists them. */
-export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = fromDistribution(declaredBuiltins)
+export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = fromDistribution({ declared: declaredBuiltins, ids: distributedBuiltinIds })
 
 /**
  * The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint; an id
