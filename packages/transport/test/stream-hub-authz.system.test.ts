@@ -121,3 +121,58 @@ describe('the stream hub authorizes each subscriber', () => {
     )
   })
 })
+describe('the stream hub drops only the subscriber that fell behind', () => {
+  it.effect('a subscriber whose own read is smaller than the hub buffer is told Lagged, and the other keeps every element', () =>
+    Effect.gen(function* () {
+      const hub = yield* makeStreamHub({ buffer: 4 })
+      const upstream = yield* Queue.unbounded<SharedElement>()
+      const source = Stream.fromQueue(upstream)
+      const element = (output: number): SharedElement => ({ output, cursor: String(output), encoded: JSON.stringify(output) })
+
+      // Reading one element is the slow subscriber's whole budget: it records the cursor its socket would receive, then
+      // stays there until the test lets it go, so the hub buffers behind it.
+      const slowDelivered = yield* Ref.make<string | undefined>(undefined)
+      const took = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const slowExit = yield* Deferred.make<Exit.Exit<void, unknown>>()
+      const slow = hub.subscribe({ key: 'feed', operationId: 'test.shared.feed', source, delivered: slowDelivered })
+      yield* Effect.forkScoped(
+        slow.pipe(
+          Stream.runForEach(item =>
+            Ref.set(slowDelivered, item.cursor).pipe(Effect.andThen(Deferred.succeed(took, undefined)), Effect.andThen(Deferred.await(release))),
+          ),
+          Effect.exit,
+          Effect.flatMap(exit => Deferred.succeed(slowExit, exit)),
+        ),
+      )
+      const fastSeen = yield* Queue.unbounded<number>()
+      const fastDelivered = yield* Ref.make<string | undefined>(undefined)
+      const fast = hub.subscribe({ key: 'feed', operationId: 'test.shared.feed', source, delivered: fastDelivered })
+      yield* Effect.forkScoped(fast.pipe(Stream.runForEach(item => Queue.offer(fastSeen, Number(item.output)))))
+
+      // One element per step, each awaited at the fast subscriber, so the hub offers into a queue that keeps draining:
+      // the slow subscriber's queue is the only one that fills.
+      const publish = (output: number) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(upstream, element(output))
+          yield* atLeast(fastSeen, output)
+        })
+      yield* publish(1)
+      yield* Deferred.await(took)
+      // One element is read, the hub holds four for the slow subscriber, and the sixth no longer fits.
+      yield* publish(2)
+      yield* publish(3)
+      yield* publish(4)
+      yield* publish(5)
+      yield* publish(6)
+      // The dropped subscriber left the run: the element after the one that dropped it still arrives.
+      yield* publish(7)
+      assert.deepStrictEqual(Array.from(yield* Queue.takeAll(fastSeen)), [1, 2, 3, 4, 5, 6, 7], 'the subscriber that kept up received every element')
+
+      yield* Deferred.succeed(release, undefined)
+      const lag = exitError(yield* Deferred.await(slowExit))
+      assert.instanceOf(lag, StreamConsumerLagged, 'only the subscriber that fell behind is told the hub dropped it')
+      assert.strictEqual(lag instanceof StreamConsumerLagged ? lag.cursor : 'none', '1', 'it resumes at the last cursor its socket received')
+    }),
+  )
+})
