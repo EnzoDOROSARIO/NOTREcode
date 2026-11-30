@@ -41,11 +41,12 @@ export const WebAppOptions = Schema.Struct({
    * How long a browser session may go unused before it is signed out, in hours, counted from its last authenticated call
    * (or its creation while it was never used). Default 8 hours.
    */
+  // The description sits on the encoded side: the settings catalog reads the JSON Schema of what a config file holds.
   sessionIdleHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(8)))
     .annotate({
       description: 'How long a browser session may go unused before it is signed out, in hours (1–720), counted from its last authenticated call. Default 8.',
-    }),
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(8))),
   /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
   requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
     description: 'How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes).',
