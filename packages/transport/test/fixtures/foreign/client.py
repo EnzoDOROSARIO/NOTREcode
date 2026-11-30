@@ -3,12 +3,14 @@
 Everything it knows about the server comes from what the server publishes about itself: `operations.contracts` names
 each operation, its kind, its JSON Schemas (draft 2020-12) and its compatibility fingerprint. A caller written anywhere
 rebuilds that fingerprint from the served schemas — the first 16 hex characters of the SHA-256 of the canonical JSON of
-`{id, kind, input, output[, error]}`, the same hash `@maocode/transport` computes.
+`{id, kind, input, output[, error]}`, the same hash `@maocode/transport` computes — so it can tell whether the contract
+it was written against still holds, and refuses to send a call when it does not. That refusal is the caller's job: the
+server decodes with the operation's own Schema and never learns which contract the caller remembers.
 
 Ported from `poc/interop/src/python/maocode_client.py` (the prototype, kept as evidence). No third-party package;
 `python3 -I` (no site packages, no working directory on `sys.path`) runs it.
 
-    python3 -I client.py --base-url http://127.0.0.1:PORT
+    python3 -I client.py --base-url http://127.0.0.1:PORT [--expect threads.create=0123456789abcdef]
 
 The bearer token comes from `MAOCODE_FOREIGN_TOKEN`. One JSON report on stdout; a case that refuses is data, not an
 error, so the exit code stays 0. An unexpected failure prints its traceback on stderr and exits non-zero.
@@ -148,8 +150,13 @@ class Client:
             raise Refused(f"the server does not describe {missing}")
         return document
 
-    def call(self, operation_id, payload, token):
+    def call(self, operation_id, payload, token, expect=None):
         contract = self.contracts[operation_id]
+        if expect is not None and contract["fingerprint"] != expect:
+            raise Refused(
+                f"{operation_id}: this caller's contract (fingerprint {expect}) differs from the server's "
+                f"({contract['fingerprint']}); the call was not sent"
+            )
         problems = validate(contract["input"], payload)
         if problems:
             raise Refused(f"{operation_id} input: {'; '.join(problems)}")
@@ -165,6 +172,10 @@ class Client:
 
 def main(args):
     token = os.environ.get("MAOCODE_FOREIGN_TOKEN")
+    expected = {}
+    for pair in args.expect:
+        operation_id, _, value = pair.partition("=")
+        expected[operation_id] = value
 
     client = Client(args.base_url)
     report = {"contracts": {}}
@@ -193,12 +204,18 @@ def main(args):
     except Failed as failure:
         report["refused"] = {"refused": True, "status": failure.status, "error": failure.error}
 
-    # The same write from a caller whose remembered contract drifted.
+    # The same write as a caller whose remembered contract drifted: it refuses instead of sending.
+    drifted = expected.get("threads.create", "0000000000000000")
     try:
-        client.call("threads.create", {"title": "drifted"}, token)
+        client.call("threads.create", {"title": "drifted"}, token, expect=drifted)
         report["drift"] = {"refused": False}
     except Refused as refusal:
-        report["drift"] = {"refused": True, "message": str(refusal)}
+        report["drift"] = {
+            "refused": True,
+            "expected": drifted,
+            "served": client.contracts["threads.create"]["fingerprint"],
+            "message": str(refusal),
+        }
 
     # Nothing was written in either case, so the list is where it started.
     listed_after = client.call("threads.list", {}, token)
@@ -209,4 +226,11 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Call maocode operations over HTTP from Python.")
     parser.add_argument("--base-url", required=True, help="the address `mao serve` printed")
+    parser.add_argument(
+        "--expect",
+        action="append",
+        default=[],
+        metavar="OPERATION=FINGERPRINT",
+        help="the contract fingerprint this caller remembers; a mismatch refuses the call",
+    )
     print(json.dumps(main(parser.parse_args()), sort_keys=True))
