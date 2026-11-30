@@ -101,6 +101,12 @@ export interface ScreenSpec {
   readonly filter?: ScreenFilter | undefined
   /** The screen shows only while this holds: one whose operation this installation does not expose stays out of the palette. */
   readonly when?: ((model: ScreenAvailability) => boolean) | undefined
+  /**
+   * What the screen says when it lists nothing: the sentence naming the key or command that fills it (`no goal yet:
+   * /goal <text> sets one`). A screen that declares one returns no row for "nothing here", so the header counts the
+   * records it has instead of a placeholder row, and the footer offers only the keys that run without a row.
+   */
+  readonly empty?: string | undefined
   /** Decodes the operation's output with Effect Schema; a shape mismatch becomes the screen's error line. */
   readonly rows: (output: Schema.Json, also?: Schema.Json) => ReadonlyArray<ScreenRow>
   readonly actions: ReadonlyArray<ScreenAction>
