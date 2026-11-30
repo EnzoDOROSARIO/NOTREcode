@@ -46,6 +46,27 @@ const stored = async (store: Pick<DurableObjectStorage, 'list'>): Promise<Readon
 
 const pendingOf = (wakes: ReadonlyArray<Wake>) => wakes.filter(wake => wake.firedAt === null)
 
+/**
+ * Where a wake is in its lifecycle: `pending` until an alarm claims it, `claimed` from then until its consumer settles
+ * it. Only the matching write may touch a row, so a refusal can never delete a row of the other phase.
+ */
+type Phase = 'pending' | 'claimed'
+const phaseOf = (wake: Wake): Phase => (wake.firedAt === null ? 'pending' : 'claimed')
+
+/**
+ * Deletes the wake `id` when it is in `phase` and re-arms the alarm in the same transaction, so the row and the alarm
+ * are always decided together. `false` when the id names nothing or names a wake in the other phase: the caller asked to
+ * cancel a wake an alarm already handed over, or to settle one no alarm claimed, and neither may happen.
+ */
+const removeInPhase = (storage: Pick<DurableObjectStorage, 'transaction'>, id: string, phase: Phase): Promise<boolean> =>
+  storage.transaction(async txn => {
+    const row = decodeWake(await txn.get(keyOf(id)))
+    if (Option.isNone(row) || phaseOf(row.value) !== phase) return false
+    await txn.delete(keyOf(id))
+    await arm(txn)
+    return true
+  })
+
 /** Arms the object's one alarm for the earliest pending instant, or clears it when nothing is pending. */
 const arm = async (store: AlarmStore): Promise<void> => {
   const earliest = pendingOf(await stored(store)).at(0)
@@ -85,31 +106,34 @@ export class AlarmScheduler {
     return wake
   }
 
-  /** Drops a wake that has not fired: `false` when the id names nothing (already settled, or never scheduled). */
-  async cancel(id: string): Promise<boolean> {
-    const removed = await this.#storage.delete(keyOf(id))
-    await arm(this.#storage)
-    return removed
+  /**
+   * Drops a wake that has not fired: `false` when the id names nothing, or names a wake an alarm already claimed — that
+   * one is out of the caller's reach until its consumer settles it.
+   */
+  cancel(id: string): Promise<boolean> {
+    return removeInPhase(this.#storage, id, 'pending')
   }
 
   /**
-   * Claims every pending wake due at `now`, oldest first, and re-arms the alarm for the next one. One transaction, so a
-   * second alarm that runs after this one sees the wakes claimed and delivers nothing.
+   * Claims every pending wake due at `now`, oldest first, and re-arms the alarm for the next one in the same
+   * transaction, so a second alarm that runs after this one sees the wakes claimed and delivers nothing.
    */
-  async claim(now: number): Promise<ReadonlyArray<Wake>> {
-    const claimed = await this.#storage.transaction(async txn => {
+  claim(now: number): Promise<ReadonlyArray<Wake>> {
+    return this.#storage.transaction(async txn => {
       const due = pendingOf(await stored(txn))
         .filter(wake => wake.at <= now)
         .map(wake => ({ ...wake, firedAt: now }))
       for (const wake of due) await txn.put(keyOf(wake.id), wake)
+      await arm(txn)
       return due
     })
-    await arm(this.#storage)
-    return claimed
   }
 
-  /** Removes a claimed wake once its consumer delivered it, so a settled wake leaves no row behind. */
-  async settle(id: string): Promise<boolean> {
-    return this.#storage.delete(keyOf(id))
+  /**
+   * Removes a wake an alarm claimed once its consumer delivered it, so a settled wake leaves no row behind; `false` when
+   * the id names nothing, or names a wake no alarm claimed — settling that one would drop it undelivered.
+   */
+  settle(id: string): Promise<boolean> {
+    return removeInPhase(this.#storage, id, 'claimed')
   }
 }
