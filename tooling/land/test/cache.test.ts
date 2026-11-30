@@ -7,7 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CacheContext } from '../../cache/cache.ts'
 import { readTree } from '../../cache/inputs.ts'
 import { Stores } from '../../cache/store.ts'
-import { cacheSummary, gateKey, openCache } from '../cache.ts'
+import { cacheSummary, gateKey, gateTask, openCache } from '../cache.ts'
 import { type Gate, Gates } from '../gates.ts'
 
 /**
@@ -103,6 +103,33 @@ describe('a gate consults the result cache', () => {
   )
 
   it.effect(
+    'drops a lint pass when only the rule set moved',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* scenario
+          const lint = Gates.gateList({ regen: true, budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) } }).find(candidate => candidate.name === 'lint')
+          assert.isDefined(lint)
+          if (lint === undefined) return
+          // The real declaration, with the fixture's marker for an effect: what an edit to the rule set does to lint.
+          const gate: Gate = { ...lint, command: repo.gate('lint').command }
+          yield* repo.write('.oxlintrc.json', '{}\n')
+          yield* repo.write('src/a.ts', 'export const a = 3\n')
+          yield* git(repo.root, ['add', '.'])
+          yield* git(repo.root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'rule'])
+          assert.isTrue((yield* Gates.runGate({ gate, cwd: repo.root, cache: repo.context })).ok)
+          assert.match((yield* Gates.runGate({ gate, cwd: repo.root, cache: repo.context })).detail, /^cached /u)
+          // One rule enabled, no source touched: the pass lint earned does not describe this rule set.
+          yield* repo.write('.oxlintrc.json', '{ "rules": { "no-console": "error" } }\n')
+          const after = yield* Gates.runGate({ gate, cwd: repo.root, cache: repo.context })
+          assert.isFalse(after.detail.startsWith('cached'), 'a land that only enables a lint rule must run lint again')
+          assert.strictEqual(yield* repo.runsOf('lint'), 2)
+        }),
+      ).pipe(Effect.provide(layer)),
+    30_000,
+  )
+
+  it.effect(
     'never serves a failure and never counts a pass no trusted key signed',
     () =>
       Effect.scoped(
@@ -180,6 +207,79 @@ describe('openCache', () => {
         }),
       ).pipe(Effect.provide(layer)),
     20_000,
+  )
+})
+
+describe('a gate declares the repository configuration it reads', () => {
+  const declared = () => Gates.gateList({ regen: true, budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) } })
+  const gateRoots = (gates: ReadonlyArray<Gate>, name: string) => {
+    const gate = gates.find(candidate => candidate.name === name)
+    return gate === undefined ? [] : (gateTask(gate)?.roots ?? [])
+  }
+
+  it.effect('roots every keyed gate in the workspace manifest, the workspace layout and the Node pin', () =>
+    Effect.sync(() => {
+      for (const regen of [true, false]) {
+        const gates = Gates.gateList({ regen, budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) } })
+        const keyed = gates.filter(gate => gateTask(gate) !== undefined)
+        assert.isAtLeast(keyed.length, 6, 'the declaration under test is every gate a key can be computed for')
+        for (const gate of keyed) {
+          const roots = gateTask(gate)?.roots ?? []
+          for (const file of ['package.json', 'pnpm-workspace.yaml', '.node-version']) {
+            assert.include(roots, file, `${gate.name} reads ${file}`)
+          }
+        }
+      }
+      const gates = declared()
+      // The rule set and the unused-code config decide what `lint` finds; no other gate reads either.
+      assert.include(gateRoots(gates, 'lint'), '.oxlintrc.json')
+      assert.include(gateRoots(gates, 'lint'), 'knip.jsonc')
+      assert.notInclude(gateRoots(gates, 'fmt'), '.oxlintrc.json')
+      assert.notInclude(gateRoots(gates, 'fmt'), 'knip.jsonc')
+      assert.notInclude(gateRoots(gates, 'typecheck'), '.oxlintrc.json')
+      // The formatter's own configuration decides what `fmt` reports, and only `fmt` reads it.
+      assert.include(gateRoots(gates, 'fmt'), '.oxfmtrc.json')
+      assert.notInclude(gateRoots(gates, 'lint'), '.oxfmtrc.json')
+      assert.notInclude(gateRoots(gates, 'typecheck'), '.oxfmtrc.json')
+    }),
+  )
+
+  it.effect('earns a gate again when the base moved only the configuration it reads', () =>
+    Effect.sync(() => {
+      const gates = declared()
+      const previous = gates.map(gate => ({ name: gate.name, ok: true, millis: 1_000, detail: '' }))
+      const rerun = (movedPath: string) => Gates.reusable({ previous, movedPaths: [movedPath], declared: gates }).rerun
+      // A land that only enables a lint rule or drops a knip ignore must not reuse the lint result it just invalidated.
+      assert.deepStrictEqual(rerun('.oxlintrc.json'), ['lint'])
+      assert.deepStrictEqual(rerun('knip.jsonc'), ['lint'])
+      assert.deepStrictEqual(rerun('.oxfmtrc.json'), ['fmt'])
+      // The manifest, the workspace layout and the Node pin are inputs of every keyed gate, the ratchet of none.
+      for (const file of ['package.json', 'pnpm-workspace.yaml', '.node-version']) {
+        assert.deepStrictEqual(rerun(file), ['typecheck', 'lint', 'fmt', 'regen', 'map', 'features', 'obvious'], file)
+      }
+    }),
+  )
+})
+
+describe('a read-disabled run', () => {
+  it.effect(
+    'never serves a pass and still writes back the one it earns',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* scenario
+          const probe = repo.gate('probe')
+          const off = { ...repo.context, read: false }
+          assert.isTrue((yield* Gates.runGate({ gate: probe, cwd: repo.root, cache: off })).ok)
+          const again = yield* Gates.runGate({ gate: probe, cwd: repo.root, cache: off })
+          assert.isFalse(again.detail.startsWith('cached'), 'a read-disabled run asks the store for nothing')
+          assert.strictEqual(yield* repo.runsOf('probe'), 2, 'and runs every gate as a process')
+          const on = yield* Gates.runGate({ gate: probe, cwd: repo.root, cache: repo.context })
+          assert.match(on.detail, /^cached [0-9a-f]{12} from vibe-linux$/u, 'the pass a read-disabled run earned is still written back')
+          assert.strictEqual(yield* repo.runsOf('probe'), 2)
+        }),
+      ).pipe(Effect.provide(layer)),
+    30_000,
   )
 })
 
