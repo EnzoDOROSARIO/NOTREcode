@@ -98,6 +98,7 @@
     "@maocode/workflows",
     "@maocode/workspace-jj"
   ],
+  "core": ["@maocode/capability-builtins", "@maocode/config", "@maocode/federation", "@maocode/plugin-manager", "@maocode/tui"],
   "profile": {
     "format": "maocode.profile",
     "version": 1,
