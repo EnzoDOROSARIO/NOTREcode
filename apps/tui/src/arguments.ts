@@ -98,9 +98,9 @@ export const parseArguments = (argv: ReadonlyArray<string>, env: Readonly<Record
         if (flag === '--home') home = given
         if (flag === '--project') project = given
         if (flag === '--color') {
-          if (given === 'auto') continue
-          if (!isColorDepth(given)) return { _tag: 'Invalid', message: `--color takes auto, truecolor, 256, 16 or none, not ${given}.` }
-          color = given
+          if (!isColorDepth(given) && given !== 'auto') return { _tag: 'Invalid', message: `--color takes auto, truecolor, 256, 16 or none, not ${given}.` }
+          // `auto` asks the terminal's own answer again: it clears an earlier depth, so the last `--color` wins.
+          color = given === 'auto' ? undefined : given
         }
         continue
       }
