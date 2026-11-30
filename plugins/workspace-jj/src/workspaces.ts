@@ -301,7 +301,7 @@ export const workspaceContributions = ({
    */
   const planRecipe = (
     project: ResolvedProject,
-  ): Effect.Effect<RecipePlan, WorkspaceRecipeInvalid | WorkspaceIoFailure | WorkspaceStorageFailure | JjCommandFailed | GitCommandFailed> =>
+  ): Effect.Effect<RecipePlan, WorkspaceRecipeInvalid | WorkspaceIoFailure | WorkspaceStorageFailure | JjCommandFailed | GitCommandFailed, Kernel> =>
     Effect.gen(function* () {
       const loaded = yield* WorkspaceRecipes.load({ fs, path, project: project.root })
       const slot = WorkspaceRecipes.nextSlot(yield* recipes.usedSlots(project.root))

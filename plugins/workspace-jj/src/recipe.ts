@@ -1,4 +1,5 @@
-import { Effect, FileSystem, type Path, Schema } from 'effect'
+import { Kernel } from '@maocode/kernel'
+import { Effect, FileSystem, Option, type Path, Schema } from 'effect'
 import { WorkspaceIoFailure, WorkspaceRecipeInvalid } from './contracts.ts'
 
 /** One named port in a recipe. Each workspace gets `base + slot`, so two workspaces of a project never clash. */
@@ -38,10 +39,31 @@ export interface RecipeDefinition {
   readonly allowSecrets: boolean
 }
 
+/**
+ * What a recipe withheld because its project is not trusted: `.maocode/workspace.json` is a cloned repository's to write,
+ * so the shell it asks for stays un-run until a person grants trust. A row rather than an error, because the workspace
+ * itself is still created: only the commands and variables are withheld.
+ */
+interface RecipeRefusal {
+  /** The project directory the trust verdict is about. */
+  readonly project: string
+  /** `untrusted` (no grant), `changed` (granted, then edited), or `failed` (the trust verdict could not be read). */
+  readonly status: 'untrusted' | 'changed' | 'failed'
+  /** The setup commands that did not run. */
+  readonly setup: ReadonlyArray<string>
+  /** The names of the environment variables the recipe would have exported. */
+  readonly env: ReadonlyArray<string>
+  readonly reason: string
+  /** What a person does next, in their words: the one command that loads the recipe. */
+  readonly hint: string
+}
+
 interface LoadedRecipe {
   readonly definition: RecipeDefinition
   /** The recipe file that was read, or `undefined` when the project has none and defaults apply. */
   readonly source: string | undefined
+  /** Present only when the recipe asked for commands or variables in a project the runtime does not trust. */
+  readonly refusal?: RecipeRefusal
 }
 
 const emptyRecipe: RecipeDefinition = { setup: [], copy: [], ports: {}, env: {}, allowSecrets: false }
@@ -59,15 +81,75 @@ const readLines = (text: string): ReadonlyArray<string> =>
     .map(line => line.trim())
     .filter(line => line.length > 0 && !line.startsWith('#'))
 
+/** The part of the runtime's `trust.status` report the recipe reads. */
+const TrustVerdict = Schema.Struct({ status: Schema.Literals(['trusted', 'untrusted', 'changed']) })
+const decodeTrustVerdict = Schema.decodeUnknownOption(TrustVerdict)
+
+type TrustRead = 'trusted' | 'untrusted' | 'changed' | 'failed'
+
+/**
+ * Whether this project's recipe may run, from the runtime's own `trust.status` operation through the kernel: the trust
+ * store is the runtime's to read, not this plugin's. A kernel that registers no `trust.status` has no trust model at all
+ * (a plugin test, an embedding), so nothing is withheld there; every runtime registers it.
+ */
+const projectTrust = (project: string): Effect.Effect<TrustRead, never, Kernel> =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return 'trusted' satisfies TrustRead
+    const report = yield* kernel.invokeEncoded('trust.status', { project }).pipe(Effect.option)
+    if (Option.isNone(report)) return 'failed' satisfies TrustRead
+    return Option.match(decodeTrustVerdict(report.value), {
+      onNone: (): TrustRead => 'failed',
+      onSome: verdict => verdict.status,
+    })
+  })
+
+/** The row that says what a recipe withheld, why, and the one command that loads it. */
+const refusalOf = (options: {
+  readonly project: string
+  readonly status: Exclude<TrustRead, 'trusted'>
+  readonly definition: RecipeDefinition
+}): RecipeRefusal => {
+  const read = options.status === 'failed' ? 'could not read whether the project is trusted' : `reports the project as ${options.status}`
+  return {
+    project: options.project,
+    status: options.status,
+    setup: options.definition.setup,
+    env: Object.keys(options.definition.env),
+    reason: `the runtime ${read}, so the recipe's setup commands and environment did not run`,
+    hint:
+      options.status === 'changed'
+        ? 'See what changed with `mao trust status`, then run `mao trust grant` in the project and call workspaces.create again: the recipe applies from then on.'
+        : 'Run `mao trust grant` in the project (or `mao trust` first, to read what it would load), then call workspaces.create again: the recipe applies from then on.',
+  }
+}
+
+/**
+ * Holds a recipe's commands and variables back in a project the runtime does not trust, so cloning a repository and
+ * opening a thread on it cannot run its shell. Nothing to run and nothing to export means no trust query at all: a plain
+ * create stays as fast as before.
+ */
+const gateRecipe = (options: { readonly project: string; readonly definition: RecipeDefinition }): Effect.Effect<RecipeRefusal | undefined, never, Kernel> =>
+  Effect.gen(function* () {
+    const { definition } = options
+    if (definition.setup.length === 0 && Object.keys(definition.env).length === 0) return undefined
+    const status = yield* projectTrust(options.project)
+    if (status === 'trusted') return undefined
+    const refusal = refusalOf({ project: options.project, status, definition })
+    yield* Effect.logWarning(`${refusal.reason}: ${refusal.hint}`)
+    return refusal
+  })
+
 /**
  * Reads the project's recipe. `.maocode/workspace.json` is the source; `.worktreeinclude` next to it (the file Claude
- * Code uses) adds copy patterns. A missing recipe means the defaults: nothing to run, nothing to copy, no ports.
+ * Code uses) adds copy patterns. A missing recipe means the defaults: nothing to run, nothing to copy, no ports. The
+ * commands and the environment are withheld in a project the runtime does not trust, with a row saying so.
  */
 const loadRecipe = (options: {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly project: string
-}): Effect.Effect<LoadedRecipe, WorkspaceRecipeInvalid> =>
+}): Effect.Effect<LoadedRecipe, WorkspaceRecipeInvalid, Kernel> =>
   Effect.gen(function* () {
     const { fs, path, project } = options
     const recipeFile = path.join(project, '.maocode', 'workspace.json')
@@ -85,15 +167,20 @@ const loadRecipe = (options: {
       return readLines(text)
     })
     const recipe = parsed.recipe
+    const definition: RecipeDefinition = {
+      setup: recipe.setup ?? [],
+      copy: [...new Set([...(recipe.copy ?? []), ...includes])],
+      ports: recipe.ports ?? {},
+      env: recipe.env ?? {},
+      allowSecrets: recipe.allowSecrets ?? false,
+    }
+    const refusal = yield* gateRecipe({ project, definition })
+    if (refusal === undefined) return { source: parsed.source, definition }
+    // The workspace is still created: only the commands and the exported variables are withheld, and the row says why.
     return {
       source: parsed.source,
-      definition: {
-        setup: recipe.setup ?? [],
-        copy: [...new Set([...(recipe.copy ?? []), ...includes])],
-        ports: recipe.ports ?? {},
-        env: recipe.env ?? {},
-        allowSecrets: recipe.allowSecrets ?? false,
-      },
+      definition: { ...definition, setup: [], env: {} },
+      refusal,
     }
   })
 

@@ -1,7 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Kernel, makeKernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { WorkspaceRecipes } from '../src/recipe.ts'
+
+/**
+ * The recipe asks the kernel whether the project is trusted. A kernel that registers no `trust.status` has no trust
+ * model, so the recipe reads as written here; `recipe-trust.test.ts` covers what a verdict withholds.
+ */
+const load = (options: Parameters<typeof WorkspaceRecipes.load>[0]) =>
+  Effect.flatMap(makeKernel([]).pipe(Effect.orDie), kernel => Effect.provideService(WorkspaceRecipes.load(options), Kernel, kernel))
 
 const withPath = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -61,7 +69,7 @@ describe('recipe file', () => {
   it.live('a project without a recipe gets the defaults', () =>
     Effect.gen(function* () {
       const { fs, path, root } = yield* withPath
-      assert.deepStrictEqual(yield* WorkspaceRecipes.load({ fs, path, project: root }), {
+      assert.deepStrictEqual(yield* load({ fs, path, project: root }), {
         source: undefined,
         definition: { setup: [], copy: [], ports: {}, env: {}, allowSecrets: false },
       })
@@ -73,7 +81,7 @@ describe('recipe file', () => {
       const { fs, path, root, write } = yield* withPath
       yield* write('.maocode/workspace.json', JSON.stringify({ setup: ['pnpm install'], copy: ['.env'], ports: { app: 3000 }, env: { NODE_ENV: 'test' } }))
       yield* write('.worktreeinclude', '# credentials\n.env\n*.pem\n.env\n')
-      const loaded = yield* WorkspaceRecipes.load({ fs, path, project: root })
+      const loaded = yield* load({ fs, path, project: root })
       assert.strictEqual(loaded.source, path.join(root, '.maocode', 'workspace.json'))
       assert.deepStrictEqual(loaded.definition, {
         setup: ['pnpm install'],
@@ -89,12 +97,12 @@ describe('recipe file', () => {
     Effect.gen(function* () {
       const { fs, path, root, write } = yield* withPath
       yield* write('.maocode/workspace.json', '{ nope')
-      const broken = yield* Effect.flip(WorkspaceRecipes.load({ fs, path, project: root }))
+      const broken = yield* Effect.flip(load({ fs, path, project: root }))
       assert.strictEqual(broken._tag, 'WorkspaceRecipeInvalid')
       assert.strictEqual(broken.file, path.join(root, '.maocode', 'workspace.json'))
       assert.include(broken.hint, '.maocode/workspace.json')
       yield* write('.maocode/workspace.json', JSON.stringify({ setUp: ['pnpm install'] }))
-      const excess = yield* Effect.flip(WorkspaceRecipes.load({ fs, path, project: root }))
+      const excess = yield* Effect.flip(load({ fs, path, project: root }))
       assert.strictEqual(excess._tag, 'WorkspaceRecipeInvalid')
       assert.include(excess.problem.toLowerCase(), 'setup')
     }),
@@ -104,11 +112,11 @@ describe('recipe file', () => {
     Effect.gen(function* () {
       const { fs, path, root, write } = yield* withPath
       yield* write('.maocode/workspace.json', JSON.stringify({ copy: ['.env'] }))
-      assert.isFalse((yield* WorkspaceRecipes.load({ fs, path, project: root })).definition.allowSecrets)
+      assert.isFalse((yield* load({ fs, path, project: root })).definition.allowSecrets)
       yield* write('.maocode/workspace.json', JSON.stringify({ copy: ['.env'], allowSecrets: true }))
-      assert.isTrue((yield* WorkspaceRecipes.load({ fs, path, project: root })).definition.allowSecrets)
+      assert.isTrue((yield* load({ fs, path, project: root })).definition.allowSecrets)
       yield* write('.maocode/workspace.json', JSON.stringify({ allowSecrets: 'yes' }))
-      const wrong = yield* Effect.flip(WorkspaceRecipes.load({ fs, path, project: root }))
+      const wrong = yield* Effect.flip(load({ fs, path, project: root }))
       assert.strictEqual(wrong._tag, 'WorkspaceRecipeInvalid')
       assert.include(wrong.hint, 'allowSecrets')
     }),
