@@ -152,7 +152,7 @@ const recordOf = (session: Session): SessionRecord => ({
 })
 
 /**
- * A registry keyed by session id (WebSocket, relay) or by the HTTP client's key (`participant|address|client name`).
+ * A registry keyed by session id (WebSocket, relay) or by the HTTP client's key (`participant|address|kind|name`).
  * The clock is read synchronously so `open`/`started`/`close` stay plain function calls at the transport's call sites.
  */
 export const makeConnectionRegistry = Effect.fn('transport connection registry')(function* (options: ConnectionRegistryOptions = {}) {
@@ -291,9 +291,20 @@ export const makeConnectionRegistry = Effect.fn('transport connection registry')
   } satisfies ConnectionRegistry
 })
 
-/** The HTTP key one client's calls share: the same participant from the same address as the same named client. */
+/** A key segment may never contain the separator, so no client name can forge another segment. */
+const segment = (value: string) => value.replaceAll('|', '%7C')
+
+/**
+ * The HTTP key one client's calls share: the same participant, from the same address, as the same kind of client under
+ * the same name. The kind and the name are both structural: a CLI and an SDK that both call themselves `mao` from one
+ * address are two clients, not one. `version` stays metadata — an upgrade on the same machine and name is the same
+ * client, not a new session — and a call with no client info groups with every other anonymous call from that address.
+ */
 export const httpClientKey = (options: {
   readonly participant: string
   readonly remoteAddress: string | undefined
   readonly client: ClientInfo | null | undefined
-}) => `${options.participant}|${options.remoteAddress ?? ''}|${options.client?.name ?? ''}`
+}) => {
+  const client = options.client
+  return `${segment(options.participant)}|${segment(options.remoteAddress ?? '')}|${client?.kind ?? ''}|${segment(client?.name ?? '')}`
+}
