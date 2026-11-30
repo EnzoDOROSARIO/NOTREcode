@@ -31,14 +31,16 @@ const profileOf = (connection: Connection, participant: string) =>
 const device = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
 
 /**
- * Every name here is set by a call, never left to a default: the local person's default name is `$USER`, and a snapshot
- * holding it would only match on the machine that wrote it.
+ * Every name here is set by a call, except the one row that must keep its default: an agent's default name is its id
+ * without the prefix, which no machine's `$USER` changes, and a row stored with a color alone still answers that default.
  */
 const seed = (connection: Connection) =>
   Effect.gen(function* () {
     yield* connection.invokeEncoded('participants.set', { name: 'Alex' })
     yield* connection.invokeEncoded('participants.setFor', { participant: 'agent:scout', name: 'Scout' })
     yield* connection.invokeEncoded('participants.setFor', { participant: device, name: 'Phone' })
+    // A stored row that only carries a color: nobody named it, so its name is the default, and Enter must say which.
+    yield* connection.invokeEncoded('participants.setFor', { participant: 'agent:librarian', color: 'green' })
   })
 
 const snapshot = (name: string, seen: Seen) =>
@@ -88,12 +90,13 @@ describe('the people screen', () => {
         assert.include(listed.text, 'People · participants.list', 'the slash list carries the plugin screen and the operation it loads')
 
         yield* term.press('return')
-        const opened = yield* frameMatching(frames, seen => inScreen(seen, 3), 'the people screen')
-        assert.include(opened.text, 'People · 3', 'one row per identity with a stored profile')
+        const opened = yield* frameMatching(frames, seen => inScreen(seen, 4), 'the people screen')
+        assert.include(opened.text, 'People · 4', 'one row per identity with a stored profile')
         const rows = said(opened)
         assert.include(rows, 'Alex', 'the local person, under the name it set')
         assert.include(rows, 'Scout', 'the agent, under the name it was given')
         assert.include(rows, 'Phone', 'the paired device, under the name it was given')
+        assert.include(rows, 'librarian', 'an identity nobody named is listed under its default name')
         // Each row says what the identity is, that nobody nicknamed it, and where its name came from.
         assert.include(rows, 'human', 'the local person is a human')
         assert.include(rows, 'agent', 'an agent row says so')
@@ -101,15 +104,16 @@ describe('the people screen', () => {
         assert.include(rows, 'no nickname', 'a row nobody nicknamed says exactly that')
         assert.include(rows, 'seen here', 'a local identity was seen here, not at another installation')
         assert.include(rows, 'set here', 'a name a call stored here says so, instead of claiming a default')
+        assert.include(rows, 'default name', 'a name no call set says it is the default, not the stored code')
         assert.notInclude(rows, device, 'the row shows a name, never the did')
         assert.include(opened.text, '[⏎] Read  [n] Nickname  [esc] close', 'every key the screen answers is in the footer')
         yield* snapshot('people', opened)
 
         yield* term.resize(120, 40)
-        const wide = yield* frameMatching(frames, seen => inScreen(seen, 3) && seen.model.width === 120, 'the wide frame')
+        const wide = yield* frameMatching(frames, seen => inScreen(seen, 4) && seen.model.width === 120, 'the wide frame')
         yield* snapshot('people', wide)
         yield* term.resize(80, 24)
-        yield* frameMatching(frames, seen => inScreen(seen, 3) && seen.model.width === 80, 'the narrow frame again')
+        yield* frameMatching(frames, seen => inScreen(seen, 4) && seen.model.width === 80, 'the narrow frame again')
 
         // Enter reads the picked row: `participants.get` answers one profile, and the result says what it is.
         yield* term.press('return')
@@ -118,11 +122,22 @@ describe('the people screen', () => {
         assert.include(read.text, 'Alex', 'the profile Enter opened is the row under the cursor')
         assert.include(read.text, 'human', 'the result says what the participant is')
         assert.include(read.text, 'no nickname', 'the result says the caller keeps no nickname for it')
+        assert.include(read.text, 'its name is set here', 'the result words a name a call stored the way the list does')
         yield* term.press('escape')
-        yield* frameMatching(frames, seen => inScreen(seen, 3), 'the list after the read')
+        yield* frameMatching(frames, seen => inScreen(seen, 4), 'the list after the read')
 
-        // Down twice to the agent, then `n`: the form opens on the picked participant, with the nickname left to type.
-        yield* term.press('down', 'down')
+        // Down to the row nobody named: Enter says its name is the default, in the list's own words, not the stored code.
+        yield* term.press('down', 'down', 'down')
+        yield* term.press('return')
+        const fallback = yield* frameMatching(frames, seen => shows(seen, 'participants.get'), 'the default profile')
+        assert.include(fallback.text, 'librarian', 'the profile Enter opened is the row under the cursor')
+        assert.include(fallback.text, 'its name is default name', 'the result says the name came from the default, in the list’s words')
+        assert.notInclude(fallback.text, 'its name is default\n', 'never the stored code on its own')
+        yield* term.press('escape')
+        yield* frameMatching(frames, seen => inScreen(seen, 4), 'the list after reading the default')
+
+        // Up to the agent, then `n`: the form opens on the picked participant, with the nickname left to type.
+        yield* term.press('up')
         yield* term.type('n')
         const form = yield* frameMatching(frames, inForm, 'the nickname form')
         assert.strictEqual(formInput(form), '{"participant":"agent:scout","name":""}', 'the form names the picked participant and no nickname yet')
@@ -156,7 +171,7 @@ describe('the people screen', () => {
         yield* term.type('/people')
         yield* frameMatching(frames, seen => seen.text.includes('/people') && seen.model.focus === 'composer', 'the slash row again')
         yield* term.press('return')
-        const reloaded = yield* frameMatching(frames, seen => inScreen(seen, 3), 'the list after the nickname')
+        const reloaded = yield* frameMatching(frames, seen => inScreen(seen, 4), 'the list after the nickname')
         assert.include(said(reloaded), 'Captain', 'the row shows the nickname the caller gave it')
         assert.include(said(reloaded), 'nicknamed Captain', 'the row says the caller’s own nickname is the name it shows')
         assert.notInclude(said(reloaded), 'Scout', 'the name the agent was given here is no longer the one the caller reads')

@@ -8,14 +8,14 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ People · 3 ───────────────────────────────────────────────────────────────────────────┐              │
-│              │ › ● Alex     human · seen here · no nickname · set here                                │              │
-│              │   ▫ Phone    device · seen here · no nickname · set here                               │              │
-│              │   ▸ Scout    agent · seen here · no nickname · set here                                │              │
+│              ┌─ People · 4 ───────────────────────────────────────────────────────────────────────────┐              │
+│              │ › ● Alex      human · seen here · no nickname · set here                               │              │
+│              │   ▫ Phone     device · seen here · no nickname · set here                              │              │
+│              │   ▸ Scout     agent · seen here · no nickname · set here                               │              │
+│              │   ▸ librarian agent · seen here · no nickname · default name                           │              │
 │              │                                                                                        │              │
 │              │ [⏎] Read  [n] Nickname  [esc] close                                                    │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
-│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
