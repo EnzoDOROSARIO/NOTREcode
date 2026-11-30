@@ -27,6 +27,10 @@ const message = (seq: number, author: 'alice' | 'agent:default', parts: Readonly
 
 const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
 
+const decoder = new TextDecoder('utf-8')
+const encoder = new TextEncoder()
+const wire = (brief: string) => decoder.decode(encoder.encode(brief))
+
 const conversation: ReadonlyArray<Message> = [
   message(1, 'alice', [text('Port the parser to the new grammar and keep the tests green.')]),
   message(2, 'agent:default', [text('Reading the grammar.'), { _tag: 'ToolCall', callId: 'c1', tool: 'fs.read', input: { path: 'src/grammar.ts' } }]),
@@ -78,5 +82,42 @@ describe('Brief.build', () => {
     assert.strictEqual(empty.throughSeq, 0)
     assert.notInclude(empty.brief, '## Original request')
     assert.include(empty.brief, '## Your task')
+  })
+})
+
+/** A brief must obey its byte budget for every field it carries, multibyte text included. */
+const heavy: ReadonlyArray<Message> = [
+  message(1, 'alice', [text(`Port the parser. ${'家'.repeat(900)}`)]),
+  message(2, 'agent:default', [
+    text(`Reading the grammar ${'🙂'.repeat(700)}`),
+    { _tag: 'ToolCall', callId: 'c1', tool: 'fs.read', input: { path: `src/${'深'.repeat(120)}.ts` } },
+  ]),
+  message(3, 'agent:default', [{ _tag: 'ToolResult', callId: 'c1', output: 'grammar', isError: false }]),
+  message(4, 'agent:default', [text(`Rewriting ${'é'.repeat(800)}`), { _tag: 'ToolCall', callId: 'c2', tool: 'fs.edit', input: { path: 'src/parser.ts' } }]),
+  message(5, 'agent:default', [{ _tag: 'ToolResult', callId: 'c2', output: 'conflict', isError: true }]),
+]
+const heavyNote = `请继续翻译这个长注记。${'注'.repeat(3_000)}`
+
+describe('Brief.build byte budget', () => {
+  it('fits the whole brief, framing and source pointer included, in the configured minimum', () => {
+    const built = Brief.build({
+      thread,
+      messages: heavy,
+      from: { agent: 'default', model: null },
+      to: { agent: 'codex', model: 'openai/gpt-5' },
+      by: 'alice',
+      note: heavyNote,
+      maxBytes: 1_024,
+    })
+    assert.isAtMost(built.bytes, 1_024)
+    assert.strictEqual(built.bytes, Brief.bytesOf(built.brief), 'the reported size is the encoded brief')
+    assert.include(built.brief, 'Handed off by alice from default to codex (openai/gpt-5).')
+    assert.include(built.brief, '`messages.list { thread: "t-1" }`', 'the source pointer survives')
+    assert.include(built.brief, '`mao threads messages t-1`')
+    assert.include(built.brief, '## Your task', 'the task stays identifiable')
+    assert.include(built.brief, 'Continue the work described above.')
+    assert.strictEqual(built.throughSeq, 5)
+    assert.notInclude(built.brief, '\uFFFD', 'no replacement character from a split code point')
+    assert.strictEqual(wire(built.brief), built.brief, 'the encoded brief decodes to itself')
   })
 })
