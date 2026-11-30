@@ -63,7 +63,7 @@ describe('traces, run inspector and health on the CLI', () => {
         for (let attempt = 0; attempt < 3; attempt++) assert.isTrue((yield* mao('ops', 'run', 'health.report', failure)).success)
         const failing = yield* mao('health', 'list')
         assert.include(failing.stdout, 'FAILING usage.record ×3')
-        const inbox = yield* mao('inbox')
+        const inbox = yield* mao('inbox', '--json')
         assert.include(inbox.stdout, 'usage.record keeps failing (3×)')
 
         const replace: ReadonlyArray<readonly [string, string]> = [

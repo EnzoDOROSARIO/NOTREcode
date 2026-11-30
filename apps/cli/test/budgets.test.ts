@@ -81,7 +81,7 @@ describe('mao budgets', () => {
         assert.isFalse(again.success, 'the override was one call')
         const after = yield* mao(['budgets'])
         assert.match(after.stdout, /^daily-calls {2}installation {2}calls +2 +1 +0 {2,}\S+ {2,}✗ exhausted$/mu)
-        const inbox = yield* mao(['inbox'])
+        const inbox = yield* mao(['inbox', '--json'])
         assert.include(inbox.stdout, 'Budget daily-calls at 100%')
         assert.include(inbox.stdout, 'Budget daily-calls refused a call')
 
