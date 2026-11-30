@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────────────────────────┐
+│/ se┌─ web.extend failed ────────────────────────────────────────────────────────────────────┐    │
+│ no │ ApprovalRequired → A person must approve this exact call of web.extend: approve the    │    │
+│    │ parked run (runs.approve) or retry with an approval grant, or relax the guard          │    │
+│    │ (approvals.setMode).                                                                   │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │                                                                                        │    │
+│    │ ↑↓ scroll · c copy · [esc] close                                                       │────┘
+│    └────────────────────────────────────────────────────────────────────────────────────────┘────┐
+│                      ││                                                                          │
+└──────────────────────┘└──────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                        esc back · ↑↓ scroll · pgup pgdn page
