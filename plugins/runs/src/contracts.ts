@@ -884,3 +884,23 @@ export const runsBody = defineOperation({
   error: Schema.Union([RunBodyFailed, RunSuspended, JournalError, StaleEpoch]),
   matchKey: input => input.kind,
 })
+
+/**
+ * The runs operations a CLI or an agent may call, in one list: what `mao ops list` shows for this plugin. The run engine's
+ * internal operations (`runs.driving`, `runs.compensate`, `runs.replay`, …) stay out of it.
+ */
+export const operations = [
+  runsStart,
+  runsResume,
+  runsRetry,
+  runsPause,
+  runsCancel,
+  runsApprove,
+  runsReject,
+  runsGet,
+  runsList,
+  runsWatch,
+  runsKinds,
+  runsRecover,
+  runsSignal,
+] as const

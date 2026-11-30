@@ -321,3 +321,6 @@ export const modelsCatalogRefresh = defineOperation({
   output: CatalogRefresh,
   error: CatalogRefreshFailed,
 })
+
+/** The model operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
+export const operations = [modelsList, modelsInvoke] as const

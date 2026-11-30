@@ -1,4 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
+import { usageRecord, usageReport } from '@maocode/runtime-contracts/usage'
 import { Schema } from 'effect'
 
 /**
@@ -49,3 +50,6 @@ export const decisionsRecent = defineOperation({
   input: Schema.Struct({ limit: Schema.optionalKey(Count) }),
   output: Schema.Struct({ entries: Schema.Array(DecisionEntry) }),
 })
+
+/** The observability operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
+export const operations = [usageRecord, usageReport, decisionsRecent] as const

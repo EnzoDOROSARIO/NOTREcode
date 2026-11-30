@@ -3,6 +3,7 @@ import { aliasLevelsFile } from './alias-levels.ts'
 import { pluginIslandsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
+import { contractLoadersFile } from '../plugin-contracts/generate.ts'
 
 /**
  * The generated files, as one list every tool reads. `regen` writes them from source, the land tool restores them from
@@ -97,6 +98,14 @@ export const generated: ReadonlyArray<Generated> = [
     inputs: ['packages/runtime/src/**/*.ts', 'packages/runtime/distribution.json', 'plugins/*/package.json'],
     regenerate: root => ['node', 'tooling/composition/loaders.ts', root],
     verify: root => ['node', 'tooling/composition/loaders.ts', root, '--check'],
+  },
+  {
+    // The contract table `mao ops` lists: one lazy row per plugin contract module, decided by the distribution manifest.
+    name: 'plugin-contracts',
+    paths: [contractLoadersFile],
+    inputs: ['packages/runtime/distribution.json', 'apps/cli/package.json', 'plugins/*/package.json', 'plugins/*/src/**/*.ts'],
+    regenerate: root => ['node', 'tooling/plugin-contracts/main.ts', root],
+    verify: root => ['node', 'tooling/plugin-contracts/main.ts', root, '--check'],
   },
   {
     // The copy of `ci.yml` CircleCI validates and runs: literal `runs-on`, no GitHub-only job (tooling/ci-circleci).

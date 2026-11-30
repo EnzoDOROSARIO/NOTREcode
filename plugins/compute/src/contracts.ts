@@ -308,7 +308,11 @@ export const operations = [
   computeAdapterForkBatch,
 ] as const
 
-/** What a runtime serves to clients; the adapter seams stay in-process. */
-export const computeClientOperationIds: ReadonlyArray<string> = [computeProviders, computeProvision, computeList, computeGet, computeRelease, computeFork].map(
-  operation => operation.id,
-)
+/**
+ * What a runtime serves to clients, and what `mao ops list` shows for this plugin: the adapter seams stay in-process, so
+ * `operations` (the plugin's own registration list) is not the CLI's list.
+ */
+export const clientOperations = [computeProviders, computeProvision, computeList, computeGet, computeRelease, computeFork] as const
+
+/** The ids of the operations a runtime serves to clients; the adapter seams stay in-process. */
+export const computeClientOperationIds: ReadonlyArray<string> = clientOperations.map(operation => operation.id)

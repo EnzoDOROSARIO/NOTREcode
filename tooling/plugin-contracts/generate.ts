@@ -1,0 +1,200 @@
+import { Effect, FileSystem, Path, Schema } from 'effect'
+
+/**
+ * The contract table `mao ops` lists, generated from the packages a build ships.
+ *
+ * `apps/cli/src/registry.ts` named 38 plugin contract modules in one hand-written list of static imports, so every `mao`
+ * command paid for the whole table and a distribution could not change it. This generator writes the same table as data:
+ * one lazy row per module, so listing an operation imports the module that holds it and a command that never lists one
+ * imports nothing.
+ *
+ * Three things decide a row:
+ *
+ * 1. `packages/runtime/distribution.json` must ship the package: a build that leaves a plugin out cannot list its
+ *    operations.
+ * 2. `apps/cli/package.json` must declare it: a row is an import, and an import of a package the CLI does not depend on
+ *    fails at run time with `ERR_MODULE_NOT_FOUND` (51 of the shipped packages are in that state until the CLI stops
+ *    declaring its plugins one by one).
+ * 3. The module must export the operations the row reads, as an array or one by one.
+ *
+ * Membership is the one thing this file still states by hand, and deliberately: `mao ops list` shows the operations a
+ * person may call, and that set is a product decision, not a property of the manifest. The CLI's 366 ids are exactly the
+ * ones `registry.ts` listed; the 27 operations whose arrays it never listed (`artifacts.*`, `compute.adapter.*`,
+ * `web.*`) stay out until the owner answers whether `mao ops` should offer them.
+ */
+
+/** The file this generator owns. `regen` writes it; nobody edits it. */
+export const contractLoadersFile = 'apps/cli/src/contract-loaders.gen.ts'
+
+/** One module whose operations `mao ops` lists, in the order the kernel arranges them. */
+export interface ContractModule {
+  /** The plugin package the row imports, as `packages/runtime/distribution.json` names it. */
+  readonly package: string
+  /** The package subpath: `contracts`, or the module a plugin keeps its operations in (`context`, `modes`). */
+  readonly subpath: string
+  /** The array export the row reads: `operations` unless the plugin names its list something else. */
+  readonly array?: string
+  /** The exports a row wraps instead of an array: a module publishing its operations one by one. */
+  readonly values?: ReadonlyArray<string>
+}
+
+/** The contract modules the CLI lists, in the order `apps/cli/src/registry.ts` used to register them. */
+export const contractModules: ReadonlyArray<ContractModule> = [
+  { package: '@maocode/config', subpath: 'contracts' },
+  { package: '@maocode/threads', subpath: 'contracts' },
+  { package: '@maocode/spaces', subpath: 'contracts' },
+  { package: '@maocode/runs', subpath: 'contracts' },
+  { package: '@maocode/observability', subpath: 'contracts' },
+  { package: '@maocode/activity', subpath: 'contracts', values: ['activityList'] },
+  { package: '@maocode/budgets', subpath: 'contracts' },
+  { package: '@maocode/models', subpath: 'contracts' },
+  { package: '@maocode/tools-core', subpath: 'contracts', array: 'toolOperations' },
+  { package: '@maocode/tools-core', subpath: 'contracts', array: 'approvalOperations' },
+  { package: '@maocode/instructions', subpath: 'contracts' },
+  { package: '@maocode/memory', subpath: 'contracts' },
+  { package: '@maocode/relay', subpath: 'contracts' },
+  { package: '@maocode/pairing', subpath: 'contracts' },
+  { package: '@maocode/assist', subpath: 'contracts' },
+  { package: '@maocode/workspace-jj', subpath: 'contracts', array: 'workspaceOperations' },
+  { package: '@maocode/integration-queue', subpath: 'contracts' },
+  { package: '@maocode/inbox', subpath: 'contracts' },
+  { package: '@maocode/drafts', subpath: 'contracts' },
+  { package: '@maocode/drop', subpath: 'contracts' },
+  { package: '@maocode/mcp', subpath: 'contracts' },
+  { package: '@maocode/checkpoints', subpath: 'contracts', array: 'checkpointOperations' },
+  { package: '@maocode/processes', subpath: 'contracts', array: 'processOperations' },
+  { package: '@maocode/plugin-manager', subpath: 'contracts' },
+  { package: '@maocode/portals', subpath: 'contracts' },
+  { package: '@maocode/code-intel', subpath: 'contracts', array: 'codeIntelOperations' },
+  { package: '@maocode/agent-loop', subpath: 'contracts' },
+  { package: '@maocode/agent-loop', subpath: 'context' },
+  { package: '@maocode/agent-loop', subpath: 'modes' },
+  { package: '@maocode/federation', subpath: 'contracts' },
+  { package: '@maocode/fleet', subpath: 'contracts' },
+  { package: '@maocode/compute', subpath: 'contracts', array: 'clientOperations' },
+  { package: '@maocode/compute-microvm', subpath: 'contracts' },
+  { package: '@maocode/watchtower', subpath: 'contracts', array: 'watchtowerOperations' },
+  { package: '@maocode/webmcp', subpath: 'contracts' },
+  { package: '@maocode/sessions', subpath: 'contracts' },
+  { package: '@maocode/sessions', subpath: 'settings-contracts' },
+  { package: '@maocode/triggers', subpath: 'contracts' },
+  { package: '@maocode/delegation', subpath: 'contracts' },
+  { package: '@maocode/handoff', subpath: 'contracts' },
+  { package: '@maocode/reviews', subpath: 'contracts', array: 'reviewOperations' },
+  { package: '@maocode/reviews', subpath: 'contracts', array: 'envelopeOperations' },
+  { package: '@maocode/skills', subpath: 'contracts' },
+  { package: '@maocode/prompt-stash', subpath: 'contracts' },
+]
+
+/** A row's operations: the array it reads, or the exports it wraps. */
+const picked = (module: ContractModule) =>
+  module.values === undefined ? `module.${module.array ?? 'operations'}` : `[${module.values.map(name => `module.${name}`).join(', ')}]`
+
+const header = '// Generated by node tooling/plugin-contracts/main.ts. Do not edit.\n'
+
+/** The generated file's text: one lazy row per module, then the type that keeps a row honest. */
+export const renderContractLoaders = (modules: ReadonlyArray<ContractModule>): string =>
+  [
+    header,
+    "import type { AnyOperation } from '@maocode/kernel'",
+    '',
+    '/**',
+    ' * One contract module `mao ops` lists, and the import that reads it. The import is the row: V8 compiles a chunk only',
+    ' * when a registry command asks for it, so `mao threads list` never reads a plugin contract module it has no use for.',
+    ' */',
+    'export interface ContractRow {',
+    '  /** The plugin package the row reads: one `packages/runtime/distribution.json` ships and `apps/cli` declares. */',
+    '  readonly package: string',
+    '  /** The operations of that module, imported on first use. */',
+    '  readonly operations: () => Promise<ReadonlyArray<AnyOperation>>',
+    '}',
+    '',
+    "/** Every contract module `mao ops` lists; the runtime's own operations are added beside these (`contracts.ts`). */",
+    'export const contractRows: ReadonlyArray<ContractRow> = [',
+    ...modules.map(
+      module => `  { package: '${module.package}', operations: () => import('${module.package}/${module.subpath}').then(module => ${picked(module)}) },`,
+    ),
+    ']',
+    '',
+  ].join('\n')
+
+const Distribution = Schema.Struct({ packages: Schema.Array(Schema.String) })
+const Manifest = Schema.Struct({
+  name: Schema.String,
+  exports: Schema.optionalKey(Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Json)])),
+  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+})
+
+/** An export subpath's target source file, or nothing when the manifest does not state one. */
+const targetOf = (manifest: typeof Manifest.Type, subpath: string): string | undefined => {
+  if (manifest.exports === undefined || typeof manifest.exports === 'string') return undefined
+  const target = manifest.exports[`./${subpath}`]
+  return typeof target === 'string' ? target : undefined
+}
+
+/** A row the tree cannot carry: the generator refuses to write a table whose import would fail or read nothing. */
+class ContractRowRejected extends Schema.TaggedError<ContractRowRejected>()('ContractRowRejected', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * Refuses the rows the tree at `root` cannot carry: a package `packages/runtime/distribution.json` does not ship, one
+ * `apps/cli` does not declare, a subpath the package does not export, or an export the module does not have.
+ */
+export const validateContractModules = Effect.fn('plugin contracts validate')(function* (root: string, modules: ReadonlyArray<ContractModule>) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const distribution = yield* fs
+    .readFileString(path.join(root, 'packages/runtime/distribution.json'))
+    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Distribution))))
+  const shipped = new Set(distribution.packages)
+  const cli = yield* fs
+    .readFileString(path.join(root, 'apps/cli/package.json'))
+    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))))
+  const declared = new Set(Object.keys(cli.dependencies ?? {}))
+  const plugins = path.join(root, 'plugins')
+  const directories = yield* fs.readDirectory(plugins)
+  const manifests = yield* Effect.forEach(directories, directory =>
+    Effect.gen(function* () {
+      const file = path.join(plugins, directory, 'package.json')
+      if (!(yield* fs.exists(file))) return undefined
+      return { directory, manifest: yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest)))) }
+    }),
+  )
+  const byName = new Map(manifests.filter(entry => entry !== undefined).map(entry => [entry.manifest.name, entry]))
+  for (const module of modules) {
+    if (!shipped.has(module.package))
+      return yield* new ContractRowRejected({
+        message: `tooling/plugin-contracts lists ${module.package}, which packages/runtime/distribution.json does not ship`,
+        hint: `Add ${module.package} to the manifest's \`packages\`, or drop its row from tooling/plugin-contracts/generate.ts.`,
+      })
+    if (!declared.has(module.package))
+      return yield* new ContractRowRejected({
+        message: `tooling/plugin-contracts lists ${module.package}, which apps/cli/package.json does not declare`,
+        hint: 'Declare the dependency in apps/cli/package.json, or drop the row from tooling/plugin-contracts/generate.ts.',
+      })
+    const plugin = byName.get(module.package)
+    if (plugin === undefined)
+      return yield* new ContractRowRejected({
+        message: `tooling/plugin-contracts lists ${module.package}, which no plugins/* manifest names`,
+        hint: 'A contract row reads a plugin package: name a package under plugins/, or drop the row.',
+      })
+    const target = targetOf(plugin.manifest, module.subpath)
+    if (target === undefined)
+      return yield* new ContractRowRejected({
+        message: `${module.package} does not export ./${module.subpath}, which a contract row reads`,
+        hint: `Export ./${module.subpath} from ${module.package}'s package.json, or drop the row.`,
+      })
+    const source = yield* fs.readFileString(path.join(plugins, plugin.directory, target))
+    for (const name of module.values ?? [module.array ?? 'operations'])
+      if (!source.includes(`export const ${name} `))
+        return yield* new ContractRowRejected({
+          message: `${module.package}/${module.subpath} does not export \`${name}\`, which a contract row reads`,
+          hint: `Export \`${name}\` from ${target}, or name the export the row reads in tooling/plugin-contracts/generate.ts.`,
+        })
+  }
+})
+
+/** The generated file's text for the tree at `root`, or a failure naming the row that cannot be written. */
+export const contractLoadersOf = (root: string) => Effect.map(validateContractModules(root, contractModules), () => renderContractLoaders(contractModules))

@@ -82,3 +82,6 @@ export const agentContext = defineOperation({
   output: ContextReport,
   error: Schema.Union([AgentNotFound, AgentModelMissing, AgentLoopFailure, ...ThreadErrors]),
 })
+
+/** The context operations a CLI may call, in one list: what `mao ops list` shows for this module. */
+export const operations = [agentContext] as const

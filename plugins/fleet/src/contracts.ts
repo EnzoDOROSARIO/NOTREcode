@@ -335,3 +335,6 @@ export const fleetExec = defineOperation({
   output: FleetExecEvent,
   error: FleetError,
 })
+
+/** The fleet operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
+export const operations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun] as const
