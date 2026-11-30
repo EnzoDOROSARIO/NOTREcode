@@ -70,7 +70,8 @@ export const spawnPty = (options: {
     const cli = `${import.meta.dirname}/../src/main.ts`
     const line = `echo $$ > ${quote(options.pidFile)}; exec ${quote(node)} ${quote(cli)} ${options.args.map(quote).join(' ')}`
     const handle = yield* spawner.spawn(
-      ChildProcess.make('python3', ['-c', ptyRunner, line], {
+      // -B: macOS python caches bytecode under $HOME/Library, which would write into a home a test proves untouched.
+      ChildProcess.make('python3', ['-B', '-c', ptyRunner, line], {
         cwd: options.cwd,
         // The real spawner keeps a terminal's environment: a pty test needs the scratch home and the model file.
         env: options.env,
