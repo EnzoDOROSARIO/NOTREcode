@@ -58,3 +58,43 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
 
 /** Whether the sheet already names a binding the shell hands it, in the shell's `Mod+K` grammar. */
 export const listsBinding = (binding: string): boolean => shortcutGroups.some(group => group.shortcuts.some(shortcut => shortcut.keys.join('+') === binding))
+
+/** One row the sheet may not ship: a scope that binds a key twice, or a row naming a command the page does not register. */
+export interface ShortcutClash {
+  /** The group whose scope the row sits in: a scope is what a key is unique within. */
+  readonly group: string
+  /** The key, in the shell's grammar. */
+  readonly keys: string
+  /** The whole finding in one line: it names every row involved and the one thing to change. */
+  readonly message: string
+}
+
+const key = (shortcut: Shortcut): string => shortcut.keys.join('+')
+
+/**
+ * What is wrong with a sheet's rows, given the command ids the page registers: two rows in one scope sharing a key, or a
+ * row naming an id no command has. Empty is the only value the real list may have (`test/shortcuts-commands.test.ts`).
+ */
+export const shortcutClashes = (groups: ReadonlyArray<ShortcutGroup>, registered: ReadonlySet<string>): ReadonlyArray<ShortcutClash> => {
+  const findings: Array<ShortcutClash> = []
+  for (const group of groups) {
+    const byKey = new Map<string, Array<Shortcut>>()
+    for (const shortcut of group.shortcuts) byKey.set(key(shortcut), [...(byKey.get(key(shortcut)) ?? []), shortcut])
+    for (const [binding, shortcuts] of byKey)
+      if (shortcuts.length > 1)
+        findings.push({
+          group: group.title,
+          keys: binding,
+          message: `${group.title} binds ${binding} ${shortcuts.length} times (${shortcuts.map(shortcut => shortcut.action).join('; ')}). Give each row its own key.`,
+        })
+    for (const shortcut of group.shortcuts)
+      for (const command of shortcut.commands)
+        if (!registered.has(command))
+          findings.push({
+            group: group.title,
+            keys: key(shortcut),
+            message: `${group.title} ${key(shortcut)} (${shortcut.action}) names the command ${command}, which the page does not register. Name an id the controller declares, or none when the key acts inside the field.`,
+          })
+  }
+  return findings
+}
