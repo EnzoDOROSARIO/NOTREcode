@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import { Effect } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { type Check, type CheckResult, CheckFailure, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
 
@@ -27,6 +27,15 @@ export interface SmokeRun {
  */
 export type Judgement = { readonly ok: true; readonly result: CheckResult } | { readonly ok: false; readonly failure: CheckFailure }
 
+/** The `Finish.usage` of one call, as `plugins/models/smoke-cache.ts` prints it: a `TokenUsage`, all four counts. */
+const CallUsage = Schema.Struct({
+  inputTokens: Schema.Number,
+  outputTokens: Schema.Number,
+  cachedTokens: Schema.Number,
+  cacheWriteTokens: Schema.Number,
+})
+type CallUsage = typeof CallUsage.Type
+
 const better = (detail: string, evidence: string): Judgement => ({ ok: true, result: Checks.passed(detail, evidence) })
 const worse = (message: string, evidence?: string): Judgement => ({
   ok: false,
@@ -49,6 +58,42 @@ export class ModelSmoke {
     const estimated = Number(line[1])
     const measured = Number(line[2])
     return { estimated, measured, ratio: estimated === 0 ? Number.POSITIVE_INFINITY : measured / estimated }
+  }
+
+  /** Every `usage call <n>:` line the cache smoke printed, in order: what each call reported it consumed. */
+  static cacheCalls(stdout: string): ReadonlyArray<CallUsage> {
+    const calls: Array<CallUsage> = []
+    for (const line of stdout.matchAll(/^usage call (\d+): (\{.*\})$/gm)) {
+      const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(CallUsage))(line[2])
+      if (Option.isSome(decoded)) calls.push(decoded.value)
+    }
+    return calls
+  }
+
+  /**
+   * plans/17 CX1/CX2: the same ≥ 2 048-token prefix sent twice must be served from the provider's cache the second
+   * time. Anthropic writes the breakpoints the provider marks and DeepSeek caches automatically, so both only have to
+   * show the hit: a cached count above zero on the second call.
+   */
+  static cache(run: SmokeRun): Judgement {
+    const quote = Checks.quote(run.stdout, 4)
+    if (run.exitCode !== 0)
+      return worse(
+        `${run.model} cache smoke exited ${run.exitCode}`,
+        `${Checks.tail(run.stdout, run.stderr)}\n→ run: SMOKE_MODEL=${run.model} node plugins/models/smoke-cache.ts`,
+      )
+    const calls = ModelSmoke.cacheCalls(run.stdout)
+    const second = calls[1]
+    if (second === undefined) return worse(`the cache smoke printed usage for one call, not two: both calls have to report usage to compare them`, quote)
+    if (second.cachedTokens === 0)
+      return worse(
+        `the second identical prompt read nothing from the cache (cachedTokens 0 of ${second.inputTokens} input tokens): the provider did not serve the prefix back`,
+        quote,
+      )
+    return better(
+      `${run.model} read ${second.cachedTokens} of the second call's ${second.inputTokens} prompt tokens from its cache (first call: ${calls[0]?.cachedTokens ?? 0})`,
+      quote,
+    )
   }
 
   static turn(run: SmokeRun): Judgement {
@@ -107,6 +152,30 @@ const providerSmoke = (options: ProviderSmokeOptions): Check => ({
     }),
 })
 
+/**
+ * plans/17 CX1/CX2: one ≥ 2 048-token prefix sent twice, so the second call's `cachedTokens` proves the provider served
+ * it from its cache. `plugins/models/smoke-cache.ts` prints both finishes' usage; a few cents per run.
+ */
+const providerCacheSmoke = (options: ProviderSmokeOptions): Check => ({
+  id: options.id,
+  title: options.title,
+  cost: 'tokens',
+  ledger: options.ledger,
+  requires: { env: [options.keyEnv], note: `needs a real ${options.keyEnv} (two cheap calls over one long prefix)` },
+  run: context =>
+    Effect.gen(function* () {
+      const result = yield* Commands.run({
+        command: (yield* Host).execPath,
+        args: ['plugins/models/smoke-cache.ts'],
+        cwd: context.repoRoot,
+        env: { SMOKE_MODEL: options.model },
+        timeoutMs: 180_000,
+      })
+      const judged = ModelSmoke.cache({ model: options.model, exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr })
+      return judged.ok ? judged.result : yield* Effect.fail(judged.failure)
+    }),
+})
+
 const deepseekFlashOptions: ProviderSmokeOptions = {
   id: 'models/deepseek-flash',
   title: 'A real DeepSeek flash turn streams parts, a tool call and usage',
@@ -130,6 +199,29 @@ const anthropicHaikuOptions: ProviderSmokeOptions = {
  */
 export const providerSmokes: ReadonlyArray<ProviderSmokeOptions> = [deepseekFlashOptions, anthropicHaikuOptions]
 
+const deepseekCacheOptions: ProviderSmokeOptions = {
+  id: 'models/deepseek-cache',
+  title: 'DeepSeek serves a repeated 2 048-token prefix from its automatic cache',
+  model: 'deepseek/deepseek-flash',
+  keyEnv: 'DEEPSEEK_API_KEY',
+  ledger: 'CX1',
+}
+
+const anthropicCacheOptions: ProviderSmokeOptions = {
+  id: 'models/anthropic-cache',
+  title: 'Anthropic serves the cache breakpoints’ prefix back on the second identical call',
+  model: 'anthropic/claude-haiku-4-5',
+  keyEnv: 'ANTHROPIC_API_KEY',
+  ledger: 'CX2',
+}
+
+/** The cache smokes, as data, for the same keyless catalog check the turn smokes get. */
+export const cacheSmokes: ReadonlyArray<ProviderSmokeOptions> = [deepseekCacheOptions, anthropicCacheOptions]
+
 export const deepseekFlash = providerSmoke(deepseekFlashOptions)
 
 export const anthropicHaiku = providerSmoke(anthropicHaikuOptions)
+
+export const deepseekCache = providerCacheSmoke(deepseekCacheOptions)
+
+export const anthropicCache = providerCacheSmoke(anthropicCacheOptions)

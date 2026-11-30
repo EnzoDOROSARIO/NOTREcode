@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { describe, expect, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { ModelSmoke, providerSmokes } from '../src/checks/models.ts'
+import { anthropicCache, anthropicHaiku, cacheSmokes, deepseekCache, deepseekFlash, ModelSmoke, providerSmokes } from '../src/checks/models.ts'
 
 /**
  * plans/17 M1: `models/deepseek-flash` asked `api.deepseek.com` for `deepseek/deepseek-v4.1-flash`, a gateway name that
@@ -18,6 +18,25 @@ const repoRoot = Effect.map(Path.Path, path => path.resolve(import.meta.dirname,
 /** The `name:` of every `CatalogEntry` in a provider's source: the model names that provider actually serves. */
 const catalogNames = (source: string): ReadonlyArray<string> => [...source.matchAll(/\bname: '([^']+)'/g)].map(match => match[1]!)
 
+/** The four checks this file guards, with the plans/17 row each one closes. */
+const checks = [
+  { check: deepseekFlash, ledger: 'M1' },
+  { check: anthropicHaiku, ledger: 'M2' },
+  { check: deepseekCache, ledger: 'CX1' },
+  { check: anthropicCache, ledger: 'CX2' },
+] as const
+
+describe('the models periodic checks', () => {
+  it('closes one plans/17 row each, spends tokens, and asks for a key before it runs', () => {
+    for (const { check, ledger } of checks) {
+      expect(check.ledger, check.id).toBe(ledger)
+      expect(check.cost, check.id).toBe('tokens')
+      expect(check.requires.env, check.id).toHaveLength(1)
+      expect(check.requires.note, check.id).toContain(check.requires.env?.[0] ?? 'no key named')
+    }
+  })
+})
+
 describe('the models periodic checks name a model their provider serves', () => {
   it.effect('finds every smoke model in its own provider catalog', () =>
     Effect.gen(function* () {
@@ -25,7 +44,7 @@ describe('the models periodic checks name a model their provider serves', () => 
       const path = yield* Path.Path
       const root = yield* repoRoot
 
-      for (const smoke of providerSmokes) {
+      for (const smoke of [...providerSmokes, ...cacheSmokes]) {
         const [provider, ...rest] = smoke.model.split('/')
         const source = yield* fs.readFileString(path.join(root, 'plugins/models/src', `${provider}.ts`))
         // The prefixed id the check sends against the provider's own, unprefixed catalog row.
@@ -100,5 +119,42 @@ describe('a provider smoke turn', () => {
     expect(judged.ok).toBe(false)
     if (judged.ok) return
     expect(judged.failure.message).toContain('exited 1')
+  })
+})
+
+/** One `usage call <n>:` line as `plugins/models/smoke-cache.ts` prints it: the Finish usage of that call. */
+const cached = (call: number, inputTokens: number, cachedTokens: number) =>
+  `usage call ${call}: {"inputTokens":${inputTokens},"outputTokens":3,"cachedTokens":${cachedTokens},"cacheWriteTokens":0}`
+const cacheOutput = (first: string, second: string) => ['→ deepseek/deepseek-flash ×2', first, second].join('\n')
+
+describe('a provider cache smoke', () => {
+  it('passes a second identical prompt that read part of its prefix back from the cache', () => {
+    const judged = ModelSmoke.cache({ ...clean, stdout: cacheOutput(cached(1, 2_604, 0), cached(2, 2_604, 2_560)) })
+    expect(judged.ok).toBe(true)
+    if (!judged.ok) return
+    expect(judged.result.status).toBe('passed')
+    expect(judged.result.detail).toContain('2560')
+  })
+
+  it('fails a second call that read nothing from the cache, naming both counts', () => {
+    const judged = ModelSmoke.cache({ ...clean, stdout: cacheOutput(cached(1, 2_604, 0), cached(2, 2_604, 0)) })
+    expect(judged.ok).toBe(false)
+    if (judged.ok) return
+    expect(judged.failure.message).toContain('2604')
+    expect(judged.failure.message).toContain('cachedTokens 0')
+  })
+
+  it('fails a run that printed usage for one call, so a missing second call is never read as a cache hit', () => {
+    const judged = ModelSmoke.cache({ ...clean, stdout: cacheOutput(cached(1, 2_604, 0), '') })
+    expect(judged.ok).toBe(false)
+    if (judged.ok) return
+    expect(judged.failure.message).toContain('one')
+  })
+
+  it('fails a non-zero exit before reading the usage lines', () => {
+    const judged = ModelSmoke.cache({ ...clean, exitCode: 2, stderr: 'Anthropic rejected the key', stdout: '' })
+    expect(judged.ok).toBe(false)
+    if (judged.ok) return
+    expect(judged.failure.message).toContain('exited 2')
   })
 })
