@@ -13,7 +13,8 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
     "./ui/others": "./src/ui/others.ts",
-    "./ui/runs": "./src/ui/runs.ts"
+    "./ui/runs": "./src/ui/runs.ts",
+    "./tui/runs": "./src/tui/runs.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -53,6 +54,21 @@
         "capabilities": [],
         "json": "ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}",
         "complete": "thread"
+      }
+    ],
+    "tui": [
+      {
+        "screen": "runs",
+        "title": "Runs",
+        "slash": "runs",
+        "module": "./tui/runs",
+        "operations": [
+          "runs.list",
+          "runs.timeline",
+          "runs.pause",
+          "runs.resume",
+          "runs.cancel"
+        ]
       }
     ]
   }
