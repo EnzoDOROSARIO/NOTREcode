@@ -1,5 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 
 /**
@@ -11,8 +11,8 @@ import { Digest, SecureRandom, Signature } from 'effect/crypto'
  * The seam is the operations' ids, never the cache package: `cache.get` is called through the kernel like any other
  * caller would, so a queue wired before, after or without `@maocode/cache` loaded still compiles and runs — a kernel
  * without it simply runs every check. The trust rules are `tooling/cache`'s, restated here because a gate may not
- * import a tool: an entry counts only when a key listed in `trusted-keys.json` signed exactly its bytes, the key is the
- * one this stack and check derive, and the entry says it passed.
+ * import a tool: an entry counts only when a key listed in the project's `tooling/cache/trusted-keys.json` signed
+ * exactly its bytes, the key is the one this stack and check derive, and the entry says it passed.
  */
 
 /** Bumped whenever the key's shape changes, so a key written by an older queue never matches a newer one. */
@@ -50,7 +50,30 @@ const signedBytes = (entry: PassEntry) =>
 
 /** One key `trusted-keys.json` (or a test) enrols: the name inside the signed bytes and the base64 public half. */
 const TrustedPassKey = Schema.Struct({ name: Schema.String, publicKey: Schema.String })
-type TrustedPassKey = typeof TrustedPassKey.Type
+export type TrustedPassKey = typeof TrustedPassKey.Type
+
+/** `tooling/cache/trusted-keys.json`: the keys a project enrols, reviewed like code in the project they belong to. */
+const TrustedKeysDocument = Schema.Struct({ keys: Schema.Array(TrustedPassKey) })
+const decodeTrustedKeys = Schema.decodeUnknownOption(Schema.fromJsonString(TrustedKeysDocument))
+
+/** Where a project enrols the keys whose passes its gate accepts, relative to the project root. */
+const trustedPassKeysFile = 'tooling/cache/trusted-keys.json'
+
+/**
+ * The keys the project at `project` enrols, or none: no file, one that does not decode, or a process with no filesystem
+ * all mean no pass counts, so the gate runs every check. A read never fails a landing, which is why the answer is a list
+ * and not an error.
+ */
+export const readTrustedPassKeys = (project: string): Effect.Effect<ReadonlyArray<TrustedPassKey>> =>
+  Effect.gen(function* () {
+    const [files, path] = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
+    if (Option.isNone(files) || Option.isNone(path) || project.trim().length === 0) return []
+    const text = yield* files.value.readFileString(path.value.join(project, trustedPassKeysFile)).pipe(Effect.option)
+    return Option.match(text, {
+      onNone: () => [],
+      onSome: content => Option.match(decodeTrustedKeys(content), { onNone: () => [], onSome: document => document.keys }),
+    })
+  })
 
 /** One stored entry as `cache.get` answers it: the body byte for byte, because a signature covers those bytes. */
 const StoredEntry = Schema.Struct({ key: Schema.String, body: Schema.String, storedAt: Schema.Number })
@@ -85,8 +108,10 @@ export class CacheConsultUnavailable extends Schema.TaggedError<CacheConsultUnav
 export interface CacheConsultInput {
   readonly kernel: KernelShape
   /**
-   * The stacked tree the batch is about to gate: its content id, so the same bytes answer the same way on every machine.
-   * Git's `git rev-parse <commit>^{tree}` or jj's tree id both serve; an empty one means the caller has no tree to ask about.
+   * The stacked tree the batch is about to gate: an id that moves with its content, so a pass answers only for bytes it
+   * ran on. `workspaces.stack` reports the tip's commit (`topCommit`) and no tree id, so the queue passes that: narrower
+   * than a tree id (a commit also hashes its parents and its dates), which costs hits and never serves a wrong one. An
+   * empty id means the caller has no tree to ask about.
    */
   readonly treeHash: string
   /** The check ids the gate would run, in declared order. */
