@@ -135,6 +135,9 @@ describe('Portals audit and extend presets', () => {
         .resolve(ExtendPortal, PortalsMessage.Extended({ portal: portalRecord({ id: 'ptl_a', expiresAt: 1_700_003_700_000 }) }))
         .expect(Locator.text('Web dev server now expires 2023-11-14 23:15.'))
         .toExist()
+        // Extending reads the list again: the row's time left comes from the read, never from the answer.
+        .expectExact(LoadPortals)
+        .resolve(LoadPortals, loaded([portal({ id: 'ptl_a', expiresAt: 1_700_003_700_000 })]))
     }),
   )
 
@@ -145,6 +148,8 @@ describe('Portals audit and extend presets', () => {
       s.click(inPortal('ptl_a', button('Extend')))
         .click(inPortal('ptl_a', button('To the maximum (7 d)')))
         .expectExact(ExtendPortal.make({ portal: 'ptl_a', ttlSeconds: 604_800 }))
+        .resolve(ExtendPortal, PortalsMessage.Extended({ portal: portalRecord({ id: 'ptl_a', expiresAt: 1_700_604_900_000 }) }))
+        .resolve(LoadPortals, loaded([portal({ id: 'ptl_a', expiresAt: 1_700_604_900_000 })]))
     }),
   )
 

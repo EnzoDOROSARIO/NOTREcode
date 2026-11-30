@@ -48,10 +48,31 @@ const lifetimes = [
 
 const defaultLifetime = 28_800
 
+/** `3600` reads as `1 h`, `604800` as `7 d`: a lifetime in the words a person gave it. */
+const durationLabel = (seconds: number): string => {
+  if (seconds % 86_400 === 0) return `${seconds / 86_400} d`
+  if (seconds % 3_600 === 0) return `${seconds / 3_600} h`
+  return `${Math.round(seconds / 60)} min`
+}
+
+/** The setting that bounds an extend without an approval: what a preset past it names. */
+const maxTtlKey = 'portals.maxTtlSeconds'
+
+/** The one-press lifetimes the extend confirmation offers, the longest only when this installation said which. */
+const presetsOf = (maxTtlSeconds: number) => [
+  { seconds: 3_600, label: '+1 h' },
+  { seconds: 86_400, label: '+1 day' },
+  ...(maxTtlSeconds > 0 ? [{ seconds: maxTtlSeconds, label: `To the maximum (${durationLabel(maxTtlSeconds)})` }] : []),
+]
+
+/** Past `portals.maxTtlSeconds` an extend is a person's decision, and the panel asks for the setting, not an approval. */
+const pastMaximum = (maxTtlSeconds: number, seconds: number): boolean => maxTtlSeconds > 0 && seconds > maxTtlSeconds
+
 const Port = Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65_535 }))
 
 export const PortalsMessage = UiSchema.TaggedEnum({
-  Loaded: { threadId: Schema.String, portals: Schema.Array(PortalListed), now: Schema.Number },
+  /** `maxTtlSeconds` is `portals.maxTtlSeconds` as the list's read found it; left out when that read could not. */
+  Loaded: { threadId: Schema.String, portals: Schema.Array(PortalListed), now: Schema.Number, maxTtlSeconds: Schema.optionalKey(Schema.Number) },
   /** The processes the form can open on: an empty list with an `error` keeps the port field usable. */
   LoadedProcesses: { processes: Schema.Array(Process), error: Schema.String },
   TypedPort: { value: Schema.String },
@@ -61,6 +82,8 @@ export const PortalsMessage = UiSchema.TaggedEnum({
   ClickedOpen: {},
   Opened: { portal: Portal },
   ClickedExtend: { id: Schema.String },
+  /** A preset in the confirmation: the confirmation is the ask, so this press extends at once. */
+  ClickedExtendTo: { id: Schema.String, ttlSeconds: Schema.Int },
   ClickedClose: { id: Schema.String },
   Cancelled: {},
   Confirmed: {},
@@ -77,7 +100,10 @@ export const PortalsMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 })
 
-/** `portals.list` for the panel's own thread, with the read's clock so the time left is a model value, not a render. */
+/**
+ * `portals.list` for the panel's own thread, with the read's clock so the time left is a model value, not a render, and
+ * `portals.maxTtlSeconds` beside it so an extend preset knows the longest lifetime this installation allows.
+ */
 export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/LoadPortals', {
   args: {},
   success: PortalsMessage,
@@ -88,11 +114,23 @@ export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/
       const client = yield* KernelClient
       const params = yield* IslandParams
       const threadId = params['threadId'] ?? ''
+      /** A run whose config is off reads no maximum: the presets then offer the two fixed lifetimes and no more. */
+      const limit = Effect.promise(() => import('@maocode/config/contracts')).pipe(
+        Effect.flatMap(contracts => client.invoke(contracts.configGet, { key: maxTtlKey })),
+        Effect.map(result => {
+          const value = result.settings[0]?.value
+          return typeof value === 'number' ? value : 0
+        }),
+        Effect.catch(() => Effect.succeed(0)),
+      )
       return () =>
         threadId === ''
           ? Effect.succeed(PortalsMessage.Loaded({ threadId: '', portals: [], now: 0 }))
-          : client.invoke(portalsList, { thread: threadId }).pipe(
-              Effect.flatMap(portals => Effect.map(Clock.currentTimeMillis, now => PortalsMessage.Loaded({ threadId, portals, now }))),
+          : Effect.all(
+              { portals: client.invoke(portalsList, { thread: threadId }), maxTtlSeconds: limit, now: Clock.currentTimeMillis },
+              { concurrency: 'unbounded' },
+            ).pipe(
+              Effect.map(({ portals, maxTtlSeconds, now }) => PortalsMessage.Loaded({ threadId, portals, now, maxTtlSeconds })),
               Effect.match({
                 onSuccess: message => message,
                 onFailure: error => PortalsMessage.Failed({ message: describeError(error) }),
@@ -339,6 +377,8 @@ const PortalsModel = Schema.Struct({
   /** The trail `portals.audit` answered: newest first, a participant and the carrier they came in on, never a ticket. */
   trail: Schema.Array(PortalEvent),
   auditError: Schema.String,
+  /** `portals.maxTtlSeconds`, or `0` when the list's read could not find it: no preset then claims a maximum. */
+  maxTtlSeconds: Schema.Number,
   port: Schema.String,
   process: Schema.String,
   title: Schema.String,
@@ -519,11 +559,33 @@ const extendConfirmView = PortalsDef.fragment((h, model: PortalsModel, row: Port
           .attr('data-action', 'confirm')
           .class(buttonClasses.primarySm)
           .children(`Extend ${lifetimeOf(model.lifetime)}`),
+        // The presets are the same ask answered at once: a person pressed Extend, and these say how far.
+        ...presetsOf(model.maxTtlSeconds).map(preset =>
+          Button(h, {
+            props: { type: 'button', disabled: model.busy || pastMaximum(model.maxTtlSeconds, preset.seconds) },
+            onPress: PortalsMessage.ClickedExtendTo({ id: row.id, ttlSeconds: preset.seconds }),
+          })
+            .attr('data-portal-preset', String(preset.seconds))
+            .class(buttonClasses.secondarySm)
+            .children(preset.label),
+        ),
         Button(h, { props: { type: 'button' }, onPress: PortalsMessage.Cancelled() })
           .attr('data-action', 'cancel')
           .class(buttonClasses.secondarySm)
           .children('Cancel'),
       ),
+      // A preset past the maximum is not a refusal the panel can make for the plugin: it names the setting instead.
+      ...presetsOf(model.maxTtlSeconds)
+        .filter(preset => pastMaximum(model.maxTtlSeconds, preset.seconds))
+        .map(preset =>
+          h.p
+            .key(`limit-${String(preset.seconds)}`)
+            .attr('data-portal-limit', String(preset.seconds))
+            .class(settingsNote)
+            .children(
+              `${preset.label} is past portals.maxTtlSeconds (${durationLabel(model.maxTtlSeconds)}): raise it with \`mao config set ${maxTtlKey} <seconds>\` to extend that far.`,
+            ),
+        ),
     ),
 )
 
@@ -628,6 +690,7 @@ export const PortalsNoDeps = PortalsDef.make({
       tab: 'portals',
       trail: [],
       auditError: '',
+      maxTtlSeconds: 0,
       port: '',
       process: '',
       title: '',
@@ -639,7 +702,11 @@ export const PortalsNoDeps = PortalsDef.make({
       busy: false,
     }).run(LoadPortals.make(), LoadProcesses.make()),
   update: {
-    Loaded: ($, { threadId, portals, now }) => $.evolve({ threadId, portals, now, busy: false, error: '' }),
+    Loaded: ($, { threadId, portals, now, maxTtlSeconds }) => {
+      const read = { threadId, portals, now, busy: false, error: '' }
+      // The 30 second tick reads the list alone and leaves the maximum the last full read found in place.
+      return $.evolve(maxTtlSeconds === undefined ? read : { ...read, maxTtlSeconds })
+    },
     LoadedProcesses: ($, { processes, error }) => $.evolve({ processes, processesError: error }),
     SelectedTab: ($, { tab }) => (tab === 'audit' ? $.evolve({ tab, auditError: '' }).run(LoadAudit.make()) : $.evolve({ tab })),
     LoadedAudit: ($, { events }) => $.evolve({ trail: events, auditError: '' }),
@@ -661,6 +728,7 @@ export const PortalsNoDeps = PortalsDef.make({
         notice: `Opened 127.0.0.1:${portal.port} · ${portal.title}.`,
       }).run(LoadPortals.make()),
     ClickedExtend: ($, { id }) => $.evolve({ pending: `extend:${id}`, notice: '', error: '' }),
+    ClickedExtendTo: ($, { id, ttlSeconds }) => $.evolve({ pending: '', busy: true, notice: '', error: '' }).run(ExtendPortal.make({ portal: id, ttlSeconds })),
     ClickedClose: ($, { id }) => $.evolve({ pending: `close:${id}`, notice: '', error: '' }),
     Cancelled: $ => $.evolve({ pending: '' }),
     Confirmed: $ => {
