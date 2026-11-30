@@ -35,7 +35,6 @@ const coreCommands = {
   'serve-restart.ts':
     'keep: the managed-service restart an update owes is a module the update path calls, not a command (`mao serve install` keeps its own beside it)',
   'serve.ts': 'keep: `mao serve` entry',
-  'servers.ts': 'moves to plugins/server-clients (plugin-first-cli server-clients batch)',
   'setup-bridge-assets.ts': 'keep: the setup app embedded in the release binary is read before plugin loading',
   'setup-bridge.ts': 'keep: the loopback session guard for `mao setup --web` runs before any plugin loads',
   'setup-web.ts': 'keep: web setup runs before plugin loading',
