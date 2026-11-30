@@ -32,7 +32,3 @@ export const LanSettings = {
   /** Whether the reach lists internal IPv6 addresses too. */
   hostnamesOf: (options: LanOptions): boolean => options.hostnames ?? true,
 }
-
-export const bindAddressOf = LanSettings.bindAddressOf
-export const dialTimeoutOf = LanSettings.dialTimeoutOf
-export const hostnamesOf = LanSettings.hostnamesOf

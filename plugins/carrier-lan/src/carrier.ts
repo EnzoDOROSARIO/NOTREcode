@@ -8,7 +8,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Socket } from 'effect/socket'
 import { openBytes, type SocketBytes } from './bytes.ts'
-import { bindAddressOf, dialTimeoutOf, hostnamesOf, type LanOptions } from './config.ts'
+import { LanSettings, type LanOptions } from './config.ts'
 import { frameRecord, framedLength, headerBytes, maxRecordBytes } from './framing.ts'
 import { Challenge, prefacePayload, Proof } from './preface.ts'
 
@@ -166,14 +166,14 @@ const reachAddresses = LanReaches.addressesOf
 
 /** Everything the listener's socket server needs that does not depend on a per-call input. */
 const bound = (options: LanOptions) => {
-  const bindAddr = bindAddressOf(options)
+  const bindAddr = LanSettings.bindAddressOf(options)
   const at = bindAddr.lastIndexOf(':')
   return {
     bindAddr,
     host: bindAddr.slice(0, at) || '0.0.0.0',
     port: Number(bindAddr.slice(at + 1)),
-    timeout: dialTimeoutOf(options),
-    hostnames: hostnamesOf(options),
+    timeout: LanSettings.dialTimeoutOf(options),
+    hostnames: LanSettings.hostnamesOf(options),
   }
 }
 
