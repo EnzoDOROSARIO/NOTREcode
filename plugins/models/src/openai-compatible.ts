@@ -1,5 +1,5 @@
-import { Effect } from 'effect'
-import { HttpClient, HttpClientRequest } from 'effect/http'
+import { Effect, Option, Schema, Stream } from 'effect'
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import type { ReasoningEffort } from './contracts.ts'
 import { type CatalogEntry, defineProvider } from './provider.ts'
 
@@ -24,6 +24,78 @@ const reasoningConfig = (style: CompatibleOptions['reasoning'], effort: Reasonin
   return { reasoning_effort: effort }
 }
 
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+type JsonObject = typeof JsonObject.Type
+
+/** The two fields DeepSeek adds to OpenAI's usage, as the server sends them. */
+const DeepSeekUsage = Schema.Struct({
+  prompt_cache_hit_tokens: Schema.optionalKey(Schema.Number),
+  prompt_tokens_details: Schema.optionalKey(JsonObject),
+})
+
+const decodeJsonObject = Schema.decodeUnknownOption(JsonObject)
+const decodeDeepSeekUsage = Schema.decodeUnknownOption(DeepSeekUsage)
+
+/**
+ * DeepSeek counts the prompt tokens it served from its cache in `prompt_cache_hit_tokens` (and the rest in
+ * `prompt_cache_miss_tokens`), where OpenAI puts them in `prompt_tokens_details.cached_tokens`
+ * (https://api-docs.deepseek.com/guides/kv_cache). The compat SDK reads only the OpenAI field, so a DeepSeek turn would
+ * report every prompt token as uncached and `mao context` would show 0 % cached. Copy the count into the OpenAI shape on
+ * the way past. DeepSeek's own number wins when both are present: it is the server that counted.
+ */
+const usageWithCacheRead = (usage: JsonObject): JsonObject => {
+  const counted = Option.getOrUndefined(decodeDeepSeekUsage(usage))
+  const hits = counted?.prompt_cache_hit_tokens
+  if (hits === undefined) return usage
+  const details = counted?.prompt_tokens_details ?? {}
+  return { ...usage, prompt_tokens_details: { ...details, cached_tokens: hits } }
+}
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+/** One chat-completion payload with that rewrite, or `undefined` when it carries no usage to rewrite. */
+const payloadWithCacheRead = (payload: string): JsonObject | undefined => {
+  const completion = Option.getOrUndefined(decodeJsonObject(parseJson(payload)))
+  const usage = completion?.usage === undefined ? undefined : Option.getOrUndefined(decodeJsonObject(completion.usage))
+  if (completion === undefined || usage === undefined) return undefined
+  return { ...completion, usage: usageWithCacheRead(usage) }
+}
+
+/** One line of the body: a `data:` chunk of a stream or the whole of a non-streaming answer, otherwise untouched. */
+const lineWithCacheRead = (line: string): string => {
+  if (!line.includes('prompt_cache_hit_tokens')) return line
+  const bare = line.startsWith('data:') ? line.slice('data:'.length).trim() : line
+  const rewritten = payloadWithCacheRead(bare)
+  return rewritten === undefined ? line : `${line.startsWith('data:') ? 'data: ' : ''}${JSON.stringify(rewritten)}`
+}
+
+/**
+ * The same response with that rewrite applied to its body and every other byte as the server sent it. Backends that
+ * hand over no Web body keep the original response: only a fetch-backed client can be rewritten this way.
+ */
+const withCacheRead = (response: HttpClientResponse.HttpClientResponse): HttpClientResponse.HttpClientResponse => {
+  const web = HttpClientResponse.toWeb(response)
+  if (Option.isNone(web)) return response
+  const headers = new Headers(web.value.headers)
+  // The rewrite changes the body's length, and a reader that trusts a stale one would cut the answer short.
+  headers.delete('content-length')
+  const body = response.stream.pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.map(lineWithCacheRead),
+    Stream.map(line => `${line}\n`),
+    Stream.encodeText,
+    Stream.toReadableStream,
+  )
+  return HttpClientResponse.fromWeb(response.request, new Response(body, { status: response.status, headers }))
+}
+
 /** Any OpenAI-compatible chat-completions server: DeepSeek, OpenRouter, a local llama.cpp or vLLM. */
 export const openAiCompatibleProvider = (options: CompatibleOptions) =>
   defineProvider({
@@ -40,9 +112,11 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
         const client = yield* OpenAiClient.make({
           apiKey: call.apiKey,
           apiUrl: call.account?.baseUrl ?? options.baseUrl,
-          ...(headers === undefined
-            ? {}
-            : { transformClient: (inner: HttpClient.HttpClient) => HttpClient.mapRequest(inner, HttpClientRequest.setHeaders(headers)) }),
+          transformClient: (inner: HttpClient.HttpClient) =>
+            HttpClient.transformResponse(
+              headers === undefined ? inner : HttpClient.mapRequest(inner, HttpClientRequest.setHeaders(headers)),
+              Effect.map(withCacheRead),
+            ),
         })
         return yield* OpenAiLanguageModel.make({
           model: call.model,
