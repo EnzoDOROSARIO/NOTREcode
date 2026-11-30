@@ -124,7 +124,7 @@ const objectOf = (schema: { readonly [key: string]: JsonSchema }, emitter: Emitt
   return `{\n${members.join('\n')}\n${indent}}`
 }
 
-export interface Declarations {
+interface Declarations {
   readonly text: string
   readonly operations: ReadonlyArray<string>
   readonly skipped: ReadonlyArray<{ readonly operationId: string; readonly reason: string }>

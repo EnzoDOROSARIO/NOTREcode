@@ -8,7 +8,7 @@ import { defaultLimits, makeSandbox } from './sandbox.ts'
 import { declarationsCache } from './declarations.ts'
 import { toolModeContribution } from './tool-mode.ts'
 
-export interface CodemodeOptions {
+interface CodemodeOptions {
   /** Node binary for the sandbox process. Defaults to the one running maocode. */
   readonly nodePath?: string
 }

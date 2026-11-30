@@ -10,7 +10,7 @@ const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
 export const ToolMode = Schema.Literals(['tools', 'codemode', 'both'])
 export type ToolMode = typeof ToolMode.Type
 
-export const CodemodeLimits = Schema.Struct({
+const CodemodeLimits = Schema.Struct({
   /** Wall time of one program, operation calls included. Default 60 s. */
   timeoutMs: Schema.optionalKey(PositiveCount),
   /** Operation calls one program may make. Default 200. */
@@ -24,7 +24,6 @@ export const CodemodeLimits = Schema.Struct({
   /** Everything the program may send to the host (calls and output). The process is killed past it. Default 16 MiB. */
   maxTransferBytes: Schema.optionalKey(PositiveCount),
 })
-export type CodemodeLimits = typeof CodemodeLimits.Type
 
 export const CodemodeSettings = Schema.Struct({
   /** Tool mode of agents without an entry in `agents`. Default `tools`: code mode is opt-in per agent. */
@@ -108,21 +107,20 @@ export const codeRun = defineOperation({
   error: SandboxUnavailable,
 })
 
-export const CodeApiInput = Schema.Struct({
+const CodeApiInput = Schema.Struct({
   operations: Schema.optionalKey(
     Schema.Array(Schema.String).annotate({ description: 'Limit the API to these operation ids; default: every operation the caller may call.' }),
   ),
 })
 
-export const SkippedOperation = Schema.Struct({ operationId: Schema.String, reason: Schema.String })
+const SkippedOperation = Schema.Struct({ operationId: Schema.String, reason: Schema.String })
 
-export const CodeApiOutput = Schema.Struct({
+const CodeApiOutput = Schema.Struct({
   /** TypeScript declarations of `api`, one namespace per operation id prefix (`fs.read` → `api.fs.read`). */
   declarations: Schema.String,
   operations: Schema.Array(Schema.String),
   skipped: Schema.Array(SkippedOperation),
 })
-export type CodeApiOutput = typeof CodeApiOutput.Type
 
 export const codeApi = defineOperation({
   id: 'code.api',

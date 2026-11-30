@@ -16,7 +16,7 @@ const marker = '# Code mode'
 const deferredNote =
   'Tools not declared here are found with `api.tools.search({ query })`; call a match as `api.<namespace>.<name>(input)` by its id (`backlog.list` → `api.backlog.list`), and read its input schema first with `api.tools.describe({ operations: [id] })`.'
 
-export const codemodePrompt = (declarations: string, options: { readonly deferred?: boolean } = {}) =>
+const codemodePrompt = (declarations: string, options: { readonly deferred?: boolean } = {}) =>
   [
     marker,
     '',
