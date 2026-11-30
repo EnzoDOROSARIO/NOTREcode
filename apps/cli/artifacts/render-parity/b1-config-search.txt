@@ -17,6 +17,9 @@ portals.maxTtlSeconds              (plugin default)       default
   without an approval. Default 604 800 seconds (7 days).
 portals.panel                      (plugin default)       default
   Contribute the status-bar count of this thread's open portals. Default true.
+portals.publish                    (plugin default)       default
+  The public-link tunnel `portals.publish` runs. Unset, the default: public
+  links are off and nothing leaves this machine.
 relay.portalBurst                  (plugin default)       default
   Portal records the installation's relay socket may send at once. Default 240.
 relay.portalRecordsPerSecond       (plugin default)       default
@@ -116,5 +119,5 @@ webmcp.origins                     (plugin default)       default
   matches any port). Replaces the defaults: loopback, and the origins this
   installation serves (server.host:server.port, a wildcard bind’s LAN addresses,
   federation.publicUrl). Add a hosted or foreign origin here.
-34 settings found
+35 settings found
 

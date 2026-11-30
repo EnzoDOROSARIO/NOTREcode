@@ -30,6 +30,8 @@ export const PortalsOptions = Schema.Struct({
             'The command `portals.publish` runs to expose a portal, with `{url}` replaced by its `http://127.0.0.1:<port>`, for example `cloudflared tunnel --url {url}`. Unset: public links are off.',
         }),
       ),
+    }).annotate({
+      description: 'The public-link tunnel `portals.publish` runs. Unset, the default: public links are off and nothing leaves this machine.',
     }),
   ),
 })
