@@ -7,7 +7,8 @@ import { makePluginContributions } from './plugin-contributions.ts'
 import type { ShellRegistry } from './shell-layout.ts'
 import { ShellMessage, ShellModel } from './shell-model.ts'
 import { makeShellSubscriptions, type ShellSubscriptionOptions } from './shell-subscriptions.ts'
-import { makeShellActions, makeShellUpdate, shellCommands, type ShellPageAction } from './shell-update.ts'
+import type { ShellAction } from '../shell-actions.ts'
+import { makeShellActions, makeShellUpdate, shellCommands } from './shell-update.ts'
 import { makeShellView } from './shell-view.ts'
 
 /**
@@ -20,7 +21,7 @@ export interface ShellRootOptions {
   /** The page's panel kinds and slot items (`shell-layout.ts` registers the shell's own; plugins register theirs). */
   readonly registry: ShellRegistry
   /** The shell actions (`shell-actions.ts`): the palette's page rows and WebMCP's `page.*` tools run through them. */
-  readonly loadShellActions: Effect.Effect<ReadonlyArray<ShellPageAction>>
+  readonly loadShellActions: Effect.Effect<ReadonlyArray<ShellAction>>
   readonly pageAgent?: ShellSubscriptionOptions['pageAgent']
 }
 

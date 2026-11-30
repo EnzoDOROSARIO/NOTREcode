@@ -5,13 +5,16 @@ import { layoutCommands, makeLayoutPart } from '@maocode/docklayout/ui/update'
 import { Effect, Layer, Schema } from 'effect'
 import { EmptyActions } from '../empty-actions.ts'
 import { promptInstall } from '../install.ts'
+import type { ShellAction } from '../shell-actions.ts'
+import { type PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
+import type * as PageCommands from '../ui-control/run-command.ts'
 import { PageUrl, type PageUrlState } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerInitial } from '../views/picker.ts'
 import { ChromeParts, type IslandHostMessage, type ThreadListMessage } from './chrome-parts.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
-import { ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
+import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
@@ -36,39 +39,32 @@ export interface ShellStep {
   readonly commands: ReadonlyArray<ShellCommand>
 }
 
-/** Who runs a shell action (`shell-actions.ts`): the shell's own message constructors and its newest Model. */
-interface ShellActionCall {
-  readonly m: ShellMessages
-  readonly model: ShellModel
-  readonly correlationId: string
-  readonly input: unknown
-}
-
-/** One shell action as the update runs it: its messages, or why it refused. */
-export interface ShellPageAction {
-  readonly name: string
-  readonly run: (call: ShellActionCall) => ReadonlyArray<ShellMessage> | string
+/** The shell actions and the controller that runs them by command id (`ui-control/run-command.ts`), as one chunk. */
+interface LoadedShellActions {
+  readonly actions: ReadonlyArray<ShellAction>
+  readonly commands: typeof PageCommands
 }
 
 /** The shell actions' chunk, loaded once and read synchronously by the update after the first load. */
 export interface ShellActions {
-  readonly load: Effect.Effect<ReadonlyArray<ShellPageAction>>
-  readonly loaded: () => ReadonlyArray<ShellPageAction> | undefined
+  readonly load: Effect.Effect<ReadonlyArray<ShellAction>>
+  readonly loaded: () => LoadedShellActions | undefined
 }
 
-export const makeShellActions = (load: Effect.Effect<ReadonlyArray<ShellPageAction>>): ShellActions => {
-  let cached: ReadonlyArray<ShellPageAction> | undefined
+export const makeShellActions = (load: Effect.Effect<ReadonlyArray<ShellAction>>): ShellActions => {
+  let cached: LoadedShellActions | undefined
   return {
     load: Effect.suspend(() =>
       cached === undefined
-        ? load.pipe(
-            Effect.tap(actions =>
+        ? Effect.all({ actions: load, commands: Effect.promise(() => import('../ui-control/run-command.ts')) }).pipe(
+            Effect.tap(loaded =>
               Effect.sync(() => {
-                cached = actions
+                cached = loaded
               }),
             ),
+            Effect.map(loaded => loaded.actions),
           )
-        : Effect.succeed(cached),
+        : Effect.succeed(cached.actions),
     ),
     loaded: () => cached,
   }
@@ -317,20 +313,58 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return step({ ...model, settingsTab: state.settings }, [...commands, SettingsSectionsFiltered.make({ query: state.settingsQ })])
   }
 
-  /** A shell action's messages go through this update as if clicked, then the run is cleared. */
-  const ranPage = (model: ShellModel, actions: ReadonlyArray<ShellPageAction>): ShellStep => {
-    const run = model.pageRun
-    if (run === null) return step(model)
-    const action = actions.find(each => each.name === run.name)
-    const ran =
-      action === undefined
-        ? `${run.name} is not an action of this page; reload it`
-        : action.run({ m: ShellMessage, model, correlationId: '', input: run.input })
-    const messages = typeof ran === 'string' ? [ShellMessage.FinishedPageRun({ error: ran })] : [...ran, ShellMessage.FinishedPageRun({ error: '' })]
-    return messages.reduce<ShellStep>((done, message) => {
-      const next = update(done.model, message)
-      return step(next.model, [...done.commands, ...next.commands])
-    }, step(model))
+  const applied = (done: ShellStep, message: ShellMessage): ShellStep => {
+    const next = update(done.model, message)
+    return step(next.model, [...done.commands, ...next.commands])
+  }
+
+  /**
+   * A palette row's or a key's command, run the way a WebMCP call is (golden rule 12): the page's controller decodes its
+   * input, checks its authority and precondition and sends the Messages a click sends, which go through this update in
+   * order. A row and the `page.*` tool that stands for it take one path; a refusal reopens the palette with its next step.
+   * Every step is synchronous once the actions' chunk is here, so the run settles inside this update.
+   */
+  const ranCommand = (model: ShellModel, command: PaletteCommand, loaded: LoadedShellActions): ShellStep => {
+    let done = step(model)
+    const error = loaded.commands.runPageCommand({
+      command,
+      actions: loaded.actions,
+      messages: ShellMessage,
+      model: () => done.model,
+      dispatch: messages => {
+        done = messages.reduce(applied, done)
+      },
+    })
+    return applied(done, ShellMessage.FinishedPageRun({ error }))
+  }
+
+  /** The command waiting on the actions' chunk runs once it is here. */
+  const ranPage = (model: ShellModel, loaded: LoadedShellActions): ShellStep =>
+    model.pageRun === null ? step(model) : ranCommand(model, model.pageRun, loaded)
+
+  /** A command now when the actions' chunk is here, or once it arrives (`page-run` loads it). */
+  const runCommand = (model: ShellModel, command: PaletteCommand): ShellStep => {
+    const loaded = options.shellActions.loaded()
+    return loaded === undefined ? step({ ...model, pageRun: command }) : ranCommand(model, command, loaded)
+  }
+
+  /** Before the actions' chunk arrives (the first moments after boot), the keys answer as the frame would bind them. */
+  const pressedEarly = (model: ShellModel, keys: string, from: string): ShellStep => {
+    if (keys === 'Mod+K') return model.palette.open ? closePalette(model) : step(openPalette(model, from))
+    return update(model, model.palette.open || model.picker.open ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar())
+  }
+
+  /**
+   * ⌘K and Escape run the command `WebCommands.keys` binds them to on this frame, as a WebMCP driver would. `from` is the
+   * control that had the focus: a palette the key opened gives it back on close, as before the key was a command.
+   */
+  const pressedKey = (model: ShellModel, keys: string, from: string): ShellStep => {
+    const loaded = options.shellActions.loaded()
+    if (loaded === undefined) return pressedEarly(model, keys, from)
+    const command = loaded.commands.keyCommand({ model, keys })
+    if (command === undefined) return step(model)
+    const ran = ranCommand(model, command, loaded)
+    return ran.model.palette.open && !model.palette.open ? step({ ...ran.model, paletteFocus: from }, ran.commands) : ran
   }
 
   const update = (model: ShellModel, message: ShellMessage): ShellStep => {
@@ -426,7 +460,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'ClosedPalette':
         return closePalette(model)
       case 'PressedShortcut':
-        return model.palette.open ? closePalette(model) : step(openPalette(model, message.from))
+        return pressedKey(model, message.keys, message.from)
       case 'DismissedOverlays':
         if (model.palette.open) return closePalette(model)
         return model.picker.open ? step({ ...model, picker: pickerInitial }, [focusChip(model)]) : step(model)
@@ -441,13 +475,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // A palette open before the chunk arrived lists the actions now; a palette row's action waiting on it runs.
       case 'LoadedShellActions': {
         const listed = { ...model, palette: { ...model.palette } }
-        const actions = options.shellActions.loaded()
-        return actions === undefined ? step(listed) : ranPage(listed, actions)
+        const loaded = options.shellActions.loaded()
+        return loaded === undefined ? step(listed) : ranPage(listed, loaded)
       }
       case 'FinishedPageRun':
         return step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) })
       case 'PaletteRan':
         return paletteRan(model, message.action)
+      // A palette row names the command it runs; the palette makes way for what it asked for.
+      case 'PaletteCommandRan': {
+        const ran = runCommand({ ...model, palette: paletteInitial, picker: pickerInitial }, message.command)
+        return ran.model.palette.open ? ran : step(ran.model, [...ran.commands, focusComposer(model)])
+      }
       case 'GotThreadsMessage': {
         const item = model.threads[message.key]
         if (item === undefined) return step(model)
@@ -523,7 +562,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'RunTool':
         return step({ ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, { tool: action.operation }) })
       case 'Page':
-        return step({ ...model, palette: paletteInitial, pageRun: { name: action.name, input: action.input } }, [focusComposer(model)])
+        return step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, [focusComposer(model)])
       case 'Approve':
       case 'Reject':
       case 'Interrupt':

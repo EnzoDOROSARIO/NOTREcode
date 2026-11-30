@@ -104,25 +104,21 @@ describe('the web command catalog', () => {
     assert.deepEqual(WebCommands.islandBinding(settingsIsland), { id: 'page.settings.section', input: { section: `island:${settingsIsland.id}` } })
     assert.isTrue(byId.has('page.panel.open'))
     assert.isTrue(byId.has('page.settings.section'))
-    assert.isString(WebCommands.binding('island.a-view-that-left', {}, islands))
+    // A row for a view this page no longer registers still names the generic opener, whose own refusal carries the next step.
+    assert.deepEqual(WebCommands.binding('island.a-view-that-left', {}, islands), { id: 'page.panel.open', input: { kind: 'a-view-that-left' } })
   })
 
   it('binds every row of the palette and every key the shell answers to a declared command', () => {
     for (const action of commands) {
       const bound = WebCommands.binding(action.name, {}, islands)
-      if (typeof bound === 'string') assert.match(bound, /no longer registers/u, action.name)
-      else
-        assert.isTrue(
-          byId.has(bound.id),
-          `${action.name} binds to ${bound.id}, which ${bound.id.startsWith('page.island.') ? 'does not exist' : 'is declared'}`,
-        )
+      assert.isTrue(byId.has(bound.id), `${action.name} binds to ${bound.id}, which ${bound.id.startsWith('page.island.') ? 'does not exist' : 'is declared'}`)
     }
     for (const binding of WebCommands.keys) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
     // The sheet's own row, bound where the shell can answer it before the sheet's chunk has loaded (QA web #2).
     assert.strictEqual(WebCommands.keys.find(binding => binding.keys === '?')?.command, WebCommands.id('shortcuts.open'))
     // Every command is reachable: a palette row, a key, or a named reason it is reached another way.
     const boundIds = new Set([
-      ...commands.map(action => WebCommands.binding(action.name, {}, islands)).flatMap(bound => (typeof bound === 'string' ? [] : [bound.id])),
+      ...commands.map(action => WebCommands.binding(action.name, {}, islands)).map(bound => bound.id),
       ...WebCommands.keys.map(binding => binding.command),
     ])
     const unbound = declared.filter(command => !boundIds.has(command.id)).map(command => command.id)

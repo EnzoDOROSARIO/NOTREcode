@@ -2,7 +2,8 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '../design/css.ts'
 import { overlayStyles } from '../views/overlay-styles.ts'
-import type { PaletteAction, PaletteContext, PaletteState } from '../views/palette.ts'
+import type { PaletteCommand } from '../ui-control/palette-command.ts'
+import type { PaletteContext, PaletteState } from '../views/palette.ts'
 import { PaletteChild } from './children.ts'
 
 /**
@@ -38,7 +39,7 @@ export interface PaletteFrameInputs<M, R> {
   readonly palette: PaletteState
   readonly context: PaletteContext
   readonly onClose: M
-  readonly onRan: (action: PaletteAction) => M
+  readonly onRan: (command: PaletteCommand) => M
   /** Plugin controls (`palette.actions`), drawn under the rows; omitted when nothing is contributed. */
   readonly pluginActions: View.Content<M, R> | null
 }
@@ -65,7 +66,7 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
               PaletteChild(h, {
                 key,
                 props: { query: inputs.palette.query, tool: inputs.palette.tool, error: inputs.palette.error, context: inputs.context },
-                onEmit: event => (event._tag === 'Closed' ? inputs.onClose : inputs.onRan(event.action)),
+                onEmit: event => (event._tag === 'Closed' ? inputs.onClose : inputs.onRan(event.command)),
               }),
             ),
           inputs.pluginActions,

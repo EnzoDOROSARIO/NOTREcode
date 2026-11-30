@@ -9,7 +9,9 @@ import { describeError } from '../errors.ts'
 import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { overlayStyles } from './overlay-styles.ts'
-import { loadedShellActions, loadShellActions, Palette, PaletteAction, PaletteContext, type PaletteRow } from './palette.ts'
+import { loadedShellActions, loadShellActions, Palette, PaletteContext } from './palette.ts'
+import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
+import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolForm, ToolResult } from './palette-tools.ts'
 
 /**
@@ -33,7 +35,7 @@ export type PaletteProps = typeof PaletteProps.Type
 export const PaletteMessage = UiSchema.TaggedEnum({
   Typed: { value: Schema.String },
   Moved: { key: Schema.String },
-  Ran: { action: PaletteAction },
+  Ran: { command: PaletteCommand },
   Closed: {},
   FoundHits: { hits: Schema.Array(ThreadSearchHit) },
   ToolsLoaded: { tools: Schema.Array(PaletteTool) },
@@ -49,9 +51,9 @@ export const PaletteMessage = UiSchema.TaggedEnum({
 })
 export type PaletteMessage = typeof PaletteMessage.Type
 
-/** What the palette tells the shell: the row that ran, or that it closed. */
+/** What the palette tells the shell: the command the chosen row runs, by id, or that it closed. */
 export const PaletteEvents = UiSchema.TaggedEnum({
-  Ran: { action: PaletteAction },
+  Ran: { command: PaletteCommand },
   Closed: {},
 })
 
@@ -241,10 +243,11 @@ const PaletteDef = Html.component({
 })
 
 /** What the palette lists for its model: the same ranking the shell's rows always had (`Palette.rows`). */
-export const paletteRows = (model: PaletteModel): ReadonlyArray<PaletteRow> =>
-  Palette.rows({ query: model.query, hits: model.hits, context: model.context, tools: model.tools, actions: loadedShellActions() ?? [] })
+export const paletteRows = (model: PaletteModel): ReadonlyArray<BoundPaletteRow> =>
+  WebCommands.rows(Palette.rows({ query: model.query, hits: model.hits, context: model.context, tools: model.tools, actions: loadedShellActions() ?? [] }))
 
-const activeKey = (model: PaletteModel, rows: ReadonlyArray<PaletteRow>) => (rows.some(row => row.key === model.active) ? model.active : (rows[0]?.key ?? ''))
+const activeKey = (model: PaletteModel, rows: ReadonlyArray<BoundPaletteRow>) =>
+  rows.some(row => row.key === model.active) ? model.active : (rows[0]?.key ?? '')
 
 const fieldId = (field: FieldSpec) => `tool-field-${field.flag.replace(/[^A-Za-z0-9_-]/gu, '-')}`
 
@@ -281,8 +284,9 @@ export const PaletteNoDeps = PaletteDef.make({
       return value.trim() === '' ? next : next.run(SearchThreads.make({ query: value.trim() }))
     },
     Moved: ($, { key }) => $.evolve({ active: key }),
-    Ran: ($, { action }) =>
-      action._tag === 'OpenTool' ? $.evolve({ form: toolFormFor(action.operation), result: null, error: '' }) : $.emit(PaletteEvents.Ran({ action })),
+    // A row is the command it names (`ui-control/commands.ts`): the shell runs it through the page's controller, so a
+    // row that opens an operation's form is `page.palette.tool` and this body remounts on the seed with the form.
+    Ran: ($, { command }) => $.emit(PaletteEvents.Ran({ command })),
     Closed: $ => $.emit(PaletteEvents.Closed()),
     FoundHits: ($, { hits }) => $.evolve({ hits, loading: false, error: '' }),
     ToolsLoaded: ($, { tools }) => $.evolve({ tools }),
@@ -318,11 +322,11 @@ export const PaletteNoDeps = PaletteDef.make({
       return key === '' ? undefined : PaletteMessage.Moved({ key })
     }
     const ranOf = (key: string) => {
-      const action = rows.find(row => row.key === key)?.action
-      return action === undefined ? undefined : PaletteMessage.Ran({ action })
+      const command = rows.find(row => row.key === key)?.command
+      return command === undefined ? undefined : PaletteMessage.Ran({ command })
     }
 
-    const rowView = (row: PaletteRow) =>
+    const rowView = (row: BoundPaletteRow) =>
       h.button
         .key(row.key)
         .attr('type', 'button')
@@ -331,13 +335,13 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('data-value', row.key)
         .attr('data-active', row.key === active ? 'true' : 'false')
         .attr('aria-selected', row.key === active ? 'true' : 'false')
-        .on('click', PaletteMessage.Ran({ action: row.action }))
+        .on('click', PaletteMessage.Ran({ command: row.command }))
         .children(
           h.span.children(row.label),
           ...(row.description === '' ? [] : [h.span.class(classes(styles.description, truncate)).children(row.description)]),
         )
 
-    const section = (heading: string, listed: ReadonlyArray<PaletteRow>) =>
+    const section = (heading: string, listed: ReadonlyArray<BoundPaletteRow>) =>
       listed.length === 0 ? [] : [h.p.class(overlayStyles.heading).children(heading), h.div.class(overlayStyles.group).children(...listed.map(rowView))]
 
     const listView = () =>

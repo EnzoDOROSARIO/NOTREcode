@@ -1,0 +1,178 @@
+import { assert, describe, it } from '@effect/vitest'
+import { replayLog, type UiController } from '@maocode/ui-control'
+import { Effect } from 'effect'
+import type { ThreadSearchHit } from '@maocode/threads/contracts'
+import { createRegistry } from '@maocode/docklayout/ui/body'
+import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
+import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
+import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
+import { islands } from '../src/web/effect-ui/islands.ts'
+import { pageActions } from '../src/web/shell-actions.ts'
+import { Palette, type PaletteContext } from '../src/web/views/palette.ts'
+import { type PaletteTool } from '../src/web/views/palette-tools.ts'
+import { type BoundPaletteRow, WebCommands } from '../src/web/ui-control/commands.ts'
+import { webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
+import { makeWebUiController } from '../src/web/ui-control/controller.ts'
+
+// @vitest-environment happy-dom
+
+/**
+ * The page's own rows and keys, held to the same contract as a WebMCP call (golden rule 12): a palette row, a key and a
+ * `page.*` tool all name one controller command id, so a replayed palette log and a replayed WebMCP log reach the same
+ * frame. A row that runs its own action instead would be a path a driver, a replay and a test cannot see.
+ */
+
+const place = webPlaceOf('http://127.0.0.1:7340/')
+
+const registry = createRegistry<ShellBodyRequirements>()
+ShellLayout.registerKinds(registry)
+const shellActions = makeShellActions(Effect.succeed(pageActions))
+await Effect.runPromise(shellActions.load)
+const shell = makeShellUpdate({ registry, shellActions })
+const initial = (): ShellModel => shell.init('').model
+
+const hit = (id: string, title: string): ThreadSearchHit => ({
+  thread: {
+    id,
+    title,
+    project: null,
+    createdBy: { id: 'web-dev', kind: 'human', installation: null },
+    createdAt: 1,
+    updatedAt: 2,
+    archivedAt: null,
+    forkedFrom: null,
+    importedFrom: null,
+  },
+  snippet: `${title} snippet`,
+  matches: 1,
+})
+
+const context: PaletteContext = {
+  threadId: 't1',
+  runId: 'run-1',
+  busy: true,
+  pendingApproval: { runId: 'run-1', approval: 'approval-1' },
+  pendingReview: { reviewId: 'r1' },
+  heldBudgets: [{ budgetId: 'budget-1', runs: 2 }],
+  composerOpen: true,
+  canSend: true,
+  canAttach: true,
+  pluginPanels: ['processes'],
+}
+
+const tool: PaletteTool = {
+  operation: 'threads.archive',
+  kind: 'mutation',
+  title: 'Archive a thread',
+  description: 'Archives one thread. Run only when the user asked.',
+  inputSchema: { type: 'object', properties: { threadId: { type: 'string' } }, required: ['threadId'] },
+  outputSchema: {},
+  readOnly: false,
+  destructive: false,
+}
+
+/** Every shape of row the palette can list: at rest, with a query, with an operation, and with a thread hit. */
+const scenarios: ReadonlyArray<{ readonly label: string; readonly rows: ReadonlyArray<BoundPaletteRow> }> = [
+  { label: 'at rest', rows: WebCommands.rows(Palette.rows({ query: '', hits: [], context, actions: pageActions })) },
+  { label: 'with a query', rows: WebCommands.rows(Palette.rows({ query: 'theme dark', hits: [], context, actions: pageActions })) },
+  { label: 'with an operation', rows: WebCommands.rows(Palette.rows({ query: 'archive', hits: [], context, tools: [tool], actions: pageActions })) },
+  {
+    label: 'with a thread hit',
+    rows: WebCommands.rows(Palette.rows({ query: 'release', hits: [hit('th-9', 'Release notes')], context, actions: pageActions })),
+  },
+]
+
+describe('the palette and the keys through the page’s controller', () => {
+  it('names a controller command for every row it lists', () => {
+    const declared = new Set(WebCommands.of(pageActions).map(command => command.id))
+    const unnamed = scenarios.flatMap(({ label, rows }) =>
+      rows.filter(row => !declared.has(row.command.id)).map(row => `${label}: ${row.key} names ${row.command.id}, which is not a command`),
+    )
+    assert.deepEqual(unnamed, [], 'a palette row runs the page’s controller command by id, never an action of its own')
+    // A row that names one of the page's verbs carries the command that verb binds to: the row and the tool agree.
+    const mismatched = scenarios.flatMap(({ label, rows }) =>
+      rows.flatMap(row => {
+        if (row.action._tag !== 'Page') return []
+        const bound = WebCommands.binding(row.action.name, row.action.input, islands)
+        return typeof bound === 'string' || bound.id === row.command.id
+          ? []
+          : [`${label}: ${row.key} runs ${row.command.id} where ${row.action.name} binds ${bound.id}`]
+      }),
+    )
+    assert.deepEqual(mismatched, [])
+  })
+
+  it('answers each key with the command the catalog binds it to, and ⌘K closes the palette it opened', () => {
+    const declared = new Set(WebCommands.of(pageActions).map(command => command.id))
+    const closed = initial()
+    const opened = { ...closed, palette: { ...closed.palette, open: true } }
+    for (const binding of WebCommands.keys) assert.isTrue(declared.has(binding.command), `${binding.keys} runs ${binding.command}`)
+    assert.equal(WebCommands.key(webUiSnapshot(closed, place, 1), 'Mod+K')?.command, WebCommands.id('palette.open'))
+    assert.equal(WebCommands.key(webUiSnapshot(opened, place, 1), 'Mod+K')?.command, WebCommands.id('overlays.dismiss'))
+    assert.equal(WebCommands.key(webUiSnapshot(closed, place, 1), 'Escape'), undefined)
+  })
+
+  it('runs ⌘K and Escape through the controller, and gives the focus back to the control ⌘K was pressed in', () => {
+    const opened = shell.update(initial(), ShellMessage.PressedShortcut({ keys: 'Mod+K', from: 'message-draft' })).model
+    assert.isTrue(opened.palette.open)
+    assert.equal(opened.paletteFocus, 'message-draft')
+    assert.isNull(opened.pageRun)
+    assert.isFalse(shell.update(opened, ShellMessage.PressedShortcut({ keys: 'Mod+K', from: '' })).model.palette.open)
+    assert.isFalse(shell.update(opened, ShellMessage.PressedShortcut({ keys: 'Escape', from: '' })).model.palette.open)
+  })
+
+  it('runs a row by its command id, and shows a refusal with its next step', () => {
+    const settings = shell.update(initial(), ShellMessage.PaletteCommandRan({ command: { id: WebCommands.id('settings.open'), input: {} } })).model
+    assert.isTrue(settings.settings.isOpen)
+    const refused = shell.update(initial(), ShellMessage.PaletteCommandRan({ command: { id: 'page.not-a-command', input: {} } })).model
+    assert.isTrue(refused.palette.open)
+    assert.match(refused.palette.error, /is not a command on this web surface/u)
+  })
+
+  it('records the same log for a palette row and the WebMCP call that stands for it', async () => {
+    const ids = [
+      { id: WebCommands.id('palette.open'), input: {} },
+      { id: WebCommands.id('settings.open'), input: {} },
+    ]
+    const palette = await Effect.runPromise(recordsAs(ids, 'human'))
+    const webmcp = await Effect.runPromise(recordsAs(ids, 'agent'))
+    assert.deepEqual(
+      palette.map(record => ({ id: record.id, input: record.input, outcome: record.outcome, before: record.revisionBefore, after: record.revisionAfter })),
+      webmcp.map(record => ({ id: record.id, input: record.input, outcome: record.outcome, before: record.revisionBefore, after: record.revisionAfter })),
+    )
+    // And both replay: a fresh controller reproduces each log call for call, caller included.
+    const paletteReplay = await Effect.runPromise(replayLog({ controller: await Effect.runPromise(controller()), records: palette }))
+    const webmcpReplay = await Effect.runPromise(replayLog({ controller: await Effect.runPromise(controller()), records: webmcp }))
+    assert.deepEqual(paletteReplay, { _tag: 'Matched', calls: ids.length, revision: ids.length })
+    assert.deepEqual(webmcpReplay, paletteReplay)
+  })
+})
+
+/** A controller over one shell page: the real commands, the real actions, and the shell's own update. */
+const controller = (): Effect.Effect<UiController> =>
+  Effect.sync(() => {
+    let model = initial()
+    return { model: () => model, dispatch: (message: ShellMessage) => (model = shell.update(model, message).model) }
+  }).pipe(
+    Effect.flatMap(shell =>
+      makeWebUiController({
+        model: shell.model,
+        url: () => 'http://127.0.0.1:7340/',
+        commands: () => WebCommands.of(pageActions),
+        action: name => pageActions.find(action => action.name === name),
+        messages: ShellMessage,
+        dispatch: messages => Effect.sync(() => messages.forEach(shell.dispatch)),
+      }),
+    ),
+  )
+
+/** One command per entry, run by a person or by a WebMCP caller: the controller's log is what a replay compares. */
+const recordsAs = (calls: ReadonlyArray<{ readonly id: string; readonly input: Readonly<Record<string, never>> }>, caller: 'human' | 'agent') =>
+  Effect.gen(function* () {
+    const page = yield* controller()
+    for (const call of calls) {
+      yield* page.run(call.id, call.input, caller === 'agent' ? { _tag: 'agent', name: 'webmcp' } : { _tag: 'human' }).pipe(Effect.exit)
+    }
+    yield* page.settled()
+    return yield* page.records()
+  })

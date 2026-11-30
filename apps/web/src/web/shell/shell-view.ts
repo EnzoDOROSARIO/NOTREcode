@@ -506,7 +506,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             palette: model.palette,
             context,
             onClose: ShellMessage.ClosedPalette(),
-            onRan: action => ShellMessage.PaletteRan({ action }),
+            onRan: command => ShellMessage.PaletteCommandRan({ command }),
             pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
           }),
           shortcuts(h, model),

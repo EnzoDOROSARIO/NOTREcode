@@ -114,8 +114,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * same command and Mac. Before, on main@origin `0b383c28`: entry 48 527, initial 328 439, all 1 196 560 B gz. After:
  * entry 48 325, initial 325 378, all 1 103 747; initial is that plus ~2 %, entry keeps 48 700 (measured plus 2 % is
  * above it).
+ *
+ * Entry raised 48 700 → 49 100 on 2026-11-30 (the palette's rows and keys run through the page's UiController),
+ * measured with `node apps/web/src/bundle-size.ts` on emi-wsl. Before, on main@origin: entry 48 589. After: entry
+ * 48 951. The controller, the command catalogue, the snapshot and the row binding load with the shell actions' chunk
+ * (`ui-control/run-command.ts`, 2 933 B gz shared); what stays is the update's run path, the keys' command lookup
+ * and that chunk's preload list. Dropping the keys' answer before the chunk arrives would save 53 B; it stays, so
+ * ⌘K works from the first frame.
  */
-export const webBudgets = { entryGzipBytes: 48_700, initialGzipBytes: 331_900 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 331_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

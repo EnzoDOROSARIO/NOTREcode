@@ -22,8 +22,9 @@ import { loadPaletteTools, type PaletteTool } from '../src/web/views/palette-too
 
 /**
  * The command palette's body as an Effect UI component (`plans/30-effect-ui.md`, phase 3): its query, rows, keys, search
- * hits and generated forms are its own, and the shell hears only the row that ran or that it closed. The shell actions
- * and the form code are loaded first, as the page does right after boot, so the rows are the page's real ones.
+ * hits and generated forms are its own, and the shell hears only the command the chosen row names -- the same id a WebMCP
+ * call sends -- or that it closed. The shell actions and the form code are loaded first, as the page does right after
+ * boot, so the rows are the page's real ones.
  */
 
 const context: PaletteContext = {
@@ -120,7 +121,7 @@ describe('the palette lists and runs', () => {
       assert.isDefined(second)
       s.keydown(input, 'ArrowDown')
       s.expect(Locator.attr('data-value', second?.key ?? '')).toHaveAttribute('aria-selected', 'true')
-      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ action: second?.action ?? { _tag: 'NewThread' } }))
+      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: second?.command ?? { id: 'page.thread.new', input: {} } }))
     }),
   )
 
@@ -144,9 +145,7 @@ describe('the palette lists and runs', () => {
       s.expect(Locator.attr('id', 'palette-empty')).toHaveText('Searching…')
       s.resolve(SearchThreads, PaletteMessage.FoundHits({ hits: [{ thread, snippet: 'the release', matches: 1 }] }))
       s.expect(Locator.attr('data-value', 'thread:th-9')).toExist()
-      s.keydown(input, 'Enter').emitted(
-        PaletteEvents.Ran({ action: { _tag: 'Page', name: 'thread.open', input: { threadId: 'th-9', title: 'Release notes' } } }),
-      )
+      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.thread.open', input: { threadId: 'th-9', title: 'Release notes' } } }))
     }),
   )
 
@@ -172,13 +171,17 @@ describe('the palette lists and runs', () => {
 })
 
 describe("the palette's generated forms", () => {
-  it.effect('a tool row opens its form without telling the shell; a required field left empty is refused next to it', () =>
+  it.effect('a tool row asks the shell for page.palette.tool, whose form is what opens; a required field left empty is refused next to it', () =>
     Effect.gen(function* () {
-      const s = yield* opened()
-      s.resolve(HtmlCommand.Focus, { found: true })
-      s.type(input, 'notes add')
-      s.resolve(SearchThreads, PaletteMessage.FoundHits({ hits: [] }))
-      s.click(Locator.attr('data-value', 'tool:notes.add'))
+      const listed = yield* opened()
+      listed.resolve(HtmlCommand.Focus, { found: true })
+      listed.type(input, 'notes add')
+      listed.resolve(SearchThreads, PaletteMessage.FoundHits({ hits: [] }))
+      listed
+        .click(Locator.attr('data-value', 'tool:notes.add'))
+        .emitted(PaletteEvents.Ran({ command: { id: 'page.palette.tool', input: { operation: 'notes.add' } } }))
+      // The shell runs that command, seeds the palette on the operation, and the form opens on the seed.
+      const s = yield* opened({ tool: 'notes.add' })
       s.expect(Locator.attr('data-operation', 'notes.add')).toExist()
       s.mounted(FocusFirstField)
       s.submit(Locator.attr('id', 'tool-form'))

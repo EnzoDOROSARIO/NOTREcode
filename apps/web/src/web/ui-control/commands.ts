@@ -1,7 +1,9 @@
 import { commandInput, defineUiCommand, type UiCommand, type UiSnapshot } from '@maocode/ui-control'
-import { Schema } from 'effect'
-import type { IslandEntry } from '../effect-ui/islands.ts'
+import { Match, Schema } from 'effect'
+import { islands, type IslandEntry } from '../effect-ui/islands.ts'
 import type { ShellAction } from '../shell-actions.ts'
+import type { PaletteAction, PaletteRow } from '../views/palette.ts'
+import { type PaletteCommand, pageCommandId } from './palette-command.ts'
 import { WebItems, WebOverlays, earlierRow } from './snapshot.ts'
 
 /**
@@ -130,12 +132,61 @@ const islandOf = (entry: IslandEntry): { readonly id: string; readonly input: Sc
  * The command a palette row or a WebMCP call stands for: the row's action name resolved to its command id, with the
  * input the row already carries -- or the island's own id when the row is one of the generated ones.
  */
-const bindingOf = (name: string, input: Schema.Json, islands: ReadonlyArray<IslandEntry>): { readonly id: string; readonly input: Schema.Json } | string => {
+const bindingOf = (name: string, input: Schema.Json, islands: ReadonlyArray<IslandEntry>): PaletteCommand => {
   if (!generated.test(name)) return { id: WebCommands.id(name), input }
   const entry = islands.find(candidate => `island.${candidate.id}` === name)
-  if (entry === undefined) return `\`${name}\` opens a panel this page no longer registers: reopen the palette to choose an installed view.`
-  return islandOf(entry)
+  // A row for a kind no island entry names is still the generic opener -- a plugin's own panel is exactly that -- and
+  // `panel.open` answers a kind that has gone with the next step ("reopen the palette to choose an installed view").
+  return entry === undefined ? { id: WebCommands.id('panel.open'), input: { kind: name.slice('island.'.length) } } : islandOf(entry)
 }
+
+/**
+ * The command each row action stands for, by tag: a row that names one of the page's verbs (`Page`) binds by name, the
+ * rest are the shell's own verbs with the input the row already carries. `RunTool` is not a row: a generated form runs
+ * its operation itself, and `page.palette.tool` is what opens that form.
+ */
+const rowBindings = {
+  Page: (action: Extract<PaletteAction, { _tag: 'Page' }>) => bindingOf(action.name, action.input, islands),
+  NewThread: () => ({ id: WebCommands.id('thread.new'), input: {} }),
+  SwitchThread: (action: Extract<PaletteAction, { _tag: 'SwitchThread' }>) => ({
+    id: WebCommands.id('thread.open'),
+    input: { threadId: action.threadId, title: action.title, newTab: false },
+  }),
+  OpenProfiles: () => ({ id: WebCommands.id('settings.profiles'), input: {} }),
+  ChangeModel: () => ({ id: WebCommands.id('picker.open'), input: {} }),
+  // A decision reads the frame for the run and the approval it answers: the id is enough, and a stale row cannot name one.
+  Approve: () => ({ id: WebCommands.id('approval.approve'), input: {} }),
+  Reject: () => ({ id: WebCommands.id('approval.reject'), input: {} }),
+  Interrupt: () => ({ id: WebCommands.id('run.interrupt'), input: {} }),
+  ResumeBudget: (action: Extract<PaletteAction, { _tag: 'ResumeBudget' }>) => ({
+    id: WebCommands.id('budget.resume'),
+    input: { budgetId: action.budgetId },
+  }),
+  ResumeRun: (action: Extract<PaletteAction, { _tag: 'ResumeRun' }>) => ({
+    id: WebCommands.id('budget.resumerun'),
+    input: { budgetId: action.budgetId, runId: action.runId, mode: action.mode },
+  }),
+  OpenTool: (action: Extract<PaletteAction, { _tag: 'OpenTool' }>) => ({ id: WebCommands.id('palette.tool'), input: { operation: action.operation } }),
+  RunTool: () => 'A tool form runs its operation itself; `page.palette.tool` is what opens that form, from its operation id.',
+} satisfies { readonly [Tag in PaletteAction['_tag']]: (action: Extract<PaletteAction, { _tag: Tag }>) => PaletteCommand | string }
+
+/** The command a palette row runs, or why this row has none: the row is one the controller cannot be asked to run. */
+const rowCommand = (action: PaletteAction): PaletteCommand | string => Match.valueTags(action, rowBindings)
+
+/** A palette row with the command it runs: the same pair a WebMCP call for it sends. */
+export interface BoundPaletteRow extends PaletteRow {
+  readonly command: PaletteCommand
+}
+
+/**
+ * The rows bound to the commands they run: a row whose action no command covers is not listed, because nothing on the
+ * page -- a key, a WebMCP call, a replay -- could reach it.
+ */
+const boundRows = (rows: ReadonlyArray<PaletteRow>): ReadonlyArray<BoundPaletteRow> =>
+  rows.flatMap(row => {
+    const command = rowCommand(row.action)
+    return typeof command === 'string' ? [] : [{ ...row, command }]
+  })
 
 /** One key the page answers outside a field, and the command it runs. */
 export interface WebKeyBinding {
@@ -149,7 +200,7 @@ export interface WebKeyBinding {
 /** The page's commands, the bindings that reach them, and the ids they go by: one namespace, so a driver reads them here. */
 export class WebCommands {
   /** The command id of a shell action: `page.<name>`, which is also the WebMCP tool's name. */
-  static readonly id = (name: string) => `page.${name}`
+  static readonly id = pageCommandId
 
   /** The commands the page offers, from the actions it declares. */
   static readonly of = commandsOf
@@ -157,19 +208,34 @@ export class WebCommands {
   /** The command a palette row or a WebMCP call stands for. */
   static readonly binding = bindingOf
 
+  /** The palette's rows, each bound to the command it runs. */
+  static readonly rows = boundRows
+
   /** The command one generated island row runs. */
   static readonly islandBinding = islandOf
 
   /**
-   * The keys the shell answers, bound to commands: ⌘K opens the palette, `?` the shortcut sheet, Escape closes what is
-   * open (or the phone drawer, which Escape reaches from the button that opened it). Everything else the page does is a
-   * click or a palette row, and each of those carries its command already.
+   * The keys the shell answers, bound to commands: ⌘K opens the palette and closes it while it is the open overlay, `?`
+   * the shortcut sheet, Escape closes what is open (or the phone drawer, which Escape reaches from the button that opened
+   * it). Everything else the page does is a click or a palette row, and each of those carries its command already.
    */
   static readonly keys: ReadonlyArray<WebKeyBinding> = [
+    // The palette's own ⌘K closes it, as the key did when the shell held the toggle: a command that opens an open palette
+    // changes nothing, so the closing binding comes first and `key` takes the first one the frame allows.
+    { keys: 'Mod+K', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.palette), command: WebCommands.id('overlays.dismiss') },
     { keys: 'Mod+K', command: WebCommands.id('palette.open') },
     // `?` is the sheet's own row (`views/shortcuts-list.ts`), answered by the shell (`shell/chrome-parts.ts`).
     { keys: '?', command: WebCommands.id('shortcuts.open') },
-    { keys: 'Escape', when: snapshot => snapshot.overlays.length > 0, command: WebCommands.id('overlays.dismiss') },
+    // Escape closes the palette or the picker first; the phone drawer under them is the next press.
+    {
+      keys: 'Escape',
+      when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.palette || overlay.id === WebOverlays.picker),
+      command: WebCommands.id('overlays.dismiss'),
+    },
     { keys: 'Escape', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.drawer), command: WebCommands.id('menu.toggle') },
   ]
+
+  /** The command a key press runs on this frame: the first binding for the key whose `when` holds, as the page answers it. */
+  static readonly key = (snapshot: UiSnapshot, keys: string): WebKeyBinding | undefined =>
+    WebCommands.keys.find(binding => binding.keys === keys && (binding.when === undefined || binding.when(snapshot)))
 }

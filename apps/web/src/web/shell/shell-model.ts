@@ -4,6 +4,7 @@ import { LayoutMessage, LayoutModel } from '@maocode/docklayout/ui/model'
 import { ModelInfo } from '@maocode/models/contracts'
 import { Schema } from 'effect'
 import { ThreadPanelRequest } from '../empty-actions.ts'
+import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PaletteAction, PaletteState } from '../views/palette.ts'
 import { PickerState } from '../views/picker.ts'
 import {
@@ -44,7 +45,6 @@ import { ThreadPanelMessage, ThreadPanelModel } from './thread/thread-panel-part
 export const DraftPanelRequest = Schema.Struct({ draftId: Schema.String, title: Schema.String })
 
 const ThreadTitle = Schema.Struct({ threadId: Schema.String, title: Schema.String })
-const PageRun = Schema.Struct({ name: Schema.String, input: Schema.Json })
 
 export const ShellModel = Schema.Struct({
   status: Schema.String,
@@ -61,8 +61,8 @@ export const ShellModel = Schema.Struct({
   paletteFocus: Schema.String,
   /** The kernel write a palette row asked for; a subscription runs it once and reports back. */
   paletteRequest: Schema.NullOr(PaletteAction),
-  /** The shell action a palette row ran (`shell-actions.ts`); a subscription dispatches its Messages once. */
-  pageRun: Schema.NullOr(PageRun),
+  /** The command a palette row or a key named before the actions' chunk arrived; the update runs it once the chunk is here. */
+  pageRun: Schema.NullOr(PaletteCommand),
   picker: PickerState,
   /** The thread the panels should show, asked for by the update; a subscription hands it to the layout once. */
   threadPanelRequest: Schema.NullOr(ThreadPanelRequest),
@@ -136,11 +136,13 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */
   OpenedPalette: { from: Schema.String },
   ClosedPalette: {},
-  /** ⌘K: `from` is the focused control, so closing returns the focus to it (the composer, a button). */
-  PressedShortcut: { from: Schema.String },
+  /** ⌘K or Escape (`keys`): `from` is the focused control, so a palette ⌘K opened returns the focus to it on close. */
+  PressedShortcut: { keys: Schema.String, from: Schema.String },
   DismissedOverlays: {},
   PaletteTyped: { value: Schema.String },
   PaletteRan: { action: PaletteAction },
+  /** A palette row: the controller command it names (`ui-control/commands.ts`). */
+  PaletteCommandRan: { command: PaletteCommand },
   PaletteAnswered: { state: Schema.String },
   PaletteFailed: { message: Schema.String },
   LoadedShellActions: {},

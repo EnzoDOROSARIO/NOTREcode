@@ -81,11 +81,11 @@ const keys = (open: { readonly palette: boolean; readonly picker: boolean; reado
       if (isMod(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         // What had the focus when the palette opened: closing it gives the caret back there, not to the composer.
-        return Stream.make(ShellMessage.PressedShortcut({ from: event.target instanceof HTMLElement ? event.target.id : '' }))
+        return Stream.make(ShellMessage.PressedShortcut({ keys: 'Mod+K', from: event.target instanceof HTMLElement ? event.target.id : '' }))
       }
       if (event.key === 'Escape' && (open.palette || open.picker || open.sidebar)) {
         event.preventDefault()
-        return Stream.make(open.palette || open.picker ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar())
+        return Stream.make(ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }))
       }
       return Stream.empty
     }),
@@ -222,7 +222,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       }),
       // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K.
       Subscription.make('shell-actions', Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions())))),
-      // A palette row's shell action: its chunk is here, then the update runs its Messages as if clicked.
+      // A palette row's or a key's command waiting on the actions' chunk: once it is here, the update runs it.
       Subscription.make('page-run', JSON.stringify(model.pageRun), () =>
         model.pageRun === null ? Stream.empty : Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions()))),
       ),
