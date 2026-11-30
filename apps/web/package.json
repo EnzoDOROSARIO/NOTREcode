@@ -17,6 +17,7 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@maocode/activity": "workspace:*",
+    "@maocode/agent-browser": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-plan": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",

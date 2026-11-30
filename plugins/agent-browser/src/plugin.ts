@@ -13,6 +13,7 @@ import {
   operations,
 } from './contracts.ts'
 import { makeSidecarDriver } from './driver.ts'
+import { browserPanelUi } from './ui-metadata.ts'
 
 /**
  * A worker-local browser per thread: a Playwright sidecar process this machine starts for a thread, in a profile it
@@ -70,6 +71,8 @@ export const browserPlugin = (options: BrowserOptions = {}) =>
           contribute(browserConsole).impl({ name: 'off', strength: 'default', run: off }),
           contribute(browserNetwork).impl({ name: 'off', strength: 'default', run: off }),
           contribute(browserClose).impl({ name: 'off', strength: 'default', run: off }),
+          // Its panel either way: opened while the browser is off, it names the switch instead of showing nothing.
+          browserPanelUi,
         ]
       const driver = yield* makeSidecarDriver({ profileRoot: settings.profileRoot })
       yield* Effect.addFinalizer(() => driver.closeAll)
@@ -115,6 +118,8 @@ export const browserPlugin = (options: BrowserOptions = {}) =>
           run: input => Effect.as(driver.close(input.threadId), { threadId: input.threadId }),
         }),
         // Leaving loopback is leaving this machine: a person decides that once, on the call that does it.
+        // Its panel: the frame beside the thread, its URL, and the hand-off (`src/ui/browser-panel.ts`).
+        browserPanelUi,
         contribute(browserNavigate).admit({
           name: 'egress-approval',
           guard: input =>

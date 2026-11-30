@@ -6,11 +6,18 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/browser-panel": "./src/ui/browser-panel.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@maocode/design": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "@playwright/test": "catalog:",
     "effect": "catalog:"
   },
