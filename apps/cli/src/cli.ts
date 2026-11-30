@@ -1642,6 +1642,9 @@ const handWrittenNames: ReadonlySet<string> = new Set([...ownRoots, ...contribut
  * first word of a generated path or alias. Anything else (a prompt, a flag with a value, `__complete`, nothing) is
  * `undefined` and gets the whole tree: an unknown first word is the root's prompt, whose help lists every command.
  */
+/** The `only` that matches no top-level command: `makeCli` builds the root command and its flags alone. */
+const rootCommandOnly = ' '
+
 const rootWord = (args: ReadonlyArray<string>, generated: Generated): string | undefined => {
   const word = args.find(arg => !leadingSettings.has(arg))
   if (word === undefined) return undefined
@@ -1783,7 +1786,7 @@ export interface RunCliOptions {
 const typedCommandWords = (args: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
   if (args.includes('--') || args.includes('-p') || args.includes('--print')) return undefined
   const start = args.findIndex(arg => !leadingSettings.has(arg))
-  if (start === -1) return undefined
+  if (start === -1) return []
   const rest = args.slice(start)
   const end = rest.findIndex(arg => arg.startsWith('-'))
   return end === -1 ? rest : rest.slice(0, end)
@@ -2125,7 +2128,10 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       const paths = [...handWrittenPaths, ...generatedPathsOf(generated)]
       const unknownBelowACommand = words !== undefined && words.length > 1 && isKnownCommand([words[0] ?? ''], paths) && !isKnownCommand(words, paths)
       const runArgs = unknownBelowACommand ? args.filter(arg => arg !== '--help' && arg !== '-h') : args
-      const only = rootWord(args, generated)
+      // No command word (bare `mao`, `mao -c`): build the root command and its flags alone, not the 30 ms whole tree.
+      const noCommandWord =
+        words !== undefined && words.length === 0 && !args.some(arg => arg === '--help' || arg === '-h' || arg === '--version' || arg === '__complete')
+      const only = noCommandWord ? rootCommandOnly : rootWord(args, generated)
       // `mao --help` prints the everyday commands and names the groups; a group's own help is that group's. Nothing here
       // boots: the generated plan is the cached manifest.
       const request = helpTiers.request(runArgs)

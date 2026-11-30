@@ -2,6 +2,7 @@ import { CliShortcuts } from '@maocode/runtime-contracts/cli-settings'
 import { Config, Effect, FileSystem, Option, Path, Schema, type PlatformError } from 'effect'
 import { type CommandEntry, commandGroupAlias, commandGroups, commandTable } from './command-table.ts'
 import type { Generated } from './exposed/commands.ts'
+import { byCodeUnit } from './code-unit-order.ts'
 
 /**
  * Short aliases: the one-letter spellings of command words, jj-style (`mao t l` for `mao threads list`).
@@ -164,7 +165,7 @@ export const aliasTableOf = (options: {
     return undefined
   }
   return {
-    declared: [...options.declared].sort((left, right) => left.path.localeCompare(right.path)),
+    declared: [...options.declared].sort((left, right) => byCodeUnit(left.path, right.path)),
     of: path => claimed.get(path),
     children: childrenAt,
     // A path with no alias at one of its levels has no shorthand: `mao t remote list` is not a spelling anyone reads.
@@ -251,7 +252,7 @@ const overlay = (options: {
   if (entries.length === 0) return { declared: options.declared, derived: options.derived, refused: [] }
   const refused: Array<RefusedShortcut> = []
   let current: ReadonlyArray<CommandAlias> = [...options.declared, ...options.derived]
-  for (const [key, path] of [...entries].sort(([left], [right]) => left.localeCompare(right))) {
+  for (const [key, path] of [...entries].sort(([left], [right]) => byCodeUnit(left, right))) {
     const letter = keyLetter(key)
     const level = keyLevel(key)
     if (!isLetter(letter)) {

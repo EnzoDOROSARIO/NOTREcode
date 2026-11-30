@@ -4,9 +4,6 @@ import type { Runtime, Secrets } from '@maocode/runtime'
 import { Config, Deferred, Effect, Exit, Option, Path, Stream } from 'effect'
 import { commandTable } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
-import { generatedFor } from '../exposed/load.ts'
-import { exposedManifest } from '../exposed/manifest.ts'
-import { exposedPlan } from '../exposed/plan.ts'
 import { longLived } from '../long-lived.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
@@ -59,6 +56,10 @@ export const runRepl = (options: ReplOptions) =>
           const out = yield* Output
           const bootedRuntime = yield* Deferred.await(shared)
           const [first] = words
+          const [{ generatedFor }, { exposedPlan }] = yield* Effect.all(
+            [Effect.promise(() => import('../exposed/load.ts')), Effect.promise(() => import('../exposed/plan.ts'))] as const,
+            { concurrency: 'unbounded' },
+          )
           const generated = yield* generatedFor.current
           const entries = [...commandTable, ...exposedPlan.entries(generated.commands)].filter(candidate => candidate.hidden !== true)
           // The longest path the words start with (`/runs list` is not `/runs watch`), else any command of the group.
@@ -90,6 +91,7 @@ export const runRepl = (options: ReplOptions) =>
                   titleProcess('mao repl')
                   const context = yield* Effect.context<Kernel | Runtime | Secrets>()
                   // A plugin reloaded while the REPL is open changes the generated commands; `/help` and `mao --help` see it.
+                  const { exposedManifest } = yield* Effect.promise(() => import('../exposed/manifest.ts'))
                   yield* Effect.forkScoped(exposedManifest.follow(kernel))
                   // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.
                   const { TriggersRuntime } = yield* Effect.promise(() => import('@maocode/runtime'))

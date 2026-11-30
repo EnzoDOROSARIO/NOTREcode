@@ -4,6 +4,7 @@ import { commandGroups, commandTable, everydayGroups } from './command-table.ts'
 import { summaryOf } from './exposed/description.ts'
 import { leadingSettings } from './exposed/load.ts'
 import type { Generated } from './exposed/commands.ts'
+import { byCodeUnit } from './code-unit-order.ts'
 
 /**
  * Tiered help (QA 2026-11-28: `mao --help` listed 136 lines of commands and overwhelmed the person reading it).
@@ -124,7 +125,7 @@ export const tiersOf = (options: {
   const everyday = [...declared.entries()]
     // A group's own summary speaks for the group; a featured command's speaks for itself.
     .map(([name, summary]): EverydayCommand => ({ name, summary: options.groups[name] ?? summary }))
-    .sort((left, right) => left.name.localeCompare(right.name))
+    .sort((left, right) => byCodeUnit(left.name, right.name))
 
   const known = new Set<string>()
   for (const entry of options.entries) if (entry.hidden !== true) known.add(rootOf(entry.path))
@@ -135,7 +136,7 @@ export const tiersOf = (options: {
   for (const name of declared.keys()) known.delete(name)
   known.delete('')
 
-  return { everyday, groups: [...known].sort((left, right) => left.localeCompare(right)), aliasOf: name => aliases.of(name) }
+  return { everyday, groups: [...known].sort(byCodeUnit), aliasOf: name => aliases.of(name) }
 }
 
 /** The two ways out of the tiered screen and how to read one command's own page. */
@@ -191,7 +192,7 @@ type HelpRequest = { readonly kind: 'everyday' } | { readonly kind: 'all' }
 /** Word-wise order, the way the tree nests: a group sits before its verbs (`threads list` before `threads side ask`). */
 const byPath = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): number => {
   for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
-    const order = (left[index] ?? '').localeCompare(right[index] ?? '')
+    const order = byCodeUnit(left[index] ?? '', right[index] ?? '')
     if (order !== 0) return order
   }
   return left.length - right.length
