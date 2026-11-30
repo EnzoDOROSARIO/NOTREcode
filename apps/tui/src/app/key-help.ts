@@ -21,10 +21,37 @@ interface KeyHint {
 export type KeyContext = 'overlay' | 'slash' | 'mention' | 'card' | 'composer' | 'timeline' | 'sidebar'
 
 /**
- * The help overlay's pages: the keys of what is happening now, the keys of the whole context, then every key. `a` is
- * the reference page, as `man`'s `a` is; `c` is here, as K9s' `c` is the current view's help.
+ * The page a screen's `?` opens (`screen:<id>:<row>:<section>`): that screen's own keys, and the place Esc puts the screen
+ * back to. A screen's footer is one line and drops whole groups from its end, so most of what it takes lives only here.
  */
-export type HelpPage = 'current' | 'context' | 'all'
+type ScreenHelpPage = `screen:${string}`
+
+/**
+ * The help overlay's pages: the keys of what is happening now, the keys of the whole context, then every key. `a` is
+ * the reference page, as `man`'s `a` is; `c` is here, as K9s' `c` is the current view's help. A screen's page stands in
+ * for `current` while a screen owns the keys, and remembers the row, so Esc can hand the screen back where it stood.
+ */
+export type HelpPage = 'current' | 'context' | 'all' | ScreenHelpPage
+
+/** Where a screen's keys were asked for: which screen, and the row and section Esc hands back to it. */
+interface ScreenPlace {
+  readonly id: string
+  readonly index: number
+  readonly section: number
+}
+
+/** A screen's id never holds a colon, so the page reads back as three parts. */
+const screenPrefix = 'screen:'
+
+const screenPage = (screen: ScreenPlace): ScreenHelpPage => `${screenPrefix}${screen.id}:${screen.index}:${screen.section}`
+
+/** The screen a page belongs to, or null for the three pages every context has. */
+const screenPlaceOf = (page: HelpPage): ScreenPlace | null => {
+  if (!page.startsWith(screenPrefix)) return null
+  const [id, index, section] = page.slice(screenPrefix.length).split(':')
+  if (id === undefined || id === '' || index === undefined || !/^\d+$/u.test(index)) return null
+  return { id, index: Number(index), section: section !== undefined && /^\d+$/u.test(section) ? Number(section) : 0 }
+}
 
 /** The keys that need a chosen name, so a hint, a help row and a test all spell one key the same way. */
 const keys = {
@@ -462,6 +489,26 @@ const timelineHelp: ReadonlyArray<HelpRow> = [
   { keys: 'mouse', what: 'click, wheel; shift+drag selects text' },
 ]
 
+/**
+ * A screen's keys as its page lists them: the way out, how the cursor and the sections move, the filter its `/` opens, and
+ * every action it declares — a write says it takes a second press — then the keys the terminal binds anywhere. The screen
+ * is not drawn while its page is up, so the page cannot know which row the cursor is on: it is a reference for the screen
+ * rather than a promise for the row, which is what the footer underneath it is.
+ */
+const screenHelpRows = (id: string): ReadonlyArray<HelpRow> => {
+  const spec = ScreenRegistry.of(id)
+  if (spec === undefined) return globalHelp
+  const own: ReadonlyArray<HelpRow> = [
+    { keys: keys.escape, what: `close these keys, back to ${spec.title}` },
+    { keys: `${keys.upDown} j k`, what: 'a row' },
+    ...(spec.filter === undefined ? [] : [{ keys: '/', what: 'narrow the rows: the read runs again with what you type' }]),
+    { keys: keys.tab, what: 'the next section, on a screen that groups its rows' },
+    ...(spec.open === undefined ? [] : [{ keys: keys.enter, what: 'open the thread the row names' }]),
+    ...spec.actions.map(action => ({ keys: ScreenSpecs.keyLabel(action.key), what: action.confirm ? `${action.label} twice` : action.label })),
+  ]
+  return [...own, ...globalHelp]
+}
+
 /** How a help page reads at a width: its title, its rows, and whether it needs more than one screen. */
 interface HelpView {
   readonly title: string
@@ -470,25 +517,32 @@ interface HelpView {
 }
 
 /**
- * A page of the keys: `current` is the keys the user is holding now. The help overlay's own keys open for that page, so
- * it lists the keys of the panel underneath, not `esc close` pointing at itself.
+ * A page of the keys: `current` is the keys the user is holding now, and a screen's page the keys of that screen. The
+ * help overlay's own keys open for that page, so it lists the keys of the panel underneath, not `esc close` pointing at
+ * itself.
  */
 const pageOf = (model: Model, page: HelpPage, height: number, scroll: number): HelpView => {
+  const place = screenPlaceOf(page)
   const context = model.overlay._tag === 'Help' ? contextOf({ ...model, overlay: { _tag: 'None' } }) : contextOf(model)
   const under = model.overlay._tag === 'Help' ? hintsOf({ ...model, overlay: { _tag: 'None' } }) : hintsOf(model)
   const rows: ReadonlyArray<HelpRow> =
-    page === 'current'
-      ? under.length === 0
-        ? [{ keys: '', what: `nothing to act on in the ${contextTitle(context)}` }]
-        : under.map(toRow)
-      : page === 'context'
-        ? contextHelp
-        : [...editorHelp, ...timelineHelp, ...globalHelp]
+    place !== null
+      ? screenHelpRows(place.id)
+      : page === 'current'
+        ? under.length === 0
+          ? [{ keys: '', what: `nothing to act on in the ${contextTitle(context)}` }]
+          : under.map(toRow)
+        : page === 'context'
+          ? contextHelp
+          : [...editorHelp, ...timelineHelp, ...globalHelp]
   const perPage = Math.max(1, height)
   const pages = Math.max(0, Math.ceil(rows.length / perPage) - 1)
   const shown = Math.min(Math.max(0, scroll), pages)
   return {
-    title: `${contextTitle(context)}${page === 'current' ? '' : page === 'context' ? ' · keys by context' : ' · all keys'}`,
+    title:
+      place !== null
+        ? `${ScreenRegistry.of(place.id)?.title ?? place.id} · this screen`
+        : `${contextTitle(context)}${page === 'current' ? '' : page === 'context' ? ' · keys by context' : ' · all keys'}`,
     rows: rows.slice(shown * perPage, shown * perPage + perPage),
     page: shown,
   }
@@ -521,6 +575,9 @@ export class KeyHelp {
   static readonly page = pageOf
   static readonly pageKey = pageKey
   static readonly nextPage = nextPage
+  /** The page a screen's `?` opens, and the place its Esc hands back to the screen. */
+  static readonly screenPage = screenPage
+  static readonly screenPlace = screenPlaceOf
   static readonly cost = footerCost
   static readonly footerText = footerText
   static readonly spans = footerSpans
