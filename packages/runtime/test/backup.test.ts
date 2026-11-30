@@ -53,16 +53,16 @@ describe('installation backup and restore', () => {
         assert.isFalse(written.artifacts)
         assert.match(written.sha256, /^[0-9a-f]{64}$/)
 
-        const entries = yield* BackupArchive.read(yield* fs.readFile(archive))
-        const paths = entries.map(entry => entry.path)
+        const opened = yield* BackupArchive.open(archive)
+        const paths = [...opened.ranges.keys()]
         assert.deepStrictEqual(paths.slice(0, 2), ['manifest.json', 'database.sqlite'])
         assert.includeMembers(paths, ['home/config.json', 'home/plugins.lock.json', 'home/trust.json', 'home/plugins/greeter/plugin.json'])
         assert.isFalse(
           paths.some(each => each.includes('node_modules') || each.includes('ai-accounts') || each.startsWith('home/artifacts')),
           `dependencies, CLI logins and (by default) artifacts stay out: ${paths.join(', ')}`,
         )
-        const manifestEntry = entries.find(entry => entry.path === 'manifest.json')
-        const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(BackupManifest))(new TextDecoder().decode(manifestEntry?.bytes))
+        const manifestBytes = yield* opened.bytesOf('manifest.json')
+        const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(BackupManifest))(new TextDecoder().decode(manifestBytes))
         assert.deepInclude(manifest, { format: 'maocode-backup', version: 1 })
 
         const fresh = path.join(dirs.home, '..', 'fresh')
@@ -109,12 +109,11 @@ describe('installation backup and restore', () => {
     'artifacts are included on request',
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* seeded
         const archive = path.join(dirs.home, '..', 'with-artifacts.tar.gz')
         yield* session({ home: dirs.home, use: Effect.flatMap(Kernel, kernel => kernel.invoke(installationBackup, { out: archive, artifacts: true })) })
-        const paths = (yield* BackupArchive.read(yield* fs.readFile(archive))).map(entry => entry.path)
+        const paths = [...(yield* BackupArchive.open(archive)).ranges.keys()]
         assert.include(paths, 'home/artifacts/blob.txt')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Several runtime boots on real SQLite files (backup, preview, restore, the restored home).
@@ -158,9 +157,12 @@ describe('installation backup and restore', () => {
         const archive = path.join(dirs.home, '..', 'original.tar.gz')
         const tampered = path.join(dirs.home, '..', 'tampered.tar.gz')
         yield* session({ home: dirs.home, use: Effect.flatMap(Kernel, kernel => kernel.invoke(installationBackup, { out: archive })) })
-        const entries = yield* BackupArchive.read(yield* fs.readFile(archive))
+        const opened = yield* BackupArchive.open(archive)
+        const entries = yield* Effect.forEach([...opened.ranges.keys()], entryPath =>
+          Effect.map(opened.bytesOf(entryPath), bytes => ({ path: entryPath, bytes })),
+        )
         const edited = entries.map(entry => (entry.path === 'home/config.json' ? { ...entry, bytes: new TextEncoder().encode('{"secrets":{}}') } : entry))
-        yield* fs.writeFile(tampered, yield* BackupArchive.write({ entries: edited, mtime: 0 }))
+        yield* BackupArchive.write({ target: tampered, entries: edited, mtime: 0 })
         const target = path.join(dirs.home, '..', 'never')
         const exit = yield* session({
           home: dirs.home,

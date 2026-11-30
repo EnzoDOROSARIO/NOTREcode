@@ -1,14 +1,46 @@
-import { Effect } from 'effect'
+import { Sha256 } from '@maocode/transport/sha256'
+import { Effect, FileSystem, Path, PlatformError, Stream } from 'effect'
 import { ArchiveInvalid } from './backup-archive-error.ts'
 
 /**
  * A gzipped POSIX tar (ustar, GNU long names), so `tar -tzf backup.tar.gz` lists what a backup holds without maocode.
- * Written and read in memory through the Web `CompressionStream`, which Node, Bun and workerd all provide.
+ *
+ * Both directions stream through the Web `CompressionStream`, which Node, Bun and workerd all provide: a home of
+ * hundreds of MB never sits in memory, neither when it is written nor when it is read back. Writing reads each file
+ * through the file system's own stream; reading spills the decompressed tar to a scratch file once, then each entry is
+ * a byte range of it, so a restore verifies and writes one file at a time.
  */
 
-export interface ArchiveEntry {
+/** Bytes already in memory: the manifest, and the entries a test writes by hand. */
+interface ArchiveEntry {
   readonly path: string
   readonly bytes: Uint8Array
+}
+
+/** A file to stream into the archive. `size` comes from its stat; a file that changes under the writer fails the write. */
+export interface ArchiveFile {
+  readonly path: string
+  readonly file: string
+  readonly size: number
+}
+
+/** Where one entry's bytes sit in the decompressed archive. */
+interface ArchiveRange {
+  readonly path: string
+  readonly offset: number
+  readonly size: number
+}
+
+/** A decompressed archive on a scratch file, with each entry located by offset. */
+interface OpenedArchive {
+  /** The decompressed tar. Its directory is scoped to the reader. */
+  readonly tar: string
+  /** Entries in archive order, by archive path. */
+  readonly ranges: ReadonlyMap<string, ArchiveRange>
+  /** The bytes of one entry; for the small ones (the manifest). */
+  readonly bytesOf: (path: string) => Effect.Effect<Uint8Array, ArchiveInvalid | PlatformError.PlatformError, FileSystem.FileSystem>
+  /** The stream of one entry's bytes, never more than a chunk of it in memory. */
+  readonly streamOf: (path: string) => Effect.Effect<Stream.Stream<Uint8Array, ArchiveInvalid | PlatformError.PlatformError>, ArchiveInvalid>
 }
 
 const block = 512
@@ -35,79 +67,182 @@ const header = (options: { readonly name: string; readonly size: number; readonl
   return bytes
 }
 
-const padded = (bytes: Uint8Array) => {
-  const out = new Uint8Array(Math.ceil(bytes.length / block) * block)
-  out.set(bytes)
-  return out
+/** The zero bytes that round an entry up to a whole block. */
+const padding = (size: number) => {
+  const rest = size % block
+  return new Uint8Array(rest === 0 ? 0 : block - rest)
 }
 
-const tarOf = (entries: ReadonlyArray<ArchiveEntry>, mtime: number) => {
-  const parts: Array<Uint8Array> = []
-  for (const entry of entries) {
-    const name = encoder.encode(entry.path)
-    if (name.length >= 100) {
-      parts.push(header({ name: '././@LongLink', size: name.length + 1, type: 'L', mtime }), padded(new Uint8Array([...name, 0])))
-    }
-    parts.push(header({ name: decoder.decode(name.slice(0, 99)), size: entry.bytes.length, type: '0', mtime }), padded(entry.bytes))
-  }
-  parts.push(new Uint8Array(block * 2))
-  const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0))
-  let offset = 0
-  for (const part of parts) {
-    out.set(part, offset)
-    offset += part.length
-  }
-  return out
+type Segment = Stream.Stream<Uint8Array, ArchiveInvalid | PlatformError.PlatformError, FileSystem.FileSystem>
+
+/** The long-name entry GNU tar writes ahead of a path that does not fit the header's 100 bytes. */
+const longNameOf = (name: Uint8Array, mtime: number): Segment => {
+  const body = new Uint8Array(Math.ceil((name.length + 1) / block) * block)
+  body.set(name)
+  return Stream.make(header({ name: '././@LongLink', size: name.length + 1, type: 'L', mtime }), body)
 }
+
+/** The bytes of one entry: its header, its body streamed from the file system, then the padding that rounds it up. */
+const segmentsOf = (options: { readonly entry: ArchiveEntry | ArchiveFile; readonly mtime: number }) =>
+  Effect.gen(function* () {
+    const entry = options.entry
+    const name = encoder.encode(entry.path)
+    const short = decoder.decode(name.subarray(0, 99))
+    const segments: Array<Segment> = name.length >= 100 ? [longNameOf(name, options.mtime)] : []
+    if ('bytes' in entry) {
+      segments.push(
+        Stream.make(header({ name: short, size: entry.bytes.length, type: '0', mtime: options.mtime }), entry.bytes),
+        Stream.make(padding(entry.bytes.length)).pipe(Stream.filter(chunk => chunk.length > 0)),
+      )
+      return segments
+    }
+    const fs = yield* FileSystem.FileSystem
+    let read = 0
+    segments.push(
+      Stream.make(header({ name: short, size: entry.size, type: '0', mtime: options.mtime })),
+      fs.stream(entry.file).pipe(
+        Stream.map(chunk => {
+          read += chunk.length
+          return chunk
+        }),
+      ),
+      // The padding is only known once the file ends, and a file that changed size under us would corrupt the tar.
+      Stream.fromEffect(
+        Effect.suspend(() => {
+          if (read !== entry.size)
+            return Effect.fail(
+              new ArchiveInvalid({
+                message: `${entry.path} changed while it was archived (${read} of ${entry.size} bytes)`,
+                hint: 'Nothing was written. Run the backup again when nothing is writing to the home.',
+              }),
+            )
+          return Effect.succeed(padding(entry.size))
+        }),
+      ).pipe(Stream.filter(chunk => chunk.length > 0)),
+    )
+    return segments
+  })
 
 const text = (bytes: Uint8Array) => {
   const end = bytes.indexOf(0)
-  return decoder.decode(end === -1 ? bytes : bytes.slice(0, end))
+  return decoder.decode(end === -1 ? bytes : bytes.subarray(0, end))
 }
 
 const invalid = (message: string) =>
   new ArchiveInvalid({ message, hint: 'Pass the .tar.gz file `installation.backup` wrote; a truncated or edited copy cannot be restored.' })
 
-const entriesOf = (tar: Uint8Array): Effect.Effect<ReadonlyArray<ArchiveEntry>, ArchiveInvalid> =>
-  Effect.suspend(() => {
-    const entries: Array<ArchiveEntry> = []
-    let offset = 0
-    let longName: string | undefined
-    while (offset + block <= tar.length) {
-      const head = tar.subarray(offset, offset + block)
-      if (head.every(byte => byte === 0)) return Effect.succeed(entries)
-      const size = Number.parseInt(text(head.subarray(124, 136)).trim() || '0', 8)
-      const type = String.fromCharCode(head[156] ?? 0)
-      if (!Number.isFinite(size) || offset + block + size > tar.length) return Effect.fail(invalid('the archive is truncated'))
-      const body = tar.slice(offset + block, offset + block + size)
-      offset += block + Math.ceil(size / block) * block
-      if (type === 'L') {
-        longName = text(body)
-        continue
-      }
-      if (type !== '0' && type !== '\0') continue
-      const prefix = text(head.subarray(345, 500))
-      const short = text(head.subarray(0, 100))
-      entries.push({ path: longName ?? (prefix === '' ? short : `${prefix}/${short}`), bytes: body })
-      longName = undefined
+/**
+ * `pipeThrough` asks for a `WritableStream` of the chunks themselves, while `CompressionStream` and
+ * `DecompressionStream` declare a `WritableStream<BufferSource>`: the same bytes, two spellings of the type.
+ */
+const pipeBytes = (source: ReadableStream<Uint8Array>, transform: CompressionStream | DecompressionStream): ReadableStream<Uint8Array> => {
+  // SAFETY: both web transforms pass their input bytes through unchanged once compressed or decompressed; `pipeThrough` only asks for a narrower writable type than the DOM lib declares.
+  return source.pipeThrough(transform as ReadableWritablePair<Uint8Array, Uint8Array>)
+}
+
+const gzipFailure = (cause: unknown) => invalid(`the archive is not gzip data (${cause instanceof Error ? cause.message : String(cause)})`)
+
+/** Writes `entries` to `target` as one `.tar.gz`, every file stamped with `mtime` (seconds), and hashes what it writes. */
+const write = (options: { readonly target: string; readonly mtime: number; readonly entries: ReadonlyArray<ArchiveEntry | ArchiveFile> }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const hasher = Sha256.hasher()
+      const parts = yield* Effect.forEach(options.entries, entry => segmentsOf({ entry, mtime: options.mtime }))
+      // SAFETY: `Stream.empty` is a stream of no bytes, which `concat` widens to the first part's element type.
+      const entries = parts.flat().reduce((all, part) => Stream.concat(all, part), Stream.empty as Segment)
+      // Two zero blocks close a tar; nothing follows them.
+      const tar: Segment = Stream.concat(entries, Stream.make(new Uint8Array(block * 2)))
+      const gzipped = pipeBytes(yield* Stream.toReadableStreamEffect(tar), new CompressionStream('gzip'))
+      let bytes = 0
+      yield* Stream.fromReadableStream({ evaluate: () => gzipped, onError: gzipFailure }).pipe(
+        Stream.map(chunk => {
+          bytes += chunk.length
+          hasher.update(chunk)
+          return chunk
+        }),
+        Stream.run(fs.sink(options.target)),
+      )
+      return { bytes, sha256: hasher.digestHex() }
+    }),
+  )
+
+/** The SHA-256 of a stream, as lowercase hex: what a file is, computed without holding it. */
+const hash = <E>(source: Stream.Stream<Uint8Array, E>) =>
+  Effect.gen(function* () {
+    const hasher = Sha256.hasher()
+    yield* Stream.runForEach(source, chunk => Effect.sync(() => hasher.update(chunk)))
+    return hasher.digestHex()
+  })
+
+const readAt = (file: string, offset: number, size: number) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const chunks = yield* Stream.runCollect(fs.stream(file, { offset, bytesToRead: size }))
+    const out = new Uint8Array(size)
+    let at = 0
+    for (const chunk of chunks) {
+      out.set(chunk, at)
+      at += chunk.length
     }
-    return Effect.fail(invalid('the archive has no end marker'))
+    return at === size ? out : out.subarray(0, at)
   })
 
-const through = (bytes: Uint8Array, stream: { readonly readable: ReadableStream<Uint8Array>; readonly writable: WritableStream<BufferSource> }) =>
-  Effect.tryPromise({
-    try: async () => new Uint8Array(await new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(stream)).arrayBuffer()),
-    catch: cause => invalid(`the archive is not gzip data (${cause instanceof Error ? cause.message : String(cause)})`),
+const sizeOf = (info: { readonly size: number | bigint }) => Number(info.size)
+
+/**
+ * Decompresses `archive` onto a scratch tar, then locates every entry in it: readable one entry at a time. The scratch
+ * directory lives in the caller's scope, so a restore can keep reading entries after this returns.
+ */
+const open = (archive: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-restore-' })
+    const tar = path.join(scratch, 'archive.tar')
+    const gunzipped = pipeBytes(yield* Stream.toReadableStreamEffect(fs.stream(archive)), new DecompressionStream('gzip'))
+    yield* Stream.fromReadableStream({ evaluate: () => gunzipped, onError: gzipFailure }).pipe(Stream.run(fs.sink(tar)))
+    const total = sizeOf(yield* fs.stat(tar))
+    const ranges = new Map<string, ArchiveRange>()
+    let longName: string | undefined
+    let offset = 0
+    let closed = false
+    while (offset + block <= total) {
+      const head = yield* readAt(tar, offset, block)
+      if (head.length < block) break
+      if (head.every(byte => byte === 0)) {
+        closed = true
+        break
+      }
+      const size = Number.parseInt(text(head.subarray(124, 136)).trim() || '0', 8)
+      if (!Number.isFinite(size) || offset + block + size > total) return yield* invalid('the archive is truncated')
+      const type = String.fromCharCode(head[156] ?? 0)
+      if (type === 'L') longName = text(yield* readAt(tar, offset + block, size))
+      else if (type === '0' || type === '\0') {
+        const prefix = text(head.subarray(345, 500))
+        const short = text(head.subarray(0, 100))
+        const name = longName ?? (prefix === '' ? short : `${prefix}/${short}`)
+        ranges.set(name, { path: name, offset: offset + block, size })
+        longName = undefined
+      }
+      offset += block + Math.ceil(size / block) * block
+    }
+    if (!closed) return yield* invalid('the archive has no end marker')
+    const rangeOf = (entryPath: string) => {
+      const range = ranges.get(entryPath)
+      if (range === undefined) return Effect.fail(invalid(`${entryPath} is not in the archive`))
+      return Effect.succeed(range)
+    }
+    return {
+      tar,
+      ranges,
+      bytesOf: (entryPath: string) => Effect.flatMap(rangeOf(entryPath), range => readAt(tar, range.offset, range.size)),
+      streamOf: (entryPath: string) => Effect.map(rangeOf(entryPath), range => fs.stream(tar, { offset: range.offset, bytesToRead: range.size })),
+    } satisfies OpenedArchive
   })
-
-/** One `.tar.gz` holding `entries` in order, every file stamped with `mtime` (seconds). */
-const write = (options: { readonly entries: ReadonlyArray<ArchiveEntry>; readonly mtime: number }) =>
-  through(tarOf(options.entries, options.mtime), new CompressionStream('gzip'))
-
-/** The regular files of a `.tar.gz`, in archive order. */
-const read = (bytes: Uint8Array) => Effect.flatMap(through(bytes, new DecompressionStream('gzip')), entriesOf)
 
 export class BackupArchive {
   static readonly write = write
-  static readonly read = read
+  static readonly hash = hash
+  static readonly open = open
 }

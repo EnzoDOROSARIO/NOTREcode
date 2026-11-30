@@ -1,7 +1,6 @@
-import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import * as Digest from 'effect/crypto/Digest'
+import { Clock, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type ArchiveEntry, BackupArchive } from './backup-archive.ts'
+import { type ArchiveFile, BackupArchive } from './backup-archive.ts'
 import { ArchiveInvalid } from './backup-archive-error.ts'
 import { BackupFailed, type BackupFile, type BackupInput, BackupManifest, type BackupResult, Migration, type RestorePlan, Skipped } from './backup-contracts.ts'
 import { stagedDatabase } from './backup-staged.ts'
@@ -23,19 +22,23 @@ const timestamp = (millis: number) =>
     .replaceAll(/[-:]/g, '')
     .replace(/\.\d+Z$/, 'Z')
 
-/** Every regular file under `root`, relative to it; symbolic links and `node_modules` are reported, not followed. */
+/**
+ * Every regular file under `root`, with its size, relative to it; symbolic links and `node_modules` are reported, not
+ * followed. The size is what the tar header declares, so a file that grows while it is archived fails the backup instead
+ * of corrupting the archive.
+ */
 const walk = (root: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const files: Array<string> = []
+    const files: Array<{ relative: string; size: number }> = []
     const skipped: Array<typeof Skipped.Type> = []
     const visit = (relative: string): Effect.Effect<void, BackupFailed> =>
       Effect.gen(function* () {
         const absolute = relative === '' ? root : path.join(root, relative)
         const info = yield* fs.lstat(absolute)
         if (info.type === 'SymbolicLink') return skipped.push({ path: absolute, reason: 'symbolic link' })
-        if (info.type === 'File') return files.push(relative)
+        if (info.type === 'File') return files.push({ relative, size: Number(info.size) })
         if (info.type !== 'Directory') return skipped.push({ path: absolute, reason: `not a regular file (${info.type})` })
         if (path.basename(absolute) === 'node_modules')
           return skipped.push({ path: absolute, reason: 'dependencies: reinstall with `mao plugins sync` after restoring' })
@@ -52,15 +55,17 @@ const walk = (root: string) =>
     return { files, skipped }
   })
 
-const hex = (digest: Digest.Digest['Service'], bytes: Uint8Array) => digest.digestHex(Digest.sha256, bytes)
-
-const fileOf = (entry: ArchiveEntry, sha256: string): BackupFile => ({ path: entry.path, bytes: entry.bytes.length, sha256 })
-
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(BackupManifest))
+
+const readError = (what: string) => (reason: ArchiveInvalid | PlatformError.PlatformError) =>
+  reason._tag === 'ArchiveInvalid'
+    ? reason
+    : failed(`could not ${what}: ${reason.message}`, 'Check the permissions and free space of the target directory, then retry.')
 
 /**
  * Writes the archive. `VACUUM INTO` runs on the runtime's own connection, so the snapshot is consistent even while
- * runs write, and the live file is never copied byte by byte.
+ * runs write, and the live file is never copied byte by byte. Every file is read twice — once to hash it for the
+ * manifest, once to write it — and never held: the archive is a stream, so a home of hundreds of MB costs one chunk.
  */
 const backup = Effect.fn('installation backup')(function* (options: {
   readonly home: string
@@ -71,28 +76,30 @@ const backup = Effect.fn('installation backup')(function* (options: {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const sql = yield* SqlClient.SqlClient
-  const digest = yield* Digest.Digest
   const createdAt = yield* Clock.currentTimeMillis
   const io = (what: string) => (error: { readonly message: string }) =>
     failed(`${what}: ${error.message}`, 'Check the permissions and free space of the target directory, then retry.')
+  const hashOf = (file: string) => BackupArchive.hash(fs.stream(file))
   const archive = path.resolve(options.input.out ?? path.join(options.home, 'backups', `maocode-${timestamp(createdAt)}.tar.gz`))
   const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-backup-' }).pipe(Effect.mapError(io('could not create a scratch directory')))
   const snapshot = path.join(scratch, 'database.sqlite')
   yield* sql.unsafe(`VACUUM INTO '${snapshot.replaceAll("'", "''")}'`).pipe(Effect.mapError(io('the database snapshot failed')))
   const migrationRows = yield* sql`SELECT plugin, id FROM _migrations ORDER BY plugin, id`.pipe(Effect.orElseSucceed(() => []))
   const migrations = yield* Schema.decodeUnknownEffect(Schema.Array(Migration))(migrationRows).pipe(Effect.orElseSucceed(() => []))
-  const database = yield* fs.readFile(snapshot).pipe(Effect.mapError(io('could not read the snapshot')))
+  const databaseBytes = Number((yield* fs.stat(snapshot).pipe(Effect.mapError(io('could not read the snapshot')))).size)
 
-  const entries: Array<ArchiveEntry> = []
+  const collected: Array<{ path: string; file: string; size: number }> = []
   const skipped: Array<typeof Skipped.Type> = []
   const take = (prefix: 'home' | 'data', root: string, relative: string) =>
     Effect.gen(function* () {
       const found = yield* walk(path.join(root, relative))
       skipped.push(...found.skipped)
-      for (const file of found.files) {
-        const bytes = yield* fs.readFile(path.join(root, relative, file)).pipe(Effect.mapError(io(`could not read ${file}`)))
-        entries.push({ path: [prefix, ...relative.split(path.sep), ...file.split(path.sep)].filter(part => part !== '').join('/'), bytes })
-      }
+      for (const file of found.files)
+        collected.push({
+          path: [prefix, ...relative.split(path.sep), ...file.relative.split(path.sep)].filter(part => part !== '').join('/'),
+          file: path.join(root, relative, file.relative),
+          size: file.size,
+        })
     })
   for (const file of homeFiles) {
     const absolute = path.join(options.home, file)
@@ -101,37 +108,44 @@ const backup = Effect.fn('installation backup')(function* (options: {
   for (const directory of [...homeDirectories, ...(options.input.artifacts === true ? ['artifacts'] : [])]) yield* take('home', options.home, directory)
   for (const directory of dataDirectories) yield* take('data', options.dataDir, directory)
 
-  const files = yield* Effect.forEach(entries, entry => Effect.map(hex(digest, entry.bytes), sha => fileOf(entry, sha)))
+  // The manifest is the archive's first entry, so every digest is known before the first byte is written.
+  const files = yield* Effect.forEach(collected, entry =>
+    Effect.map(
+      hashOf(entry.file).pipe(Effect.mapError(io(`could not read ${entry.path}`))),
+      sha256 => ({ path: entry.path, bytes: entry.size, sha256 }) satisfies BackupFile,
+    ),
+  )
   const manifest: BackupManifest = {
     format: 'maocode-backup',
     version: 1,
     createdAt,
     source: { home: options.home, dataDir: options.dataDir, sqlite: options.sqlite },
-    database: { bytes: database.length, sha256: yield* hex(digest, database), migrations },
+    database: { bytes: databaseBytes, sha256: yield* hashOf(snapshot).pipe(Effect.mapError(io('could not read the snapshot'))), migrations },
     files,
     artifacts: options.input.artifacts === true,
     skipped,
     excluded,
   }
-  const bytes = yield* BackupArchive.write({
-    entries: [
-      { path: 'manifest.json', bytes: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) },
-      { path: 'database.sqlite', bytes: database },
-      ...entries,
-    ],
-    mtime: Math.floor(createdAt / 1000),
-  })
+  const partial = `${archive}.partial`
+  const sources: ReadonlyArray<ArchiveFile> = [
+    { path: 'database.sqlite', file: snapshot, size: databaseBytes },
+    ...collected.map(entry => ({ path: entry.path, file: entry.file, size: entry.size })),
+  ]
   yield* fs.makeDirectory(path.dirname(archive), { recursive: true }).pipe(Effect.mapError(io('could not create the backup directory')))
-  yield* fs.writeFile(`${archive}.partial`, bytes).pipe(Effect.mapError(io('could not write the archive')))
-  yield* fs.rename(`${archive}.partial`, archive).pipe(Effect.mapError(io('could not write the archive')))
-  yield* Effect.annotateCurrentSpan({ files: files.length, bytes: bytes.length })
+  const written = yield* BackupArchive.write({
+    target: partial,
+    mtime: Math.floor(createdAt / 1000),
+    entries: [{ path: 'manifest.json', bytes: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) }, ...sources],
+  }).pipe(Effect.mapError(readError('write the archive')))
+  yield* fs.rename(partial, archive).pipe(Effect.mapError(io('could not write the archive')))
+  yield* Effect.annotateCurrentSpan({ files: files.length, bytes: written.bytes })
   return {
     archive,
-    bytes: bytes.length,
-    sha256: yield* hex(digest, bytes),
+    bytes: written.bytes,
+    sha256: written.sha256,
     createdAt,
     files: files.length,
-    database: { bytes: database.length, migrations: migrations.length },
+    database: { bytes: databaseBytes, migrations: migrations.length },
     artifacts: manifest.artifacts,
     skipped,
     excluded,
@@ -154,7 +168,10 @@ const locationsOf = (options: { readonly home: string; readonly config: Uint8Arr
     return { dataDir, sqlite: path.resolve(dataDir, parsed.sqlite ?? 'maocode.sqlite') }
   })
 
-/** Reads and verifies an archive, and works out where each entry lands in `home`. Writes nothing. */
+/**
+ * Reads and verifies an archive, and works out where each entry lands in `home`. Writes nothing but its own scratch
+ * copy of the decompressed tar, which stays open for the restore that follows it; every entry is hashed as it streams.
+ */
 const plan = Effect.fn('installation restore plan')(function* (options: {
   readonly archive: string
   readonly home: string
@@ -162,21 +179,21 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const digest = yield* Digest.Digest
   const archivePath = path.resolve(options.archive)
-  const raw = yield* fs
-    .readFile(archivePath)
-    .pipe(Effect.mapError(error => failed(`could not read ${archivePath}: ${error.message}`, 'Pass the path of a .tar.gz written by `mao backup create`.')))
-  const entries = yield* BackupArchive.read(raw)
-  const byPath = new Map(entries.map(entry => [entry.path, entry.bytes]))
-  const manifestBytes = byPath.get('manifest.json')
-  const database = byPath.get('database.sqlite')
-  if (manifestBytes === undefined || database === undefined)
+  const opened = yield* BackupArchive.open(archivePath).pipe(
+    Effect.mapError((reason: ArchiveInvalid | PlatformError.PlatformError) =>
+      reason._tag === 'ArchiveInvalid'
+        ? reason
+        : failed(`could not read ${archivePath}: ${reason.message}`, 'Pass the path of a .tar.gz written by `mao backup create`.'),
+    ),
+  )
+  const manifestBytes = yield* opened.bytesOf('manifest.json').pipe(Effect.option)
+  if (Option.isNone(manifestBytes) || !opened.ranges.has('database.sqlite'))
     return yield* new ArchiveInvalid({
       message: `${archivePath} is not a maocode backup (no manifest.json or database.sqlite)`,
       hint: 'Pass an archive `installation.backup` wrote.',
     })
-  const manifest = yield* decodeManifest(new TextDecoder().decode(manifestBytes)).pipe(
+  const manifest = yield* decodeManifest(new TextDecoder().decode(manifestBytes.value)).pipe(
     Effect.mapError(
       error =>
         new ArchiveInvalid({
@@ -186,12 +203,15 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
     ),
   )
   const expected = [{ path: 'database.sqlite', sha256: manifest.database.sha256 }, ...manifest.files]
-  const checked = yield* Effect.forEach(expected, file => {
-    const bytes = file.path === 'database.sqlite' ? database : byPath.get(file.path)
-    return bytes === undefined
-      ? Effect.succeed({ path: file.path, ok: false })
-      : Effect.map(hex(digest, bytes), sha => ({ path: file.path, ok: sha === file.sha256 }))
-  })
+  const checked = yield* Effect.forEach(expected, file =>
+    Effect.map(
+      opened.streamOf(file.path).pipe(
+        Effect.flatMap(BackupArchive.hash),
+        Effect.orElseSucceed(() => ''),
+      ),
+      sha => ({ path: file.path, ok: sha === file.sha256 }),
+    ),
+  )
   const mismatched = checked.filter(each => !each.ok).map(each => each.path)
   if (mismatched.length > 0)
     return yield* new ArchiveInvalid({
@@ -200,27 +220,28 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
     })
 
   const home = path.resolve(options.home)
-  const locations = yield* locationsOf({ home, config: byPath.get('home/config.json') })
+  const locations = yield* locationsOf({
+    home,
+    config: Option.getOrUndefined(yield* opened.bytesOf('home/config.json').pipe(Effect.option)),
+  })
   const targetOf = (file: string) => (file.startsWith('home/') ? path.join(home, file.slice(5)) : path.join(locations.dataDir, file.slice(5)))
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false))
-  const actionOf = (target: string, bytes: Uint8Array) =>
+  // A file counts as unchanged when its bytes hash to what the manifest recorded: the copy on disk is read, never held.
+  const actionOf = (target: string, sha256: string) =>
     Effect.gen(function* () {
       if (!(yield* exists(target))) return 'add' as const
-      const current = yield* fs.readFile(target).pipe(Effect.option)
-      return Option.isSome(current) && (yield* hex(digest, current.value)) === (yield* hex(digest, bytes)) ? ('unchanged' as const) : ('change' as const)
+      const current = yield* BackupArchive.hash(fs.stream(target)).pipe(Effect.option)
+      return Option.isSome(current) && current.value === sha256 ? ('unchanged' as const) : ('change' as const)
     })
   const files = yield* Effect.forEach(manifest.files, file =>
-    Effect.gen(function* () {
-      const target = targetOf(file.path)
-      return { path: target, action: yield* actionOf(target, byPath.get(file.path) ?? new Uint8Array()), bytes: byPath.get(file.path) ?? new Uint8Array() }
-    }),
+    Effect.map(actionOf(targetOf(file.path), file.sha256), action => ({ path: targetOf(file.path), entry: file.path, action })),
   )
   const fresh = !(yield* exists(path.join(home, 'config.json'))) && !(yield* exists(locations.sqlite))
   const atRestart = path.resolve(options.current.sqlite) === locations.sqlite
   return {
     archivePath,
     manifest,
-    database,
+    opened,
     files,
     plan: {
       archive: archivePath,
@@ -239,13 +260,13 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
       skipped: manifest.skipped,
       excluded: manifest.excluded,
       applied: false,
-      next: `Run installation.restore with confirm: true (\`mao backup restore ${archivePath}${home === path.resolve(options.current.home) ? '' : ` --home ${home}`} --yes\`) to apply it.`,
+      next: `Run installation.restore with confirm: true (\`mao backup restore ${archivePath}${home === path.resolve(options.current.home) ? '' : ` --home ${home}`}\` --yes\`) to apply it.`,
     } satisfies RestorePlan,
   }
 })
 
 const preview = (options: { readonly archive: string; readonly home: string; readonly current: { readonly home: string; readonly sqlite: string } }) =>
-  Effect.map(plan(options), each => each.plan)
+  Effect.map(plan(options).pipe(Effect.scoped), each => each.plan)
 
 /** Writes each file through a sibling temporary file and a rename, so an interrupted restore never leaves a half-written file. */
 const restore = Effect.fn('installation restore')(function* (options: {
@@ -261,19 +282,24 @@ const restore = Effect.fn('installation restore')(function* (options: {
       `could not write ${target}: ${error.message}`,
       'Check the permissions and free space of the target home, then run the restore again; it is safe to repeat.',
     )
-  const put = (target: string, bytes: Uint8Array) =>
+  const put = (target: string, source: Stream.Stream<Uint8Array, ArchiveInvalid | PlatformError.PlatformError>) =>
     Effect.gen(function* () {
       yield* fs.makeDirectory(path.dirname(target), { recursive: true })
-      yield* fs.writeFile(`${target}.restoring`, bytes)
+      yield* Stream.run(source, fs.sink(`${target}.restoring`))
       yield* fs.rename(`${target}.restoring`, target)
     }).pipe(Effect.mapError(io(target)))
-  for (const file of planned.files) if (file.action !== 'unchanged') yield* put(file.path, file.bytes)
+  yield* Effect.forEach(
+    planned.files.filter(file => file.action !== 'unchanged'),
+    file => Effect.flatMap(planned.opened.streamOf(file.entry), source => put(file.path, source)),
+    { discard: true },
+  )
   const target = planned.plan.database.target
-  if (planned.plan.database.atRestart) yield* put(stagedDatabase(target), planned.database)
+  const database = yield* planned.opened.streamOf('database.sqlite')
+  if (planned.plan.database.atRestart) yield* put(stagedDatabase(target), database)
   else {
     // A WAL left by the previous database would be replayed onto the restored one.
     yield* Effect.forEach([`${target}-wal`, `${target}-shm`], file => fs.remove(file, { force: true }), { discard: true }).pipe(Effect.mapError(io(target)))
-    yield* put(target, planned.database)
+    yield* put(target, database)
   }
   yield* Effect.annotateCurrentSpan({ files: planned.files.length, atRestart: planned.plan.database.atRestart })
   return {
@@ -283,7 +309,7 @@ const restore = Effect.fn('installation restore')(function* (options: {
       ? 'Restart maocode (stop `mao serve` and the web server first): the restored database is swapped in at the next start.'
       : `Restored. Use it with MAOCODE_HOME=${planned.plan.home} mao status; export the secret variables the config references, then run \`mao plugins sync\` if plugins had dependencies.`,
   } satisfies RestorePlan
-})
+}, Effect.scoped)
 
 export class InstallationBackup {
   static readonly backup = backup
