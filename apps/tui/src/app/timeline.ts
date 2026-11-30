@@ -39,6 +39,13 @@ export type Item =
       readonly status: ToolStatus
     }
   | { readonly _tag: 'Notice'; readonly key: string; readonly text: string }
+  | {
+      /** A turn that ended failed: the reason the run recorded, and the recovery hint it carries when it carries one. */
+      readonly _tag: 'Failure'
+      readonly key: string
+      readonly reason: string
+      readonly hint: string | undefined
+    }
 
 export interface LiveStep {
   readonly runId: string
@@ -62,6 +69,8 @@ export interface TimelineInput {
    * timeline prints the ids it always printed, and passing it never changes a row whose name equals that id.
    */
   readonly names?: ReadonlyMap<string, string>
+  /** The outcome of the run that ended last: a failed one is drawn as the transcript's own row. */
+  readonly lastRun?: Model['lastRun'] | undefined
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -99,6 +108,30 @@ const statusOf = (input: TimelineInput, results: Results, callId: string): ToolS
   return input.toolStatus[callId] ?? (input.busy ? 'running' : 'idle')
 }
 
+/**
+ * What separates a run's reason from the recovery hint it carries: `plugins/runs/src/run-control.ts` writes a failed
+ * run's reason as `<Tag>: <message> — <hint>`, so `runs.get`, `mao runs show` and this row all name a next step.
+ */
+const hintSeparator = ' — '
+
+/** A leading `<Tag>: ` on the reason: the error's own name, which is not what a reader acts on. */
+const tagPrefix = /^[A-Z][A-Za-z0-9]*(?:\.[A-Z][A-Za-z0-9]*)*: /u
+
+/**
+ * A turn that ended failed, as the one row it leaves: the reason's first line without its error tag, and the hint under
+ * it when the failure carried one. The rest of the reason is a detail (`runs.get` has it whole), never a transcript row.
+ */
+const failedTurnOf = (lastRun: Model['lastRun'] | undefined): Item | undefined => {
+  if (lastRun === null || lastRun === undefined || lastRun.state !== 'failed') return undefined
+  const [first = ''] = (lastRun.reason ?? '').split('\n')
+  const line = first.trim()
+  if (line === '') return undefined
+  const cut = line.lastIndexOf(hintSeparator)
+  const said = (cut < 0 ? line : line.slice(0, cut)).replace(tagPrefix, '').trim()
+  const hint = cut < 0 ? '' : line.slice(cut + hintSeparator.length).trim()
+  return { _tag: 'Failure', key: 'last-run', reason: said === '' ? line : said, hint: hint === '' ? undefined : hint }
+}
+
 /** The items the thread's own messages draw: everything the run has already posted. */
 const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<Item> => {
   const items: Array<Item> = []
@@ -133,6 +166,8 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       }
     })
   }
+  const failed = failedTurnOf(input.lastRun)
+  if (failed !== undefined) items.push(failed)
   return items
 }
 
@@ -308,8 +343,28 @@ const itemRows = (
       return rows
     }
     case 'Notice':
-      rows.push({ spans: [{ text: `  ── ${item.text} ──`, style: theme.faint }] })
+      // A notice wraps inside the pane like any other row: a failover's reason is longer than a narrow transcript.
+      for (const row of Text.wrap(`── ${item.text} ──`, Math.max(1, width - 2))) rows.push({ spans: [{ text: `  ${row}`, style: theme.faint }] })
       return rows
+    case 'Failure': {
+      if (above) rows.push({ spans: [] })
+      for (const [index, row] of Text.wrap(item.reason, Math.max(1, width - 5)).entries())
+        rows.push({
+          spans: [
+            { text: index === 0 ? `${mark}✗ ` : '  ', style: theme.error },
+            { text: row, style: theme.error },
+          ],
+        })
+      if (item.hint !== undefined)
+        for (const row of Text.wrap(`→ ${item.hint}`, Math.max(1, width - 6)))
+          rows.push({
+            spans: [
+              { text: '    ', style: theme.text },
+              { text: row, style: theme.faint },
+            ],
+          })
+      return rows
+    }
   }
   return rows
 }
@@ -366,6 +421,7 @@ const inputOf = (model: Model): TimelineInput => ({
   me: model.me,
   busy: model.run !== null,
   steers: model.steers,
+  lastRun: model.lastRun,
 })
 
 /** One item as the frame draws it: the rows it wrapped to, and the block a viewport anchors against. */
@@ -404,6 +460,7 @@ const samePosted = (posted: Posted, model: Model, width: number, theme: Theme): 
   posted.input.steers === model.steers &&
   posted.input.me === model.me &&
   posted.input.busy === (model.run !== null) &&
+  posted.input.lastRun === model.lastRun &&
   posted.width === width &&
   posted.theme === theme &&
   posted.expanded === model.timeline.expanded &&
@@ -558,6 +615,7 @@ export class Timeline {
       me: model.me,
       busy: model.run !== null,
       steers: model.steers,
+      lastRun: model.lastRun,
     })
 
   /** Every row at one width, with one block per item carrying its stable key. */
