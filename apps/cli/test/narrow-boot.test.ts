@@ -11,7 +11,8 @@ import { exposedManifest } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from '../src/exposed/narrow.ts'
 import { stdioOutput } from '../src/output.ts'
-import { type CliRequirements, SharedRuntime, withCliRuntime } from '../src/runtime.ts'
+import { type CliRequirements, withCliRuntime } from '../src/runtime.ts'
+import { SharedRuntime } from '../src/shared-runtime.ts'
 
 /** What `start.ts` provides a command, over a fresh home and project. */
 const environment = (dirs: { readonly home: string; readonly project: string }) =>

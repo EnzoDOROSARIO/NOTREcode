@@ -22,7 +22,8 @@ import { confirm } from './confirm.ts'
 import { cliErrors } from './errors.ts'
 import { invokeServer, serverTarget } from './remote.ts'
 import type { RemoteTarget } from './remote-flags.ts'
-import { type CliRequirements, type CliServices, withCliRuntime, withCoreRuntime } from './runtime.ts'
+import { type CliRequirements, withCliRuntime, withCoreRuntime } from './runtime.ts'
+import type { CliServices } from './shared-runtime.ts'
 
 const isCapability = (name: string): name is Capability => capabilities.some(capability => capability === name)
 

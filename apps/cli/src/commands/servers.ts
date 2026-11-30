@@ -7,7 +7,8 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { confirm } from '../confirm.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
-import { type CliServices, withCliRuntime } from '../runtime.ts'
+import { withCliRuntime } from '../runtime.ts'
+import type { CliServices } from '../shared-runtime.ts'
 import { decodeServers, serversConfigKey, type ConfiguredServer } from '../servers-config.ts'
 
 /** The server answers the one-time code with the browser session token that replaces it. */

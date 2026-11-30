@@ -11,7 +11,8 @@ import { longLived } from '../long-lived.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
 import { type ReplOptions, replLoop } from '../repl-loop.ts'
-import type { CliRequirements, SharedRuntimeShape } from '../runtime.ts'
+import type { CliRequirements } from '../runtime.ts'
+import type { SharedRuntimeShape } from '../shared-runtime.ts'
 import { installationHome } from '../shared-server/setting.ts'
 import { pendingCalls, type ReplCalls } from '../turn.ts'
 
@@ -68,7 +69,7 @@ export const runRepl = (options: ReplOptions) =>
           if (entry === undefined) return yield* out.status(`unknown command /${words.join(' ')}; /help lists what you can run.`)
           if (entry.repl === false) return yield* out.status(`/${entry.path} cannot run inside the REPL; run \`mao ${entry.path}\` in another shell.`)
           const [{ runMain }, { SharedRuntime }] = yield* Effect.all(
-            [Effect.promise(() => import('../cli.ts')), Effect.promise(() => import('../runtime.ts'))] as const,
+            [Effect.promise(() => import('../cli.ts')), Effect.promise(() => import('../shared-runtime.ts'))] as const,
             { concurrency: 'unbounded' },
           )
           yield* runMain(words).pipe(Effect.asVoid, Effect.provideService(SharedRuntime, bootedRuntime))

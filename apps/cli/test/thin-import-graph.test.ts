@@ -98,4 +98,22 @@ describe('the thin clients’ import graph', () => {
     // Two rolldown builds of the CLI's thin entry points.
     60_000,
   )
+
+  /**
+   * `start.ts` is what every command parses before it dispatches, `--help` and the TUI's first frame included. A value
+   * import of `runtime.ts` (for `SharedRuntime`, 2026-11-30) put `@maocode/runtime`'s whole graph there: 527 KB, every
+   * built-in's contracts and `node:http`, about 100 ms of `--help` on emi. A command that boots imports it itself.
+   */
+  it.effect(
+    'the CLI start loads no project runtime before it dispatches',
+    () =>
+      Effect.gen(function* () {
+        const built = yield* bundle(`${import.meta.dirname}/../src/start.ts`)
+        assert.isAbove(built.modules.length, 0, 'start.ts bundled no module')
+        const pulled = built.modules.filter(id => /packages\/runtime\/src\/(?:index|profiles)\.ts$/u.test(id))
+        assert.deepStrictEqual(pulled, [], 'start.ts pulls a project runtime: find the import that reaches it')
+      }),
+    // One rolldown build of the CLI's start.
+    60_000,
+  )
 })

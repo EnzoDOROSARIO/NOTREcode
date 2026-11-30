@@ -1,4 +1,4 @@
-import { Kernel, type KernelShape, Notices, type Plugin } from '@maocode/kernel'
+import { Kernel, Notices, type Plugin } from '@maocode/kernel'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import {
   Runtime,
@@ -12,11 +12,11 @@ import {
   runtimePaths,
   withLocalParticipant,
   type RuntimeServices,
-  type RuntimeShape,
 } from '@maocode/runtime'
 import { Cause, Config, Context, Effect, Exit, FileSystem, Option, Ref, Stdio, type Terminal } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { cliErrors } from './errors.ts'
+import { type CliServices, SharedRuntime } from './shared-runtime.ts'
 import { commandBuiltins, invokedCommand } from './exposed/command-boot.ts'
 import { watchedKernel } from './exposed/watched-kernel.ts'
 import { noticeSink } from './notices.ts'
@@ -33,23 +33,6 @@ export type CliEnvironment = PlatformServices | Stdio.Stdio | Terminal.Terminal 
 
 /** What the caller must provide: everything a command may use that the profile does not build itself. */
 export type CliRequirements = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output
-
-export interface CliServices {
-  readonly kernel: KernelShape
-  readonly runtime: RuntimeShape
-  readonly project: string
-}
-
-/**
- * A runtime that is already up (the REPL's). Commands run inside it reuse its kernel instead of booting a second one:
- * a second boot would run `runs.recover` and could resume the REPL's own in-flight run as if it were stranded.
- */
-export interface SharedRuntimeShape {
-  readonly services: CliServices
-  readonly context: Context.Context<Kernel | Runtime | Secrets>
-}
-
-export const SharedRuntime = Context.Reference<SharedRuntimeShape | undefined>('maocode/cli/SharedRuntime', { defaultValue: () => undefined })
 
 /**
  * The built-in entry ids a profile composes: unset (every real boot) means every entry the CLI ships. The render-parity

@@ -5,7 +5,7 @@ import { commandGroups, commandTable } from '../command-table.ts'
 import { contributedEntries, contributedRoots } from '../contributed-index.ts'
 import type { CliFailure } from '../errors.ts'
 import { helpTiers } from '../help-tiers.ts'
-import type { SharedRuntimeShape } from '../runtime.ts'
+import type { SharedRuntimeShape } from '../shared-runtime.ts'
 import { type Generated, generatedCommands } from './commands.ts'
 import type { ExposedOperation, ManifestInspection } from './manifest.ts'
 
