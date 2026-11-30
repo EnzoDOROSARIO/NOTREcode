@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { localConnection } from '@maocode/sdk'
-import { Effect, Fiber, Schema, type Scope } from 'effect'
+import { Effect, Fiber, Schema, type Scope, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
@@ -61,22 +61,25 @@ const ChildRow = Schema.Struct({
 })
 const decodeChildren = Schema.decodeUnknownEffect(Schema.Array(ChildRow))
 
+/** A `runs.watch` event, as far as this test reads it: the state a lifecycle event carries. */
+const RunLifecycle = Schema.Struct({ event: Schema.Struct({ _tag: Schema.String, state: Schema.optionalKey(Schema.String) }) })
+const decodeLifecycle = Schema.decodeUnknownEffect(RunLifecycle)
+
 /**
- * The one child of the coordinator once its run settled, read through `agent.children` — the same read the screen makes.
- * `runs.watch` is the cheaper signal, but its answer for this run is empty in a TUI process (`runs.get` on the same id
- * answers a settled run), so the poll below is bounded and names the row it waited for rather than sleeping blindly.
+ * The one child of the coordinator once its run settled: `runs.watch` on the child's run is the readiness signal, then
+ * `agent.children` — the same read the screen makes — answers its row.
  */
-const childSettled = (connection: ReturnType<typeof localConnection>, threadId: string) =>
+const childSettled = (connection: ReturnType<typeof localConnection>, input: { readonly threadId: string; readonly runId: string }) =>
   Effect.gen(function* () {
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const children = yield* decodeChildren(yield* connection.invokeEncoded('agent.children', { threadId }))
-      const settledRow = children.find(child => finalStates.includes(child.state))
-      if (settledRow !== undefined) return settledRow
-      yield* Effect.sleep('50 millis')
-    }
-    return yield* Effect.die(
-      new Error(`the child’s turn never settled: agent.children answers ${JSON.stringify(yield* connection.invokeEncoded('agent.children', { threadId }))}`),
+    yield* connection.streamEncoded('runs.watch', { runId: input.runId }).pipe(
+      Stream.mapEffect(event => decodeLifecycle(event)),
+      Stream.filter(each => each.event._tag === 'Lifecycle' && finalStates.includes(each.event.state ?? '')),
+      Stream.runHead,
     )
+    const children = yield* decodeChildren(yield* connection.invokeEncoded('agent.children', { threadId: input.threadId }))
+    const settledRow = children.find(child => child.runId === input.runId)
+    if (settledRow === undefined) return yield* Effect.die(new Error(`agent.children has no row for run ${input.runId}`))
+    return settledRow
   })
 
 /** The one thread the composer's first message created. */
@@ -145,7 +148,7 @@ describe('the subagents screen', () => {
         const child = delegated.children[0]
         assert.notStrictEqual(child, undefined, 'the delegation started one child')
         if (child === undefined) return yield* Effect.die(new Error('the delegation started no child'))
-        const settledChild = yield* childSettled(connection, threadId)
+        const settledChild = yield* childSettled(connection, { threadId, runId: child.runId })
         assert.strictEqual(settledChild.runId, child.runId, 'the child settled under the run the delegation recorded')
         assert.strictEqual(settledChild.state, 'completed', 'the child’s turn completed')
         assert.strictEqual(settledChild.result, 'apples: 3', 'and answered with what the scripted model said')
@@ -157,7 +160,12 @@ describe('the subagents screen', () => {
         yield* term.type('/subagents')
         yield* frameMatching(frames, seen => seen.text.includes('/subagents') && seen.model.focus === 'composer', 'the slash row again')
         yield* term.press('return')
-        const listed = yield* frameMatching(frames, seen => inScreen(seen) && rowCount(seen) === 1 && seen.text.includes('apples'), 'the child row')
+        // The report wakes the coordinator for one more turn: the frame waits for it to settle, so the thread behind the screen is stable.
+        const listed = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.run === null && rowCount(seen) === 1 && seen.text.includes('apples'),
+          'the child row',
+        )
         assert.include(listed.text, 'apples', 'the row names the child’s task title')
         assert.include(listed.text, 'completed', 'and the state its run reached')
         assert.include(listed.text, 'reported', 'and that it reported back')
@@ -176,8 +184,12 @@ describe('the subagents screen', () => {
 
         // Enter opens the child's thread: the sidebar row's own command, `tui.thread.select`.
         yield* term.press('return')
-        const jumped = yield* frameMatching(frames, seen => seen.model.selected === child.threadId && settled(seen), 'the child thread')
-        assert.include(jumped.text, 'count the apples', 'the child thread holds the task it was given')
+        // The selection moves before the child's transcript loads: the frame waits for the task the child was given.
+        yield* frameMatching(
+          frames,
+          seen => seen.model.selected === child.threadId && settled(seen) && seen.text.includes('count the apples'),
+          'the child thread holding the task it was given',
+        )
 
         yield* term.press('ctrl+q')
         yield* Fiber.join(tui)

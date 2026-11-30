@@ -27,18 +27,18 @@ const keyOf = (row: ScreenRow) => {
 }
 
 /** The mark a run state gets, so a settled child reads at a glance; a state this build does not know keeps a neutral one. */
-const marks: Readonly<Record<string, string>> = {
-  queued: '○',
-  running: '◐',
-  waitingApproval: '⏸',
-  waiting: '⏸',
-  paused: '⏸',
-  completed: '✓',
-  failed: '✗',
-  cancelled: '✗',
-}
+const marks = new Map([
+  ['queued', '○'],
+  ['running', '◐'],
+  ['waitingApproval', '⏸'],
+  ['waiting', '⏸'],
+  ['paused', '⏸'],
+  ['completed', '✓'],
+  ['failed', '✗'],
+  ['cancelled', '✗'],
+])
 
-const markOf = (state: string): string => marks[state] ?? '·'
+const markOf = (state: string): string => marks.get(state) ?? '·'
 
 /** How much of a task or a report one row shows: an index of children, never a transcript. */
 const lineLimit = 120
