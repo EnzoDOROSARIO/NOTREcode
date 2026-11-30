@@ -101,6 +101,14 @@ describe('web bundle budget', () => {
           loaders.length === 1 && loaders[0]!.isDynamicEntry && !loaders[0]!.initial,
           'the island specifier table must be a lazy dynamic entry: `effect-ui/islands.ts` may not import it statically',
         )
+        // The plugins' half of that table (`web/plugin-islands.gen.ts`, one `import()` per plugin UI module) is lazy the
+        // same way: the page keeps every contribution's id, label, icon and place, and the specifiers arrive with the
+        // first plugin island opened (`shell/plugin-contributions.ts`).
+        assert.deepStrictEqual(
+          initialModules.filter(id => id.endsWith('/web/plugin-islands.gen.ts')),
+          [],
+          'the plugin island specifier table loads with the page: keep it behind a dynamic import()',
+        )
         // Rich markdown is lazy from the thread view; Pele is lazy again, only after a closed fence mounts.
         const peleModule = /\/node_modules\/pele\//u
         assert.deepStrictEqual(

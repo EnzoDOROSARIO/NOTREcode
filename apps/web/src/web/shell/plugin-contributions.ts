@@ -2,7 +2,6 @@ import { Effect } from 'effect'
 import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
 import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { pluginIslands } from '../plugin-islands.gen.ts'
 import { toasts } from '../ui/toast.ts'
 import type { IslandModule } from '@maocode/web-plugin'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
@@ -14,6 +13,13 @@ import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
  */
 
 const isMask = (name: string): name is keyof typeof iconMasks => Object.hasOwn(iconMasks, name)
+
+/**
+ * The generated specifier table (`web/plugin-islands.gen.ts`) is a chunk of its own, fetched with the first plugin island
+ * a page opens, the shape `effect-ui/island-loaders.ts` gives the built-in ones: the page keeps each contribution's id,
+ * label, icon and place, and none of the twenty-odd `import()`s a build generates.
+ */
+const pluginIslandLoaders = () => import('../plugin-islands.gen.ts').then(module => module.pluginIslands)
 
 /** A plugin's island module, from the page's generated loader; an island it does not bundle says how to get it. */
 export const pluginIsland = (options: {
@@ -59,7 +65,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
       registry,
       entries,
       builtins: {},
-      island: entry => pluginIsland({ entry, loaders: pluginIslands }),
+      island: entry => pluginIslandLoaders().then(loaders => pluginIsland({ entry, loaders })),
       effectUi: pluginEffectUi,
       invoke: client.invoke,
       invokeById: client.invokeById,
