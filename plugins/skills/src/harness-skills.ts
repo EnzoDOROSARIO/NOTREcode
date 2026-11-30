@@ -152,6 +152,21 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
         return Option.some<HarnessSkill>({ ...skill, contents: detail.contents, status: yield* statusOf(name, detail.contents), reason: null })
       })
 
+    /**
+     * One entry no read can reach (a folder without permission, a dangling symlink): it stays in the listing as a note
+     * naming the folder, so a single broken entry never hides the skills beside it.
+     */
+    const unreadableSkill = (source: HarnessSkillSource, folder: string, error: { readonly message: string }): HarnessSkill => ({
+      source,
+      name: path.basename(folder),
+      description: '',
+      path: folder,
+      files: [],
+      contents: null,
+      status: 'invalid',
+      reason: `the folder could not be read (${error.message}); fix its permissions in ${source} to import it`,
+    })
+
     /** Every skill of one source (default: all four); a name found earlier wins over the same name in a later folder. */
     const list = (source?: HarnessSkillSource) =>
       Effect.gen(function* () {
@@ -175,7 +190,14 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
               return perDir.flat()
             }),
         )
-        const skills = yield* Effect.forEach(folders.flat(), entry => readSkill(entry.source, entry.folder), { concurrency: 8 })
+        const skills = yield* Effect.forEach(
+          folders.flat(),
+          entry =>
+            readSkill(entry.source, entry.folder).pipe(
+              Effect.catchTag('PlatformError', error => Effect.succeed(Option.some(unreadableSkill(entry.source, entry.folder, error)))),
+            ),
+          { concurrency: 8 },
+        )
         const found: Array<HarnessSkill> = []
         const seen = new Set<string>()
         for (const skill of skills) {
