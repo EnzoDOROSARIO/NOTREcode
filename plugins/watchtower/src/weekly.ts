@@ -3,7 +3,7 @@ import { activity, runKind } from '@maocode/runs/authoring'
 import { migrate } from '@maocode/storage'
 import { Cause, Clock, Effect, Exit, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { watchtowerReport, watchtowerScan, watchtowerSources } from './contracts.ts'
+import { watchtowerReport, watchtowerScan, watchtowerSources, WatchtowerStorageFailure } from './contracts.ts'
 import { WeeklyOptions } from './options.ts'
 import { makeStore, migrations } from './store.ts'
 
@@ -37,6 +37,25 @@ const WeeklyInput = Schema.Struct({ force: Schema.optionalKey(Schema.Boolean), o
 /** The scan's journaled output: enough to write the receipt without re-reading the store. */
 const ScanActivity = Schema.Struct({ scanId: Schema.String, sourcesScanned: Schema.Number, newItems: Schema.Number })
 const ReportActivity = Schema.Struct({ reportId: Schema.String, written: Schema.NullOr(Schema.String) })
+/** The receipt's journaled id: a resumed run replays it instead of minting a second one. */
+const ReceiptActivity = Schema.Struct({ id: Schema.String })
+
+/**
+ * Opens the run's receipt under `id`. The id is journaled with the row, so a run resumed after a crash replays this step
+ * and finishes the receipt it already opened instead of leaving it `started` forever beside a second one. `ON CONFLICT DO
+ * NOTHING` covers the one replay that finds the row already there: a crash between the insert and the activity's commit.
+ */
+const openReceipt = (sql: SqlClient.SqlClient) => (receipt: { readonly id: string; readonly startedAt: number }) =>
+  sql`INSERT INTO watchtower_runs (id, started_at) VALUES (${receipt.id}, ${receipt.startedAt}) ON CONFLICT (id) DO NOTHING`.pipe(
+    Effect.asVoid,
+    Effect.mapError(
+      error =>
+        new WatchtowerStorageFailure({
+          message: `the weekly run's receipt could not be opened: ${error.message}`,
+          hint: 'run `mao doctor` to check the data directory is writable and has free space, then retry; earlier scans are unchanged',
+        }),
+    ),
+  )
 
 /** What a receipt keeps besides the run's own result. */
 interface ReceiptFacts {
@@ -90,7 +109,7 @@ const registerSchedule = (input: { readonly enabled: boolean; readonly cadence: 
  * trigger (`watchtowerScheduleId`) that starts it; without it, cron or launchd can (`mao op run runs.start
  * '{"kind":"watchtower.weekly","input":{}}'`), and the interval check makes a daily trigger cheap. Every run records a
  * receipt (`watchtower.runs`): started and finished, how many sources it scanned, what they added, the report path and why
- * it failed, inserted at the start so a crash still leaves the trace.
+ * it failed, opened by a journaled activity so a crash still leaves the trace and a resumed run finishes that same one.
  */
 export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: WeeklySchedule = {}) =>
   definePlugin({
@@ -166,16 +185,23 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
         output: WeeklyResult,
         run: input =>
           Effect.gen(function* () {
-            const startedAt = yield* Clock.currentTimeMillis
-            const id = `weekly-${startedAt.toString(36)}-${crypto.randomUUID().slice(0, 8)}`
-            yield* store.startRun({ id, startedAt })
+            const receipt = yield* activity(
+              'receipt-id',
+              Effect.gen(function* () {
+                const startedAt = yield* Clock.currentTimeMillis
+                const id = `weekly-${startedAt.toString(36)}-${crypto.randomUUID().slice(0, 8)}`
+                yield* openReceipt(sql)({ id, startedAt })
+                return { id }
+              }),
+              { output: ReceiptActivity },
+            )
             const exit = yield* Effect.exit(body(input))
             const finishedAt = yield* Clock.currentTimeMillis
             if (Exit.isSuccess(exit)) {
-              yield* store.finishRun({ id, finishedAt, ...exit.value.facts, error: null })
+              yield* store.finishRun({ id: receipt.id, finishedAt, ...exit.value.facts, error: null })
               return exit.value.result
             }
-            yield* store.finishRun({ id, finishedAt, ...noFacts, error: describeCause(exit.cause) })
+            yield* store.finishRun({ id: receipt.id, finishedAt, ...noFacts, error: describeCause(exit.cause) })
             return yield* Effect.failCause(exit.cause)
           }),
       })
