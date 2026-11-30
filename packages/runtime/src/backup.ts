@@ -126,18 +126,24 @@ const backup = Effect.fn('installation backup')(function* (options: {
     skipped,
     excluded,
   }
-  const partial = `${archive}.partial`
   const sources: ReadonlyArray<ArchiveFile> = [
     { path: 'database.sqlite', file: snapshot, size: databaseBytes },
     ...collected.map(entry => ({ path: entry.path, file: entry.file, size: entry.size })),
   ]
-  yield* fs.makeDirectory(path.dirname(archive), { recursive: true }).pipe(Effect.mapError(io('could not create the backup directory')))
+  const destination = path.dirname(archive)
+  yield* fs.makeDirectory(destination, { recursive: true }).pipe(Effect.mapError(io('could not create the backup directory')))
+  // A staging directory of this attempt's own, beside the destination: the rename stays on one filesystem, two attempts
+  // never share a path, and the scope removes the stage when the backup fails or is interrupted.
+  const stage = yield* fs
+    .makeTempDirectoryScoped({ directory: destination, prefix: '.maocode-backup-' })
+    .pipe(Effect.mapError(io('could not create a staging directory')))
+  const staged = path.join(stage, path.basename(archive))
   const written = yield* BackupArchive.write({
-    target: partial,
+    target: staged,
     mtime: Math.floor(createdAt / 1000),
     entries: [{ path: 'manifest.json', bytes: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) }, ...sources],
   }).pipe(Effect.mapError(readError('write the archive')))
-  yield* fs.rename(partial, archive).pipe(Effect.mapError(io('could not write the archive')))
+  yield* fs.rename(staged, archive).pipe(Effect.mapError(io('could not write the archive')))
   yield* Effect.annotateCurrentSpan({ files: files.length, bytes: written.bytes })
   return {
     archive,
