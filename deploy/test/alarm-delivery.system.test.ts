@@ -106,9 +106,8 @@ describe('Cloudflare profile: one failed wake delivery does not strand its sibli
           // instant first, so A is always handed over before B — the order the assertion reads.
           // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
           const due = Date.now() + 1_000
-          const dueA = due
           const dueB = due + 2
-          const refused = { at: dueA, thread: 'thread-a', payload: { refuse: true } }
+          const refused = { at: due, thread: 'thread-a', payload: { refuse: true } }
           const sibling = { at: dueB, thread: 'thread-b', payload: { kind: 'digest' } }
 
           yield* withWorkerd({ config, persist }, worker =>
@@ -144,6 +143,25 @@ describe('Cloudflare profile: one failed wake delivery does not strand its sibli
               assert.notInclude(first.error, wakeA.id, 'the error names no wake id')
               assert.notInclude(first.error, 'thread-a', 'the error names no thread')
               assert.notInclude(first.error, 'refuse', 'the error names no payload')
+
+              const second = yield* tick(worker)
+              assert.deepStrictEqual(ids(second.delivered), [wakeB.id], 'another alarm does not deliver the sibling twice')
+              assert.deepStrictEqual(ids(second.refused), [wakeA.id], 'the claimed failure is not retried automatically')
+              assert.strictEqual(second.error, null, 'a tick with nothing pending reports nothing')
+              assert.deepStrictEqual(
+                second.wakes.map(wake => [wake.thread, wake.firedAt !== null]),
+                [['thread-a', true]],
+                'the failed wake alone stays claimed, still listed for diagnosis',
+              )
+
+              const next = yield* queue(worker, [{ at: dueB, thread: 'thread-c', payload: { kind: 'reminder' } }])
+              const [wakeC] = next.wakes
+              assert.isDefined(wakeC, 'a later wake is still accepted after the failure')
+              yield* pastDue(dueB)
+              const third = yield* tick(worker)
+              assert.deepStrictEqual(ids(third.delivered), [wakeB.id, wakeC.id], 'later wakes keep being delivered after the failure')
+              assert.strictEqual(third.error, null, 'a clean batch does not report the earlier failure again')
+              assert.deepStrictEqual(ids(third.wakes), [wakeA.id], 'the claimed failure alone stays behind')
             }),
           )
         }),
