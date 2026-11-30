@@ -155,6 +155,10 @@ const rowsOf = (lines: ReadonlyArray<PatchLine>, width: number, layout: 'auto' |
   )
 }
 
+/** The layout a reader's preference gives next, as `s` cycles it: follow the width, pin one column, pin two, back. */
+const toggled = (layout: 'auto' | 'columns' | 'unified'): 'auto' | 'columns' | 'unified' =>
+  layout === 'auto' ? 'unified' : layout === 'unified' ? 'columns' : 'auto'
+
 /**
  * The line count, additions and removals of a typed patch: the inspect view's header, read from the decoded lines rather
  * than from the text again.
@@ -177,4 +181,5 @@ export class Patch {
   static readonly summary = summaryOf
   static readonly columnsFrom = columnsFrom
   static readonly rows = rowsOf
+  static readonly toggled = toggled
 }
