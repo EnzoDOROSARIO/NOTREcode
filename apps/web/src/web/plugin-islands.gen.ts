@@ -11,6 +11,7 @@ export const pluginIslands = {
   '@maocode/pools/ui/pools': () => import('@maocode/pools/ui/pools'),
   '@maocode/processes/ui/processes': () => import('@maocode/processes/ui/processes'),
   '@maocode/runs/ui/elsewhere': () => import('@maocode/runs/ui/elsewhere'),
+  '@maocode/runs/ui/others': () => import('@maocode/runs/ui/others'),
   '@maocode/runs/ui/runs': () => import('@maocode/runs/ui/runs'),
   '@maocode/spaces/ui/spaces': () => import('@maocode/spaces/ui/spaces'),
   '@maocode/watchtower/ui/chip': () => import('@maocode/watchtower/ui/chip'),
