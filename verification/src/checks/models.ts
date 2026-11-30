@@ -117,11 +117,11 @@ export class ModelSmoke {
     const { low, high } = ModelSmoke.estimateRatio
     if (estimate.ratio < low || estimate.ratio > high)
       return worse(
-        `the 4 chars/token estimate (${estimate.estimated}) is ${estimate.ratio.toFixed(2)}× the ${estimate.measured} input tokens the provider measured: outside ${low}–${high}×`,
+        `the provider measured ${estimate.measured} input tokens for a 4 chars/token estimate of ${estimate.estimated}: a measured/estimate ratio of ${estimate.ratio.toFixed(2)}×, outside ${low}–${high}×`,
         quote,
       )
     return better(
-      `${run.model} answered a live request: a Finish, a ToolCall and recorded usage; the estimate (${estimate.estimated} tokens) is ${estimate.ratio.toFixed(2)}× the ${estimate.measured} measured`,
+      `${run.model} answered a live request: a Finish, a ToolCall and recorded usage; the provider measured ${estimate.measured} input tokens for an estimate of ${estimate.estimated} (${estimate.ratio.toFixed(2)}×)`,
       quote,
     )
   }
