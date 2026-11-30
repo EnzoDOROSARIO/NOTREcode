@@ -9,7 +9,7 @@ import { ask, collect, modelsKernelWith, textOf } from './harness.ts'
 /** A key for the anthropic account below: the test server never checks it. */
 const environment = ConfigProvider.layer(ConfigProvider.fromUnknown({ ANTHROPIC_TEST_KEY: 'sk-ant-test-0123456789abcdef' }))
 
-const event = (type: string, data: Readonly<Record<string, unknown>>) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
+const event = <const Data>(type: string, data: Data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
 
 /** One streamed Messages API answer: a single text block reading `cached`. */
 const answer = [
