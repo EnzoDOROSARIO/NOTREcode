@@ -36,12 +36,28 @@ const keyOf = (entry: UsageEntry, groupBy: UsageQuery['groupBy']): string | null
   }
 }
 
-/** Same order as SQLite's `ORDER BY` on a text column: nulls first, then binary comparison. */
+/**
+ * Same order as SQLite's `ORDER BY` on a text column (`BINARY`): nulls first, then the strings' UTF-8 bytes. UTF-8
+ * byte order is Unicode scalar order, so this compares code points: JavaScript `<` compares UTF-16 code units, which
+ * puts a non-BMP name (`U+10000` is `D800 DC00`) below `U+E000` while SQLite puts it above. Locale collation would
+ * disagree with `BINARY` too.
+ */
+const compareText = (left: string, right: string) => {
+  for (let index = 0; index < left.length && index < right.length;) {
+    const a = left.codePointAt(index)
+    const b = right.codePointAt(index)
+    if (a === undefined || b === undefined) break
+    if (a !== b) return a < b ? -1 : 1
+    index += a > 0xffff ? 2 : 1
+  }
+  return left.length === right.length ? 0 : left.length < right.length ? -1 : 1
+}
+
 const compareKeys = (left: string | null, right: string | null) => {
   if (left === right) return 0
   if (left === null) return -1
   if (right === null) return 1
-  return left < right ? -1 : 1
+  return compareText(left, right)
 }
 
 const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageReport => {
