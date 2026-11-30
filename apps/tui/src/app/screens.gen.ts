@@ -18,6 +18,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "drops", title: "Drops", slash: "drops", operations: ["drop.list","drop.open","drop.accept","drop.decline","drop.revoke"], load: () => import('@maocode/drop/tui/drops').then(module => module.default) },
   { screen: "federation", title: "Federation", slash: "federation", operations: ["shares.list","capabilities.list","capabilities.revoke"], load: () => import('@maocode/federation/tui/federation').then(module => module.default) },
   { screen: "goals", title: "Goals", slash: "goals", operations: ["goals.list","goals.get","goals.pause","goals.resume"], load: () => import('@maocode/goals/tui/goals').then(module => module.default) },
+  { screen: "handoff", title: "Handoff", slash: "handoff", operations: ["handoff.list","agents.list","handoff.brief","threads.handoff"], load: () => import('@maocode/handoff/tui/handoff').then(module => module.default) },
   { screen: "queue", title: "Landing queue", slash: "queue", operations: ["integrations.list","integrations.cancel"], load: () => import('@maocode/integration-queue/tui/queue').then(module => module.default) },
   { screen: "awake", title: "Awake", slash: "awake", operations: ["keepAwake.status"], load: () => import('@maocode/keep-awake/tui/awake').then(module => module.default) },
   { screen: "leftovers", title: "Leftovers", slash: "leftovers", operations: ["leftovers.list","leftovers.remove"], load: () => import('@maocode/leftovers/tui/leftovers').then(module => module.default) },
