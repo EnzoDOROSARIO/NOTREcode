@@ -21,8 +21,9 @@ describe('installation lifecycle commands', () => {
 
         const created = yield* run(dirs.home, ['backup', 'create', '--out', archive])
         assert.isTrue(created.success, created.output)
-        assert.match(created.stdout, /^wrote .*backup\.tar\.gz\t\d+ bytes\tsha256 [0-9a-f]{64}$/mu)
-        assert.include(created.stdout, 'not included: ai-accounts')
+        assert.match(created.stdout, /^✓ backed up to .*backup\.tar\.gz\n {2}size {6}\d+ bytes$/mu)
+        assert.match(created.stdout, /^ {2}sha256 {4}[0-9a-f]{64}$/mu)
+        assert.include(created.stdout, 'left out  ai-accounts')
 
         const preview = yield* run(dirs.home, ['backup', 'preview', archive, '--home', fresh])
         assert.isTrue(preview.success, preview.output)
