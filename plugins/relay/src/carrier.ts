@@ -78,7 +78,7 @@ export class CarrierDialFailed extends Data.TaggedError('CarrierDialFailed')<{
 }> {}
 
 /** One open direct listener: what to put in an offer, and the next peer that connected through it. */
-export interface DirectListening {
+interface DirectListening {
   readonly reach: DirectReach
   readonly accept: Effect.Effect<Carrier, CarrierDialFailed>
 }

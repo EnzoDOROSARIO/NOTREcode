@@ -191,7 +191,7 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
  * reaches anything (`devices.pair { confirm: true }`); a device paired without it is admitted at once and the code is
  * informational. The code is not a credential and is never stored with the credentials.
  */
-export type PairResult = DeviceCredentials & { readonly sas: string; readonly path: CarrierPath }
+type PairResult = DeviceCredentials & { readonly sas: string; readonly path: CarrierPath }
 
 /**
  * The reach a winning path implies, for the credentials a device keeps: a LAN path names the `host:port` it won on, so a

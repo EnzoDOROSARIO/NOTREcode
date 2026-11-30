@@ -114,7 +114,7 @@ interface Room {
   readonly clients: Map<string, ClientSlot>
 }
 
-export interface HubConnection {
+interface HubConnection {
   readonly receive: (text: string) => Effect.Effect<void, never, Signature.Signature | Digest.Digest>
   readonly closed: Effect.Effect<void>
 }

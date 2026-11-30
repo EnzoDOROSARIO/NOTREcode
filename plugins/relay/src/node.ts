@@ -4,7 +4,7 @@ import { Config, Console, Effect } from 'effect'
 import { HttpServer } from 'effect/http'
 import { makeRelayApp, type RelayAppOptions } from './relay-app.ts'
 
-export interface RelayServer {
+interface RelayServer {
   /** `http://host:port`. */
   readonly url: string
   /** `ws://host:port`: what an installation's `relay.url` points at. */
