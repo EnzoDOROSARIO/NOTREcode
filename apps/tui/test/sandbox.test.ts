@@ -219,6 +219,7 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
 
         const tui = yield* bundled('apps/tui/src/main.ts', 'tui')
         const packageEntry = yield* bundled('apps/tui/src/index.ts', 'package')
+        const firstPaint = yield* bundled('apps/tui/src/first-paint.ts', 'first-paint')
         const viewer = yield* bundled('apps/tui/sandbox/main.ts', 'viewer')
         const cli = yield* Effect.promise(() =>
           build({
@@ -240,6 +241,7 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
         const shipped: ReadonlyArray<readonly [string, RolldownOutput]> = [
           ['the TUI bundle mao ships', tui],
           ['the @maocode/tui package entry the CLI imports', packageEntry],
+          ['the @maocode/tui/first-paint subpath the CLI imports', firstPaint],
           ['the CLI bundle', cli],
         ]
         for (const [name, output] of shipped)
@@ -249,9 +251,10 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
             `${name} reached a sandbox module`,
           )
 
-        // The exports map is the CLI's whole door into the package: only `.`, never a subpath that could name the viewer.
+        // The exports map is the CLI's whole door into the package: `.` and `./first-paint`, both scanned above, never a
+        // subpath that could name the viewer.
         const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(PackageManifest))(yield* fs.readFileString(path.join(project, 'apps/tui/package.json')))
-        assert.deepStrictEqual(Object.keys(manifest.exports), ['.'])
+        assert.deepStrictEqual(Object.keys(manifest.exports), ['.', './first-paint'])
         assert.deepStrictEqual(manifest.bin, { 'maocode-tui': './src/main.ts' })
 
         // And the script that runs it is a repository script, not a `mao` command.
