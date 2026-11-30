@@ -1,6 +1,6 @@
 import { agentInterrupt } from '@maocode/agent-loop/contracts'
 import { budgetsResume } from '@maocode/budgets/contracts'
-import { cliCommand } from '@maocode/mcp/cli-naming'
+import { cliCommand } from '@maocode/runtime-contracts/cli-naming'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/runtime-contracts/render'
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'

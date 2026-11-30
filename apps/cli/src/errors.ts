@@ -1,5 +1,5 @@
 import { GenerationRejected, InvalidInput, WireError } from '@maocode/kernel'
-import { cliCommand } from '@maocode/mcp/cli-naming'
+import { cliCommand } from '@maocode/runtime-contracts/cli-naming'
 import { Cause, Option, Schema } from 'effect'
 import { commandTable } from './command-table.ts'
 

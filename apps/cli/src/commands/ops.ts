@@ -1,5 +1,5 @@
 import { type AnyOperation, makeKernel } from '@maocode/kernel'
-import { kebab } from '@maocode/mcp/kebab'
+import { kebab } from '@maocode/runtime-contracts/kebab'
 import { operationsExplain } from '@maocode/runtime'
 import { Effect, Schema, Stream } from 'effect'
 import { withCaller } from '../caller.ts'

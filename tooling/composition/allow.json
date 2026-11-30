@@ -40,21 +40,6 @@
       "reason": "The contributed command's flags are built from the operation's Schema, through @maocode/mcp's field reader: a pure function over a Schema."
     },
     {
-      "file": "apps/cli/src/errors.ts",
-      "specifier": "@maocode/mcp/kebab",
-      "reason": "An error hint names the command a person types, so it kebabs an operation id with @maocode/mcp's helper."
-    },
-    {
-      "file": "apps/cli/src/exposed/manifest.ts",
-      "specifier": "@maocode/mcp/cli-naming",
-      "reason": "The exposed manifest names each generated command with @maocode/mcp's naming table, so help and hints never disagree."
-    },
-    {
-      "file": "apps/cli/src/exposed/plan.ts",
-      "specifier": "@maocode/mcp/kebab",
-      "reason": "A plan's verdicts are keyed by the kebabet command name, from @maocode/mcp's helper."
-    },
-    {
       "file": "apps/cli/src/exposed/plan.ts",
       "specifier": "@maocode/mcp/schema-fields",
       "reason": "`mao plan` reads an operation's fields the same way the parser does, through @maocode/mcp's field reader."

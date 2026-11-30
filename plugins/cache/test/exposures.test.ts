@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
 import { toolsExposed, type ToolExposure } from '@maocode/mcp/contracts'
-import { kebab } from '@maocode/mcp/kebab'
+import { kebab } from '@maocode/runtime-contracts/kebab'
 import { renderOutput, type RenderSpec } from '@maocode/runtime-contracts/render'
 import { Effect, Layer } from 'effect'
 import { type CacheEntry, type CacheStats, cacheGet, cachePut, cacheStats } from '../src/contracts.ts'

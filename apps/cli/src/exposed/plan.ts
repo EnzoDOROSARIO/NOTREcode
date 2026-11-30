@@ -2,8 +2,8 @@ import { commandAliases } from '../command-aliases.ts'
 import { type CommandEntry, commandGroups, commandTable } from '../command-table.ts'
 import type { ExposedOperation } from './manifest.ts'
 import { jsonShape, summaryOf } from './description.ts'
-import type { CliVerdict } from '@maocode/mcp/cli-naming'
-import { kebab } from '@maocode/mcp/kebab'
+import type { CliVerdict } from '@maocode/runtime-contracts/cli-naming'
+import { kebab } from '@maocode/runtime-contracts/kebab'
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
 
 /** One positional argument of a generated command. */

@@ -6,9 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./cli-naming": "./src/cli-naming.ts",
     "./contracts": "./src/contracts.ts",
-    "./kebab": "./src/kebab.ts",
     "./plugin": "./src/plugin.ts",
     "./schema-fields": "./src/schema-fields.ts"
   },

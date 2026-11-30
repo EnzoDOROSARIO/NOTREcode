@@ -61,7 +61,7 @@ A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
    2. `{ _tag: 'Table', rows?, columns: [{ label, value }], empty?, after? }`.
    3. `{ _tag: 'Formatter', operation }`: another operation renders, taking `{ operation, input, output }` and answering
       `{ lines: [{ status, text }] }` (`RenderFormatterInput` / `RenderFormatterOutput`).
-2. `cli` ([src/cli-naming.ts](src/cli-naming.ts), `@maocode/mcp/cli-naming`): how the generated `mao` command is spelled.
+2. `cli` ([cli-naming.ts](../../packages/runtime-contracts/src/cli-naming.ts), `@maocode/runtime-contracts/cli-naming`): how the generated `mao` command is spelled.
    `path` replaces the id-derived path (`reviews.get` → `['review', 'show']`; one word is a top-level command);
    `aliases` are other paths to the same command, unlisted in help and completion (`[['reviews', 'get']]`, `[['ps']]`);
    `flags` maps a dotted input field to its flag name, or `{ name, aliases }` (`includeArchived: 'all'`,

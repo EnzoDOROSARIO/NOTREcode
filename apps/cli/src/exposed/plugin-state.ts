@@ -1,4 +1,4 @@
-import { kebab } from '@maocode/mcp/kebab'
+import { kebab } from '@maocode/runtime-contracts/kebab'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { projectPath } from '../project.ts'
 

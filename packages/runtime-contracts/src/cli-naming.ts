@@ -9,18 +9,13 @@ import { kebab } from './kebab.ts'
 export const cliCommand = (operationId: string): string => `mao ${operationId.split('.').map(kebab).join(' ')}`
 
 /** A flag's name on the command line, with the other spellings it accepts (`--all`, also `-a`). */
-export const CliFlagName = Schema.Union([Schema.NonEmptyString, Schema.Struct({ name: Schema.NonEmptyString, aliases: Schema.Array(Schema.NonEmptyString) })])
-export type CliFlagName = typeof CliFlagName.Type
+const CliFlagName = Schema.Union([Schema.NonEmptyString, Schema.Struct({ name: Schema.NonEmptyString, aliases: Schema.Array(Schema.NonEmptyString) })])
 
 /**
  * One positional argument: the input field it sets, and the environment variable read when it is omitted
  * (`MAO_THREAD_ID` inside an agent turn). An array field takes every remaining argument (`<file…>`); it comes last.
  */
-export const CliPositional = Schema.Union([
-  Schema.NonEmptyString,
-  Schema.Struct({ field: Schema.NonEmptyString, env: Schema.optionalKey(Schema.NonEmptyString) }),
-])
-export type CliPositional = typeof CliPositional.Type
+const CliPositional = Schema.Union([Schema.NonEmptyString, Schema.Struct({ field: Schema.NonEmptyString, env: Schema.optionalKey(Schema.NonEmptyString) })])
 
 /**
  * What a command's own output decides about its exit code. A query whose result is a verdict (`installation.doctor`

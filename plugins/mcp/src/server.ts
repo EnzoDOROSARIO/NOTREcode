@@ -14,7 +14,7 @@ import { Cause, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
-import { cliCommand } from './cli-naming.ts'
+import { cliCommand } from '@maocode/runtime-contracts/cli-naming'
 import { type ResourceDescriptor, type ToolDescriptor, toolsCall, toolsList, toolsSurface } from './contracts.ts'
 
 export interface McpServeOptions {

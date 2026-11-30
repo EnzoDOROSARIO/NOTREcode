@@ -1,6 +1,6 @@
 import { contribute, defineOperation } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { CliNaming } from './cli-naming.ts'
+import { CliNaming } from '@maocode/runtime-contracts/cli-naming'
 import { RenderSpec } from '@maocode/runtime-contracts/render'
 
 /** Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output. */

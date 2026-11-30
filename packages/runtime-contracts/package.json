@@ -6,9 +6,11 @@
   "type": "module",
   "exports": {
     "./approvals": "./src/approvals.ts",
+    "./cli-naming": "./src/cli-naming.ts",
     "./cli-settings": "./src/cli-settings.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./decision-advice": "./src/decision-advice.ts",
+    "./kebab": "./src/kebab.ts",
     "./notifications": "./src/notifications.ts",
     "./profile": "./src/profile.ts",
     "./render": "./src/render.ts",

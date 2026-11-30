@@ -1,5 +1,5 @@
 import type { KernelShape, PlanExplanation } from '@maocode/kernel'
-import { CliNaming } from '@maocode/mcp/cli-naming'
+import { CliNaming } from '@maocode/runtime-contracts/cli-naming'
 import { RenderSpec } from '@maocode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
