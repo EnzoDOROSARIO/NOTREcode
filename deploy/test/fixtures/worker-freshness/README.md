@@ -43,3 +43,33 @@ AssertionError: a restored timestamp must not reuse the bundle the edit made sta
 
 Nothing here starts workerd, deploys a Worker, or touches `deploy/dist` or its manifest; the custom entry, bundle and
 manifest paths keep all four cases inside one scratch directory.
+
+## What the content identity costs
+
+Freshness used to `stat` each recorded path and read only the bundle (for the reported gzipped size). It now reads every
+recorded file, so a warm reuse pays for bytes it never paid for before. The numbers below are what that costs; there is
+no win to report, and none is claimed. Nothing here is asserted in the test: a speed claim lives in a measurement, not
+in a timing assertion.
+
+Measured on this worktree's machine, `node v24.22.3`, 16 cores, load average 13.05 / 15.16 / 14.25 during the runs, page
+cache warm (the bundle was built in the same process), medians of 3 consecutive runs. "Before" replays the former warm
+path exactly: read and decode the manifest, `stat` every recorded path, then `readFile` the bundle and gzip it for the
+reported sizes. "After" is one warm `ensureWorker` — manifest read, content identity of every recorded file, the bundle's
+identity and its streamed gzip size.
+
+| ledger                                      | paths | bytes held by those paths | bytes read         | wall (median)        | CPU (median)         |
+| ------------------------------------------- | ----- | ------------------------- | ------------------ | -------------------- | -------------------- |
+| scratch fixture (this graph)                | 3     | 295 B                     | the bundle → all 3 | 1.7–2.1 → 4.1–4.8 ms | 2.0–2.5 → 5.0–6.0 ms |
+| real graph (`deploy/src/worker.ts`, minify) | 400   | 8.65 MB                   | 0.59 → 8.65 MB     | 31–37 → 135–167 ms   | 40–51 → 203–239 ms   |
+
+The real graph is the one that matters: 399 modules, a 590,925-byte bundle (190,964 bytes gzipped — the streamed
+`CompressionStream` returns the same number the old whole-file `Blob` did). One `ensureWorker` per process pays roughly
+100–130 ms more wall time on it, against a 350–950 ms rebuild it exists to avoid.
+
+Reads stay bounded rather than growing with the file: a module of at most 256 KiB is one `readFile`, anything larger is
+read as 256 KiB chunks folded into one digest each, and the bundle's gzip size streams instead of being buffered whole.
+
+Two things already paid for in the figures: reading a module that fits the chunk in one call, and building the digest
+layer once per `ensureWorker` instead of once per file. Before either, the 400-file pass measured 316 ms wall / 536 ms
+CPU; with both, 164 ms / 231 ms. Reading the whole graph is still the cost of the change, and it is the price of not
+trusting a timestamp.
