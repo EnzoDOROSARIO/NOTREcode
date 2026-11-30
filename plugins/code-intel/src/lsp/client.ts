@@ -45,7 +45,7 @@ export interface LspClient {
   readonly versionOf: (uri: string) => number | undefined
   /** The server's diagnostics for a document as raw JSON: quickfixes need `data` and `code`, which the decorated form drops. */
   readonly rawDiagnostics: (uri: string) => ReadonlyArray<JsonType>
-  readonly features: { readonly rename: boolean; readonly codeActions: boolean; readonly resolveCodeActions: boolean }
+  readonly features: { readonly rename: boolean; readonly prepareRename: boolean; readonly codeActions: boolean; readonly resolveCodeActions: boolean }
   readonly filesChanged: (changes: ReadonlyArray<{ readonly uri: string; readonly type: 1 | 2 | 3 }>) => Effect.Effect<void, CodeIntelFailure>
 }
 
@@ -149,7 +149,7 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
     let nextId = 1
     let dead = false
     let pullDiagnostics = false
-    const features = { rename: false, codeActions: false, resolveCodeActions: false }
+    const features = { rename: false, prepareRename: false, codeActions: false, resolveCodeActions: false }
     const decoder = new TextDecoder()
 
     const failAll = (message: string) =>
@@ -407,6 +407,7 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
           const capabilities = decoded.value.capabilities
           pullDiagnostics = capabilities.diagnosticProvider !== undefined
           features.rename = capabilities.renameProvider !== undefined && capabilities.renameProvider !== false
+          features.prepareRename = LspProtocol.preparesRename(capabilities.renameProvider)
           features.codeActions = capabilities.codeActionProvider !== undefined && capabilities.codeActionProvider !== false
           const provider = decodeResolveProvider(capabilities.codeActionProvider ?? null)
           features.resolveCodeActions = Option.isSome(provider) && provider.value.resolveProvider === true

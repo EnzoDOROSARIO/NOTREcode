@@ -9,6 +9,7 @@ import { fsApplyPatch } from '@maocode/tools-core/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { CodeEditFailed, type CodeIntelSettings, type EditFile, type EditPreview, type EditRefusal, defaults } from './contracts.ts'
 import type { LspClient } from './lsp/client.ts'
+import { LspProtocol } from './lsp/protocol.ts'
 import type { ServerPool } from './lsp/servers.ts'
 import { WorkspacePaths } from './workspace.ts'
 import { ActionOrCommand, type CodeAction, type FileChange, WorkspaceEdit, WorkspaceEdits } from './workspace-edit.ts'
@@ -260,6 +261,49 @@ export class Refactor {
     return { ...planned, refused, preview: { ...planned.preview, refused, editHash: null } }
   }
 
+  /**
+   * Where the rename is asked. When the server's `renameProvider` carries `prepareProvider`, `textDocument/prepareRename`
+   * goes first: its null answer is a refusal in words instead of the server's opaque error at a caret that names no
+   * symbol, and the range it returns is the symbol the preview then shows, so the rename is asked at that range's start
+   * rather than at whatever character the caret happened to sit on. A server that does not prepare keeps the caret, and
+   * so does one whose prepare goes unanswered or answers a shape this client does not read: the rename that follows
+   * reports the server's own error, which is what it did before preparing existed.
+   */
+  private static renamePosition(
+    target: Target,
+    input: TargetInput,
+    timeoutMs: number,
+  ): Effect.Effect<{ readonly position: { readonly line: number; readonly character: number } } | { readonly error: CodeEditFailed }> {
+    return Effect.gen(function* () {
+      const caret = { line: input.line - 1, character: input.col - 1 }
+      if (!target.client.features.prepareRename) return { position: caret }
+      const asked = yield* Effect.option(
+        target.client.request({
+          method: 'textDocument/prepareRename',
+          params: { textDocument: { uri: target.uri }, position: caret },
+          timeoutMs,
+        }),
+      )
+      if (Option.isNone(asked)) {
+        yield* Effect.logDebug('prepare rename went unanswered, so the rename is asked at the caret', { language: target.client.language })
+        return { position: caret }
+      }
+      const prepared = LspProtocol.preparedRename(asked.value)
+      if (prepared._tag === 'Nothing')
+        return {
+          error: refusalReason(
+            'nothing',
+            'no symbol to rename here: put the caret on a name',
+            'Move the caret onto an identifier and preview the rename again; nothing was written.',
+          ),
+        }
+      if (prepared._tag === 'Unknown') return { position: caret }
+      // The placeholder is what an editor would prefill; the preview carries the diff of that range, not the text.
+      yield* Effect.annotateCurrentSpan({ placeholder: prepared.placeholder ?? null })
+      return { position: prepared.range.start }
+    })
+  }
+
   private static renamePlan(deps: RefactorDeps, input: TargetInput & { readonly newName: string }) {
     return Effect.gen(function* () {
       const target = yield* Refactor.target(deps, input)
@@ -267,10 +311,12 @@ export class Refactor {
       yield* Effect.annotateCurrentSpan({ language: target.client.language })
       if (!target.client.features.rename) return { _tag: 'Note' as const, note: `the ${target.client.language} language server does not support rename` }
       const timeoutMs = Refactor.timeoutOf(deps, input.timeoutMs)
+      const prepared = yield* Refactor.renamePosition(target, input, timeoutMs)
+      if ('error' in prepared) return { _tag: 'Failed' as const, error: prepared.error }
       const ask: Effect.Effect<WorkspaceEdit | undefined, CodeEditFailed> = target.client
         .request({
           method: 'textDocument/rename',
-          params: { textDocument: { uri: target.uri }, position: { line: input.line - 1, character: input.col - 1 }, newName: input.newName },
+          params: { textDocument: { uri: target.uri }, position: prepared.position, newName: input.newName },
           timeoutMs,
         })
         .pipe(

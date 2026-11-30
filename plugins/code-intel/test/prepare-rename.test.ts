@@ -97,7 +97,7 @@ describe('a rename asks the server to prepare it first', () => {
       Effect.gen(function* () {
         const workspace = yield* start('none', { 'src/a.ts': 'const a = greet\n' })
         // At the identifier's first character, so the server answers without a prepared range.
-        const preview = yield* workspace.kernel.invoke(codeRenamePreview, { path: 'src/a.ts', line: 1, col: 12, newName: 'hello' })
+        const preview = yield* workspace.kernel.invoke(codeRenamePreview, { path: 'src/a.ts', line: 1, col: 11, newName: 'hello' })
         assert.isNull(preview.note)
         assert.strictEqual(preview.preview.files.length, 1)
         assert.isNotNull(preview.preview.editHash)

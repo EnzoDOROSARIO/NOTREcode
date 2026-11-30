@@ -74,11 +74,11 @@ export type PreparedRename =
   | { readonly _tag: 'Unknown' }
 
 /** The prepare-rename answer the specification allows beside a bare range: the symbol's range and its placeholder. */
-export const PrepareRenameResult = Schema.Struct({
+const PrepareRenameResult = Schema.Struct({
   range: Range,
   placeholder: Schema.optionalKey(Schema.String),
 })
-export type PrepareRenameResult = typeof PrepareRenameResult.Type
+type PrepareRenameResult = typeof PrepareRenameResult.Type
 const decodePreparedRename = Schema.decodeUnknownOption(PrepareRenameResult)
 const decodePreparedRange = Schema.decodeUnknownOption(Range)
 const decodePrepareProvider = Schema.decodeUnknownOption(Schema.Struct({ prepareProvider: Schema.optionalKey(Schema.Boolean) }))
