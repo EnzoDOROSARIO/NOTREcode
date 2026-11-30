@@ -157,7 +157,8 @@ const startedThread = (term: Effect.Success<ReturnType<typeof makeTestTerminal>>
     yield* term.press('return')
     const created = yield* frameMatching(
       frames,
-      seen => seen.model.selected !== null && settled(seen) && seen.model.run === null,
+      // `run` is also null before the turn starts: the scripted answer drawn is what says the turn finished.
+      seen => seen.model.selected !== null && settled(seen) && seen.model.run === null && seen.text.includes('noted'),
       'the thread and its settled turn',
     )
     return created.model.selected ?? ''
