@@ -321,6 +321,13 @@ export const codexProtocol: ExternalProtocol = {
 export const builtinProtocols: ReadonlyArray<ExternalProtocol> = [claudeCodeProtocol, codexProtocol, opencodeProtocol, copilotProtocol, vibeProtocol]
 
 /**
+ * The Codex app-server, registered beside the five but not in them: its turns run on one process per thread
+ * (`codexAppServerThread`), while `runExternalProcess` drives one process per turn and waits for its exit, which an
+ * app-server never gives. A profile selects it by naming `codex-app-server`.
+ */
+export { codexAppServerProtocol, codexAppServerThread, type CodexAppServerSession } from './protocol-codex-app-server.ts'
+
+/**
  * The protocols a boot resolves, which `externalAgentPlugin` reads here instead of holding a list of its own. A
  * `Context.Reference` whose default is the five adapters, so a runtime loaded from a plugin file needs no new service
  * and a provider adds its own with a layer over this one (the same shape as `Host` in `@maocode/host`): forgetting the
