@@ -33,6 +33,8 @@ export const PastSessionsMessage = UiSchema.TaggedEnum({
   Searched: { hits: Schema.Array(SearchHit), indexing: Schema.Boolean },
   /** One session read again: `append` says whether it is the next page of the open one or a session just opened. */
   Loaded: { session: SessionSummary, messages: Schema.Array(SessionMessage), next: Schema.NullOr(Schema.Int), append: Schema.Boolean },
+  /** A session read that failed for `id`: a section that moved on to another session shows none of it. */
+  DetailFailed: { id: Schema.String, message: Schema.String },
   /** The thread `sessions.import` made, named in the notice so the reader knows where to find it. */
   Imported: { threadId: Schema.String, title: Schema.String },
   TypedQuery: { value: Schema.String },
@@ -81,7 +83,7 @@ export class ShowSession extends Command.Service<ShowSession>()('past-sessions-i
         client.invoke(sessionsShow, { id, offset, limit: pageSize }).pipe(
           Effect.match({
             onSuccess: result => PastSessionsMessage.Loaded({ session: result.session, messages: result.messages, next: result.next, append: offset > 0 }),
-            onFailure: error => PastSessionsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => PastSessionsMessage.DetailFailed({ id, message: describeError(error) }),
           }),
         )
     }),
@@ -194,6 +196,8 @@ const PastSessionsModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** The page offset Load more asked for and has not received: `null` when no page is on its way. */
+  more: Schema.NullOr(Schema.Int),
 })
 
 type PastSessionsModel = typeof PastSessionsModel.Type
@@ -303,8 +307,9 @@ const confirmView = PastSessionsDef.fragment((h, row: SessionSummary) =>
 /** The session `id` open: keep the messages of the session already open, drop another one's. */
 const opened = (model: PastSessionsModel, id: string): PastSessionsModel =>
   id === ''
-    ? { ...model, open: '', session: null, messages: [], next: null, pending: '' }
-    : { ...model, open: id, session: null, messages: [], next: null, pending: '', notice: '', error: '', busy: true }
+    ? // Nothing is being read for the section any more, and the page offset a closed session was still owed is gone.
+      { ...model, open: '', session: null, messages: [], next: null, pending: '', more: null, busy: false }
+    : { ...model, open: id, session: null, messages: [], next: null, pending: '', notice: '', error: '', busy: true, more: null }
 
 export const PastSessionsNoDeps = PastSessionsDef.make({
   init: $ => {
@@ -323,6 +328,7 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
       notice: '',
       error: '',
       busy: query.trim() !== '' || url.session !== '',
+      more: null,
     }).run(
       ...(query.trim() === '' ? [] : [SearchSessions.make({ query: query.trim() })]),
       ...(url.session === '' ? [] : [ShowSession.make({ id: url.session, offset: 0 })]),
@@ -330,8 +336,14 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
   },
   update: {
     Searched: ($, { hits, indexing }) => $.evolve({ hits, indexing, busy: false, error: '' }),
-    Loaded: ($, { session, messages, next, append }) =>
-      $.evolve({ session, messages: append ? [...$.model.messages, ...messages] : messages, next, busy: false, error: '' }),
+    // A page answers the session the reader has open and the page that asked for it, not the panel: closing a session
+    // or leaving it through Back keeps its read alive, so that read still lands on a section that moved on.
+    Loaded: ($, { session, messages, next, append }) => {
+      if ($.model.open !== session.id) return $.evolve({})
+      if (append ? $.model.more === null : $.model.session !== null) return $.evolve({})
+      return $.evolve({ session, messages: append ? [...$.model.messages, ...messages] : messages, next, more: null, busy: false, error: '' })
+    },
+    DetailFailed: ($, { id, message }) => ($.model.open === id ? $.evolve({ busy: false, more: null, error: message }) : $.evolve({})),
     Imported: ($, { threadId, title }) =>
       $.evolve({
         pending: '',
@@ -360,8 +372,9 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
     },
     ClickedMore: $ => {
       const next = $.model.next
-      if (next === null || $.model.open === '') return $.evolve({})
-      return $.evolve({ busy: true, error: '' }).run(ShowSession.make({ id: $.model.open, offset: next }))
+      // One page at a time: a press while a page is on its way would read the same offset again.
+      if (next === null || $.model.open === '' || $.model.more !== null) return $.evolve({})
+      return $.evolve({ busy: true, error: '', more: next }).run(ShowSession.make({ id: $.model.open, offset: next }))
     },
     ClickedImport: ($, { id }) => $.evolve({ pending: id, notice: '' }),
     Cancelled: $ => $.evolve({ pending: '' }),

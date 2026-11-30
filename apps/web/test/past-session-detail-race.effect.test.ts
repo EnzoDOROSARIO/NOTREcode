@@ -56,7 +56,12 @@ const twoHits = PastSessionsMessage.Searched({ hits: [hit(), hit({ session: othe
 const firstPage = PastSessionsMessage.Loaded({ session: session(), messages: [message()], next: 50, append: false })
 
 /** The page `offset: 50` asked for. */
-const nextPage = PastSessionsMessage.Loaded({ session: session(), messages: [message({ seq: 1, role: 'assistant', text: 'seed the flaky test' })], next: null, append: true })
+const nextPage = PastSessionsMessage.Loaded({
+  session: session(),
+  messages: [message({ seq: 1, role: 'assistant', text: 'seed the flaky test' })],
+  next: null,
+  append: true,
+})
 
 describe('Settings › Past sessions: a session read belongs to the request that asked for it', () => {
   it.effect('a page for a session Back has closed stays out of the section', () =>
@@ -76,6 +81,7 @@ describe('Settings › Past sessions: a session read belongs to the request that
       assert.strictEqual(s.model.open, '')
       assert.isNull(s.model.session)
       assert.deepEqual(s.model.messages, [])
+      assert.isNull(s.model.more)
       assert.isFalse(s.model.busy)
     }),
   )
@@ -88,18 +94,44 @@ describe('Settings › Past sessions: a session read belongs to the request that
         .keepPending(ShowSession.make({ id: 'claude:abc', offset: 0 }))
         .resolve(SearchSessions, twoHits)
         .resolve(ShowSession, firstPage)
-      // The first press asks for offset 50; a second press before that page lands would ask for the same one again.
+      // The first press asks for offset 50 and reserves it; a second press before that page lands would ask again.
       s.send(PastSessionsMessage.ClickedMore()).expectExact(ShowSession.make({ id: 'claude:abc', offset: 50 }))
+      assert.strictEqual(s.model.more, 50)
       s.keepPending(ShowSession.make({ id: 'claude:abc', offset: 50 }))
       s.send(PastSessionsMessage.ClickedMore()).expectExact(ShowSession.make({ id: 'claude:abc', offset: 50 }))
-      // The second press replaced the first read instead of asking again: one read of offset 50 ever ran.
+      // The second press reserved the offset already on its way: one read of offset 50 ever ran.
       assert.lengthOf(s.interrupted, 0)
+      assert.strictEqual(s.model.more, 50)
       s.resolve(ShowSession, nextPage)
       assert.deepEqual(
         s.model.messages.map(entry => entry.seq),
         [0, 1],
       )
       assert.isNull(s.model.next)
+      assert.isNull(s.model.more)
+      assert.isFalse(s.model.busy)
+    }),
+  )
+
+  it.effect('a failure belongs to the session that asked for it, not to the section’s open one', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(PastSessionsNoDeps, {})
+      s.send(PastSessionsMessage.OpenedByUrl({ query: 'checkout', id: 'claude:abc' }))
+        .keepPending(SearchSessions.make({ query: 'checkout' }))
+        .keepPending(ShowSession.make({ id: 'claude:abc', offset: 0 }))
+        .resolve(SearchSessions, twoHits)
+      // Back leaves the session, keeping its read alive: the failure that read still owes names a session nobody opened.
+      s.send(PastSessionsMessage.OpenedByUrl({ query: 'checkout', id: '' }))
+        .keepPending(ShowSession.make({ id: 'claude:abc', offset: 0 }))
+        .resolve(SearchSessions, twoHits)
+      s.resolve(ShowSession, PastSessionsMessage.DetailFailed({ id: 'claude:abc', message: 'SessionMissing: the raw file of claude:abc is gone' }))
+      assert.strictEqual(s.model.error, '')
+      assert.isFalse(s.model.busy)
+
+      // The open session's own failure is the section's error, so a reader is told why the messages are not there.
+      s.send(PastSessionsMessage.OpenedByUrl({ query: '', id: 'claude:abc' })).expectExact(ShowSession.make({ id: 'claude:abc', offset: 0 }))
+      s.resolve(ShowSession, PastSessionsMessage.DetailFailed({ id: 'claude:abc', message: 'SessionMissing: the raw file of claude:abc is gone' }))
+      assert.strictEqual(s.model.error, 'SessionMissing: the raw file of claude:abc is gone')
       assert.isFalse(s.model.busy)
     }),
   )
