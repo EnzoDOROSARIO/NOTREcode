@@ -2,7 +2,7 @@ import { contribute, CurrentInvocation, Kernel, minIdPrefix, type Participant, r
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Migration, migrate } from '@maocode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsTree } from '@maocode/threads/contracts'
-import { Clock, Deferred, Duration, Effect, Option, Schema } from 'effect'
+import { Clock, Deferred, Duration, Effect, Option, Result, Schema } from 'effect'
 import { agentRun } from './contracts.ts'
 import { publishQuestionAsked } from './notification.ts'
 import { SqlClient } from 'effect/sql'
@@ -56,6 +56,10 @@ const decodeQuestion = Schema.decodeUnknownEffect(QuestionJson)
 const encodeQuestion = Schema.encodeEffect(QuestionJson)
 const AskedInput = Schema.Struct({ question: Schema.String, questionId: Schema.optionalKey(Schema.String) })
 const decodeAskedInput = Schema.decodeUnknownOption(AskedInput)
+/** `threads.access` answers the caller's rights on a thread; answering a question needs the `read` one. */
+const ThreadRead = Schema.decodeUnknownOption(Schema.Struct({ rights: Schema.Array(Schema.String) }))
+/** A kernel call by id answers its errors as `unknown`: the tag is parsed once, never cast to a domain type. */
+const WireFailure = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))
 /** The agent loop stamps each step's messages with its run (`agent.step`); the call's run is the asking call's correlation. */
 const decodeStepStamp = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
 
@@ -393,11 +397,39 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         ),
     })
 
+    /**
+     * A question is a person's decision, and only the person who can read the thread it waits in takes it: the members
+     * plugin's `threads.access` is the read, asked as the caller itself, the same decision every other guarded call goes
+     * through. Without it, any `@ui` holder (a device, a peer, an agent wearing a person's kind) would answer another
+     * member's question by id alone. A question asked in no thread names no thread to read, and an installation without
+     * the members plugin has no membership to decide on.
+     */
+    const readable = (question: Question) =>
+      Effect.gen(function* () {
+        if (question.threadId === null) return
+        const kernel = yield* Kernel
+        const loaded = yield* kernel.operations
+        if (!loaded.some(operation => operation.id === 'threads.access')) return
+        const outcome = yield* Effect.result(kernel.invokeEncoded('threads.access', { thread: question.threadId }))
+        const denied = Result.isFailure(outcome)
+          ? Option.match(WireFailure(outcome.failure), {
+              onNone: () => 'its access could not be read',
+              onSome: failure => (failure._tag === 'OperationDenied' ? 'you may not read it' : `its access could not be read (${failure._tag})`),
+            })
+          : Option.match(ThreadRead(outcome.success), {
+              onNone: () => 'its access answered an unexpected shape',
+              onSome: read => (read.rights.includes('read') ? undefined : 'you hold no read right on it'),
+            })
+        if (denied === undefined) return
+        return yield* new QuestionRefused({
+          message: `only a person who can read thread ${question.threadId} answers question ${question.id}: ${denied}`,
+          hint: 'Answer it in the thread, or `mao questions answer` on the installation.',
+        })
+      })
+
     const answer = (input: typeof questionsAnswer.input.Type) =>
       Effect.gen(function* () {
         const invocation = yield* CurrentInvocation
-        // An allow list, never a deny of one kind: a device and a peer call with a person's kind, and an agent wrapped in
-        // another kind reaches the same place, so only a person acting for themselves answers.
         if (invocation.participant.kind !== 'human' || invocation.participant.onBehalfOf !== undefined)
           return yield* new QuestionRefused({
             message: 'answering a question is a person’s decision: an agent, a service, a paired device or a peer does not answer for them',
@@ -406,6 +438,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const found = yield* byId(yield* resolveId(input.id))
         if (Option.isNone(found)) return yield* notFound(input.id)
         const question = found.value
+        yield* readable(question)
         const late = question.status === 'expired' && settings.lateAnswers !== false
         if (question.status !== 'pending' && !late)
           return yield* new QuestionRefused({
