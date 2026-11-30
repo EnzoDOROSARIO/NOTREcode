@@ -76,6 +76,18 @@ const stateFor = (sql: SqlClient.SqlClient) =>
 
 const failure = (reason: MembersFailure['reason'], message: string, hint: string) => new MembersFailure({ reason, message, hint })
 
+/**
+ * Deciding who belongs to an organization is a person's call, and only theirs in their own name: an agent turn
+ * (`onBehalfOf`), an MCP client or a service is refused, so a prompt-injected call cannot add a member, grant `admin`
+ * or redefine a role with nobody asked. `trust.grant` refuses the same way. Reads stay open, a member's own removal
+ * stays open, and a peer's signed key is a person (`kind: 'human'`, `installation` set), so a remote admin still
+ * answers its own organization.
+ */
+const requireHuman = (options: { readonly participant: Participant; readonly action: string; readonly hint: string }): Effect.Effect<void, MembersFailure> =>
+  options.participant.kind === 'human' && options.participant.onBehalfOf === undefined
+    ? Effect.void
+    : Effect.fail(failure('forbidden', `only a person can ${options.action}; ${options.participant.kind} "${options.participant.id}" is not one`, options.hint))
+
 const DeviceList = Schema.Struct({ devices: Schema.Array(Schema.Struct({ did: Schema.String, name: Schema.String, revokedAt: Schema.NullOr(Schema.Number) })) })
 const ShareList = Schema.Array(Schema.Struct({ grantee: Schema.String, revoked: Schema.Boolean }))
 
@@ -481,6 +493,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             write(
               Effect.gen(function* () {
                 const who = yield* caller
+                yield* requireHuman({
+                  participant: who.participant,
+                  action: `define the role ${input.name} in ${input.org}`,
+                  hint: `Ask the person to run \`mao orgs roles set ${input.org} ${input.name}\` themselves and name the operations it allows.`,
+                })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
@@ -502,6 +519,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             write(
               Effect.gen(function* () {
                 const who = yield* caller
+                yield* requireHuman({
+                  participant: who.participant,
+                  action: `remove the role ${input.name} from ${input.org}`,
+                  hint: `Ask the person to run \`mao orgs roles remove ${input.org} ${input.name}\` themselves.`,
+                })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
@@ -538,6 +560,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             write(
               Effect.gen(function* () {
                 const who = yield* caller
+                yield* requireHuman({
+                  participant: who.participant,
+                  action: `add a member to ${input.org}`,
+                  hint: `Ask the person to run \`mao members add ${input.org} ${input.participant} --role ${input.role}\` themselves.`,
+                })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
@@ -574,6 +601,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             write(
               Effect.gen(function* () {
                 const who = yield* caller
+                yield* requireHuman({
+                  participant: who.participant,
+                  action: `change the role of a member of ${input.org}`,
+                  hint: `Ask the person to run \`mao members update ${input.org} ${input.participant} --role ${input.role}\` themselves.`,
+                })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
@@ -636,6 +668,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             write(
               Effect.gen(function* () {
                 const who = yield* caller
+                yield* requireHuman({
+                  participant: who.participant,
+                  action: `invite someone to ${input.org}`,
+                  hint: `Ask the person to run \`mao members invite ${input.org} --role ${input.role}\` themselves.`,
+                })
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
@@ -903,7 +940,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         whenLoaded(exposures),
         whenLoaded(notificationAudienceExposure),
         // Asking to join any organization, teams included: its own tables, and one writer shared with every membership change.
-        ...(yield* requestsContributions({ sql, store, installationOwners, write })),
+        ...(yield* requestsContributions({ sql, store, installationOwners, write, requireHuman })),
         whenLoaded(requestsExposures),
       ]
     }),

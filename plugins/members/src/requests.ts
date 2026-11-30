@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, type Participant } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Migration, migrate, transaction } from '@maocode/storage'
 import { Clock, Effect, Schema } from 'effect'
@@ -153,6 +153,8 @@ export interface RequestsOptions {
   readonly installationOwners: ReadonlySet<string>
   /** Serialized with every other membership write, and publishes `members.changes` once it ran. */
   readonly write: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  /** Refuses a membership write unless a person makes it in their own name (the plugin's `requireHuman`). */
+  readonly requireHuman: (refusal: { readonly participant: Participant; readonly action: string; readonly hint: string }) => Effect.Effect<void, MembersFailure>
 }
 
 /** The contributions of the join-request family; the plugin spreads them into its own. */
@@ -394,6 +396,11 @@ export const requestsContributions = (options: RequestsOptions) =>
                   'List what waits with `mao members requests <org>`; a request decided or withdrawn is answered once and never again.',
                 )
               const org = yield* orgOf(known, request.org)
+              yield* options.requireHuman({
+                participant: who.participant,
+                action: `answer a request to join ${org.id}`,
+                hint: `Ask the person to run \`mao members decide ${request.id} --allow --yes\` themselves (drop --allow to refuse it).`,
+              })
               yield* requireAdmin(known, org.id, who.subject.id, who.participant.installation !== undefined)
               const at = yield* Clock.currentTimeMillis
               const answered = yield* answer({ id: request.id, state: input.allow ? 'allowed' : 'refused', by: who.subject.id, at })
