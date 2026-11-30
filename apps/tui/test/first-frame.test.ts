@@ -51,6 +51,39 @@ describe('the first frame', () => {
       30_000,
     )
 
+    /**
+     * The bug this pins: every start wrote the one cache file, so a terminal that had once run `mao tui --url <server>`
+     * painted that server's thread titles as its own at the next local start.
+     */
+    it.effect(
+      'never paints another server’s threads at a local start, and keeps each server’s rows to itself',
+      () =>
+        Effect.gen(function* () {
+          const home = yield* scratchHome({})
+          const server = 'https://x.example'
+          yield* FirstFrame.remember({ home, env: {}, target: server, threads: [earlier] })
+
+          const local = yield* makeTestTerminal({ columns: 100, rows: 30 })
+          yield* FirstFrame.paint({ home, env: {}, color: '256', mouse: false, target: undefined }).pipe(
+            Effect.provideService(Terminal.Terminal, local.terminal),
+          )
+          assert.notInclude(local.output.join(''), earlier.title, 'a local start paints no server’s threads')
+
+          const painted = yield* makeTestTerminal({ columns: 100, rows: 30 })
+          yield* FirstFrame.paint({ home, env: {}, color: '256', mouse: false, target: server }).pipe(
+            Effect.provideService(Terminal.Terminal, painted.terminal),
+          )
+          assert.include(painted.output.join(''), earlier.title, 'the server that drew them paints them')
+
+          const elsewhere = yield* makeTestTerminal({ columns: 100, rows: 30 })
+          yield* FirstFrame.paint({ home, env: {}, color: '256', mouse: false, target: 'https://y.example:8443' }).pipe(
+            Effect.provideService(Terminal.Terminal, elsewhere.terminal),
+          )
+          assert.notInclude(elsewhere.output.join(''), earlier.title, 'each server keys its own rows')
+        }).pipe(Effect.scoped),
+      30_000,
+    )
+
     it.effect(
       'paints without a cache, and remembers what a session drew for the next one',
       () =>
