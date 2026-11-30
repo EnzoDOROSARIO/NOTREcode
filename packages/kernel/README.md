@@ -264,17 +264,19 @@ The plan cache is per generation: invariant plans (no scope, no match) resolve o
 node packages/kernel/bench/invoke.ts 50000
 ```
 
-Measured on 2026-11-24, Apple M4 (10 cores), Node 24.11.1, `effect@4.1.5`; re-measured on 2026-11-30 on a development laptop, three rounds, median per row:
+Measured on 2026-11-24, Apple M4 (10 cores), Node 24.11.1, `effect@4.1.5`; re-measured on 2026-11-30 on a development laptop and on a Linux box, three rounds each, median per row:
 
-| Workload                                                 | M4 reference | M1 Pro, 2026-11-30  |
-| -------------------------------------------------------- | ------------ | ------------------- |
-| Direct Effect call (no kernel)                           | 106          | 122 (119–165)       |
-| `kernel.invoke`, no contributions (direct plan)          | 783          | 951 (950–962)       |
-| `kernel.invoke`, `admit` + `around` + `finalize`         | 3,607        | 3,438 (3,381–3,526) |
-| `kernel.invoke`, one detached observer                   | —            | 2,919 (2,889–2,940) |
-| `kernel.invoke`, project-scoped impl (keyed plan lookup) | 1,228        | 1,500 (1,461–1,513) |
+| Workload                                                 | M4 reference | M1 Pro, 2026-11-30  | Ryzen 7 3800X, 2026-11-30 |
+| -------------------------------------------------------- | ------------ | ------------------- | ------------------------- |
+| Direct Effect call (no kernel)                           | 106          | 122 (119–165)       | 210 (200–252)             |
+| `kernel.invoke`, no contributions (direct plan)          | 783          | 951 (950–962)       | 1,790 (1,781–1,796)       |
+| `kernel.invoke`, `admit` + `around` + `finalize`         | 3,607        | 3,438 (3,381–3,526) | 6,812 (6,812–6,913)       |
+| `kernel.invoke`, one detached observer                   | —            | 2,919 (2,889–2,940) | 5,404 (5,402–5,406)       |
+| `kernel.invoke`, project-scoped impl (keyed plan lookup) | 1,228        | 1,500 (1,461–1,513) | 2,803 (2,685–3,916)       |
 
-The M1 Pro column is the laptop this repo is developed on (macOS 26.5.1, Darwin 25.5.0, Node 24.11.1, `effect@4.1.5`), `node packages/kernel/bench/invoke.ts 50000` three times in a row, load average 5.3–5.7 before and after each round, no other bench running; the min–max spread is in parentheses. A laptop one generation behind the M4 reference lands within 1.25× on every kernel row (direct plan 1.2×, `admit` + `around` + `finalize` 0.95×, keyed lookup 1.2×), so nothing there needed a profile; the bare Effect call is the row the spread dominates (119–165 ns). The M4 run predates the observer row, hence the dash.
+The M1 Pro column is the laptop this repo is developed on (macOS 26.5.1, Darwin 25.5.0, Node 24.11.1, `effect@4.1.5`), `node packages/kernel/bench/invoke.ts 50000` three times in a row, load average 5.3–5.7 before and after each round, no other bench running; the min–max spread is in parentheses. A 2021 laptop three Apple Silicon generations behind the M4 reference lands within 1.25× on every kernel row (direct plan 1.2×, `admit` + `around` + `finalize` 0.95×, keyed lookup 1.2×), so nothing there needed a profile; the bare Effect call is the row the spread dominates (119–165 ns). The M4 run predates the observer row, hence the dash.
+
+The Ryzen 7 3800X column is a 16-thread WSL2 Linux box (`emi-fixe`, 8 cores, x86_64, Node 24.22.3 — newer than the pinned 24.11.1, and the only Node it has), the same three rounds, load average 1.6–2.4 on 16 threads before and after each round. Four rows sit at or above 2× the M4 reference (bare Effect call 2.0×, direct plan 2.3×, keyed lookup 2.3×, `admit` + `around` + `finalize` 1.9×), so one `node --cpu-prof --cpu-prof-dir=… packages/kernel/bench/invoke.ts 50000` was taken: the frame that owns the gap is Effect's own fiber interpreter, `runLoop` (`node_modules/effect/dist/internal/effect.js:466`, 9.8 % self time, with `evaluate` at line 408 for 4.2 % and `makeExit` 3.6 %), ahead of every kernel frame (`kernel.ts:665` 4.6 %, `plan.ts:296` 2.2 %, `plan-cache.ts:25` 1.7 %). A 2019 Zen 2 core runs the same interpreted loop at roughly half the M4's per-call speed; nothing here is a kernel regression, and the fix, if one is wanted, is the loop the bench measures, not the plan path. The last keyed-lookup round of the quiet set (3,916 ns) is an outlier the spread keeps visible; the median stands, and an earlier set at load average 3.7 agreed to within 3 %.
 
 Reading it: a direct plan costs one context read and one map lookup and is 7.4× a bare Effect call — cheap in absolute terms, not free. The earlier audit measured 118 / 797 / 1,275 / 3,353 ns on the same machine; expect run-to-run variance of a few percent, and do not compare across machines. Speed claims belong in this bench, not in tests.
 
