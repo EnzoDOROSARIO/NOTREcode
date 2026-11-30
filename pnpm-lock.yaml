@@ -739,6 +739,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../plugins/runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -941,6 +944,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/sessions':
         specifier: workspace:*
         version: link:../../plugins/sessions
@@ -1114,6 +1120,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../packages/runtime-contracts
       '@maocode/transport':
         specifier: workspace:*
         version: link:../packages/transport
@@ -1976,9 +1985,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@maocode/mcp':
+      '@maocode/runtime-contracts':
         specifier: workspace:*
-        version: link:../mcp
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -2707,9 +2716,6 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
-      '@maocode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
@@ -2719,6 +2725,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -2830,6 +2839,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -3088,6 +3100,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -3237,6 +3252,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3280,6 +3298,9 @@ importers:
       '@maocode/compute-ssh':
         specifier: workspace:*
         version: link:../../compute-ssh
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -3930,6 +3951,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -4504,6 +4528,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
 
   plugins/participants:
     dependencies:

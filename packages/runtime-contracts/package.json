@@ -11,10 +11,11 @@
     "./decision-advice": "./src/decision-advice.ts",
     "./notifications": "./src/notifications.ts",
     "./profile": "./src/profile.ts",
+    "./render": "./src/render.ts",
     "./secret-backends": "./src/secret-backends.ts",
     "./secrets": "./src/secrets.ts",
-    "./shared-server": "./src/shared-server.ts",
     "./settings": "./src/settings.ts",
+    "./shared-server": "./src/shared-server.ts",
     "./usage": "./src/usage.ts"
   },
   "dependencies": {

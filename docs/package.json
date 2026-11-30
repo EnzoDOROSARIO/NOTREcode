@@ -21,6 +21,7 @@
     "@maocode/mcp": "workspace:*",
     "@maocode/plugin-manager": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/transport": "workspace:*",
     "astro": "7.3.1",
     "effect": "catalog:",

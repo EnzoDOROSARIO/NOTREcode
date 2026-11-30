@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import type { RenderSpec } from '@maocode/mcp/render'
+import type { RenderSpec } from '@maocode/runtime-contracts/render'
 import { localConnection } from '@maocode/sdk'
 import { type Thread, threadsArchive, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'

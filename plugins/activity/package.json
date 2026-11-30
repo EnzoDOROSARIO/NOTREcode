@@ -14,7 +14,7 @@
   "dependencies": {
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
   "maocode": {

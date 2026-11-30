@@ -1,5 +1,5 @@
 import { type KernelShape } from '@maocode/kernel'
-import { renderedFromFormatter, type Rendered, type RenderedLine, RenderFormatterOutput, renderOutput, TableLayout } from '@maocode/mcp/render'
+import { renderedFromFormatter, type Rendered, type RenderedLine, RenderFormatterOutput, renderOutput, TableLayout } from '@maocode/runtime-contracts/render'
 import { Config, Effect, Option, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { capabilities } from '../capabilities.ts'

@@ -48,7 +48,7 @@ operation that is neither as `unexposed-operation` (0 since 2026-11-24) and an `
 
 A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
 
-1. `render` ([src/render.ts](src/render.ts), `@maocode/mcp/render`): how every channel shows the result as text. The CLI's
+1. `render` (`@maocode/runtime-contracts/render`, [render.ts](../../packages/runtime-contracts/src/render.ts)): how every channel shows the result as text. The CLI's
    generated command prints it (`--json` still prints the encoded output), the TUI's operation result shows it, the web
    palette draws it (a `Table` as an HTML table). Three shapes:
    1. `{ _tag: 'Text', lines }`: templates (`{path}`, `{path|format:arg}`, optional `[[…]]`), `{ status: … }` lines

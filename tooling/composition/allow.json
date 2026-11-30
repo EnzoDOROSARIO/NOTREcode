@@ -2,11 +2,6 @@
   "manifest": "packages/runtime/distribution.json",
   "imports": [
     {
-      "file": "apps/cli/src/commands/acp.ts",
-      "specifier": "@maocode/acp",
-      "reason": "`mao acp serve` loads the ACP transport on demand: a command that is not acp never pays for it."
-    },
-    {
       "file": "apps/cli/src/commands/drop.ts",
       "specifier": "@maocode/drop/seal",
       "reason": "The CLI seals a drop locally (DropCryptoLayer, seal) instead of asking the running plugin, so a send works with no server."
@@ -25,11 +20,6 @@
       "file": "apps/cli/src/commands/mcp.ts",
       "specifier": "@maocode/mcp",
       "reason": "`mao mcp serve` loads the MCP server plugin on demand: only a command that serves MCP imports it."
-    },
-    {
-      "file": "apps/cli/src/commands/secrets.ts",
-      "specifier": "@maocode/mcp/render",
-      "reason": "The secrets exposure renders its columns through @maocode/mcp's renderer; a pure formatter that belongs in the core."
     },
     {
       "file": "apps/cli/src/context-env.ts",
@@ -55,19 +45,9 @@
       "reason": "An error hint names the command a person types, so it kebabs an operation id with @maocode/mcp's helper."
     },
     {
-      "file": "apps/cli/src/exposed/call.ts",
-      "specifier": "@maocode/mcp/render",
-      "reason": "An exposed operation's output is rendered through @maocode/mcp's renderer, the same one `mao ops` shows."
-    },
-    {
       "file": "apps/cli/src/exposed/manifest.ts",
       "specifier": "@maocode/mcp/cli-naming",
       "reason": "The exposed manifest names each generated command with @maocode/mcp's naming table, so help and hints never disagree."
-    },
-    {
-      "file": "apps/cli/src/exposed/manifest.ts",
-      "specifier": "@maocode/mcp/render",
-      "reason": "The exposed manifest carries the renderer spec (`RenderSpec`) each exposure prints through."
     },
     {
       "file": "apps/cli/src/exposed/plan.ts",

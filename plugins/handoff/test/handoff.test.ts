@@ -9,7 +9,7 @@ import { Effect, Schema } from 'effect'
 import type { ToolExposure } from '@maocode/mcp/contracts'
 import { handoffBrief, handoffList, threadsHandoff } from '../src/index.ts'
 import { handoffExposures } from '../src/exposures.ts'
-import { renderOutput } from '@maocode/mcp/render'
+import { renderOutput } from '@maocode/runtime-contracts/render'
 import { agentOfRequest, lastUserText, messagesOf, scratch, session, settled, textsOf, threadWith } from './harness.ts'
 
 /** Real SQLite boots and up to three scripted turns; the 2 s default is too tight for a cold runtime boot. */

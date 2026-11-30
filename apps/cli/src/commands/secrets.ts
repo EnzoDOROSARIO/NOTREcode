@@ -1,5 +1,5 @@
 import { toolsList } from '@maocode/mcp/contracts'
-import { renderOutput } from '@maocode/mcp/render'
+import { renderOutput } from '@maocode/runtime-contracts/render'
 import { secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { secretsList } from '@maocode/runtime-contracts/secrets'
 import { Effect, Redacted, Schema, Stdio, Stream } from 'effect'

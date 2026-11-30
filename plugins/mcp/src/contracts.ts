@@ -1,7 +1,7 @@
 import { contribute, defineOperation } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { CliNaming } from './cli-naming.ts'
-import { RenderSpec } from './render.ts'
+import { RenderSpec } from '@maocode/runtime-contracts/render'
 
 /** Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output. */
 export const CompletionSource = Schema.Struct({ list: Schema.NonEmptyString, rows: Schema.optionalKey(Schema.String) })
@@ -14,7 +14,7 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   /** Destroys or overwrites state: MCP clients show it with a warning. */
   destructive: Schema.optionalKey(Schema.Boolean),
   title: Schema.optionalKey(Schema.String),
-  /** How the CLI, the TUI and the web palette show the result as text (`render.ts`); omitted is pretty JSON. */
+  /** How the CLI, the TUI and the web palette show the result as text (`@maocode/runtime-contracts/render`); omitted is pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
   /** The command-line spelling of the generated `mao` command; without it the path is the id and flags are the fields. */
   cli: Schema.optionalKey(CliNaming),

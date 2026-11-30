@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { ToolExposure } from '../src/contracts.ts'
 import { harnessExposures } from '../src/harness-exposures.ts'
-import { type RenderSpec, renderOutput, TableLayout } from '../src/render.ts'
+import { type RenderSpec, renderOutput, TableLayout } from '@maocode/runtime-contracts/render'
 
 const text = (spec: RenderSpec, output: unknown, input?: unknown) =>
   (renderOutput({ spec, output, input })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)

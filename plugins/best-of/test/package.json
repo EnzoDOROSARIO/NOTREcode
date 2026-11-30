@@ -10,10 +10,10 @@
     "@maocode/best-of": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
-    "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/project-checks": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "@maocode/workspace-jj": "workspace:*"

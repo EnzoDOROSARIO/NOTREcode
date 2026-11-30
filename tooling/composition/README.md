@@ -42,7 +42,7 @@ one lazy chunk.
 `test/boundary.test.ts` fails when `apps/cli/src` imports a plugin's runtime code that `allow.json` does not review, and
 when `packages/runtime/src` grows a static plugin import outside `allow.json`'s `runtimeStatic` list — the edges a boot
 pays for before any plugin loads. An
-entry names the file, the specifier (`@maocode/mcp/render`), and the reason it stays; omitting the specifier reviews every
+entry names the file, the specifier (`@maocode/runtime-contracts/render`), and the reason it stays; omitting the specifier reviews every
 specifier of that file, which is how the generated command loader table is covered. An entry matching nothing fails too,
 so a moved import does not leave a stale decision behind.
 

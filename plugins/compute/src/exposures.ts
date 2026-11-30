@@ -1,5 +1,5 @@
 import type { Exposure } from '@maocode/mcp/contracts'
-import type { RenderSpec } from '@maocode/mcp/render'
+import type { RenderSpec } from '@maocode/runtime-contracts/render'
 import {
   computeAdapterCreate,
   computeAdapterDestroy,

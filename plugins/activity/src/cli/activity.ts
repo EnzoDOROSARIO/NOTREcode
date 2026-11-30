@@ -1,7 +1,7 @@
 import { type ActivityEntry, activityList, type KindReport } from '@maocode/activity/contracts'
 import { activityExposureEntries } from '@maocode/activity/exposures'
 import { Caller, defineCliCommand, failure, Output, render, renderElement } from '@maocode/cli-plugin'
-import { RenderSpec, renderOutput } from '@maocode/mcp/render'
+import { RenderSpec, renderOutput } from '@maocode/runtime-contracts/render'
 import { Effect, Option, Ref, Schema } from 'effect'
 
 /**

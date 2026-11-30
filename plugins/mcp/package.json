@@ -10,7 +10,6 @@
     "./contracts": "./src/contracts.ts",
     "./kebab": "./src/kebab.ts",
     "./plugin": "./src/plugin.ts",
-    "./render": "./src/render.ts",
     "./schema-fields": "./src/schema-fields.ts"
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 import { type CliFailure, defineCliCommand, failure, Output, render, Server, type ServerTarget } from '@maocode/cli-plugin'
-import { renderOutput } from '@maocode/mcp/render'
+import { renderOutput } from '@maocode/runtime-contracts/render'
 import { Effect, Schema } from 'effect'
 import { type ComputeSpec, computeGet, computeList, computeProviders, computeProvision, computeRelease, type MachineState } from '../contracts.ts'
 import { computeRender } from '../exposures.ts'

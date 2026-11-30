@@ -1,5 +1,5 @@
 import type { Exposure } from '@maocode/mcp/contracts'
-import type { RenderLine } from '@maocode/mcp/render'
+import type { RenderLine } from '@maocode/runtime-contracts/render'
 import {
   envelopesCreate,
   envelopesGet,

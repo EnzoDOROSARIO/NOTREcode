@@ -1,6 +1,6 @@
 import type { KernelShape, PlanExplanation } from '@maocode/kernel'
 import { CliNaming } from '@maocode/mcp/cli-naming'
-import { RenderSpec } from '@maocode/mcp/render'
+import { RenderSpec } from '@maocode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
 
@@ -17,7 +17,7 @@ export const ExposedOperation = Schema.Struct({
   readOnly: Schema.Boolean,
   destructive: Schema.Boolean,
   inputSchema: Schema.Json,
-  /** The exposure's text rendering (`@maocode/mcp/render`); omitted prints pretty JSON. */
+  /** The exposure's text rendering (`@maocode/runtime-contracts/render`); omitted prints pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
   /** The exposure's command-line spelling: path, aliases, flag names, positional arguments. */
   cli: Schema.optionalKey(CliNaming),
@@ -81,7 +81,7 @@ const signature = (where: { readonly home: string; readonly project: string }) =
     const self = yield* path.fromFileUrl(new URL(import.meta.url)).pipe(Effect.orElseSucceed(() => ''))
     // The built-in exposure catalog (and its renderings) ships in the MCP plugin: a new build there changes the key too.
     // A bundled CLI inlines the plugin and cannot resolve it (resolving throws): there its own file, `self`, is the build.
-    const catalog = yield* Effect.try(() => new URL(import.meta.resolve('@maocode/mcp/render'))).pipe(
+    const catalog = yield* Effect.try(() => new URL(import.meta.resolve('@maocode/runtime-contracts/render'))).pipe(
       Effect.flatMap(url => path.fromFileUrl(url)),
       Effect.map(file => path.dirname(file)),
       Effect.orElseSucceed(() => ''),

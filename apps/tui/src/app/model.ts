@@ -1,4 +1,4 @@
-import type { RenderSpec } from '@maocode/mcp/render'
+import type { RenderSpec } from '@maocode/runtime-contracts/render'
 import type { AgentEvent, AgentInfo } from '@maocode/agent-loop/contracts'
 import type { BudgetStatus } from '@maocode/budgets/contracts'
 import type { Goal } from '@maocode/goals/contracts'

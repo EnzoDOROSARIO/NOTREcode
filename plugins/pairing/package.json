@@ -16,6 +16,9 @@
     "@maocode/mcp": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@maocode/runtime-contracts": "workspace:*"
+  },
   "maocode": {
     "id": "pairing",
     "tui": [

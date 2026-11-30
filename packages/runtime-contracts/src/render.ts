@@ -50,13 +50,12 @@ const Blocks = <Inner extends Schema.Top>(inner: Inner) =>
 export const RenderLine = Blocks(Blocks(Blocks(Blocks(LeafLine))))
 export type RenderLine = typeof RenderLine.Type
 
-export const RenderColumn = Schema.Struct({ label: Schema.String, value: Schema.String })
-export type RenderColumn = typeof RenderColumn.Type
+const RenderColumn = Schema.Struct({ label: Schema.String, value: Schema.String })
 
-export const TextRender = Schema.TaggedStruct('Text', { lines: Schema.Array(RenderLine) })
+const TextRender = Schema.TaggedStruct('Text', { lines: Schema.Array(RenderLine) })
 
 /** Rows under aligned column labels: a table in the web palette, padded columns in a terminal. */
-export const TableRender = Schema.TaggedStruct('Table', {
+const TableRender = Schema.TaggedStruct('Table', {
   /** Dotted path to the rows; omitted is the output itself. */
   rows: Schema.optionalKey(Schema.String),
   columns: Schema.NonEmptyArray(RenderColumn),
@@ -66,14 +65,10 @@ export const TableRender = Schema.TaggedStruct('Table', {
 })
 
 /** Rendering is another operation's job: it gets `RenderFormatterInput` and answers `RenderFormatterOutput`. */
-export const FormatterRender = Schema.TaggedStruct('Formatter', { operation: Schema.NonEmptyString })
+const FormatterRender = Schema.TaggedStruct('Formatter', { operation: Schema.NonEmptyString })
 
 export const RenderSpec = Schema.Union([TextRender, TableRender, FormatterRender])
 export type RenderSpec = typeof RenderSpec.Type
-
-/** What a formatter operation receives: the operation it formats for, its input and its encoded output. */
-export const RenderFormatterInput = Schema.Struct({ operation: Schema.String, input: Schema.Json, output: Schema.Json })
-export type RenderFormatterInput = typeof RenderFormatterInput.Type
 
 export const RenderFormatterOutput = Schema.Struct({ lines: Schema.Array(Schema.Struct({ status: Schema.Boolean, text: Schema.String })) })
 

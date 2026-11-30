@@ -8,6 +8,7 @@
     "@maocode/kernel": "*",
     "@maocode/mcp": "*",
     "@maocode/runtime": "*",
+    "@maocode/runtime-contracts": "*",
     "effect": "*"
   }
 }

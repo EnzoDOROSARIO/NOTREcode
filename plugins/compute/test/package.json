@@ -12,6 +12,7 @@
     "@maocode/compute-local": "workspace:*",
     "@maocode/compute-microvm": "workspace:*",
     "@maocode/compute-ssh": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/tools-core": "workspace:*"
   }
