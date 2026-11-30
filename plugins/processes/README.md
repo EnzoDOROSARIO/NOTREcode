@@ -126,7 +126,11 @@ program.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 1. **The supervisor entry is TypeScript, except in the Node bundle and a compiled binary.** A source checkout spawns
    `node <src/supervisor/daemon.ts>` and relies on Node's type stripping and the workspace's `node_modules`. Neither a
    compiled `mao` nor `node dist/mao.mjs` can run that file, so both re-enter their own entry as `__supervisor --home
-   <home>`, which loads the same daemon module from the bundle (`apps/cli/src/main.ts`, `supervisor/entry.ts`). Any other
+   <home>`, which loads the same daemon module from the bundle (`apps/cli/src/main.ts`, `supervisor/entry.ts`); that
+   re-entry is proven from a bundle copied out of the checkout by
+   [`apps/cli/test/bundle-processes.system.test.ts`](../../apps/cli/test/bundle-processes.system.test.ts) (start a supervisor,
+   run and stop a process through it, no supervisor left behind) and from a compiled binary by
+   [`apps/cli/test/build-targets.system.test.ts`](../../apps/cli/test/build-targets.system.test.ts). Any other
    build (an npm install that ships only JS, a copy without its script) must pass `processesPlugin({ command })` pointing
    at a built entry; the plugin does not build one itself. Without one, `processes list` answers the empty table (nothing
    can run there) and `processes start` fails at once with `this build has no supervisor entry` and how to run it from a

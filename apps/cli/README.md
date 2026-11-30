@@ -1102,10 +1102,14 @@ $ mao threads digest <thread>
 12. **`mao ps` starts the process supervisor.** `processes.list` ensures the supervisor (a detached Node process under
     `<home>/processes`) on first use, so a read command leaves a daemon behind; `mao ops run processes.shutdown
     '{"confirm":true}'` stops it. An attach-only list belongs in the processes plugin.
-13. **The bundle starts the supervisor only as `node dist/mao.mjs`.** Neither a compiled binary nor the Node bundle has
-    `plugins/processes/src/supervisor/daemon.ts` on disk, so both re-enter their own entry as `__supervisor --home
-    <home>` (processes Open 1), and `supervisor/entry.ts` reads that from the running script. A copy that runs its
-    script some other way (or a JS install shipping no `.mjs` entry) still passes `processesPlugin({ command })`.
+13. **Only the Node bundle and a compiled binary start the supervisor, and each re-enters its own entry.** Neither has
+    `plugins/processes/src/supervisor/daemon.ts` on disk, so both re-enter themselves as `__supervisor --home
+    <home>` (processes Open 1), and `supervisor/entry.ts` reads that from the running script. Both are
+    proven: [`test/bundle-processes.system.test.ts`](test/bundle-processes.system.test.ts) copies the bundle out of the
+    checkout, starts a supervisor, runs and stops a process through it and leaves none behind, and
+    [`test/build-targets.system.test.ts`](test/build-targets.system.test.ts) does the same from a compiled `mao`. A copy
+    that runs its script some other way (or a JS install shipping no `.mjs` entry) still passes
+    `processesPlugin({ command })`.
 14. **A trusted project with a broken `.maocode/config.json` blocks every command**, `mao trust revoke` included: the
     runtime reads the file at boot and the error names it, so the recovery is fixing the file (which then reads as
     `changed` until it is trusted again).
