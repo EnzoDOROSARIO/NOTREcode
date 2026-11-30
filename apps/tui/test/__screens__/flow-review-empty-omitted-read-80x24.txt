@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Review the parser ──────────────────────────────────┐
+│/┌─ reviews.threadDiff ─────────────────────────────────────────────────────┐ │
+│●│ the patch was omitted: not one whole file fits the byte bound            │ │
+│ │ `mao threads changes <thread> --max-bytes <bytes>` reads it, with a      │ │
+│ │ larger bound                                                             │ │
+│ │ base main                                                                │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · n/N hunk · c copy · [esc] close                              │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
