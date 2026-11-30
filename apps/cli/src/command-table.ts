@@ -314,16 +314,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    // A subscription, so it is not a generated command (a tool is a unary call); it prints the same DraftEvent stream.
-    path: 'drafts watch',
-    summary: 'Follow one shared draft: a snapshot, then one event per co-editing edit, resuming with --after <seq>.',
-    target: ops('drafts.watch'),
-    json: 'JSONL: DraftEvent {_tag, draft, seq, text, state|update}',
-    complete: { list: 'drafts.list', rows: 'drafts' },
-    repl: false,
-    remote: { via: 'remote' },
-  },
-  {
     path: 'server run',
     summary: 'The shared terminal server daemon: one per home, build and secret set, started on demand by the first terminal.',
     target: local('shared server daemon (long-running): one runtime per project, started on first attach'),

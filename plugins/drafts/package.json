@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./cli/drafts": "./src/cli/drafts.ts",
     "./document": "./src/document.ts",
     "./settings": "./src/settings.ts",
     "./text-diff": "./src/text-diff.ts",
@@ -28,6 +29,28 @@
   },
   "maocode": {
     "id": "drafts",
+    "cli": [
+      {
+        "path": [
+          "drafts",
+          "watch"
+        ],
+        "summary": "Follow one shared draft: a snapshot, then one event per co-editing edit, resuming with --after <seq>.",
+        "module": "./cli/drafts",
+        "export": "draftsWatchCommand",
+        "operations": [
+          "drafts.get",
+          "drafts.watch"
+        ],
+        "capabilities": [],
+        "json": "JSONL: DraftEvent {_tag, draft, seq, text, state|update}",
+        "complete": {
+          "list": "drafts.list",
+          "rows": "drafts"
+        },
+        "repl": false
+      }
+    ],
     "tui": [
       {
         "screen": "drafts",

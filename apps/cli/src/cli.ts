@@ -258,23 +258,10 @@ const runs = (generated: Generated) =>
     ]),
   )
 
-const drafts = (generated: Generated) =>
-  Command.make('drafts').pipe(
-    described('drafts'),
-    generatedCommands.withGenerated(generated, 'drafts', [
-      Command.make(
-        'watch',
-        {
-          draftId: Argument.String('id').pipe(Argument.withDescription('Draft id.')),
-          after: Flag.optional(Flag.Int('after')).pipe(Flag.withDescription('Resume after this seq (the last `seq` you saw).')),
           ...remoteFlags,
         },
         config =>
           run(
-            () => import('./commands/drafts.ts'),
-            module => module.drafts.watch({ draftId: config.draftId, after: Option.getOrUndefined(config.after), target: targetOf(config) }),
-          ),
-      ).pipe(described('drafts watch')),
     ]),
   )
 
@@ -1418,7 +1405,6 @@ const builders = [
   ['ops', (generated: Generated) => generatedCommands.attach(generated, ops)],
   ['chat', (generated: Generated) => generatedCommands.attach(generated, chat)],
   ['runs', (generated: Generated) => runs(generated)],
-  ['drafts', (generated: Generated) => drafts(generated)],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
   ['tui', (generated: Generated) => generatedCommands.attach(generated, tui)],
   ['replay', () => replay],
