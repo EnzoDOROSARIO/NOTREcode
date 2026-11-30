@@ -330,7 +330,7 @@ const answersOf = (journal: ReadonlyArray<JournalEntry>): Answers => {
 
 interface Run {
   readonly workflow: SimulatedWorkflow
-  readonly workflowName: WorkflowName
+  readonly workflowName: WorkflowName | 'custom'
   readonly seed: number
   readonly faults: Faults
   readonly script: Script
@@ -383,13 +383,39 @@ const crashAtOf = (options: Omit<Run, 'crashAt'>): number => {
   return commits[Math.floor(next() * commits.length)] ?? commits[0] ?? 1
 }
 
-const simulate = (input: { readonly workflow: WorkflowName; readonly seed: number; readonly faults?: Faults | undefined }): Report => {
-  const workflow = workflows[input.workflow]
+const simulate = (input: typeof SimulateInput.Type): Report => {
+  const workflowName: WorkflowName | 'custom' = input.workflow ?? 'custom'
+  const workflow =
+    input.steps === undefined
+      ? workflows[input.workflow]
+      : { steps: input.steps, output: (answers: Answers) => ({ event: answers.event, total: sum(answers.amounts) }) }
   const faults = input.faults ?? 'none'
   const script = scriptOf(workflow, input.seed, faults)
-  const options = { workflow, workflowName: input.workflow, seed: input.seed, faults, script }
+  const options = { workflow, workflowName, seed: input.seed, faults, script }
   return runOf({ ...options, crashAt: faults === 'crash' ? crashAtOf(options) : undefined })
 }
+
+const StepName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
+const Millis = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: DAY * 365 }))
+const SimulatedStep = Schema.Union([
+  Schema.Struct({ _tag: Schema.Literal('activity'), name: StepName, millis: Millis }),
+  Schema.Struct({ _tag: Schema.Literal('event'), name: StepName, timeoutMillis: Millis }),
+  Schema.Struct({ _tag: Schema.Literal('timer'), name: StepName, millis: Millis }),
+])
+const SimulateInput = Schema.Union([
+  Schema.Struct({
+    workflow: Schema.Literals(['saga', 'deploy']),
+    steps: Schema.optionalKey(Schema.Never),
+    seed: Schema.Int,
+    faults: Schema.optionalKey(Schema.Literals(['none', 'crash', 'signal'])),
+  }),
+  Schema.Struct({
+    workflow: Schema.optionalKey(Schema.Never),
+    steps: Schema.Array(SimulatedStep).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+    seed: Schema.Int,
+    faults: Schema.optionalKey(Schema.Literals(['none', 'crash', 'signal'])),
+  }),
+]).annotate({ description: 'Choose built-in workflow saga or deploy, or provide 1 to 50 custom steps.' })
 
 const SimulatedWrite = Schema.Struct({
   /** The workflow step the entry belongs to. */
@@ -413,20 +439,10 @@ export const runsSimulate = defineOperation({
   id: 'runs.simulate',
   kind: 'query',
   description:
-    'Runs a built-in durable workflow against an in-memory journal under virtual time, with the seed deciding which crash or duplicate signal the schedule injects, and returns its step trace, its journal and its outcome. The same seed gives the same trace byte for byte; a crash changes the trace, never the end. Nothing is persisted, no database, plugin or clock is touched. Read-only.',
-  input: Schema.Struct({
-    workflow: Schema.Literals(['saga', 'deploy']).annotate({
-      description:
-        '`saga`: two activities around a named event and two timers (the fault suite’s own scenario). `deploy`: provision, cool down, smoke test, promote.',
-    }),
-    seed: Schema.Int.annotate({ description: 'The schedule’s seed: it picks the crash point, the signal times and the scripted answers.' }),
-    faults: Schema.optionalKey(Schema.Literals(['none', 'crash', 'signal'])).annotate({
-      description:
-        '`none` (default) runs clean; `crash` arms one crash before a seeded journal commit and recovers from it; `signal` delivers every named signal twice.',
-    }),
-  }),
+    'Runs a built-in or custom durable workflow against an in-memory journal under virtual time, with the seed deciding which crash or duplicate signal the schedule injects, and returns its step trace, its journal and its outcome. The same seed gives the same trace byte for byte; a crash changes the trace, never the end. Nothing is persisted, no database, plugin or clock is touched. Read-only.',
+  input: SimulateInput,
   output: Schema.Struct({
-    workflow: Schema.Literals(['saga', 'deploy']),
+    workflow: Schema.Literals(['saga', 'deploy', 'custom']),
     seed: Schema.Int,
     faults: Schema.Literals(['none', 'crash', 'signal']),
     /** Where the run ended: the lifecycle machine's own state, read back from its snapshot. */
