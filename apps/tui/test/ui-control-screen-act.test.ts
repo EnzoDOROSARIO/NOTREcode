@@ -9,7 +9,7 @@ import { Effect, Schema } from 'effect'
 import { step } from '../src/app/loop.ts'
 import { type Command, type Model, type Msg, TuiModel } from '../src/app/model.ts'
 import { ScreenRegistry } from '../src/app/screens/index.ts'
-import { TuiControl } from '../src/app/ui-control.ts'
+import { TuiControl, TuiItems } from '../src/app/ui-control.ts'
 
 /**
  * A screen's own keys as a command (golden rule 12): `tui.screen.act` names the open screen, the key one row answers and the
@@ -20,13 +20,16 @@ import { TuiControl } from '../src/app/ui-control.ts'
  * A key whose consequence is a person's decision — allowing a joiner, resuming a goal, verifying a task — is not open to a
  * paired agent asserting the second press: `tui.screen.act` refuses it with `authority`, and `tui.screen.confirm`
  * (authority `human`) is the command only a person at the terminal runs.
+ *
+ * The frame names the open screen's own keys, and the one waiting on its second press, so an act's input is read from the
+ * snapshot rather than guessed from the terminal's pixels.
  */
 
 const human: UiCaller = { _tag: 'human' }
 const paired: UiCaller = { _tag: 'agent', name: 'tui-mcp' }
 
 /** The screens are plugins': their modules load through the registry, as the first `/tasks`, `/pairing` and `/goals` do. */
-ScreenRegistry.remember(tasksScreen)
+const tasks = ScreenRegistry.remember(tasksScreen)
 ScreenRegistry.remember(pairingScreen)
 ScreenRegistry.remember(goalsScreen)
 
@@ -106,6 +109,13 @@ const pairing = (): Model => opened('pairing', [...waiting], [...methods])
 /** The Goals screen open on one paused goal. */
 const goals = (): Model => opened('goals', [goal])
 
+/** The terminal with one action waiting on its second press, which is what the frame marks as armed. */
+const armed = (model: Model, action: string, row: string): Model => {
+  const overlay = model.overlay
+  if (overlay._tag !== 'Screen') return model
+  return { ...model, overlay: { ...overlay, confirming: { action, row } } }
+}
+
 /** A controller over one terminal, keeping every command its presses asked the runtime for. */
 const controller = (start: Model = boot()) =>
   Effect.gen(function* () {
@@ -149,6 +159,22 @@ describe('a screen key is a command', () => {
       assert.isFalse(rowOf(terminal.model(), 'b1')?.selected)
     }),
   )
+
+  it('lists the open screen’s own keys in the frame, so a driver reads what it may send instead of guessing', () => {
+    const frame = TuiControl.snapshot(boot(), 0)
+    assert.deepEqual(
+      frame.items.filter(item => item.list === TuiItems.screenKeys).map(item => `${item.id}:${String(item.selected)}`),
+      tasks.actions.map(action => `${action.key}:false`),
+    )
+  })
+
+  it('marks the key a second press is waiting on, so a driver reads what it armed', () => {
+    const frame = TuiControl.snapshot(armed(boot(), 'v', 'b1'), 0)
+    assert.deepEqual(
+      frame.items.filter(item => item.list === TuiItems.screenKeys && item.selected === true).map(item => item.id),
+      ['v'],
+    )
+  })
 
   it.effect('refuses a key the open screen does not answer, naming the keys it does', () =>
     Effect.gen(function* () {
