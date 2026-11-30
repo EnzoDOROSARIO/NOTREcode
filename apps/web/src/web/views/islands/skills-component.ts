@@ -30,7 +30,10 @@ import { buttonClasses } from '../../ui/button-classes.ts'
 
 export const SkillsMessage = UiSchema.TaggedEnum({
   Loaded: { skills: Schema.Array(SkillSummary) },
+  /** One skill's instructions: `detail.name` is the skill asked for, so an answer for another one is dropped. */
   LoadedDetail: { detail: SkillDetail },
+  /** `skills.get` failed for `name`: shown only while that is still the skill the section waits on. */
+  FailedDetail: { name: Schema.String, message: Schema.String },
   LoadedImportable: { importable: Schema.Array(ImportableSkill) },
   Imported: { skills: Schema.Array(SkillSummary) },
   Removed: { name: Schema.String, removed: Schema.Boolean },
@@ -79,7 +82,7 @@ export class LoadDetail extends Command.Service<LoadDetail>()('skills-island/Loa
         client.invoke(skillsGet, { name }).pipe(
           Effect.match({
             onSuccess: detail => SkillsMessage.LoadedDetail({ detail }),
-            onFailure: error => SkillsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => SkillsMessage.FailedDetail({ name, message: describeError(error) }),
           }),
         )
     }),
@@ -240,6 +243,8 @@ const SkillsModel = Schema.Struct({
   skills: Schema.Array(SkillSummary),
   /** The search over the rows: the list it narrows, never the list itself. */
   query: Schema.String,
+  /** The skill whose instructions the section asked for and still wants: `null` when it asks for none. */
+  requested: Schema.NullOr(Schema.String),
   detail: Schema.NullOr(SkillDetail),
   /** `null` until "Find skills to import" ran; the rows are that read's answer, kept until it runs again. */
   importable: Schema.NullOr(Schema.Array(ImportableSkill)),
@@ -375,14 +380,24 @@ export const SkillsNoDeps = SkillsDef.make({
   init: $ => {
     // A link may carry the search it narrows and the skill whose instructions it shows: `skills.get` loads with the list.
     const name = PageUrl.read().skill
-    return $.set({ skills: [], query: PageUrl.read().skillsQ, detail: null, importable: null, pending: null, notice: '', error: '', busy: false }).run(
-      LoadSkills.make(),
-      ...(name === '' ? [] : [LoadDetail.make({ name })]),
-    )
+    return $.set({
+      skills: [],
+      query: PageUrl.read().skillsQ,
+      requested: name === '' ? null : name,
+      detail: null,
+      importable: null,
+      pending: null,
+      notice: '',
+      error: '',
+      busy: false,
+    }).run(LoadSkills.make(), ...(name === '' ? [] : [LoadDetail.make({ name })]))
   },
   update: {
     Loaded: ($, { skills }) => $.evolve({ skills, busy: false, error: '' }),
-    LoadedDetail: ($, { detail }) => $.evolve({ detail, error: '' }),
+    // `skills.get` answers one skill at a time: only the skill asked for last is drawn, so Back, a clear or a newer
+    // Show makes an answer still in flight obsolete.
+    LoadedDetail: ($, { detail }) => (detail.name === $.model.requested ? $.evolve({ detail, error: '' }) : $),
+    FailedDetail: ($, { name, message }) => (name === $.model.requested ? $.evolve({ requested: null, error: message }) : $),
     LoadedImportable: ($, { importable }) => $.evolve({ importable, busy: false, error: '' }),
     Imported: ($, { skills }) =>
       $.evolve({ busy: false, notice: `Imported ${skills.map(skill => skill.name).join(', ')}.`, error: '' })
@@ -390,13 +405,14 @@ export const SkillsNoDeps = SkillsDef.make({
         // The imported skill's row is `installed` now, so the importable list is read again too.
         .run(LoadImportable.make()),
     Removed: ($, { name, removed }) => {
-      const wasOpen = $.model.detail?.name === name
+      const wasOpen = $.model.detail?.name === name || $.model.requested === name
       // The skill whose instructions were open is gone: its name leaves the address bar with it.
       if (wasOpen) PageUrl.write({ skill: null })
       return $.evolve({
         busy: false,
         notice: removed ? `Removed ${name}.` : `${name} was not there anymore.`,
         pending: null,
+        requested: wasOpen ? null : $.model.requested,
         detail: wasOpen ? null : $.model.detail,
         error: '',
       }).run(LoadSkills.make())
@@ -404,7 +420,8 @@ export const SkillsNoDeps = SkillsDef.make({
     ClickedShow: ($, { name }) => {
       // The open skill is what a link carries, so it is the address bar's before `skills.get` is asked.
       PageUrl.write({ skill: name }, 'push')
-      return $.run(LoadDetail.make({ name }))
+      // The row says it is reading: the instructions it replaces go, with the failure the previous read left.
+      return $.evolve({ requested: name, detail: null, error: '' }).run(LoadDetail.make({ name }))
     },
     /** A keystroke in the search refines the current history entry: a long search does not fill the history. */
     TypedSearch: ($, { value }) => {
@@ -413,7 +430,8 @@ export const SkillsNoDeps = SkillsDef.make({
     },
     /** The address bar moved (Back or Forward): the search and the open skill are the ones it names now. */
     OpenedByUrl: ($, { query, name }) => {
-      const next = $.evolve({ query, detail: null })
+      // A skill the address bar no longer names is not asked for again, so its answer is obsolete without a new read.
+      const next = $.evolve({ query, requested: name === '' ? null : name, detail: null, error: '' })
       return name === '' ? next : next.run(LoadDetail.make({ name }))
     },
     ClickedRemove: ($, { name }) => $.evolve({ pending: name, notice: '' }),
@@ -479,6 +497,10 @@ export const SkillsNoDeps = SkillsDef.make({
                 .attr('data-skill-list', '')
                 .class(styles.list)
                 .children(...listed.map(skill => skillRowView(h, model, skill))),
+        // The row names the skill being read, so the section never shows the previous skill's instructions meanwhile.
+        model.requested === null || model.detail !== null
+          ? []
+          : h.p.attr('data-skill-loading', model.requested).attr('role', 'status').class(settingsNote).children(`Reading ${model.requested}…`),
         model.detail === null ? [] : detailView(h, model.detail),
         model.pending === null ? [] : confirmView(h, model.pending),
       )
