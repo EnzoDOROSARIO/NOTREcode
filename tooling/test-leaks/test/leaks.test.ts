@@ -11,13 +11,21 @@ const snapshot = [
   '  503 /bin/sh -c DSH=1 node /repo/cli.mjs serve',
 ].join('\n')
 
-// A run whose supervisor names the `home` child of the directory the run created, beside a directory whose name only starts
-// with the temporary root's, and beside an existing installation in the user's home directory.
-const nestedSnapshot = [
-  '  601 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp/mao-test-abcd/home',
-  '  602 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp-old/mao-test-abcd/home',
-  '  603 node /repo/plugins/processes/src/supervisor/daemon.ts --home /Users/someone/.maocode',
-].join('\n')
+/**
+ * One recorded teardown shape. The run created the mkdtemp directory `/tmp/mao-test-abcd` and removed it; a daemon it left
+ * names that directory's `home` child. Beside it sit a directory whose name only starts with the temporary root's
+ * (`/tmp-old`), an existing installation in the user's home directory, and a pid that names no home at all.
+ */
+const recordedRun = {
+  snapshot: [
+    '  601 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp/mao-test-abcd/home',
+    '  602 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp-old/mao-test-abcd/home',
+    '  603 node /repo/plugins/processes/src/supervisor/daemon.ts --home /Users/someone/.maocode',
+    '  604 node /repo/node_modules/.bin/vitest run tooling/test-leaks',
+  ].join('\n'),
+  created: new Set(['/tmp/mao-test-abcd']),
+  prefixes: ['mao-test-'],
+}
 
 describe('test-leak scan', () => {
   it('reads pid and command from a `ps` snapshot, one process per line', () => {
@@ -70,18 +78,43 @@ describe('test-leak scan', () => {
   })
 
   it('blames a pid naming a home inside a directory this run created, not only the directory itself', () => {
-    const created = new Set(['/tmp/mao-test-abcd'])
     const leaked = TestLeaks.leakedOf({
-      output: nestedSnapshot,
+      output: recordedRun.snapshot,
       roots,
-      prefixes: ['mao-test-'],
+      prefixes: recordedRun.prefixes,
       gone: () => false,
-      createdByRun: created,
+      createdByRun: recordedRun.created,
     })
     assert.deepStrictEqual(
       leaked.map(named => [named.pid, named.home]),
       [[601, '/tmp/mao-test-abcd/home']],
     )
+  })
+
+  it('names the nested home alone in a recorded run, and only reports it', () => {
+    // Every directory in the record still exists: the run's own directory was not removed either, and the daemon names its
+    // `home` child. Only the run's record of what it created separates that child from a live test's home.
+    const leaked = TestLeaks.leakedOf({
+      output: recordedRun.snapshot,
+      roots,
+      prefixes: recordedRun.prefixes,
+      gone: () => false,
+      createdByRun: recordedRun.created,
+    })
+    assert.deepStrictEqual(
+      leaked.map(named => named.pid),
+      [601],
+    )
+    const report = TestLeaks.leakReport(leaked)
+    assert.include(report, '601')
+    assert.include(report, '/tmp/mao-test-abcd/home')
+    assert.notInclude(report, '602', 'a directory whose name starts with the temporary root is not below it')
+    assert.notInclude(report, '603', 'an existing installation in the user home directory is not a test home')
+    assert.notInclude(report, '604', 'a pid that names no home is not a leak')
+    assert.notInclude(report, 'tmp-old')
+    assert.notInclude(report, 'kill 6', 'the report never carries a pid to kill')
+    assert.include(report, 'kill <pid>', 'the recovery names the placeholder the reader fills in')
+    assert.include(report, 'only reports')
   })
 
   it('reports a process whose test home is gone, and keeps the ones whose home still exists', () => {
