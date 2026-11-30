@@ -3,10 +3,12 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { healthList } from '@maocode/observability/health'
 import { pluginsHistory } from '@maocode/plugin-host/contracts'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Dns, NetAddress } from 'effect/net'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { InvalidConfig, loadConfig, RuntimeConfig, RuntimeProfile } from './config.ts'
 import { type DoctorFinding, installationDoctor } from './doctor-contracts.ts'
+import { nodeDns } from './lazy-dns.ts'
 import { PluginControl } from './plugin-control.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
 import { Toolchain } from './toolchain.ts'
@@ -28,6 +30,15 @@ const worstOf = (findings: ReadonlyArray<DoctorFinding>): 'ok' | 'warn' | 'fail'
   }, 'ok')
 
 const defaultDiskWarnMegabytes = 1024
+
+/**
+ * The name the `network` check resolves: a public A record. A resolver that answers means this machine reaches the
+ * network, which is what every command that fetches needs; a name the installation configures would test nothing.
+ */
+const networkProbeHost = 'example.com'
+
+/** A lookup slower than this is what a person calls offline, and `mao doctor` answers even with no route out. */
+const networkProbeBudget = '4 seconds'
 
 /** What a failed encoded call carries: a kernel error keeps the operation's error inside its `error` field. */
 const FailedCall = Schema.Struct({
@@ -380,6 +391,35 @@ export const doctorPlugin = definePlugin({
       return yield* Toolchain.read({ spawner })
     })
 
+    /**
+     * Offline-first (VISION 5.11): every local command answers with no route out, so a doctor on a disconnected machine
+     * says so in one row with a hint instead of parking on a socket. The probe is bounded — a lookup that outlives the
+     * budget is reported as unreachable rather than waited on — and it resolves one name, the cheapest thing that breaks
+     * first when a machine loses the network.
+     */
+    const networkCheck = Effect.fn('doctor network')(function* () {
+      const unreachable = (reason: string) => ({ _tag: 'unreachable' as const, reason })
+      const probed = yield* Effect.gen(function* () {
+        const dns = yield* Dns.Dns
+        const addresses = yield* dns.lookup(networkProbeHost)
+        return { _tag: 'reachable' as const, addresses: addresses.map(NetAddress.formatIp) }
+      }).pipe(
+        Effect.provide(nodeDns),
+        Effect.timeoutOption(networkProbeBudget),
+        Effect.map(Option.match({ onNone: () => unreachable(`no resolver answer within ${networkProbeBudget}`), onSome: view => view })),
+        Effect.catchCause(cause => Effect.succeed(unreachable(failureText(Cause.squash(cause))))),
+      )
+      if (probed._tag === 'reachable') {
+        const count = probed.addresses.length
+        return ok('network', `the network answers: ${networkProbeHost} resolves to ${count} address${count === 1 ? '' : 'es'}`)
+      }
+      return warn(
+        'network',
+        `the network is unreachable (${probed.reason}), so nothing that fetches will run; every local command still answers`,
+        'Nothing to fix for local work. The commands that reach out are `mao upgrade`, `mao setup` and `mao models catalog refresh`: check the connection and the DNS resolver when one of them is needed, then run `mao doctor` again.',
+      )
+    })
+
     const contributions = [
       contribute(installationDoctor).impl({
         name: 'runtime',
@@ -398,6 +438,7 @@ export const doctorPlugin = definePlugin({
               healthCheck(),
               diskCheck(limit),
               toolsCheck(),
+              networkCheck(),
             ])
             return { worst: worstOf(findings), findings }
           }).pipe(Effect.provideContext(services)),

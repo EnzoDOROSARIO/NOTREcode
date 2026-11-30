@@ -80,7 +80,22 @@ const unknownAccountPlugin = definePlugin({
 })
 
 /** The built-in checks a plugin may only append to; `secrets` is what secret-stores appends, `inhibitor` keep-awake. */
-const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk', 'tools', 'secrets', 'inhibitor'] as const
+const builtinChecks = [
+  'home',
+  'database',
+  'config',
+  'plugins',
+  'trust',
+  'lkg',
+  'accounts',
+  'model',
+  'health',
+  'disk',
+  'tools',
+  'network',
+  'secrets',
+  'inhibitor',
+] as const
 
 /** `config.get` for `agent-loop.defaultAgent`, as the config plugin answers it, in a profile that leaves that plugin off. */
 const configGetFixture = defineOperation({
@@ -129,7 +144,7 @@ const session = <A, E>(options: {
 
 describe('installation.doctor', () => {
   it.live(
-    'is an operation: the eleven built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
+    'is an operation: the twelve built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
