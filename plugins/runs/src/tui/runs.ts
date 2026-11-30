@@ -171,7 +171,7 @@ const runsScreen: ScreenSpec = {
   actions: [
     {
       key: 'return',
-      label: 'Timeline',
+      label: 'Open trace',
       operation: 'runs.timeline',
       input: row => ({ runId: keyOf(row).runId }),
       confirm: false,

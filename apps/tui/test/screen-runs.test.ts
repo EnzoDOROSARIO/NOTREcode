@@ -375,6 +375,9 @@ describe('a run row', () => {
     ])
     if (orphan === undefined) throw new Error('the orphan row is listed')
     assert.include(refusal('p', orphan), 'answer the approval card in its thread', 'no thread, no id: the card is still the step')
+
+    // Enter reads the web Runs panel's own noun, so a person reads one action on both surfaces.
+    assert.strictEqual(keyed('return').label, 'Open trace', 'Enter is the web panel button, word for word')
   })
 
   it('answers every key on the row that names no run with what starts one', () => {
