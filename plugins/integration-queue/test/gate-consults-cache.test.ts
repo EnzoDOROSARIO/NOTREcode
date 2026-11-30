@@ -265,6 +265,23 @@ describe('the integration queue consults the shared cache before a gate', () => 
     ),
   )
 
+  it.effect('a pass that covers only some of the gate’s checks runs them all', () =>
+    withDatabaseFile('integration-queue-gate-cache-partial.db', filename =>
+      Effect.gen(function* () {
+        const m1 = yield* machine('m1')
+        const project = yield* projectWith([m1])
+        const calls: Array<string> = []
+        const kernel = yield* boot({ project, topCommit: stackedTree, ids: ['typecheck', 'lint'], calls })
+        yield* writePass(kernel, { tree: stackedTree, checkId: 'typecheck', machine: m1 })
+
+        const entry = yield* enqueued(kernel)
+        assert.deepStrictEqual(calls, ['checks.run'], 'a lint nobody proved for this tree is not skipped because typecheck was')
+        assert.strictEqual(entry?.status, 'landed', entry?.note ?? 'the batch landed')
+        assert.isNull(entry?.note ?? null, 'a landing proved by its own run claims no cache')
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename }), crypto))),
+    ),
+  )
+
   it.effect('a stack that reports no tree falls through to the checks run instead of refusing to land', () =>
     withDatabaseFile('integration-queue-gate-cache-untreeable.db', filename =>
       Effect.gen(function* () {
