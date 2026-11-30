@@ -6,13 +6,13 @@
 │ │   New thread                     ctrl+n                                  │'│
 │ │   Search threads                 ctrl+f                                  │ │
 │ │   Find in this thread            /                                       │ │
-│ │   Open Review                    /review · reviews.threadDiff            │ │
 │ │   Open Holds                     /holds · threads.archiveHolds           │ │
+│ │   Open Review                    /review · reviews.threadDiff            │ │
 │ │   Fix the flaky watcher test     thread                                  │ │
 │ │   team.feed                      The threads of every teammate this ins… │ │
 │ │   Budget alerts for nightly runs thread                                  │ │
-│ │   Open Side chat                 /side · threads.side.open               │ │
 │ │   runs.list                      Runs, most recently updated first, fil… │ │
+│ │   Open Side chat                 /side · threads.side.open               │ │
 │ │   Why is startup slow on Linux?  thread                                  │ │
 │ │   Open Federation                /federation · shares.list               │ │
 │ │   Open Watchtower                /watchtower · watchtower.featuremap     │ │
