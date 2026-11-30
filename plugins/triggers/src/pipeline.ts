@@ -44,6 +44,15 @@ const describe = (error: unknown): string =>
     },
   })
 
+/** The step journal of one firing: what its earlier attempt finished, and where this attempt records its own steps. */
+interface StepJournal {
+  /** The attempt this fire makes: 1 for a first fire, n+1 for the retry of a firing that failed n attempts. */
+  readonly attempt: number
+  /** Steps a previous attempt finished, by index. Only a success is reused; a failure runs again. */
+  readonly done: ReadonlyMap<number, { readonly output: Json; readonly attempt: number }>
+  readonly record: (step: { readonly index: number; readonly outcome: 'succeeded' | 'failed'; readonly output: Json }) => Effect.Effect<void>
+}
+
 export interface Pipeline {
   readonly handle: (input: {
     readonly trigger: Trigger
@@ -154,14 +163,16 @@ export const makePipeline = (options: {
 
   /**
    * One action of a fire. `Steps` runs its steps in order within that fire: each step sees the earlier outputs as
-   * `{{steps.<n>.<field>}}` (0-based), and a failing step names itself and what already ran. In-fire and not durable like
-   * any fire: a retried fire runs the steps again.
+   * `{{steps.<n>.<field>}}` (0-based), and a failing step names itself and what already ran. Each step's outcome is
+   * journaled per firing, so the retry of a failed firing skips the steps that succeeded and resumes at the first
+   * unfinished one, reusing their recorded outputs.
    */
   const act = (
     trigger: Trigger,
     action: TriggerAction,
     context: Json,
     produced: (subject: string) => Effect.Effect<void>,
+    journal: StepJournal,
   ): Effect.Effect<Json, unknown, Kernel> =>
     action._tag !== 'Steps'
       ? actStep(trigger, action, context, produced)
@@ -170,7 +181,15 @@ export const makePipeline = (options: {
           // Steps run in order: each one sees the earlier outputs, so they cannot be batched.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const [index, step] of action.steps.entries()) {
+            const finished = journal.done.get(index)
+            if (finished !== undefined) {
+              // A step an earlier attempt succeeded is not run again: its recorded output feeds the steps after it.
+              outputs.push(finished.output)
+              continue
+            }
             const output = yield* actStep(trigger, step, { ...Template.objectOf(context), steps: outputs }, produced).pipe(
+              Effect.tap(result => journal.record({ index, outcome: 'succeeded', output: result })),
+              Effect.tapError(() => journal.record({ index, outcome: 'failed', output: null })),
               Effect.catch(error =>
                 Effect.fail(
                   `step ${index + 1} (${step._tag}) failed: ${describe(error)}; ${index === 0 ? 'nothing ran before it' : `step ${index} already ran`}`,
@@ -187,14 +206,20 @@ export const makePipeline = (options: {
       const { trigger, event, mode } = input
       if (event.checkpoint === true) return Option.none()
       const at = yield* Clock.currentTimeMillis
-      const fireId = crypto.randomUUID()
+      const candidate = crypto.randomUUID()
       const eventJson: Json = { key: event.key, subject: event.subject, summary: event.summary, data: event.data }
-      const context: Json = { event: eventJson, trigger: { id: trigger.id, name: trigger.name }, fire: { id: fireId, at } }
+      const contextOf = (fireId: string): Json => ({ event: eventJson, trigger: { id: trigger.id, name: trigger.name }, fire: { id: fireId, at } })
       const where = Template.matchesAll(trigger.where, eventJson)
       if (!where.ok && mode === 'live') return Option.none()
+      const dedupKey = trigger.dedupKey === null ? event.key : Template.renderText(trigger.dedupKey, contextOf(candidate)) || null
+      // A dedup key names one firing: when the fire holding it failed, this delivery is a retry of that firing, so it
+      // keeps its id and journals into the same step records. A keyless fire is a firing of its own.
+      const resumed = dedupKey === null ? Option.none() : yield* store.resumeFiring({ triggerId: trigger.id, dedupKey })
+      const fireId = Option.match(resumed, { onNone: () => candidate, onSome: entry => entry.fireId })
+      const attempt = Option.match(resumed, { onNone: () => 1, onSome: entry => entry.attempt })
+      const context = contextOf(fireId)
       const base = { id: fireId, triggerId: trigger.id, triggerName: trigger.name, at, event: { ...event, data: Template.bounded(event.data) }, result: null }
       const settle = (fire: Fire) => Effect.as(Effect.andThen(store.settle(fire), options.publish(fire)), Option.some(fire))
-      const dedupKey = trigger.dedupKey === null ? event.key : Template.renderText(trigger.dedupKey, context) || null
 
       // Loop protection: an event about something this trigger produced never fires it again, and a chain of triggers
       // feeding each other stops after `maxDepth` hops.
@@ -248,11 +273,23 @@ export const makePipeline = (options: {
       if (admitted._tag === 'Failure' && (admitted.failure._tag === 'OperationDenied' || admitted.failure._tag === 'ApprovalRequired'))
         return yield* settle({ ...base, outcome: 'skipped', reason: `${why}; skipped: ${admitted.failure.reason}`, dedupKey: null, depth })
 
-      const claimed = yield* store.begin({ ...base, outcome: 'firing', reason: why, dedupKey, depth })
+      const claimed = Option.isSome(resumed)
+        ? yield* store.reclaim({ fireId, reason: why })
+        : yield* store.begin({ ...base, outcome: 'firing', reason: why, dedupKey, depth })
       if (!claimed) return yield* settle({ ...base, outcome: 'deduped', reason: `dedup key ${dedupKey} already fired`, dedupKey: null, depth })
 
+      const previous = Option.isSome(resumed) ? yield* store.steps(fireId) : []
+      const journal: StepJournal = {
+        attempt,
+        done: new Map(previous.flatMap(step => (step.outcome === 'succeeded' ? [[step.index, { output: step.output, attempt: step.attempt }] as const] : []))),
+        // A step whose outcome could not be journaled is only run again by a retry: the fire goes on.
+        record: step =>
+          Effect.catch(store.recordStep({ fireId, index: step.index, outcome: step.outcome, attempt, output: step.output }), cause =>
+            Effect.logWarning(`trigger ${trigger.id} could not journal step ${step.index + 1} of fire ${fireId}; a retry of it runs that step again`, cause),
+          ),
+      }
       const produced = (subject: string) => Effect.orDie(Effect.asVoid(store.recordProduced({ subject, triggerId: trigger.id, fireId, depth })))
-      const outcome = yield* act(trigger, trigger.action, context, produced).pipe(withInvocation(invocation), Effect.result)
+      const outcome = yield* act(trigger, trigger.action, context, produced, journal).pipe(withInvocation(invocation), Effect.result)
       const fire: Fire =
         outcome._tag === 'Success'
           ? { ...base, outcome: 'fired', reason: why, dedupKey, depth, result: outcome.success }

@@ -76,6 +76,22 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '002-triggers-creator',
     run: statements(`ALTER TABLE triggers ADD COLUMN creator TEXT`),
   },
+  {
+    id: '003-trigger-steps',
+    run: statements(
+      // One row per finished step of one firing, keyed by that firing and the step's index: a retry of the same firing
+      // reuses what succeeded and resumes at the first step that did not.
+      `CREATE TABLE trigger_steps (
+        fire_id TEXT NOT NULL,
+        step_index INTEGER NOT NULL,
+        outcome TEXT NOT NULL,
+        attempt INTEGER NOT NULL,
+        output TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (fire_id, step_index)
+      ) WITHOUT ROWID`,
+    ),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
@@ -116,6 +132,25 @@ const FireRow = Schema.Struct({
   depth: Schema.Number,
 })
 
+const StepRow = Schema.Struct({
+  step_index: Schema.Number,
+  outcome: Schema.Literals(['succeeded', 'failed']),
+  attempt: Schema.Number,
+  output: Schema.fromJsonString(Schema.Json),
+})
+
+/** One step of one firing, as the journal keeps it: what it returned and which attempt returned it. */
+export type JournaledStep = {
+  readonly index: number
+  readonly outcome: 'succeeded' | 'failed'
+  readonly attempt: number
+  readonly output: Json
+}
+
+const ResumeRow = Schema.Struct({ fire_id: Schema.String, attempt: Schema.Number })
+
+const decodeSteps = Schema.decodeUnknownEffect(Schema.Array(StepRow))
+const decodeResume = Schema.decodeUnknownEffect(Schema.Array(ResumeRow))
 const decodeTriggers = Schema.decodeUnknownEffect(Schema.Array(TriggerRow))
 const decodeFires = Schema.decodeUnknownEffect(Schema.Array(FireRow))
 const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.Number })))
@@ -267,6 +302,57 @@ export const makeStore = Effect.gen(function* () {
     abandonFiring: query('abandonFiring')(
       sql`UPDATE trigger_fires SET outcome = 'failed', reason = 'interrupted: the process stopped while the action ran' WHERE outcome = 'firing'`,
     ),
+
+    /**
+     * The failed firing that already holds this dedup key, with the attempt its retry makes next. Steps are journaled
+     * per firing, so a fire with no journaled step (an action that is not `Steps`) never resumes.
+     */
+    resumeFiring: (input: { readonly triggerId: string; readonly dedupKey: string }) =>
+      query('resumeFiring')(
+        Effect.map(
+          Effect.flatMap(
+            sql`SELECT f.id AS fire_id, MAX(s.attempt) AS attempt FROM trigger_fires f
+              JOIN trigger_steps s ON s.fire_id = f.id
+              WHERE f.trigger_id = ${input.triggerId} AND f.dedup_key = ${input.dedupKey} AND f.outcome = 'failed'
+              GROUP BY f.id ORDER BY f.at DESC LIMIT 1`,
+            decodeResume,
+          ),
+          rows => Option.map(Option.fromUndefinedOr(rows[0]), row => ({ fireId: row.fire_id, attempt: row.attempt + 1 })),
+        ),
+      ),
+
+    /** Takes a failed fire back to `firing` for its retry; false when another writer resumed it first. */
+    reclaim: (input: { readonly fireId: string; readonly reason: string }) =>
+      query('reclaim')(
+        Effect.map(
+          sql`UPDATE trigger_fires SET outcome = 'firing', reason = ${input.reason} WHERE id = ${input.fireId} AND outcome = 'failed' RETURNING id`,
+          rows => rows.length > 0,
+        ),
+      ),
+
+    /** The steps one firing already finished, by index: a retry skips a success and resumes at the first unfinished step. */
+    steps: (fireId: string) =>
+      query('steps')(
+        Effect.map(
+          Effect.flatMap(sql`SELECT step_index, outcome, attempt, output FROM trigger_steps WHERE fire_id = ${fireId} ORDER BY step_index`, decodeSteps),
+          rows => rows.map(row => ({ index: row.step_index, outcome: row.outcome, attempt: row.attempt, output: row.output }) satisfies JournaledStep),
+        ),
+      ),
+
+    /** Journals one step of one firing: its outcome, the attempt that produced it and what it returned. */
+    recordStep: (step: { readonly fireId: string } & JournaledStep) =>
+      query('recordStep')(
+        Effect.gen(function* () {
+          const output = yield* encodeJson(step.output)
+          yield* Effect.flatMap(
+            now,
+            at =>
+              sql`INSERT INTO trigger_steps (fire_id, step_index, outcome, attempt, output, at)
+                VALUES (${step.fireId}, ${step.index}, ${step.outcome}, ${step.attempt}, ${output}, ${at})
+                ON CONFLICT (fire_id, step_index) DO UPDATE SET outcome = excluded.outcome, attempt = excluded.attempt, output = excluded.output, at = excluded.at`,
+          )
+        }),
+      ),
 
     firedSince: (id: string, since: number) =>
       query('firedSince')(
