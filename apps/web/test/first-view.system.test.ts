@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { AccountView } from '@maocode/ai-accounts/contracts'
 import type { Page } from '@playwright/test'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
@@ -66,6 +68,35 @@ const pristineInstallation = (name: string) =>
     return { ...session, env, loginHome }
   })
 
+const cli = `${import.meta.dirname}/../../cli/src/main.ts`
+
+/**
+ * The accounts this installation holds, read back through `mao accounts list --json` against the same home: the store
+ * the card's control wrote, not the page's text about it. Decoded with the operation's own output schema.
+ */
+const storedAccounts = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const [code, stdout, stderr] = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(globalThis.process.execPath, [cli, 'accounts', 'list', '--json'], {
+            env: { ...options.env, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0' },
+            extendEnv: false,
+            stdin: 'ignore',
+          }),
+        )
+        return yield* Effect.all(
+          [handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.stderr.pipe(Stream.decodeText, Stream.mkString)],
+          { concurrency: 'unbounded' },
+        )
+      }),
+    )
+    if (Number(code) !== 0) return yield* Effect.die(new Error(`mao accounts list exited ${Number(code)}: ${stderr}`))
+    const listed: unknown = yield* Effect.try(() => JSON.parse(stdout)).pipe(Effect.orDie)
+    return yield* Schema.decodeUnknownEffect(Schema.Array(AccountView))(listed)
+  })
+
 const inside = (page: Page, selector: string, height: number) =>
   Effect.promise(async () => {
     const box = await page.locator(selector).first().boundingBox()
@@ -74,6 +105,12 @@ const inside = (page: Page, selector: string, height: number) =>
     assert.isAtLeast(box.y, 0, `${selector} starts inside the viewport`)
     assert.isAtMost(box.y + box.height, height, `${selector} ends inside the viewport (bottom ${box.y + box.height} of ${height})`)
   })
+
+/**
+ * The `seeAttached` wait, bounded: a card that never reaches the state names its selector instead of spending the whole
+ * test deadline, so a point that never turned done reads as a failed assertion rather than a timeout.
+ */
+const reaches = (page: Page, selector: string, timeout = 15_000) => Effect.promise(() => page.locator(selector).waitFor({ state: 'attached', timeout }))
 
 const folded = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).evaluate(element => element.hasAttribute('hidden')))
 
@@ -183,22 +220,60 @@ describe('the first screen', () => {
             // Each width gets its own installation: nothing an earlier one adopted can answer for this one.
             yield* Effect.scoped(
               Effect.gen(function* () {
-                const { paths, open, pageErrors } = yield* pristineInstallation(viewport.name)
+                const path = yield* Path.Path
+                const { home, loginHome, env, paths, open, pageErrors } = yield* pristineInstallation(viewport.name)
                 const page = yield* open(viewport)
                 yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
                 // The open step is the account one, and it draws the Accounts view inline: the login's one action is there.
                 yield* seeAttached(page, '#onboarding [data-inline-accounts="ai-accounts/adopt-logins"] #onboarding-accounts')
+                const adopt = page.locator('#onboarding-accounts-adopt-codex')
                 yield* seeAttached(page, '#onboarding-accounts-adopt-codex')
                 yield* seeText(page, '#onboarding-accounts-adopt-codex', 'Use this login')
                 yield* Effect.promise(() => page.locator('[data-inline-accounts="ai-accounts/adopt-logins"]').scrollIntoViewIfNeeded())
                 yield* paths.shoot(page, `g2-onboarding-touch/${viewport.name}-01-before.png`)
+                // Nothing is adopted before the control is used, and this installation's store is its own.
+                assert.deepStrictEqual(yield* storedAccounts({ home, env }), [], `${viewport.name}: no account before the control is used`)
 
-                // Adopting the login writes an account; the card re-reads onboarding.status and the step folds into done.
-                yield* Effect.promise(() => page.locator('#onboarding-accounts-adopt-codex').click())
-                yield* seeAttached(page, '#onboarding [data-step="ai-accounts/adopt-logins"][data-status="done"]')
+                if (viewport.touch === true) {
+                  // What a phone taps is drawn as a 44 px target inside the 390 px screen, not a desktop control scaled down.
+                  const box = yield* Effect.promise(() => adopt.boundingBox())
+                  assert.isNotNull(box, `${viewport.name}: the adopt control is drawn`)
+                  if (box !== null) {
+                    assert.isAtLeast(box.height, 44, `${viewport.name}: the adopt control is a 44 px touch target (${box.height})`)
+                    assert.isAtLeast(box.width, 44, `${viewport.name}: the adopt control is 44 px wide (${box.width})`)
+                    assert.isAtLeast(box.x, 0, `${viewport.name}: the adopt control starts inside the screen`)
+                    assert.isAtMost(box.x + box.width, viewport.width, `${viewport.name}: the adopt control ends inside the screen`)
+                  }
+                }
+
+                // Adopting writes an account through a touch event on the phone, a click on the desktop.
+                yield* Effect.promise(() => (viewport.touch === true ? adopt.tap() : adopt.click()))
+                const adopted = yield* storedAccounts({ home, env })
+                assert.strictEqual(adopted.length, 1, `${viewport.name}: exactly one account after adoption`)
+                assert.strictEqual(adopted[0]?.account.kind, 'codex', `${viewport.name}: the adopted account is the Codex login`)
+                assert.strictEqual(adopted[0]?.account.id, 'codex-default', `${viewport.name}: the adopted account is codex-default`)
+                assert.strictEqual(
+                  adopted[0]?.account.profileDir,
+                  path.join(loginHome, '.codex'),
+                  `${viewport.name}: an adopted login keeps the CLI's own profile`,
+                )
+                // The card re-reads onboarding.status and the step folds into done.
+                yield* reaches(page, '#onboarding [data-step="ai-accounts/adopt-logins"][data-status="done"]')
                 yield* Effect.promise(() => page.locator('#onboarding-done-toggle').click())
-                yield* seeAttached(page, '#onboarding-done [data-step="ai-accounts/adopt-logins"][data-status="done"]')
+                yield* reaches(page, '#onboarding-done [data-step="ai-accounts/adopt-logins"][data-status="done"]')
                 yield* paths.shoot(page, `g2-onboarding-touch/${viewport.name}-02-adopted.png`)
+
+                // A reload finds the account adopted and offers no fresh Adopt action: the card reads the store, it does not
+                // remember a click.
+                yield* Effect.promise(() => page.reload())
+                yield* Effect.promise(() => page.locator('#onboarding [data-step]').first().waitFor({ timeout: 0 }))
+                assert.strictEqual(
+                  yield* Effect.promise(() => page.locator('#onboarding-accounts-adopt-codex').count()),
+                  0,
+                  `${viewport.name}: a reload offers no fresh Adopt action`,
+                )
+                assert.strictEqual((yield* storedAccounts({ home, env })).length, 1, `${viewport.name}: a reload adopts nothing new`)
+                yield* paths.shoot(page, `g2-onboarding-touch/${viewport.name}-03-reloaded.png`)
                 yield* Effect.promise(() => page.close())
                 assert.deepStrictEqual(pageErrors, [], 'no page errors')
               }),
