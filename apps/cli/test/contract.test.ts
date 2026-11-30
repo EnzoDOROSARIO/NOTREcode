@@ -7,7 +7,7 @@ import { CommandSpec } from 'effect/cli'
 import { Effect, Option, Schema, type Scope } from 'effect'
 import { cliTree } from '../src/cli.ts'
 import { commandGroups, commandTable, replCommands, visibleCommands } from '../src/command-table.ts'
-import { contractsPlugin } from '../src/registry.ts'
+import { contractsPlugin } from '../src/contracts.ts'
 import { runCliIn, runMainIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -22,7 +22,7 @@ const registeredIds = Effect.scoped(
       operations: [pluginsHistory, pluginsRevert, pluginsForget],
       setup: Effect.succeed([]),
     })
-    const kernel = yield* makeKernel([contractsPlugin, pluginHost])
+    const kernel = yield* makeKernel([yield* contractsPlugin, pluginHost])
     return new Set((yield* kernel.operations).map(operation => operation.id))
   }),
 )

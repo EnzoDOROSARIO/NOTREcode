@@ -99,7 +99,7 @@ const moduleLoadFrames = new Set([
 const moduleLoadUrl = /^node:internal\/(?:modules|bootstrap\/realm)\b/u
 
 /**
- * The contract table itself: `apps/cli/src/registry.ts` and the kernel that arranges its plugins in a source run, and the
+ * The contract table itself: `apps/cli/src/contracts.ts` and the kernel that arranges its plugins in a source run, and the
  * chunks a production bundle names after them. Everything else a bundle loads is a dependency, not the registry.
  */
 const registryUrl = /\/apps\/cli\/src\/registry\b|\/packages\/kernel\/src\//u
@@ -318,10 +318,10 @@ const profile = (options: {
 /** One build of the contract-only kernel, counted: what `ops list` reads, measured without the CLI's own startup. */
 const countContracts = (passes: number) =>
   Effect.gen(function* () {
-    const { contractsPlugin } = yield* Effect.promise(() => import('../src/registry.ts'))
+    const { contractsPlugin } = yield* Effect.promise(() => import('../src/contracts.ts'))
     const onePass = Effect.scoped(
       Effect.gen(function* () {
-        const kernel = yield* makeKernel([contractsPlugin])
+        const kernel = yield* makeKernel([yield* contractsPlugin])
         const operations = yield* kernel.operations
         return [...operations].length
       }),

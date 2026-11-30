@@ -3,10 +3,10 @@ import { kebab } from '@maocode/runtime-contracts/kebab'
 import { operationsExplain } from '@maocode/runtime'
 import { Effect, Schema, Stream } from 'effect'
 import { withCaller } from '../caller.ts'
+import { contractsPlugin } from '../contracts.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
-import { contractsPlugin } from '../registry.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { readInput } from '../stdin.ts'
 
@@ -16,7 +16,7 @@ type OperationKind = (typeof operationKinds)[number]
 /** The registry without a runtime: contracts only, no SQLite, no provider, no tools. That is why `ops` is the startup benchmark. */
 const registry = Effect.scoped(
   Effect.gen(function* () {
-    const kernel = yield* makeKernel([contractsPlugin])
+    const kernel = yield* makeKernel([yield* contractsPlugin])
     const operations = yield* kernel.operations
     return [...operations].sort((left, right) => left.id.localeCompare(right.id))
   }),
