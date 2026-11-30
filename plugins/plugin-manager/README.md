@@ -100,6 +100,36 @@ A pack directory holds `maocode.pack.json` with `skills/<name>/SKILL.md` folders
 
 CLI: `mao packs list | preview <pack> | install <pack> [--plugin] [--grant] [--yes] | remove <name> | update <name> [--from] | export <name> [--include] [--version] [--save]` (recorded in `apps/cli/artifacts/packs-*.txt`). Web: Settings > Plugins > Packs shows contents per pack, a source field, the preview (items, unmapped, warnings), Install, Update and Remove (`apps/web/artifacts/packs-{desktop,phone}-*.png`).
 
+## Presets
+
+A preset is a recipe someone picks by name instead of assembling plugins: one sentence, the version of the recipe, and
+the plugins it switches (`true` on, `false` off). `presets.list` (`mao presets catalog`) lists them, `presets.preview`
+shows one item by item — the unchanged switches included, so the exact set is the answer — and `presets.apply` writes it
+in one generation. A preset only switches and configures what the installation has: it never carries a removal, so
+applying one never turns off a plugin it does not name.
+
+Five ship built in (`essentials`, `daily`, `team`, `review-first`, `offline`, `src/preset-document.ts`). `everything` is
+never one of them: it is the pack `coding-default` plus `multiplayer-server`, and a recipe that switched every plugin
+would also switch back the ones a person turned off.
+
+**Presets of your own** are a file of their own, in the installation and in a trusted project:
+
+```json
+{
+  "presets": [{ "id": "quiet", "sentence": "Reviews gate every run, and nothing reaches the network.", "plugins": { "reviews": true, "web-tools": false } }]
+}
+```
+
+`<home>/presets.json` and `<project>/.maocode/presets.json` (read only once a human granted the project trust, `mao
+trust`) each declare a list; a preset of your own is listed after the built-ins with the layer it came from (`source`:
+`builtin`, `installation`, `project`), previews and applies exactly as a built-in one does, and is undone the same way
+(`mao packs remove <preset> --restore patched`). A file that does not decode fails `presets.list` with the file and
+what to write instead; the id `everything` is refused there too, with the hint that names the reason.
+
+`presets.installPreview` returns a `token` that binds a plan to the state it was read on; passing it to
+`presets.apply --token` makes a stale plan refuse with nothing written (any plugin switch, config or installation
+record changed since then counts), rather than writing over a decision someone made in between.
+
 ## Manifest
 
 A plugin says what it is in `maocode.plugin.json` (or a `maocode` field in `package.json`, which also supplies `version` and `description`). The Schema is `PluginManifest` in `@maocode/runtime`; built-ins carry the same data (`builtin({ manifest })`, minus `id`, `entry` and `config`, which the entry already has).
