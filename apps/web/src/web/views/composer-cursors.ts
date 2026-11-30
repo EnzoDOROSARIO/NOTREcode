@@ -50,15 +50,25 @@ interface FoldedCursor {
 /** Folded carets, one per participant and tab: a person can have several tabs open, each with its own caret. */
 export type CursorState = ReadonlyArray<FoldedCursor>
 
+/** A caret's announcement is too old to be one once it is 30 s behind the reader's clock. */
+const expired = (at: number, now: number): boolean => now - at >= cursorStaleMillis
+
 /**
  * Folds one `drafts.watch` element into the caret state: a `Cursor` adds or moves one caret, a null anchor removes exactly
- * that tab's caret, and anything heard more than 30 s ago is dropped. `event` is undefined for a redraw, which applies
+ * that tab's caret, and anything more than 30 s old is dropped. The expiry covers the event as well as the state: a
+ * replay, or a blur that arrives after the caret it names, is not news. `event` is undefined for a redraw, which applies
  * the expiry without new input.
  */
 export const foldCursors = (state: CursorState, event: DraftEvent | undefined, now: number): CursorState => {
-  const alive = state.filter(cursor => now - cursor.at < cursorStaleMillis)
+  const alive = state.filter(cursor => !expired(cursor.at, now))
   if (event === undefined || event._tag !== 'Cursor') return alive
-  const rest = alive.filter(cursor => cursor.participant.id !== event.participant.id || cursor.session !== event.session)
+  if (expired(event.at, now)) return alive
+  const sameTab = (cursor: FoldedCursor) => cursor.participant.id === event.participant.id && cursor.session === event.session
+  // The stream can reach this page out of order: an event older than the caret it names says nothing new about that tab.
+  // An equal timestamp is not older, so two events in the same millisecond keep the order they arrived in.
+  const current = alive.find(sameTab)
+  if (current !== undefined && event.at < current.at) return alive
+  const rest = alive.filter(cursor => !sameTab(cursor))
   if (event.anchor === null) return rest
   return [...rest, { participant: event.participant, session: event.session, anchor: event.anchor, head: event.head, at: event.at }]
 }
