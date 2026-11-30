@@ -56,7 +56,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
   ...(also === undefined ? [] : providerRows(ScreenSpecs.decode(Schema.Array(ProviderInfoSchema), also))),
 ]
 
-/** One machine's state, worker, provisioning run, spec, cost and idle TTL: what `mao compute show` prints, as lines. */
+/** One machine's state, worker, provisioning run, spec, parent, isolation, cost and idle TTL: what `mao compute show` prints, as lines. */
 const detailText = (output: Schema.Json): string => {
   const machine = ScreenSpecs.decode(MachineSchema, output)
   const spec = [
@@ -66,10 +66,16 @@ const detailText = (output: Schema.Json): string => {
     machine.spec.image === undefined ? null : `image ${machine.spec.image}`,
     machine.spec.labels === undefined || machine.spec.labels.length === 0 ? null : `labels ${machine.spec.labels.join(',')}`,
   ].filter(part => part !== null)
+  const isolation = machine.isolation
   return [
     `${machine.id} · ${machine.provider} · ${machine.state}`,
     `worker ${machine.workerId ?? 'none'} · run ${machine.runId ?? 'none'}`,
     ...(spec.length === 0 ? [] : [`spec ${spec.join(' · ')}`]),
+    // The machine's ancestry and how its adapter really isolated it: a fork of a machine, and a weaker isolation than the
+    // spec asked for, are things the state and the provider name cannot tell (`mao compute show` prints the same three).
+    ...(machine.forkedFrom === undefined ? [] : [`forked from ${machine.forkedFrom}`]),
+    ...(isolation === undefined ? [] : [`isolation ${isolation.kind} (${isolation.via})`]),
+    ...(isolation?.warning === null || isolation?.warning === undefined ? [] : [`warning ${isolation.warning}`]),
     `cost ${money(machine.costMicrosPerHour, true)} · ${money(machine.costMicros, false)} so far · idle TTL ${minutes(machine.idleTtlMs)}`,
     ...(machine.reason === null ? [] : [`reason ${machine.reason}`]),
   ].join('\n')
