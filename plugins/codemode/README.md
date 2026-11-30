@@ -138,9 +138,11 @@ the program's own run is the launch minus that.
 1. **Default agent**: agent-loop's default allowlist gains `code.run` when this plugin is loaded; the tool mode (`tools` by default) still decides whether the model sees it.
 2. **A cleaner seam**: an agent's program API now comes from `agent.tools` (always-loaded tools plus the deferred tools a search in the thread found), so a program can call what `tools.search` found. Tool modes still rewrite `models.invoke` requests, so `agent.context` shows the un-rewritten prompt.
 3. **One approval per program run in agent-loop**: agent-loop asks once per tool call and reports "still not allowed after approval" if the re-run asks again. A program with two approval-needing calls gets the first approved, then the model sees that error and can run the program again (the journal replays both completed calls). A loop that re-asks within one tool call would need an agent-loop change. Proven by `test/agent-loop.system.test.ts` (plans/17 E4).
-4. **Process per program** (~100–150 ms spawn on an M-series laptop; 132–186 ms median on the Linux box in Measured, and
-   the program's own run is inside that). A warm pool would cut latency; it is not done because reusing a process
-   weakens isolation between programs. `bench/spawn.ts` is what a pool would have to beat (plans/17 E2).
+4. **Process per program.** A program starts in ≈90 ms median on an M1 Pro (spawn → first output, 40 launches, every
+   sample in 88–93 ms: [`bench/codemode-spawn/README.md`](../../bench/codemode-spawn/README.md)) and in 132–186 ms on the
+   Linux box in Measured, with the program's own run inside that. A warm pool would cut the latency; it is not done because
+   reusing a process weakens isolation between programs. `bench/spawn.ts` splits the same cost (spawn-ready against an
+   empty program) and is what a pool would have to beat (plans/17 E2).
 5. **Network isolation** needs an OS sandbox on Node 24 (see the threat model); on Node 25+ the runner should add `--permission` network denial when available.
 6. **Logs on timeout** are lost (they live in the killed child); streaming them as they are written would keep them. Proven by `test/sandbox.system.test.ts` (plans/17 E3).
 7. **Progressive disclosure**: the whole API goes into the prompt. For large registries a `search`/`describe` pair (Cloudflare) or per-namespace loading (Anthropic) would keep the prompt small.
