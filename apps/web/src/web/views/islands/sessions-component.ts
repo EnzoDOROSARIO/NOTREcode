@@ -15,6 +15,10 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * Settings › Sessions (`plans/17-verification-debt.md` RL4): the browser sessions minted from login links, this page's
  * own row marked "This device", and one command that ends it — `web.revoke` for the id the redeem answered.
  *
+ * Each row says when that browser was last used and when it ends, and on an installation that set
+ * `plugins.builtin.web-app.config.sessionIdleHours` it says the earlier of the two: the hours of idleness, or the date. The
+ * window is not a setting of its own here — the row's `idleAt` carries it.
+ *
  * The id comes from the page's own stored session, never from the list: a sign-out ends the browser that asked and
  * cannot be pointed at someone else's session. It sits behind a confirmation because it cannot be undone, and its
  * result is not a page reload: the transport refuses a revoked session on its next call, so the app's session watch
@@ -117,7 +121,24 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 
 const describe = (session: WebSession): string => session.userAgent ?? 'an unrecorded client'
 
-/** One session: whose browser it is, from where, and when it was last seen and expires. */
+/** `8 hours`, `1 hour`: the idle window as the number a person set. */
+const hours = (count: number): string => (count === 1 ? '1 hour' : `${String(count)} hours`)
+
+/**
+ * When this session ends: its date, or — on an installation that set `plugins.builtin.web-app.config.sessionIdleHours` —
+ * the earlier of its date and its window, which the row carries as `idleAt`. The hours are read back from the gap between
+ * `idleAt` and the call the window counts from (its last authenticated call, or its creation while there was none), so the
+ * row names the number a person configured instead of a second setting of its own.
+ */
+const ending = (session: WebSession): string =>
+  session.idleAt === undefined
+    ? `ends at ${moment(session.expiresAt)} UTC`
+    : `ends after ${hours(Math.round((session.idleAt - (session.lastSeenAt ?? session.createdAt)) / (60 * 60 * 1000)))} idle, or at ${moment(session.expiresAt)} UTC, whichever comes first`
+
+/** When this browser last made an authenticated call: what the idle window counts from. */
+const lastActivity = (session: WebSession): string => (session.lastSeenAt === null ? 'no activity yet' : `last activity ${moment(session.lastSeenAt)}`)
+
+/** One session: whose browser it is, from where, and when it was last used and ends. */
 const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSession) => {
   const mine = row.id === model.current
   return h.li
@@ -130,11 +151,7 @@ const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSessio
         .class(styles.head)
         .children(
           h.span.class(styles.title).children(mine ? 'This device' : describe(row)),
-          h.span
-            .class(styles.facts)
-            .children(
-              `${row.address ?? 'an unknown address'} · last seen ${row.lastSeenAt === null ? 'never' : moment(row.lastSeenAt)} · expires ${moment(row.expiresAt)}`,
-            ),
+          h.span.class(styles.facts).children(`${row.address ?? 'an unknown address'} · ${lastActivity(row)} · ${ending(row)}`),
         ),
       mine ? h.p.class(styles.facts).children(describe(row)) : [],
     )
