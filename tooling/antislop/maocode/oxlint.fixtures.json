@@ -27,7 +27,8 @@
     "maocode/no-raw-response-json-assertion": "error",
     "maocode/no-database-row-spread": "error",
     "maocode/no-deeply-nested-ternary": "error",
-    "maocode/no-secure-context-api": "error"
+    "maocode/no-secure-context-api": "error",
+    "maocode/sorted-pin": "error"
   },
   "ignorePatterns": [
     "**/node_modules/**"

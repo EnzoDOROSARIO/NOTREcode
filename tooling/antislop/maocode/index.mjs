@@ -276,6 +276,30 @@ const isThenChain = node => {
 const repeatMessage =
   'A repeated/forever Effect stops at its first failure; recover inside the loop (Effect.catch/catchCause/ignore) or retry so the background work keeps running.'
 
+/** `// pin: sorted` (D2 of plans/work/deterministic.md): a review pin saying every entry is in byte order. */
+const pinSortedComment = comment => comment?.type === 'Line' && comment.value.trim() === 'pin: sorted'
+
+/** The entries a pin sorts: a list's elements, or an object literal's properties. Spreads and holes have no key, so they opt out. */
+const pinnedEntries = node => {
+  if (node.type === 'ArrayExpression') return node.elements.some(element => element === null) ? undefined : node.elements
+  if (node.type === 'ObjectExpression') return node.properties.every(property => property.type === 'Property') ? node.properties : undefined
+  return undefined
+}
+
+/** The comment block that leads the statement holding `node`: the marker sits above `export const grants = [...]`, not on the literal. */
+const leadingComments = (node, sourceCode) => {
+  let current = node
+  while (current !== undefined && current !== null) {
+    const comments = sourceCode.getCommentsBefore(current)
+    if (comments.length > 0) return comments
+    current = current.parent
+  }
+  return []
+}
+
+/** Byte order of the entry source text: the same key a reviewer reads, and the one an autofix can move without decoding it. */
+const pinnedKey = (sourceCode, entry) => sourceCode.getText().slice(entry.start, entry.end).replaceAll(/\s+/gu, ' ').trim()
+
 const plugin = {
   meta: { name: 'maocode' },
   rules: {
@@ -536,7 +560,48 @@ const plugin = {
         }
       },
     },
+    'sorted-pin': {
+      meta: { fixable: 'code' },
+      create(context) {
+        const sourceCode = context.sourceCode
+        const check = node => {
+          const entries = pinnedEntries(node)
+          if (entries === undefined || entries.length < 2) return
+          const marker = leadingComments(node, sourceCode).at(-1)
+          if (!pinSortedComment(marker)) return
+          const keys = entries.map(entry => pinnedKey(sourceCode, entry))
+          const outOfOrder = keys.findIndex((key, index) => index > 0 && key < keys[index - 1])
+          if (outOfOrder < 0) return
+          const current = keys[outOfOrder]
+          const previous = keys[outOfOrder - 1]
+          const fix = sorter(sourceCode, entries, keys, marker)
+          context.report({
+            node: entries[outOfOrder],
+            message: `A list marked \`// pin: sorted\` is not in byte order: ${current} comes before ${previous}. Move ${current} into place instead of dropping an entry, and drop the marker only if the order carries a reason.`,
+            ...(fix === undefined ? {} : { fix }),
+          })
+        }
+        return { ArrayExpression: check, ObjectExpression: check }
+      },
+    },
   },
+}
+
+/**
+ * The reorder an autofix applies, or `undefined` when moving an entry would leave a comment explaining the wrong entry.
+ * Entries are permuted into the gaps they already sit in, so indentation, quotes and trailing commas stay put.
+ */
+const sorter = (sourceCode, entries, keys, marker) => {
+  const text = sourceCode.getText()
+  const raw = entries.map(entry => text.slice(entry.start, entry.end))
+  const first = entries[0]
+  const last = entries[entries.length - 1]
+  if (raw.some(entry => entry.includes('\n'))) return undefined
+  if (sourceCode.getAllComments().some(comment => comment.start > marker.end && comment.end <= last.end)) return undefined
+  const gaps = entries.slice(1).map((entry, index) => text.slice(entries[index].end, entry.start))
+  const order = entries.map((_, index) => index).sort((left, right) => (keys[left] < keys[right] ? -1 : keys[left] > keys[right] ? 1 : 0))
+  const sorted = order.map((index, position) => (position === 0 ? '' : gaps[position - 1]) + raw[index]).join('')
+  return fixer => fixer.replaceTextRange([first.start, last.end], sorted)
 }
 
 export default plugin
