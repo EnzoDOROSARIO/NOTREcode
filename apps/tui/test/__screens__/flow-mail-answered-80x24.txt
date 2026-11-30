@@ -1,4 +1,4 @@
-┌─ threads 1 ──────────┐┌─ the parser drops the last line ────────── ↑ 3 ──────┐
+┌─ threads 1 ──────────┐┌─ the parser drops the last line ────────── ↑ 4 ──────┐
 │/┌─ agents.send ────────────────────────────────────────────────────────────┐ │
 │ │ message <id> to human:local: delivered   │ │
 │ │                                                                          │ │
@@ -21,4 +21,4 @@
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ✓ done  default  pair <lease>   esc close · ↑↓ scroll · pgup pgdn page
+ local  ✓ done  default · scripted/default  pair <lease>             esc close
