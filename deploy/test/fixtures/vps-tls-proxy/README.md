@@ -34,6 +34,31 @@ and the file says so in its skip reason rather than passing quietly. Ports: the 
 the proxy's port comes from the `actual_address` line Caddy logs; readiness is the `certificate obtained successfully`
 line. No step sleeps, and no fixed port can collide with another run.
 
+## Recorded run
+
+Linux 6.18.65 (x86_64, 12 cores), Node v24.21.0, Caddy v2.11.9 from Nix, 2026-11-30:
+
+```
+✓ HTTP answers the same over TLS as directly: /health, the owner's threads.list, and a 401 for a synthetic bearer   3937ms
+✓ the owner's WebSocket round-trips over TLS: the same participant, the same threads, and a refusal for a bad bearer 1600ms
+✓ a proxy that drops the upgrade keeps every HTTP route and loses the WebSocket: the mutation the proof rests on      928ms
+✓ the client trusts only the CA this run generated: without it nothing reaches the proxy, over HTTP or a WebSocket   1456ms
+Test Files 1 passed (1) · Tests 4 passed (4) · 13.21s
+```
+
+The red the mutation produces, with `header_up -Upgrade` temporarily added to this `Caddyfile` and the same file run:
+
+```
+FAIL deploy/test/vps-tls-proxy.system.test.ts > … > the owner's WebSocket round-trips over TLS
+AssertionError: the proxied WebSocket answered instead of answering: Disconnected
+  ❯ deploy/test/vps-tls-proxy.system.test.ts:175 (answered)
+  ❯ deploy/test/vps-tls-proxy.system.test.ts:355
+```
+
+The HTTP case passed in the same run, which is why the WebSocket assertion, not the HTTP one, is what proves the proxy
+forwards the upgrade. The third case keeps that red alive: it derives the same mutation from this `Caddyfile` at run
+time, so a Caddy that stopped needing the forwarding would fail it instead of passing quietly.
+
 ## What this does not prove (plans/17 D6)
 
 D6 asks for a deployment behind TLS serving the same contracts. This is the controlled half; the rest stays open:
