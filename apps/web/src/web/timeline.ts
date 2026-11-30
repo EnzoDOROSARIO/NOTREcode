@@ -137,12 +137,13 @@ const principalNameOf = (message: ThreadMessage, me: string, names: ReadonlyMap<
  * in a row's key, which names the call's step so live and posted rows are one row (`toolKey`).
  */
 export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
+  const callKey = (stamp: { readonly runId: string; readonly step: number } | undefined, callId: string) => toolKey(stamp, callId, callId)
   const results = new Map<string, { readonly output: Json; readonly isError: boolean }>()
   for (const message of input.messages)
-    for (const part of message.parts) if (part._tag === 'ToolResult') results.set(part.callId, { output: part.output, isError: part.isError })
+    for (const part of message.parts) if (part._tag === 'ToolResult') results.set(callKey(stampOf(message), part.callId), { output: part.output, isError: part.isError })
 
-  const statusOf = (callId: string): ToolStatus => {
-    const result = results.get(callId)
+  const statusOf = (key: string, callId: string): ToolStatus => {
+    const result = results.get(key)
     if (result !== undefined) return result.isError ? 'failed' : 'done'
     return input.toolStatus[callId] ?? (input.busy ? 'running' : 'idle')
   }
@@ -185,15 +186,15 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         authorName = undefined
       }
       if (part._tag === 'ToolCall') {
-        drawn.add(part.callId)
+        drawn.add(callKey(stamp, part.callId))
         items.push({
           _tag: 'Tool',
           key: toolKey(stamp, part.callId, key),
           callId: part.callId,
           tool: part.tool,
           input: part.input,
-          result: results.get(part.callId),
-          status: statusOf(part.callId),
+          result: results.get(callKey(stamp, part.callId)),
+          status: statusOf(callKey(stamp, part.callId), part.callId),
         })
       }
       if (part._tag === 'Extension' && part.kind === compactionKind) items.push({ _tag: 'Notice', key, text: 'Context compacted' })
@@ -219,15 +220,15 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     if (input.live.text !== '')
       shown.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, authorName: undefined, text: input.live.text, live: true })
     for (const call of input.live.calls)
-      if (!drawn.has(call.callId))
+      if (!drawn.has(callKey(input.live, call.callId)) && !drawn.has(call.callId))
         shown.push({
           _tag: 'Tool',
           key: toolKey(input.live, call.callId, `live:${call.callId}`),
           callId: call.callId,
           tool: call.operationId,
           input: call.input,
-          result: results.get(call.callId),
-          status: statusOf(call.callId),
+          result: results.get(callKey(input.live, call.callId)),
+          status: statusOf(callKey(input.live, call.callId), call.callId),
         })
   }
   return shown
