@@ -26,55 +26,11 @@ const label = (code: number): string => `U+${code.toString(16).toUpperCase().pad
 const labels = (ranges: Ranges): ReadonlyArray<string> => ranges.map(([start, end]) => (start === end ? label(start) : `${label(start)}–${label(end)}`))
 
 /**
- * The BMP ranges Unicode 16 calls wide or fullwidth that `Text.width` still measures as one column: the gap T-TUI2 leaves
- * open, because the table in `src/render/text.ts` carries the CJK blocks and two emoji windows rather than the Unicode
- * data. Every range here is owed; the list may only shrink. Removing an entry is what closing that block looks like, and
- * an entry that appears means the table got narrower.
+ * The BMP ranges Unicode 16 calls wide or fullwidth that `Text.width` still measures as one column. Empty: the table in
+ * `src/render/text.ts` carries the Unicode 16 spans, so every BMP wide or fullwidth code point measures two columns. A
+ * range that appears here is a regression, not a debt.
  */
-const stillOneColumn: Ranges = [
-  [0x231a, 0x231b],
-  [0x2329, 0x232a],
-  [0x23e9, 0x23ec],
-  [0x23f0, 0x23f0],
-  [0x23f3, 0x23f3],
-  [0x25fd, 0x25fe],
-  [0x2614, 0x2615],
-  [0x2630, 0x2637],
-  [0x2648, 0x2653],
-  [0x267f, 0x267f],
-  [0x268a, 0x268f],
-  [0x2693, 0x2693],
-  [0x26a1, 0x26a1],
-  [0x26aa, 0x26ab],
-  [0x26bd, 0x26be],
-  [0x26c4, 0x26c5],
-  [0x26ce, 0x26ce],
-  [0x26d4, 0x26d4],
-  [0x26ea, 0x26ea],
-  [0x26f2, 0x26f3],
-  [0x26f5, 0x26f5],
-  [0x26fa, 0x26fa],
-  [0x26fd, 0x26fd],
-  [0x2705, 0x2705],
-  [0x270a, 0x270b],
-  [0x2728, 0x2728],
-  [0x274c, 0x274c],
-  [0x274e, 0x274e],
-  [0x2753, 0x2755],
-  [0x2757, 0x2757],
-  [0x2795, 0x2797],
-  [0x27b0, 0x27b0],
-  [0x27bf, 0x27bf],
-  [0x2b1b, 0x2b1c],
-  [0x2b50, 0x2b50],
-  [0x2b55, 0x2b55],
-  [0x4dc0, 0x4dff],
-  [0xa960, 0xa97c],
-  [0xfe10, 0xfe19],
-  [0xfe50, 0xfe52],
-  [0xfe54, 0xfe66],
-  [0xfe68, 0xfe6b],
-]
+const stillOneColumn: Ranges = []
 
 describe('text width against the Unicode tables', () => {
   it('measures every BMP wide or fullwidth code point at two columns', () => {
