@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { SecretRef, WebUrl } from './contracts.ts'
 
 /** One server this installation can sign into: its name, address and the `secret:ALIAS` its token resolves from. */
@@ -26,26 +26,26 @@ export const WebAppOptions = Schema.Struct({
   loginTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 3_600 }))).annotate({
     description: 'How long a login link stays redeemable. Default 600.',
   }),
-  /** How long a browser session lives. Default 30. */
+  /** How long a browser session lives. Default 7, capped by the configured maximum. */
   sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
-    description: 'How long a browser session lives. Default 30.',
+    description: 'How long a browser session lives. Default 7, capped by the configured maximum.',
   }),
   /**
    * The longest a browser session may live, and the lifetime `web.extend` may reach without a person's approval. Default
-   * `sessionDays` (30), so a ceiling that was never configured changes nothing.
+   * 7 days.
    */
   sessionMaxDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
-    description: 'The longest a browser session may live, and the lifetime `web.extend` may reach without a person’s approval. Default: `sessionDays` (30).',
+    description: 'The longest a browser session may live, and the lifetime `web.extend` may reach without a person’s approval. Default 7 days.',
   }),
   /**
    * How long a browser session may go unused before it is signed out, in hours, counted from its last authenticated call
-   * (or its creation while it was never used). Unset — the default — means no idle window at all: a browser left open
-   * over a night keeps its session until it expires. 8 is the usual choice for a laptop that may be lost.
+   * (or its creation while it was never used). Default 8 hours.
    */
-  sessionIdleHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))).annotate({
-    description:
-      'How long a browser session may go unused before it is signed out, in hours (1–720), counted from its last authenticated call. Unset means no idle window: a session lives until it expires.',
-  }),
+  sessionIdleHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(8)))
+    .annotate({
+      description: 'How long a browser session may go unused before it is signed out, in hours (1–720), counted from its last authenticated call. Default 8.',
+    }),
   /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
   requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
     description: 'How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes).',
@@ -69,11 +69,13 @@ export const WebAppOptions = Schema.Struct({
       'Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.',
   }),
 })
-export type WebAppOptions = typeof WebAppOptions.Type
+export type WebAppOptions = typeof WebAppOptions.Encoded
 
 export const webAppDefaults = {
   loginTtlSeconds: 600,
-  sessionDays: 30,
+  sessionDays: 7,
+  sessionMaxDays: 7,
+  sessionIdleHours: 8,
   requestTtlSeconds: 300,
   requestLimitPerAddress: 5,
   requestLimit: 20,
@@ -97,11 +99,9 @@ export const resolveWebAppOptions = (options: WebAppOptions): ResolvedWebAppOpti
   publicUrl: options.publicUrl,
   servers: options.servers ?? [],
   loginTtlSeconds: options.loginTtlSeconds ?? webAppDefaults.loginTtlSeconds,
-  sessionDays: options.sessionDays ?? webAppDefaults.sessionDays,
-  // A ceiling nobody configured is today's lifetime: an extension may reach the same 30 days a fresh login link gets.
-  sessionMaxDays: options.sessionMaxDays ?? options.sessionDays ?? webAppDefaults.sessionDays,
-  // Deliberately no default: an idle window that nobody configured would sign people out of a page they left open.
-  sessionIdleHours: options.sessionIdleHours,
+  sessionDays: options.sessionDays ?? Math.min(webAppDefaults.sessionDays, options.sessionMaxDays ?? webAppDefaults.sessionMaxDays),
+  sessionMaxDays: options.sessionMaxDays ?? webAppDefaults.sessionMaxDays,
+  sessionIdleHours: options.sessionIdleHours ?? webAppDefaults.sessionIdleHours,
   requestTtlSeconds: options.requestTtlSeconds ?? webAppDefaults.requestTtlSeconds,
   requestLimitPerAddress: options.requestLimitPerAddress ?? webAppDefaults.requestLimitPerAddress,
   requestLimit: options.requestLimit ?? webAppDefaults.requestLimit,
