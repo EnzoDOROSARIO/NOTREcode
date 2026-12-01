@@ -1,0 +1,47 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, type Scope } from 'effect'
+import { runMainIn, scratch } from './harness.ts'
+
+/**
+ * `mao chat --detach "hello"` answered "Unrecognized flag: --detach in command mao chat … Did you mean this? --attach"
+ * (CLI dogfood 2026-12-01, finding 4): the one-shot sentence existed only on the root command, so the subcommand sent
+ * the reader to a flag that does something else.
+ */
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+// The first in-process CLI boot in a worker loads the whole plugin graph through Vite (measured 4.3–8.5 s on a loaded
+// machine); a parse error returns before any turn, so this covers a cold worker and leaves the command itself cheap.
+const cold = 60_000
+
+describe('chat --detach', () => {
+  live(
+    'answers with the one-shot form, not with --attach',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['chat', '--detach', 'hello'] })
+        assert.strictEqual(result.exitCode, 2, result.output)
+        assert.include(result.stderr, '--detach only applies to a one-shot prompt')
+        assert.include(result.stderr, 'mao -p "<prompt>" --detach')
+        assert.notInclude(result.stderr, '--attach')
+        assert.include(result.stderr, 'error: ')
+        assert.include(result.stderr, '`mao chat` runs the turn in this process.')
+      }),
+    cold,
+  )
+
+  live(
+    'a mistyped flag still suggests the flag this command has',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['chat', '--atach', 'hello'] })
+        assert.strictEqual(result.exitCode, 2, result.output)
+        assert.include(result.stderr, '--attach')
+      }),
+    cold,
+  )
+})
