@@ -70,7 +70,6 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
   // oxlint-disable-next-line maocode/no-direct-json-parse -- no imports exist inside the V8 context.
   const setup: { operations: Array<string>; limits: { maxLogBytes: number; maxResultBytes: number } } = JSON.parse(setupText)
   const pending = new Map<number, { resolve: (value: Json) => void; reject: (error: OperationError) => void }>()
-  const logs: Array<string> = []
   let logBytes = 0
   let truncated = false
   let nextId = 0
@@ -114,12 +113,12 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
       const room = setup.limits.maxLogBytes - logBytes
       if (line.length + 1 > room) {
         truncated = true
-        if (room > 1) logs.push(line.slice(0, room - 1))
+        if (room > 1) send(JSON.stringify({ t: 'log', line: line.slice(0, room - 1) }))
         logBytes = setup.limits.maxLogBytes
         return
       }
       logBytes += line.length + 1
-      logs.push(line)
+      send(JSON.stringify({ t: 'log', line }))
     }
 
   const call = (operationId: string, input: Json | undefined) =>
@@ -174,7 +173,7 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
         truncated = true
         text = JSON.stringify(`${text.slice(0, setup.limits.maxResultBytes)}… [result truncated]`)
       }
-      send(`{"t":"done","ok":true,"value":${text},"logs":${JSON.stringify(logs)},"truncated":${truncated}}`)
+      send(`{"t":"done","ok":true,"value":${text},"truncated":${truncated}}`)
       return
     }
     const error = outcome.error
@@ -186,7 +185,7 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
       line: lineOf(error),
       tag: error instanceof OperationError ? error.tag : null,
     }
-    send(JSON.stringify({ t: 'done', ok: false, error: failure, logs, truncated }))
+    send(JSON.stringify({ t: 'done', ok: false, error: failure, truncated }))
   }
 
   return {
@@ -211,7 +210,7 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
 }
 
 const fail = (name: string, message: string) => {
-  write(JSON.stringify({ t: 'done', ok: false, error: { name, message, line: null, tag: null }, logs: [], truncated: false }), () => exit(0))
+  write(JSON.stringify({ t: 'done', ok: false, error: { name, message, line: null, tag: null }, truncated: false }), () => exit(0))
 }
 
 const begin = (message: StartMessage): Bridge | undefined => {

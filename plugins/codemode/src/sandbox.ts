@@ -47,21 +47,20 @@ export interface ProgramRequest {
 }
 
 const CallMessage = Schema.Struct({ t: Schema.Literal('call'), id: Schema.Int, operationId: Schema.String, input: Schema.Json })
+const LogMessage = Schema.Struct({ t: Schema.Literal('log'), line: Schema.String })
 const DoneOk = Schema.Struct({
   t: Schema.Literal('done'),
   ok: Schema.Literal(true),
   value: Schema.Json,
-  logs: Schema.Array(Schema.String),
   truncated: Schema.Boolean,
 })
 const DoneFailed = Schema.Struct({
   t: Schema.Literal('done'),
   ok: Schema.Literal(false),
   error: ProgramError,
-  logs: Schema.Array(Schema.String),
   truncated: Schema.Boolean,
 })
-const ChildMessage = Schema.Union([CallMessage, DoneOk, DoneFailed])
+const ChildMessage = Schema.Union([CallMessage, LogMessage, DoneOk, DoneFailed])
 const decodeMessage = Schema.decodeUnknownEffect(Schema.fromJsonString(ChildMessage))
 
 const failed = (name: string, message: string, logs: ReadonlyArray<string> = []): ProgramOutcome => ({
@@ -152,6 +151,8 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
           )
 
           const done = yield* Deferred.make<ProgramOutcome, ApprovalRequired>()
+          // Every line the child streams as it is written, so a kill at the time limit keeps what came before it.
+          const logs: Array<string> = []
           const permits = yield* Semaphore.make(8)
           let calls = 0
           let transferred = 0
@@ -178,8 +179,8 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
 
           const finished = (message: typeof DoneOk.Type | typeof DoneFailed.Type): ProgramOutcome =>
             message.ok
-              ? { ok: true, value: message.value, error: null, logs: message.logs, truncated: message.truncated }
-              : { ok: false, value: null, error: message.error, logs: message.logs, truncated: message.truncated }
+              ? { ok: true, value: message.value, error: null, logs: [...logs], truncated: message.truncated }
+              : { ok: false, value: null, error: message.error, logs: [...logs], truncated: message.truncated }
 
           const reader = handle.stdout.pipe(
             Stream.tap(chunk =>
@@ -188,7 +189,7 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
                 if (transferred <= request.limits.maxTransferBytes) return Effect.void
                 return Deferred.succeed(
                   done,
-                  failed('OutputLimit', `the program sent more than ${request.limits.maxTransferBytes} bytes to the host and was stopped`),
+                  failed('OutputLimit', `the program sent more than ${request.limits.maxTransferBytes} bytes to the host and was stopped`, [...logs]),
                 )
               }),
             ),
@@ -196,14 +197,20 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
             Stream.splitLines,
             Stream.runForEach(line =>
               decodeMessage(line).pipe(
-                Effect.flatMap(message => (message.t === 'call' ? onCall(message) : Effect.asVoid(Deferred.succeed(done, finished(message))))),
-                Effect.catch(error => Deferred.succeed(done, failed('ProtocolError', `the sandbox sent an invalid message: ${error.message}`))),
+                Effect.flatMap(message => {
+                  if (message.t === 'log') return Effect.sync(() => logs.push(message.line))
+                  if (message.t === 'call') return onCall(message)
+                  return Effect.asVoid(Deferred.succeed(done, finished(message)))
+                }),
+                Effect.catch(error => Deferred.succeed(done, failed('ProtocolError', `the sandbox sent an invalid message: ${error.message}`, [...logs]))),
               ),
             ),
           )
           yield* reader.pipe(
-            Effect.andThen(Effect.suspend(() => Deferred.succeed(done, failed('SandboxCrashed', `the sandbox exited early: ${stderr.text() || 'no output'}`)))),
-            Effect.catch(error => Deferred.succeed(done, failed('SandboxCrashed', error.message))),
+            Effect.andThen(
+              Effect.suspend(() => Deferred.succeed(done, failed('SandboxCrashed', `the sandbox exited early: ${stderr.text() || 'no output'}`, [...logs]))),
+            ),
+            Effect.catch(error => Deferred.succeed(done, failed('SandboxCrashed', error.message, [...logs]))),
             Effect.forkScoped,
           )
 
@@ -219,7 +226,9 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
           const outcome = yield* Effect.timeoutOption(Deferred.await(done), Duration.millis(request.limits.timeoutMs))
           yield* Effect.annotateCurrentSpan({ 'codemode.calls': calls })
           return Option.getOrElse(outcome, () =>
-            failed('Timeout', `the program ran longer than ${request.limits.timeoutMs} ms and was stopped; do less per program or raise limits.timeoutMs`),
+            failed('Timeout', `the program ran longer than ${request.limits.timeoutMs} ms and was stopped; do less per program or raise limits.timeoutMs`, [
+              ...logs,
+            ]),
           )
         }),
       ).pipe(Effect.withSpan('sandbox run'))

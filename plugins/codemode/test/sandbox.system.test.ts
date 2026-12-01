@@ -91,16 +91,30 @@ describe('code.run sandbox', () => {
     processTimeout,
   )
 
-  // Plans/17 E3, documented behavior: the logs live in the child, so a kill at the time limit takes them with it.
+  // Plans/17 E3: the child streams each line to the host as it is written, so a kill at the time limit keeps them.
   it.live(
-    'a program killed at the time limit returns no logs it wrote before it',
+    'a program killed at the time limit returns the logs it wrote before it',
     () =>
       Effect.gen(function* () {
         const ledger = yield* makeLedger
         const output = yield* withKernel(ledger, run(`console.log('before the timeout'); await new Promise(() => {}); return 'never'`, 300))
         assert.isFalse(output.ok)
         assert.strictEqual(output.error?.name, 'Timeout')
-        assert.deepStrictEqual(output.logs, [], 'the logs written before the kill are lost with the child')
+        assert.deepStrictEqual(output.logs, ['before the timeout'], 'the logs written before the kill reach the host')
+      }),
+    processTimeout,
+  )
+
+  it.effect(
+    'a program that logs two lines and then throws fails with both lines in logs',
+    () =>
+      Effect.gen(function* () {
+        const ledger = yield* makeLedger
+        const output = yield* withKernel(ledger, run(`console.log('first'); console.warn('second'); throw new Error('stopped on purpose')`))
+        assert.isFalse(output.ok)
+        assert.strictEqual(output.error?.name, 'Error')
+        assert.strictEqual(output.error?.message, 'stopped on purpose')
+        assert.deepStrictEqual(output.logs, ['first', 'warn: second'])
       }),
     processTimeout,
   )
