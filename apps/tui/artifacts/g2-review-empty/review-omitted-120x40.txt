@@ -9,7 +9,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Review · thread · 1 ──────────────────────────────────────────────────────────────────┐              │
-│              │ › ○ patch omitted `mao threads changes <thread> --max-bytes <bytes>` reads it, with a… │              │
+│              │ › ○ patch omitted `mao threads changes <id> --max-byt… │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

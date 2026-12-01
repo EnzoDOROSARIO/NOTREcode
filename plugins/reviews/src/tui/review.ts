@@ -61,8 +61,8 @@ const filePatch = (file: Schema.Schema.Type<typeof DiffFile>) => [
 /** The base a clean workspace matches, as the short form the read prints. */
 const baseOf = (base: string) => (base === '' ? '' : ` ${base.slice(0, 12)}`)
 
-/** The command that reads a change set with a bound of its own: the CLI's own spelling of the same read. */
-const readWhole = '`mao threads changes <thread> --max-bytes <bytes>`'
+/** The command that reads this thread's change set with a bound of its own: the CLI's own spelling of the same read. */
+const readWhole = (threadId: string) => `\`mao threads changes ${threadId} --max-bytes <bytes>\``
 
 /**
  * Why an empty change set has no file, as the row says it: a workspace matching its base, or a patch bound that dropped
@@ -70,14 +70,14 @@ const readWhole = '`mao threads changes <thread> --max-bytes <bytes>`'
  * terminal keeps.
  */
 const emptyRow = (diff: Schema.Schema.Type<typeof ThreadDiff>) =>
-  diff.truncated ? `${readWhole} reads it, with a larger bound` : `the workspace matches its base${baseOf(diff.base)}`
+  diff.truncated ? `${readWhole(diff.threadId)} reads it, with a larger bound` : `the workspace matches its base${baseOf(diff.base)}`
 
 /** The same fact as the `d` read prints it: the reason, the way to read the change set anyway, and the base it was read at. */
 const emptyRead = (diff: Schema.Schema.Type<typeof ThreadDiff>) =>
   diff.truncated
     ? [
         'the patch was omitted: not one whole file fits the byte bound',
-        `${readWhole} reads it, with a larger bound`,
+        `${readWhole(diff.threadId)} reads it, with a larger bound`,
         ...(diff.base === '' ? [] : [`base ${diff.base.slice(0, 12)}`]),
       ]
     : [`no changed files: the workspace matches its base${baseOf(diff.base)}`]

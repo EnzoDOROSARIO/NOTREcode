@@ -115,8 +115,12 @@ const diffAction = (output: Schema.Json) => {
   return action.format(output)
 }
 
-/** Thread ids and jj revision ids are minted per run: the snapshots keep the frame's shape, with both folded. */
-const clean = (text: string) => text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>').replace(/[0-9a-f]{8,}/gu, '<id>')
+/**
+ * Thread ids and jj revision ids are minted per run: the snapshots keep the frame's shape, with both folded. A narrow
+ * frame clips the id the omitted-patch hint prints mid-uuid, so the fold covers a run of hex and dashes, not only a
+ * whole uuid.
+ */
+const clean = (text: string) => text.replace(/[0-9a-f]{8,}(?:-[0-9a-f]{2,})*/gu, '<id>')
 
 /** A frame's text with its borders and wrapping folded, for a sentence the pager wraps across rows. */
 const oneLine = (text: string) => text.replace(/[│┌┐└┘─]/gu, ' ').replace(/\s+/gu, ' ')
@@ -124,7 +128,12 @@ const oneLine = (text: string) => text.replace(/[│┌┐└┘─]/gu, ' ').re
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
 
-/** Frames are evidence next to the feature (golden rule 9), written only with `MAOCODE_SCREENSHOTS=1`. */
+/**
+ * Frames are evidence next to the feature (golden rule 9), written only with `MAOCODE_SCREENSHOTS=1`. The hint names the
+ * thread's own id, which is minted per run, so the recorded frame folds it the way the snapshot does: the evidence states
+ * the shape of the row, and a re-record of an unchanged screen rewrites the same file. The folded id happens to leave the
+ * escape sequences alone: an SGR parameter run is shorter than the eight characters a fold needs.
+ */
 const record = (name: string, seen: Seen) =>
   Effect.gen(function* () {
     if (process.env['MAOCODE_SCREENSHOTS'] !== '1') return
@@ -133,9 +142,9 @@ const record = (name: string, seen: Seen) =>
     const directory = path.join(import.meta.dirname, '..', 'artifacts', 'g2-review-empty')
     yield* fs.makeDirectory(directory, { recursive: true })
     const suffix = `${seen.model.width}x${seen.model.height}`
-    yield* fs.writeFileString(path.join(directory, `${name}-${suffix}.txt`), `${seen.text}\n`)
+    yield* fs.writeFileString(path.join(directory, `${name}-${suffix}.txt`), `${clean(seen.text)}\n`)
     const colored = Paint.frame({ previous: undefined, next: view(seen.model, darkTheme).screen, depth: 'truecolor', cursor: null })
-    yield* fs.writeFileString(path.join(directory, `${name}-${suffix}.ansi`), `${colored}\n`)
+    yield* fs.writeFileString(path.join(directory, `${name}-${suffix}.ansi`), `${clean(colored)}\n`)
   })
 
 const settled = (seen: Seen) => seen.model.connection === 'ready'
@@ -208,7 +217,7 @@ describe('the Review screen on a real workspace', () => {
         assert.deepStrictEqual(bounded.files, [], 'not one whole file fits the bound')
         assert.strictEqual(bounded.truncated, true, 'and the read says the patch was cut')
         assert.deepStrictEqual(labels(bounded), ['○ patch omitted'], 'the screen says the patch was omitted, not that nothing changed')
-        assert.include(detailOf(bounded), 'mao threads changes t-1 --max-bytes', 'and names the way to read it whole')
+        assert.include(detailOf(bounded), `mao threads changes ${thread.id} --max-bytes`, 'and names the way to read it whole')
         assert.strictEqual(reviewScreen.load.operation, 'reviews.threadDiff', 'both rows come from the one read the screen loads')
       }),
     60_000,
@@ -260,7 +269,7 @@ describe('the Review screen on a real workspace', () => {
         // `d` reads the same fact again: a pager wraps, so there the command is readable in full.
         yield* term.type('d')
         const read = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('omitted'), 'the d read')
-        assert.include(oneLine(read.text), 'mao threads changes t-1 --max-bytes <bytes>', 'the read names the inspection path')
+        assert.include(oneLine(read.text), `mao threads changes ${thread.id} --max-bytes <bytes>`, 'the read names the inspection path')
         assert.notInclude(read.text, '+++', 'and prints no patch it does not have')
         yield* record('review-omitted-read', read)
         yield* snapshot('review-empty-omitted-read', read)
@@ -274,7 +283,9 @@ describe('the Review screen on a real workspace', () => {
         yield* term.type('/review')
         yield* term.press('return')
         const wide = yield* frameMatching(frames, seen => seen.model.width === 120 && seen.text.includes('○ patch omitted'), 'the wide omitted row')
-        assert.include(wide.text, 'mao threads changes t-1 --max-bytes <bytes>', 'at 120 columns the row names the inspection path on one line')
+        // A row is one clipped line at either width: it carries the command and the start of this thread's id, and the pager
+        // above is where the whole id is readable.
+        assert.include(wide.text, `mao threads changes ${thread.id.slice(0, 8)}`, 'at 120 columns the row names the inspection path and this thread')
         yield* record('review-omitted', wide)
         yield* snapshot('review-empty-omitted', wide)
 
