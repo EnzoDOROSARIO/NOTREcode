@@ -23,8 +23,8 @@ archived <id3> since <time>	cookie jar cleanup
 $ mao threads search cookie
 <id1>	Fix the login redirect	1 match(es)	The redirect loops because the cookie path is wrong.
 
-$ mao threads search cookie --include-archived
-<id3>	cookie jar cleanup	1 match(es)	cookie jar cleanup
+$ mao threads search cookie --all
+<id3>	cookie jar cleanup	1 match(es)	cookie jar cleanup	archived <time>
 <id1>	Fix the login redirect	1 match(es)	The redirect loops because the cookie path is wrong.
 
 $ mao threads search zzzzzz

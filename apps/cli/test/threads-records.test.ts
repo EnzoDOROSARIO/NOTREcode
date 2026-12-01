@@ -88,8 +88,11 @@ describe('mao threads: search, export/import, archive and purge', () => {
         assert.notInclude(afterArchive.stdout, archived, 'an archived thread is left out by default')
         assert.include(afterArchive.stdout, cookie)
 
-        const everyThread = yield* transcript.run(['threads', 'search', 'cookie', '--include-archived'])
-        assert.include(everyThread.stdout, archived, '--include-archived reaches the archived thread')
+        const everyThread = yield* transcript.run(['threads', 'search', 'cookie', '--all'])
+        assert.isTrue(everyThread.success, everyThread.output)
+        const rowFor = (text: string, id: string) => text.split('\n').find(row => row.includes(id)) ?? ''
+        assert.include(rowFor(everyThread.stdout, archived), '\tarchived ', '--all reaches the archived thread, and its row marks it')
+        assert.notInclude(rowFor(everyThread.stdout, cookie), '\tarchived ', 'a live hit prints exactly as before')
 
         const none = yield* transcript.run(['threads', 'search', 'zzzzzz'])
         assert.include(none.stdout, 'no thread matched.')

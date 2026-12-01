@@ -79,10 +79,16 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'threads.search',
-    cli: { capabilities: [], positional: ['query'] },
+    cli: { capabilities: [], positional: ['query'], flags: { includeArchived: 'all' } },
     render: {
       _tag: 'Text',
-      lines: [{ each: 'hits', lines: ['{thread.id}\t{thread.title}\t{matches} match(es)\t{snippet}'], empty: 'no thread matched.' }],
+      lines: [
+        {
+          each: 'hits',
+          lines: ['{thread.id}\t{thread.title}\t{matches} match(es)\t{snippet}[[\tarchived {thread.archivedAt|time}]]'],
+          empty: 'no thread matched.',
+        },
+      ],
     },
   },
   {
