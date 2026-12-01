@@ -1,7 +1,16 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { ModelInfo, ModelLimits, ModelRecommendation, modelsLimits, modelsList, modelsRecommend } from '@maocode/models/contracts'
+import {
+  CatalogRefresh,
+  ModelInfo,
+  ModelLimits,
+  ModelRecommendation,
+  modelsCatalogRefresh,
+  modelsLimits,
+  modelsList,
+  modelsRecommend,
+} from '@maocode/models/contracts'
 import { Effect, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -14,9 +23,9 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * The Models section (`plans/ui-parity.md` §4.10, `plans/work/ui-parity.md` W4): `models.recommend` names the model a
  * turn would use and why, `models.list` names every model an installed provider offers with its price, whether an
  * account pays for it and the context window the catalog knows, and `models.limits` answers one model from the
- * catalog. Read-first on purpose: the section writes nothing, so a wrong pick is never one click away, and the model a
- * thread runs on stays a person's decision (`mao config set agent-loop.defaultModel <id>`). An Effect UI island
- * (`effect-ui/island.ts`) opened as a Settings tab.
+ * catalog. `models.catalog.refresh` is the section's one write: it re-reads the model catalog so the limits and prices
+ * come from the newest document, and it never picks a model — the model a thread runs on stays a person's decision
+ * (`mao config set agent-loop.defaultModel <id>`). An Effect UI island (`effect-ui/island.ts`) opened as a Settings tab.
  */
 
 export const ModelsMessage = UiSchema.TaggedEnum({
@@ -26,10 +35,14 @@ export const ModelsMessage = UiSchema.TaggedEnum({
   ClickedReload: {},
   ClickedRecommend: {},
   ClickedLimits: { model: Schema.String },
+  ClickedRefreshCatalog: {},
+  /** The catalog answered: what it carried, and where the rows went (the SQLite database, or memory only). */
+  RefreshedCatalog: { refresh: CatalogRefresh },
   /** Each read refuses on its own: a failed `models.recommend` says nothing about the model list. */
   FailedList: { message: Schema.String },
   FailedRecommend: { message: Schema.String },
   FailedLimits: { message: Schema.String },
+  FailedRefreshCatalog: { message: Schema.String },
 })
 
 /** `models.list`: every model the installed providers offer, with price, availability and the catalog's context window. */
@@ -91,6 +104,29 @@ export class LoadLimits extends Command.Service<LoadLimits>()('models-island/Loa
   )
 }
 
+/**
+ * `models.catalog.refresh`: read the model catalog again and remember every limit and price it lists. The section's one
+ * write, and it writes the catalog, never a model choice: a fresh document leaves the model a thread runs on alone.
+ */
+export class RefreshCatalog extends Command.Service<RefreshCatalog>()('models-island/RefreshCatalog', {
+  args: {},
+  success: ModelsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(modelsCatalogRefresh, {}).pipe(
+          Effect.match({
+            onSuccess: refresh => ModelsMessage.RefreshedCatalog({ refresh }),
+            onFailure: error => ModelsMessage.FailedRefreshCatalog({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 const styles = {
   recommend: css.class({
     display: 'flex',
@@ -146,6 +182,12 @@ const ModelsModel = Schema.Struct({
   busyList: Schema.Boolean,
   busyRecommend: Schema.Boolean,
   busyLimits: Schema.Boolean,
+  /** The catalog refresh in flight: it touches no list row, so its own flag keeps the other buttons live. */
+  busyCatalog: Schema.Boolean,
+  /** What the last refresh carried, as a sentence; empty until one answers. */
+  catalogNotice: Schema.String,
+  /** The catalog refresh's refusal, and only its own. */
+  catalogError: Schema.String,
   /** The list's refusal, and only the list's. */
   listError: Schema.String,
   recommendError: Schema.String,
@@ -248,6 +290,9 @@ export const ModelsNoDeps = ModelsDef.make({
       busyList: true,
       busyRecommend: true,
       busyLimits: false,
+      busyCatalog: false,
+      catalogNotice: '',
+      catalogError: '',
       listError: '',
       recommendError: '',
       limitsError: '',
@@ -260,14 +305,25 @@ export const ModelsNoDeps = ModelsDef.make({
     // A read again, never a write: the recommendation is what a setup would use, not a choice this section makes.
     ClickedRecommend: $ => $.evolve({ busyRecommend: true, recommendError: '' }).run(LoadRecommend.make()),
     ClickedLimits: ($, { model }) => $.evolve({ busyLimits: true, limits: null, limitsError: '' }).run(LoadLimits.make({ model })),
+    ClickedRefreshCatalog: $ => $.evolve({ busyCatalog: true, catalogNotice: '', catalogError: '' }).run(RefreshCatalog.make()),
+    // The catalog answered: the notice names what it carried, and the list reads again so the rows show its limits.
+    RefreshedCatalog: ($, { refresh }) =>
+      $.evolve({
+        busyCatalog: false,
+        catalogError: '',
+        catalogNotice: `Catalog read: ${refresh.models} models, ${refresh.skipped} skipped.`,
+        busyList: true,
+        listError: '',
+      }).run(LoadModels.make()),
     FailedList: ($, { message }) => $.evolve({ busyList: false, loading: false, listError: message }),
     FailedRecommend: ($, { message }) => $.evolve({ busyRecommend: false, recommendError: message }),
     FailedLimits: ($, { message }) => $.evolve({ busyLimits: false, limitsError: message }),
+    FailedRefreshCatalog: ($, { message }) => $.evolve({ busyCatalog: false, catalogError: message }),
   },
   view: (h, model) =>
     h.section
       .attr('id', 'models-panel')
-      .attr('aria-busy', String(model.busyList || model.busyRecommend || model.busyLimits))
+      .attr('aria-busy', String(model.busyList || model.busyRecommend || model.busyLimits || model.busyCatalog))
       .class(classes(settingsPanel, phoneTargets))
       .children(
         errorView(h, 'models-error', model.listError),
@@ -275,6 +331,8 @@ export const ModelsNoDeps = ModelsDef.make({
         errorView(h, 'models-recommend-error', model.recommendError),
         h.p.class(styles.heading).children('Models an installed provider offers'),
         errorView(h, 'models-limits-error', model.limitsError),
+        errorView(h, 'models-catalog-error', model.catalogError),
+        model.catalogNotice === '' ? [] : h.p.attr('id', 'models-catalog-notice').attr('role', 'status').class(settingsNote).children(model.catalogNotice),
         listView(h, model),
         h.div.class(styles.actions).children(
           Button(h, { props: { type: 'button', disabled: model.busyList }, onPress: ModelsMessage.ClickedReload() })
@@ -285,15 +343,21 @@ export const ModelsNoDeps = ModelsDef.make({
             .attr('data-action', 'recommend')
             .class(buttonClasses.secondarySm)
             .children('Recommend again'),
+          Button(h, { props: { type: 'button', disabled: model.busyCatalog }, onPress: ModelsMessage.ClickedRefreshCatalog() })
+            .attr('data-action', 'refresh-catalog')
+            .class(buttonClasses.secondarySm)
+            .children('Refresh catalog'),
         ),
         h.p
           .attr('data-models-hint', '')
           .class(settingsNote)
-          .children('This section only reads: set the model a thread runs on with `mao config set agent-loop.defaultModel <provider/model>`.'),
+          .children(
+            'This section reads models and refreshes the catalog: set the model a thread runs on with `mao config set agent-loop.defaultModel <provider/model>`.',
+          ),
       ),
 })
 
-/** The island module (`effect-ui/islands.ts` `load`): the section with its three read Commands and the one upward event. */
-export const component = ModelsNoDeps.pipe(Component.provide([LoadModels.layer, LoadRecommend.layer, LoadLimits.layer]))
+/** The island module (`effect-ui/islands.ts` `load`): the section with its three read Commands, its refresh, and the one upward event. */
+export const component = ModelsNoDeps.pipe(Component.provide([LoadModels.layer, LoadRecommend.layer, LoadLimits.layer, RefreshCatalog.layer]))
 
 export const events = IslandEvents

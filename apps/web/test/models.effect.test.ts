@@ -4,13 +4,13 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { ModelInfo, ModelRecommendation } from '@maocode/models/contracts'
 import { Effect } from 'effect'
-import { LoadLimits, LoadModels, LoadRecommend, ModelsMessage, ModelsNoDeps } from '../src/web/views/islands/models-component.ts'
+import { LoadLimits, LoadModels, LoadRecommend, ModelsMessage, ModelsNoDeps, RefreshCatalog } from '../src/web/views/islands/models-component.ts'
 
 /**
  * Models (`plans/ui-parity.md` §4.10, `plans/work/ui-parity.md` W4): `models.recommend` says which model a turn would
  * use and why, `models.list` names every model an installed provider offers with its price and whether an account pays
- * for it, and `models.limits` answers one model's context window from the catalog. Read-first: the section writes
- * nothing, so a wrong pick is never a click away. Fixed data here.
+ * for it, and `models.limits` answers one model's context window from the catalog. `models.catalog.refresh` is the
+ * section's one write: it re-reads the catalog and names what it carried, and it never picks a model. Fixed data here.
  */
 
 const model = (id: string, over: Partial<ModelInfo> = {}): ModelInfo => ({
@@ -164,6 +164,43 @@ describe('Models on Effect UI', () => {
       s.send(ModelsMessage.ClickedReload()).expectExact(LoadModels)
       s.resolve(LoadModels, loaded([model('anthropic/claude-haiku-4'), model('anthropic/claude-sonnet-4')]))
       assert.strictEqual(s.model.models.length, 2)
+    }),
+  )
+
+  it.effect('story: Refresh catalog runs models.catalog.refresh, names the counts, then reads the list again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ModelsNoDeps, {})
+      s.resolve(LoadModels, loaded([model('anthropic/claude-sonnet-4')]))
+        .resolve(LoadRecommend, ModelsMessage.LoadedRecommend({ recommendation: recommendation() }))
+        .click(button('Refresh catalog'))
+        .expectExact(RefreshCatalog)
+        // The catalog answered: the notice names what it carried, and the list reads again so the rows show its limits.
+        .resolve(RefreshCatalog, ModelsMessage.RefreshedCatalog({ refresh: { models: 412, skipped: 3, fetchedAt: 1, source: 'sqlite' } }))
+        .expect(byId('models-catalog-notice'))
+        .toHaveText('Catalog read: 412 models, 3 skipped.')
+        .expectExact(LoadModels)
+        .resolve(LoadModels, loaded([model('anthropic/claude-sonnet-4', { price: { inputPerMillion: 1_000_000, outputPerMillion: 5_000_000 } })]))
+        .expect(inRow('anthropic/claude-sonnet-4', Locator.text('$1.00/M in · $5.00/M out')))
+        .toExist()
+        .expect(byId('models-panel'))
+        .toHaveAttribute('aria-busy', 'false')
+    }),
+  )
+
+  it.effect('scene: a refused refresh says why in its own place and leaves the list', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ModelsNoDeps, {})
+      s.resolve(LoadModels, loaded([model('anthropic/claude-sonnet-4')]))
+        .resolve(LoadRecommend, ModelsMessage.LoadedRecommend({ recommendation: recommendation() }))
+        .click(button('Refresh catalog'))
+        .expectExact(RefreshCatalog)
+        .resolve(RefreshCatalog, ModelsMessage.FailedRefreshCatalog({ message: 'CatalogRefreshFailed: models.dev did not answer' }))
+        .expect(byId('models-catalog-error'))
+        .toHaveText('CatalogRefreshFailed: models.dev did not answer')
+        .expect(inRow('anthropic/claude-sonnet-4', Locator.text('anthropic · ready')))
+        .toExist()
+        .expect(byId('models-catalog-notice'))
+        .toBeAbsent()
     }),
   )
 })
