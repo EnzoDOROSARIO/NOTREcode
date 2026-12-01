@@ -1,0 +1,51 @@
+$ mao status --remote-url <url>
+! needs setup — run mao setup to pick a model
+
+Installation
+  mode      server
+  home      ~
+  project   <project>
+  who       local (human)
+  plugins   watch: plugin files reload as you edit them
+  builtins  59 (--verbose lists them)
+  trust     trusted
+  server    <url>
+
+Model & approvals
+  model     offline/default — the offline demo answers
+  approvals ask: a change waits for you
+
+· nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
+
+Elsewhere
+  server linux · mao servers list
+  shared “Fix the flaky test” running · peer-a · mao threads remote list
+  not probed: cached places only · mao status --probe
+
+$ mao status --probe --remote-url <url>
+! needs setup — run mao setup to pick a model
+
+Installation
+  mode      server
+  home      ~
+  project   <project>
+  who       local (human)
+  plugins   watch: plugin files reload as you edit them
+  builtins  59 (--verbose lists them)
+  trust     trusted
+  server    <url>
+
+Model & approvals
+  model     offline/default — the offline demo answers
+  approvals ask: a change waits for you
+
+· nothing runs here
+
+Elsewhere
+  server linux · mao servers list
+  unreachable peer-b: timed out after 2 s · mao harness peers
+  shared “Fix the flaky test” running · peer-a · mao threads remote list
+  live “Run the migration” waiting for you · peer-a · mao threads remote list
+
+# The rows are the fixture’s (status-elsewhere-probe.test.ts answers for runs.elsewhere): this installation’s
+# runs plugin takes probe and still reads its own data, so its block ends “probe unavailable” instead.
