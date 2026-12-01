@@ -310,14 +310,41 @@ export const fleetPlugin = (options: FleetOptions) =>
 
       const replacements = Effect.map(eligibleWorkers, workers => workers.map(worker => worker.id))
 
+      /**
+       * The snapshot `execute` runs against. A plan made in another invocation, or before a restart, leaves nothing in the
+       * in-memory cache, so the snapshot is taken again from the same inventory.
+       *
+       * A durable run is the case that matters: it resumes on another machine, minutes or days after it planned, and a
+       * shard it did not finish must still test the workspace it planned. So its journaled placement has to name a
+       * snapshot, and the recomputed one has to hash back to that id before anything syncs, starts or runs. A workspace
+       * that moved on is a different task, refused rather than quietly tested. Blobs are still verified one at a time as
+       * they materialize, which catches a file that changes between this check and the sync.
+       */
+      const snapshotFor = (root: string, placement: Placement, durable: boolean) =>
+        Effect.gen(function* () {
+          const journaled = placement.snapshotId
+          const cached = journaled === undefined ? undefined : snapshots.get(journaled)
+          if (cached !== undefined) return cached
+          if (!durable) return yield* snapshotOf(root)
+          if (journaled === undefined)
+            return yield* new PlacementFailed({
+              message: 'this run resumed with a remote placement that names no snapshot, so the workspace it planned cannot be checked',
+              hint: 'Start a fresh run: this journal predates snapshot pinning, so resuming it would execute whatever the workspace holds now.',
+            })
+          const recomputed = yield* snapshotOf(root)
+          if (recomputed.id === journaled) return recomputed
+          return yield* new PlacementFailed({
+            message: `the workspace changed since this run planned snapshot ${journaled}: it is ${recomputed.id} now`,
+            hint: 'Restore the workspace to the files this run planned (the same files, unchanged), then retry it; or start a fresh run to test the workspace as it is now.',
+          })
+        })
+
       /** Runs a planned test list; `step` journals each shard when a durable run drives it. */
       const execute = Effect.fn('fleet tests-execute')(function* <E = never, R = never>(input: TestsInput, placement: Placement, step?: ShardStep<E, R>) {
         const startedAt = performance.now()
         yield* Effect.annotateCurrentSpan({ files: input.files.length, chosen: placement.chosen, reason: placement.reason })
         const root = yield* rootOf(input)
-        // The plan may have been a separate invocation (its snapshot then left the cache): sync the current content.
-        const planned = placement.snapshotId === undefined ? undefined : snapshots.get(placement.snapshotId)
-        const snapshot = planned ?? (placement.remote === undefined ? undefined : yield* snapshotOf(root))
+        const snapshot = placement.remote === undefined ? undefined : yield* snapshotFor(root, placement, step !== undefined)
         const runLocallyFor = runLocally(root, input)
         const outcome =
           placement.chosen === 'remote' && placement.remote !== undefined && snapshot !== undefined
