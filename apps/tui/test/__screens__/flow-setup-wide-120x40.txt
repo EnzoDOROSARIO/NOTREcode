@@ -12,7 +12,7 @@
 │              │   · unavailable Pick a default model            harness · follow the hint              │              │
 │              │   ✓ done Run turns on your subscription         harness · optional · nothing left to … │              │
 │              │   · unavailable Choose what agents may do unas… harness · mao config set approvals.mo… │              │
-│              │ › ! needs setup Start a first thread            harness · optional · mao chat new "Wh… │              │
+│              │ › ! needs setup Start a first thread            harness · optional · mao threads list  │              │
 │              │   ✓ done Network for isolated plugins           harness · mao plugins enable <id> --g… │              │
 │              │   ! needs setup Add an API-key model account    harness · optional · mao accounts add… │              │
 │              │   · unavailable Serve this installation and th… harness · optional · mao serve         │              │

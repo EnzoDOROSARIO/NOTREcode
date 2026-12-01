@@ -141,8 +141,9 @@ describe('the setup screen', () => {
         yield* snapshot(dirs.root, 'setup-left', left)
         // The picked step's own command is in that list: `first-thread` is the sixth of eight, so read to the end.
         yield* term.press('end')
-        const end = yield* frameMatching(frames, seen => seen.text.includes('next: mao chat new'), "the picked step's command")
-        assert.include(end.text, 'What does this project do?', 'the command is the one the CLI prints for that step')
+        // The step creates the thread itself, so its command finds that thread instead of starting a second one.
+        const end = yield* frameMatching(frames, seen => seen.text.includes('next: mao threads list'), "the picked step's command")
+        assert.include(end.text, 'send the first message', 'the hint says the thread stays empty until the person writes to it')
 
         // The same checklist at a wider terminal: both sizes are the recorded evidence.
         yield* term.press('escape')
