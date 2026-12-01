@@ -7,6 +7,8 @@ import {
   copilotProtocolId,
   opencodeAgentId,
   opencodeProtocolId,
+  piAgentId,
+  piProtocolId,
   vibeAgentId,
   vibeProtocolId,
   type ExternalRuntimeOptions,
@@ -22,12 +24,14 @@ export {
   codexProtocol,
   copilotProtocol,
   opencodeProtocol,
+  piProtocol,
   protocolsLayer,
   vibeProtocol,
   withProtocols,
 } from './protocols.ts'
 export { externalAgentPlugin } from './plugin.ts'
 export { vibeDefaultModel } from './protocol-vibe.ts'
+export { piReadOnlyTools } from './protocol-pi.ts'
 
 /** Claude Code headless (`claude -p --output-format stream-json --input-format stream-json --verbose`). */
 export const claudeCodeRuntime = (options: ExternalRuntimeOptions = {}) =>
@@ -74,5 +78,14 @@ export const vibeRuntime = (options: ExternalRuntimeOptions = {}) =>
     id: vibeAgentId,
     description: 'Mistral Vibe through `vibe -p --output streaming`, resuming its session per thread and running in the thread workspace.',
     protocol: vibeProtocolId,
+    ...options,
+  })
+
+/** pi non-interactive (`pi --mode json`), resuming its own session per maocode thread; read-only tools unless the thread is full-access. */
+export const piRuntime = (options: ExternalRuntimeOptions = {}) =>
+  externalAgentPlugin({
+    id: piAgentId,
+    description: 'pi through `pi --mode json`, resuming its session per thread and running in the thread workspace.',
+    protocol: piProtocolId,
     ...options,
   })

@@ -9,10 +9,11 @@ import {
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
 import { opencodeProtocol } from './protocol-opencode.ts'
+import { piProtocol } from './protocol-pi.ts'
 import { vibeProtocol } from './protocol-vibe.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 
-export { copilotProtocol, opencodeProtocol, vibeProtocol }
+export { copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol }
 
 const claudeTextBlock = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })
 const claudeThinkingBlock = Schema.Struct({ type: Schema.Literal('thinking'), thinking: Schema.String })
@@ -326,6 +327,7 @@ export const builtinProtocols: ReadonlyArray<ExternalProtocol> = [
   opencodeProtocol,
   copilotProtocol,
   vibeProtocol,
+  piProtocol,
 ]
 
 /**

@@ -109,7 +109,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 50,
     patterns: [/\bexecutors?\b/i, /\bcoding agent clis?\b/i, /\bany (cli |coding )?agent\b/i, /\bexternal agents?\b/i, /\bagent-runtimes\b/i],
     curated: {
-      maocode: yes('plugins/agent-runtimes: `claude-code`, `codex` (exec), `codex-app-server`, `opencode`, `copilot`, `vibe`'),
+      maocode: yes('plugins/agent-runtimes: `claude-code`, `codex` (exec), `codex-app-server`, `opencode`, `copilot`, `vibe`, `pi`'),
       t3code: yes('Codex, Claude, OpenCode, pi, Cursor runtimes'),
       paperclip: yes('claude_local, codex_local, pi_local, process, http adapters'),
       gascity: yes('Claude Code, Codex, Gemini via tmux/subprocess/ACP'),

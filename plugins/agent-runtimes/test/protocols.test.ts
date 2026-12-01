@@ -248,7 +248,7 @@ describe('the protocols a boot resolves', () => {
       if (!isUnknownProtocol(failure)) return
       assert.strictEqual(failure.protocol, 'nope')
       // The alternatives it names are the built-ins, so a provider that adds none keeps today's ids and its hint.
-      assert.deepStrictEqual(failure.known, ['claude-code', 'codex', 'codex-app-server', 'opencode', 'copilot', 'vibe'])
+      assert.deepStrictEqual(failure.known, ['claude-code', 'codex', 'codex-app-server', 'opencode', 'copilot', 'vibe', 'pi'])
       assert.include(failure.hint, 'claude-code')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
