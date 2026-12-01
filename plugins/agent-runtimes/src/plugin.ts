@@ -23,7 +23,9 @@ import {
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
   type ExternalProtocol,
+  agentExternalModels,
   externalTurnKindOf,
+  type ExternalModelCatalog,
   ExternalTurnInput,
   ExternalTurnOutput,
   harnessVersionTargets,
@@ -68,6 +70,8 @@ const infoOf = (definition: ExternalAgentDefinition): AgentInfo => ({
   approvalMode: 'inherit',
   maxSteps: 50,
   isDefault: false,
+  // A native model id cannot run here: the CLI takes only its own provider's ids, and its ids run nowhere else.
+  external: true,
 })
 
 /**
@@ -215,7 +219,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (claimed._tag === 'Joined') return { runId: claimed.run.runId, started: false, state: claimed.run.state }
           /** The model choice the turn froze: it rides along only when one was made, so an unselected model stays unset. */
           const choice = choiceOf(input.model, claimed.selectedModel)
-          const plainTurn: typeof ExternalTurnInput.Type = {
+          const opened: typeof ExternalTurnInput.Type = {
             threadId: thread.id,
             agent: definition.id,
             user: caller.participant,
@@ -223,8 +227,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             through: claimed.through,
             sessionId: claimed.session?.sessionId ?? null,
             sessionAccount: claimed.session?.account ?? null,
-            ...choice,
           }
+          // A CLI that refuses `--model` on a resume keeps running the alias the session was opened with: the turn
+          // carries it, so its messages, its usage and the next marker name that alias and not the runtime's default.
+          const session = claimed.session?.model
+          const based = session === null || session === undefined ? opened : { ...opened, sessionModel: session }
+          const plainTurn: typeof ExternalTurnInput.Type = { ...based, ...choice }
           // The thread's project rides along so the usage it records is grouped under it.
           const turn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
           const startRun = kernel
@@ -271,6 +279,29 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const listed = agents.some(agent => agent.id === definition.id) ? agents : [...agents, { ...info, isDefault: selected === definition.id }]
               if (selected !== definition.id) return listed
               return listed.map(agent => (agent.isDefault === (agent.id === definition.id) ? agent : { ...agent, isDefault: agent.id === definition.id }))
+            }),
+        }),
+        /**
+         * `agents.list { includeModels: true }` also answers this CLI's own model ids, read through the account plugin's
+         * seam: a picker then offers a (agent, model) pair the CLI can run, instead of a name it may refuse. A plain list
+         * starts nothing, and an installation without an account plugin answers its rows unchanged.
+         */
+        contribute(agentsList).around({
+          name: `${definition.id}-models`,
+          band: 'policy',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const rows = yield* next(input)
+              if (input.includeModels !== true) return rows
+              const kernel = yield* Kernel
+              const knows = Option.isSome(yield* Effect.option(kernel.operation(agentExternalModels.id)))
+              if (!knows) return rows
+              const catalog = yield* kernel
+                .invoke(agentExternalModels, { agent: definition.id })
+                .pipe(Effect.orElseSucceed((): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail: 'the catalog read failed' })))
+              return rows.map(row =>
+                row.id === definition.id ? { ...row, modelChoices: catalog.choices, modelCatalog: { state: catalog.state, detail: catalog.detail } } : row,
+              )
             }),
         }),
         contribute(agentsGet).around({

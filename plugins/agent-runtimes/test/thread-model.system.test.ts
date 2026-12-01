@@ -250,6 +250,27 @@ describe.concurrent('the Vibe session a model selects', () => {
           assert.include(yield* ask('third', 'vibe/mistral-medium-3-1'), 'resume:none model:mistral-medium-3-1')
           assert.include(yield* ask('fourth', 'vibe/mistral-medium-3-1'), 'resume:vibe-sess-1 model:none', 'the switched session is the one the thread keeps')
 
+          // The session's own alias is the model a turn that selects none runs: the CLI keeps it, so the turn names it
+          // instead of claiming the runtime's default (which Vibe is not running on a resumed session).
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'fifth' }] })
+          const carried = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+          assert.strictEqual(carried.state, 'completed')
+          assert.include(textOf(yield* messagesOf(threadId)), 'fifth resume:vibe-sess-1 model:none', 'no --model: the session keeps its alias')
+          assert.deepStrictEqual(modelsOf(yield* messagesOf(threadId), 'vibe').at(-1), {
+            model: 'mistral-medium-3-1',
+            provider: 'vibe',
+            effort: null,
+          })
+          // The marker records the alias the turn really ran: the next turn does not think the session changed model.
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'sixth' }] })
+          yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+          assert.include(textOf(yield* messagesOf(threadId)), 'sixth resume:vibe-sess-1 model:none', 'the session is still the one the alias opened')
+          assert.deepStrictEqual(modelsOf(yield* messagesOf(threadId), 'vibe').at(-1), {
+            model: 'mistral-medium-3-1',
+            provider: 'vibe',
+            effort: null,
+          })
+
           // With nothing selected, a fresh Vibe session takes the runtime's own builtin default alias.
           const plain = yield* threadWith('no model at all')
           yield* kernel.invoke(agentRun, { threadId: plain, agent: 'vibe', wait: true })

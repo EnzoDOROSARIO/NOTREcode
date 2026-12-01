@@ -1,9 +1,11 @@
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalModels,
   agentExternalRateLimits,
   type ExternalAccountLease,
   ExternalAccountUnavailable,
+  type ExternalModelCatalog,
   harnessVersionTargets,
 } from '@maocode/agent-runtime-contracts'
 import { contribute, definePlugin, Kernel, KernelHandle, whenLoaded } from '@maocode/kernel'
@@ -17,6 +19,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
 import {
+  type Account,
   type AccountKind,
   accountsAdd,
   accountsAdopt,
@@ -35,11 +38,15 @@ import {
   accountsRemove,
   accountsSelect,
   accountsStatus,
+  type AccountView,
   localHost,
   NoAccountAvailable,
   type Skipped,
 } from './contracts.ts'
+import { type CatalogReading, type CliKind, readCatalog } from './cli-catalog.ts'
+import { CliRunners } from './cli-runner.ts'
 import { Logins } from './detect.ts'
+import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
 import { rankBy } from './strategies.ts'
 import { makeProvision } from './provision.ts'
@@ -137,6 +144,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       ...provisionOperations,
       agentExternalAccount,
       agentExternalAccountFailed,
+      agentExternalModels,
       agentExternalRateLimits,
       harnessVersionTargets,
       harnessVersions,
@@ -253,7 +261,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         // Sleep first, like the account sweep: a boot never pays for registry requests and version probes.
         yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(every), look)))
       }
-      const agents = decoded.agents ?? defaultAgents
+      const agents: Readonly<Record<string, CliKind>> = decoded.agents ?? defaultAgents
       const remoteTurns = decoded.remoteTurns ?? false
 
       /**
@@ -352,6 +360,99 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         }),
       ]
 
+      /**
+       * Each CLI profile's model catalog, recorded with the time it was read. Only `agents.list { includeModels: true }`
+       * (through `agent.external.models`) starts a read; a turn's lease filter reads this record and never starts a
+       * process, so routing stays off the discovery path and an idle CLI is never spawned behind a turn.
+       */
+      const catalogs = yield* Ref.make<Readonly<Record<string, { readonly reading: CatalogReading; readonly at: number }>>>({})
+      const catalogTtl = decoded.catalogTtlMs ?? 10 * minute
+      const catalogTimeout = decoded.catalogTimeoutMs ?? 5_000
+      const localRunner = CliRunners.local(yield* ChildProcessSpawner.ChildProcessSpawner)
+      /** The CLI to ask for a kind's catalog: the plugin's override, else the driver's own CLI. */
+      const cliOf = (kind: CliKind) => {
+        const override = decoded.cli?.[kind]
+        return {
+          binary: override?.binary ?? drivers[kind].binary,
+          args: override?.args ?? [],
+          configured: override?.models ?? [],
+        }
+      }
+      const isCliKind = (kind: AccountKind): kind is CliKind => kind !== 'api'
+      /**
+       * One profile's catalog, re-read when its record is older than the TTL. A profile that lives on a worker is not
+       * read here: a remote read would spend that machine's time without the owner asking.
+       */
+      const catalogOf = (account: Account): Effect.Effect<CatalogReading, never, Kernel> =>
+        Effect.gen(function* () {
+          if (!isCliKind(account.kind) || account.profileDir === null || account.host !== localHost)
+            return { ids: [], state: 'unavailable', detail: 'this account has no local CLI profile to read a catalog from' }
+          const kind = account.kind
+          const key = `${kind}:${account.id}`
+          const recorded = (yield* Ref.get(catalogs))[key]
+          const now = yield* Clock.currentTimeMillis
+          if (recorded !== undefined && now - recorded.at < catalogTtl) return recorded.reading
+          const cli = cliOf(kind)
+          const reading = yield* readCatalog({
+            kind,
+            binary: cli.binary,
+            args: cli.args,
+            configured: cli.configured,
+            environment: accounts.environmentOf(account),
+            runner: localRunner,
+            timeout: catalogTimeout,
+          })
+          yield* Ref.update(catalogs, current => ({ ...current, [key]: { reading, at: now } }))
+          return reading
+        })
+      /** A catalog nobody could read: the agent's row stays, with the reason and no invented ids. */
+      const noCatalog = (detail: string): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail })
+      /** Whether a recorded reading says who can run a model: a read that listed nothing is not evidence either way. */
+      const usable = (view: AccountView) => view.account.enabled && view.auth?.state !== 'unauthenticated' && (view.quota === null || !view.quota.exhausted)
+      /**
+       * The catalog of one external agent: every enabled profile of the kind it runs as, merged by model id. A read that
+       * listed nothing contributes nothing: the merged state says how far the read got, so a picker never calls a
+       * configured id discovered.
+       */
+      const catalogFor = (agent: string): Effect.Effect<ExternalModelCatalog, never, Kernel> =>
+        Effect.gen(function* () {
+          const kind = agents[agent]
+          if (kind === undefined) return noCatalog(`${agent} runs no subscription CLI, so it has no model catalog.`)
+          const views = (yield* accounts.list({ kind, host: localHost })).filter(view => view.account.enabled)
+          if (views.length === 0)
+            return noCatalog(`No enabled ${kind} account: add one (accounts.add), sign it in (accounts.login), then enable it (accounts.enable).`)
+          const read = yield* Effect.forEach(views, view => Effect.map(catalogOf(view.account), reading => ({ view, reading })), { concurrency: 'unbounded' })
+          const merged = new Map<string, { source: 'discovered' | 'configured'; accounts: Array<string>; available: boolean }>()
+          for (const { view, reading } of read)
+            for (const id of reading.ids) {
+              const known = merged.get(id) ?? {
+                source: reading.state === 'discovered' ? ('discovered' as const) : ('configured' as const),
+                accounts: [],
+                available: false,
+              }
+              merged.set(id, {
+                source: known.source === 'discovered' || reading.state === 'discovered' ? 'discovered' : 'configured',
+                accounts: [...known.accounts, view.account.id],
+                available: known.available || usable(view),
+              })
+            }
+          const states = read.map(entry => entry.reading.state)
+          const state: ExternalModelCatalog['state'] = states.includes('discovered')
+            ? 'discovered'
+            : states.includes('configured')
+              ? 'configured'
+              : 'unavailable'
+          const details = [...new Set(read.map(entry => entry.reading.detail))]
+          return {
+            choices: [...merged].map(([id, choice]) => ({ id, ...choice })),
+            state,
+            detail: details.slice(0, 2).join(' '),
+          }
+        }).pipe(
+          // A store that cannot be read leaves the catalog unknown instead of failing `agents.list`: a picker then shows
+          // the agent's own row, and the account commands report the store's own failure.
+          Effect.catch(error => Effect.succeed(noCatalog(error.message))),
+        )
       const agentIntegration = Object.entries(agents).flatMap(([agent, kind]) => [
         contribute(agentExternalAccount).impl({
           name: `account-${agent}`,
@@ -362,9 +463,21 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               // No local account of that kind: the CLI keeps its own default login, as without this plugin (a remote one
               // only when the installation opted in, since the turn then runs on that worker).
               if (configured.length === 0 && remoteTurns !== true) return { account: null, environment: {} }
+              /**
+               * A turn that asks for a model only lands on a profile whose recorded catalog lists it: a positive snapshot
+               * from an earlier `agents.list { includeModels: true }`, never a read here. A profile nobody has read stays
+               * eligible, so an unread account is never silently dropped for a model nobody checked.
+               */
+              const unlisted =
+                input.model === undefined
+                  ? []
+                  : Object.entries(yield* Ref.get(catalogs))
+                      .filter(([key, entry]) => key.startsWith(`${kind}:`) && entry.reading.ids.length > 0 && !entry.reading.ids.includes(input.model ?? ''))
+                      .map(([key]) => key.slice(kind.length + 1))
+              const excluded = [...new Set([...input.exclude, ...unlisted])]
               /** The lease for `host`, which is `local` here or the worker whose CLI profile the account uses. */
               const leaseAt = (host: string) =>
-                accounts.select({ kind, host, thread: input.threadId, exclude: input.exclude }).pipe(
+                accounts.select({ kind, host, thread: input.threadId, exclude: excluded }).pipe(
                   Effect.map((selection): ExternalAccountLease =>
                     host === localHost
                       ? { account: selection.account.id, environment: accounts.environmentOf(selection.account) }
@@ -411,6 +524,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               }),
             ),
         }),
+        contribute(agentExternalModels).impl({ name: `models-${agent}`, match: { keys: [agent] }, run: () => catalogFor(agent) }),
         contribute(agentExternalRateLimits).impl({
           name: `account-rate-limits-${agent}`,
           match: { keys: [agent] },
@@ -445,6 +559,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       // An external agent no `agents` entry maps (a custom `externalAgentPlugin`) keeps its CLI's own login, as
       // without this plugin; the keyed impls above win for the mapped ones (normal beats default strength).
+      // An agent this plugin's `agents` option does not map has no CLI profile to read: an empty catalog, so a picker
+      // shows the agent's own row and no invented model beside it.
+      const unmappedModels = contribute(agentExternalModels).impl({
+        name: 'models-unmapped',
+        strength: 'default',
+        run: () => Effect.succeed({ choices: [], state: 'unavailable' as const, detail: 'this agent runs no subscription CLI account.' }),
+      })
       const unmapped = contribute(agentExternalAccount).impl({
         name: 'account-unmapped',
         strength: 'default',
@@ -453,6 +574,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       return [
         unmapped,
+        unmappedModels,
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),

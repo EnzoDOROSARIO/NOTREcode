@@ -163,6 +163,12 @@ export const ExternalTurnInput = Schema.Struct({
   /** The account that session was created under; a different account starts a fresh session (its profile lacks it). */
   sessionAccount: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /**
+   * The model alias the stored session was opened with, when the marker recorded one: a CLI that refuses `--model` on a
+   * resume (Vibe) keeps running that alias, so a turn that selects none reports and stores this one instead of claiming
+   * the runtime's default.
+   */
+  sessionModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /**
    * The model `agent.run { model }` asked this turn to run, frozen when the turn was claimed: the CLI's own flag carries
    * it, and a steering follow-up stays on the same model instead of resolving the thread again.
    */
@@ -261,6 +267,44 @@ export interface ExternalProtocol {
   readonly failureHint?: string
 }
 
+/**
+ * One model an external agent's CLI offers one of its profiles: the CLI's own exact id, so a picker offers a pair the CLI
+ * can really run. `discovered` means the CLI listed it itself; `configured` means the installation listed it because the
+ * CLI documents no safe machine read, and nothing calls that verified.
+ */
+const ExternalModelChoice = Schema.Struct({
+  id: Schema.String,
+  source: Schema.Literals(['discovered', 'configured']),
+  /** The account ids whose catalog lists it. Never a profile path, a credential or a token. */
+  accounts: Schema.Array(Schema.String),
+  /** False when no enabled account can serve it right now. */
+  available: Schema.Boolean,
+})
+
+/** An external agent's catalog: its choices and how far the bounded read got. */
+export const ExternalModelCatalog = Schema.Struct({
+  choices: Schema.Array(ExternalModelChoice),
+  state: Schema.Literals(['discovered', 'configured', 'unavailable']),
+  detail: Schema.String,
+})
+export type ExternalModelCatalog = typeof ExternalModelCatalog.Type
+
+/**
+ * The seam an account plugin fills: which exact model ids an external agent's CLI offers, per account profile, so a
+ * picker can offer a (agent, model) pair instead of a name the CLI may refuse. A read happens only when a caller asks for
+ * the catalog (`agents.list { includeModels: true }`): it starts the CLI once per stale profile, sends no prompt and
+ * spends no tokens.
+ */
+export const agentExternalModels = defineOperation({
+  id: 'agent.external.models',
+  kind: 'query',
+  description:
+    "The exact model ids an external agent's CLI offers for its enabled accounts, under cli.<kind>.models: discovered when that CLI documents a machine read (Codex app-server model/list), configured when only the installation lists them. Reads one page per stale profile and spends no tokens. Never returns a path or a credential.",
+  input: Schema.Struct({ agent: Schema.String }),
+  output: ExternalModelCatalog,
+  matchKey: input => input.agent,
+})
+
 /** No account can run this agent's turn; the message lists why each one was skipped. */
 export class ExternalAccountUnavailable extends Schema.TaggedError<ExternalAccountUnavailable>()('ExternalAccountUnavailable', {
   agent: Schema.String,
@@ -289,7 +333,16 @@ export const agentExternalAccount = defineOperation({
   id: 'agent.external.account',
   kind: 'query',
   description: "Chooses the account an external agent CLI turn runs as and the environment selecting that account's CLI profile. Never returns credentials.",
-  input: Schema.Struct({ agent: Schema.String, threadId: Schema.String, exclude: Schema.Array(Schema.String) }),
+  input: Schema.Struct({
+    agent: Schema.String,
+    threadId: Schema.String,
+    exclude: Schema.Array(Schema.String),
+    /**
+     * The model this turn will ask its CLI for, when one is known: an account plugin keeps only the profiles whose own
+     * catalog lists it, so a chosen model never lands on a login that cannot serve it. Absent: every eligible account.
+     */
+    model: Schema.optionalKey(Schema.String),
+  }),
   output: ExternalAccountLease,
   error: ExternalAccountUnavailable,
   matchKey: input => input.agent,

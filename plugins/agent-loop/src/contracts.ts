@@ -35,6 +35,31 @@ const AgentTool = Schema.Struct({
   available: Schema.Boolean,
 })
 
+/**
+ * One model an external agent can be asked to run: the CLI's own exact id, so a picked pair is always a pair the CLI can
+ * serve. `discovered` means the CLI listed it itself; `configured` means the installation listed it because the CLI has
+ * no safe machine read, and nothing here calls it verified.
+ */
+export const AgentModelChoice = Schema.Struct({
+  id: Schema.String,
+  source: Schema.Literals(['discovered', 'configured']),
+  /**
+   * The account ids whose catalog lists this id, so a picker can show which login would run it. Never a profile path, a
+   * credential or a token.
+   */
+  accounts: Schema.Array(Schema.String),
+  /** False when no enabled account can serve it right now (every one disabled, signed out, or out of quota). */
+  available: Schema.Boolean,
+})
+export type AgentModelChoice = typeof AgentModelChoice.Type
+
+/** How far an agent's catalog read got, so a picker says `configured` instead of pretending discovery. */
+export const AgentModelCatalog = Schema.Struct({
+  state: Schema.Literals(['discovered', 'configured', 'unavailable']),
+  detail: Schema.String,
+})
+export type AgentModelCatalog = typeof AgentModelCatalog.Type
+
 export const AgentInfo = Schema.Struct({
   id: Schema.String,
   description: Schema.String,
@@ -44,6 +69,15 @@ export const AgentInfo = Schema.Struct({
   approvalMode: AgentApprovalMode,
   maxSteps: PositiveCount,
   isDefault: Schema.Boolean,
+  /** True for an agent a CLI runs (`agent-runtimes`): a native model id cannot run on it, and its ids cannot run natively. */
+  external: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The exact model ids this agent offers, present only when the caller asked (`agents.list { includeModels: true }`):
+   * reading them starts a CLI, so a plain agents list never does.
+   */
+  modelChoices: Schema.optionalKey(Schema.Array(AgentModelChoice)),
+  /** The bound on the read behind `modelChoices`, and why it is short. */
+  modelCatalog: Schema.optionalKey(AgentModelCatalog),
 })
 export type AgentInfo = typeof AgentInfo.Type
 
@@ -141,8 +175,12 @@ export const agentInterrupt = defineOperation({
 export const agentsList = defineOperation({
   id: 'agents.list',
   kind: 'query',
-  description: 'The configured agents (always including the default one) with their model, system prompt, tools and approval mode.',
-  input: Schema.Struct({}),
+  description:
+    "The configured agents (always including the default one) with their model, system prompt, tools and approval mode. `includeModels: true` also reads each external agent CLI's own model catalog (`modelChoices`), which starts that CLI once per profile: it costs process time, spends no tokens, and a plain list never does it.",
+  input: Schema.Struct({
+    /** Also read the model catalog of each external agent's CLI profiles into `modelChoices`. Off by default. */
+    includeModels: Schema.optionalKey(Schema.Boolean),
+  }),
   output: Schema.Array(AgentInfo),
 })
 

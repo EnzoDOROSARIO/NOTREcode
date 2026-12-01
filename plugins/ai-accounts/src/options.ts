@@ -1,6 +1,15 @@
 import { Schema } from 'effect'
 
-const CliOverride = Schema.Struct({ binary: Schema.String, args: Schema.optionalKey(Schema.Array(Schema.String)) })
+const CliOverride = Schema.Struct({
+  binary: Schema.String,
+  args: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The exact model ids this CLI offers for its profiles, for a kind whose CLI documents no safe machine read. They are
+   * labelled `configured` in `agents.list { includeModels: true }`, never `discovered`: list only ids that CLI's own
+   * picker shows, so nothing here claims an entitlement the plan does not have.
+   */
+  models: Schema.optionalKey(Schema.Array(Schema.String)),
+})
 const Millis = Schema.Int.check(Schema.isGreaterThan(0))
 
 export const AiAccountsOptions = Schema.Struct({
@@ -99,7 +108,16 @@ export const AiAccountsOptions = Schema.Struct({
       copilot: Schema.optionalKey(CliOverride),
       vibe: Schema.optionalKey(CliOverride),
     }),
-  ).annotate({ description: 'Override a CLI binary (and leading args) per kind.' }),
+  ).annotate({ description: 'Override a CLI binary (and leading args, and the exact model ids it offers) per kind.' }),
+  /**
+   * How long one profile's model catalog read may take before `agents.list { includeModels: true }` answers with what it
+   * has. Default 5 s: a read is one short exchange with a CLI that is already installed.
+   */
+  catalogTimeoutMs: Schema.optionalKey(Millis).annotate({
+    description: "How long one profile's model catalog read may take. Default 5 s.",
+  }),
+  /** A profile's recorded catalog is read again after this. Default 10 minutes: a CLI's model list rarely changes. */
+  catalogTtlMs: Schema.optionalKey(Millis).annotate({ description: "A profile's recorded model catalog is read again after this. Default 10 minutes." }),
   /** External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', vibe: 'vibe' }`; `{}` turns the integration off. */
   agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']))).annotate({
     description:

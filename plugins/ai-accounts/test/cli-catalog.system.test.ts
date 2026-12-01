@@ -1,0 +1,173 @@
+import { assert, describe, it } from '@effect/vitest'
+import { agentExternalModels } from '@maocode/agent-runtime-contracts'
+import { Effect, Tracer } from 'effect'
+import { accountsAdd, accountsDisable } from '../src/contracts.ts'
+import { accountsKernel, recordingTracer } from './harness.ts'
+
+/**
+ * An account-backed CLI's model catalog, per profile: the exact ids that CLI's own login offers, so a picker can offer a
+ * (agent, model) pair the CLI can run instead of a name it may refuse. Two things must never happen here: a read that
+ * invents an entitlement nobody listed, and a read that names a profile path or a credential.
+ *
+ * The CLI is a stand-in: `codex app-server` answering `model/list` per profile, so a correct answer also proves the read
+ * selected the profile by environment (the fixture only knows the account through `CODEX_HOME`).
+ */
+const codexAppServer = `
+// Run as node -e <this script> app-server, so the mode is the last argument.
+const mode = process.argv.at(-1)
+if (mode !== 'app-server') {
+  process.stderr.write('fake codex: unexpected args\\n')
+  process.exitCode = 2
+} else {
+  const name = (process.env.CODEX_HOME ?? '').split('/').filter(Boolean).at(-1) ?? ''
+  const pages = {
+    'codex-1': { data: [{ id: 'gpt-5-codex' }, { id: 'gpt-5' }, { id: 'gpt-5-internal', hidden: true }], nextCursor: null },
+    'codex-2': { data: [{ id: 'gpt-5-codex' }, { id: 'o4-mini' }], nextCursor: 'page-2' },
+  }
+  const answer = message => {
+    if (message.method === 'initialize') return { id: message.id, result: { userAgent: 'fake-codex' } }
+    const page = pages[name]
+    // An older app-server knows no model/list, and a signed-out profile refuses it: both answer with an error.
+    if (message.method !== 'model/list' || page === undefined) return { id: message.id, error: { code: -32600, message: 'unavailable' } }
+    return { id: message.id, result: page }
+  }
+  let buffer = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', chunk => {
+    buffer += chunk
+    let index = buffer.indexOf('\\n')
+    while (index >= 0) {
+      const line = buffer.slice(0, index)
+      buffer = buffer.slice(index + 1)
+      index = buffer.indexOf('\\n')
+      if (line.trim() === '') continue
+      process.stdout.write(JSON.stringify(answer(JSON.parse(line))) + '\\n')
+    }
+  })
+}
+`
+
+const catalogKernel = (options: { readonly models?: ReadonlyArray<string> } = {}) => {
+  // The codex stand-in answers model/list; a kind this test does not configure keeps the harness's unstartable binary.
+  const codex = { binary: process.execPath, args: ['-e', codexAppServer] }
+  const configured = options.models === undefined ? codex : { ...codex, models: [...options.models] }
+  return accountsKernel({ accounts: { cli: { codex: configured }, cliTimeoutMs: 10_000, probeOnSelect: false } })
+}
+
+const idsOf = (catalog: { readonly choices: ReadonlyArray<{ readonly id: string; readonly source: string }> }) =>
+  [...catalog.choices].map(choice => [choice.id, choice.source])
+
+describe('an account-backed CLI model catalog', () => {
+  it.live(
+    'two profiles answer their own catalogs; a hidden id is not offered and a second page is named, not invented',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, profilesRoot } = yield* catalogKernel()
+        yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex', priority: 0 })
+        yield* kernel.invoke(accountsAdd, { id: 'codex-2', kind: 'codex', priority: 1 })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'codex' })
+        assert.deepStrictEqual(idsOf(catalog).sort(), [
+          ['gpt-5', 'discovered'],
+          ['gpt-5-codex', 'discovered'],
+          ['o4-mini', 'discovered'],
+        ])
+        assert.strictEqual(catalog.state, 'discovered')
+        assert.match(catalog.detail, /more than one page/, 'the second page is reported, not read as if it were the whole list')
+        const served = catalog.choices.find(choice => choice.id === 'gpt-5-codex')
+        assert.deepStrictEqual(served?.accounts.toSorted(), ['codex-1', 'codex-2'], 'the ids name the accounts that offer them')
+        assert.isTrue(served?.available)
+        // Nothing the read learned may leave as a path or a credential.
+        const shown = JSON.stringify(catalog)
+        assert.notInclude(shown, profilesRoot)
+        assert.notInclude(shown, 'token')
+        assert.notInclude(shown, 'sk-')
+      }),
+    20_000,
+  )
+
+  it.live(
+    'a kind with no machine read answers the exact ids the installation lists, labelled configured',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: { claude: { binary: '/nonexistent/claude', models: ['claude-opus-4-1', 'claude-sonnet-4-5'] } }, probeOnSelect: false },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'claude-code' })
+        assert.deepStrictEqual(idsOf(catalog), [
+          ['claude-opus-4-1', 'configured'],
+          ['claude-sonnet-4-5', 'configured'],
+        ])
+        assert.strictEqual(catalog.state, 'configured')
+        assert.match(catalog.detail, /cli\.claude\.models/, 'the way to add or change them is named')
+        assert.notInclude(catalog.detail.toLowerCase(), 'verified', 'a configured id is never called verified')
+      }),
+    20_000,
+  )
+
+  it.live(
+    'a CLI with no read and no configured ids leaves the catalog unavailable, and its agent row still answers',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({ accounts: { probeOnSelect: false } })
+        yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'copilot' })
+        assert.deepStrictEqual(catalog.choices, [])
+        assert.strictEqual(catalog.state, 'unavailable')
+        assert.match(catalog.detail, /cli\.copilot\.models/)
+      }),
+    20_000,
+  )
+
+  it.live(
+    'an app-server that refuses the list falls back to the configured ids, so agents.list never fails with it',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* catalogKernel({ models: ['gpt-5-codex'] })
+        // Not one of the two profiles the stand-in knows: its model/list answers with an error, as a signed-out one does.
+        yield* kernel.invoke(accountsAdd, { id: 'codex-signed-out', kind: 'codex' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'codex' })
+        assert.deepStrictEqual(idsOf(catalog), [['gpt-5-codex', 'configured']])
+        assert.strictEqual(catalog.state, 'configured')
+      }),
+    20_000,
+  )
+
+  it.live(
+    'a disabled profile contributes nothing, and one read per profile is shared by the next ask',
+    () =>
+      Effect.gen(function* () {
+        const { spans, tracer } = recordingTracer()
+        const { kernel } = yield* catalogKernel()
+        yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+        yield* kernel.invoke(accountsAdd, { id: 'codex-2', kind: 'codex' })
+        yield* kernel.invoke(accountsDisable, { account: 'codex-2' })
+        const traced = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Tracer.Tracer, tracer)
+        const first = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex' }))
+        assert.deepStrictEqual(idsOf(first).sort(), [
+          ['gpt-5', 'discovered'],
+          ['gpt-5-codex', 'discovered'],
+        ])
+        assert.deepStrictEqual(first.choices.find(choice => choice.id === 'gpt-5-codex')?.accounts, ['codex-1'])
+        const runs = () => spans.filter(span => span.name === 'account catalog run').length
+        assert.strictEqual(runs(), 1, 'only the enabled profile was read')
+        const second = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex' }))
+        assert.deepStrictEqual(idsOf(second).sort(), idsOf(first).sort())
+        assert.strictEqual(runs(), 1, 'a recorded catalog within its TTL starts no second process')
+      }),
+    20_000,
+  )
+
+  it.live(
+    'an agent no account maps answers an empty catalog with the reason, never a guessed one',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* catalogKernel()
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'reviewer' })
+        assert.deepStrictEqual(catalog.choices, [])
+        assert.strictEqual(catalog.state, 'unavailable')
+        assert.match(catalog.detail, /no subscription CLI/)
+      }),
+    20_000,
+  )
+})

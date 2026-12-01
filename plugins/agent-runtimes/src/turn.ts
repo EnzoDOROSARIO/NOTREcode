@@ -122,7 +122,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `${deps.protocol.id} has no way to take a model, so the turn cannot run ${asked}`,
         hint: `Clear the model for this turn (agent.run without \`model\`), or run the model on a runtime whose CLI takes one (mao models list names them).`,
       })
-    const runModel = (asked === undefined ? deps.model : Option.getOrUndefined(cli)) ?? null
+    /**
+     * The alias this turn runs. An explicit request wins; else the alias the session was opened with, because a CLI that
+     * refuses `--model` on a resume (Vibe) keeps running that one; else what this runtime's profile configures. Naming
+     * the session's alias keeps the turn's messages, its usage and its next marker on the model that really answered.
+     */
+    const runModel = (asked === undefined ? (input.sessionModel ?? deps.model) : Option.getOrUndefined(cli)) ?? null
     const prompt = yield* ExternalThreadHistory.prompt({ threadId: input.threadId, after: input.after, through: input.through, agent: input.agent })
     if (prompt.trim() === '')
       return yield* new ExternalAgentFailure({
@@ -156,9 +161,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const currentAccount = yield* Ref.make<string | null>(null)
     const accountsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalAccount.id)))
     const rateLimitsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalRateLimits.id)))
+    /** The account request for this turn: the model it will ask for, when one is known, so only profiles listing it answer. */
+    const accountRequest = (exclude: ReadonlyArray<string>) => {
+      const request = { agent: input.agent, threadId: input.threadId, exclude: [...exclude] }
+      return runModel === null ? request : { ...request, model: runModel }
+    }
     const lease = (exclude: ReadonlyArray<string>) =>
       accountsLoaded
-        ? kernel.invoke(agentExternalAccount, { agent: input.agent, threadId: input.threadId, exclude: [...exclude] }).pipe(
+        ? kernel.invoke(agentExternalAccount, accountRequest(exclude)).pipe(
             withInvocation(as),
             // The run reason carries only the message, so the way out goes in it too.
             Effect.catchTag('ExternalAccountUnavailable', error =>
