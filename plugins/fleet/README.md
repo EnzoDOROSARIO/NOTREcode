@@ -219,9 +219,17 @@ two runs:
    non-loopback listener needs that host to be what the other machine can dial.
 2. **Static cost model.** Defaults are calibrated by hand on one Mac. Learning per-worker startup/spawn cost and observed
    bandwidth from past runs is the next step.
-3. **Blobs travel inline** in one JSON message (base64; 256 MB server `maxPayload`, no chunking, compression or
-   backpressure) and the worker blob cache is never garbage-collected. The transfer caps above refuse an oversized
-   snapshot before the first blob; a per-worker in-flight cap (how much a slow worker may owe at once) is still open.
+3. **Blobs travel inline, in bounded acknowledged batches.** A cold sync no longer sends one frame: `syncSnapshot` groups the
+   blobs the worker still needs into `Blobs` frames of at most `blobBatchBytes` (default 8 MiB; a single larger file is its
+   own batch), reads a batch only when it sends it, and waits for that batch's `Ready` before the next, so the reply is the
+   backpressure. Every frame but the last carries `final: false`, and the worker stores those blobs and answers at once;
+   only the last batch materializes the snapshot. Measured 2026-12-01 on this Mac, 7,588 files / 128,996,000 B: the batched
+   cold sync plus its `ls | wc -l` finished in **6.3 s** as **16 frames**, the largest 8,381,000 B, where encoding the same
+   bytes as **one frame** costs **0.74 s** of blocked event loop and a real single-frame sync **did not finish inside
+   180 s** — that is the silence the dogfood saw as `lease expired after 11985 ms of silence`. Still open: base64 costs 33%
+   on the wire, there is no compression, the worker blob cache is never garbage-collected, and a per-worker in-flight cap
+   (how much a slow worker may owe at once) is still open. The transfer caps above refuse an oversized snapshot before the
+   first blob.
 4. **Enrollment tokens are reusable until they expire** unless `fleet.enroll { workerId }` binds one to a worker id, which the first join spends (what [compute](../compute/README.md) issues per machine). Nothing authenticates the coordinator to the worker. Workers
    run arbitrary commands with no sandbox (security hardening is a later plan).
 5. **Retries are unbounded** at the shard level; a shard that kills every worker it touches cycles through them.

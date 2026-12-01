@@ -401,6 +401,12 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             discard: true,
           })
           for (const blob of message.blobs) cached.add(blob.hash)
+          // A batch that is not the last one stores its blobs and answers at once: materializing there would keep this
+          // daemon busy — and silent — for the whole sync, while the coordinator waits on the same reply.
+          if (message.final === false) {
+            yield* send({ _tag: 'Ready', requestId: message.requestId })
+            return
+          }
           yield* materialize(message.snapshotId, manifest)
           yield* send({ _tag: 'Ready', requestId: message.requestId })
         })

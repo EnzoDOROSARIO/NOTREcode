@@ -32,7 +32,16 @@ import {
   testsRun,
 } from './contracts.ts'
 import { defaultCostModel } from './contracts.ts'
-import { type Coordinator, hasLabels, type LeaseExpired, makeCoordinator, streamsUnsupported, type WorkerInfo, type WorkerUnavailable } from './coordinator.ts'
+import {
+  type Coordinator,
+  defaultBlobBatchBytes,
+  hasLabels,
+  type LeaseExpired,
+  makeCoordinator,
+  streamsUnsupported,
+  type WorkerInfo,
+  type WorkerUnavailable,
+} from './coordinator.ts'
 import { type AppliedEdits, applyEdits } from './apply-edits.ts'
 import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
@@ -70,6 +79,11 @@ export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
   readonly heartbeatMs?: number | undefined
   /** WebSocket frame cap for snapshot blobs. Default 256 MiB. */
   readonly maxPayloadBytes?: number | undefined
+  /**
+   * Most blob bytes one sync frame carries: a cold workspace travels in several acknowledged batches, so a heartbeat and
+   * a lease check still run while it uploads. Default 8 MiB.
+   */
+  readonly blobBatchBytes?: number | undefined
 }
 
 /** The run kind `tests.run` becomes when the runs plugin is loaded: plan and every shard are journaled activities. */
@@ -625,6 +639,7 @@ export const hostedFleetPlugin = (options: HostedFleetOptions) => {
           leaseTtlMs: options.leaseTtlMs ?? 10_000,
           heartbeatMs: options.heartbeatMs ?? 1_000,
           ...(options.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: options.maxPayloadBytes }),
+          blobBatchBytes: options.blobBatchBytes ?? defaultBlobBatchBytes,
         }),
         crypto,
       ).pipe(Scope.provide(scope))

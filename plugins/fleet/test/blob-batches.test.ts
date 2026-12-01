@@ -1,0 +1,110 @@
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
+import { makeCoordinator } from '../src/coordinator.ts'
+import { fleetEnroll, fleetPlugin, fleetRun } from '../src/index.ts'
+import { runWorker } from '../src/worker.ts'
+import { live } from './cluster.ts'
+
+const batchBytes = 64 * 1024
+const fileCount = 40
+const fileBytes = 16 * 1024
+
+/** One `Blobs` frame as the worker saw it: the bytes it carried, and whether it was the last batch of its sync. */
+interface SeenBatch {
+  readonly bytes: number
+  readonly last: boolean
+}
+
+/** 40 files of 16 KiB each, every one a distinct hash: 640 KiB of bytes no worker holds yet. */
+const makeWideWorkspace = Effect.fn('blob batches fixture')(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-blob-batches-' })
+  yield* Effect.forEach(
+    Array.from({ length: fileCount }, (_, index) => index),
+    index =>
+      fs.writeFileString(
+        path.join(root, `file-${String(index).padStart(2, '0')}.txt`),
+        String(index)
+          .padStart(8, '0')
+          .repeat(fileBytes / 8),
+      ),
+    { discard: true },
+  )
+  return root
+})
+
+/** A coordinator batching at `blobBatchBytes`, and one in-process worker over a real loopback socket that records its frames. */
+const startOne = Effect.fn('blob batches cluster')(function* () {
+  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, blobBatchBytes: batchBytes })
+  const setup = yield* Layer.build(Layer.merge(Workspace.layer('/blob-batches-installation'), ShellJobs.layer))
+  const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(setup))
+  const enrollment = yield* kernel.invoke(fleetEnroll, {})
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-blob-batches-worker-' })
+  const batches = yield* Ref.make<ReadonlyArray<SeenBatch>>([])
+  yield* Effect.forkScoped(
+    Effect.scoped(
+      runWorker({
+        url: enrollment.url,
+        token: enrollment.token,
+        workerId: 'worker-1',
+        homeDirectory: path.join(home, 'worker-1'),
+        slots: 1,
+        onMessage: message =>
+          message._tag === 'Blobs'
+            ? Ref.update(batches, seen => [
+                ...seen,
+                { bytes: message.blobs.reduce((total, blob) => total + blob.content.byteLength, 0), last: message.final !== false },
+              ])
+            : Effect.void,
+      }),
+    ),
+  )
+  yield* coordinator.awaitWorkers(1)
+  return { coordinator, kernel, batches }
+})
+
+/**
+ * Booting a worker and spawning `sh` over a loopback socket costs a real second on a loaded machine; the deadline only
+ * bounds a hung run and asserts nothing about speed.
+ */
+const deadline = 20_000
+
+describe('fleet blob batches', () => {
+  it.live(
+    'a cold sync above blobBatchBytes goes in several acknowledged Blobs frames, each under the cap, and the command sees every file',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const root = yield* makeWideWorkspace()
+          const cluster = yield* startOne()
+          const first = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote' })
+          assert.strictEqual(first.result.stdout.trim(), String(fileCount))
+          const cold = yield* Ref.get(cluster.batches)
+          assert.isAtLeast(cold.length, 8)
+          assert.isTrue(
+            cold.every(batch => batch.bytes <= batchBytes),
+            `every Blobs frame stays under ${batchBytes} bytes`,
+          )
+          // One last batch closes the sync: everything before it says `final: false`, so the worker materializes once.
+          assert.deepStrictEqual(
+            cold.map(batch => batch.last),
+            cold.map((_, index) => index === cold.length - 1),
+          )
+          // The worker holds every blob after the first run: a second identical run re-sends no bytes.
+          const second = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote' })
+          assert.strictEqual(second.result.stdout.trim(), String(fileCount))
+          const warm = (yield* Ref.get(cluster.batches)).slice(cold.length)
+          assert.deepStrictEqual(
+            warm.filter(batch => batch.bytes > 0),
+            [],
+          )
+        }),
+      ),
+    deadline,
+  )
+})

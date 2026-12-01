@@ -140,7 +140,16 @@ export const CoordinatorMessage = Schema.Union([
   }),
   Schema.TaggedStruct('Denied', { reason: Schema.String }),
   Schema.TaggedStruct('Prepare', { requestId: Schema.String, snapshotId: Schema.String, manifest: Schema.Array(FileEntry) }),
-  Schema.TaggedStruct('Blobs', { requestId: Schema.String, snapshotId: Schema.String, blobs: Schema.Array(Blob) }),
+  Schema.TaggedStruct('Blobs', {
+    requestId: Schema.String,
+    snapshotId: Schema.String,
+    blobs: Schema.Array(Blob),
+    /**
+     * False on every batch but the last: the worker stores the blobs and answers Ready without materializing. Absent
+     * means true.
+     */
+    final: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.TaggedStruct('RunShard', { requestId: Schema.String, snapshotId: Schema.String, leaseId: Schema.String, files: Schema.Array(Schema.String) }),
   Schema.TaggedStruct('RunCommand', {
     requestId: Schema.String,

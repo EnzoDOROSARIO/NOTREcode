@@ -120,6 +120,37 @@ export interface CoordinatorOptions {
    * supply its own. Defaults to `@effect/platform-node`'s WebSocket server.
    */
   readonly listen?: (input: ListenInput) => Effect.Effect<SocketServer.SocketServer['Service'], SocketServer.SocketServerError, Scope.Scope>
+  /**
+   * Most blob bytes one `Blobs` frame carries. A cold sync sends several acknowledged batches, so neither side holds its
+   * event loop for a whole workspace and heartbeats and lease checks keep flowing; a single larger file is its own
+   * batch. Default 8 MiB.
+   */
+  readonly blobBatchBytes?: number
+}
+
+/** The default `blobBatchBytes`: eight times under the frame a cold 130 MB sync would otherwise encode in one go. */
+export const defaultBlobBatchBytes = 8 * 1024 * 1024
+
+/**
+ * Groups the hashes a worker still needs into frames of at most `cap` bytes, by the sizes the snapshot's manifest
+ * reports. A file larger than the cap travels alone: splitting one file is a transport question, not a frame plan.
+ */
+const blobBatches = (hashes: ReadonlyArray<string>, sizes: ReadonlyMap<string, number>, cap: number): ReadonlyArray<ReadonlyArray<string>> => {
+  const batches: Array<Array<string>> = []
+  let batch: Array<string> = []
+  let bytes = 0
+  for (const hash of hashes) {
+    const size = sizes.get(hash) ?? 0
+    if (batch.length > 0 && bytes + size > cap) {
+      batches.push(batch)
+      batch = []
+      bytes = 0
+    }
+    batch.push(hash)
+    bytes += size
+  }
+  if (batch.length > 0) batches.push(batch)
+  return batches
 }
 
 const encodeOutbound = Schema.encodeSync(CoordinatorMessageJson)
@@ -350,13 +381,28 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     const session = yield* liveSession(workerId)
     const need = yield* request(session, requestId => ({ _tag: 'Prepare', requestId, snapshotId: snapshot.id, manifest: snapshot.manifest }))
     if (need._tag !== 'Need') return yield* unexpectedReply(session, need)
-    const blobs = yield* Effect.forEach(need.missing, hash => Effect.map(snapshot.readBlob(hash), content => ({ hash, content })), { concurrency: 16 })
-    const ready = yield* request(session, requestId => ({ _tag: 'Blobs', requestId, snapshotId: snapshot.id, blobs }))
-    if (ready._tag !== 'Ready') return yield* unexpectedReply(session, ready)
+    const sizes = new Map(snapshot.manifest.map(entry => [entry.hash, entry.size]))
+    const planned = blobBatches(need.missing, sizes, options.blobBatchBytes ?? defaultBlobBatchBytes)
+    // A worker that holds every blob still has to materialize the snapshot, and the last batch is what tells it to.
+    const batches = planned.length === 0 ? [[]] : planned
+    let blobs = 0
+    let bytes = 0
+    for (const [index, batch] of batches.entries()) {
+      // Read only this batch, then wait for its Ready before the next: the reply is the backpressure, so the encoder
+      // never holds the event loop — nor the lease watcher — for the whole workspace.
+      const sent = yield* Effect.forEach(batch, hash => Effect.map(snapshot.readBlob(hash), content => ({ hash, content })), { concurrency: 4 })
+      const ready = yield* request(session, requestId => {
+        const frame: Extract<CoordinatorMessage, { _tag: 'Blobs' }> = { _tag: 'Blobs', requestId, snapshotId: snapshot.id, blobs: sent }
+        return index === batches.length - 1 ? frame : { ...frame, final: false }
+      })
+      if (ready._tag !== 'Ready') return yield* unexpectedReply(session, ready)
+      blobs += sent.length
+      bytes += sent.reduce((total, blob) => total + blob.content.byteLength, 0)
+    }
     for (const entry of snapshot.manifest) session.cachedBlobs.add(entry.hash)
-    const stats: SyncStats = { workerId, blobs: blobs.length, bytes: blobs.reduce((total, blob) => total + blob.content.byteLength, 0) }
+    const stats: SyncStats = { workerId, blobs, bytes }
     publish({ _tag: 'SnapshotSynced', workerId, snapshotId: snapshot.id, blobs: stats.blobs, bytes: stats.bytes })
-    yield* Effect.annotateCurrentSpan({ blobs: stats.blobs, bytes: stats.bytes })
+    yield* Effect.annotateCurrentSpan({ blobs: stats.blobs, bytes: stats.bytes, batches: batches.length })
     return stats
   })
 
