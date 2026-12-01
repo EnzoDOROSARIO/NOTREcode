@@ -93,7 +93,7 @@
           "diff"
         ],
         "alias": "d",
-        "summary": "Everything that differs from the defaults, grouped by plugin, with its source.",
+        "summary": "Show registered settings that differ from their defaults and pending untrusted settings. For installed plugin config, run mao plugins info <id>; for grants, run mao plugins permissions <id>.",
         "module": "./cli/config",
         "export": "diff",
         "operations": [

@@ -120,6 +120,23 @@ describe('mao config', () => {
   )
 
   /**
+   * `config diff` covers what this installation registers and what a file or the environment sets. A plugin's own
+   * configuration file and the capabilities it was granted are not settings, so its help says where they are read
+   * instead of promising a diff a reader would look for them in. Wrapped output, so the assertions ignore the breaks.
+   */
+  live('config diff help names where installed plugin settings live', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'diff', '--help'] })
+      assert.isTrue(help.success, help.output)
+      const text = help.stdout.replace(/\s+/gu, ' ')
+      assert.include(text, 'registered settings', 'the summary names what is compared')
+      assert.include(text, 'mao plugins info <id>', 'and the command that shows an installed plugin’s own config')
+      assert.include(text, 'mao plugins permissions <id>', 'and the one that shows its grants')
+    }),
+  )
+
+  /**
    * The listing is one line per setting at a fixed 80 columns: a heading row, the key, the effective value and the layer
    * the answer comes from, so a project override is told apart from the default it did not replace. A mistyped key names
    * the one key it probably meant and the command that shows it, with nothing left to fill in by hand.
