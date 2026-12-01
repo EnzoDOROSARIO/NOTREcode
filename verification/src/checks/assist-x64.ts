@@ -39,7 +39,7 @@ export class X64Fallback {
     return { passed: Number(passed ?? 0), failed: Number(failed ?? 0) }
   }
 
-  /** What `node -p 'require("os").arch()'` answered: `x64` is the architecture the claim is about. */
+  /** What `node -p process.arch` answered: `x64` is the architecture the claim is about. */
   static archOf(output: string): string | undefined {
     const arch = output.trim()
     return arch === '' ? undefined : arch
@@ -85,9 +85,9 @@ export const assistX64Fallback: Check = {
 
       const probed = yield* Commands.run({
         command: 'fnm',
-        // `os.arch()`, not the `process` global: the arch is the child's, and this source may not read that global
-        // (packages/transport/test/no-node-imports.test.ts); the two name the same architecture.
-        args: ['exec', '--arch', 'x64', ...fnm, '--', 'node', '-p', 'require("os").arch()'],
+        // `process.arch` is the child's, read by the child: no bare built-in import could name the architecture, and
+        // this source reads no `process` global of its own (packages/transport/test/no-node-imports.test.ts).
+        args: ['exec', '--arch', 'x64', ...fnm, '--', 'node', '-p', 'process.arch'],
         cwd: context.repoRoot,
         timeoutMs: 60_000,
       })

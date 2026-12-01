@@ -7,6 +7,9 @@ import { Effect, FileSystem, Path } from 'effect'
  * decision: prefer an Effect platform service.
  */
 const adapters = [
+  // The conformance test's `bare.ts` fixture: this string *is* the plugin source the rule has to reject, so the bare
+  // specifier is the subject of the test, not an import this process makes.
+  "packages/conformance/test/plugin-checks.test.ts: import('child_process",
   // `enableCompileCache`: the runtime's own V8 compile cache is a Node built-in, and no Effect service compiles a module.
   "packages/host/src/compile-cache.ts: from 'node:module",
   // `Host.networkAddresses` and `Host.totalMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
@@ -18,6 +21,18 @@ const adapters = [
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
   "plugins/codemode/src/sandbox-runner.ts: from 'node:module",
   "plugins/codemode/src/sandbox-runner.ts: from 'node:vm",
+  // The sandbox system test's two escapes: a child program's dynamic `import('fs')` and its static `import net from
+  // 'net'`, each handed to the wrapper as the thing it must refuse.
+  "plugins/codemode/test/sandbox.system.test.ts: import('fs",
+  "plugins/codemode/test/sandbox.system.test.ts: from 'net",
+  // The confinement probe: the `require('net')` / `require('fs')` lines are the program whose OS policy is measured
+  // (dsh-compat, run twice: once under the prefix and once without it).
+  "plugins/dsh-compat/test/policy-linux.system.test.ts: require('net",
+  "plugins/dsh-compat/test/policy-linux.system.test.ts: require('fs",
+  "plugins/dsh-compat/test/policy-linux.system.test.ts: require('net",
+  "plugins/dsh-compat/test/policy-linux.system.test.ts: require('fs",
+  // The worker's `-e` program counts the entries of the workspace it runs in: `require("fs")` is the child's import.
+  'plugins/fleet/test/exec.test.ts: require("fs',
   // The forge PoCs measure the runtime itself, in hand-run scripts with no Effect runtime in the process: GNU time and
   // `/proc` for the paired benchmark, the V8 snapshot API for the snapshot builder, and a CJS script it emits, which
   // reaches its built-ins through `require` (those strings are the emitted program, not this file's own imports).
@@ -72,6 +87,9 @@ const processReaders = [
   // `tooling/test-remote/worker.sh` spawns this child once per shard to build the argv vitest runs under, before any Effect
   // runtime exists: it reads the found tool paths from argv, prints the words NUL-separated and the shard report's note on stderr.
   'tooling/test-remote/worker.ts',
+  // The x64 fallback check hands `node -p process.arch` to the x64 child it spawns: the arch it prints is the child's,
+  // and this source reads no `process` global of its own.
+  'verification/src/checks/assist-x64.ts',
   // A hand-run bus bench takes its event count and `--json` from `argv`, before any Effect runtime exists; every layer it
   // measures runs through Effect services.
   'plugins/events-bus/bench/append-breakdown.ts',
@@ -136,7 +154,8 @@ const processReaders = [
 
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u
 // Static imports and re-exports, dynamic `import()` and `require()`, also inside template strings that become child scripts.
-const nodeSpecifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]node:[\w/]+/gu
+const nodeSpecifier =
+  /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`](?:node:[\w/]+|(?:assert|async_hooks|buffer|child_process|cluster|crypto|dgram|dns|events|fs|http|http2|https|inspector|module|net|os|path|perf_hooks|process|querystring|readline|stream|string_decoder|timers|tls|tty|url|util|v8|vm|worker_threads|zlib)(?:\/[\w]+)?(?=["'`]))/gu
 // `globalThis.process`, or a bare `process.` member only the Node global has (a child-process handle also has `pid`, `kill`, `stdout`, `exitCode`…).
 const processGlobal =
   /\bglobalThis\s*\.\s*process\b|(?<![\w$.])process\s*\.\s*(?:env|argv|execPath|execArgv|platform|arch|versions?|cwd|chdir|exit\b|ppid|on|once|off|addListener|removeListener|listeners|emitWarning|nextTick|hrtime|memoryUsage|uptime|umask|title)\b/u
@@ -205,6 +224,19 @@ describe('node:* imports', () => {
       )
       assert.deepStrictEqual(
         allowed.filter(text => processGlobal.test(text)),
+        [],
+      )
+    })
+
+    it('the import pattern sees a bare built-in, not only a `node:` name', () => {
+      const flagged = [`node -p 'require("os").arch()'`, "import { readFileSync } from 'fs'", "const vm = require('vm')", "await import('node:path')"]
+      const allowed = ["import { readFile } from './fs.ts'", 'process.arch', "from '@maocode/host'"]
+      assert.deepStrictEqual(
+        flagged.filter(text => text.match(nodeSpecifier) === null),
+        [],
+      )
+      assert.deepStrictEqual(
+        allowed.filter(text => text.match(nodeSpecifier) !== null),
         [],
       )
     })
