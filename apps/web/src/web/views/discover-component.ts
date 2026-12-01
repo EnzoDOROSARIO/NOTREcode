@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { DiscoverEntry, decodeProjection } from '@maocode/discover-ui/catalog'
+import { DiscoverEntry } from '@maocode/discover-ui/catalog'
 import { CatalogView } from '@maocode/discover-ui/view'
 import {
   ChangeResult,
@@ -12,7 +12,9 @@ import {
   pluginsEnable,
   pluginsList,
 } from '@maocode/plugin-manager/contracts'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
+import { FetchHttpClient, HttpClient } from 'effect/http'
+import { catalogUrl, readCatalog } from '../catalog-read.ts'
 import { settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { IslandEvents } from '../effect-ui/island.ts'
@@ -42,8 +44,8 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   LoadedSteps: { steps: Schema.Array(OnboardingStepStatus) },
   /** `onboarding.status` refused: the steps' own failure, which leaves the plugin list standing. */
   StepsFailed: { message: Schema.String },
-  /** The page's `catalog.json`, as it read it: decoded here, once, at this boundary. */
-  CatalogAnswered: { json: Schema.String },
+  /** The page's `catalog.json`: the projection its read decoded at the boundary (`catalog-read.ts`). */
+  CatalogAnswered: { entries: Schema.Array(DiscoverEntry) },
   /** The page serves no catalog: why, and the one thing to do about it. */
   CatalogUnreachable: { hint: Schema.String },
   Selected: { id: Schema.String },
@@ -89,34 +91,22 @@ export class LoadSteps extends Command.Service<LoadSteps>()('discover/LoadSteps'
   )
 }
 
-/** Where the shared catalog sits: beside the page that draws it, whatever path the app was served from. */
-const catalogUrl = () => new URL('catalog.json', globalThis.location.href)
-
 /**
- * The catalog the page serves, read once. A page that serves none — a dev session, a build without the docs output —
- * answers with the recovery the panel shows: the catalog is a docs build's output, never something the app invents.
+ * The catalog the page serves, read once (`catalog-read.ts`): the projection decoded at the boundary, or the one step
+ * that writes it. A page that serves none — a dev session, a build without the docs output — answers with the recovery
+ * the panel shows: the catalog is a docs build's output, never something the app invents.
  */
 export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCatalog', { args: {}, success: DiscoverMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(() =>
-      Effect.promise(async (): Promise<DiscoverMessage> => {
-        const url = catalogUrl()
-        const serve = `Serve ${url.pathname} beside the app: \`node --run docs:build\` writes it.`
-        try {
-          const response = await fetch(url)
-          if (!response.ok) return DiscoverMessage.CatalogUnreachable({ hint: `${url.pathname} answered ${response.status}. ${serve}` })
-          const body = await response.text()
-          // A dev server answers an unknown path with the app itself: anything but an object is not the catalog.
-          if (!body.trimStart().startsWith('{'))
-            return DiscoverMessage.CatalogUnreachable({
-              hint: `${url.pathname} answered ${response.status}, not the catalog (a page that serves one answers JSON). ${serve}`,
-            })
-          return DiscoverMessage.CatalogAnswered({ json: body })
-        } catch (cause) {
-          return DiscoverMessage.CatalogUnreachable({ hint: `${url.pathname} could not be read (${String(cause)}). ${serve}` })
-        }
-      }),
-    ),
+    Effect.gen(function* () {
+      const http = yield* HttpClient.HttpClient
+      return () =>
+        readCatalog(catalogUrl()).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+          Effect.map(catalog => DiscoverMessage.CatalogAnswered({ entries: catalog.entries })),
+          Effect.catchTag('CatalogUnreachable', error => Effect.succeed(DiscoverMessage.CatalogUnreachable({ hint: error.hint }))),
+        )
+    }),
   )
 }
 
@@ -162,18 +152,6 @@ const DiscoverModel = Schema.Struct({
   notice: Schema.NullOr(Schema.Struct({ tone: Schema.Literals(['info', 'error']), message: Schema.String })),
   error: Schema.String,
 })
-
-type Model = typeof DiscoverModel.Type
-
-/** What the body the page serves decodes to; a mismatch is a note, never a half-drawn catalog. */
-const catalogOf = (json: string): Pick<Model, 'entries' | 'catalogNote'> => {
-  const parsed = Option.getOrNull(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(json))
-  if (parsed === null)
-    return { entries: null, catalogNote: { message: 'the catalog this page carries is not JSON', hint: 'Rebuild it with `node --run docs:build`.' } }
-  const decoded = decodeProjection(parsed)
-  if ('refusal' in decoded) return { entries: null, catalogNote: decoded.refusal }
-  return { entries: decoded.projection.entries, catalogNote: null }
-}
 
 /** The write's own answer: the files it wrote and the generation it produced. */
 const wroteText = (result: Schema.Schema.Type<typeof ChangeResult>): string =>
@@ -294,7 +272,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
     LoadedPlugins: ($, { plugins }) => $.evolve({ plugins, loaded: true, error: '' }),
     LoadedSteps: ($, { steps }) => $.evolve({ steps, stepsLoaded: true, stepsError: '' }),
     StepsFailed: ($, { message }) => $.evolve({ stepsLoaded: true, stepsError: message }),
-    CatalogAnswered: ($, { json }) => $.evolve({ ...catalogOf(json), catalogRead: true }),
+    CatalogAnswered: ($, { entries }) => $.evolve({ entries, catalogNote: null, catalogRead: true }),
     CatalogUnreachable: ($, { hint }) => $.evolve({ entries: null, catalogNote: { message: 'no catalog in this build', hint }, catalogRead: true }),
     Selected: ($, { id }) => {
       PageUrl.write({ discover: id === '' ? null : id }, 'push')
@@ -338,4 +316,6 @@ export const DiscoverNoDeps = DiscoverDef.make({
 
 /** Discover: its Commands read and write through the page's connection, provided by the island. */
 /** The catalog on Effect UI: its Commands read and toggle through the page's connection. */
-export const component = DiscoverNoDeps.pipe(Component.provide([LoadPlugins.layer, LoadSteps.layer, LoadCatalog.layer, Toggle.layer]))
+export const component = DiscoverNoDeps.pipe(
+  Component.provide([LoadPlugins.layer, LoadSteps.layer, LoadCatalog.layer.pipe(Layer.provide(FetchHttpClient.layer)), Toggle.layer]),
+)

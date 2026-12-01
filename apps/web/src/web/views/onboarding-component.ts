@@ -1,9 +1,11 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { DiscoverEntry, decodeProjection } from '@maocode/discover-ui/catalog'
+import { DiscoverEntry } from '@maocode/discover-ui/catalog'
 import { OnboardingReport, type OnboardingStepStatus, onboardingSkip, onboardingStatus } from '@maocode/plugin-manager/contracts'
-import { Context, Effect, Option, Schema, Stream } from 'effect'
+import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
+import { FetchHttpClient, HttpClient } from 'effect/http'
+import { type CatalogUnreachable, catalogUrl, readCatalog } from '../catalog-read.ts'
 import { classes, inlineError, phoneTargets, settingsNote } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -58,6 +60,8 @@ const OnboardingModel = Schema.Struct({
    * the same projection Discover reads. Empty until the page's `catalog.json` answered, and on a build that serves none.
    */
   features: Schema.Record(Schema.String, DiscoverEntry),
+  /** Why there is no catalog to read: the docs build's own command, in the words of the read that failed. */
+  catalogNote: Schema.String,
   /** Prompt answers by `<plugin>/<step>/<key>`. */
   answers: Schema.Record(Schema.String, Schema.String),
   /** The step whose action runs now (`<plugin>/<step>`). */
@@ -77,7 +81,12 @@ type OnboardingEvents = typeof OnboardingEvents.Type
 
 export const OnboardingMessage = UiSchema.TaggedEnum({
   /** The checklist, and the shared catalog projection's entries by plugin id (empty on a build that serves none). */
-  Loaded: { report: OnboardingReport, features: Schema.optionalKey(Schema.Record(Schema.String, DiscoverEntry)) },
+  Loaded: {
+    report: OnboardingReport,
+    features: Schema.optionalKey(Schema.Record(Schema.String, DiscoverEntry)),
+    /** The catalog read's own hint when it failed: the card keeps its checklist and says how to write the catalog. */
+    catalogNote: Schema.optionalKey(Schema.String),
+  },
   Failed: { message: Schema.String },
   Answered: { key: Schema.String, value: Schema.String },
   Toggled: { key: Schema.String },
@@ -97,39 +106,27 @@ const failed = (error: unknown) => Effect.succeed(OnboardingMessage.Failed({ mes
 type Kernel = Context.Service.Shape<typeof KernelClient>
 
 /**
- * The shared catalog projection, read with the card: a plugin step then says what its plugin does for you, where it
- * lives and how to try it, in the lines Discover shows (`VISION.md` §2.12) — one catalog, never a second list written
- * for the card. It is the docs build's output served beside the app, so a build without one answers with nothing and
- * every step keeps its own hint. It loads with the card's chunk, never with the entry chunk (`bundle-budget.test.ts`).
+ * The shared catalog projection, read with the card (`catalog-read.ts`): a plugin step then says what its plugin does
+ * for you, where it lives and how to try it, in the lines Discover shows (`VISION.md` §2.12) — one catalog, never a
+ * second list written for the card. It loads with the card's chunk, never with the entry chunk
+ * (`bundle-budget.test.ts`), and it reads through the `HttpClient` the card's mount provides.
  */
-const readFeatures = (): Effect.Effect<Readonly<Record<string, DiscoverEntry>>> =>
-  Effect.promise(async () => {
-    const url = new URL('catalog.json', globalThis.location.href)
-    try {
-      const response = await fetch(url)
-      if (!response.ok) return {}
-      const body = await response.text()
-      // A dev server answers an unknown path with the app itself: anything but an object is not the catalog.
-      if (!body.trimStart().startsWith('{')) return {}
-      const parsed = Option.getOrNull(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(body))
-      if (parsed === null) return {}
-      const decoded = decodeProjection(parsed)
-      if ('refusal' in decoded) return {}
-      return Object.fromEntries(decoded.projection.entries.map(entry => [entry.id, entry]))
-    } catch {
-      return {}
-    }
-  })
+const readFeatures = (): Effect.Effect<Readonly<Record<string, DiscoverEntry>>, CatalogUnreachable, HttpClient.HttpClient> =>
+  readCatalog(catalogUrl()).pipe(Effect.map(catalog => Object.fromEntries(catalog.entries.map(entry => [entry.id, entry]))))
 
 /**
  * The whole checklist, and the catalog its steps read: a generation change means a plugin was enabled or configured,
  * which may complete a step. Both reads answer once, so the card never draws a step's details without its plugin's own
- * lines; a catalog that is missing is an empty record, never a failed card.
+ * lines. A catalog a dev server answers with the app's own HTML is a broken docs build, not an empty one: the card keeps
+ * its checklist and says the one command that writes the catalog.
  */
 const readReport = (client: Kernel) =>
-  Effect.all({ report: client.invoke(onboardingStatus, {}), features: readFeatures() }, { concurrency: 'unbounded' }).pipe(
+  Effect.all({ report: client.invoke(onboardingStatus, {}), catalog: readFeatures().pipe(Effect.result) }, { concurrency: 'unbounded' }).pipe(
     Effect.match({
-      onSuccess: ({ report, features }) => OnboardingMessage.Loaded({ report, features }),
+      onSuccess: ({ report, catalog }) =>
+        catalog._tag === 'Success'
+          ? OnboardingMessage.Loaded({ report, features: catalog.success })
+          : OnboardingMessage.Loaded({ report, catalogNote: catalog.failure.hint }),
       onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
     }),
   )
@@ -142,7 +139,8 @@ export class LoadOnboarding extends Command.Service<LoadOnboarding>()('onboardin
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return () => readReport(client)
+      const http = yield* HttpClient.HttpClient
+      return () => readReport(client).pipe(Effect.provideService(HttpClient.HttpClient, http))
     }),
   )
 }
@@ -576,6 +574,7 @@ const view = (h: H, model: Model) => {
         h,
       }) ?? null,
       model.error === '' ? null : h.p.attr('id', 'onboarding-error').attr('role', 'alert').class(inlineError).children(model.error),
+      model.catalogNote === '' ? null : h.p.attr('id', 'onboarding-catalog').class(settingsNote).children(model.catalogNote),
       h.p.attr('id', 'onboarding-shortcut').class(styles.shortcut).children(`Press ${commandKey()}: every action is here`),
     )
 }
@@ -585,6 +584,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
     $.set({
       report: decodeProps($.props).report,
       features: {},
+      catalogNote: '',
       answers: {},
       running: '',
       expanded: '',
@@ -594,7 +594,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
       error: '',
     }).run(LoadOnboarding.make()),
   update: {
-    Loaded: ($, { report, features }) => $.evolve({ report, features: features ?? {}, running: '', error: '' }),
+    Loaded: ($, { report, features, catalogNote }) => $.evolve({ report, features: features ?? {}, catalogNote: catalogNote ?? '', running: '', error: '' }),
     Failed: ($, { message }) => $.evolve({ running: '', error: message }),
     Answered: ($, { key, value }) => $.evolve({ answers: current => ({ ...current, [key]: value }) }),
     Toggled: ($, { key }) => $.evolve({ expanded: () => (openStep($.model) === key ? '-' : key) }),
@@ -627,4 +627,6 @@ export const OnboardingNoDeps = OnboardingDef.make({
 })
 
 /** The card on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Onboarding = OnboardingNoDeps.pipe(Component.provide([LoadOnboarding.layer, RunOnboardingAction.layer, SkipOnboardingStep.layer]))
+export const Onboarding = OnboardingNoDeps.pipe(
+  Component.provide([LoadOnboarding.layer.pipe(Layer.provide(FetchHttpClient.layer)), RunOnboardingAction.layer, SkipOnboardingStep.layer]),
+)

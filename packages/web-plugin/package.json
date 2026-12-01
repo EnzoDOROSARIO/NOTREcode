@@ -12,7 +12,8 @@
     "./design": "./src/design.ts",
     "./button-classes": "./src/button-classes.ts",
     "./module": "./src/module.ts",
-    "./errors": "./src/errors.ts"
+    "./errors": "./src/errors.ts",
+    "./chunk-load": "./src/chunk-load.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

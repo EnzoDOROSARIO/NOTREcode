@@ -11,6 +11,7 @@ import {
   messagesWatch,
   threadsCreate,
 } from '@maocode/threads/contracts'
+import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { css } from '../../design/css.ts'
 import { describeError } from '../../errors.ts'
@@ -38,7 +39,7 @@ const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-c
  */
 
 /** File reading and thumbnails load with their own chunk on first use. */
-const attachmentIo = Effect.promise(() => import('./attachment-io.ts'))
+const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
 
 const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
 
@@ -251,7 +252,7 @@ const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(Picked
   attachmentIo.pipe(
     Effect.flatMap(io => io.readFiles(files)),
     Effect.map(read => ThreadViewMessage.AddedFiles(read)),
-    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: `could not read the file: ${describeError(error.cause)}` }))),
+    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: `could not read the file: ${describeError(error)}` }))),
   ),
 )
 
@@ -364,7 +365,7 @@ class ShareDraft extends Command.Service<ShareDraft>()('ShareDraft', {
     Effect.gen(function* () {
       const client = yield* KernelClient
       return args =>
-        Effect.promise(() => import('@maocode/drafts/contracts')).pipe(
+        loadChunk(() => import('@maocode/drafts/contracts')).pipe(
           Effect.flatMap(({ draftsCreate, maxDraftCharacters }) => {
             const text = { text: args.text.slice(0, maxDraftCharacters) }
             const linked = args.threadId === '' ? text : { ...text, thread: args.threadId }

@@ -117,7 +117,7 @@ describe('Discover panel', () => {
   it.effect('shows installed, available and unknown states, with the catalog prose of a documented plugin', () =>
     Effect.gen(function* () {
       const s = yield* scene()
-      s.resolve(LoadCatalog, DiscoverMessage.CatalogAnswered({ json: JSON.stringify(projection) }))
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogAnswered({ entries: projection.entries }))
         .resolve(
           LoadPlugins,
           DiscoverMessage.LoadedPlugins({

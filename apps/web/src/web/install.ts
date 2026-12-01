@@ -37,14 +37,29 @@ export const installEvents: Stream.Stream<typeof InstallEvent.Type> =
         ),
       )
 
+/** The browser refusing to show its dialog: no user gesture, or the prompt it already used. */
+class InstallPromptFailed extends Schema.TaggedError<InstallPromptFailed>()('InstallPromptFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+// The prompt a browser refuses to show is not one this page can force: the answer is `unavailable`, and the browser's
+// own install affordance stays the way in.
+const promptHint = 'install it from the browser menu (⋯ › Install, or the address bar icon)'
+
 /** Shows the browser's install dialog; the answer is `accepted`, `dismissed`, or `unavailable` after a reload. */
-export const promptInstall = Effect.promise(async () => {
+export const promptInstall: Effect.Effect<string> = Effect.gen(function* () {
   // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: `deferred` is cleared before the prompt resolves
   const event = deferred
   if (event === undefined) return 'unavailable'
   deferred = undefined
-  await event.prompt()
-  return (await event.userChoice).outcome
+  return yield* Effect.tryPromise({
+    try: async (): Promise<string> => {
+      await event.prompt()
+      return (await event.userChoice).outcome
+    },
+    catch: cause => new InstallPromptFailed({ message: `the install dialog did not open (${String(cause)})`, hint: promptHint }),
+  }).pipe(Effect.catchTag('InstallPromptFailed', () => Effect.succeed('unavailable')))
 })
 
 /** Registers the service worker; a page served over plain HTTP from a LAN address is not a secure context and has none. */

@@ -1,4 +1,5 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
+import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -48,7 +49,7 @@ class SaveTheme extends Command.Service<SaveTheme>()('SaveTheme', { args: { them
     Effect.gen(function* () {
       const client = yield* KernelClient
       return ({ theme }: { readonly theme: WebTheme }) =>
-        Effect.promise(() => import('@maocode/config/contracts')).pipe(
+        loadChunk(() => import('@maocode/config/contracts')).pipe(
           Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: themeKey, value: { mode: theme.mode, name: theme.name } })),
           Effect.as(ThemeMessage.Saved({ theme })),
           Effect.catch(error =>
@@ -113,7 +114,7 @@ const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
 
 /** `web.theme` now, and again after every settings change from any client (the CLI, an agent, another page). */
 const installationTheme: Stream.Stream<ThemeMessage, never, KernelClient> = Stream.unwrap(
-  Effect.promise(() => import('@maocode/config/contracts')).pipe(
+  loadChunk(() => import('@maocode/config/contracts')).pipe(
     Effect.flatMap(contracts =>
       KernelClient.use(client => {
         const read = client.invoke(contracts.configGet, { key: themeKey }).pipe(

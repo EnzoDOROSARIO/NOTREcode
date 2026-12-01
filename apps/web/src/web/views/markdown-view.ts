@@ -31,9 +31,23 @@ import { buttonClasses } from '../ui/button-classes.ts'
  * code, tables, safe links and diagrams, drawn as elements and never as `innerHTML`.
  */
 
+/**
+ * `pele`'s renderer or its chunk refusing a diagram: the frame keeps the source it already draws, which is the fallback
+ * `MermaidDocument.diagram` answers `null` for, so the diagram is never a reason to lose the message around it.
+ */
+class DiagramRenderFailed extends Schema.TaggedError<DiagramRenderFailed>()('DiagramRenderFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** The rendered diagram replaces the frame's source once `pele` loads; it never enters the page document itself. */
 export const MermaidDiagram = Mount.make('MarkdownMermaidDiagram', { args: { source: Schema.String } }, (element: Element, { source }) =>
-  Effect.promise(() => MermaidDocument.diagram(source)).pipe(
+  Effect.tryPromise({
+    try: () => MermaidDocument.diagram(source),
+    catch: cause => new DiagramRenderFailed({ message: `the diagram could not be drawn (${String(cause)})`, hint: 'reload the page' }),
+  }).pipe(
+    // A mount has no failure channel: the source the frame already shows is the recovery, and only this tag is caught.
+    Effect.catchTag('DiagramRenderFailed', () => Effect.succeed(null)),
     Effect.tap(html =>
       Effect.sync(() => {
         if (html !== null && element instanceof HTMLIFrameElement) element.srcdoc = html
