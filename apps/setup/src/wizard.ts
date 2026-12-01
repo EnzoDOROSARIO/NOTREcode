@@ -57,13 +57,18 @@ export type WizardAction =
   | { readonly _tag: 'SkipKey' }
   | { readonly _tag: 'Select'; readonly id: string | null }
   | { readonly _tag: 'Detected'; readonly logins: SetupLogins }
+  | { readonly _tag: 'ReviewStarted' }
   | { readonly _tag: 'Reviewed'; readonly preview: SetupPreview }
   | { readonly _tag: 'Applied'; readonly applied: SetupApplied }
   | { readonly _tag: 'SecretSaved'; readonly stored: StoredSecret }
   | { readonly _tag: 'Failed'; readonly failure: SetupFailure }
   | { readonly _tag: 'Back' }
 
-const withSwitches = (state: WizardState, switches: ReadonlyMap<string, boolean>): WizardState => ({ ...state, switches })
+/**
+ * A change to the switches drops the plan that was reviewed: it described the selection as it was then, and applying it
+ * would write something else than what this page now shows.
+ */
+const withSwitches = (state: WizardState, switches: ReadonlyMap<string, boolean>): WizardState => ({ ...state, switches, preview: null })
 
 /** Detected logins no account uses yet: the one number the logins step exists for. */
 const waitingLogins = (state: WizardState): number => state.logins?.pending ?? 0
@@ -118,6 +123,9 @@ const reduce = (state: WizardState, action: WizardAction): WizardState => {
       return { ...state, logins: action.logins }
     case 'Reviewed':
       return { ...state, step: 'review', preview: action.preview, failure: null }
+    case 'ReviewStarted':
+      // The page is asking for a fresh plan: the one it holds is no longer the one Apply would write.
+      return { ...state, preview: null, failure: null }
     case 'Applied':
       return { ...state, step: 'applied', applied: action.applied, failure: null }
     case 'SecretSaved':
@@ -126,7 +134,8 @@ const reduce = (state: WizardState, action: WizardAction): WizardState => {
       return { ...state, failure: action.failure }
     case 'Back': {
       const back = previousOf(state)
-      return back === null ? state : { ...state, step: back, failure: null }
+      // Leaving the review forgets its plan, also when the reader comes back to a step that has one to ask for again.
+      return back === null ? state : { ...state, step: back, preview: null, failure: null }
     }
   }
 }

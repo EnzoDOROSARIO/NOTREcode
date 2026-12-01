@@ -45,6 +45,12 @@ const actions = (node: ViewChild): ReadonlyArray<string> =>
 
 const elements = (node: ViewChild): ReadonlyArray<ViewElement> => (typeof node === 'string' ? [] : [node, ...(node.children ?? []).flatMap(elements)])
 
+/** The Apply button of a page, so a test can read whether a person could press it. */
+const applyControl = (node: ViewChild): ViewElement | undefined => elements(node).find(element => element.attributes?.['data-action'] === 'apply')
+
+/** True when that button refuses the click, which is what `disabled` says on the element the painter gets. */
+const applyDisabled = (node: ViewChild): boolean => applyControl(node)?.attributes?.disabled !== undefined
+
 /** Every list row as one line, so a test reads a change the way a person does. */
 const rows = (node: ViewChild): ReadonlyArray<string> =>
   elements(node)
@@ -165,6 +171,34 @@ describe('the setup flow', () => {
     expect(rows(page)).toContain('advisor.enabled: off → on (live)')
     expect(texts(page).join(' ')).toContain('Wrote 1 change; a running runtime applies them now.')
     expect(looseJson(page)).toEqual([])
+  })
+
+  it('never offers apply for the plan a previous selection made', () => {
+    const reviewed = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Reviewed', preview: { planId: 'plan-1', preview: answer(false) } })
+    expect(applyDisabled(SetupFlow.render(reviewed, data()))).toBe(false)
+    // The reader steps back to the picker, changes a switch, and comes back to the review: the plan they reviewed then
+    // no longer describes what this page would write.
+    const returned = SetupFlow.reduce(
+      SetupFlow.reduce(
+        SetupFlow.reduce(SetupFlow.reduce(SetupFlow.reduce(reviewed, { _tag: 'Back' }), { _tag: 'Back' }), { _tag: 'Toggle', id: 'backlog', enabled: false }),
+        { _tag: 'AskKey' },
+      ),
+      { _tag: 'SkipKey' },
+    )
+    expect(returned.step).toBe('review')
+    expect(returned.preview).toBeNull()
+    expect(applyDisabled(SetupFlow.render(returned, data()))).toBe(true)
+    // A fresh review of the switches as they are now is what makes Apply pressable again.
+    const fresh = SetupFlow.reduce(returned, { _tag: 'Reviewed', preview: { planId: 'plan-2', preview: answer(false) } })
+    expect(applyDisabled(SetupFlow.render(fresh, data()))).toBe(false)
+  })
+
+  it('drops an already reviewed plan as soon as another review starts', () => {
+    const reviewed = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Reviewed', preview: { planId: 'plan-1', preview: { changes: 1 } } })
+    const restarted = SetupFlow.reduce(reviewed, { _tag: 'ReviewStarted' })
+    expect(restarted.step).toBe('review')
+    expect(restarted.preview).toBeNull()
+    expect(applyDisabled(SetupFlow.render(restarted, data()))).toBe(true)
   })
 
   it('offers a detected login as one plain click', () => {

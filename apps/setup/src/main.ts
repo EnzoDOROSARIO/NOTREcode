@@ -22,7 +22,23 @@ const draw = () => {
   if (host instanceof HTMLElement) Paint.mount(document, host, SetupFlow.render(state, data))
 }
 
+/**
+ * Which review launch is current: bumped whenever the selection or the step a plan was asked for changes, so an answer
+ * that comes back after that is dropped instead of becoming a plan nobody reviewed.
+ */
+let reviewTicket = 0
+
+/** The actions that make a preview ask-again: a switch change, a step back, or a review that is starting. */
+const invalidatesPreview = (action: WizardAction): boolean =>
+  action._tag === 'ReviewStarted' ||
+  action._tag === 'Back' ||
+  action._tag === 'Seed' ||
+  action._tag === 'Toggle' ||
+  action._tag === 'AllOn' ||
+  action._tag === 'Defaults'
+
 const dispatch = (action: WizardAction) => {
+  if (invalidatesPreview(action)) reviewTicket += 1
   state = SetupFlow.reduce(state, action)
   draw()
 }
@@ -48,11 +64,18 @@ const loadCatalog = async (): Promise<{ readonly entries: ReadonlyArray<Discover
   return { entries: decoded.projection.entries, missing: false }
 }
 
-/** Review the change the current switches make: one plan, shown before anything is written. */
+/**
+ * Review the change the current switches make: one plan, shown before anything is written. The launch takes a ticket and
+ * the step it started from; an answer that returns after either moved describes a review the reader has left behind, so
+ * it is dropped rather than offered to Apply.
+ */
 const review = async () => {
   const client = clientOf()
   if (client === null) return
+  dispatch({ _tag: 'ReviewStarted' })
+  const launch = { ticket: reviewTicket, step: state.step }
   const outcome = await run(client.review({ target: 'installation', document: SetupFlow.documentFor(data.catalog, state.switches, new Date().toISOString()) }))
+  if (launch.ticket !== reviewTicket || launch.step !== state.step) return
   if (outcome.ok) dispatch({ _tag: 'Reviewed', preview: outcome.value })
   else dispatch({ _tag: 'Failed', failure: outcome.failure })
 }
