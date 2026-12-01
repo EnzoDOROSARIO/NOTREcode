@@ -422,8 +422,11 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const gcIntervalMs = options.cache?.gcIntervalMs ?? defaultWorkerCacheGcIntervalMs
   // A pass that fails leaves the cache as it was and the session serving frames: the next tick tries again.
   if (gcIntervalMs > 0) yield* Effect.forkScoped(cachePass().pipe(Effect.ignore, Effect.repeat(Schedule.spaced(gcIntervalMs))))
-
-  /** One `RunStream` program: streams its output, then answers its exit, or sends `Failed` and answers nothing. */
+  /**
+   * One `RunStream` program: streams its output, then answers its exit, or sends `Failed` and answers nothing. An opt-in
+   * `setup` program runs once in the same snapshot first, with the same environment and timeout: a snapshot carries no
+   * `node_modules`, so a turn that needs its dependencies installs them here.
+   */
   const streamProgram = (
     message: Extract<CoordinatorMessage, { _tag: 'RunStream' }>,
   ): Effect.Effect<
@@ -439,48 +442,81 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         return undefined
       }
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const spawned = yield* Effect.result(
-        spawner.spawn(
-          ChildProcess.make(message.binary, message.args, {
-            cwd: directory,
-            // PWD too: a program that reads it instead of its own cwd (opencode does) would otherwise start in the
-            // worker's own directory, not in the snapshot this run was materialized into.
-            env: { ...Object.fromEntries(Object.entries(message.env).map(([name, value]) => [name, value ?? undefined])), PWD: directory },
-            extendEnv: true,
-            stdin: message.stdin === null ? 'ignore' : 'pipe',
-            stdout: 'pipe',
-            stderr: 'pipe',
-            forceKillAfter: '1 second',
-          }),
-        ),
-      )
-      if (spawned._tag === 'Failure') {
-        yield* send({ _tag: 'Failed', requestId, message: `could not start ${message.binary}: ${spawned.failure.message}` })
-        return undefined
-      }
-      const handle = spawned.success
       const forward = (stream: Stream.Stream<Uint8Array, unknown>, name: 'stdout' | 'stderr') =>
         stream.pipe(
           Stream.decodeText(),
           Stream.runForEach(text => send({ _tag: 'Output', requestId, stream: name, text })),
           Effect.ignore,
         )
-      // Writing stdin and draining both pipes concurrently: a program that writes before it reads must not fill a pipe.
-      const finished = Effect.all(
-        [
-          Effect.result(handle.exitCode),
-          forward(handle.stdout, 'stdout'),
-          forward(handle.stderr, 'stderr'),
-          message.stdin === null ? Effect.void : Stream.run(Stream.make(new TextEncoder().encode(message.stdin)), handle.stdin).pipe(Effect.ignore),
-        ],
-        { concurrency: 'unbounded' },
-      )
-      const completed =
-        message.timeoutMs === undefined ? Option.some(yield* finished) : yield* Effect.timeoutOption(finished, Duration.millis(message.timeoutMs))
-      const outcome = Option.match(completed, {
-        onNone: () => ({ exitCode: null, timedOut: true }),
-        onSome: ([exited]) => ({ exitCode: exited._tag === 'Success' ? Number(exited.success) : null, timedOut: false }),
-      })
+      /**
+       * One program in this snapshot: its output forwarded under `stdoutAs`, then its exit. Writing stdin and draining
+       * both pipes concurrently keeps a program that writes before it reads from filling a pipe.
+       */
+      const runOne = (binary: string, args: ReadonlyArray<string>, stdin: string | null, stdoutAs: 'stdout' | 'stderr') =>
+        Effect.gen(function* () {
+          const spawned = yield* Effect.result(
+            spawner.spawn(
+              ChildProcess.make(binary, args, {
+                cwd: directory,
+                // PWD too: a program that reads it instead of its own cwd (opencode does) would otherwise start in the
+                // worker's own directory, not in the snapshot this run was materialized into.
+                env: { ...Object.fromEntries(Object.entries(message.env).map(([name, value]) => [name, value ?? undefined])), PWD: directory },
+                extendEnv: true,
+                stdin: stdin === null ? 'ignore' : 'pipe',
+                stdout: 'pipe',
+                stderr: 'pipe',
+                forceKillAfter: '1 second',
+              }),
+            ),
+          )
+          if (spawned._tag === 'Failure') return { started: false as const, why: spawned.failure.message }
+          const handle = spawned.success
+          const finished = Effect.all(
+            [
+              Effect.result(handle.exitCode),
+              forward(handle.stdout, stdoutAs),
+              forward(handle.stderr, 'stderr'),
+              stdin === null ? Effect.void : Stream.run(Stream.make(new TextEncoder().encode(stdin)), handle.stdin).pipe(Effect.ignore),
+            ],
+            { concurrency: 'unbounded' },
+          )
+          const completed =
+            message.timeoutMs === undefined ? Option.some(yield* finished) : yield* Effect.timeoutOption(finished, Duration.millis(message.timeoutMs))
+          return {
+            started: true as const,
+            ...Option.match(completed, {
+              onNone: () => ({ exitCode: null, timedOut: true }),
+              onSome: ([exited]) => ({ exitCode: exited._tag === 'Success' ? Number(exited.success) : null, timedOut: false }),
+            }),
+          }
+        })
+      const setup = message.setup
+      if (setup !== undefined && setup.length > 0) {
+        const [head, ...rest] = setup
+        if (head !== undefined) {
+          const argv = setup.join(' ')
+          // Its stdout is stderr too: it installs dependencies, it does not answer the turn.
+          const ran = yield* runOne(head, rest, null, 'stderr')
+          if (!ran.started) {
+            yield* send({ _tag: 'Failed', requestId, message: `could not start setup ${argv}: ${ran.why}` })
+            return undefined
+          }
+          if (ran.timedOut) {
+            yield* send({ _tag: 'Failed', requestId, message: `setup ${argv} was killed after ${message.timeoutMs ?? 0}ms` })
+            return undefined
+          }
+          if (ran.exitCode !== 0) {
+            yield* send({ _tag: 'Failed', requestId, message: `setup ${argv} exited ${ran.exitCode ?? 'a signal'}` })
+            return undefined
+          }
+        }
+      }
+      const program = yield* runOne(message.binary, message.args, message.stdin, 'stdout')
+      if (!program.started) {
+        yield* send({ _tag: 'Failed', requestId, message: `could not start ${message.binary}: ${program.why}` })
+        return undefined
+      }
+      const outcome = { exitCode: program.exitCode, timedOut: program.timedOut }
       // The program's edits go back before its exit, while the run directory still exists here. A program the timeout
       // killed may still be writing, so only a run that ended on its own reports what it changed.
       if (!outcome.timedOut) yield* reportChanges(message.snapshotId, requestId, path.join(runDirectory, message.snapshotId))

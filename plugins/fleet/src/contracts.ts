@@ -325,6 +325,10 @@ export const FleetExecInput = Schema.Struct({
   workerId: Schema.String.annotate({ description: 'The connected worker to run on. Unknown or disconnected ids fail instead of falling back here.' }),
   binary: Schema.String.annotate({ description: 'The program to run, resolved by the worker (no shell).' }),
   args: Schema.Array(Schema.String).annotate({ description: 'Arguments passed verbatim; the program sees them without shell interpretation.' }),
+  setup: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)).annotate({
+    description:
+      'A program and its arguments run once in the snapshot before binary, under the same timeout (pnpm install --frozen-lockfile --prefer-offline). Its output arrives as Stderr; a non-zero exit fails the stream and the program never starts.',
+  }),
   env: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.NullOr(Schema.String)).annotate({
       description: 'Environment to add or override, on top of the worker process environment; `null` removes an inherited name.',

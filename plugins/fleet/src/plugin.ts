@@ -537,6 +537,8 @@ export const fleetPlugin = (options: FleetOptions) =>
                 snapshotId: snapshot.id,
                 binary: input.binary,
                 args: input.args,
+                // Absent stays absent: a worker from before `setup` would ignore it, and a null array is not a program.
+                setup: input.setup,
                 env: input.env ?? {},
                 stdin: input.stdin ?? null,
                 cwd,

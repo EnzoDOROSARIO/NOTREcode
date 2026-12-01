@@ -199,6 +199,8 @@ export const CoordinatorMessage = Schema.Union([
     snapshotId: Schema.String,
     binary: Schema.String,
     args: Schema.Array(Schema.String),
+    /** A program run once in the same snapshot first (`fleet.exec` `setup`): its output is stderr, its failure ends the run. */
+    setup: Schema.optionalKey(Schema.Array(Schema.String)),
     /** `null` removes an inherited name; a value overrides it. The rest of the environment is inherited. */
     env: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
     stdin: Schema.NullOr(Schema.String),

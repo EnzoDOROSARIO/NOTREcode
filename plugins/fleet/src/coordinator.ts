@@ -543,6 +543,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readonly snapshotId: string
     readonly binary: string
     readonly args: ReadonlyArray<string>
+    readonly setup?: ReadonlyArray<string> | undefined
     readonly env: Readonly<Record<string, string | null>>
     readonly stdin: string | null
     readonly cwd: string
@@ -556,7 +557,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const requestId = yield* random.uuidV4()
         const queue = yield* Queue.unbounded<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>()
         session.streams.set(requestId, queue)
-        yield* session.connection.send({
+        const frame: CoordinatorMessage = {
           _tag: 'RunStream',
           requestId,
           snapshotId: input.snapshotId,
@@ -566,7 +567,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
           stdin: input.stdin,
           cwd: input.cwd,
           timeoutMs: input.timeoutMs,
-        })
+        }
+        yield* session.connection.send(input.setup === undefined ? frame : { ...frame, setup: [...input.setup] })
         const finished = yield* Ref.make(false)
         const watcher = yield* Effect.forkDetach(watchLease(session).pipe(Effect.catch(error => Queue.failCause(queue, Cause.fail(error)))))
         return Stream.fromQueue(queue).pipe(
