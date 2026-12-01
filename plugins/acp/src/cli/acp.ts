@@ -22,6 +22,12 @@ const flags = Schema.Struct({
 })
 type Flags = typeof flags.Type
 
+/** The ACP server package is not installed: the command names how to get it rather than a bare import failure. */
+class AcpUnavailable extends Schema.TaggedError<AcpUnavailable>()('AcpUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /**
  * `mao acp`: the harness as an Agent Client Protocol agent on stdin/stdout. Zed, Cursor and Goose start it as a custom
  * agent (`command: "mao", args: ["acp"]`); each ACP session is a maocode thread and each prompt is a normal turn. Every
@@ -39,7 +45,15 @@ export const serve = defineCliCommand({
   run: ({ flags }) =>
     Effect.flatMap(cliKernel, services =>
       Effect.flatMap(
-        Effect.promise(() => import('@maocode/acp')),
+        // The ACP server is its own package: an installation that is missing it fails here, in this command's words.
+        Effect.tryPromise({
+          try: () => import('@maocode/acp'),
+          catch: cause =>
+            new AcpUnavailable({
+              message: `the ACP server could not be loaded: ${cause instanceof Error ? cause.message : String(cause)}`,
+              hint: 'Reinstall maocode so `@maocode/acp` is there (`pnpm install` in a checkout, or re-download the release), then run `mao acp` again.',
+            }),
+        }),
         acp => acp.serveStdio(serveOptions(services, flags)),
       ),
     ),

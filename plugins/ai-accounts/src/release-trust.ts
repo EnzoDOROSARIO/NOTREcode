@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Path, PlatformError } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type ReleaseTrust, ReleaseTrustUnavailable } from './release-trust-contract.ts'
 import { boundedText } from './version-registry.ts'
@@ -25,10 +26,13 @@ const defaultReleaseTrust: ReleaseTrustSettings = {
   refPrefix: 'refs/tags/cli-v',
 }
 
-const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-
+/**
+ * The artifact's SHA-256 as lowercase hex, through the `Digest` service. The layer is built here for now: the plugin's
+ * setup builds its crypto once for provisioning and this path has no handle on it yet, and Q1 moves `Digest` into the
+ * runtime so one build serves every plugin.
+ */
 const sha256 = (bytes: Uint8Array) =>
-  Effect.promise(() => globalThis.crypto.subtle.digest('SHA-256', Uint8Array.from(bytes))).pipe(Effect.map(raw => hex(new Uint8Array(raw))))
+  Effect.flatMap(Digest.Digest, digest => digest.digestHex(Digest.sha256, Uint8Array.from(bytes))).pipe(Effect.provide(Digest.layerWebCrypto))
 
 /** Installer output a person reads: bounded, and never a credential a tool may have printed. */
 const redact = (text: string) => text.replace(/(?:token|password|secret)\s*[=:]\s*\S+/giu, '$1 [redacted]').slice(0, 300)

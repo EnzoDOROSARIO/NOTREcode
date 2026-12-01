@@ -69,7 +69,7 @@ export interface PushDeviceShape {
   /** Subscribes this device with the server's VAPID key (base64url) and answers what `push.subscribe` takes. */
   readonly subscribe: (publicKey: string) => Effect.Effect<DeviceSubscription, PushDeviceFailure>
   /** Drops this device's subscription, if the browser has one. */
-  readonly unsubscribe: Effect.Effect<void>
+  readonly unsubscribe: Effect.Effect<void, PushDeviceFailure>
 }
 
 export class PushDevice extends Context.Service<PushDevice, PushDeviceShape>()('inbox/ui/PushDevice') {}
@@ -295,11 +295,18 @@ export class PagePush {
                       hint: 'Allow notifications for this site, then turn push on again; a browser in private mode cannot subscribe.',
                     }),
             }),
-      unsubscribe: Effect.promise(async () => {
-        if (serviceWorker === undefined) return
-        const registration = await serviceWorker.ready
-        const subscription = await registration.pushManager.getSubscription()
-        if (subscription !== null) await subscription.unsubscribe()
+      unsubscribe: Effect.tryPromise({
+        try: async () => {
+          if (serviceWorker === undefined) return
+          const registration = await serviceWorker.ready
+          const subscription = await registration.pushManager.getSubscription()
+          if (subscription !== null) await subscription.unsubscribe()
+        },
+        catch: error =>
+          new PushDeviceFailure({
+            message: `the browser did not drop this device’s subscription: ${error instanceof Error ? error.message : String(error)}`,
+            hint: 'Turn notifications off for this site in the browser, then turn push off here again; `push list` shows the row until it is removed.',
+          }),
       }),
     }
   }

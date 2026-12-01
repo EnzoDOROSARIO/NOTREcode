@@ -93,7 +93,17 @@ export const parseComposition = (options: { readonly text: string; readonly file
   Effect.gen(function* () {
     const yaml = /\.ya?ml$/iu.test(options.file)
     // The YAML parser loads only for a `.yaml` composition, never at boot (plans/03-harness.md "Performance budgets").
-    const parseYaml = yaml ? (yield* Effect.promise(() => import('yaml'))).parse : undefined
+    // Its import is a rejected promise when the package is missing from the installation, which is this file's error.
+    const parseYaml = yaml
+      ? (yield* Effect.tryPromise({
+          try: () => import('yaml'),
+          catch: cause =>
+            new CompositionFormatError({
+              message: `${options.file} needs the YAML parser, which this installation cannot evaluate: ${cause instanceof Error ? cause.message : String(cause)}`,
+              hint: 'Rewrite the composition as JSON (`.json`), or reinstall the maocode packages (`pnpm install`) so `yaml` is there.',
+            }),
+        })).parse
+      : undefined
     // The parser's value is JSON-shaped; `decodeDocument` is what turns it into a `CompositionDocument`, or says why not.
     const raw = yield* Effect.try({
       try: (): typeof Schema.Json.Type => (parseYaml === undefined ? decodeJsonText(options.text) : decodeJsonValue(parseYaml(options.text))),

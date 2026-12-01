@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import { DshCompatError } from './contracts.ts'
 import { DshNaming } from './naming.ts'
 import { DshProfile } from './profile.ts'
@@ -54,7 +55,13 @@ const exportPath = (exports: typeof Exports.Type | undefined, key: string): stri
   return typeof target === 'string' ? target : undefined
 }
 
-const hex = (buffer: ArrayBuffer) => Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, '0')).join('')
+/**
+ * SHA-256 of `bytes` as lowercase hex through the `Digest` service, the one hashing contract every runtime has. The layer
+ * is built here for now: the plugin's setup (`plugin.ts`) does not carry `Digest` yet, and Q1 moves it into the runtime so
+ * one build serves every plugin.
+ */
+const sha256Hex = (bytes: Uint8Array) =>
+  Effect.flatMap(Digest.Digest, digest => digest.digestHex(Digest.sha256, bytes)).pipe(Effect.provide(Digest.layerWebCrypto))
 
 const failed = (message: string, hint: string) => new DshCompatError({ message, hint })
 
@@ -95,7 +102,7 @@ const read = Effect.fn('dsh package read')(function* (directory: string) {
     onNone: () => Effect.succeed(new Uint8Array()),
     onSome: file => fs.readFile(file).pipe(Effect.orElseSucceed(() => new Uint8Array())),
   })
-  const hash = hex(yield* Effect.promise(() => globalThis.crypto.subtle.digest('SHA-256', Uint8Array.from(bytes))))
+  const hash = yield* sha256Hex(Uint8Array.from(bytes))
   return {
     root,
     name: manifest.name,

@@ -153,7 +153,15 @@ const carrierOf = (options: {
 export const makeIrohCarrier = (options: IrohCarrierOptions = {}): IrohCarriers => {
   const settings = { relays: relaySettingOf(options.settings ?? {}), bindAddr: bindAddressOf(options.settings ?? {}) }
   const load = options.load ?? loadIroh
-  const binding = Effect.promise(load)
+  /** The binding, or `IrohUnavailable`: a prebuild that throws while loading means this platform has none either. */
+  const binding = Effect.tryPromise({
+    try: load,
+    catch: cause =>
+      new IrohUnavailable({
+        message: `iroh's binding threw while loading on this platform: ${describe(cause)}`,
+        hint: unavailable.hint,
+      }),
+  })
   const required = Effect.gen(function* () {
     const iroh = yield* binding
     if (iroh === undefined) return yield* unavailable
@@ -162,7 +170,10 @@ export const makeIrohCarrier = (options: IrohCarrierOptions = {}): IrohCarriers 
 
   return {
     settings,
-    available: Effect.map(binding, iroh => iroh !== undefined),
+    available: binding.pipe(
+      Effect.map(iroh => iroh !== undefined),
+      Effect.catchTag('IrohUnavailable', () => Effect.succeed(false)),
+    ),
     listen: input =>
       Effect.gen(function* () {
         const iroh = yield* required

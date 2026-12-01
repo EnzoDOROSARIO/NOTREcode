@@ -12,6 +12,8 @@ const describe = (cause: unknown) => (cause instanceof Error ? cause.message : S
 
 const bindHint = 'Check `plugins.builtin.carrier-iroh.config`, then retry; until the endpoint binds, the path ladder falls back to LAN direct and the relay.'
 
+const closeHint = 'Retry the connection; the path ladder falls back to LAN direct and the relay.'
+
 /** A wildcard bind is not an address a peer can dial: `0.0.0.0` and `[::]` reach nothing, and dialing both would pair a second connection whose bi-stream the listener never accepts. */
 const unspecified = (address: string): boolean => {
   const host = address.startsWith('[') ? address.slice(1, address.indexOf(']')) : address.slice(0, address.lastIndexOf(':'))
@@ -53,7 +55,11 @@ export const IrohEndpoints = {
         },
         catch: cause => new IrohCarrierFailed({ message: `iroh could not bind an endpoint: ${describe(cause)}`, hint: bindHint }),
       }),
-      endpoint => Effect.promise(() => endpoint.close()),
+      endpoint =>
+        Effect.tryPromise({
+          try: () => endpoint.close(),
+          catch: cause => new IrohCarrierFailed({ message: `iroh could not close its endpoint: ${describe(cause)}`, hint: closeHint }),
+        }).pipe(Effect.ignore({ log: 'Warn', message: 'the iroh endpoint could not be closed; its socket closes with the process' })),
     ).pipe(Effect.map(endpoint => ({ endpoint, settings })))
   },
 
