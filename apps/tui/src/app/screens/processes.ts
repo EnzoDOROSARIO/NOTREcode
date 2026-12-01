@@ -23,6 +23,15 @@ const RowKey = Schema.Struct({ name: Schema.String, command: Schema.String, cwd:
 /** How a status reads at a glance: a filled dot runs, a hollow one ended, a cross failed. */
 const glyphs = { running: '●', failed: '✗', stopped: '■', orphaned: '◌', exited: '○' } satisfies Record<Schema.Schema.Type<typeof Process>['status'], string>
 
+/** A process that printed nothing says which empty the log is: it has not written yet, or it ended without a line. */
+const silent = {
+  running: 'No output yet.',
+  exited: 'Exited without output.',
+  failed: 'Failed without output.',
+  stopped: 'Stopped without output.',
+  orphaned: 'Orphaned without output.',
+} satisfies Record<Schema.Schema.Type<typeof Process>['status'], string>
+
 /** One read of a log, then another every second while it stays open: the last 200 lines and how to keep following them. */
 const logsText = (output: Schema.Json): string => {
   const logs = ScreenSpecs.decode(Logs, output)
@@ -30,7 +39,7 @@ const logsText = (output: Schema.Json): string => {
   return [
     `${logs.process.name} · ${logs.process.status}${pid} · ${logs.truncated ? 'the last lines of the log' : 'the log'}${logs.process.note === null ? '' : ` · ${logs.process.note}`}`,
     '',
-    ...logs.text.split('\n'),
+    ...(logs.text === '' ? [silent[logs.process.status]] : logs.text.split('\n')),
   ].join('\n')
 }
 
