@@ -736,7 +736,7 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
 })
 
 /**
- * A plugin whose exposure renders through another operation: the `Formatter` spec (`plugins/mcp/src/render.ts`) end to
+ * A plugin whose exposure renders through another operation: the `Formatter` spec (`packages/runtime-contracts/src/render.ts`) end to
  * end. A template cannot say everything a person wants to read, so the entry names an operation instead: the channels
  * call it with `{ operation, input, output }` and print what it answers.
  */

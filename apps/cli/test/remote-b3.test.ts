@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { type CliResult, scratch, type Scratch } from './harness.ts'
 import { mao, parityRecorder, remoteParity } from './parity.ts'
 
@@ -76,8 +76,9 @@ const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.FileSyst
     // aligned block, whose padding moves with the terminal.
     const pending = yield* mao(dirs, ['review', 'list', '--json'])
     assert.isTrue(pending.success, pending.output)
-    // SAFETY: `review list --json` prints `reviews.list`'s own `ReviewSummary[]`.
-    const reviewThread = (JSON.parse(pending.stdout) as ReadonlyArray<{ threadId: string }>).at(-1)?.threadId ?? ''
+    // `review list --json` prints `reviews.list`'s own `ReviewSummary[]`: decoded, not asserted into a shape.
+    const reviewThread =
+      Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ threadId: Schema.String }))))(pending.stdout).at(-1)?.threadId ?? ''
     assert.notStrictEqual(reviewThread, '', 'the thread the `--thread` cases read')
     const envelope = yield* mao(dirs, ['envelopes', 'create', '--thread', thread, '--op', 'fs.write', '--path', 'src/**', '--max-calls', '3'])
     assert.isTrue(envelope.success, envelope.output)

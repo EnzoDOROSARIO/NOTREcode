@@ -132,21 +132,29 @@ describe('the REPL prompt does not wait for the runtime', () => {
   )
 
   live(
-    'a REPL left at its first prompt logs the prompt and starts no boot',
+    'a REPL left at its first prompt starts the boot only after the prompt shows',
     dirs =>
       Effect.gen(function* () {
         const log = yield* Ref.make<ReadonlyArray<string>>([])
         const booted = yield* Deferred.make<ReplCalls, CliFailure>()
+        // `commands/repl.ts` passes `onPromptShown: repl.start`: the boot runs behind the first prompt, once, right after
+        // that prompt is written. The log is the order a person can type at the prompt before anything is parsed.
+        const start = Effect.asVoid(
+          Effect.andThen(
+            Ref.update(log, current => [...current, 'start']),
+            Deferred.succeed(booted, recordedCalls(log)),
+          ),
+        )
         const loop = replLoop({
-          calls: pendingCalls(booted, Effect.void),
+          calls: pendingCalls(booted, start),
           home: dirs.home,
           project: dirs.project,
           options: { agent: undefined, model: undefined, thread: undefined, continueLast: false, resumePick: false, initialPrompt: undefined },
           slashFallback: () => Effect.void,
-          onPromptShown: Ref.update(log, current => [...current, 'prompt']),
+          onPromptShown: Ref.update(log, current => [...current, 'prompt']).pipe(Effect.andThen(start)),
         })
         yield* loop.pipe(Effect.provide(yield* environment(['/exit'])))
-        assert.deepStrictEqual(yield* Ref.get(log), ['prompt'])
+        assert.deepStrictEqual(yield* Ref.get(log), ['prompt', 'start'])
       }),
     20_000,
   )
