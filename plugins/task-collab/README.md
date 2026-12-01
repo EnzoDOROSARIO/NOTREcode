@@ -16,11 +16,15 @@ branch, never a task concept of its own.
 | `tasks.publish`    | mutation | `{ item, pool?, verification, maxContributors?, notify? }`: the item becomes a task; the task takes the item's backlog claim (as `task:<id>`). `notify` sends each pool agent a message (`agents.send`). |
 | `tasks.list`       | query    | `{ state? }`: tasks with live counts (active contributors, contributions, last verification).                                                                                                            |
 | `tasks.get`        | query    | `{ task }`: contributors, contributions, verifications, each with its receipt re-verified.                                                                                                               |
-| `tasks.claim`      | mutation | `{ task, leaseMinutes? }`: join as a contributor (a lease; claiming again renews). Refused `notInPool` or `full` (do not retry).                                                                         |
+| `tasks.claim`      | mutation | `{ task, leaseMinutes? }`: join as a contributor (a lease; claiming again renews). Refused `notInPool`, `blocked` or `full` (do not retry).                                                              |
 | `tasks.contribute` | mutation | `{ task, summary, ref? }`: needs an active claim; returns the contribution and its signed receipt.                                                                                                       |
 | `tasks.verify`     | mutation | `{ task }`: runs the verification over the contributions. Pass → `completed`, a backlog comment, the item to its review column, the claim released. Fail → stays `open` with the output.                 |
 | `tasks.receipts`   | query    | `{ task }`: every receipt with `verified` re-checked.                                                                                                                                                    |
 | `tasks.cancel`     | mutation | `{ task, confirm: true }`: withdraw an open task and release the item; contributions and receipts stay. Destructive.                                                                                     |
+
+`tasks.claim` also refuses `blocked` while the task's backlog item waits on an open blocker (`backlog.ready`): the
+message names those items (`b:<id>`), and the same claim works once they are done. The task's own claim on its item
+(`task:<id>`) is expected and never refuses.
 
 `doneWhen`: `review` (default) or `verified` (opt-in, people only, like backlog's `doneWhen: integrated`): a pass moves
 the item straight to done, for the person who published the task (the backlog's done rule asks for a person; that person

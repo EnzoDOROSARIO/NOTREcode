@@ -110,7 +110,7 @@ export type TaskDetail = typeof TaskDetail.Type
 export class TaskNotFound extends Schema.TaggedError<TaskNotFound>()('TaskNotFound', { id: Schema.String, hint: Schema.String }) {}
 
 export class TaskRefused extends Schema.TaggedError<TaskRefused>()('TaskRefused', {
-  reason: Schema.Literals(['notInPool', 'full', 'notClaimed', 'notOpen', 'noContributions', 'alreadyPublished', 'notAPerson']),
+  reason: Schema.Literals(['notInPool', 'full', 'blocked', 'notClaimed', 'notOpen', 'noContributions', 'alreadyPublished', 'notAPerson']),
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -162,7 +162,7 @@ export const tasksGet = defineOperation({
 export const tasksClaim = defineOperation({
   id: 'tasks.claim',
   kind: 'mutation',
-  description: `Joins an open task as a contributor for \`leaseMinutes\` (default 120); claiming again renews it. Refused when you are not in its pool or it already has its maximum of active contributors: pick other work then. ${userAsked}`,
+  description: `Joins an open task as a contributor for \`leaseMinutes\` (default 120); claiming again renews it. Refused when you are not in its pool, when its backlog item waits on an open blocker (backlog.ready), or when it already has its maximum of active contributors: pick other work then. ${userAsked}`,
   input: Schema.Struct({ task: TaskRef, leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))) }),
   output: Contributor,
   error: TaskError,

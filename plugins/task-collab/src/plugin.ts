@@ -1,5 +1,5 @@
 import { agentRun } from '@maocode/agent-loop/contracts'
-import { backlogClaim, backlogComment, backlogDone, backlogGet, backlogList, backlogMove, backlogRelease } from '@maocode/backlog/contracts'
+import { backlogClaim, backlogComment, backlogDone, backlogGet, backlogList, backlogMove, backlogReady, backlogRelease } from '@maocode/backlog/contracts'
 import { KeyIdentities, loadInstallationIdentity } from '@maocode/federation'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation } from '@maocode/kernel'
 import { contributeUi } from '@maocode/docklayout/contracts'
@@ -208,6 +208,20 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
           return yield* loadNow(id)
         }).pipe(Effect.withSpan('task publish', { attributes: { pool: input.pool?.length ?? 0 } }))
 
+      /**
+       * The item's open blockers, through `backlog.ready`: a published task holds its own item (`task:<id>`), so its own
+       * `Claimed` reason is expected and only a `BlockedBy` one keeps contributors off.
+       */
+      const openBlockers = (id: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const entries = yield* kernel
+            .invoke(backlogReady, { id })
+            .pipe(Effect.mapError(failure(`backlog.ready b:${id}`, 'Enable the backlog plugin, or check the item with backlog.ready.')))
+          const reasons = entries.find(entry => entry.id === itemIdOf(id))?.reasons ?? []
+          return reasons.flatMap(reason => (reason._tag === 'BlockedBy' ? [reason.item] : []))
+        })
+
       const claim = (input: typeof tasksClaim.input.Type) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
@@ -220,6 +234,13 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
               reason: 'notInPool',
               message: `${participant.id} is not in the pool of b:${task.id} (${task.pool.join(', ')})`,
               hint: 'Pick a task published for you (tasks.list), or ask the publisher to add you.',
+            })
+          const blocked = yield* openBlockers(task.id)
+          if (blocked.length > 0)
+            return yield* new TaskRefused({
+              reason: 'blocked',
+              message: `b:${task.id} waits on ${blocked.map(id => `b:${id}`).join(', ')}`,
+              hint: 'Pick other work (tasks.list state: open); claim it once those items are done.',
             })
           const now = yield* Clock.currentTimeMillis
           const others = (yield* store.contributors(task.id)).filter(row => row.until > now && row.participant.id !== participant.id)

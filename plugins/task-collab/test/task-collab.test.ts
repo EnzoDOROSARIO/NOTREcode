@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin } from '@maocode/agent-loop'
-import { backlogCreate, backlogDone, backlogGet, backlogList, backlogMove, backlogPlugin } from '@maocode/backlog'
+import { backlogCreate, backlogDone, backlogGet, backlogList, backlogMove, backlogPlugin, backlogUpdate } from '@maocode/backlog'
 import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, type Plugin, withInvocation } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
@@ -228,6 +228,31 @@ describe('task collaboration', () => {
         }),
       ),
     // Boots the local runtime and runs two scripted reviewer turns.
+    15_000,
+  )
+
+  it.live(
+    'a task whose item waits on an open blocker cannot be claimed; the claim works once the blocker is done',
+    () =>
+      session(() =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const blocker = yield* kernel.invoke(backlogCreate, { title: 'Land the parser' })
+          const blocked = yield* kernel.invoke(backlogCreate, { title: 'Ship the CLI on it' })
+          yield* kernel.invoke(backlogUpdate, { id: blocked.id, addLinks: [{ type: 'item', target: blocker.id, relation: 'depends-on' }] })
+          yield* kernel.invoke(tasksPublish, { item: blocked.id, verification: { _tag: 'Command', command: 'true' } })
+
+          const refused = yield* Effect.flip(kernel.invoke(tasksClaim, { task: blocked.id }).pipe(as(agent('alpha'))))
+          assert.deepInclude(refused, { _tag: 'TaskRefused', reason: 'blocked' })
+          assert.include(refused.message, `b:${blocker.id}`, 'the refusal names the open item it waits on')
+          assert.deepInclude(yield* kernel.invoke(tasksGet, { task: blocked.id }), { contributors: [] }, 'nothing was claimed')
+
+          yield* kernel.invoke(backlogMove, { id: blocker.id, status: 'done' })
+          const claimed = yield* kernel.invoke(tasksClaim, { task: blocked.id }).pipe(as(agent('alpha')))
+          assert.deepInclude(claimed, { task: blocked.id }, 'the same claim succeeds once its blocker is done')
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
     15_000,
   )
 
