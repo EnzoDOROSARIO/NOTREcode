@@ -485,6 +485,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `the external agent on ${outcome.ranOn ?? 'the worker'} timed out after ${Duration.format(Duration.millis(outcome.timedOutAfterMs))}; the worker killed it and its edits there were not applied`,
         hint: 'Raise the limit with `mao config set plugins.builtin.agent-runtimes.config.remoteTurnTimeoutMs <ms>`, then call agent.run again.',
       })
+    // An API-key login needs its key in the environment, and `oidc` (the built-in default) removes it: name the setting
+    // rather than the sign-in this login does not need.
+    if (deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' && /Missing MISTRAL_API_KEY/i.test(outcome.stderr))
+      return yield* new ExternalAgentFailure({
+        message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`} (stderr: ${outcome.stderr})`,
+        hint: 'This Vibe login uses an API key, which `agent-runtimes.auth` oidc (the default) removes from the turn: run `mao config set agent-runtimes.auth cli`, then call agent.run again. For the subscription instead, sign in with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` (browser sign-in).',
+      })
     if (outcome.exitCode !== 0)
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,

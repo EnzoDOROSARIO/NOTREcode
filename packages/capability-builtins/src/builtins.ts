@@ -463,11 +463,14 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
  */
 const AgentRuntimesConfig = Schema.Struct({
   auth: Schema.Literals(['cli', 'oidc'])
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed<'cli' | 'oidc'>('oidc')))
+    // Annotated before the decoding default: annotating after it leaves both on the decoded side, where the settings
+    // registry's JSON Schema read drops them (`mao config search` then shows `agent-runtimes auth.`).
     .annotate({
       description:
-        'Vibe authentication: oidc (default) bills the subscription OIDC login; cli keeps the CLI environment as it is, where an ambient API key spends API credit.',
-    }),
+        "Vibe authentication: oidc (default) bills the subscription's browser login and drops MISTRAL_API_KEY from the turn; cli keeps the CLI's environment, so an API-key login (and its API credit) is used.",
+      default: 'oidc',
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed<'cli' | 'oidc'>('oidc'))),
   remoteSetup: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description:
       'Install a project\'s dependencies on a worker before a turn whose account lives there: e.g. ["pnpm","install","--frozen-lockfile","--prefer-offline"]. A snapshot carries no node_modules, so without it a remote turn starts with none. Off by default.',
