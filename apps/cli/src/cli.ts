@@ -183,13 +183,18 @@ const chat = Command.make(
   'chat',
   {
     thread: Argument.optional(Argument.String('thread')).pipe(
-      Argument.withDescription('Thread id, or "new" to create one titled from the message. One argument alone is the message, on a new thread.'),
+      Argument.withDescription(
+        'Thread id, or "new" to create one titled from the message (or from --title). One argument alone is the message, on a new thread.',
+      ),
     ),
     message: Argument.optional(Argument.String('message')).pipe(Argument.withDescription('The message to post before the turn starts; omit it with --follow.')),
     agent: agentFlag,
     model: modelFlag,
     yes: yesFlag,
     workspace: workspaceFlag,
+    title: Flag.optional(Flag.String('title')).pipe(
+      Flag.withDescription('Title of the new thread (default: the first line of the message); the landing queue describes the landed revision with it.'),
+    ),
     attach: Flag.String('attach').pipe(
       Flag.atLeast(0),
       Flag.withDescription('Send a file with the message (repeatable): images and PDFs reach vision models, any file is kept as an artifact.'),
@@ -230,6 +235,7 @@ const chat = Command.make(
           model: Option.getOrUndefined(config.model),
           yes: config.yes,
           workspace: config.workspace,
+          title: Option.getOrUndefined(config.title),
           attach: config.attach,
           follow: config.follow,
           after: Option.getOrUndefined(config.after),

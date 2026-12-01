@@ -27,6 +27,8 @@ export interface ChatOptions {
   readonly yes: boolean
   /** `--workspace`: create the thread's JJ workspace when the thread is created. */
   readonly workspace: boolean
+  /** `--title`: the new thread's title; absent titles it from the message's first line. */
+  readonly title: string | undefined
   /** `--attach`: files sent with the message; images reach vision models and the artifact store keeps them. */
   readonly attach: ReadonlyArray<string>
   /** `--follow`: attach to the turn already running on the thread instead of starting one. */
@@ -110,7 +112,7 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
         'Attach a file under 20 MiB, or mention its path in the message so the agent reads it with a tool.',
         'invalid_value',
       )
-    const titled = { title: titleOf(options.message) }
+    const titled = { title: options.title ?? titleOf(options.message) }
     const created = threadProject === undefined ? titled : { ...titled, project: threadProject }
     const threadId =
       options.thread === 'new' ? (yield* calls.invoke(threadsCreate, created)).id : (yield* calls.invoke(threadsGet, { thread: options.thread })).id
@@ -191,9 +193,19 @@ const remoteChat = (options: ChatOptions & { readonly target: Extract<RemoteTarg
 
 /** One turn: post the message, run the native loop, stream its text to stdout and its progress to stderr. */
 export const runChat = (options: ChatOptions) => {
+  // A named server is the flag this client already holds; `--remote-url` and `--remote` name their own target.
+  const there = options.target._tag === 'Remote' && options.target.server !== undefined ? ` --server ${options.target.server}` : ''
+  if (options.title !== undefined && options.thread !== 'new') {
+    // A thread's title is written once, when the thread is created; changing it afterwards is a rename (`threads.rename`).
+    return Effect.fail(
+      cliErrors.failure(
+        '--title names a new thread',
+        `Run \`mao chat new "<text>" --title "<title>"${there}\`, or rename this thread with \`mao threads rename ${options.thread} "<title>"${there}\`.`,
+        'invalid_value',
+      ),
+    )
+  }
   if (options.workspace && options.thread !== 'new') {
-    // A named server is the flag this client already holds; `--remote-url` and `--remote` name their own target.
-    const there = options.target._tag === 'Remote' && options.target.server !== undefined ? ` --server ${options.target.server}` : ''
     return Effect.fail(
       cliErrors.failure(
         '--workspace creates a workspace together with a new thread',
