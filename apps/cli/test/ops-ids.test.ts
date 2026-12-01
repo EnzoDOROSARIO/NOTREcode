@@ -416,6 +416,68 @@ describe('the ids `mao ops` lists', () => {
   )
 })
 
+/**
+ * The twelve account contracts `plugins/mcp/src/harness-exposures.ts` marks as tools, so `mao --help --all` prints an
+ * `accounts` verb for each and the tool surface offers it too. A command the help promises must be in the registry that
+ * scripts and agents read: `mao ops describe accounts.adopt` is how a caller learns the schema of the verb it just saw.
+ */
+const accountToolIds = [
+  'accounts.add',
+  'accounts.adopt',
+  'accounts.declare',
+  'accounts.detect',
+  'accounts.disable',
+  'accounts.enable',
+  'accounts.list',
+  'accounts.login',
+  'accounts.quota',
+  'accounts.refresh',
+  'accounts.remove',
+  'accounts.status',
+]
+
+/** The account operations a model-routing seam owns: no `mao` verb, no tool, nothing for `mao ops` to offer. */
+const accountInternalIds = ['accounts.markRefused', 'accounts.observeRateLimits', 'accounts.rank', 'accounts.select']
+
+describe('the account commands the help promises', () => {
+  it.live(
+    '`mao ops describe accounts.adopt --json` answers the contract `mao accounts adopt` promises, and `ops list` carries the twelve',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const described = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'describe', 'accounts.adopt', '--json'] })
+        assert.isTrue(described.success, described.output)
+        const adoption = Schema.decodeUnknownSync(
+          Schema.fromJsonString(
+            Schema.Struct({
+              id: Schema.Literal('accounts.adopt'),
+              kind: Schema.Literal('mutation'),
+              input: Schema.Struct({
+                $schema: Schema.String,
+                type: Schema.Literal('object'),
+                properties: Schema.Struct({ kinds: Schema.Unknown }),
+              }),
+              output: Schema.Struct({
+                $schema: Schema.String,
+                type: Schema.Literal('object'),
+                properties: Schema.Struct({ adopted: Schema.Unknown, skipped: Schema.Unknown }),
+              }),
+            }),
+          ),
+        )(described.stdout)
+        assert.strictEqual(adoption.id, 'accounts.adopt')
+
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'list', '--json'] })
+        assert.isTrue(listed.success, listed.output)
+        const ids = Schema.decodeUnknownSync(Listed)(listed.stdout).map(operation => operation.id)
+        for (const id of accountToolIds) assert.include(ids, id, `${id} is an exposed account tool: \`mao ops describe ${id}\` answers it`)
+        for (const id of accountInternalIds) assert.notInclude(ids, id, `${id} is a model-routing seam, not a command: \`mao ops\` offers no verb for it`)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+    // Two in-process registry runs; measured alone at load 37: 1.1 s each.
+    15_000,
+  )
+})
+
 describe('the generated contract table', () => {
   it.effect('every listed id comes from a generated row or the runtime, and no hand-written registry remains', () =>
     Effect.gen(function* () {
