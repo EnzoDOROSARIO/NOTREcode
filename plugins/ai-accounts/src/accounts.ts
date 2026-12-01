@@ -74,17 +74,38 @@ const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly'
 
 const planWindows = (quota: Pick<Quota, 'windows'>) => quota.windows.filter(window => planKinds.has(window.kind))
 
+/** A window whose reset already passed describes a period that is over: it neither blocks nor sets the headroom. */
+const currentWindows = (windows: ReadonlyArray<QuotaWindow>, now: number) => windows.filter(window => window.resetsAt === null || window.resetsAt > now)
+
 const remainingOf = (windows: ReadonlyArray<QuotaWindow>) =>
   windows.length === 0 ? null : Math.max(0, 100 - Math.max(...windows.map(window => window.usedPercent)))
 
-/** The stored quota with a runtime-reported exhaustion folded in; lifts by itself once `exhaustedUntil` passes. */
+/**
+ * The stored quota evaluated at `now`, with the runtime's own exhaustion folded in. A spent window holds the account
+ * until the reset it names, and a runtime refusal holds it on its own: the later of the two wins, so a shorter refusal
+ * never shortens a known reset, and a cool-down recorded for an unknown reset keeps holding as far as it reaches. A
+ * window whose reset passed is spent no more, and the headroom left is the one of the windows still running.
+ */
 const effectiveQuota = (state: AccountState, now: number): Quota | null => {
-  const until = state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null
-  if (state.quota === null) return null
-  const stillSpent = state.quota.exhausted && (state.quota.exhaustedUntil === null || state.quota.exhaustedUntil > now)
-  if (until === null && stillSpent) return state.quota
-  if (until === null) return { ...state.quota, exhausted: false, exhaustedUntil: null }
-  return { ...state.quota, exhausted: true, exhaustedUntil: until, reason: state.exhaustedReason ?? state.quota.reason }
+  const quota = state.quota
+  if (quota === null) return null
+  const plan = currentWindows(planWindows(quota), now)
+  // A plan the provider bills beyond (`allowExtraUsage`) is already not exhausted by a full window: keep that verdict.
+  const spent = quota.exhausted ? plan.filter(window => window.usedPercent >= 100) : []
+  const blocks = [
+    ...spent.flatMap(window => (window.resetsAt === null ? [] : [window.resetsAt])),
+    ...(state.exhaustedUntil !== null && state.exhaustedUntil > now ? [state.exhaustedUntil] : []),
+    ...(quota.exhausted && quota.exhaustedUntil !== null && quota.exhaustedUntil > now ? [quota.exhaustedUntil] : []),
+  ]
+  const remainingPercent = remainingOf(plan)
+  if (blocks.length === 0) return { ...quota, exhausted: false, exhaustedUntil: null, remainingPercent }
+  return {
+    ...quota,
+    exhausted: true,
+    exhaustedUntil: Math.max(...blocks),
+    remainingPercent,
+    reason: state.exhaustedReason ?? quota.reason,
+  }
 }
 
 export interface AccountsDeps {
@@ -429,7 +450,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     now: number,
     cooldown: number,
   ): Quota => {
-    const plan = planWindows(reading)
+    const plan = currentWindows(planWindows(reading), now)
     const spent = plan.filter(window => window.usedPercent >= 100)
     const billable = account.allowExtraUsage && reading.extraUsage?.enabled === true
     const exhausted = spent.length > 0 && !billable

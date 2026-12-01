@@ -37,10 +37,7 @@ describe('recorded quota windows at selection time', () => {
       yield* TestClock.adjust(11 * minute)
       const afterRefusal = yield* kernel.invoke(accountsSelect, { kind: 'claude' })
       assert.strictEqual(afterRefusal.account.id, 'spare')
-      assert.match(
-        afterRefusal.skipped.find(entry => entry.account === 'weekly-spent')?.reason ?? '',
-        /quota exhausted until 1970-01-01T01:00:00/,
-      )
+      assert.match(afterRefusal.skipped.find(entry => entry.account === 'weekly-spent')?.reason ?? '', /quota exhausted until 1970-01-01T01:00:00/)
 
       // Past the window's own reset it carries no usage any more: the account routes again.
       yield* TestClock.adjust(50 * minute)
