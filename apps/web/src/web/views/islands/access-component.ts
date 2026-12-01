@@ -18,11 +18,12 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * Opened from the palette for request details. The notification bell is the quicker path to the same decision.
  */
 
-const AccessMessage = UiSchema.TaggedEnum({
+export const AccessMessage = UiSchema.TaggedEnum({
   Loaded: { requests: Schema.Array(AccessRequest) },
   ClickedApprove: { id: Schema.String },
   ClickedDeny: { id: Schema.String },
   Decided: { notice: Schema.String },
+  ListFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -38,11 +39,11 @@ const loadWith = (client: Context.Service.Shape<typeof KernelClient>) =>
   client.invoke(webAccessRequests, {}).pipe(
     Effect.match({
       onSuccess: result => AccessMessage.Loaded({ requests: result.requests }),
-      onFailure: error => AccessMessage.Failed({ message: describeError(error) }),
+      onFailure: error => AccessMessage.ListFailed({ message: describeError(error) }),
     }),
   )
 
-class Load extends Command.Service<Load>()('access-island/Load', { args: {}, success: AccessMessage, mode: 'switch' }) {
+export class Load extends Command.Service<Load>()('access-island/Load', { args: {}, success: AccessMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -51,7 +52,7 @@ class Load extends Command.Service<Load>()('access-island/Load', { args: {}, suc
   )
 }
 
-class Approve extends Command.Service<Approve>()('access-island/Approve', { args: { id: Schema.String }, success: AccessMessage }) {
+export class Approve extends Command.Service<Approve>()('access-island/Approve', { args: { id: Schema.String }, success: AccessMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -132,13 +133,14 @@ const rowView = AccessDef.fragment((h, model: Model, request: typeof AccessReque
 )
 
 /** The waiting sign-in requests, refreshed every two seconds while the panel is open. */
-const AccessRequests = AccessDef.make({
+export const AccessRequestsNoDeps = AccessDef.make({
   init: $ => $.set({ requests: [], busy: '', notice: '', error: '' }).run(Load.make()),
   update: {
     Loaded: ($, { requests }) => $.evolve({ requests, busy: '', error: '' }),
     ClickedApprove: ($, { id }) => $.evolve({ busy: id, notice: '', error: '' }).run(Approve.make({ id })),
     ClickedDeny: ($, { id }) => $.evolve({ busy: id, notice: '', error: '' }).run(Deny.make({ id })),
     Decided: ($, { notice }) => $.evolve({ busy: '', notice }).run(Load.make()),
+    ListFailed: ($, { message }) => $.evolve({ busy: '', error: message }),
     Failed: ($, { message }) => $.evolve({ busy: '', error: message }),
   },
   subscriptions: () => [
@@ -157,8 +159,10 @@ const AccessRequests = AccessDef.make({
           ? h.p.class(styles.empty).children('Nobody is waiting to sign in.')
           : h.ul.class(styles.list).children(model.requests.map(request => rowView(h, model, request))),
       ),
-}).pipe(Component.provide(Load.layer), Component.provide(Approve.layer), Component.provide(Deny.layer))
+})
+
+/** Sign-in requests on Effect UI: its Commands read and decide through the page's connection, provided by the island. */
+export const AccessRequests = AccessRequestsNoDeps.pipe(Component.provide(Load.layer), Component.provide(Approve.layer), Component.provide(Deny.layer))
 
 /** The island module: the component and the events it may emit (`effect-ui/islands.ts` registers it). */
 export const AccessRequestsEvents = IslandEvents
-export { AccessRequests }
