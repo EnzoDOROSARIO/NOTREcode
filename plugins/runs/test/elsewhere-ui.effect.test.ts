@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { Locator, Scene } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
@@ -13,6 +13,8 @@ import elsewhereIsland, {
   ElsewhereNoDeps,
   type ElsewhereRow,
   LoadElsewhere,
+  answerOf,
+  unmet,
 } from '../src/ui/elsewhere.ts'
 
 /**
@@ -171,13 +173,127 @@ describe('Running elsewhere on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: nothing elsewhere draws the empty line, not an empty list', () =>
+  it.effect('scene: while the first read is out, the panel claims neither a place nor an idle', () =>
+    Effect.sync(() => {
+      // `Scene.start` is the panel after `init`, before its one read comes back: no end check, so the pending read stays
+      // pending as it does on a slow connection.
+      const s = Scene.start(ElsewhereNoDeps, {})
+      assert.isUndefined(s.query(Locator.attr('data-elsewhere-empty')), 'a read in flight is not an empty answer')
+      assert.isUndefined(s.query(Locator.attr('data-elsewhere-notice')), 'nothing was checked yet, so nothing is claimed')
+      assert.strictEqual(s.get(Locator.attr('data-elsewhere-panel')).attrs?.['aria-busy'], 'true', 'the panel says it is loading')
+      assert.isFalse(/idle|Nothing runs elsewhere/iu.test(s.get(Locator.attr('data-elsewhere-panel')).text ?? ''), 'a read in flight is not an idle answer')
+    }),
+  )
+
+  it.effect('scene: a cached answer with no rows asks for the check, and a probed one reports what it found', () =>
     Effect.gen(function* () {
-      const s = yield* scene([], true)
-      s.expect(Locator.attr('data-elsewhere-empty'))
-        .toHaveText(/Nothing runs elsewhere/)
+      // This installation knows no place yet: the answer is local, so the recovery is the one check that asks the peers.
+      const cached = yield* scene([], false)
+      cached
+        .expect(Locator.attr('data-elsewhere-empty'))
+        .toHaveText(/No places known here · Check now to ask paired places/u)
         .expect(Locator.attr('data-elsewhere-list'))
         .toBeAbsent()
+      // A probed answer found nothing running: that is what the places checked reported, never that everywhere is idle.
+      const probed = yield* scene([], true)
+      probed
+        .expect(Locator.attr('data-elsewhere-empty'))
+        .toHaveText(/No active work reported by the places checked/u)
+        .expect(Locator.attr('data-elsewhere-list'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a check that answers with no live runs says the check was unavailable, not that it was not asked', () =>
+    Effect.gen(function* () {
+      // The wire says `runs: null` after an explicit `{ probe: true }`: this server asks no peer yet, and the panel must
+      // not read that silence as either an idle fleet or a check nobody asked for.
+      const s = yield* scene([row('server:linux', { title: 'linux', state: 'running', runs: 2 })])
+      s.click(Locator.attr('data-elsewhere-probe'))
+        .expectExact(LoadElsewhere.make({ probe: true }))
+        .resolve(LoadElsewhere, loaded([row('server:linux', { title: 'linux', state: 'running', runs: 2 })], false))
+        .expect(Locator.attr('data-elsewhere-notice'))
+        .toHaveText(/Live check unavailable on this connection/u)
+        .expect(Locator.attr('data-elsewhere'))
+        .toHaveText(/server linux[\s\S]*running · 2 runs/u)
+    }),
+  )
+
+  it.effect('scene: a check that fails keeps the last good read and names the failure', () =>
+    Effect.gen(function* () {
+      const s = yield* scene([row('worker:w1', { title: 'w1', kind: 'worker', state: 'running', runs: 2 })], true)
+      s.click(Locator.attr('data-elsewhere-probe'))
+        .resolve(LoadElsewhere, ElsewhereMessage.Failed({ message: 'the connection dropped; retry when the dot turns green' }))
+        .expect(Locator.attr('data-elsewhere-error'))
+        .toHaveText(/the connection dropped/u)
+        .expect(Locator.attr('data-elsewhere', 'worker:w1'))
+        .toHaveText(/worker w1[\s\S]*running · 2 runs/u)
+        .expect(Locator.attr('data-elsewhere-empty'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: one running worker, a shared thread and one timeout, without claiming a universal idle', () =>
+    Effect.gen(function* () {
+      const s = yield* scene(
+        [
+          row('worker:w1', { title: 'w1', kind: 'worker', state: 'running', runs: 2 }),
+          row('thread:shared:peer-a:t1', { title: 'ship the release', kind: 'thread', thread: 't1', state: 'running', runs: 1 }),
+          row('unreachable:mac-mini', {
+            title: 'mac-mini',
+            kind: 'machine',
+            state: 'unreachable',
+            hint: 'mac-mini did not answer in 2 s: check that its server is running.',
+          }),
+        ],
+        true,
+      )
+      s.expect(Locator.attr('data-elsewhere'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-elsewhere-list'))
+        .toHaveText(/worker w1[\s\S]*running · 2 runs[\s\S]*thread ship the release[\s\S]*running · 1 run[\s\S]*machine mac-mini[\s\S]*unreachable/u)
+        .expect(Locator.attr('data-elsewhere-hint', 'unreachable:mac-mini'))
+        .toHaveText(/did not answer in 2 s/u)
+        .expect(Locator.attr('data-elsewhere-empty'))
+        .toBeAbsent()
+      assert.isFalse(/Nothing runs elsewhere|idle/u.test(s.get(Locator.attr('data-elsewhere-panel')).text ?? ''), 'a busy list is not summed up as idle')
+    }),
+  )
+
+  it.effect('unmet: a refused read names access and a missing operation names the update', () =>
+    Effect.sync(() => {
+      // The two failures have different fixes, so they cannot share a sentence: one is a grant, the other a version.
+      assert.match(unmet({ text: 'this install does not allow it — ask the owner to expose it', tag: 'OperationDenied' }), /access|grant/iu)
+      assert.match(unmet({ text: 'no such operation — runs.elsewhere', tag: 'ResolutionError' }), /update/iu)
+      // Anything else keeps the page's own words.
+      assert.strictEqual(
+        unmet({ text: 'the connection dropped; retry when the dot turns green', tag: 'Disconnected' }),
+        'the connection dropped; retry when the dot turns green',
+      )
+    }),
+  )
+
+  it.effect('answerOf: a worker, a shared thread and one timeout keep their ids, states and hints', () =>
+    Effect.sync(() => {
+      const answer = answerOf({
+        servers: [{ name: 'linux' }],
+        machines: null,
+        workers: [{ id: 'w1', slots: 2, outstanding: 1, draining: false }],
+        shared: [{ owner: 'peer-a', threadId: 't1', title: 'ship the release', state: 'running', updatedAt: 1 }],
+        team: null,
+        runs: null,
+        unreachable: [{ name: 'mac-mini', reason: 'did not answer in 2 s' }],
+      })
+      assert.deepStrictEqual(
+        answer.rows.map(row => [row.id, row.state, row.runs, row.hint]),
+        [
+          ['server:linux', 'unknown', 0, null],
+          ['unreachable:mac-mini', 'unreachable', 0, 'did not answer in 2 s'],
+          ['worker:w1', 'running', 1, null],
+          ['shared:peer-a:t1', 'running', 1, null],
+        ],
+      )
+      assert.strictEqual(answer.probed, false, 'a report with no runs never says a peer was asked')
     }),
   )
 
@@ -205,33 +321,52 @@ describe('Running elsewhere on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: the three answers this test proves, rendered', () =>
+  it.effect('scene: the answers this panel separates, rendered', () =>
     Effect.gen(function* () {
       const probed = yield* scene(
         [
-          row('server:linux', { title: 'linux' }),
-          row('peer:mac-mini', {
+          row('worker:w1', { title: 'w1', kind: 'worker', state: 'running', runs: 2 }),
+          row('thread:abc', { title: 'fix the flaky test', kind: 'thread', thread: 'thread-abc', state: 'running', runs: 1 }),
+          row('unreachable:mac-mini', {
             title: 'mac-mini',
-            kind: 'peer',
+            kind: 'machine',
             state: 'unreachable',
             hint: 'mac-mini did not answer in 2 s: check that its server is running.',
           }),
-          row('thread:abc', { title: 'fix the flaky test', kind: 'thread', thread: 'thread-abc', state: 'running', runs: 1 }),
         ],
         true,
       )
-      const local = yield* scene([row('server:linux', { title: 'linux', state: 'running', runs: 2 })])
-      const empty = yield* scene([], true)
+      const local = yield* scene([row('server:linux', { title: 'linux', state: 'unknown' })])
+      const cachedEmpty = yield* scene([], false)
+      const probedEmpty = yield* scene([], true)
+      const unavailable = yield* scene([row('server:linux', { title: 'linux', state: 'unknown' })])
+      unavailable.click(Locator.attr('data-elsewhere-probe')).resolve(LoadElsewhere, loaded([row('server:linux', { title: 'linux', state: 'unknown' })], false))
+      const kept = yield* scene([row('worker:w1', { title: 'w1', kind: 'worker', state: 'running', runs: 2 })], true)
+      kept
+        .click(Locator.attr('data-elsewhere-probe'))
+        .resolve(LoadElsewhere, ElsewhereMessage.Failed({ message: 'the connection dropped; retry when the dot turns green' }))
       yield* record(
         [
-          'probed answer (Check now)',
+          'loading (the mount read is out: no claim at all)',
+          drawn(Scene.start(ElsewhereNoDeps, {})),
+          '',
+          'probed answer (Check now): a running worker, a shared thread, one timeout',
           drawn(probed),
           '',
           'local-only answer (the default read, no network)',
           drawn(local),
           '',
-          'nothing elsewhere',
-          drawn(empty),
+          'cached answer with no rows',
+          drawn(cachedEmpty),
+          '',
+          'probed answer with no active work',
+          drawn(probedEmpty),
+          '',
+          'a check that answered no live runs',
+          drawn(unavailable),
+          '',
+          'a refresh that failed, last good read kept',
+          drawn(kept),
         ].join('\n'),
       )
     }).pipe(Effect.provide(NodeServices.layer)),

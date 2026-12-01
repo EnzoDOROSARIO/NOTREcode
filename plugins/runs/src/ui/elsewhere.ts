@@ -86,7 +86,7 @@ export class LoadElsewhere extends Command.Service<LoadElsewhere>()('runs-island
   )
 }
 
-const answerOf = (report: ElsewhereReport): ElsewhereAnswer => ({
+export const answerOf = (report: ElsewhereReport): ElsewhereAnswer => ({
   rows: elsewherePlaces(report).map(place => ({
     id: place.id,
     title: place.label,
@@ -100,7 +100,7 @@ const answerOf = (report: ElsewhereReport): ElsewhereAnswer => ({
 })
 
 /** A runs plugin that predates the operation is a notice naming the update, not an error with no way out. */
-const unmet = (explained: { text: string; tag: string }): string =>
+export const unmet = (explained: { text: string; tag: string }): string =>
   explained.text.includes('runs.elsewhere') && (explained.tag === 'ResolutionError' || explained.tag === 'OperationDenied')
     ? 'This installation’s runs plugin does not answer `runs.elsewhere` yet: update it, then Check now.'
     : explained.text
