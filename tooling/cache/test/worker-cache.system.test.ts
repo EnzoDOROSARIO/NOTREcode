@@ -1,30 +1,49 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { layerNode } from '@maocode/host'
+import { Host, layerNode } from '@maocode/host'
+import { Kernel } from '@maocode/kernel'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { Digest, SecureRandom, Signature } from 'effect/crypto'
+import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Runtime, server } from '../../../packages/runtime/src/index.ts'
+import { type CacheContext } from '../cache.ts'
+import { generateMachineKey, readSignerFile, signerOf, trustedKeysJson, writeSignerFile } from '../keys.ts'
+import { type Signer, Stores, TrustedKeys } from '../store.ts'
+import { type Gate } from '../../land/gates.ts'
+import { workerRun } from '../worker.ts'
 
 /**
  * The trusted-worker lane: a Linux worker holding a reviewed checkout runs a check or the unit project, and the pass it
- * earns is a signed entry the next machine — the land, or another worker — reads back through the shared store, because
- * the tree, the platform and the installed toolchain are the same and the key hashes exactly those.
+ * earns is a signed entry the next machine — a land, or another worker — reads back through the shared store, because the
+ * tree, the platform and the installed toolchain are the same and the key hashes exactly those.
  *
  * Every "machine" below is a real `git worktree` of this repository at a reviewed SHA, with the same toolchain (its
- * `node_modules` symlinked to this checkout's installed tree, so keys hash the same lock file), its own home, its own
- * local store and its own signing key. A marker file *outside* the tree counts the lines a gate's own process wrote, so
- * "machine B did not rerun" is a fact about a process, not a line this tool printed about itself. The remote is the real
- * loopback `/v8/artifacts` route the server profile mounts, so the wire API under test is the product's own.
+ * `node_modules` symlinked to this checkout's installed tree, so both key the same lock file), its own home, its own
+ * local store and its own enrolled signing key. A marker file *outside* the tree counts the lines a gate's own process
+ * wrote, so "machine B did not rerun" is a fact about a process, not a line this tool printed about itself. The remote is
+ * the real loopback `/v8/artifacts` route the server profile mounts, so the wire API under test is the product's own.
  *
- * The checkout root is the one thing a fixture cannot borrow: `tooling/cache/worker.ts` derives it from its own location
- * the way a provisioned worker does, which is why the two checks (`typecheck`, `fmt`) are driven through the program the
- * launcher runs, with the fixture's own gate list in place of the repository's static gates (those take minutes on a full
- * checkout; the key, the store, the trust and the receipt are the same either way).
+ * Two things a fixture cannot borrow decide the shape of this file. The checkout root comes from the launcher's own
+ * location, the way a provisioned worker derives it — so the refusals are driven through the command a service unit runs,
+ * and the exchange goes through `workerRun`, the program behind it. And the repository's static gates (`typecheck:all`,
+ * `fmt:check`) take minutes on a full checkout, so the exchange puts the fixture's own gate list in their place: the key,
+ * the store, the trust, the receipt and the exit rule are the same either way.
  */
 
-const layer = Layer.mergeAll(NodeServices.layer, layerNode)
+const layer = Layer.mergeAll(
+  NodeServices.layer,
+  layerNode,
+  FetchHttpClient.layer,
+  Digest.layerWebCrypto,
+  Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
+)
 
 /** `tooling/cache/test` → `tooling/cache` → `tooling` → the repository root, as `tooling/test-leaks` reads it. */
 const repository = [import.meta.dirname, '..', '..', '..'].join('/')
+
+/** A worker's command line, from the checkout it is provisioned in. */
+const worker = 'tooling/cache/worker.ts'
 
 interface Ran {
   readonly code: number
@@ -43,12 +62,7 @@ const command = (input: {
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const handle = yield* spawner.spawn(
-        ChildProcess.make(input.command, [...input.args], {
-          cwd: input.cwd,
-          env: input.env,
-          extendEnv: true,
-          stdin: 'ignore',
-        }),
+        ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true, stdin: 'ignore' }),
       )
       const [code, stdout, stderr] = yield* Effect.all(
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
@@ -71,8 +85,7 @@ const mirrorInstalled = (input: { readonly root: string }) =>
     const path = yield* Path.Path
     const visit = (relative: string): Effect.Effect<void> =>
       Effect.gen(function* () {
-        const directory = relative === '' ? repository : path.join(repository, relative)
-        const entries = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => [] as Array<string>))
+        const entries = yield* fs.readDirectory(relative === '' ? repository : path.join(repository, relative)).pipe(Effect.orElseSucceed(() => []))
         for (const entry of entries) {
           const child = relative === '' ? entry : `${relative}/${entry}`
           const installed = path.join(repository, child)
@@ -82,12 +95,10 @@ const mirrorInstalled = (input: { readonly root: string }) =>
             continue
           }
           if (entry.startsWith('.') || child.split('/').length > 4) continue
-          const directory = yield* fs
-            .stat(installed)
-            .pipe(
-              Effect.map(info => info.type === 'Directory'),
-              Effect.orElseSucceed(() => false),
-            )
+          const directory = yield* fs.stat(installed).pipe(
+            Effect.map(info => info.type === 'Directory'),
+            Effect.orElseSucceed(() => false),
+          )
           if (directory) yield* visit(child)
         }
       })
@@ -98,9 +109,9 @@ const mirrorInstalled = (input: { readonly root: string }) =>
 const lane = 'tooling/cache/test/fixture/lane.test.ts'
 
 /**
- * The fixture project: the same Vitest the repository pins, with one project narrowed to the fixture file. Everything
- * else about the worktree — the lock file, the version, the platform — is the repository's, so a key it computes is the
- * key the same tree computes anywhere.
+ * The fixture project: the Vitest this repository pins, with one project narrowed to the fixture file. Everything else
+ * about the worktree — the lock file, the version, the platform — is the repository's, so a key computed here is the key
+ * the same tree computes anywhere.
  */
 const projectOf = (file: string) => `import { defineConfig } from 'vitest/config'
 
@@ -113,71 +124,427 @@ export default defineConfig({
 })
 `
 
-export interface Checkout {
-  /** The absolute checkout root, what the worker requires its launcher's location to resolve to. */
+const passingLane = `import { expect, test } from 'vitest'
+
+test('the fixture lane', () => {
+  expect(1 + 1).toBe(2)
+})
+`
+
+const unprovenLane = `import { expect, test } from 'vitest'
+
+void Promise.reject(new Error('an unhandled error must never be cached'))
+
+test('the fixture lane', () => {
+  expect(1 + 1).toBe(2)
+})
+`
+
+export interface Reviewed {
+  /** The absolute checkout root, which the worker requires its own location to resolve to. */
   readonly root: string
   /** The reviewed full Git SHA this tree is at, clean. */
   readonly sha: string
-  /** This machine's home: its local store and its 0600 signing key live here, never in the tree. */
-  readonly home: string
-  readonly store: string
-  readonly marker: string
 }
 
-const at = (input: { readonly base: string; readonly files: Readonly<Record<string, string>>; readonly name: string }) =>
+/** A worktree of this repository at one revision, with this checkout's installed tree linked into it. */
+const worktree = (revision: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-' })
+    yield* git(repository, ['worktree', 'add', '--detach', root, revision])
+    yield* Effect.addFinalizer(() =>
+      git(repository, ['worktree', 'remove', '--force', root]).pipe(Effect.andThen(git(repository, ['worktree', 'prune'])), Effect.ignore),
+    )
+    yield* mirrorInstalled({ root })
+    return root
+  })
+
+/** A reviewed pin: the worktree, the files the review covers, and the commit a launcher names. */
+const review = (input: { readonly base: string; readonly files: Readonly<Record<string, string>>; readonly name: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-' })
-    yield* git(repository, ['worktree', 'add', '--detach', root, input.base])
-    yield* Effect.addFinalizer(() =>
-      git(repository, ['worktree', 'remove', '--force', root]).pipe(
-        Effect.andThen(git(repository, ['worktree', 'prune'])),
-        Effect.ignore,
-      ),
-    )
-    yield* mirrorInstalled({ root })
+    const root = yield* worktree(input.base)
     for (const [file, text] of Object.entries(input.files)) {
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
       yield* fs.writeFileString(path.join(root, file), text)
     }
     yield* git(root, ['add', '-A'])
     yield* git(root, ['-c', 'user.email=worker@maocode', '-c', 'user.name=worker', 'commit', '-qm', input.name])
-    const head = yield* git(root, ['rev-parse', 'HEAD'])
-    return { root, sha: head.stdout.trim() }
+    return { root, sha: (yield* git(root, ['rev-parse', 'HEAD'])).stdout.trim() } satisfies Reviewed
   })
 
-/** A checkout at one reviewed SHA, with its own home beside the tree and a marker no gate input contains. */
-const checkout = (input: { readonly base: string; readonly files: Readonly<Record<string, string>>; readonly name: string; readonly machine: string }) =>
+const checkoutAt = (sha: string) => Effect.map(worktree(sha), root => ({ root, sha }) satisfies Reviewed)
+
+interface MachineKey {
+  readonly name: string
+  readonly publicKey: string
+  readonly signer: Signer
+}
+
+/** One enrolled machine's key, written 0600 into its own home: it never passes through a command line or a log. */
+const machineKey = (input: { readonly name: string; readonly home: string }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const file = path.join(input.home, 'signer.json')
+    yield* writeSignerFile({ file, signer: yield* generateMachineKey({ name: input.name }) })
+    const stored = Option.getOrThrow(yield* readSignerFile(file))
+    return { name: stored.name, publicKey: stored.publicKey, signer: signerOf(stored) } satisfies MachineKey
+  })
+
+export interface Machine extends Reviewed {
+  readonly key: MachineKey
+  /** Its home: the local store, the key file and the marker all live here, outside the tree it checks. */
+  readonly home: string
+  readonly store: string
+  readonly marker: string
+}
+
+const machineOf = (input: { readonly reviewed: Reviewed; readonly key: MachineKey; readonly home: string }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    return {
+      ...input.reviewed,
+      key: input.key,
+      home: input.home,
+      store: path.join(input.home, 'task-cache'),
+      marker: path.join(input.home, 'runs.txt'),
+    } satisfies Machine
+  })
+
+/** What a provisioned worker's service unit sets: its own store and key file, and the coordinator it shares passes with. */
+const environmentOf = (input: {
+  readonly machine: Machine
+  readonly base: Readonly<Record<string, string | undefined>>
+  readonly url: string
+  readonly token: string
+}) => ({
+  ...input.base,
+  MAOCODE_CACHE_DIR: input.machine.store,
+  MAOCODE_CACHE_SIGNER_FILE: `${input.machine.home}/signer.json`,
+  MAOCODE_CACHE_URL: input.url,
+  MAOCODE_CACHE_TOKEN: input.token,
+})
+
+/** The context a land would open for this tree, built here because the committed trust list belongs to the repository. */
+const contextOf = (input: {
+  readonly machine: Machine
+  readonly trusted: TrustedKeys
+  readonly environment: Readonly<Record<string, string | undefined>>
+  readonly url: string
+  readonly token: string
+}) =>
+  ({
+    cwd: input.machine.root,
+    stores: [Stores.localStore(input.machine.store), Stores.httpStore({ url: input.url, token: input.token, team: 'maocode', canWrite: true })],
+    trust: 'signed',
+    trusted: input.trusted,
+    signer: input.machine.key.signer,
+    environment: input.environment,
+    read: true,
+  }) satisfies CacheContext
+
+/** A fixture gate whose only effect is one line in the marker, so "it ran" is countable outside the tree it reads. */
+const gateOf = (input: { readonly name: string; readonly marker: string; readonly paths?: ReadonlyArray<string> }): Gate => ({
+  name: input.name,
+  command: ['sh', '-c', `echo ${input.name} >> '${input.marker}'; exit 0`],
+  timeout: '20 seconds',
+  hint: 'this fixture gate has nothing to fix',
+  paths: input.paths ?? ['src'],
+})
+
+const runsOf = (marker: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const reviewed = yield* at(input)
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: `maocode-${input.machine}-` })
-    const marker = path.join(home, 'runs.txt')
-    return { ...reviewed, home, store: path.join(home, 'task-cache'), marker } satisfies Checkout
+    const text = yield* fs.readFileString(marker).pipe(Effect.orElseSucceed(() => ''))
+    return text.split('\n').filter(line => line.trim().length > 0).length
   })
-
-/** The cache CLI's own environment for this machine: its local store, its key file, and the shared remote. */
-const environmentOf = (input: { readonly checkout: Checkout; readonly url?: string; readonly token?: string }) => ({
-  MAOCODE_CACHE_DIR: input.checkout.store,
-  MAOCODE_CACHE_SIGNER_FILE: `${input.checkout.home}/signer.json`,
-  ...(input.url === undefined ? {} : { MAOCODE_CACHE_URL: input.url, MAOCODE_CACHE_TOKEN: input.token ?? '' }),
-})
 
 const entriesIn = (store: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     if (!(yield* fs.exists(store))) return 0
-    const first = yield* fs.readDirectory(store).pipe(Effect.orElseSucceed(() => [] as Array<string>))
+    const first = yield* fs.readDirectory(store).pipe(Effect.orElseSucceed(() => []))
     let count = 0
     for (const directory of first) {
-      const files = yield* fs.readDirectory(path.join(store, directory)).pipe(Effect.orElseSucceed(() => [] as Array<string>))
+      const files = yield* fs.readDirectory(path.join(store, directory)).pipe(Effect.orElseSucceed(() => []))
       count += files.filter(file => file.endsWith('.json')).length
     }
     return count
   })
+
+const cachedEntries = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const stats = yield* Schema.decodeUnknownEffect(Schema.Struct({ entries: Schema.Number }))(yield* kernel.invokeEncoded('cache.stats', {}))
+  return stats.entries
+})
+
+/** The one JSON line a launcher reads back: what the lane earned and what the verdict rests on. */
+const Receipt = Schema.Struct({
+  task: Schema.String,
+  sha: Schema.String,
+  ok: Schema.Boolean,
+  detail: Schema.String,
+  millis: Schema.Number,
+})
+
+const decodeReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(Receipt))
+
+/** The last receipt a worker printed, after whatever a gate or a child process also said. */
+const receiptOf = (stdout: string) => {
+  const lines = stdout
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.startsWith('{'))
+  for (const line of [...lines].reverse()) {
+    const decoded = decodeReceipt(line)
+    if (Option.isSome(decoded)) return decoded.value
+  }
+  assert.fail(`no receipt on stdout:\n${stdout}`)
+}
+
+describe('a worker holding a reviewed checkout', () => {
+  it.effect(
+    'refuses an unknown task, a SHA the checkout is not at, and a dirty tree before a task process',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const fs = yield* FileSystem.FileSystem
+          const head = (yield* git(repository, ['rev-parse', 'HEAD'])).stdout.trim()
+          // The menu is fixed, so anything else is a usage error: no argv reaches a task.
+          const unknown = yield* command({ command: 'node', args: [worker, head, 'deploy'], cwd: repository })
+          assert.strictEqual(unknown.code, 8, `an unknown task is a usage error:\n${unknown.stdout}\n${unknown.stderr}`)
+          assert.include(unknown.stderr, 'unknown task deploy')
+          assert.include(unknown.stderr, 'typecheck', 'the refusal names the menu')
+          const stale = yield* command({ command: 'node', args: [worker, 'f'.repeat(40), 'typecheck'], cwd: repository })
+          assert.strictEqual(stale.code, 8, 'a SHA this checkout is not at is refused before anything runs')
+          assert.include(stale.stderr, 'f'.repeat(40))
+          // A dirty tree is refused on a fixture, where the fixture gate's marker proves no process started.
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-d-' })
+          const key = yield* machineKey({ name: 'vibe-linux-d', home })
+          const reviewed = yield* review({
+            base: head,
+            name: 'a reviewed pin',
+            files: { 'vitest.config.ts': projectOf(lane), [lane]: passingLane, 'src/a.ts': 'export const a = 1\n' },
+          })
+          const machine = yield* machineOf({ reviewed, key, home })
+          const gates = [gateOf({ name: 'typecheck', marker: machine.marker })]
+          yield* fs.writeFileString(path.join(machine.root, 'src/notes.txt'), 'uncommitted\n')
+          const refused = yield* workerRun({
+            root: machine.root,
+            sha: machine.sha,
+            task: 'typecheck',
+            gates,
+            cache: contextOf({ machine, trusted: { keys: [] }, environment: {}, url: '', token: '' }),
+          }).pipe(Effect.flip)
+          assert.include(refused.message, 'uncommitted', 'the refusal names what the tree holds')
+          assert.strictEqual(yield* runsOf(machine.marker), 0, 'the gate process never started')
+          assert.strictEqual(yield* entriesIn(machine.store), 0, 'and nothing was written for it')
+        }).pipe(Effect.provide(layer)),
+      ),
+    120_000,
+  )
+
+  it.effect(
+    'earns the three verdicts once and every other machine names it, then earns its own for a new pin',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const base = yield* (yield* Host).env
+          const writeToken = 'worker-token-91bd'
+          const ownerToken = 'owner-token-5c02'
+          const installation = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-cache-' })
+          const home = path.join(installation, 'home')
+          yield* fs.makeDirectory(home, { recursive: true })
+          yield* fs.writeFileString(
+            path.join(home, 'config.json'),
+            JSON.stringify({
+              server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] },
+              plugins: { builtin: { cache: { enabled: true, config: { writeToken: 'secret:CACHE_WRITE' } } } },
+            }),
+          )
+          const provided = server({ project: null, pluginLoad: 'off' }).pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                NodeServices.layer,
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: {
+                      MAOCODE_HOME: home,
+                      MAOCODE_SECRET_CACHE_WRITE: writeToken,
+                      MAOCODE_SECRET_ALICE: ownerToken,
+                      MAOCODE_SECRET_SERVER_OWNER: ownerToken,
+                    },
+                  }),
+                ),
+              ),
+            ),
+          )
+          yield* Effect.gen(function* () {
+            const runtime = yield* Runtime
+            const running = Option.getOrThrow(runtime.server)
+            // Two machines, one reviewed pin, two enrolled scratch keys, two local stores, one coordinator.
+            const homeA = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-a-' })
+            const homeB = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-b-' })
+            const keyA = yield* machineKey({ name: 'vibe-linux-a', home: homeA })
+            const keyB = yield* machineKey({ name: 'vibe-linux-b', home: homeB })
+            const enrolled = [keyA, keyB].map(machine => ({ name: machine.name, publicKey: machine.publicKey }))
+            const reviewed = yield* review({
+              base: (yield* git(repository, ['rev-parse', 'HEAD'])).stdout.trim(),
+              name: 'the reviewed pin',
+              files: {
+                'vitest.config.ts': projectOf(lane),
+                [lane]: passingLane,
+                'src/a.ts': 'export const a = 1\n',
+                'tooling/cache/trusted-keys.json': trustedKeysJson({ keys: enrolled }),
+              },
+            })
+            const alpha = yield* machineOf({ reviewed, key: keyA, home: homeA })
+            const beta = yield* machineOf({ reviewed: yield* checkoutAt(reviewed.sha), key: keyB, home: homeB })
+            const trusted: TrustedKeys = { keys: enrolled }
+            // One marker outside both trees: it counts the gate processes that ran, whoever's checkout asked for them.
+            const marker = alpha.marker
+            const gates = [gateOf({ name: 'typecheck', marker }), gateOf({ name: 'fmt', marker })]
+            const coordinator = { url: running.url, token: writeToken }
+            const serviceEnvironment = (machine: Machine) => environmentOf({ machine, base, ...coordinator })
+            const landContext = (machine: Machine) => contextOf({ machine, trusted, environment: base, ...coordinator })
+            // A earns all three: the two checks through the land's own gate runner, the unit project through the cache
+            // CLI, which signs each pass with A's key and uploads it to the coordinator.
+            const checks = yield* Effect.forEach(['typecheck', 'fmt'] as const, task =>
+              workerRun({ root: alpha.root, sha: alpha.sha, task, gates, cache: landContext(alpha) }),
+            )
+            assert.isTrue(checks.every(verdict => verdict.ok))
+            assert.deepStrictEqual(
+              checks.map(verdict => verdict.detail),
+              ['earned', 'earned'],
+              'the fleet holds no pass for these bytes yet',
+            )
+            const unit = yield* workerRun({ root: alpha.root, sha: alpha.sha, task: 'unit', environment: serviceEnvironment(alpha) })
+            assert.isTrue(unit.ok)
+            assert.strictEqual(unit.detail, 'hits:0,ran:1', 'the unit lane runs the file and earns its pass')
+            assert.strictEqual(yield* runsOf(marker), 2, 'each check ran once')
+            assert.strictEqual(yield* cachedEntries, 4, 'two checks and the unit file, manifest plus result')
+            // B is the same bytes at the same pin: it names A on both checks and runs no test file.
+            const reused = yield* Effect.forEach(['typecheck', 'fmt'] as const, task =>
+              workerRun({ root: beta.root, sha: beta.sha, task, gates, cache: landContext(beta) }),
+            )
+            assert.isTrue(reused.every(verdict => verdict.ok))
+            for (const verdict of reused) assert.match(verdict.detail, /^cached [0-9a-f]{12} from vibe-linux-a$/u, 'B names the machine whose pass it read')
+            const unitReused = yield* workerRun({ root: beta.root, sha: beta.sha, task: 'unit', environment: serviceEnvironment(beta) })
+            assert.isTrue(unitReused.ok)
+            assert.strictEqual(unitReused.detail, 'hits:1,ran:0', "B's unit run reads the pass and runs nothing")
+            assert.strictEqual(yield* runsOf(marker), 2, 'a cached pass skips the process, not just prints a hit')
+            assert.strictEqual(yield* cachedEntries, 4, 'a reuse writes nothing new')
+            assert.strictEqual(yield* entriesIn(beta.store), 4, 'the remote hits were copied into B own store')
+            // B earns its own pass for a new reviewed SHA, and a checkout at that SHA names B.
+            yield* fs.writeFileString(path.join(beta.root, 'src/a.ts'), 'export const a = 2\n')
+            yield* git(beta.root, ['add', '-A'])
+            yield* git(beta.root, ['-c', 'user.email=worker@maocode', '-c', 'user.name=worker', 'commit', '-qm', 'a move'])
+            const moved = { ...beta, sha: (yield* git(beta.root, ['rev-parse', 'HEAD'])).stdout.trim() }
+            const earned = yield* workerRun({ root: moved.root, sha: moved.sha, task: 'typecheck', gates, cache: landContext(moved) })
+            assert.strictEqual(earned.detail, 'earned', 'a new pin has no pass for its tree')
+            assert.strictEqual(yield* runsOf(marker), 3, 'the moved tree ran the check itself: nobody held its pass')
+            const third = yield* checkoutAt(moved.sha)
+            const named = yield* workerRun({
+              root: third.root,
+              sha: moved.sha,
+              task: 'typecheck',
+              gates,
+              cache: landContext({ ...moved, ...third }),
+            })
+            assert.match(named.detail, /^cached [0-9a-f]{12} from vibe-linux-b$/u, 'the pass B earned is the one this checkout reads')
+            assert.strictEqual(yield* runsOf(marker), 3, 'and it started no process of its own')
+            assert.strictEqual(yield* cachedEntries, 5, 'the store holds the pass B earned')
+          }).pipe(Effect.provide(provided))
+        }).pipe(Effect.provide(layer)),
+      ),
+    240_000,
+  )
+
+  it.effect(
+    "runs the land's own fmt gate from the command line and hands its pass to the next machine",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const base = yield* (yield* Host).env
+          const writeToken = 'worker-token-4e17'
+          const installation = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-gate-' })
+          const home = path.join(installation, 'home')
+          yield* fs.makeDirectory(home, { recursive: true })
+          yield* fs.writeFileString(
+            path.join(home, 'config.json'),
+            JSON.stringify({
+              server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] },
+              plugins: { builtin: { cache: { enabled: true, config: { writeToken: 'secret:CACHE_WRITE' } } } },
+            }),
+          )
+          const provided = server({ project: null, pluginLoad: 'off' }).pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                NodeServices.layer,
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: { MAOCODE_HOME: home, MAOCODE_SECRET_CACHE_WRITE: writeToken, MAOCODE_SECRET_ALICE: 'owner-token-3f81' },
+                  }),
+                ),
+              ),
+            ),
+          )
+          yield* Effect.gen(function* () {
+            const runtime = yield* Runtime
+            const running = Option.getOrThrow(runtime.server)
+            const homeA = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-a-' })
+            const homeB = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-b-' })
+            const keyA = yield* machineKey({ name: 'vibe-linux-a', home: homeA })
+            const keyB = yield* machineKey({ name: 'vibe-linux-b', home: homeB })
+            const enrolled = [keyA, keyB].map(machine => ({ name: machine.name, publicKey: machine.publicKey }))
+            // The committed trust list is what `openCache` reads, so the review covers it: the two scratch keys are in
+            // the tree a land or a worker would key, exactly as enrolment by a commit makes them.
+            const reviewed = yield* review({
+              base: (yield* git(repository, ['rev-parse', 'HEAD'])).stdout.trim(),
+              name: 'a reviewed pin',
+              files: {
+                'vitest.config.ts': projectOf(lane),
+                [lane]: passingLane,
+                'src/a.ts': 'export const a = 1\n',
+                'tooling/cache/trusted-keys.json': trustedKeysJson({ keys: enrolled }),
+              },
+            })
+            const alpha = yield* machineOf({ reviewed, key: keyA, home: homeA })
+            const beta = yield* machineOf({ reviewed: yield* checkoutAt(reviewed.sha), key: keyB, home: homeB })
+            const run = (machine: Machine) =>
+              command({
+                command: 'node',
+                args: [worker, machine.sha, 'fmt'],
+                cwd: machine.root,
+                env: environmentOf({ machine, base, url: running.url, token: writeToken }),
+              })
+            const first = yield* run(alpha)
+            assert.strictEqual(first.code, 0, `a green fmt gate exits 0:\n${first.stdout}\n${first.stderr}`)
+            const earned = receiptOf(first.stdout)
+            assert.strictEqual(earned.task, 'fmt')
+            assert.strictEqual(earned.sha, alpha.sha)
+            assert.isTrue(earned.ok)
+            assert.strictEqual(earned.detail, 'earned', "the repository's own fmt:check ran here")
+            assert.strictEqual(yield* cachedEntries, 1, 'the pass is a signed entry in the shared store')
+            const second = yield* run(beta)
+            assert.strictEqual(second.code, 0, `a reused pass exits 0:\n${second.stdout}\n${second.stderr}`)
+            const reused = receiptOf(second.stdout)
+            assert.match(reused.detail, /^cached [0-9a-f]{12} from vibe-linux-a$/u, 'the second machine names the first')
+            assert.strictEqual(yield* cachedEntries, 1, 'and writes nothing new')
+          }).pipe(Effect.provide(provided))
+        }).pipe(Effect.provide(layer)),
+      ),
+    240_000,
+  )
+})
 
 describe('a unit run nothing proved', () => {
   it.effect(
@@ -185,27 +552,20 @@ describe('a unit run nothing proved', () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const machine = yield* checkout({
+          const fs = yield* FileSystem.FileSystem
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-u-' })
+          const key = yield* machineKey({ name: 'vibe-linux-u', home })
+          const reviewed = yield* review({
             base: (yield* git(repository, ['rev-parse', 'HEAD'])).stdout.trim(),
             name: 'an unhandled error',
-            machine: 'vibe-linux-u',
-            files: {
-              'vitest.config.ts': projectOf(lane),
-              [lane]: `import { expect, test } from 'vitest'
-
-void Promise.reject(new Error('an unhandled error must never be cached'))
-
-test('passing assertions', () => {
-  expect(1 + 1).toBe(2)
-})
-`,
-            },
+            files: { 'vitest.config.ts': projectOf(lane), [lane]: unprovenLane },
           })
+          const machine = yield* machineOf({ reviewed, key, home })
           const ran = yield* command({
             command: 'node',
             args: ['tooling/cache/main.ts', 'vitest', '--project', 'unit', '--trust', 'signed'],
             cwd: machine.root,
-            env: environmentOf({ checkout: machine }),
+            env: environmentOf({ machine, base: {}, url: '', token: '' }),
           })
           // The exit status alone proves little: Vitest also sets `process.exitCode` when it reports an unhandled error,
           // so the tool can look right by accident. What the verdict must carry is its own count, which is what the
