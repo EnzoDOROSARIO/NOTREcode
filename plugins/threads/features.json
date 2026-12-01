@@ -195,8 +195,8 @@
     {
       "id": "archive-and-purge",
       "title": "Archive, then purge what is old",
-      "summary": "threads.archive hides a thread and makes it read-only without deleting anything, and unarchive reverses it. The auto-archive sweep archives idle threads, skipping a thread that keeps itself, one with queued messages and one with a live run; threads.housekeeping reports each settled thread and why it is kept. threads.purgeable previews archived threads past olderThanDays before threads.purge deletes only those still archived, with confirm: true. A plugin holding unfinished work on a thread (open goal, failed last turn, pending question, unlanded revisions) appends a hold to threads.archiveHolds; the sweep skips it and housekeeping lists who holds it and why.",
-      "surfaces": ["cli", "agent", "server"],
+      "summary": "threads.archive hides a thread and makes it read-only without deleting anything, and unarchive reverses it. The auto-archive sweep archives idle threads, skipping a thread that keeps itself, one with queued messages and one with a live run; threads.housekeeping reports each settled thread and why it is kept. threads.purgeable previews archived threads past olderThanDays before threads.purge deletes only those still archived, with confirm: true. A plugin holding unfinished work on a thread (open goal, failed last turn, pending question, unlanded revisions) appends a hold to threads.archiveHolds; the sweep skips it and housekeeping lists who holds it and why. The terminal UI's `/purge` screen lists what threads.purgeable answers and purges the row it names after a second press.",
+      "surfaces": ["cli", "tui", "agent", "server"],
       "operations": ["threads.archive", "threads.unarchive", "threads.purgeable", "threads.purge", "threads.housekeeping", "threads.archiveHolds"],
       "settings": ["threads.autoArchive", "threads.settleAfterHours", "threads.archiveAfterDays", "threads.sweepEveryMinutes", "threads.respectHolds"],
       "proof": [
@@ -226,6 +226,11 @@
           "test": "a thread unarchived since the preview is skipped, and a purge without confirm never runs"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/threads-archive-purge.txt" },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/tui-purge.test.ts",
+          "test": "lists what threads.purgeable answers, and d purges the row it names"
+        },
         {
           "kind": "unit",
           "file": "plugins/threads/test/housekeeping.test.ts",

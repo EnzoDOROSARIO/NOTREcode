@@ -47,6 +47,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "team", title: "Team", slash: "team", operations: ["team.list","team.feed"], load: () => import('@maocode/team/tui/team').then(module => module.default) },
   { screen: "subscriptions", title: "Subscriptions", slash: "subscriptions", operations: ["threads.subscriptions","threads.mute","threads.unsubscribe"], load: () => import('@maocode/thread-notify/tui/subscriptions').then(module => module.default) },
   { screen: "holds", title: "Holds", slash: "holds", operations: ["threads.archiveHolds"], load: () => import('@maocode/threads/tui/holds').then(module => module.default) },
+  { screen: "purge", title: "Purge", slash: "purge", operations: ["threads.purgeable","threads.purge"], load: () => import('@maocode/threads/tui/purge').then(module => module.default) },
   { screen: "triggers", title: "Triggers", slash: "triggers", operations: ["triggers.list","triggers.history","triggers.enable","triggers.disable","triggers.fire","triggers.remove"], load: () => import('@maocode/triggers/tui/triggers').then(module => module.default) },
   { screen: "watchtower", title: "Watchtower", slash: "watchtower", operations: ["watchtower.featuremap","watchtower.diff","watchtower.scan"], load: () => import('@maocode/watchtower/tui/watchtower').then(module => module.default) },
   { screen: "browsers", title: "Browsers", slash: "browsers", operations: ["web.sessions","web.extend","web.revoke"], load: () => import('@maocode/web-app/tui/browsers').then(module => module.default) },

@@ -11,7 +11,8 @@
     "./cli/message-text": "./src/cli/message-text.ts",
     "./cli/messages": "./src/cli/messages.ts",
     "./cli/threads": "./src/cli/threads.ts",
-    "./tui/holds": "./src/tui/holds.ts"
+    "./tui/holds": "./src/tui/holds.ts",
+    "./tui/purge": "./src/tui/purge.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -145,6 +146,16 @@
         "module": "./tui/holds",
         "operations": [
           "threads.archiveHolds"
+        ]
+      },
+      {
+        "screen": "purge",
+        "title": "Purge",
+        "slash": "purge",
+        "module": "./tui/purge",
+        "operations": [
+          "threads.purgeable",
+          "threads.purge"
         ]
       }
     ]
