@@ -99,6 +99,29 @@ describe('mao status', () => {
   )
 
   live(
+    'after the blocking setup steps are answered, the verdict names the missing account instead of setup again',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        // The two blocking steps a completed `mao setup` leaves done: a chosen default model and an approval mode.
+        // Nothing adopted a login, so the model that was chosen has no account behind it.
+        const model = yield* mao(['config', 'set', 'agent-loop.defaultModel', 'offline/default'])
+        assert.isTrue(model.success, model.output)
+        const approvals = yield* mao(['config', 'set', 'approvals.mode', 'ask'])
+        assert.isTrue(approvals.success, approvals.output)
+        const status = yield* mao(['status'])
+        assert.isTrue(status.success, status.output)
+        const lines = status.stdout.split('\n')
+        assert.match(lines[0] ?? '', /^! needs an account/u)
+        assert.include(lines[0] ?? '', 'mao accounts adopt')
+        // The model row still says the fact the verdict no longer repeats: nothing answers through that model yet.
+        assert.match(status.stdout, /^ {2}model +offline\/default — nothing answers yet$/mu)
+      }),
+    20_000,
+  )
+
+  live(
     '--verbose names the builtins in columns and adds the facts a person reads only when diagnosing',
     () =>
       Effect.gen(function* () {

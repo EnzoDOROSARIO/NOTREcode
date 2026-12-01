@@ -52,6 +52,15 @@ type InboxCounts = typeof InboxCounts.Type
 /** What `models.recommend` answers, in the two facts the verdict and the model row read: read by id, like the inbox. */
 const Recommendation = Schema.Struct({ recommended: Schema.String, usable: Schema.Boolean })
 
+/**
+ * What `onboarding.status` answers in the one fact the verdict reads: whether a required step is still `todo`. A step
+ * marked optional never blocks setup (`mao setup`, `plugins/plugin-manager/src/manager.ts`), so it never makes the
+ * verdict say setup again.
+ */
+const OnboardingBlocking = Schema.Struct({
+  steps: Schema.Array(Schema.Struct({ status: Schema.String, optional: Schema.Boolean })),
+})
+
 /** What a turn can reach, in the two facts the verdict and the model row read. */
 interface ModelState {
   readonly id: string
@@ -61,10 +70,24 @@ interface ModelState {
 /**
  * The one line a person reads first: what this installation can do right now, and the single command that changes it
  * when it cannot. Everything below is detail for whoever wants it; a screen nobody has to scroll starts here.
+ *
+ * An unusable model means two different things, and the command that fixes each is not the same one: with a required
+ * setup step still waiting, setup is what the person owes; once none does, they picked a model nobody can answer through,
+ * and `mao setup` would only offer to pick another one. `blocking` is `null` when onboarding is not readable here (its
+ * plugin is off, or the server does not serve it): a line that cannot tell the two apart keeps the older one.
  */
-const verdictLine = (options: { readonly model: ModelState | null; readonly untrusted: boolean; readonly color: boolean }) => {
+const verdictLine = (options: {
+  readonly model: ModelState | null
+  readonly blocking: number | null
+  readonly untrusted: boolean
+  readonly color: boolean
+}) => {
   const label = (role: 'ok' | 'warning', word: string) => presentation.statusLabel(role, { color: options.color, word })
-  if (options.model !== null && !options.model.usable) return `${label('warning', 'needs setup')} — run mao setup to pick a model`
+  if (options.model !== null && !options.model.usable) {
+    if (options.blocking === 0)
+      return `${label('warning', 'needs an account')} — the model ${options.model.id} has no account: run mao accounts adopt, or mao setup to pick another`
+    return `${label('warning', 'needs setup')} — run mao setup to pick a model`
+  }
   if (options.untrusted) return `${label('warning', 'needs you')} — run mao trust to load this project`
   return label('ok', 'ready')
 }
@@ -290,10 +313,12 @@ export const runStatus = (target: RemoteTarget) =>
       // Everything this screen reads of a plugin, by operation id, so a plugin this installation leaves off costs one
       // failed call of nothing — and, from the same local reads, where else work could be. The inbox is one of them: its
       // plugin may be off, and a fresh installation has nothing in it.
-      const [inbox, recommendation, runs, processes, keepAwake, leftovers, elsewhere] = yield* Effect.all(
+      const [inbox, recommendation, onboarding, runs, processes, keepAwake, leftovers, elsewhere] = yield* Effect.all(
         [
           readRunning(caller, 'inbox.counts', {}, InboxCounts),
           readRunning(caller, 'models.recommend', {}, Recommendation),
+          // The verdict reads this one to tell "setup is not finished" from "the model chosen has no account".
+          readRunning(caller, 'onboarding.status', {}, OnboardingBlocking),
           readRunning(caller, 'runs.list', { states: occupiedRunStates }, Schema.Array(RunRow)),
           readRunning(caller, 'processes.list', {}, Schema.Array(ProcessRow)),
           readRunning(caller, 'keepAwake.status', {}, KeepAwakeRow),
@@ -304,6 +329,8 @@ export const runStatus = (target: RemoteTarget) =>
       )
       // The recommendation is the id a turn would call; the row says itself whether anything answers.
       const model: ModelState | null = recommendation === null ? null : { id: recommendation.decoded.recommended, usable: recommendation.decoded.usable }
+      // The steps setup still owes a required answer for; `null` when onboarding answered nothing.
+      const blocking = onboarding === null ? null : onboarding.decoded.steps.filter(step => !step.optional && step.status === 'todo').length
       const now = yield* Clock.currentTimeMillis
       // `runtime.info` names `local`/`server`/`worker` a `profile`; this command may not, because `mao profiles` owns
       // that word for the settings profile, and `mao status --json | jq .profile` read `local` as the answer to
@@ -333,7 +360,7 @@ export const runStatus = (target: RemoteTarget) =>
           const print = (lines: ReadonlyArray<string>) => Effect.forEach(lines, line => out.line(line), { discard: true })
 
           // What a person needs first: can a turn answer, and if not, the one command that changes that.
-          yield* out.line(verdictLine({ model, untrusted: info.trust !== null && info.trust.status !== 'trusted', color: settings.color }))
+          yield* out.line(verdictLine({ model, blocking, untrusted: info.trust !== null && info.trust.status !== 'trusted', color: settings.color }))
 
           yield* out.line('')
           yield* out.line('Installation')
