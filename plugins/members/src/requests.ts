@@ -55,10 +55,7 @@ const migrations: ReadonlyArray<Migration> = [
     // The role a hire grants and who asked for it; a join leaves both NULL.
     id: '006-members-hire-requests',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-      Effect.all(
-        [sql`ALTER TABLE members_requests ADD COLUMN role TEXT`, sql`ALTER TABLE members_requests ADD COLUMN requested_by TEXT`],
-        { discard: true },
-      ),
+      Effect.all([sql`ALTER TABLE members_requests ADD COLUMN role TEXT`, sql`ALTER TABLE members_requests ADD COLUMN requested_by TEXT`], { discard: true }),
     ),
   },
 ]
@@ -462,7 +459,9 @@ export const requestsContributions = (options: RequestsOptions) =>
               if (!input.allow) return { request: answered, membership: null }
               return {
                 request: answered,
-                membership: yield* admit(answered.kind === 'hire' ? hireMembership(answered, who.subject.id, at) : joinMembership(answered, who.subject.id, at)),
+                membership: yield* admit(
+                  answered.kind === 'hire' ? hireMembership(answered, who.subject.id, at) : joinMembership(answered, who.subject.id, at),
+                ),
               }
             }),
           ),
@@ -644,7 +643,7 @@ export const requestsExposures = exposeTools({
         lines: [
           {
             each: '',
-            lines: ['{id}\\t{participant}\\t{state}\\t{createdAt|time}[[ — {note}]]'],
+            lines: ['{id}\\t{kind}\\t{participant}\\t{state}\\t{createdAt|time}[[ — {note}]]'],
             empty: 'no request waits: a person asks with `mao members request <org>`.',
           },
         ],
@@ -663,6 +662,33 @@ export const requestsExposures = exposeTools({
       destructive: true,
       cli: { positional: ['request'], capabilities: [] },
       render: { _tag: 'Text', lines: ['request {id}: {state}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsHiringGet.id,
+      cli: { positional: ['org'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['{org} hires agents: {policy}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: orgsHiringSet.id,
+      cli: { positional: ['org', 'policy'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: ['{org} hires agents: {policy}', { status: '{policy|map:open=owners and admins hire at once,approval=an admin’s hire waits for an owner}' }],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: membersHire.id,
+      cli: { positional: ['org', 'participant'], flags: { note: 'note' }, capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{participant} → {org} as {role}: {state|map:pending=waits for an owner,allowed=hired}',
+          { status: '[[next: an owner runs `mao members decide {id} --allow --yes`]]' },
+        ],
+      },
     },
   ],
 })

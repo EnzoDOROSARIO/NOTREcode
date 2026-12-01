@@ -258,6 +258,10 @@ export const clientOperations: ReadonlyArray<string> = [
   'members.withdraw',
   // Reading how an organization lets people in is a member's read; changing it lets everyone in, which is @admin.
   'orgs.joinPolicy.get',
+  // Hiring an agent is an admin's member write (the plugin refuses a non-admin and routes an admin's hire to an owner
+  // under `approval`); reading the hiring policy is a member's read.
+  'orgs.hiring.get',
+  'members.hire',
   'threads.access',
   'threads.share',
   'threads.unshare',
@@ -486,6 +490,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // (`open`) gives it to whoever asks: the same decision as creating the organization, so @admin, like `pairing.decide`.
   'members.decide',
   'orgs.joinPolicy.set',
+  // Turning hiring approval on or off decides who may add agents without an owner: an owner decision, @admin.
+  'orgs.hiring.set',
   // It stops processes and deletes workspace folders: only an admin token may run it.
   'leftovers.remove',
   // Reads that name what a client token must not learn: every secret alias, the variable behind it and where it is

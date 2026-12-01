@@ -116,6 +116,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "members.add",
   "members.candidates",
   "members.decide",
+  "members.hire",
   "members.invitations",
   "members.invite",
   "members.list",
@@ -153,6 +154,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "operations.options",
   "orgs.create",
   "orgs.get",
+  "orgs.hiring.get",
+  "orgs.hiring.set",
   "orgs.joinPolicy.get",
   "orgs.joinPolicy.set",
   "orgs.list",
@@ -411,7 +414,7 @@ export type ServerInfo = { readonly name: string; readonly version: string }
 export type McpServersAddOutput = { readonly name: string; readonly transport: "stdio" | "http"; readonly target: string; readonly state: "connected" | "failed" | "disconnected"; readonly error: string | null; readonly operations: ReadonlyArray<string>; readonly serverInfo: ServerInfo | null }
 export type McpServersRemoveOutput = { readonly name: string; readonly removed: boolean }
 export type MembersAcceptOutput = { readonly org: string; readonly participant: string; readonly name: string | null; readonly source: "local" | "token" | "device" | "peer" | "agent"; readonly role: string; readonly project: string | null; readonly reportsTo: string | null; readonly addedBy: string; readonly addedAt: number }
-export type Request = { readonly id: string; readonly org: string; readonly participant: string; readonly installation: string | null; readonly kind: "join"; readonly note: string | null; readonly state: "pending" | "allowed" | "refused" | "withdrawn"; readonly createdAt: number; readonly decidedBy: string | null; readonly decidedAt: number | null }
+export type Request = { readonly id: string; readonly org: string; readonly participant: string; readonly installation: string | null; readonly kind: "join" | "hire"; readonly note: string | null; readonly role: string | null; readonly requestedBy: string | null; readonly state: "pending" | "allowed" | "refused" | "withdrawn"; readonly createdAt: number; readonly decidedBy: string | null; readonly decidedAt: number | null }
 export type MembersInvitationsOutputItem = { readonly id: string; readonly org: string; readonly role: string; readonly project: string | null; readonly createdBy: string; readonly createdAt: number; readonly expiresAt: number; readonly acceptedBy: string | null; readonly acceptedAt: number | null; readonly revokedAt: number | null }
 export type MemoryListOutputItem = { readonly id: string; readonly scope: "personal" | "project" | "team"; readonly kind: "user" | "feedback" | "project" | "reference"; readonly text: string; readonly tags: ReadonlyArray<string>; readonly project: string | null; readonly thread: string | null; readonly redactions: number; readonly supersedes?: ReadonlyArray<string>; readonly createdAt: number }
 export type ToolCall = { readonly _tag: "ToolCall"; readonly callId: string; readonly tool: string; readonly input: unknown }
@@ -431,6 +434,7 @@ export type StepsItem2 = { readonly plugin: string; readonly id: string; readonl
 export type OperationsExplainInput = { readonly operation: string; readonly input?: unknown }
 export type OrgsCreateOutput = { readonly id: string; readonly name: string; readonly isDefault: boolean; readonly createdBy: string; readonly createdAt: number }
 export type RolesItem = { readonly name: string; readonly builtin: boolean; readonly operations: ReadonlyArray<string> }
+export type OrgsHiringGetOutput = { readonly org: string; readonly policy: "open" | "approval" }
 export type OrgsJoinPolicyGetOutput = { readonly org: string; readonly policy: "invite" | "request" | "open" }
 export type OrgsProjectsAddInput = { readonly org: string; readonly project: string }
 export type Local = { readonly _tag: "Local"; readonly path: string }
@@ -679,6 +683,7 @@ export interface ExposedOperations {
   readonly "members.add": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly participant: string; readonly role: string; readonly project?: string; readonly name?: string; readonly source?: "local" | "token" | "device" | "peer" | "agent" }; readonly output: MembersAcceptOutput }
   readonly "members.candidates": { readonly kind: "query"; readonly input: { readonly org?: string }; readonly output: ReadonlyArray<{ readonly participant: string; readonly source: "local" | "token" | "device" | "peer" | "agent"; readonly name: string | null; readonly member: boolean }> }
   readonly "members.decide": { readonly kind: "mutation"; readonly input: { readonly request: string; readonly allow: boolean; readonly confirm: true }; readonly output: { readonly request: Request; readonly membership: MembersAcceptOutput | null } }
+  readonly "members.hire": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly participant: string; readonly role: string; readonly note?: string }; readonly output: Request }
   readonly "members.invitations": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: ReadonlyArray<MembersInvitationsOutputItem> }
   readonly "members.invite": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly role: string; readonly project?: string; readonly ttlMs?: number }; readonly output: { readonly invitation: MembersInvitationsOutputItem; readonly code: string } }
   readonly "members.list": { readonly kind: "query"; readonly input: { readonly org: string; readonly project?: string }; readonly output: ReadonlyArray<MembersAcceptOutput> }
@@ -716,6 +721,8 @@ export interface ExposedOperations {
   readonly "operations.options": { readonly kind: "query"; readonly input: { readonly operation: string }; readonly output: { readonly operation: string; readonly options: { readonly [key: string]: FieldsValue } } }
   readonly "orgs.create": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly name?: string }; readonly output: OrgsCreateOutput }
   readonly "orgs.get": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: { readonly org: OrgsCreateOutput; readonly members: ReadonlyArray<MembersAcceptOutput>; readonly projects: ReadonlyArray<string>; readonly roles: ReadonlyArray<RolesItem> } }
+  readonly "orgs.hiring.get": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: OrgsHiringGetOutput }
+  readonly "orgs.hiring.set": { readonly kind: "mutation"; readonly input: OrgsHiringGetOutput; readonly output: OrgsHiringGetOutput }
   readonly "orgs.joinPolicy.get": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: OrgsJoinPolicyGetOutput }
   readonly "orgs.joinPolicy.set": { readonly kind: "mutation"; readonly input: OrgsJoinPolicyGetOutput; readonly output: OrgsJoinPolicyGetOutput }
   readonly "orgs.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly enforced: boolean; readonly orgs: ReadonlyArray<OrgsCreateOutput> } }

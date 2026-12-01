@@ -17,7 +17,7 @@ const TeamJoinRequest = Schema.Struct({
   org: Schema.String,
   participant: Schema.String,
   installation: Schema.NullOr(Schema.String),
-  kind: Schema.Literals(['join']),
+  kind: Schema.Literals(['join', 'hire']),
   note: Schema.NullOr(Schema.String),
   state: Schema.Literals(['pending', 'allowed', 'refused', 'withdrawn']),
   createdAt: Schema.Int,

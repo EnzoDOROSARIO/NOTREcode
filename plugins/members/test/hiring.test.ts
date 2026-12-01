@@ -34,17 +34,13 @@ describe('hiring agents into an organization', () => {
 
       const request = yield* kernel.invoke(membersHire, { org: 'acme', participant: 'agent-x', role: 'member' }).pipe(withInvocation(alice))
       assert.deepInclude(request, { kind: 'hire', state: 'pending', participant: 'agent-x', role: 'member', requestedBy: 'alice' })
-      assert.isFalse(
-        (yield* kernel.invoke(membersList, { org: 'acme' }).pipe(withInvocation(root))).some(member => member.participant === 'agent-x'),
-      )
+      assert.isFalse((yield* kernel.invoke(membersList, { org: 'acme' }).pipe(withInvocation(root))).some(member => member.participant === 'agent-x'))
       assert.deepStrictEqual(
         (yield* kernel.invoke(membersRequests, { org: 'acme' }).pipe(withInvocation(alice))).map(each => each.id),
         [request.id],
       )
 
-      const byAdmin = yield* Effect.flip(
-        kernel.invoke(membersDecide, { request: request.id, allow: true, confirm: true }).pipe(withInvocation(alice)),
-      )
+      const byAdmin = yield* Effect.flip(kernel.invoke(membersDecide, { request: request.id, allow: true, confirm: true }).pipe(withInvocation(alice)))
       assert.strictEqual(why(byAdmin), 'forbidden')
       const decided = yield* kernel.invoke(membersDecide, { request: request.id, allow: true, confirm: true }).pipe(withInvocation(root))
       assert.deepInclude(decided.membership, { participant: 'agent-x', role: 'member', source: 'agent', addedBy: 'root' })
@@ -63,10 +59,7 @@ describe('hiring agents into an organization', () => {
         (yield* kernel.invoke(membersList, { org: 'acme' }).pipe(withInvocation(root))).find(member => member.participant === 'agent-y'),
         { role: 'member', source: 'agent' },
       )
-      assert.strictEqual(
-        why(yield* Effect.flip(kernel.invoke(orgsHiringSet, { org: 'acme', policy: 'approval' }).pipe(withInvocation(alice)))),
-        'forbidden',
-      )
+      assert.strictEqual(why(yield* Effect.flip(kernel.invoke(orgsHiringSet, { org: 'acme', policy: 'approval' }).pipe(withInvocation(alice)))), 'forbidden')
       assert.strictEqual(
         why(yield* Effect.flip(kernel.invoke(membersHire, { org: 'acme', participant: 'agent-z', role: 'member' }).pipe(withInvocation(bob)))),
         'forbidden',
