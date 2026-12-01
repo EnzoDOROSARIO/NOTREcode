@@ -17,7 +17,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(HealthOutput, output).entries.map(entry => ({
     key: entry.key,
     label: `${entry.state === 'failing' ? '✗' : '✓'} ${entry.source}${entry.count > 1 ? ` · ${entry.count}×` : ''}`,
-    detail: `${entry.problem} — ${entry.hint}`,
+    detail: entry.hint === '' ? entry.problem : `${entry.hint} — ${entry.problem}`,
     section: entry.state,
     data: { key: entry.key },
   }))
