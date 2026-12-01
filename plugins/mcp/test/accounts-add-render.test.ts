@@ -1,0 +1,41 @@
+import { assert, describe, it } from '@effect/vitest'
+import { type RenderSpec, renderOutput } from '@maocode/runtime-contracts/render'
+import { harnessExposures } from '../src/harness-exposures.ts'
+
+/**
+ * `mao accounts add` answers with the account it stored, and it did print that object as JSON. The exposure's `render`
+ * is what the generated command, the TUI and the web palette all show instead: one line naming the account, then the
+ * login step, because `accounts.add` never signs in (`accounts.login` does).
+ */
+
+/** One entry from the harness exposures, as the generated command reads it. */
+const entry = harnessExposures.find(exposure => exposure._tag === 'Tool' && exposure.operation === 'accounts.add')
+
+/** A `vibe` account on the worker `emi`, shaped as `accounts.add` answers (its output schema is `Account`). */
+const account = {
+  id: 'vibe-1',
+  kind: 'vibe',
+  displayName: 'Vibe on emi',
+  host: 'emi',
+  profileDir: '/home/emi/.vibe',
+  secret: null,
+  provider: null,
+  enabled: true,
+  priority: 0,
+  labels: [],
+  allowExtraUsage: false,
+  createdAt: 1_764_547_200_000,
+}
+
+/** The lines a spec renders, stdout and `! ` status kept apart as a terminal shows them. */
+const linesOf = (spec: RenderSpec) => (renderOutput({ spec, output: account })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)
+
+describe('accounts.add tells a person what it added and what to run next', () => {
+  it('the exposure renders the account and the login step, not the Account object', () => {
+    assert.isDefined(entry, 'harnessExposures must classify accounts.add')
+    if (entry?._tag !== 'Tool') return
+    assert.isDefined(entry.render, 'accounts.add declares a render; without it the command prints the Account as JSON')
+    if (entry.render === undefined) return
+    assert.deepStrictEqual(linesOf(entry.render), ['added vibe-1\tvibe\temi', 'next: mao accounts login vibe-1'])
+  })
+})

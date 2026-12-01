@@ -71,11 +71,19 @@ describe('server-bound contributed commands take the CLI’s server flags', () =
           assert.include(named.failure?.hint ?? '', 'mao servers add', 'and names the command that pairs one')
         }
 
-        const own = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['fleet', 'workers', '--url', unreachable] })
-        assert.isFalse(own.success, own.output)
-        assert.strictEqual(own.failure?.code, 'unknown_option', 'a command that dropped its own --url refuses it as any unknown flag')
-        assert.include(own.failure?.message ?? '', '--url', 'the refusal names the flag it does not take')
-        assert.include(own.failure?.hint ?? '', 'fleet workers --help', 'and points at the help that lists the flags it does take')
+        // Every fleet command that takes a server target dropped its own `--url` for the generated `--remote-url`, so a
+        // person who still types it is refused the way any unknown flag is, and pointed at the help that shows the rest.
+        const commands: ReadonlyArray<ReadonlyArray<string>> = [
+          ['fleet', 'workers'],
+          ['fleet', 'drain', 'emi', '--confirm'],
+        ]
+        for (const command of commands) {
+          const own = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...command, '--url', unreachable] })
+          assert.isFalse(own.success, own.output)
+          assert.strictEqual(own.failure?.code, 'unknown_option', `mao ${command.join(' ')} --url refuses it as any unknown flag`)
+          assert.include(own.failure?.message ?? '', '--url', 'the refusal names the flag it does not take')
+          assert.include(own.failure?.hint ?? '', `${command.slice(0, 2).join(' ')} --help`, 'and points at the help that lists the flags it does take')
+        }
       }),
     20_000,
   )
