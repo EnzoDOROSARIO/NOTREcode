@@ -12,7 +12,9 @@ import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
  * Settings › Members: who belongs to this installation's organizations, their role and where the member came from, the
- * one-time invitation code, and the empty state that turns membership on by creating the first organization. An Effect
+ * one-time invitation code, and the empty state that turns membership on by creating the first organization. An empty
+ * roster means two different things there, an installation with no organization and a read that was refused, so the
+ * model records which one it is (`loaded`) and a refused read offers Check again instead of the create form. An Effect
  * UI island (`effect-ui/island.ts`) reading and writing `orgs.*` / `members.*` on the page's connection, with the app's
  * shared buttons; it replaces the sandboxed frame that rendered raw controls and never left "Loading…" under the served
  * page's CSP.
