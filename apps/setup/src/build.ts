@@ -19,6 +19,15 @@ const repositoryRoot = `${import.meta.dirname}/../../..`
 /** A build that refuses to write a dist the release would have to apologize for; the hint is the fix. */
 class CatalogRequired extends Schema.TaggedError<CatalogRequired>()('CatalogRequired', { message: Schema.String, hint: Schema.String }) {}
 
+/**
+ * A Vite build that threw. `Effect.promise(build)` turned the throw into a defect, which printed a stack and no next
+ * step: the compiler's own words and the rerun are what a person can act on.
+ */
+class SetupBuildFailed extends Schema.TaggedError<SetupBuildFailed>()('SetupBuildFailed', { message: Schema.String, hint: Schema.String }) {}
+
+/** The cause's own line, which is what names the file and the syntax error when Vite refuses a module. */
+const said = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
+
 interface BuildOptions {
   /** Fail instead of writing a dist/ that tells the reader to run docs:build. */
   readonly requireCatalog: boolean
@@ -57,7 +66,14 @@ const buildSetupApp = Effect.fn('setup app build')(function* () {
       hint: 'Run node --run docs:build to generate docs/site/src/generated/catalog-projection.json, then rerun this build.',
     })
   const config = setupViteConfig({ root: packageDirectory })
-  yield* Effect.promise(() => build({ ...config, build: { ...config.build, outDir: options.outDir, emptyOutDir: true } }))
+  yield* Effect.tryPromise({
+    try: () => build({ ...config, build: { ...config.build, outDir: options.outDir, emptyOutDir: true } }),
+    catch: cause =>
+      new SetupBuildFailed({
+        message: `vite did not build the setup app (${said(cause)})`,
+        hint: 'Fix what the build reported, then rerun the build: node --run build in apps/setup, or mao build for the release.',
+      }),
+  })
   if (hasCatalog) {
     yield* fs.copy(options.catalog, path.join(options.outDir, 'catalog.json'))
     yield* Console.log(`setup app: ${path.basename(options.outDir)}/ built, with catalog.json from the docs projection`)
@@ -69,6 +85,7 @@ const buildSetupApp = Effect.fn('setup app build')(function* () {
 if (import.meta.main)
   buildSetupApp().pipe(
     Effect.tapErrorTag('CatalogRequired', error => Console.error(`hint: ${error.hint}`)),
+    Effect.tapErrorTag('SetupBuildFailed', error => Console.error(`hint: ${error.hint}`)),
     Effect.provide(NodeServices.layer),
     NodeRuntime.runMain,
   )

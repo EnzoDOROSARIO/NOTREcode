@@ -1,5 +1,6 @@
 import {
   SetupApplied,
+  SetupBridgeFailure,
   SetupPreview,
   SetupSnapshot,
   StoredSecret,
@@ -7,99 +8,130 @@ import {
   type SetupOperations,
   type StoredSecret as StoredSecretValue,
 } from '@maocode/discover-ui/adapters'
-import type { JsonValue } from '@maocode/discover-ui/catalog'
-import { Effect, Option, Schema } from 'effect'
+import { Cause, Effect, Option, Schema } from 'effect'
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 
 /**
  * The setup app's only way to change anything: the routes the local bridge exposes under /api/setup/ (apps/cli's
  * setup-web.ts). The CSRF token lives in this module's memory, never in a cookie the page could read, and every call
  * repeats it in x-maocode-csrf. Errors keep the bridge's own message and hint: nothing is rewritten into a generic
  * failure, so "review again" and "reload the page" stay different advice.
+ *
+ * The transport is the `HttpClient` the page provides (`FetchHttpClient.layer` at main.ts), so every answer is decoded
+ * at the boundary by the schema of the route it came from: a proxy or a dev server answering HTML used to reach a
+ * route as an unchecked JSON value, and the reader then saw the parser's own words.
  */
 const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.String })
 const Session = Schema.Struct({ csrf: Schema.String, expiresAt: Schema.Number })
 
-const offline: SetupFailure = {
-  message: 'the local setup bridge did not answer',
-  hint: 'Check that the terminal running mao setup --web is still open, then reload this page.',
+/** The routes this page calls, relative to the base it was served from. */
+type Route = 'session' | 'state' | 'review' | 'apply' | 'secrets' | 'accounts' | 'accounts/adopt'
+
+interface Transport {
+  /** The page's own /api/setup/: every route resolves against the address the page was served from. */
+  readonly base: URL
 }
 
-const mismatch: SetupFailure = {
-  message: 'the setup bridge answered a shape this page does not expect',
-  hint: 'Reload the page; it was built against a different version of the bridge.',
-}
+/** One line for what went wrong, which is the cause's own words when it has them. */
+const said = (cause: unknown): string =>
+  typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' ? cause.message : String(cause)
 
-/** A network call whose rejection means the bridge is gone, never a defect: the page shows the recovery, not a stack. */
-const attempt = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: cause => ({ ...offline, message: offline.message + ': ' + String(cause) }) })
+/** A call whose rejection means the bridge is gone, never a defect: the page shows the recovery, not a stack. */
+const offline = (route: Route, cause: unknown) =>
+  new SetupBridgeFailure({
+    message: `the local setup bridge did not answer ${route} (${said(cause)})`,
+    hint: 'Check that the terminal running mao setup --web is still open, then reload this page.',
+  })
+
+/** An answer this build cannot read: it was built against another version of the bridge, so the reload is the fix. */
+const mismatch = (route: Route, cause: unknown) =>
+  new SetupBridgeFailure({
+    message: `the setup bridge answered ${route} with a shape this page does not expect (${said(cause)})`,
+    hint: 'Reload the page; it was built against a different version of the bridge.',
+  })
+
+/** A status with no refusal body to read: the number is all this page knows. */
+const answered = (route: Route, status: number) =>
+  new SetupBridgeFailure({
+    message: `the setup bridge answered ${route} ${status}`,
+    hint: 'Reload this page; the terminal running mao setup --web shows the cause.',
+  })
 
 /**
- * One call to the bridge, always with `globalThis` as the receiver: `fetch` brand-checks its receiver, so a call that
- * reached it through an object (`options.fetch(...)`) or detached would fail before the request left the page.
+ * One request to the bridge, with the CSRF token on every call after the exchange — reads included, because a read
+ * reveals this installation's configuration, so it is not anonymous.
  */
-const send = (fetch: typeof globalThis.fetch, route: string, init: RequestInit) => fetch.call(globalThis, '/api/setup/' + route, init)
-
-/** The refusal the bridge sent, or a failure that names the status when the body is not one this page knows. */
-const refusalOf = (status: number, answer: JsonValue): SetupFailure => {
-  const refusal = Schema.decodeUnknownOption(Refusal)(answer)
-  return Option.isSome(refusal)
-    ? { message: refusal.value.error, hint: refusal.value.hint }
-    : { message: 'the setup bridge answered ' + status, hint: 'Reload this page; the terminal running mao setup --web shows the cause.' }
+const bridgeRequest = (
+  options: Transport & { readonly route: Route; readonly method: 'GET' | 'POST' | 'DELETE'; readonly csrf: string | undefined; readonly body?: unknown },
+) => {
+  const built = HttpClientRequest.make(options.method)(new URL(options.route, options.base))
+  const withToken = options.csrf === undefined ? built : HttpClientRequest.setHeader(built, 'x-maocode-csrf', options.csrf)
+  return options.body === undefined ? withToken : HttpClientRequest.bodyJsonUnsafe(withToken, options.body)
 }
 
-const post = (fetch: typeof globalThis.fetch, route: string, body: JsonValue, csrf: string | undefined) =>
+/**
+ * One call: the transport failure names the route and the restart, a refusal keeps the bridge's two lines, and a status
+ * with no refusal of its own names the status. The answer is returned undecoded; `read` is what types it.
+ */
+const call = (
+  options: Transport & { readonly route: Route; readonly method: 'GET' | 'POST' | 'DELETE'; readonly csrf: string | undefined; readonly body?: unknown },
+): Effect.Effect<HttpClientResponse.HttpClientResponse, SetupBridgeFailure, HttpClient.HttpClient> =>
   Effect.gen(function* () {
-    const headers = { 'content-type': 'application/json' }
-    if (csrf !== undefined) Object.assign(headers, { 'x-maocode-csrf': csrf })
-    const response = yield* attempt(() => send(fetch, route, { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body) }))
-    const answer: JsonValue = yield* attempt(() => response.json())
-    if (!response.ok) return yield* Effect.fail(refusalOf(response.status, answer))
-    return answer
+    const response = yield* HttpClient.execute(bridgeRequest(options)).pipe(Effect.mapError(cause => offline(options.route, cause)))
+    if (response.status < 400) return response
+    const refusal = yield* HttpClientResponse.schemaBodyJson(Refusal)(response).pipe(Effect.option)
+    return yield* Effect.fail(
+      Option.isSome(refusal) ? new SetupBridgeFailure({ message: refusal.value.error, hint: refusal.value.hint }) : answered(options.route, response.status),
+    )
   })
+
+/** The answer decoded by the schema of the route it came from: a body this build does not know is a typed failure. */
+const read = <S extends Schema.Constraint>(
+  route: Route,
+  schema: S,
+  response: HttpClientResponse.HttpClientResponse,
+): Effect.Effect<S['Type'], SetupBridgeFailure, S['DecodingServices']> =>
+  HttpClientResponse.schemaBodyJson(schema)(response).pipe(Effect.mapError(cause => mismatch(route, cause)))
 
 /** Trade the URL fragment's one-use bootstrap token for a session: the only call a fresh page makes without a CSRF. */
-const exchangeSession = (options: { readonly fetch: typeof globalThis.fetch; readonly bootstrap: string }) =>
-  Effect.gen(function* () {
-    const answer = yield* post(options.fetch, 'session', { bootstrap: options.bootstrap }, undefined)
-    return yield* Effect.mapError(Schema.decodeUnknownEffect(Session)(answer), () => mismatch)
-  })
+const exchangeSession = (options: Transport & { readonly bootstrap: string }) =>
+  Effect.flatMap(call({ base: options.base, route: 'session', method: 'POST', csrf: undefined, body: { bootstrap: options.bootstrap } }), response =>
+    read('session', Session, response),
+  )
 
 /** The routes, as the shared components' injected operations. */
-const bridgeClient = (options: { readonly fetch: typeof globalThis.fetch; readonly csrf: string }): SetupOperations => ({
+const bridgeClient = (options: Transport & { readonly csrf: string }): SetupOperations => ({
   state: () =>
-    Effect.gen(function* () {
-      // The bridge asks every call after the exchange for the CSRF token, reads included: a read still reveals this
-      // installation's configuration, so it is not anonymous.
-      const response = yield* attempt(() =>
-        send(options.fetch, 'state', { method: 'GET', credentials: 'same-origin', headers: { 'x-maocode-csrf': options.csrf } }),
-      )
-      const answer: JsonValue = yield* attempt(() => response.json())
-      if (!response.ok) return yield* Effect.fail(refusalOf(response.status, answer))
-      return yield* Effect.mapError(Schema.decodeUnknownEffect(SetupSnapshot)(answer), () => mismatch)
-    }),
-  review: request =>
-    Effect.flatMap(post(options.fetch, 'review', request, options.csrf), answer =>
-      Effect.mapError(Schema.decodeUnknownEffect(SetupPreview)(answer), () => mismatch),
+    Effect.flatMap(call({ base: options.base, route: 'state', method: 'GET', csrf: options.csrf }), response => read('state', SetupSnapshot, response)),
+  review: review =>
+    Effect.flatMap(call({ base: options.base, route: 'review', method: 'POST', csrf: options.csrf, body: review }), response =>
+      read('review', SetupPreview, response),
     ),
   apply: planId =>
-    Effect.flatMap(post(options.fetch, 'apply', { planId }, options.csrf), answer =>
-      Effect.mapError(Schema.decodeUnknownEffect(SetupApplied)(answer), () => mismatch),
+    Effect.flatMap(call({ base: options.base, route: 'apply', method: 'POST', csrf: options.csrf, body: { planId } }), response =>
+      read('apply', SetupApplied, response),
     ),
   saveSecret: secret =>
-    Effect.flatMap(post(options.fetch, 'secrets', secret, options.csrf), answer =>
-      Effect.mapError(Schema.decodeUnknownEffect(StoredSecret)(answer), () => mismatch),
+    Effect.flatMap(call({ base: options.base, route: 'secrets', method: 'POST', csrf: options.csrf, body: secret }), response =>
+      read('secrets', StoredSecret, response),
     ),
-  finish: () =>
-    Effect.gen(function* () {
-      const response = yield* attempt(() =>
-        send(options.fetch, 'session', { method: 'DELETE', credentials: 'same-origin', headers: { 'x-maocode-csrf': options.csrf } }),
-      )
-      if (!response.ok) {
-        const answer: JsonValue = yield* attempt(() => response.json())
-        return yield* Effect.fail(refusalOf(response.status, answer))
-      }
-      return undefined
-    }),
+  finish: () => Effect.asVoid(call({ base: options.base, route: 'session', method: 'DELETE', csrf: options.csrf })),
 })
+
+/**
+ * What the page shows for a call that failed: the route's own two lines, or — for a defect, which has no advice in it —
+ * the one step that repairs a page nobody understands. `Cause.squash` is not this: it hands the page an Error whose
+ * `hint` is `undefined`, and the reader gets a notice with nothing to do.
+ */
+const failureOf = (cause: Cause.Cause<SetupBridgeFailure>): SetupFailure =>
+  Option.getOrElse(
+    Cause.findErrorOption(cause),
+    () =>
+      new SetupBridgeFailure({
+        message: 'the setup page stopped on an error no route reported',
+        hint: 'Reload the page; the terminal running mao setup --web shows the cause.',
+      }),
+  )
 
 /** A stored key as the page reports it: the alias, the reference a config value uses, and the store. Never the value. */
 const storedLine = (stored: StoredSecretValue) => 'stored ' + stored.alias + ' as ' + stored.reference + ' in ' + stored.store
@@ -142,19 +174,12 @@ const SetupAdopted = Schema.Struct({ adopted: Schema.Array(Schema.String), skipp
  * The Accounts step's two routes, apart from `SetupOperations`: adopting a login is this flow's own step, while the
  * shared operations (config, profiles, secrets) are what the Discover components drive in the app and in the browser.
  */
-const loginsClient = (options: { readonly fetch: typeof globalThis.fetch; readonly csrf: string }) => ({
+const loginsClient = (options: Transport & { readonly csrf: string }) => ({
   read: () =>
-    Effect.gen(function* () {
-      const response = yield* attempt(() =>
-        send(options.fetch, 'accounts', { method: 'GET', credentials: 'same-origin', headers: { 'x-maocode-csrf': options.csrf } }),
-      )
-      const answer: JsonValue = yield* attempt(() => response.json())
-      if (!response.ok) return yield* Effect.fail(refusalOf(response.status, answer))
-      return yield* Effect.mapError(Schema.decodeUnknownEffect(SetupLogins)(answer), () => mismatch)
-    }),
+    Effect.flatMap(call({ base: options.base, route: 'accounts', method: 'GET', csrf: options.csrf }), response => read('accounts', SetupLogins, response)),
   adopt: (id: string) =>
-    Effect.flatMap(post(options.fetch, 'accounts/adopt', { id }, options.csrf), answer =>
-      Effect.mapError(Schema.decodeUnknownEffect(SetupAdopted)(answer), () => mismatch),
+    Effect.flatMap(call({ base: options.base, route: 'accounts/adopt', method: 'POST', csrf: options.csrf, body: { id } }), response =>
+      read('accounts/adopt', SetupAdopted, response),
     ),
 })
 
@@ -163,5 +188,6 @@ export class SetupBridge {
   static readonly exchange = exchangeSession
   static readonly client = bridgeClient
   static readonly logins = loginsClient
+  static readonly failureOf = failureOf
   static readonly storedLine = storedLine
 }

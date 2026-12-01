@@ -1,8 +1,9 @@
 import 'yumcss:css'
 import './base.css'
 import { decodeProjection, type DiscoverEntry } from '@maocode/discover-ui/catalog'
-import { Cause, Effect, Exit } from 'effect'
-import type { SecretInput } from '@maocode/discover-ui/adapters'
+import { Effect, Exit, Layer } from 'effect'
+import { FetchHttpClient, type HttpClient } from 'effect/http'
+import type { SecretInput, SetupBridgeFailure, SetupFailure } from '@maocode/discover-ui/adapters'
 import { SetupBridge } from './bridge-client.ts'
 import { Paint } from './paint.ts'
 import { SetupFlow, type WizardAction, type WizardData, type WizardState } from './wizard.ts'
@@ -43,13 +44,22 @@ const dispatch = (action: WizardAction) => {
   draw()
 }
 
-type Outcome<A> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly failure: { readonly message: string; readonly hint: string } }
+/**
+ * The page's one transport: the browser's own fetch, sending this origin's cookie on every route, because the bridge's
+ * session cookie is http-only and only the browser can attach it. Provided here, once, rather than by each caller.
+ */
+const pageHttp = Layer.merge(FetchHttpClient.layer, Layer.succeed(FetchHttpClient.RequestInit, { credentials: 'same-origin' }))
 
-const run = async <A>(effect: Effect.Effect<A, { readonly message: string; readonly hint: string }>): Promise<Outcome<A>> => {
-  const exit = await Effect.runPromiseExit(effect)
+/** The bridge lives beside the page that reads it: every route resolves against the address this page was served from. */
+const bridgeBase = (): URL => new URL('/api/setup/', globalThis.location.href)
+
+type Outcome<A> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly failure: SetupFailure }
+
+const run = async <A>(effect: Effect.Effect<A, SetupBridgeFailure, HttpClient.HttpClient>): Promise<Outcome<A>> => {
+  const exit = await Effect.runPromiseExit(effect.pipe(Effect.provide(pageHttp)))
   if (Exit.isSuccess(exit)) return { ok: true, value: exit.value }
-  // SAFETY: the effect's error channel is SetupFailure, so a squashed cause is one of its values.
-  return { ok: false, failure: Cause.squash(exit.cause) as { readonly message: string; readonly hint: string } }
+  // A defect carries no advice: failureOf answers the reload a person can act on instead of squashing a stack.
+  return { ok: false, failure: SetupBridge.failureOf(exit.cause) }
 }
 
 /** The catalog this build carries, or a page that says which command writes it. */
@@ -142,8 +152,8 @@ const finish = async () => {
   else if (host instanceof HTMLElement) host.replaceChildren(document.createTextNode('setup finished: the bridge stopped, and this tab can close.'))
 }
 
-const clientOf = () => (csrfToken === null ? null : SetupBridge.client({ fetch: globalThis.fetch, csrf: csrfToken }))
-const loginsOf = () => (csrfToken === null ? null : SetupBridge.logins({ fetch: globalThis.fetch, csrf: csrfToken }))
+const clientOf = () => (csrfToken === null ? null : SetupBridge.client({ base: bridgeBase(), csrf: csrfToken }))
+const loginsOf = () => (csrfToken === null ? null : SetupBridge.logins({ base: bridgeBase(), csrf: csrfToken }))
 
 /** The CLI logins this machine has, re-read after an adoption so the rows say what the installation now is. */
 const loadLogins = async () => {
@@ -223,7 +233,7 @@ const boot = async () => {
   const bootstrap = location.hash.replace(/^#/u, '')
   if (bootstrap !== '') history.replaceState(null, '', location.pathname)
   const catalog = await loadCatalog()
-  const session = bootstrap === '' ? null : await run(SetupBridge.exchange({ fetch: globalThis.fetch, bootstrap }))
+  const session = bootstrap === '' ? null : await run(SetupBridge.exchange({ base: bridgeBase(), bootstrap }))
   if (session !== null && !session.ok) {
     dispatch({ _tag: 'Failed', failure: session.failure })
     return
