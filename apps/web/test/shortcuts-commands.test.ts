@@ -121,7 +121,7 @@ describe('the shortcut sheet’s bindings', () => {
   it.effect('scene: the sheet prints each binding’s command id beside its keys, and the filter finds a row by it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
-      s.expect(Locator.attr('data-command', 'page.palette.open'))
+      s.expect(Locator.attr('data-command-row', 'Anywhere/Mod+K'))
         .toHaveText('page.palette.open')
         // Interrupt then send: the one key that runs two commands draws both, under its own row.
         .expect(Locator.attr('data-command', 'page.run.interrupt'))
@@ -136,6 +136,16 @@ describe('the shortcut sheet’s bindings', () => {
         .toExist()
         .expect(Locator.attr('data-shortcut-group', 'Lists and panels'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a row naming two commands writes both ids apart, so reading or copying the row keeps two', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Shortcuts, {})
+      // Drawn side by side with nothing between them, the two ids read — and copy — as one id no command has.
+      s.expect(Locator.attr('data-command-row', 'Composer/Mod+Enter')).toHaveText('page.run.interrupt, page.composer.send')
+      // A row that runs one command names exactly that one, with no separator to copy along.
+      s.expect(Locator.attr('data-command-row', 'Anywhere/Mod+K')).toHaveText('page.palette.open')
     }),
   )
 })

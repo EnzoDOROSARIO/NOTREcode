@@ -26,6 +26,8 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: 'shell/shell-subscriptions.ts', binding: 'Escape', source: "event.key === 'Escape'" },
   { file: 'shell/chrome-parts.ts', binding: '?', source: "event.key === '?'" },
   { file: 'views/composer-component.ts', binding: 'Enter', source: "key !== 'Enter'" },
+  // `/` on an empty composer opens the command list; typed mid-sentence it stays a slash.
+  { file: 'views/composer-component.ts', binding: '/', source: "key === '/' && model.draft === '' && plain" },
   { file: 'views/composer-component.ts', binding: 'Shift+Enter', source: 'shift || alt' },
   { file: 'views/composer-component.ts', binding: 'Mod+Enter', source: 'meta || ctrl' },
   { file: 'views/palette-component.ts', binding: 'ArrowDown', source: "key === 'ArrowDown'" },
@@ -59,6 +61,8 @@ describe('the shortcut sheet', () => {
         .toExist()
         .expect(row('Shift+Enter'))
         .toHaveText(/Start a new line/u)
+        .expect(row('/'))
+        .toHaveText(/Open the command list from an empty composer/u)
         .expect(group('Lists and panels'))
         .toExist()
         .expect(row('ArrowUp'))
@@ -71,13 +75,20 @@ describe('the shortcut sheet', () => {
   it.effect('scene: the filter narrows the groups, and a query that matches nothing says so', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
-      s.fire(search(), 'input', { value: 'palette' })
-        .expect(group('Anywhere'))
-        .toExist()
+      // `steer` is in one action only: the filter narrows to the group that carries it.
+      s.fire(search(), 'input', { value: 'steer' })
         .expect(group('Composer'))
+        .toExist()
+        .expect(group('Anywhere'))
         .toBeAbsent()
         .expect(group('Lists and panels'))
         .toBeAbsent()
+        // A command id is searchable too, and `/` names the palette: the filter finds the row to copy it from.
+        .fire(search(), 'input', { value: 'page.palette.open' })
+        .expect(group('Anywhere'))
+        .toExist()
+        .expect(group('Composer'))
+        .toExist()
         .fire(search(), 'input', { value: 'zzz' })
         .expect(Locator.attr('id', 'shortcuts-empty'))
         .toHaveText('No shortcut matches.')
