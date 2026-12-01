@@ -82,7 +82,11 @@ export const runProcess = Effect.fn('fleet run-process')(function* (input: {
   } satisfies ProcessOutcome
 })
 
-/** Runs one test file as `node <file>` inside `directory`; the worker and the local placement share this. */
+/**
+ * Runs one test file inside `directory`, as `node <file>` by default; the worker and the local placement share this.
+ * `command` is the installation's argv template for that file: every element has `{file}` replaced by `path`, the first
+ * is the program and the rest its arguments, with no shell in between.
+ */
 export const runTestFile = (input: {
   readonly directory: string
   readonly path: string
@@ -90,12 +94,15 @@ export const runTestFile = (input: {
   readonly timeoutMs?: number | undefined
   /** This process's executable by default, which is the same Node the caller runs. */
   readonly execPath?: string | undefined
+  /** `["pnpm", "exec", "vitest", "run", "{file}"]`: the program, then its arguments. Unset runs `node <file>`. */
+  readonly command?: ReadonlyArray<string> | undefined
 }) =>
   Effect.gen(function* () {
     const host = yield* Host
+    const expanded = input.command?.map(part => part.replaceAll('{file}', input.path))
     const outcome = yield* runProcess({
-      command: input.execPath ?? host.execPath,
-      args: [input.path],
+      command: expanded?.[0] ?? input.execPath ?? host.execPath,
+      args: expanded === undefined ? [input.path] : expanded.slice(1),
       directory: input.directory,
       timeoutMs: input.timeoutMs,
       outputLimit: testOutputLimit,

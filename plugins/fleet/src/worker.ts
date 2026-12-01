@@ -418,7 +418,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
               const directory = path.join(runDirectory, message.snapshotId)
               const results = yield* Effect.forEach(
                 message.files,
-                file => runTestFile({ directory, path: file, ranOn: options.workerId, execPath: options.execPath }),
+                file => runTestFile({ directory, path: file, ranOn: options.workerId, execPath: options.execPath, command: message.command }),
                 { concurrency: options.slots ?? 1 },
               )
               yield* send({ _tag: 'ShardDone', requestId: message.requestId, results })

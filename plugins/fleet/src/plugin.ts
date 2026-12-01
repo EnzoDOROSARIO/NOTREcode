@@ -62,6 +62,12 @@ export interface FleetOptions {
   readonly tokenTtlMs?: number | undefined
   /** Default timeout of a `fleet.run` command. Default two minutes. */
   readonly commandTimeoutMs?: number | undefined
+  /**
+   * How `tests.run` starts each test file: an argv template whose `{file}` is the test path relative to the snapshot
+   * root, `["pnpm", "exec", "vitest", "run", "{file}"]` for a vitest workspace. The first element is the program and the
+   * rest its arguments, with no shell. Unset runs `node <file>`.
+   */
+  readonly testCommand?: ReadonlyArray<string> | undefined
   /** Optional file inventory for an isolated coordinator dedicated to one workspace. */
   readonly snapshotFiles?: ReadonlyArray<string> | undefined
   /** Refuse a workspace snapshot above this many MB before any upload, naming its largest files. Unset carries no cap. */
@@ -266,9 +272,9 @@ export const fleetPlugin = (options: FleetOptions) =>
       })
 
       const runLocally = (root: string, input: TestsInput) => (paths: ReadonlyArray<string>) =>
-        Effect.forEach(paths, file => runTestFile({ directory: root, path: file, ranOn: 'local' }), { concurrency: input.localSlots }).pipe(
-          Effect.provide(services),
-        )
+        Effect.forEach(paths, file => runTestFile({ directory: root, path: file, ranOn: 'local', command: options.testCommand }), {
+          concurrency: input.localSlots,
+        }).pipe(Effect.provide(services))
 
       const replacements = Effect.map(eligibleWorkers, workers => workers.map(worker => worker.id))
 
@@ -289,6 +295,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                 shards: placement.remote.shards,
                 runLocally: runLocallyFor,
                 replacements,
+                testCommand: options.testCommand,
                 ...(step === undefined ? {} : { step }),
               })
             : {

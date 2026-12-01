@@ -422,17 +422,17 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readonly shard: number
     readonly attempt: number
     readonly files: ReadonlyArray<string>
+    /** The installation's per-file argv template, sent with the frame; absent keeps a worker on `node <file>`. */
+    readonly command?: ReadonlyArray<string> | undefined
   }) {
     yield* Effect.annotateCurrentSpan({ workerId: input.workerId, shard: input.shard, attempt: input.attempt, files: input.files.length })
     const session = yield* liveSession(input.workerId)
     publish({ _tag: 'ShardDispatched', workerId: input.workerId, shard: input.shard, attempt: input.attempt })
-    const done = yield* request(session, requestId => ({
-      _tag: 'RunShard',
-      requestId,
-      snapshotId: input.snapshotId,
-      leaseId: `${input.shard}:${input.attempt}`,
-      files: input.files,
-    }))
+    const frame = (requestId: string): CoordinatorMessage => {
+      const shard = { snapshotId: input.snapshotId, leaseId: `${input.shard}:${input.attempt}`, files: input.files } as const
+      return input.command === undefined ? { _tag: 'RunShard', requestId, ...shard } : { _tag: 'RunShard', requestId, ...shard, command: input.command }
+    }
+    const done = yield* request(session, frame)
     if (done._tag !== 'ShardDone') return yield* unexpectedReply(session, done)
     return done.results
   })

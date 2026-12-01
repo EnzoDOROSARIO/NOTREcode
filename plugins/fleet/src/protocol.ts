@@ -150,7 +150,18 @@ export const CoordinatorMessage = Schema.Union([
      */
     final: Schema.optionalKey(Schema.Boolean),
   }),
-  Schema.TaggedStruct('RunShard', { requestId: Schema.String, snapshotId: Schema.String, leaseId: Schema.String, files: Schema.Array(Schema.String) }),
+  /**
+   * Test files to run in a synced snapshot, each through `command` when it is set: the installation's argv template
+   * whose `{file}` becomes the test path. Absent (an older coordinator, or a plugin that configured none) keeps the
+   * worker on `node <file>`, so the field needs no wire version bump.
+   */
+  Schema.TaggedStruct('RunShard', {
+    requestId: Schema.String,
+    snapshotId: Schema.String,
+    leaseId: Schema.String,
+    files: Schema.Array(Schema.String),
+    command: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   Schema.TaggedStruct('RunCommand', {
     requestId: Schema.String,
     snapshotId: Schema.String,

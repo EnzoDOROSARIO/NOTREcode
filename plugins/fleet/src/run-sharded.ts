@@ -36,6 +36,8 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
    * or a worker that left before the sync). At most one replacement per lost planned worker; leftovers run locally.
    */
   readonly replacements?: Effect.Effect<ReadonlyArray<string>>
+  /** The installation's per-file argv template, carried to each worker with the shard; unset runs `node <file>`. */
+  readonly testCommand?: ReadonlyArray<string> | undefined
 }) {
   const coordinator = input.coordinator
   const step: ShardStep<E, R> = input.step ?? ((_, run) => run)
@@ -75,7 +77,14 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
           Effect.flatMap(shard =>
             step(
               shard.index,
-              coordinator.runShard({ workerId, snapshotId: input.snapshot.id, shard: shard.index, attempt: shard.attempt, files: shard.files }),
+              coordinator.runShard({
+                workerId,
+                snapshotId: input.snapshot.id,
+                shard: shard.index,
+                attempt: shard.attempt,
+                files: shard.files,
+                command: input.testCommand,
+              }),
             ).pipe(
               Effect.matchEffect({
                 onSuccess: results =>
