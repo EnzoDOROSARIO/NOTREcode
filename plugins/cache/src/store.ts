@@ -29,6 +29,20 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // `stored_at` is a millisecond and a fleet writes several entries in one: a monotone insertion sequence is what
+    // makes "newer" total. Added as its own migration because 001 already ran on existing databases.
+    id: '002-cache-entries-sequence',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE cache_entries ADD COLUMN seq INTEGER NOT NULL DEFAULT 0`,
+          sql`DROP INDEX cache_entries_by_stored_at`,
+          sql`CREATE INDEX cache_entries_by_age ON cache_entries (stored_at DESC, seq DESC)`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const EntryRow = Schema.Struct({ key: Schema.String, body: Schema.String, stored_at: Schema.Number })
@@ -53,7 +67,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   /** Oldest rows past the bound: one delete, so the table stays under `maxEntries` without a sweep process. */
   const evict = () =>
     sql`DELETE FROM cache_entries WHERE key IN (
-      SELECT key FROM cache_entries ORDER BY stored_at DESC LIMIT -1 OFFSET ${options.maxEntries}
+      SELECT key FROM cache_entries ORDER BY stored_at DESC, seq DESC LIMIT -1 OFFSET ${options.maxEntries}
     )`.pipe(Effect.asVoid)
 
   return {
@@ -69,8 +83,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.gen(function* () {
         // The body is the writer's document; the bound is checked before the row lands, so a refused write changes nothing.
         const storedAt = yield* Clock.currentTimeMillis
-        yield* sql`INSERT INTO cache_entries (key, body, stored_at) VALUES (${entry.key}, ${entry.body}, ${storedAt})
-          ON CONFLICT (key) DO UPDATE SET body = excluded.body, stored_at = excluded.stored_at`
+        // The sequence is the row's insertion order among equal timestamps; a replacement takes the next one, so the
+        // row it rewrote counts as the newest write and not as its old position in the table.
+        yield* sql`INSERT INTO cache_entries (key, body, stored_at, seq)
+          VALUES (${entry.key}, ${entry.body}, ${storedAt}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM cache_entries))
+          ON CONFLICT (key) DO UPDATE SET body = excluded.body, stored_at = excluded.stored_at, seq = excluded.seq`
         yield* evict()
         return { key: entry.key, body: entry.body, storedAt } satisfies CacheEntry
       }).pipe(Effect.mapError(cause => failure(cause, writeHint))),
@@ -89,10 +106,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           yield* sql`SELECT COUNT(*) AS entries, COALESCE(SUM(LENGTH(body)), 0) AS characters FROM cache_entries`.pipe(
             Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(StatsRow))(rows)),
           )
-        const [oldest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at ASC LIMIT 1`.pipe(
+        const [oldest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at ASC, seq ASC LIMIT 1`.pipe(
           Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(SummaryRow))(rows)),
         )
-        const [newest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at DESC LIMIT 1`.pipe(
+        const [newest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at DESC, seq DESC LIMIT 1`.pipe(
           Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(SummaryRow))(rows)),
         )
         return {
