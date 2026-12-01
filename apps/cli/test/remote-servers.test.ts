@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+import { recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -284,6 +284,86 @@ describe('an empty read says what is empty, where, and the one command that fill
           servers: [],
         })
       }),
+    60_000,
+  )
+})
+
+describe('two names for one address are shown as two, and the list says which flag picks one', () => {
+  /**
+   * A home that paired the same server under two names, one pasted with the trailing slash and one without, plus a third
+   * at an address of its own. Nothing about the pairing is wrong: the two names may carry different permissions, so the
+   * read keeps both rows and only has to say that `--server` is what chooses between them.
+   */
+  const duplicated = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const dirs = yield* scratch
+    yield* fs.writeFileString(
+      path.join(dirs.home, 'config.json'),
+      JSON.stringify(
+        {
+          plugins: {
+            builtin: {
+              'secret-stores': { config: { writeTo: 'file' } },
+              'web-app': {
+                config: {
+                  servers: [
+                    { name: 'box2', url: 'http://127.0.0.1:49997', token: 'secret:SERVER_BOX2' },
+                    { name: 'box', url: 'http://127.0.0.1:49997/', token: 'secret:SERVER_BOX' },
+                    { name: 'elsewhere', url: 'http://127.0.0.1:49996', token: 'secret:SERVER_ELSEWHERE' },
+                  ],
+                },
+              },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+    )
+    return dirs
+  })
+
+  // The remote #6 finding: two names for one address listed as two plain rows, so nothing said which `--server` to pass.
+  live(
+    'the list keeps both names, warns once for the shared address, and never prints a token reference',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* duplicated
+        const listed = yield* mao(dirs, ['servers', 'list'])
+        assert.isTrue(listed.success, listed.output)
+        for (const name of ['box', 'box2', 'elsewhere']) assert.include(listed.stdout, name, `every paired name is still listed: ${listed.stdout}`)
+        assert.include(listed.stdout, 'http://127.0.0.1:49997', 'the shared address reads whole beside each name')
+        assert.include(listed.stdout, 'http://127.0.0.1:49996')
+
+        // One warning for the duplicated address, the two names sorted so the line does not depend on the stored order,
+        // and nothing for the third.
+        const warnings = listed.stderr.split('\n').filter(line => line.startsWith('warning:'))
+        assert.deepStrictEqual(warnings, ['warning: http://127.0.0.1:49997 is paired as box, box2; use --server <name> to choose.'])
+        assert.notInclude(listed.output, 'secret:', 'a read names no token reference')
+
+        // Display-only: `--json` still answers the three rows it answered before, with no warning field.
+        const json = yield* mao(dirs, ['servers', 'list', '--json'])
+        assert.isTrue(json.success, json.output)
+        assert.deepStrictEqual(
+          Schema.decodeUnknownSync(Servers)(json.stdout).servers.map(entry => entry.name),
+          ['box2', 'box', 'elsewhere'],
+        )
+        const decoded = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(json.stdout)
+        assert.deepStrictEqual(Object.keys(decoded), ['servers'], 'no warning field joined the JSON shape')
+        assert.notInclude(json.stdout, 'warning')
+
+        yield* recordOutput({
+          name: 'servers-duplicate-address',
+          command: 'mao servers list # box and box2 were paired at one address, one pasted with a trailing slash',
+          text: listed.output,
+          replace: [
+            [dirs.home, '<scratch>'],
+            [dirs.project, '<scratch>'],
+          ],
+        })
+      }),
+    // Three in-process CLI boots on one scratch home: no server, no connection.
     60_000,
   )
 })
