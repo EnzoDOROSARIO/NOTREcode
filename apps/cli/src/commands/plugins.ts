@@ -436,6 +436,16 @@ const remove = (options: { readonly id: string; readonly yes: boolean; readonly 
     }),
   )
 
+const projectTrustHint = (target: RemoteTarget) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    yield* out.line(
+      target._tag === 'Local'
+        ? 'If the next command still shows the old value, run mao trust status, then mao trust in this project to review and load the changed config.'
+        : 'If the next command still shows the old value, run mao trust status, then mao trust on the server in its project to review and load the changed config.',
+    )
+  })
+
 const toggle = (options: { readonly id: string; readonly project: boolean; readonly enabled: boolean } & GrantOptions & { readonly target: RemoteTarget }) =>
   managedRemoteChange(options.target, caller =>
     Effect.gen(function* () {
@@ -449,6 +459,7 @@ const toggle = (options: { readonly id: string; readonly project: boolean; reado
         Effect.gen(function* () {
           yield* out.line(`${options.enabled ? 'enabled' : 'disabled'} ${result.id}${options.project ? ' for this project' : ''}`)
           yield* describeChanges(result.files, result.generation)
+          if (options.project) yield* projectTrustHint(options.target)
         }),
       )
     }),
@@ -486,6 +497,7 @@ const configure = (options: {
         Effect.gen(function* () {
           yield* out.line(`configured ${result.id}${options.project ? ' for this project' : ''}`)
           yield* describeChanges(result.files, result.generation)
+          if (options.project) yield* projectTrustHint(options.target)
         }),
       )
     }),
