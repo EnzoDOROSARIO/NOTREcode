@@ -5,7 +5,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 ## The five axioms
 
 1. **Everything is a plugin.** Every capability, interface, policy and implementation is replaceable. First-party plugins get no privileged extension API.
-2. **Everything is an operation.** Every meaningful behavior, reads and user-meaningful UI actions included, is a typed, discoverable, configurable operation that can be composed without modifying its source or callers. Local view state (an open popover, a draft) is not an operation: that would be ceremony.
+2. **Everything is an operation.** Every meaningful behavior, reads and user-meaningful UI actions included, is a typed, discoverable, configurable operation that can be composed without modifying its source or callers. Views contain no business logic: what they show is an operation's result, and what they do is a command.
 3. **Local-capable, distributed-capable, durable-capable, multiplayer-capable.** Complexity is opt-in, never imposed: going from local to distributed, personal to multiplayer or ephemeral to durable is a composition change, not a rewrite.
 4. **Everything shareable, nothing implicitly shared.** Ownership, autonomy, security and portability are preserved; sharing is explicit and permissioned.
 5. **Maximize capabilities, minimize mandatory complexity.** Never trade long-term correctness for short-term convenience, and never build for a use case nobody has.
@@ -20,7 +20,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 6. **Everything meaningful is discoverable and programmable.** Operations, events, resources, plugins and their contracts are listable and callable by humans and agents, subject to permissions.
 7. **Dynamic by default.** Plugins, behaviors and resources are discovered, installed, configured, replaced and removed at runtime without unnecessary interruption.
 8. **The system can extend itself.** Authorized agents can discover, create, test, configure and activate new capabilities through the harness itself.
-9. **Uniform semantics, specialized execution.** One programming model; optimized implementations per environment (laptop, VPS, Durable Object, serverless, browser).
+9. **Uniform semantics, specialized execution.** One programming model and the same operation behavior locally, on a paired server or on a worker; optimized implementations per environment (laptop, VPS, Durable Object, serverless, browser).
 10. **Compatibility at the boundaries.** Existing ecosystems (DSH, MCP, Claude/Codex hooks, other harnesses) enter through adapters; their limitations never shape the core.
 11. **No privileged first-party behavior, no special cases.** The CLI, the UI, the agent loop, storage and automations use the same extension model as third-party plugins. The kernel and the security floor (trust, approvals, exposure allowlists) are the deliberate exception: mandatory, and no plugin can bypass them.
 12. **A capability the user has, the agent gets**, subject to the same permissions; and anything exposed is reachable on every channel.
@@ -36,7 +36,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 
 ## Execution
 
-1. **Durable by construction.** Work survives failures, restarts, disconnections and migrations without losing progress or silently duplicating committed effects.
+1. **Durable by construction.** Long and remote jobs resume by default after machine or provider crashes without repeating side effects. Work survives failures, restarts, disconnections and migrations without losing progress or silently duplicating committed effects.
 2. **Failure is a normal path.** Design for interruption, partial failure and unavailable dependencies from the start; no silent failures, and every error says how to recover.
 3. **Degrade gracefully.** Losing an optional plugin, worker or service never disables unrelated capabilities.
 4. **Prefer reversible decisions.** Migration, rollback, replacement and recovery are supported; irreversible actions need explicit opt-in.
