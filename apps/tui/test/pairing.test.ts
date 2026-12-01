@@ -116,6 +116,7 @@ describe('an agent driving the paired terminal', () => {
               'tui.sidebar.archived',
               'tui.frame.read',
               'tui.composer.type',
+              'tui.composer.edit',
               'tui.composer.history.previous',
               'tui.composer.history.next',
               'tui.composer.history.search',
