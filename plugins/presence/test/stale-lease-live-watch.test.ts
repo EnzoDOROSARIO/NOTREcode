@@ -10,6 +10,7 @@ import { TestClock } from 'effect/testing'
 
 const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 const alice = as('alice')
+const bob = as('bob')
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
@@ -49,6 +50,55 @@ describe('presence.list with a stale lease and a live view', () => {
             view.watchers.map(watcher => [watcher.participant, watcher.source, watcher.stale]),
             [['alice', 'subscription', false]],
           )
+        }),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a stale lease is unattended again once the view closes', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(0)
+      const kernel = yield* makeKernel([threadsPlugin, makePresencePlugin({ ttlMillis: 10_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Closed' })
+      yield* kernel.invoke(presenceWatch, { thread: thread.id, via: 'web' }).pipe(withInvocation(alice))
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* TestClock.adjust(2_000)
+          yield* watchThread(kernel, thread.id, alice)
+          const open = yield* kernel.invoke(presenceList, { thread: thread.id }).pipe(withInvocation(alice))
+          assert.strictEqual(open.state, 'attended')
+        }),
+      )
+      const closed = yield* kernel.invoke(presenceList, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.strictEqual(closed.state, 'unattended')
+      assert.deepStrictEqual(
+        closed.watchers.map(watcher => [watcher.participant, watcher.source, watcher.stale]),
+        [['alice', 'lease', true]],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a stale lease with a live view and a fresh lease both stay listed', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(0)
+      const kernel = yield* makeKernel([threadsPlugin, makePresencePlugin({ ttlMillis: 10_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Apart' })
+      yield* kernel.invoke(presenceWatch, { thread: thread.id, via: 'web' }).pipe(withInvocation(alice))
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* TestClock.adjust(2_000)
+          yield* watchThread(kernel, thread.id, alice)
+          yield* kernel.invoke(presenceWatch, { thread: thread.id, via: 'cli' }).pipe(withInvocation(bob))
+          const both = yield* kernel.invoke(presenceList, { thread: thread.id }).pipe(withInvocation(alice))
+          assert.strictEqual(both.state, 'attended')
+          assert.deepStrictEqual(
+            both.watchers.map(watcher => [watcher.participant, watcher.source, watcher.stale]),
+            [
+              ['bob', 'lease', false],
+              ['alice', 'subscription', false],
+            ],
+          )
+          assert.strictEqual(both.watching, 2)
         }),
       )
     }).pipe(Effect.provide(database)),
