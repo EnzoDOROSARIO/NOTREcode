@@ -118,6 +118,45 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: Settings › General draws a head per group, and a group draws its rows only once opened', () =>
+    Effect.gen(function* () {
+      const ids = ['alpha', 'beta', 'gamma']
+      const plugins = ids.map(id => ({
+        id,
+        title: `${id} settings`,
+        description: '',
+        settings: Array.from({ length: 10 }, (_, index) => info({ key: `${id}.s${index}`, plugin: id, jsonSchema: jsonOf(Schema.Int) })),
+      }))
+      const values = plugins.flatMap(plugin => plugin.settings.map(entry => setting({ key: entry.key, plugin: plugin.id, value: 1 })))
+      const rows = Locator.inside(Locator.attr('id', 'config'), Locator.tag('li'))
+      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values }))
+        .expect(Locator.attr('id', 'config-count'))
+        // The count still says what the groups hold, closed or not.
+        .toHaveText('30 of 30 settings')
+        // Closed, a group is its head: no row, so no control, nothing to paint.
+        .expect(rows)
+        .toHaveCount(0)
+        .expect(Locator.attr('aria-expanded', 'false'))
+        .toHaveCount(3)
+        .expect(Locator.attr('id', 'config-group-beta'))
+        .toHaveAccessibleName('beta settings 10 settings')
+        .click(Locator.attr('id', 'config-group-beta'))
+        .expect(Locator.inside(Locator.attr('data-plugin', 'beta'), Locator.tag('li')))
+        .toHaveCount(10)
+        .expect(Locator.attr('id', 'config-group-beta'))
+        .toHaveAttribute('aria-expanded', 'true')
+        // A search draws what it matches in every group, opened or not.
+        .type(Locator.attr('id', 'config-search'), '.s1')
+        .expect(rows)
+        .toHaveCount(3)
+        .type(Locator.attr('id', 'config-search'), '')
+        // No search again: the group somebody opened by hand is still open.
+        .expect(rows)
+        .toHaveCount(10)
+    }),
+  )
+
   it.effect('scene: a list of objects gets a fieldset per row, Add and Remove, no JSON textarea', () =>
     Effect.gen(function* () {
       const columns = info({ key: 'x.columns', jsonSchema: jsonOf(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))) })
