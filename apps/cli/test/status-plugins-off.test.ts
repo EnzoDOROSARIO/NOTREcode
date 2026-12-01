@@ -61,6 +61,12 @@ describe('a command reads a plugin by operation id, not by import', () => {
         const enabled = decodeStatusJson(on.stdout)
         assert.isNotNull(enabled.inbox, 'the inbox counts are served while the inbox is on')
         assert.isString(enabled.model, 'the model is named while the models plugin is on')
+        // `--json` carries each source's answer whole, never only the two counts the Activity block prints: `inbox.counts`
+        // answers `byKind` (and `unseen`), and a script reading `mao status --json` gets the same shape the operation does.
+        const counts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ inbox: Schema.Struct({ byKind: Schema.Array(Schema.Json) }) })))(
+          on.stdout,
+        )
+        assert.isTrue(Array.isArray(counts.inbox.byKind), 'the inbox counts carry the per-kind rows inbox.counts answers')
 
         // The installation turns both off: the two fields read `null` — the reading `readRunning` already gives an
         // unserved operation — and every other key stays exactly where it was.
