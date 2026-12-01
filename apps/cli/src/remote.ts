@@ -14,6 +14,7 @@ import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
 import { serversOf } from './servers-config.ts'
+import { served } from './served.ts'
 import { version } from './version.ts'
 
 /** Where a local CLI command reaches the installation's running `mao serve`, and the token it authenticates with. */
@@ -30,6 +31,17 @@ export interface ServerTarget {
    * labels the session in the server's client list, it grants nothing.
    */
   readonly client: ClientInfo
+  /**
+   * Where `url` came from: a flag the caller passed, the address this home's running `mao serve` recorded, or the
+   * configured `server.host:server.port`. A failure names the source, so a reader knows whether to start the server,
+   * pass the printed address, or look at another installation entirely. Absent on a target a thin client already holds.
+   */
+  readonly addressFrom?: 'flag' | 'recorded' | 'config' | undefined
+  /**
+   * The installation home that resolution read, named by the `config` failure so the reader knows whose record was
+   * checked. Set whenever `addressFrom` is.
+   */
+  readonly home?: string | undefined
 }
 
 const localHost = (host: string) => (host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host)
@@ -73,9 +85,9 @@ const clientIdentity = Effect.gen(function* () {
 
 /**
  * One server the CLI reaches: `--remote-url` when given (a `mao serve --port 0` address), a server `mao servers add`
- * paired (`--server`), else `server.host:server.port` from config. The token is the addressed server's: the first
- * `server.tokens` entry for the installation's own address, the paired entry's secret for a named server, resolved on this
- * machine; it never leaves it.
+ * paired (`--server`), the address this home's running `mao serve` recorded, else `server.host:server.port` from config.
+ * The token is the addressed server's: the first `server.tokens` entry for the installation's own address, the paired
+ * entry's secret for a named server, resolved on this machine; it never leaves it.
  */
 export const serverTarget = (options: {
   readonly url?: string | undefined
@@ -86,6 +98,19 @@ export const serverTarget = (options: {
     const secrets = yield* Secrets
     return yield* targetFrom({ url: options.url, server: options.server, config: runtime.config, secrets })
   }).pipe(Effect.mapError(error => (cliErrors.isCliFailure(error) ? error : cliErrors.renderError(error))))
+
+/**
+ * The address this home's running `mao serve` recorded at `<home>/servers/served.json`, or `None` when it recorded none,
+ * its pid is gone or its `/health` is silent — the check `served` already makes. The read carries its own platform layer
+ * (`NodeServices`): the record is a file on the host that runs `mao serve`, and one caller has no platform to lend — a
+ * contributed command's server service (`ServerShape.invoke`) must require no service at all. The import is on demand,
+ * like the SDK client's below, so a command that never asks where a server listens loads nothing extra.
+ */
+const recordedOrigin = (home: string): Effect.Effect<Option.Option<string>> =>
+  Effect.promise(() => import('@effect/platform-node/NodeServices')).pipe(
+    Effect.flatMap(node => served.liveOrigin(home).pipe(Effect.provide(node.layer))),
+    Effect.orElseSucceed((): Option.Option<string> => Option.none()),
+  )
 
 /** The address and the token for one target, from a configuration and a secret store the caller already holds. */
 const targetFrom = (options: {
@@ -119,7 +144,14 @@ const targetFrom = (options: {
         )
       }
       const token = yield* options.secrets.resolve(paired.token)
-      return { url: paired.url.replace(/\/$/, ''), token: Redacted.value(token), server: paired.name, client: yield* clientIdentity }
+      return {
+        url: paired.url.replace(/\/$/, ''),
+        token: Redacted.value(token),
+        server: paired.name,
+        client: yield* clientIdentity,
+        addressFrom: 'flag',
+        home: config.home,
+      }
     }
     const first = config.server.tokens[0]
     if (first === undefined) {
@@ -137,9 +169,20 @@ const targetFrom = (options: {
         ),
       )
     }
-    const url = options.url ?? `http://${localHost(config.server.host)}:${config.server.port}`
+    // A `mao serve --port 0` binds a port nobody could have configured, and records it in `<home>/servers/served.json`:
+    // that record is this home's real address, and the configured one reaches whatever else listens there (on a shared
+    // host, another installation's server). `liveOrigin` also refuses a record whose pid died or whose `/health` is
+    // silent, so a stale record never wins over config. An explicit `--remote-url` always wins over both.
     const token = yield* options.secrets.resolve(first.token)
-    return { url: url.replace(/\/$/, ''), token: Redacted.value(token), client: yield* clientIdentity }
+    const recorded = options.url === undefined ? yield* recordedOrigin(config.home) : Option.none<string>()
+    const url = options.url ?? Option.getOrElse(recorded, () => `http://${localHost(config.server.host)}:${config.server.port}`)
+    return {
+      url: url.replace(/\/$/, ''),
+      token: Redacted.value(token),
+      client: yield* clientIdentity,
+      addressFrom: options.url !== undefined ? 'flag' : Option.isSome(recorded) ? 'recorded' : 'config',
+      home: config.home,
+    }
   })
 
 /**
@@ -162,20 +205,29 @@ export const thinServerTarget = (options: {
 /**
  * The one failure a caller meets before any operation runs. A server this installation runs is started here; a paired
  * one is another machine, so its name and the pairing commands that repair it are the only useful next step (QA remote
- * 2026-12-01: the paired case said "the installation's server … or pass --url", a flag no command takes).
+ * 2026-12-01: the paired case said "the installation's server … or pass --url", a flag no command takes). An address
+ * that came from `server.host:server.port` says so: on a fleet host another installation's server may answer there, and
+ * the fix is the address a `mao serve --port 0` printed, not a setting this reader never chose.
  */
-const unreachable = (target: ServerTarget) => (error: { readonly message: string }) =>
-  target.server === undefined
-    ? cliErrors.failure(
-        `could not reach the installation's server at ${target.url}: ${error.message}`,
-        `Start it with \`mao serve\` on that address (config server.host/server.port), or pass --remote-url with the address it printed.`,
-        'server_unreachable',
-      )
-    : cliErrors.failure(
-        `could not reach the paired server ${target.server} at ${target.url}: ${error.message}`,
-        `Check that \`mao serve\` is running there and still bound to that address: \`mao servers list\` shows every pairing, and \`mao servers add ${target.server} <url> --replace\` points this one at a new address once its \`mao web login\` prints a code. This machine cannot start it.`,
-        'server_unreachable',
-      )
+const unreachable = (target: ServerTarget) => (error: { readonly message: string }) => {
+  if (target.server !== undefined)
+    return cliErrors.failure(
+      `could not reach the paired server ${target.server} at ${target.url}: ${error.message}`,
+      `Check that \`mao serve\` is running there and still bound to that address: \`mao servers list\` shows every pairing, and \`mao servers add ${target.server} <url> --replace\` points this one at a new address once its \`mao web login\` prints a code. This machine cannot start it.`,
+      'server_unreachable',
+    )
+  if (target.addressFrom === 'config')
+    return cliErrors.failure(
+      `could not reach the installation's server at ${target.url} (server.host:server.port; no running mao serve of ${target.home ?? 'this installation'} recorded another address): ${error.message}`,
+      'Start it with `mao serve`, or pass the address a `mao serve --port 0` printed with --remote-url <address> (--server <name> for a paired one).',
+      'server_unreachable',
+    )
+  return cliErrors.failure(
+    `could not reach the installation's server at ${target.url}: ${error.message}`,
+    'Start it with `mao serve` on that address (config server.host/server.port).',
+    'server_unreachable',
+  )
+}
 
 /** The input as the transport sends it: canonical JSON, whatever the operation's input codec encodes to. */
 const toJson = (operationId: string, value: unknown): Effect.Effect<Schema.Json, CliFailure> =>

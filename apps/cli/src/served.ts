@@ -273,5 +273,9 @@ const otherServers = (home: string): Effect.Effect<ReadonlyArray<{ readonly pid:
     return live.filter((entry): entry is { readonly pid: number; readonly url: string } => entry !== undefined)
   }).pipe(Effect.catchCause(() => Effect.succeed([])))
 
-/** The served address a one-shot command reads, and the one-server-per-home claim `mao serve` takes, as one namespace. */
-export const served = { requireOrigin, record, forget, otherServers, whereRequestsWait, claim }
+/**
+ * The served address a one-shot command reads, and the one-server-per-home claim `mao serve` takes, as one namespace.
+ * `liveOrigin` is the read a command that only needs the address makes (`mao threads list --remote`): what this home's
+ * `mao serve` bound, and `None` when no record, a dead pid or a silent `/health` says none is running.
+ */
+export const served = { requireOrigin, liveOrigin: origin, record, forget, otherServers, whereRequestsWait, claim }
