@@ -234,11 +234,9 @@ const pendingRows = {
   'notifications.unmute': { shows: 'what is no longer muted, and that interruptions resume for it' },
   'onboarding.skip': { shows: 'the setup step skipped or offered again, and the one command that continues onboarding' },
   'plugins.allowNetwork': { shows: 'the plugin whose network sandbox is lifted, and what it may reach from now on' },
-  'plugins.isolation': { shows: 'one line: whether this machine can isolate plugins, and the check that would make it so' },
   'presets.apply': { shows: 'what the preset applied: the plugins switched, the config set, and what was skipped' },
   'presets.install': { shows: 'the pack installed and the plugins and content it locked, item by item' },
   'presets.installPreview': { shows: 'one row per plugin installing the preset would add, with the content it locks' },
-  'presets.list': { shows: 'one row per named preset: its one-sentence purpose, and the built-in packs it applies' },
   'presets.preview': { shows: 'one row per item the preset would add, change, leave as is or skip, with the reason it skips' },
   'processes.shutdown': { shows: 'how many processes stopped, and that the supervisor answered once it was gone' },
   'reviews.submit': { shows: 'the verdict recorded, the review it closes, and what the reviewer’s comments will change' },
@@ -265,7 +263,7 @@ export const pendingReports: ReadonlyMap<string, PendingReport> = new Map(Object
  * report deletes its row and lowers this number in the same change; a new verb that needs one pushes the ledger over and
  * fails, so the gap cannot grow by adding a command that prints JSON.
  */
-export const pendingCeiling = 72
+export const pendingCeiling = 70
 
 /** One hand-written command that prints JSON on purpose, with the recording that proves what it prints. */
 export interface HandWrittenRaw {

@@ -1,0 +1,11 @@
+$ mao presets catalog
+essentials · 1.0.0 · builtin — The smallest recipe: the agent loop, with no optional plugin switched on.
+    plugins: agent-loop
+daily · 1.0.0 · builtin — Day-to-day coding: the agent loop, as essentials leaves it; add a model account, tools and a workspace with `mao setup`.
+    plugins: agent-loop
+team · 1.0.0 · builtin — A shared installation: the agent loop, plus threads, durable runs and the attention inbox.
+    plugins: agent-loop, threads, runs, inbox
+review-first · 1.0.0 · builtin — Nothing lands unreviewed: every run ends in a review a human decides, and a turn that stops on a failing project check keeps going once with what failed.
+    plugins: agent-loop, reviews, project-checks
+offline · 1.0.0 · builtin — No network: web fetch and search and the transports that dial another machine are off, and turns answer on the offline model until a real one is configured.
+    plugins: agent-loop, web-tools, carrier-lan, carrier-iroh, discovery, relay

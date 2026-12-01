@@ -90,6 +90,7 @@ export const commandGroups: CommandGroupDescriptions = {
   envelopes: 'Approval envelopes: approve a scope once for a thread or run; asking calls inside it run, the rest still ask.',
   plugins: 'Plugins: list, inspect, install (directory, git, npm), update, sync, remove, enable, disable, configure; hot plugin versions.',
   packs: 'Packs: plugins and config presets, agents, skills, triggers, MCP servers and prompts installed (and removed) in one step; Claude Code plugins too.',
+  presets: 'Presets: browse, preview and apply named plugin and configuration recipes.',
   skills: 'Skills: SKILL.md folders installed by packs or kept in the project (.agents/skills), read on demand.',
   workspaces: "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
   memory: 'Durable notes and ranked search.',
