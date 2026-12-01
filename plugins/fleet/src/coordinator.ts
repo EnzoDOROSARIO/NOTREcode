@@ -245,18 +245,31 @@ const rejoinTokenTtlMs = 24 * 60 * 60 * 1000
 
 const nodeListen = (input: ListenInput) => NodeSocketServer.makeWebSocket({ port: input.port, host: input.host, maxPayload: input.maxPayloadBytes })
 
-/** Why an enrollment is refused, if it is: an unknown or expired token, a token bound to another worker, a live worker id. */
+/**
+ * How long a live session may go without a frame before the id behind it is up for replacement. Two heartbeats: one lost
+ * beat is a busy event loop or a slow frame, two in a row is a session that is not answering. Not a setting — the lease
+ * stays the signal for a socket that is open and frozen, and this only decides who holds an id.
+ */
+const silentAfterHeartbeats = 2
+
+/**
+ * Why an enrollment is refused, if it is: an unknown or expired token, a token bound to another worker, a live worker id
+ * that is still answering. A live session silent for more than two heartbeats is not refused: the worker that restarted
+ * under its id replaces the session it left, and `enroll` ends that one.
+ */
 const enrollmentRefusal = (options: {
   readonly issued: IssuedToken | undefined
   readonly existing: WorkerSession | undefined
   readonly workerId: string
+  readonly heartbeatMs: number
   readonly now: number
 }): string | undefined => {
   if (options.issued === undefined || options.issued.expiresAt < options.now)
     return 'enrollment token unknown or expired; ask the coordinator for a fresh one (fleet.enroll) and rejoin'
   if (options.issued.workerId !== undefined && options.issued.workerId !== options.workerId)
     return `this enrollment token is bound to worker ${options.issued.workerId}; start the worker with that id or ask for a fresh token`
-  if (options.existing?.status === 'live') return `worker id ${options.workerId} is already connected; start the worker with a unique id`
+  if (options.existing?.status === 'live' && options.now - options.existing.lastHeardAt <= silentAfterHeartbeats * options.heartbeatMs)
+    return `worker id ${options.workerId} is already connected; start the worker with a unique id`
   return undefined
 }
 
@@ -265,8 +278,9 @@ const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
 
 /**
  * Accepts outbound worker connections, enrolls them with short-lived tokens and leases work to them.
- * A lease is renewed by any message from the worker; a socket close is deliberately not trusted as a failure signal,
- * because a partitioned or frozen worker keeps its socket open.
+ * A lease is renewed by any message from the worker, and a socket close ends its session at once — but the close is not the
+ * only failure signal, because a partitioned or frozen worker keeps its socket open: silence past the lease, or past two
+ * heartbeats for the id it holds, is the other one.
  */
 export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (options: CoordinatorOptions) {
   const random = yield* SecureRandom.SecureRandom
@@ -309,7 +323,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     Effect.suspend(() => {
       const issued = tokens.get(message.token)
       const existing = sessions.get(message.workerId)
-      const reason = enrollmentRefusal({ issued, existing, workerId: message.workerId, now: Date.now() })
+      const reason = enrollmentRefusal({ issued, existing, workerId: message.workerId, heartbeatMs: options.heartbeatMs, now: Date.now() })
       if (reason !== undefined) return deny(connection, message.workerId, reason)
       // The version is settled before the token is spent: a worker whose first Hello named an incompatible version still
       // presents the same enrollment after it is upgraded, instead of needing a fresh token.
@@ -330,7 +344,9 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         draining: false,
         rejoinToken: undefined,
       }
-      sessions.set(session.id, session)
+      // A live session of this id got past the refusal, so it has been silent for more than two heartbeats: the worker
+      // that restarted under the id takes it over, and the session it left ends with what that connection still owed.
+      const replaced = existing?.status === 'live' ? markLost(existing, 'replaced by a new connection of the same worker id') : Effect.void
       /**
        * The token this worker comes back with: bound to its id and spent by that rejoin, which hands out the next one.
        * A day is long enough for a machine that was rebooting, and a worker id that is already connected cannot use it
@@ -347,10 +363,16 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       })
       // Welcome before WorkerJoined: a caller that syncs on the join event must never send a frame before the handshake.
       return Effect.as(
-        Effect.flatMap(rejoinToken, current =>
+        Effect.andThen(
+          replaced,
           Effect.andThen(
-            connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs, wireVersion, rejoinToken: current }),
-            Effect.sync(() => publish({ _tag: 'WorkerJoined', workerId: session.id })),
+            Effect.sync(() => sessions.set(session.id, session)),
+            Effect.flatMap(rejoinToken, current =>
+              Effect.andThen(
+                connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs, wireVersion, rejoinToken: current }),
+                Effect.sync(() => publish({ _tag: 'WorkerJoined', workerId: session.id })),
+              ),
+            ),
           ),
         ),
         session,
@@ -416,13 +438,26 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const pull = yield* Socket.readerString(socket)
         let session: WorkerSession | undefined
         let reading = true
-        while (reading) {
-          for (const frame of yield* pull) {
-            session = yield* receive(connection, session, frame)
-            reading = session !== undefined
-            if (!reading) break
-          }
-        }
+        /**
+         * A connection that stopped being read ends its session, unless a newer connection of the same id replaced it (that
+         * one is in `sessions` instead) or its session was already lost (`markLost` is idempotent). The lease still covers
+         * the other failure: a frozen or partitioned worker keeps its socket open and sends nothing.
+         */
+        const closed = Effect.suspend(() =>
+          session === undefined || sessions.get(session.id) !== session ? Effect.void : markLost(session, `worker ${session.id} closed its connection`),
+        )
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            while (reading) {
+              for (const frame of yield* pull) {
+                session = yield* receive(connection, session, frame)
+                reading = session !== undefined
+                if (!reading) break
+              }
+            }
+          }),
+          closed,
+        )
       }),
     ).pipe(Effect.ignore)
 

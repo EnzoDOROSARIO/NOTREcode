@@ -104,7 +104,10 @@ coordinator belongs to the plugin value, and only the last generation holding it
 ## Design decisions (carried from the retired spike)
 
 1. **Outbound workers, short-lived tokens.** A worker opens the WebSocket and sends `Hello` with an enrollment token; the
-   coordinator denies unknown or expired tokens and duplicate live worker ids. No inbound port is opened on the worker.
+   coordinator denies unknown or expired tokens and duplicate live worker ids — a worker id is held by one session at a
+   time, and a session silent for more than two heartbeats (or whose socket closed) yields it to the next connection of the
+   same id, which is how a restarted worker rejoins as itself instead of being denied as already connected. No inbound port
+   is opened on the worker.
 2. **Explainable placement with a remote floor.** Local cost is LPT bin packing over historical durations plus spawn cost.
    The remote floor (sync round trip + worker startup + shard runtime, no transfer, no hash) is checked before the
    workspace is hashed: a tiny job never pays for hashing. Only after that does the planner estimate per-shard transfer
