@@ -7,7 +7,8 @@ plugins.imports                    file                   default
   Vite, so it needs a maocode checkout.
 portals.defaultTtlSeconds          (plugin default)       default
   How long a portal a thread opens stays reachable when `portals.open` names no
-  lifetime. Default 28 800 seconds (8 hours).
+  lifetime. Default 28 800 seconds (8 hours), or `maxTtlSeconds` when that is
+  lower.
 portals.enabled                    false                  default
   Load the portals plugin. A thread’s local dev server, opened as a portal for
   everyone who may read the thread: localhost only, an expiry, a revoke and an
