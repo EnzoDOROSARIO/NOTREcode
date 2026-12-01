@@ -270,8 +270,12 @@ const fileView = ChecksCardDef.fragment((h, _model: typeof ChecksCardModel.Type,
 
 /** One failing test: where it failed, what it said, its diff, the code around it, and the one press that asks for a fix. */
 const failureView = ChecksCardDef.fragment(
-  (h, model: typeof ChecksCardModel.Type, input: { readonly result: CheckResult; readonly failure: TestFailure; readonly index: number }) => {
-    const key = `${input.result.checkId}:${String(input.index)}`
+  (
+    h,
+    model: typeof ChecksCardModel.Type,
+    input: { readonly receiptId: string; readonly result: CheckResult; readonly failure: TestFailure; readonly index: number },
+  ) => {
+    const key = `${input.receiptId}:${input.result.checkId}:${String(input.index)}`
     const asking = model.asking === key
     const asked = model.asked.includes(key)
     return h.article
@@ -349,7 +353,7 @@ const checkView = ChecksCardDef.fragment((h, model: typeof ChecksCardModel.Type,
       open
         ? h.div.class(styles.body).children(
             ordered.length === 0 ? [] : h.ul.class(styles.files).children(...ordered.map(file => fileView(h, model, file))),
-            ...failures.map((failure, index) => failureView(h, model, { result, failure, index })),
+            ...failures.map((failure, index) => failureView(h, model, { receiptId: receipt.id, result, failure, index })),
             output === '' ? [] : h.pre.attr('data-checks-output', result.checkId).class(styles.pre, styles.fixed).children(output),
             result.status === 'passed'
               ? []
@@ -369,14 +373,24 @@ export const ChecksCardNoDeps = ChecksCardDef.make({
   init: $ => $.set(initial).run(LoadCard.make()),
   update: {
     // The check that did not pass is the one a person came to read: it opens itself, and every other row stays folded.
-    Loaded: ($, { receipt }) => $.evolve({ receipt, open: firstFailing(receipt), busy: false, loading: false, confirming: false, error: '' }),
+    Loaded: ($, { receipt }) =>
+      $.evolve({
+        receipt,
+        open: firstFailing(receipt),
+        busy: false,
+        loading: false,
+        confirming: false,
+        error: '',
+        // A new receipt's failures are new questions: a press still in flight was about the receipt it replaced.
+        asking: $.model.receipt?.id === receipt.id ? $.model.asking : null,
+      }),
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, confirming: false, error: message }),
     Toggled: ($, { checkId }) => $.evolve({ open: $.model.open === checkId ? null : checkId }),
     RerunAsked: $ => $.evolve({ confirming: true }),
     RerunCancelled: $ => $.evolve({ confirming: false }),
     RerunConfirmed: $ => $.evolve({ confirming: false, busy: true, error: '' }).run(RerunChecks.make()),
     FixAsked: ($, { checkId, index }) => {
-      const key = `${checkId}:${String(index)}`
+      const key = `${$.model.receipt?.id ?? ''}:${checkId}:${String(index)}`
       // A press already in flight, or one that already posted, sends nothing: the button says which it is.
       if ($.model.asking !== null || $.model.asked.includes(key)) return $.evolve({})
       const receipt = $.model.receipt
@@ -384,8 +398,14 @@ export const ChecksCardNoDeps = ChecksCardDef.make({
       if (receipt === null || found === null) return $.evolve({ error: 'That failure is not in the loaded receipt; run the checks again.' })
       return $.evolve({ asking: key, error: '' }).run(AskToFix.make({ key, text: fixText(receipt, found.result, found.failure) }))
     },
-    Fixed: ($, { key }) => $.evolve({ asking: null, asked: [...$.model.asked, key], error: '' }),
-    FixFailed: ($, { message }) => $.evolve({ asking: null, error: message }),
+    // A settlement belongs to the receipt its key names: a late answer about a replaced receipt leaves this card alone.
+    Fixed: ($, { key }) =>
+      $.evolve({
+        asked: [...$.model.asked, key],
+        asking: key === $.model.asking ? null : $.model.asking,
+        error: key === $.model.asking ? '' : $.model.error,
+      }),
+    FixFailed: ($, { key, message }) => (key === $.model.asking ? $.evolve({ asking: null, error: message }) : $.evolve({})),
   },
   view: (h, model) => {
     const receipt = model.receipt

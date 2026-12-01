@@ -253,10 +253,10 @@ describe('the checks card on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-failure-action', 'ask'))
-        .expectExact(AskToFix.make({ key: 'test:0', text: ChecksCardCopy.fixText(receipt(), failed(), failure) }))
+        .expectExact(AskToFix.make({ key: 'rc-1:test:0', text: ChecksCardCopy.fixText(receipt(), failed(), failure) }))
         .expect(Locator.attr('data-failure-action', 'ask'))
         .toHaveText('Asking…')
-        .resolve(AskToFix, ChecksCardMessage.Fixed({ key: 'test:0' }))
+        .resolve(AskToFix, ChecksCardMessage.Fixed({ key: 'rc-1:test:0' }))
         .expect(Locator.attr('data-failure-action', 'ask'))
         .toHaveText('Sent')
         .expect(Locator.attr('data-failure-action', 'ask'))
@@ -268,7 +268,7 @@ describe('the checks card on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-failure-action', 'ask'))
-        .resolve(AskToFix, ChecksCardMessage.FixFailed({ key: 'test:0', message: 'PolicyRefused: a viewer may not post to this thread.' }))
+        .resolve(AskToFix, ChecksCardMessage.FixFailed({ key: 'rc-1:test:0', message: 'PolicyRefused: a viewer may not post to this thread.' }))
         .expect(Locator.attr('data-checks-error', ''))
         .toHaveText('PolicyRefused: a viewer may not post to this thread.')
         .expect(Locator.attr('data-failure-action', 'ask'))
