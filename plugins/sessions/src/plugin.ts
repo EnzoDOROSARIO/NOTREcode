@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, withInvocation } from '@maocode/kernel'
 import { redactText } from '@maocode/memory/redaction'
 import { migrate } from '@maocode/storage'
 import {
@@ -11,7 +11,7 @@ import {
   threadsImport,
   threadsList,
 } from '@maocode/threads/contracts'
-import { Clock, Config, Effect, Option, Path, Schema } from 'effect'
+import { Clock, Config, Effect, Option, Path, Schedule, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type IndexReport,
@@ -280,7 +280,9 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const gone = [...known.values()].filter(row => !present.has(row.path)).map(row => row.key)
           if (gone.length > 0) yield* store.remove(gone, fts)
           report.removed += gone.length
-          yield* store.markIndexed(source, yield* Clock.currentTimeMillis, enabledByDefault(source))
+          // Only an enabled source reaches this far, so the row it writes stays enabled: recording the source's
+          // *default* would switch a source the user enabled in config off after its first pass.
+          yield* store.markIndexed(source, yield* Clock.currentTimeMillis, true)
         }).pipe(Effect.withSpan('sessions index', { attributes: { source } }))
 
       const indexAll = (input: typeof sessionsIndex.input.Type) =>
@@ -303,6 +305,26 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
             return report satisfies IndexReport
           }),
         )
+
+      /**
+       * Opt-in: bring the archive up to date on a timer, through the kernel as the `sessions-index` automation, so
+       * guards, budgets and observers see it like any other call. The first run is at boot; `indexAll` keeps a
+       * scheduled pass in the bulk lane, so an interactive search still goes first.
+       */
+      if (settings.indexMinutes !== undefined) {
+        const handle = yield* KernelHandle
+        const index = Effect.flatMap(handle.ready, kernel =>
+          kernel
+            .invoke(sessionsIndex, {})
+            .pipe(withInvocation({ participant: { id: 'automation:sessions-index', kind: 'automation' }, scope: {}, correlationId: 'sessions-index' })),
+        )
+        yield* Effect.forkScoped(
+          index.pipe(
+            Effect.catchCause(cause => Effect.logWarning('sessions: a scheduled index failed; the next one retries', { cause: String(cause) })),
+            Effect.repeat(Schedule.spaced(`${settings.indexMinutes} minutes`)),
+          ),
+        )
+      }
 
       const notFound = (id: string) =>
         new SessionNotFound({ id, hint: 'Search with `mao sessions search <words>` for an id; run `mao sessions index` if the session is new.' })

@@ -37,6 +37,10 @@ export const SessionsSettings = Schema.Struct({
   batchSize: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
     description: 'Sessions written per bulk batch; a waiting search runs between batches. Default 20.',
   }),
+  indexMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 1440 }))).annotate({
+    description:
+      'Bring the archive up to date every N minutes (sessions.index over the enabled sources, only changed files are read). Off by default: it reads local session files on a timer.',
+  }),
 })
 export type SessionsSettings = typeof SessionsSettings.Type
 

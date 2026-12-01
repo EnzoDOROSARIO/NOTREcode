@@ -76,6 +76,26 @@ optional onboarding step (`session-sources`) that enables a source.
 
 The FTS5 table `sessions_fts` is created at setup when the SQLite build has FTS5.
 
+## Configuration
+
+| Setting                | What                                                                                                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sources.<id>.enabled` | Whether that source is indexed until `sessions.enable` says otherwise. `maocode` alone starts enabled.                                                                                  |
+| `sources.<id>.roots`   | Extra directories to read for that source (a Claude Code or Codex profile outside the defaults).                                                                                        |
+| `home`                 | The user home the default directories are under; default `HOME` (and then `XDG_DATA_HOME` counts). An explicit home ignores `XDG_DATA_HOME`.                                            |
+| `batchSize`            | Sessions written per bulk batch, 1–1000; default 20. A waiting search runs between batches.                                                                                             |
+| `indexMinutes`         | Bring the archive up to date every N minutes (5–1440), `sessions.index` over the enabled sources, only changed files read. **Off by default**: it reads local session files on a timer. |
+
+## Scheduled index
+
+With `indexMinutes` set, the plugin forks one fiber at setup that invokes `sessions.index` through the kernel as the
+`automation:sessions-index` automation (`correlationId` `sessions-index`): the first run at boot, then every N minutes.
+Because it is an ordinary operation call, guards, budgets, observers and traces see it like a call you made yourself,
+and a failed run only logs a warning — the next interval retries. A run reads only the files that changed, and
+`indexAll` stays in the bulk lane, so an interactive `sessions.search` still goes first and answers from what is indexed
+so far (`indexing: true`). A source that is not enabled is never read, as for a manual index. `sessions.sources` is
+unchanged: its `lastIndexedAt` is when the schedule last brought that source up to date.
+
 ## Tests
 
 `pnpm exec vitest run plugins/sessions` (fixtures for every format under a temporary fake home, `test/fixtures.ts`):
@@ -92,6 +112,9 @@ The FTS5 table `sessions_fts` is created at setup when the SQLite build has FTS5
    parts with their call ids; imported text is redacted; importing again returns the same thread and `again: true` makes
    a copy; the imported thread is searchable as a maocode thread; importing a maocode thread is refused.
 7. Lanes: a bulk batch waits for the running query.
+8. Schedule: with `indexMinutes`, a run at boot and one per interval as `automation:sessions-index`, seen by an
+   observer on `sessions.index` (`scheduled-index.test.ts`, `TestClock`); nothing runs without it, and a source enabled
+   in config stays enabled across the runs.
 
 `apps/cli/test/sessions.test.ts` drives the same flow through `mao sessions …` and records the samples.
 
@@ -99,7 +122,7 @@ The FTS5 table `sessions_fts` is created at setup when the SQLite build has FTS5
 
 1. Codex `.jsonl.zst` rollouts are counted as unsupported; decompressing them needs a zstd reader.
 2. opencode's newer SQLite storage (`opencode.db`) is not read, only its JSON storage.
-3. No vector search; BM25 only. No automatic background indexing: `sessions.index` runs when asked.
+3. No vector search; BM25 only.
 4. Accounts on remote hosts are skipped; only local profile directories are read.
 5. A session file over 64 MiB is reported in `failed` instead of being read whole.
 6. Appending only what a session gained since its import is not done: `again: true` makes a full copy and a re-import
