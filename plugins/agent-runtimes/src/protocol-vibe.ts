@@ -116,19 +116,114 @@ const VibeUsage = Schema.Struct({
   cached_input_tokens: Schema.optionalKey(Schema.Number),
 })
 
+/**
+ * The provider's own error object, as Vibe's HTTP client receives it when the gateway answers instead of the model: the
+ * status it failed with survives only as `raw_status_code` inside that envelope (2026-12-01 dogfood, a gateway 502 that
+ * arrived as an HTTP 200 body).
+ */
+const VibeProviderError = Schema.Struct({ error: Schema.Struct({ raw_status_code: Schema.optionalKey(Schema.NullOr(Schema.Number)) }) })
+const decodeProviderError = Schema.decodeUnknownOption(VibeProviderError)
+
 const VibeExport = Schema.Struct({
   session_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
   usage: Schema.optionalKey(Schema.NullOr(VibeUsage)),
   cost_usd: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-  error: Schema.optionalKey(Schema.NullOr(Schema.Struct({ message: Schema.String }))),
+  error: Schema.optionalKey(
+    Schema.NullOr(
+      // `Json`, not `Number`, for the status the report itself carries: a value this build cannot read is ignored, never
+      // a reason to drop the session the report names.
+      Schema.Struct({ message: Schema.String, status_code: Schema.optionalKey(Schema.NullOr(Schema.Json)) }),
+    ),
+  ),
 })
 const decodeExport = Schema.decodeUnknownOption(VibeExport)
 
 const whole = (value: number | undefined) => (value === undefined || !Number.isFinite(value) ? 0 : Math.max(0, Math.trunc(value)))
 
+const decodeStatus = Schema.decodeUnknownOption(Schema.Int)
+
+/** An HTTP status a report can name, or null for anything this build cannot read as one. */
+const httpStatus = (value: Schema.Json | null | undefined): number | null => {
+  if (value === null || value === undefined) return null
+  const decoded = decodeStatus(value)
+  if (Option.isNone(decoded)) return null
+  const status = decoded.value
+  return status >= 100 && status <= 599 ? status : null
+}
+
+/** The `}` closing the JSON object that opens at `start`, or -1 when the text ends inside it. */
+const objectEnd = (text: string, start: number): number => {
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let index = start; index < text.length; index++) {
+    const char = text[index]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') inString = true
+    else if (char === '{') depth++
+    else if (char === '}') {
+      depth--
+      if (depth === 0) return index
+    }
+  }
+  return -1
+}
+
+const decodeEmbedded = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+
+/** The JSON objects an error text carries: Vibe splices the provider's response body into its own message. */
+const embeddedObjects = (text: string): ReadonlyArray<Schema.Json> => {
+  const found: Array<Schema.Json> = []
+  let start = text.indexOf('{')
+  while (start !== -1 && found.length < 8) {
+    const end = objectEnd(text, start)
+    if (end === -1) break
+    const decoded = decodeEmbedded(text.slice(start, end + 1))
+    if (Option.isSome(decoded)) found.push(decoded.value)
+    start = text.indexOf('{', end + 1)
+  }
+  return found
+}
+
+/**
+ * The status a terminal Vibe error failed with: the report's own structured one, else the exact `raw_status_code` the
+ * provider's envelope records. A bare number in prose is neither, so it never buys a transient claim.
+ */
+const providerStatus = (failure: { readonly message: string; readonly status_code?: Schema.Json | null }): number | null => {
+  const declared = httpStatus(failure.status_code)
+  if (declared !== null) return declared
+  for (const value of embeddedObjects(failure.message)) {
+    const decoded = decodeProviderError(value)
+    if (Option.isNone(decoded)) continue
+    const recorded = httpStatus(decoded.value.error.raw_status_code)
+    if (recorded !== null) return recorded
+  }
+  return null
+}
+
+/** A page where a response belonged: the gateway's own body, which says nothing about what the turn already did. */
+const looksLikeHtml = (text: string) => /<!doctype\s+html|<html[\s>]/i.test(text)
+
+/**
+ * The one failure text a 5xx earns: bounded (no body, no HTML, no token), stable, and honest about the retry — the report
+ * proves the provider failed, not that the turn failed before its effects.
+ */
+const vibeGatewayFailure = (status: number) =>
+  `Vibe provider temporarily unavailable (HTTP ${status}); retry the turn once the provider answers, and check any effects it already ran.`
+
+/** An HTML page with no status to classify: no retry claim, and the one next step is to read the session Vibe preserved. */
+const vibeMalformedGateway =
+  "Vibe's provider answered with an HTML page, not a model response, so this failure cannot be classified; inspect the preserved session with `vibe --resume <session-id>` in the turn's workspace before retrying."
+
 /**
  * `export.json` carries what the stream cannot: the session to resume, the tokens and cost this run spent, and the
- * failure text of a run that ended before answering. A silent outcome (`terminated`, `aborted`) has no error to add.
+ * failure text of a run that ended before answering. A silent outcome (`terminated`, `aborted`) has no error to add. The
+ * session and the usage stand whatever the failure is: they are what a caller resumes from and bills against.
  */
 const vibeReport = (json: Schema.Json): ReadonlyArray<ExternalEvent> => {
   const decoded = decodeExport(json)
@@ -150,7 +245,13 @@ const vibeReport = (json: Schema.Json): ReadonlyArray<ExternalEvent> => {
     })
   }
   const failure = exported.error ?? null
-  if (failure !== null && failure.message !== '') events.push({ _tag: 'Failure', message: short(failure.message, 2_000) })
+  if (failure !== null && failure.message !== '') {
+    const status = providerStatus(failure)
+    if (status !== null && status >= 500) events.push({ _tag: 'Failure', message: vibeGatewayFailure(status) })
+    else if (status === null && looksLikeHtml(failure.message)) events.push({ _tag: 'Failure', message: vibeMalformedGateway })
+    // Auth, quota and every ordinary failure keep the CLI's own text: none of them is a transient provider.
+    else events.push({ _tag: 'Failure', message: short(failure.message, 2_000) })
+  }
   return events
 }
 
