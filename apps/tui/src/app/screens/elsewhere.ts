@@ -1,5 +1,5 @@
 import { type ElsewherePlace, ElsewhereReport, elsewherePlaces, elsewhereProbed } from '@maocode/runs/contracts'
-import { Schema } from 'effect'
+import { Option, Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 /**
@@ -12,9 +12,17 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
  * and Enter opens the thread a shared-thread row names. The screen is listed only while the connection offers its one
  * read, `runs.elsewhere`: the runs plugin serves it, not the shell that draws the rows. Its answer is the operation's
  * own `ElsewhereReport`, read through `elsewherePlaces` like the web panel reads it.
+ *
+ * The screen counts answers, not rows. A `null` source is a place nothing checked, so the empty state names the press
+ * that asks instead of claiming nothing runs, and a probe's empty list says no peer reported active work. The counts stay
+ * apart for the same reason: what this installation knows, what answered, what is active, and what stayed silent are
+ * four different facts, and a cached share or a local worker row is something this installation keeps — labeled as such,
+ * never counted as a peer's answer.
  */
 
+/** The thread a row opens, when it names one: a row whose data does not decode opens nothing. */
 const ThreadKey = Schema.Struct({ thread: Schema.String })
+const threadOf = Schema.decodeUnknownOption(ThreadKey)
 
 /** The section a row belongs to, named for the source that answered: a server, a machine, a worker, a thread, a team. */
 const sections = {
@@ -31,41 +39,94 @@ const marks = { running: '▶', idle: '○', unknown: '·', unreachable: '✗' }
 /** The source's own words when it gave none: a row never claims more than what answered. */
 const describe = (row: ElsewherePlace): string => (row.hint === null ? row.detail : `${row.detail} — ${row.hint}`)
 
-const placesOf = (output: Schema.Json) => {
+/** The source a place came from, read off the report's own id (`server:`, `run:`, `shared:`, `team:`, …). */
+const sourceOf = (row: ElsewherePlace): string => row.id.slice(0, row.id.indexOf(':'))
+
+/** Whether a place is a peer's answer: a live run or an idle report, not a cache and not a local worker. */
+const answers = (row: ElsewherePlace): boolean => {
+  const source = sourceOf(row)
+  const answered = row.state === 'running' || row.state === 'idle'
+  return answered && row.kind !== 'worker' && source !== 'shared' && source !== 'team'
+}
+
+/** What a row says under its label: the source's words, and the cache a cached row keeps rather than what it answered. */
+const detailOf = (row: ElsewherePlace): string => {
+  const source = sourceOf(row)
+  const cached = source === 'shared' ? 'cached share' : source === 'team' ? 'cached team feed' : null
+  return cached === null ? describe(row) : `${describe(row)} · ${cached}`
+}
+
+/** What one answer says, in the four counts the rows cannot be summed into by eye. */
+interface Reading {
+  readonly places: ReadonlyArray<ElsewherePlace>
+  readonly probed: boolean
+  /** Every place the report names, whatever it said. */
+  readonly known: number
+  /** The places that answered: a live run or an idle report from a peer. */
+  readonly answered: number
+  /** The rows drawn `▶`: what runs right now, wherever the report learned it. */
+  readonly active: number
+  /** The peers that did not answer: a silent peer is not an idle one. */
+  readonly unanswered: number
+}
+
+const readingOf = (output: Schema.Json): Reading => {
   const report = ScreenSpecs.decode(ElsewhereReport, output)
-  return { places: elsewherePlaces(report), probed: elsewhereProbed(report) }
+  const places = elsewherePlaces(report)
+  return {
+    places,
+    probed: elsewhereProbed(report),
+    known: places.length,
+    answered: places.filter(answers).length,
+    active: places.filter(row => row.state === 'running').length,
+    unanswered: places.filter(row => row.state === 'unreachable').length,
+  }
+}
+
+/**
+ * Nothing known here yet: this installation holds no server, machine, worker or cached thread, so the row names the
+ * press that asks the peers and where those places would come from. Not the same answer as a probe that found nothing.
+ */
+const knownNothing: ScreenRow = {
+  key: 'empty',
+  label: 'No places known here',
+  detail: 'press p to ask the peers · mao servers list',
+  section: 'nowhere',
+  data: {},
+}
+
+/** A probe answered and no peer reported active work: an answer about the peers, never a claim about the world. */
+const reportedNothing: ScreenRow = {
+  key: 'empty',
+  label: 'No active work reported',
+  detail: 'every peer that answered · p asks again',
+  section: 'nowhere',
+  data: {},
 }
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
-  const listed = placesOf(output).places.map(row => ({
-    key: row.thread === null ? row.id : `thread:${row.thread}`,
+  const reading = readingOf(output)
+  const listed = reading.places.map((row): ScreenRow => ({
+    // The report's own id: unique per source, so two rows never share a key and the thread a row opens is its data.
+    key: row.id,
     label: `${marks[row.state]} ${row.label}`,
-    detail: describe(row),
+    detail: detailOf(row),
     section: sections[row.kind],
     data: row.thread === null ? {} : { thread: row.thread },
   }))
   if (listed.length > 0) return listed
-  // Nothing known yet: one row says the press that finds out, and where the sources come from.
-  return [
-    {
-      key: 'empty',
-      label: 'Nothing runs elsewhere',
-      detail: 'no server, paired machine, fleet worker or shared thread is known here · mao servers list · mao harness peers',
-      section: 'nowhere',
-      data: {},
-    },
-  ]
+  return [reading.probed ? reportedNothing : knownNothing]
 }
 
-/** The same answer in the wide view `p` opens: how many sources answered, how many run, and each one's own words. */
+/** The same answer in the wide view `p` opens: the four counts, then each place's own words and its next step. */
 const probeText = (output: Schema.Json): string => {
-  const elsewhere = placesOf(output)
-  if (elsewhere.places.length === 0) return 'nothing runs elsewhere: no server, paired machine, fleet worker or shared thread answered'
-  const running = elsewhere.places.filter(row => row.state === 'running').length
-  const counted = `${elsewhere.places.length} ${elsewhere.places.length === 1 ? 'source' : 'sources'} · ${running} running`
-  return [`${elsewhere.probed ? 'probed' : 'cached'} · ${counted}`, ...elsewhere.places.map(row => `${marks[row.state]} ${row.label} · ${describe(row)}`)].join(
-    '\n',
-  )
+  const reading = readingOf(output)
+  if (reading.places.length === 0)
+    return reading.probed
+      ? 'probed · no places known here: no active work was reported'
+      : 'cached · no places known here: press p to ask the peers this installation pairs'
+  const counts = `${reading.known} known · ${reading.answered} answered · ${reading.active} active · ${reading.unanswered} unanswered`
+  return [`${reading.probed ? 'probed' : 'cached'} · ${counts}`, ...reading.places.map(row => `${marks[row.state]} ${row.label} · ${detailOf(row)}`)].join('\n')
 }
 
 /** What runs on this installation's servers, paired machines, fleet and shared threads, with `p` to probe it all. */
@@ -90,5 +151,6 @@ export const elsewhereScreen: ScreenSpec = {
       format: probeText,
     },
   ],
-  open: row => (row.key.startsWith('thread:') ? ScreenSpecs.decode(ThreadKey, row.data).thread : null),
+  // Enter opens the thread a row's data names, and nothing on a row that names none (a server, a silent machine).
+  open: row => Option.match(threadOf(row.data), { onNone: () => null, onSome: named => named.thread }),
 }
