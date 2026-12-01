@@ -1,9 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { layerStaticTokens, makeNodeHttpServer } from '@maocode/transport'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { mcpServersAdd } from '../src/contracts.ts'
+import { runsElsewhere } from '../../runs/src/contracts.ts'
+import { mcpServersAdd, toolsCall } from '../src/contracts.ts'
 import { exposeTools, makeHttpApp, mcpPlugin } from '../src/index.ts'
 import { notesAdd, notesList, notesPlugin } from './fixtures/notes.ts'
 import { services } from './harness.ts'
@@ -339,5 +340,244 @@ describe('MCP over Streamable HTTP', () => {
         assert.strictEqual(wrong.status, 401)
       }),
     ).pipe(providing),
+  )
+})
+
+/** The id `tools/list`, the Elsewhere panel and the TUI `/elsewhere` screen all use. */
+const elsewhere = 'runs.elsewhere'
+
+/** What the read answers for a caller that is not the owner and asked for no check: servers only, `null` where nothing checked. */
+const elsewhereLocal = {
+  servers: [{ name: 'linux' }],
+  machines: null,
+  workers: null,
+  shared: null,
+  team: null,
+  runs: null,
+  unreachable: [],
+}
+
+/** The same read as the owner sees it: the machines it may coordinate, and one check when it asked for one. */
+const elsewhereOwner = { ...elsewhereLocal, machines: [{ peerId: 'peer-1', kind: 'server' as const, machineId: 'machine-1' }] }
+const elsewhereProbed = { ...elsewhereOwner, runs: [], probes: {} }
+
+/**
+ * A credential table covering the three authorities the unary transport distinguishes: the installation owner's own
+ * token, a paired device granted the read, and a guest whose ceiling does not carry it.
+ */
+const ownerToken = 'test-token-owner'
+const deviceToken = 'test-token-device'
+const guestToken = 'test-token-guest'
+
+const elsewhereTokens = new Map([
+  [ownerToken, { participant: { id: 'owner', kind: 'human' as const }, scope: {}, owner: true, granted: new Set([elsewhere]) }],
+  [deviceToken, { participant: { id: 'device:phone', kind: 'human' as const }, scope: {}, granted: new Set([elsewhere]) }],
+  // Granted the read and capped by a ceiling that leaves it out: the effective grant is the intersection, so this one is refused.
+  [guestToken, { participant: { id: 'guest:limited', kind: 'human' as const }, scope: {}, granted: new Set([elsewhere]), ceiling: new Set(['notes.list']) }],
+])
+
+/** The authority the server handed the read: what the unary transport provides as `CallerGrant` and `CallerOwner`. */
+interface Served {
+  readonly owner: boolean
+  readonly grant: ReadonlySet<string> | undefined
+}
+
+/**
+ * A plugin registering the real `runs.elsewhere` contract (imported, not copied) with an implementation that answers the
+ * way the real read does — the owner's own inventory and a check only for the owner — and records the authority the
+ * server provided. The recording is the proof: a credential the server refuses must leave it untouched.
+ */
+const elsewhereFixture = () => {
+  const served: Array<Served> = []
+  const plugin = definePlugin({
+    id: 'elsewhere-fixture',
+    version: '1.0.0',
+    operations: [runsElsewhere],
+    setup: Effect.succeed([
+      contribute(runsElsewhere).impl({
+        name: 'local',
+        run: input =>
+          Effect.gen(function* () {
+            const owner = yield* CallerOwner
+            served.push({ owner, grant: yield* CallerGrant })
+            if (!owner) return elsewhereLocal
+            return input.probe === true ? elsewhereProbed : elsewhereOwner
+          }),
+      }),
+    ]),
+  })
+  return { plugin, served }
+}
+
+/** The bare JSON-RPC shapes this test reads back; the payload is a `Schema.Json` field, decoded where it is asserted. */
+const RpcReply = Schema.Struct({
+  result: Schema.optionalKey(Schema.Json),
+  error: Schema.optionalKey(Schema.Struct({ code: Schema.Number, message: Schema.String })),
+})
+const CallAnswer = Schema.Struct({
+  result: Schema.Struct({
+    content: Schema.Array(Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) })),
+    isError: Schema.optionalKey(Schema.Boolean),
+  }),
+})
+const ServedNames = Schema.Struct({ tools: Schema.Array(Schema.Struct({ name: Schema.String })) })
+
+/** The JSON-RPC document in one reply: the plain body, or the last `data:` frame of an event stream. */
+const documentOf = (body: string) => {
+  const frames = body.split('\n').filter(line => line.startsWith('data:'))
+  const last = frames[frames.length - 1]
+  return JSON.parse(last === undefined ? body : last.slice('data:'.length).trim())
+}
+
+/** One `tools/call` answer, decoded from a reply body: the reply's own `result` block, which is what every assertion reads. */
+const callAnswerOf = (body: string) => Schema.decodeUnknownSync(CallAnswer)(documentOf(body))
+
+/** The text blocks of one `tools/call` answer, joined: the read's JSON, or the refusal's words. */
+const answeredText = (answer: typeof CallAnswer.Type) =>
+  answer.result.content.flatMap(block => (block.type === 'text' && block.text !== undefined ? [block.text] : [])).join('')
+
+const initialize = {
+  jsonrpc: '2.0' as const,
+  id: 1,
+  method: 'initialize',
+  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'maocode', version: '0' } },
+}
+const initialized = { jsonrpc: '2.0' as const, method: 'notifications/initialized' }
+const toolsListed = (id: number) => ({ jsonrpc: '2.0' as const, id, method: 'tools/list' })
+const callTool = (id: number, name: string, args: typeof Schema.Json.Type) => ({
+  jsonrpc: '2.0' as const,
+  id,
+  method: 'tools/call',
+  params: { name, arguments: args },
+})
+
+/**
+ * The real `/mcp` endpoint of one installation whose tokens are `elsewhereTokens`, plus one JSON-RPC POST helper: the
+ * request carries only the bearer, so the participant and its authority can come from nowhere else.
+ */
+const elsewhereServing = () =>
+  Effect.gen(function* () {
+    const fixture = elsewhereFixture()
+    const kernel = yield* makeKernel([mcpPlugin(), fixture.plugin])
+    const app = yield* makeHttpApp({ kernel, onBehalfOf: { id: 'owner', kind: 'human' }, path: '/mcp' }).pipe(
+      Effect.provide(layerStaticTokens(elsewhereTokens)),
+    )
+    const upstream = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+    yield* upstream.serve(app)
+    const url = `${HttpServer.formatAddress(upstream.address)}/mcp`
+    const post = (bearer: string, session: string | undefined, message: typeof Schema.Json.Type) =>
+      Effect.gen(function* () {
+        const client = yield* HttpClient.HttpClient
+        const request = HttpClientRequest.post(url).pipe(
+          HttpClientRequest.setHeaders({
+            authorization: `Bearer ${bearer}`,
+            accept: 'application/json, text/event-stream',
+            'content-type': 'application/json',
+            'mcp-protocol-version': '2025-11-25',
+          }),
+          HttpClientRequest.bodyText(JSON.stringify(message), 'application/json'),
+        )
+        // The first request opens the session; every later one names it.
+        const addressed = session === undefined ? request : HttpClientRequest.setHeader('mcp-session-id', session)(request)
+        const response = yield* client.execute(addressed).pipe(Effect.scoped)
+        const body = yield* response.text
+        return { status: response.status, body, session: response.headers['mcp-session-id'] }
+      }).pipe(Effect.provide(FetchHttpClient.layer))
+    /** A fresh session for one credential: the handshake, then the calls it makes. */
+    const opening = (bearer: string) =>
+      Effect.gen(function* () {
+        const opened = yield* post(bearer, undefined, initialize)
+        assert.strictEqual(opened.status, 200, opened.body)
+        const session = opened.session
+        if (session === undefined) {
+          assert.fail('the endpoint issued no Mcp-Session-Id')
+          return undefined
+        }
+        yield* post(bearer, session, initialized)
+        return { session, send: (message: typeof Schema.Json.Type) => post(bearer, session, message) }
+      })
+    return { kernel, fixture, url, opening }
+  })
+
+/**
+ * VISION 7.18: `runs.elsewhere` is a default client read, so this endpoint serves it — and serves it with the authority
+ * the unary transport gives the same credential: the intersection of its `granted` and its `ceiling` as the kernel's
+ * `CallerGrant`, and `CallerOwner` only when the transport authenticated the installation owner's own token. A tool the
+ * effective grant leaves out is refused before anything runs, on `tools/call` and `tools.call` alike, and nothing the
+ * client says can ask for either.
+ */
+describe('MCP over Streamable HTTP: the Elsewhere read keeps the credential’s authority', () => {
+  it.live(
+    'serves runs.elsewhere, and the owner’s own token still gets the owner’s inventory and a check when it asks',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const remote = yield* elsewhereServing()
+          const opened = yield* remote.opening(ownerToken)
+          if (opened === undefined) return
+          const names = Schema.decodeUnknownSync(ServedNames)(Schema.decodeUnknownSync(RpcReply)(documentOf((yield* opened.send(toolsListed(2))).body)).result)
+          assert.include(
+            names.tools.map(tool => tool.name),
+            elsewhere,
+          )
+
+          const answered = callAnswerOf((yield* opened.send(callTool(3, elsewhere, { probe: true }))).body)
+          assert.isNotTrue(answered.result.isError)
+          // The same answer the unary transport yields for this credential: its own inventory, and one bounded check.
+          assert.deepStrictEqual(JSON.parse(answeredText(answered)), elsewhereProbed)
+          assert.lengthOf(remote.fixture.served, 1)
+          const [served] = remote.fixture.served
+          assert.isTrue(served?.owner, 'the owner’s token must reach the read as the installation owner')
+          assert.deepStrictEqual([...(served?.grant ?? [])], [elsewhere], 'the credential’s grant must travel with the call')
+        }),
+      ).pipe(providing),
+    socketTimeout,
+  )
+
+  it.live(
+    'a credential granted the read but not the owner sees this installation only, however it phrases the call',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const remote = yield* elsewhereServing()
+          const opened = yield* remote.opening(deviceToken)
+          if (opened === undefined) return
+
+          // `probe: true` is the owner's check: a paired device asks, and is answered with what the installation holds.
+          const answered = callAnswerOf((yield* opened.send(callTool(2, elsewhere, { probe: true }))).body)
+          assert.isNotTrue(answered.result.isError)
+          assert.deepStrictEqual(JSON.parse(answeredText(answered)), elsewhereLocal)
+          assert.lengthOf(remote.fixture.served, 1)
+          const [served] = remote.fixture.served
+          assert.isFalse(served?.owner ?? true, 'a credential that is not the owner must not be handed CallerOwner')
+          assert.deepStrictEqual([...(served?.grant ?? [])], [elsewhere])
+        }),
+      ).pipe(providing),
+    socketTimeout,
+  )
+
+  it.live(
+    'a credential whose ceiling omits the read is refused, and the read never runs, directly and through tools.call',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const remote = yield* elsewhereServing()
+          const opened = yield* remote.opening(guestToken)
+          if (opened === undefined) return
+
+          const direct = callAnswerOf((yield* opened.send(callTool(2, elsewhere, {}))).body)
+          assert.isTrue(direct.result.isError, 'the ceiling’s intersection with the grant must refuse the direct call')
+          assert.match(answeredText(direct), /runs\.elsewhere/u)
+          assert.match(answeredText(direct), /next:/u)
+
+          const throughMeta = callAnswerOf((yield* opened.send(callTool(3, toolsCall.id, { operation: elsewhere, input: {} }))).body)
+          assert.isTrue(throughMeta.result.isError, 'tools.call must not reach a tool the credential’s grant leaves out')
+          assert.match(answeredText(throughMeta), /runs\.elsewhere/u)
+
+          // Zero invoke on both paths: the server refuses, the read does not run and decide.
+          assert.deepStrictEqual(remote.fixture.served, [])
+        }),
+      ).pipe(providing),
+    socketTimeout,
   )
 })
