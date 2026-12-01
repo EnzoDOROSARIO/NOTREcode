@@ -1,5 +1,6 @@
+import type { InvokeError, WireError } from '@maocode/kernel'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Ref, Schema } from 'effect'
 import { correlationPrefix, type PageAction, pageToolPrefix, type Writable } from './contracts.ts'
 
 /**
@@ -85,13 +86,22 @@ const describeFailure = (error: unknown): string =>
 /** WebMCP names are 1–128 of `[A-Za-z0-9_.-]`; operation ids already are, anything else is refused rather than renamed. */
 const validName = (name: string) => /^[A-Za-z0-9_.-]{1,128}$/u.test(name)
 
-interface KernelCall {
-  /** The operation by id with JSON input, as the palette calls it: the server decodes, checks exposure and guards. */
-  readonly invoke: (options: { readonly operation: string; readonly input: Schema.Json; readonly correlationId: string }) => Effect.Effect<unknown, unknown>
-}
+/**
+ * A failed call the bridge can describe to the model: the kernel's own error, or the operation's as it crossed the wire
+ * (its tag, message and recovery hint, which `describeFailure` reads).
+ */
+type CallFailure =
+  | InvokeError
+  | WireError
+  | { readonly _tag: string; readonly message?: string | undefined; readonly hint?: string | undefined; readonly reason?: string | undefined }
 
-let calls = 0
-const nextCorrelation = (tool: string) => `${correlationPrefix}${tool}:${++calls}`
+interface KernelCall {
+  /**
+   * The operation by id with JSON input, as the palette calls it: the server decodes, checks exposure and guards. Its
+   * failures are typed, so `execute` answers the model with what the call can actually say.
+   */
+  readonly invoke: (options: { readonly operation: string; readonly input: Schema.Json; readonly correlationId: string }) => Effect.Effect<unknown, CallFailure>
+}
 
 const MetaCall = Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Json) })
 const decodeMetaCall = Schema.decodeUnknownOption(MetaCall)
@@ -111,6 +121,13 @@ const kernelCallOf = (operation: string, input: Schema.Json): { readonly operati
 /** One exposed operation as a WebMCP tool. Its outputs can carry text other participants and models wrote: untrusted. */
 const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel: KernelCall }): ModelContextTool => {
   const tool = options.tool
+  // One counter per tool, so two bridges in one process (two paired tabs, a test) number their calls independently.
+  const calls = Ref.makeUnsafe(0)
+  const nextCorrelation = (operation: string) =>
+    Effect.map(
+      Ref.getAndUpdate(calls, count => count + 1),
+      count => `${correlationPrefix}${operation}:${count}`,
+    )
   const destructive = tool.destructive
   const optional: Writable<Pick<ModelContextTool, 'title' | 'inputSchema'>> = {}
   if (tool.title !== undefined) optional.title = tool.title
@@ -131,9 +148,11 @@ const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel
             const call = kernelCallOf(tool.operation, json)
             return typeof call === 'string'
               ? Effect.succeed(refusal(call))
-              : options.kernel.invoke({ ...call, correlationId: nextCorrelation(call.operation) }).pipe(
-                  Effect.map(value => answer(Option.getOrElse(toJson(value), () => null))),
-                  Effect.catch(error => Effect.succeed(refusal(describeFailure(error)))),
+              : Effect.flatMap(nextCorrelation(call.operation), correlationId =>
+                  options.kernel.invoke({ ...call, correlationId }).pipe(
+                    Effect.map(value => answer(Option.getOrElse(toJson(value), () => null))),
+                    Effect.catch(error => Effect.succeed(refusal(describeFailure(error)))),
+                  ),
                 )
           },
         }),

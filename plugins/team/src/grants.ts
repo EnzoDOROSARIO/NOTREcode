@@ -1,5 +1,6 @@
 import type { KernelShape, WireError } from '@maocode/kernel'
-import { Effect, Option, Schema } from 'effect'
+import { sharesList, type IssuedShare, type SharingError } from '@maocode/federation/contracts'
+import { Effect, Option } from 'effect'
 import { TeamFailure, type TeamVisibilityLevel } from './contracts.ts'
 import { type ShareRight, Visibility } from './visibility.ts'
 
@@ -39,7 +40,7 @@ const failure = (reason: TeamFailure['reason'], message: string, hint: string) =
  */
 const asShareFailure =
   (options: { readonly operation: string; readonly plugin: string }) =>
-  (error: WireError): TeamFailure => {
+  (error: WireError | SharingError): TeamFailure => {
     const operation = options.operation
     switch (error._tag) {
       case 'OperationDenied':
@@ -66,38 +67,25 @@ const asShareFailure =
           `${operation} failed: ${String(error.error)}`,
           error.hint ?? 'Retry; if it keeps failing, check that the maocode data directory is writable.',
         )
+      default:
+        // The owner plugin's own failure (`shares.list` now answers federation's typed errors directly): its hint says
+        // what to do, and a share that could not be read is a storage problem for the team, never a silent one.
+        return failure(
+          'storage',
+          `${operation} failed: ${error._tag}`,
+          'hint' in error && error.hint !== undefined
+            ? error.hint
+            : 'Retry; if it keeps failing, check that the maocode data directory is writable and that both installations run the same federation contract.',
+        )
     }
   }
 
-/** One grant this installation signed, as `shares.list` answers it: the operations it carries say which level it is. */
-const IssuedShare = Schema.Struct({
-  capabilityId: Schema.String,
-  resource: Schema.String,
-  grantee: Schema.String,
-  operations: Schema.Array(Schema.String),
-  expiresAt: Schema.Number,
-  revoked: Schema.Boolean,
-})
-
-/** One share as `shares.list` answers it. */
-export type IssuedShareRow = typeof IssuedShare.Type
+/** One share as federation's own `shares.list` answers it: the operations it carries say which level it is. */
+export type IssuedShareRow = IssuedShare
 
 /** Every share this installation signed for a thread, revoked and expired ones included, as `shares.list` answers them. */
 export const issuedShares = (kernel: KernelShape): Effect.Effect<ReadonlyArray<IssuedShareRow>, TeamFailure> =>
-  Effect.gen(function* () {
-    const answer = yield* kernel
-      .invokeEncoded('shares.list', { kind: 'thread' })
-      .pipe(Effect.mapError(asShareFailure({ operation: 'shares.list', plugin: 'federation' })))
-    return yield* Schema.decodeUnknownEffect(Schema.Array(IssuedShare))(answer).pipe(
-      Effect.mapError(error =>
-        failure(
-          'storage',
-          `shares.list answered with a value this installation cannot read: ${error.message}`,
-          'Both installations must run the same @maocode/federation contract; update the lagging one, then retry.',
-        ),
-      ),
-    )
-  })
+  kernel.invoke(sharesList, { kind: 'thread' }).pipe(Effect.mapError(asShareFailure({ operation: 'shares.list', plugin: 'federation' })))
 
 /**
  * Brings the shares of one team in line with what its visibility wants now. Revocations run first: a lowered level or a

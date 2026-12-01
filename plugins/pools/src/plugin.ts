@@ -1,5 +1,5 @@
-import { AccountView } from '@maocode/ai-accounts/contracts'
-import { allowPeerOperations, ResourceIds } from '@maocode/federation/contracts'
+import { type AccountView, accountsList } from '@maocode/ai-accounts/contracts'
+import { allowPeerOperations, identitiesEnsure, ResourceIds } from '@maocode/federation/contracts'
 import { KeyIdentities, loadInstallationIdentity } from '@maocode/federation'
 import {
   contribute,
@@ -85,17 +85,24 @@ interface FleetCommand {
   readonly timeoutMs?: number
 }
 
-const QuotaViews = Schema.Array(AccountView)
+/**
+ * The fields of `fleet.run`'s answer the pool reads, pinned to fleet's own output by `test/fleet-contract.test.ts`: a
+ * rename or a new field there breaks that file at typecheck. A copy rather than an import because `@maocode/fleet`
+ * would make pools depend on the plugin it schedules commands through, and the pool narrows what it bills for into its
+ * own `CommandOutcome` anyway.
+ */
 export const FleetRunOutput = Schema.Struct({
   result: Schema.Struct({
+    command: Schema.String,
+    cwd: Schema.String,
     exitCode: Schema.NullOr(Schema.Number),
     status: Schema.String,
     stdout: Schema.String,
     stderr: Schema.String,
     durationMs: Schema.Number,
+    ranOn: Schema.String,
   }),
 })
-const Ensured = Schema.Struct({ did: Schema.String })
 
 const limitsOf = (wanted: { readonly units: number | undefined; readonly calls: number | undefined }): LeaseLimits => {
   const limits: { -readonly [Key in keyof LeaseLimits]: LeaseLimits[Key] } = {}
@@ -327,8 +334,15 @@ const commandWork = (use: Extract<Use, { readonly _tag: 'Command' }>): Effect.Ef
     const input: FleetCommand = use.timeoutMs === undefined ? { command: use.command } : { command: use.command, timeoutMs: use.timeoutMs }
     const raw = yield* kernel.invokeEncoded('fleet.run', input)
     const decoded = yield* Schema.decodeUnknownEffect(FleetRunOutput)(raw).pipe(Effect.orDie)
+    const { exitCode, status, stdout, stderr } = decoded.result
     const durationMs = Math.max(0, Math.round(decoded.result.durationMs))
-    return { output: { _tag: 'Command', result: { ...decoded.result, durationMs } }, tokens: 0, costMicros: 0, measured: true, slotMillis: durationMs }
+    return {
+      output: { _tag: 'Command', result: { exitCode, status, stdout, stderr, durationMs } },
+      tokens: 0,
+      costMicros: 0,
+      measured: true,
+      slotMillis: durationMs,
+    }
   })
 
 const modelOf = (use: Use) => (use._tag === 'Model' ? use.request.model : undefined)
@@ -346,9 +360,9 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
     setup: Effect.gen(function* () {
       const store = yield* makeStore
       const sql = yield* SqlClient.SqlClient
-      const identity = yield* loadInstallationIdentity.pipe(Effect.provide(cryptoLayer))
-      const keys = yield* KeyIdentities.pipe(Effect.provide(cryptoLayer))
-      const random = yield* SecureRandom.SecureRandom.pipe(Effect.provide(cryptoLayer))
+      // One crypto layer, built once for the three services it holds: a per-call provide rebuilt it three times and
+      // stopped a host from swapping the backend (workerd, a test's Digest).
+      const [identity, keys, random] = yield* Effect.all([loadInstallationIdentity, KeyIdentities, SecureRandom.SecureRandom]).pipe(Effect.provide(cryptoLayer))
       const self = identity.did
       const rates: UnitRates = { ...defaultRates, ...options.rates }
       const bounded = new Set(options.boundedOperations ?? defaultBoundedOperations)
@@ -358,6 +372,41 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
       const caller = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant)
       const hasOperation = (id: string) =>
         Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.operations, all => all.some(operation => operation.id === id)))
+
+      /** A refusal for an owner plugin that is loaded and cannot answer: `accounts.list` failing is not "no accounts". */
+      const unreadable = (operation: string, error: { readonly _tag: string }, next: string) =>
+        new PoolsFailure({
+          message: `${operation} failed (${error._tag}), so this capacity could not be checked`,
+          hint: `${next}, then retry; \`mao pools offer\` refuses rather than price capacity it cannot read.`,
+        })
+
+      /**
+       * This installation's accounts through ai-accounts' own contract: `None` when that plugin is not loaded (a pool
+       * still prices capacity without a quota reading), its views otherwise. Its failures are refusals, so a quota or
+       * terms check that cannot read the accounts says so instead of passing.
+       */
+      const accountViews: Effect.Effect<Option.Option<ReadonlyArray<AccountView>>, AnyPoolsError, Kernel> = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        return yield* Effect.matchEffect(kernel.invoke(accountsList, {}), {
+          onFailure: error =>
+            error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
+              ? Effect.succeed(Option.none())
+              : Effect.fail(unreadable('accounts.list', error, 'Run `mao accounts list` to see why')),
+          onSuccess: views => Effect.succeed(Option.some(views)),
+        })
+      })
+
+      /** The pool's agent identity through federation's own contract: `null` when it is not loaded, a refusal when it fails. */
+      const poolAgent: Effect.Effect<string | null, AnyPoolsError, Kernel> = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        return yield* Effect.matchEffect(kernel.invoke(identitiesEnsure, { name: 'pools' }), {
+          onFailure: error =>
+            error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
+              ? Effect.succeed(null)
+              : Effect.fail(unreadable('identities.ensure', error, 'Enable federation (`mao plugins enable federation`) or check its key store')),
+          onSuccess: ensured => Effect.succeed(ensured.did),
+        })
+      })
 
       type Located =
         | { readonly _tag: 'Local'; readonly pool: Pool }
@@ -419,10 +468,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
           const limits = capacity._tag === 'Model' ? (capacity.quota ?? []) : []
           const account = capacity._tag === 'Model' ? capacity.account : undefined
           if (limits.length === 0 || account === undefined) return undefined
-          const kernel = yield* Kernel
-          const raw = yield* Effect.option(kernel.invokeEncoded('accounts.list', {}))
-          const views = Option.flatMap(raw, Schema.decodeUnknownOption(QuotaViews))
-          const view = Option.getOrUndefined(views)?.find(entry => entry.account.id === account)
+          const view = Option.getOrUndefined(yield* accountViews)?.find(entry => entry.account.id === account)
           const windows = view?.quota?.windows ?? []
           for (const limit of limits) {
             const relevant = windows.filter(window =>
@@ -711,10 +757,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               'Read the provider terms; offer it again with `acceptTermsRisk: true` only if you accept that risk, or offer an API-key account (`billing: api`).',
             )
           if (offer.capacity.account === undefined || offer.capacity.billing === 'subscription') return
-          const kernel = yield* Kernel
-          const views = Option.getOrUndefined(
-            Option.flatMap(yield* Effect.option(kernel.invokeEncoded('accounts.list', {})), Schema.decodeUnknownOption(QuotaViews)),
-          )
+          const views = Option.getOrUndefined(yield* accountViews)
           const account = views?.find(view => view.account.id === (offer.capacity._tag === 'Model' ? offer.capacity.account : undefined))
           if (account !== undefined && account.account.kind !== 'api')
             return yield* Peers.refused(
@@ -760,15 +803,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               const participant = yield* caller
               if ((yield* store.pool(input.id)) !== undefined)
                 return yield* Peers.refused('invalid', `pool ${input.id} already exists`, `Pick another id, or see it with \`mao pools list\`.`)
-              const kernel = yield* Kernel
-              const agent = (yield* hasOperation('identities.ensure'))
-                ? Option.getOrNull(
-                    Option.map(
-                      Option.flatMap(yield* Effect.option(kernel.invokeEncoded('identities.ensure', { name: 'pools' })), Schema.decodeUnknownOption(Ensured)),
-                      ensured => ensured.did,
-                    ),
-                  )
-                : null
+              const agent = yield* poolAgent
               const at = yield* now
               const pool: Pool = {
                 id: input.id,

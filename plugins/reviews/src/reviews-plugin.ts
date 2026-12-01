@@ -1,6 +1,7 @@
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { configResolve, type ResolvedSetting } from '@maocode/runtime-contracts/config-resolve'
 import { runsSignal, runsWatch } from '@maocode/runs'
 import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
@@ -60,8 +61,6 @@ const service = (thread: string, correlationId: string): Invocation => ({
 const openStatuses: ReadonlyArray<ReviewStatus> = ['reviewing', 'pending']
 const reviewEvent = (reviewId: string) => `review:${reviewId}`
 
-const ThreadResolve = Schema.Struct({ value: Schema.Unknown, source: Schema.String })
-const decodeThreadResolve = Schema.decodeUnknownOption(ThreadResolve)
 const decodeMode = Schema.decodeUnknownOption(ReviewMode)
 
 const summarize = (review: Review): ReviewSummary => ({
@@ -140,16 +139,24 @@ export interface ReviewsPluginOptions extends ReviewsSettings {
   readonly threadMode?: (threadId: string) => Effect.Effect<Option.Option<ReviewMode>, never, Kernel>
 }
 
+/**
+ * The thread's own `reviews.mode` through `config.resolve`, the owner's contract: `None` when the config plugin is not
+ * loaded, no layer set the key for the thread, or the value is not a review mode (logged with the fix). A typed failure
+ * of that plugin is a setting that cannot be read, so it is warned and answered `None` too; a defect is a bug in it and
+ * stays a defect, because a gate that quietly falls back to the default mode reviews with rules the user did not pick.
+ */
 export const configThreadMode = (threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    if (Option.isNone(yield* Effect.option(kernel.operation('config.resolve')))) return Option.none<ReviewMode>()
-    const resolved = decodeThreadResolve(yield* kernel.invokeEncoded('config.resolve', { key: 'reviews.mode', threadId }))
-    return Option.flatMap(
-      Option.filter(resolved, value => value.source === 'thread'),
-      value => decodeMode(value.value),
-    )
-  }).pipe(Effect.catchCause(() => Effect.succeedNone))
+    const resolved: Option.Option<ResolvedSetting> = yield* Effect.matchEffect(kernel.invoke(configResolve, { key: 'reviews.mode', threadId }), {
+      onFailure: error =>
+        error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
+          ? Effect.succeed(Option.none())
+          : Effect.as(Effect.logWarning(`reviews: config.resolve reviews.mode failed (${error._tag}); using the plugin's own rules`, error), Option.none()),
+      onSuccess: setting => Effect.succeed(Option.some(setting)),
+    })
+    return Option.flatMap(resolved, setting => (setting.source === 'thread' ? decodeMode(setting.value) : Option.none()))
+  })
 
 /**
  * Review gates: a run body calls `reviews.open` when its agent stops; unless the resolved mode is `off`, the review
@@ -268,7 +275,11 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           return integration
         })
 
-      /** Reads a file of the reviewed thread's workspace, refusing paths that leave it. `undefined` when it cannot be read. */
+      /**
+       * Reads a file of the reviewed thread's workspace, refusing paths that leave it. `undefined` when it cannot be
+       * read: a quote check that cannot read the file is not a rejected review. Typed failures are logged; a defect or
+       * an interrupt in `workspace.root` or the file system stays one, so a broken workspace is never read as "no file".
+       */
       const readWorkspaceFile = (threadId: string, file: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -277,7 +288,11 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const relative = path.relative(root.root, absolute)
           if (relative.startsWith('..') || path.isAbsolute(relative)) return undefined
           return yield* fs.readFileString(absolute)
-        }).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+        }).pipe(
+          Effect.catch(error =>
+            Effect.as(Effect.logWarning(`reviews: reading ${file} of ${threadId} failed (${error._tag}); its quotes are unchecked`, error), undefined),
+          ),
+        )
 
       /** A comment needs an anchor in the diff; without hunks (tool-call source) it needs a file the run touched. */
       const checkAnchor = (review: Review, comment: { readonly file: string; readonly line: number; readonly side: 'new' | 'old' }) => {
