@@ -249,15 +249,14 @@ export const statusLines = (info: RuntimeInfo, session: StatusSession): Readonly
  * command that boots it, because a command module that imports one plugin's operations belongs in that plugin
  * (`tooling/plugin-boundaries`), and because "what keeps running while the prompt is up" is the loop's question.
  */
-export const superviseTriggers = (kernel: Pick<KernelShape, 'operations' | 'stream'>) =>
-  Effect.gen(function* () {
-    const { triggersRun } = yield* Effect.promise(() => import('@maocode/triggers/contracts'))
-    if (!(yield* kernel.operations).some(operation => operation.id === triggersRun.id)) return
-    yield* kernel.stream(triggersRun, {}).pipe(
-      Stream.runDrain,
-      Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; mao triggers run restarts it', cause)),
-    )
-  })
+export const superviseTriggers = Effect.fn('repl triggers supervise')(function* (kernel: Pick<KernelShape, 'operations' | 'stream'>) {
+  const { triggersRun } = yield* Effect.promise(() => import('@maocode/triggers/contracts'))
+  if (!(yield* kernel.operations).some(operation => operation.id === triggersRun.id)) return
+  yield* kernel.stream(triggersRun, {}).pipe(
+    Stream.runDrain,
+    Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; mao triggers run restarts it', cause)),
+  )
+})
 
 /** The generated commands a `/help` lists: the cached manifest, never a boot (a thin client has no runtime to boot). */
 const generatedEntries = Effect.gen(function* () {

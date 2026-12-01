@@ -146,13 +146,10 @@ const pluginOff = failure(
 )
 
 /** One drop command's body with the caller: the profile's caller, and never the kernel's operation id in a person's face. */
-const withDrop = <A, E extends { readonly _tag: string }>(
-  use: (caller: CallerShape) => Effect.Effect<A, E, CommandServices>,
-): Effect.Effect<A, E | CliFailure, CommandServices> =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    return yield* use(caller).pipe(Effect.catchIf(dropUnavailable, () => Effect.fail(pluginOff)))
-  })
+const withDrop = Effect.fn('drop with')(function* <A, E extends { readonly _tag: string }>(use: (caller: CallerShape) => Effect.Effect<A, E, CommandServices>) {
+  const caller = yield* Caller
+  return yield* use(caller).pipe(Effect.catchIf(dropUnavailable, () => Effect.fail(pluginOff)))
+})
 
 export interface DropSendOptions {
   readonly target: string

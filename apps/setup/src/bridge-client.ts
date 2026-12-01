@@ -73,17 +73,16 @@ const bridgeRequest = (
  * One call: the transport failure names the route and the restart, a refusal keeps the bridge's two lines, and a status
  * with no refusal of its own names the status. The answer is returned undecoded; `read` is what types it.
  */
-const call = (
+const call = Effect.fn('setup bridge call')(function* (
   options: Transport & { readonly route: Route; readonly method: 'GET' | 'POST' | 'DELETE'; readonly csrf: string | undefined; readonly body?: unknown },
-): Effect.Effect<HttpClientResponse.HttpClientResponse, SetupBridgeFailure, HttpClient.HttpClient> =>
-  Effect.gen(function* () {
-    const response = yield* HttpClient.execute(bridgeRequest(options)).pipe(Effect.mapError(cause => offline(options.route, cause)))
-    if (response.status < 400) return response
-    const refusal = yield* HttpClientResponse.schemaBodyJson(Refusal)(response).pipe(Effect.option)
-    return yield* Effect.fail(
-      Option.isSome(refusal) ? new SetupBridgeFailure({ message: refusal.value.error, hint: refusal.value.hint }) : answered(options.route, response.status),
-    )
-  })
+) {
+  const response = yield* HttpClient.execute(bridgeRequest(options)).pipe(Effect.mapError(cause => offline(options.route, cause)))
+  if (response.status < 400) return response
+  const refusal = yield* HttpClientResponse.schemaBodyJson(Refusal)(response).pipe(Effect.option)
+  return yield* Effect.fail(
+    Option.isSome(refusal) ? new SetupBridgeFailure({ message: refusal.value.error, hint: refusal.value.hint }) : answered(options.route, response.status),
+  )
+})
 
 /** The answer decoded by the schema of the route it came from: a body this build does not know is a typed failure. */
 const read = <S extends Schema.Constraint>(

@@ -83,30 +83,33 @@ const isDigest = (digest: string) => /^[0-9a-f]{64}$/u.test(digest)
  * Read a response body up to `maxBytes`. The bound is applied while the bytes arrive: a server that streams an unbounded
  * body cannot fill this machine's memory before the reader decides it is not an artifact.
  */
-const readBounded = (input: { readonly stream: Stream.Stream<Uint8Array, unknown>; readonly maxBytes: number; readonly what: string }) =>
-  Effect.gen(function* () {
-    const chunks: Array<Uint8Array> = []
-    let total = 0
-    yield* Stream.runForEach(input.stream, chunk => {
-      total += chunk.byteLength
-      if (total > input.maxBytes)
-        return Effect.fail(
-          refuse(
-            `${input.what} is larger than the ${input.maxBytes} B it may be`,
-            'A bundle blob is a build output: raise the cap in tooling/cache/bundle-artifacts.ts only with a measured build that needs it.',
-          ),
-        )
-      chunks.push(chunk)
-      return Effect.void
-    })
-    const bytes = new Uint8Array(total)
-    let at = 0
-    for (const chunk of chunks) {
-      bytes.set(chunk, at)
-      at += chunk.byteLength
-    }
-    return bytes
+const readBounded = Effect.fn('cache bundle read bounded')(function* (input: {
+  readonly stream: Stream.Stream<Uint8Array, unknown>
+  readonly maxBytes: number
+  readonly what: string
+}) {
+  const chunks: Array<Uint8Array> = []
+  let total = 0
+  yield* Stream.runForEach(input.stream, chunk => {
+    total += chunk.byteLength
+    if (total > input.maxBytes)
+      return Effect.fail(
+        refuse(
+          `${input.what} is larger than the ${input.maxBytes} B it may be`,
+          'A bundle blob is a build output: raise the cap in tooling/cache/bundle-artifacts.ts only with a measured build that needs it.',
+        ),
+      )
+    chunks.push(chunk)
+    return Effect.void
   })
+  const bytes = new Uint8Array(total)
+  let at = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, at)
+    at += chunk.byteLength
+  }
+  return bytes
+})
 
 /**
  * One content-addressed blob store. `get` answers `none` for a blob the store does not hold, fails only when the blob
@@ -254,13 +257,12 @@ const sourceCommit = Effect.fn('cache bundle source')(function* (cwd: string) {
 })
 
 /** A generated input a clean checkout may lack entirely: its bytes when it is there, its absence otherwise. */
-const generatedInput = (input: { readonly cwd: string; readonly file: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const bytes = yield* fs.readFile(path.join(input.cwd, input.file)).pipe(Effect.option)
-    return Option.isNone(bytes) ? `${input.file} absent` : `${input.file} ${yield* sha256(bytes.value)}`
-  })
+const generatedInput = Effect.fn('cache bundle generated input')(function* (input: { readonly cwd: string; readonly file: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const bytes = yield* fs.readFile(path.join(input.cwd, input.file)).pipe(Effect.option)
+  return Option.isNone(bytes) ? `${input.file} absent` : `${input.file} ${yield* sha256(bytes.value)}`
+})
 
 /**
  * The key of one lane's artifact for one tree: the task cache's own framing (`taskKey`: argv, toolchain, installed
@@ -358,99 +360,98 @@ export const collectBundleFiles = Effect.fn('cache bundle collect')(function* (d
  * commit, and that its file list is a shape a directory can hold. Every bound is checked here, on the parsed document,
  * before a blob is fetched.
  */
-const verifyManifest = (input: {
+const verifyManifest = Effect.fn('cache bundle manifest verify')(function* (input: {
   readonly key: string
   readonly lane: BundleLane
   readonly source: string
   readonly entry: Entry
   readonly trusted: TrustedKeys
-}): Effect.Effect<BundleManifest, BundleFailed, never> =>
-  Effect.gen(function* () {
-    const signed = yield* Stores.verify({ entry: input.entry, trusted: input.trusted }).pipe(Effect.orElseSucceed(() => false))
-    if (!signed)
-      return yield* refuse(
-        'no trusted key signed this artifact manifest',
-        'A bundle is restored only from a manifest signed by a key in tooling/cache/trusted-keys.json; a key that was revoked stops counting at once.',
-      )
-    if (input.entry.key !== input.key)
-      return yield* refuse(
-        `the manifest is stored under ${input.key} and names ${input.entry.key}`,
-        'The store holds a document for another key: delete it and rebuild.',
-      )
-    if (input.entry.log.length > bundleLimits.manifestBytes)
-      return yield* refuse(
-        `the manifest is ${input.entry.log.length} B, more than the ${bundleLimits.manifestBytes} B it may be`,
-        'A manifest names paths, sizes and digests; one this large is not a bundle.',
-      )
-    const manifest = yield* decodeManifest(input.entry.log).pipe(
-      Effect.mapError(() => refuse('the entry does not hold a bundle manifest', 'Delete the entry and rebuild the artifact.')),
+}) {
+  const signed = yield* Stores.verify({ entry: input.entry, trusted: input.trusted }).pipe(Effect.orElseSucceed(() => false))
+  if (!signed)
+    return yield* refuse(
+      'no trusted key signed this artifact manifest',
+      'A bundle is restored only from a manifest signed by a key in tooling/cache/trusted-keys.json; a key that was revoked stops counting at once.',
     )
-    if (manifest.key !== input.key)
+  if (input.entry.key !== input.key)
+    return yield* refuse(
+      `the manifest is stored under ${input.key} and names ${input.entry.key}`,
+      'The store holds a document for another key: delete it and rebuild.',
+    )
+  if (input.entry.log.length > bundleLimits.manifestBytes)
+    return yield* refuse(
+      `the manifest is ${input.entry.log.length} B, more than the ${bundleLimits.manifestBytes} B it may be`,
+      'A manifest names paths, sizes and digests; one this large is not a bundle.',
+    )
+  const manifest = yield* decodeManifest(input.entry.log).pipe(
+    Effect.mapError(() => refuse('the entry does not hold a bundle manifest', 'Delete the entry and rebuild the artifact.')),
+  )
+  if (manifest.key !== input.key)
+    return yield* refuse(
+      `the manifest names key ${manifest.key}, not ${input.key}`,
+      'The signature covers the key: a manifest for another build cannot describe this one.',
+    )
+  if (manifest.lane !== input.lane)
+    return yield* refuse(`the manifest names lane ${manifest.lane}, not ${input.lane}`, 'A web bundle and a CLI bundle are never interchangeable.')
+  if (input.entry.task !== `bundle ${input.lane}`)
+    return yield* refuse(
+      `the entry's task is "${input.entry.task}", not "bundle ${input.lane}"`,
+      'A manifest is the signed record of one lane: rebuild the artifact rather than edit the store.',
+    )
+  if (manifest.epoch !== artifactEpoch)
+    return yield* refuse(
+      `the manifest is from epoch ${manifest.epoch}, and this checkout writes ${artifactEpoch}`,
+      'The builder changed what it writes: rebuild, or bump artifactEpoch in tooling/cache/bundle-artifacts.ts.',
+    )
+  if (manifest.source !== input.source)
+    return yield* refuse(
+      `the manifest was built from source ${manifest.source}, and this tree is ${input.source}`,
+      'A bundle is restored only for the commit it was built from; rebuild on this tree.',
+    )
+  if (manifest.files.length === 0) return yield* refuse('the manifest names no files', 'An empty artifact restores nothing: delete it and rebuild.')
+  if (manifest.files.length > bundleLimits.files)
+    return yield* refuse(
+      `the manifest names ${manifest.files.length} files, more than the ${bundleLimits.files} an artifact may hold`,
+      'Delete the entry and rebuild: a manifest this long is not a bundle.',
+    )
+  const seen = new Set<string>()
+  let total = 0
+  for (const file of manifest.files) {
+    if (!isBundlePath(file.path))
       return yield* refuse(
-        `the manifest names key ${manifest.key}, not ${input.key}`,
-        'The signature covers the key: a manifest for another build cannot describe this one.',
+        `the manifest cannot name ${file.path}`,
+        'A bundle artifact is a directory of regular files with relative paths; a path that is absolute or steps up with .. would write outside the restored directory.',
       )
-    if (manifest.lane !== input.lane)
-      return yield* refuse(`the manifest names lane ${manifest.lane}, not ${input.lane}`, 'A web bundle and a CLI bundle are never interchangeable.')
-    if (input.entry.task !== `bundle ${input.lane}`)
+    if (!isDigest(file.digest))
+      return yield* refuse(`${file.path}'s digest is not a sha256 hex string`, 'A blob is keyed by the sha256 of its bytes; delete the entry and rebuild.')
+    if (!Number.isSafeInteger(file.size) || file.size < 0)
+      return yield* refuse(`${file.path} names ${file.size} bytes`, 'A manifest names whole byte counts; delete the entry and rebuild.')
+    if (file.size > bundleLimits.fileBytes)
       return yield* refuse(
-        `the entry's task is "${input.entry.task}", not "bundle ${input.lane}"`,
-        'A manifest is the signed record of one lane: rebuild the artifact rather than edit the store.',
+        `${file.path} is ${file.size} B, larger than the ${bundleLimits.fileBytes} B one artifact file may be`,
+        'A single build output that large is not a bundle file; publish it as its own artifact rather than raise this cap.',
       )
-    if (manifest.epoch !== artifactEpoch)
+    total += file.size
+    if (total > bundleLimits.totalBytes)
       return yield* refuse(
-        `the manifest is from epoch ${manifest.epoch}, and this checkout writes ${artifactEpoch}`,
-        'The builder changed what it writes: rebuild, or bump artifactEpoch in tooling/cache/bundle-artifacts.ts.',
+        `the manifest totals more than the ${bundleLimits.totalBytes} B an artifact may hold`,
+        'A bundle this large is not a build output of this checkout; delete the entry.',
       )
-    if (manifest.source !== input.source)
-      return yield* refuse(
-        `the manifest was built from source ${manifest.source}, and this tree is ${input.source}`,
-        'A bundle is restored only for the commit it was built from; rebuild on this tree.',
-      )
-    if (manifest.files.length === 0) return yield* refuse('the manifest names no files', 'An empty artifact restores nothing: delete it and rebuild.')
-    if (manifest.files.length > bundleLimits.files)
-      return yield* refuse(
-        `the manifest names ${manifest.files.length} files, more than the ${bundleLimits.files} an artifact may hold`,
-        'Delete the entry and rebuild: a manifest this long is not a bundle.',
-      )
-    const seen = new Set<string>()
-    let total = 0
-    for (const file of manifest.files) {
-      if (!isBundlePath(file.path))
+    if (seen.has(file.path))
+      return yield* refuse(`${file.path} appears twice in the manifest`, 'A manifest names each file once: delete the entry and rebuild.')
+    seen.add(file.path)
+    const segments = file.path.split('/')
+    for (let depth = 1; depth < segments.length; depth++) {
+      const ancestor = segments.slice(0, depth).join('/')
+      if (seen.has(ancestor))
         return yield* refuse(
-          `the manifest cannot name ${file.path}`,
-          'A bundle artifact is a directory of regular files with relative paths; a path that is absolute or steps up with .. would write outside the restored directory.',
+          `${ancestor} is a file and a directory in the manifest`,
+          'A path cannot be both a file and the parent of one; delete the entry and rebuild.',
         )
-      if (!isDigest(file.digest))
-        return yield* refuse(`${file.path}'s digest is not a sha256 hex string`, 'A blob is keyed by the sha256 of its bytes; delete the entry and rebuild.')
-      if (!Number.isSafeInteger(file.size) || file.size < 0)
-        return yield* refuse(`${file.path} names ${file.size} bytes`, 'A manifest names whole byte counts; delete the entry and rebuild.')
-      if (file.size > bundleLimits.fileBytes)
-        return yield* refuse(
-          `${file.path} is ${file.size} B, larger than the ${bundleLimits.fileBytes} B one artifact file may be`,
-          'A single build output that large is not a bundle file; publish it as its own artifact rather than raise this cap.',
-        )
-      total += file.size
-      if (total > bundleLimits.totalBytes)
-        return yield* refuse(
-          `the manifest totals more than the ${bundleLimits.totalBytes} B an artifact may hold`,
-          'A bundle this large is not a build output of this checkout; delete the entry.',
-        )
-      if (seen.has(file.path))
-        return yield* refuse(`${file.path} appears twice in the manifest`, 'A manifest names each file once: delete the entry and rebuild.')
-      seen.add(file.path)
-      const segments = file.path.split('/')
-      for (let depth = 1; depth < segments.length; depth++) {
-        const ancestor = segments.slice(0, depth).join('/')
-        if (seen.has(ancestor))
-          return yield* refuse(
-            `${ancestor} is a file and a directory in the manifest`,
-            'A path cannot be both a file and the parent of one; delete the entry and rebuild.',
-          )
-      }
     }
-    return manifest
-  })
+  }
+  return manifest
+})
 
 /** The first store holding this blob. A blob no store holds is a refusal: a manifest pointing at nothing is not a hit. */
 const readBlob = Effect.fn('cache bundle blob read')(function* (input: {
@@ -473,7 +474,7 @@ const readBlob = Effect.fn('cache bundle blob read')(function* (input: {
  * digest and written into a staging sibling, and only then the complete directory is renamed into place. A refusal
  * leaves the destination untouched and removes the sibling, so a reader never sees a partial restore.
  */
-export const restoreBundle = (input: {
+export const restoreBundle = Effect.fn('cache bundle restore')(function* (input: {
   readonly key: string
   readonly lane: BundleLane
   readonly source: string
@@ -481,66 +482,65 @@ export const restoreBundle = (input: {
   readonly blobs: ReadonlyArray<BlobStore>
   readonly trusted: TrustedKeys
   readonly destination: string
-}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const manifest = yield* verifyManifest({ key: input.key, lane: input.lane, source: input.source, entry: input.entry, trusted: input.trusted })
-    const parent = path.dirname(input.destination)
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const manifest = yield* verifyManifest({ key: input.key, lane: input.lane, source: input.source, entry: input.entry, trusted: input.trusted })
+  const parent = path.dirname(input.destination)
+  yield* fs
+    .makeDirectory(parent, { recursive: true })
+    .pipe(Effect.mapError(platform(`cannot create ${parent}`, 'Check that the destination directory is writable.')))
+  if (yield* fs.exists(input.destination).pipe(Effect.orElseSucceed(() => true)))
+    return yield* refuse(
+      `the destination ${input.destination} already exists`,
+      'A bundle restores into a new directory; remove the old one or pass --out-dir with a fresh path.',
+    )
+  const staging = yield* fs
+    .makeTempDirectory({ directory: parent, prefix: '.restore-' })
+    .pipe(Effect.mapError(platform(`cannot create a staging directory inside ${parent}`, 'Check that the destination directory is writable.')))
+  return yield* Effect.gen(function* () {
+    let bytes = 0
+    yield* Effect.forEach(
+      manifest.files,
+      file =>
+        Effect.gen(function* () {
+          const blob = yield* readBlob({ blobs: input.blobs, digest: file.digest, maxBytes: Math.min(file.size, bundleLimits.fileBytes) })
+          if (blob.byteLength !== file.size)
+            return yield* refuse(
+              `the blob for ${file.path} restored ${blob.byteLength} bytes, and the manifest says ${file.size}`,
+              'The stored blob is not the build output the manifest describes; run the build once to publish it again.',
+            )
+          if ((yield* sha256(blob)) !== file.digest)
+            return yield* refuse(
+              `the blob for ${file.path} does not hash to its digest`,
+              'A blob whose bytes are not the digest it is stored under is not that build output; delete it and run the build again.',
+            )
+          const target = path.join(staging, file.path)
+          yield* fs
+            .makeDirectory(path.dirname(target), { recursive: true })
+            .pipe(Effect.mapError(platform(`cannot create ${path.dirname(file.path)}`, 'Check that the destination directory is writable.')))
+          yield* fs.writeFile(target, blob).pipe(Effect.mapError(platform(`cannot write ${file.path}`, 'Check that the destination directory is writable.')))
+          bytes += blob.byteLength
+        }),
+      { concurrency: 8, discard: true },
+    )
     yield* fs
-      .makeDirectory(parent, { recursive: true })
-      .pipe(Effect.mapError(platform(`cannot create ${parent}`, 'Check that the destination directory is writable.')))
-    if (yield* fs.exists(input.destination).pipe(Effect.orElseSucceed(() => true)))
-      return yield* refuse(
-        `the destination ${input.destination} already exists`,
-        'A bundle restores into a new directory; remove the old one or pass --out-dir with a fresh path.',
+      .rename(staging, input.destination)
+      .pipe(
+        Effect.mapError(
+          platform(`cannot move the restored bundle to ${input.destination}`, 'Check that the destination directory is writable and on one filesystem.'),
+        ),
       )
-    const staging = yield* fs
-      .makeTempDirectory({ directory: parent, prefix: '.restore-' })
-      .pipe(Effect.mapError(platform(`cannot create a staging directory inside ${parent}`, 'Check that the destination directory is writable.')))
-    return yield* Effect.gen(function* () {
-      let bytes = 0
-      yield* Effect.forEach(
-        manifest.files,
-        file =>
-          Effect.gen(function* () {
-            const blob = yield* readBlob({ blobs: input.blobs, digest: file.digest, maxBytes: Math.min(file.size, bundleLimits.fileBytes) })
-            if (blob.byteLength !== file.size)
-              return yield* refuse(
-                `the blob for ${file.path} restored ${blob.byteLength} bytes, and the manifest says ${file.size}`,
-                'The stored blob is not the build output the manifest describes; run the build once to publish it again.',
-              )
-            if ((yield* sha256(blob)) !== file.digest)
-              return yield* refuse(
-                `the blob for ${file.path} does not hash to its digest`,
-                'A blob whose bytes are not the digest it is stored under is not that build output; delete it and run the build again.',
-              )
-            const target = path.join(staging, file.path)
-            yield* fs
-              .makeDirectory(path.dirname(target), { recursive: true })
-              .pipe(Effect.mapError(platform(`cannot create ${path.dirname(file.path)}`, 'Check that the destination directory is writable.')))
-            yield* fs.writeFile(target, blob).pipe(Effect.mapError(platform(`cannot write ${file.path}`, 'Check that the destination directory is writable.')))
-            bytes += blob.byteLength
-          }),
-        { concurrency: 8, discard: true },
-      )
-      yield* fs
-        .rename(staging, input.destination)
-        .pipe(
-          Effect.mapError(
-            platform(`cannot move the restored bundle to ${input.destination}`, 'Check that the destination directory is writable and on one filesystem.'),
-          ),
-        )
-      return { files: manifest.files.length, bytes, stamp: manifest.stamp }
-    }).pipe(Effect.ensuring(fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore)))
-  })
+    return { files: manifest.files.length, bytes, stamp: manifest.stamp }
+  }).pipe(Effect.ensuring(fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore)))
+})
 
 /**
  * Publish a built directory: every blob by digest first, so a manifest never points at a blob that is not there yet, then
  * the signed manifest. The bytes are re-read and re-hashed, so the manifest describes what was uploaded rather than what
  * was collected earlier.
  */
-export const publishBundle = (input: {
+export const publishBundle = Effect.fn('cache bundle publish')(function* (input: {
   readonly manifest: BundleManifest
   readonly directory: string
   readonly manifests: ReadonlyArray<Store>
@@ -548,35 +548,34 @@ export const publishBundle = (input: {
   readonly signer: Signer
   readonly millis: number
   readonly at: string
-}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    let uploadBytes = 0
-    for (const file of input.manifest.files) {
-      const bytes = yield* fs
-        .readFile(path.join(input.directory, file.path))
-        .pipe(Effect.mapError(platform(`cannot read ${file.path}`, 'The build wrote it, then released it: rerun the build.')))
-      if (bytes.byteLength !== file.size || (yield* sha256(bytes)) !== file.digest)
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  let uploadBytes = 0
+  for (const file of input.manifest.files) {
+    const bytes = yield* fs
+      .readFile(path.join(input.directory, file.path))
+      .pipe(Effect.mapError(platform(`cannot read ${file.path}`, 'The build wrote it, then released it: rerun the build.')))
+    if (bytes.byteLength !== file.size || (yield* sha256(bytes)) !== file.digest)
+      return yield* refuse(
+        `${file.path} changed after the build was collected`,
+        'A build that rewrites its own output while it is uploaded cannot be cached; rerun the build.',
+      )
+    for (const store of input.blobs) {
+      const taken = yield* store.put(file.digest, bytes)
+      if (!taken)
         return yield* refuse(
-          `${file.path} changed after the build was collected`,
-          'A build that rewrites its own output while it is uploaded cannot be cached; rerun the build.',
+          `${store.name} refused the blob for ${file.path}`,
+          'Check the artifact store credential and its write access; the manifest was not stored, so nothing points at a missing blob.',
         )
-      for (const store of input.blobs) {
-        const taken = yield* store.put(file.digest, bytes)
-        if (!taken)
-          return yield* refuse(
-            `${store.name} refused the blob for ${file.path}`,
-            'Check the artifact store credential and its write access; the manifest was not stored, so nothing points at a missing blob.',
-          )
-      }
-      uploadBytes += bytes.byteLength
     }
-    const entry = manifestEntry({ manifest: input.manifest, millis: input.millis, at: input.at })
-    const signed = yield* Stores.sign({ entry, signer: input.signer })
-    yield* Effect.forEach(input.manifests, target => target.put(signed), { discard: true })
-    return { uploadBytes, blobs: input.manifest.files.length }
-  })
+    uploadBytes += bytes.byteLength
+  }
+  const entry = manifestEntry({ manifest: input.manifest, millis: input.millis, at: input.at })
+  const signed = yield* Stores.sign({ entry, signer: input.signer })
+  yield* Effect.forEach(input.manifests, target => target.put(signed), { discard: true })
+  return { uploadBytes, blobs: input.manifest.files.length }
+})
 
 /**
  * The build subprocess's environment: this machine's, minus what would make the build depend on a value no key hashes or
@@ -641,15 +640,14 @@ const unhashedInputs = Effect.fn('cache bundle unhashed')(function* (cwd: string
 })
 
 /** The stamp a builder wrote beside its output, trimmed: the CLI's `.source-commit`, so a restored bundle names its source. */
-const stampOf = (input: { readonly directory: string; readonly lane: BundleLane }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const file = lanes[input.lane].stamp
-    if (file === undefined) return undefined
-    const text = yield* fs.readFileString(path.join(input.directory, file)).pipe(Effect.option)
-    return Option.isNone(text) ? undefined : text.value.trim()
-  })
+const stampOf = Effect.fn('cache bundle stamp')(function* (input: { readonly directory: string; readonly lane: BundleLane }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = lanes[input.lane].stamp
+  if (file === undefined) return undefined
+  const text = yield* fs.readFileString(path.join(input.directory, file)).pipe(Effect.option)
+  return Option.isNone(text) ? undefined : text.value.trim()
+})
 
 export interface BundleRequest {
   readonly lane: BundleLane
@@ -688,107 +686,106 @@ interface BundleOutcome {
  * in a staging sibling and publishes only what it can prove — it passed, its inputs held still, and no unhashed input
  * could have changed it. A manifest that does not verify is not a hit: the build runs, and the note says why.
  */
-export const buildBundle = (input: BundleRequest) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const started = yield* Clock.currentTimeMillis
-    if (yield* fs.exists(input.outDir).pipe(Effect.orElseSucceed(() => true)))
-      return yield* refuse(
-        `the destination ${input.outDir} already exists`,
-        'A bundle restores into a new directory: pass --out-dir naming a path that does not exist yet.',
-      )
-    const before = yield* bundleKey({ lane: input.lane, cwd: input.cwd, tree: yield* readTree(input.cwd) })
-    const notes: Array<string> = []
-    if (input.read) {
-      const found = yield* Stores.lookup({ stores: input.manifests, key: before.key, trust: 'signed', trusted: input.trusted })
-      if (Option.isSome(found)) {
-        const restored = yield* restoreBundle({
-          key: before.key,
-          lane: input.lane,
-          source: before.source,
-          entry: found.value.entry,
-          blobs: input.blobs,
-          trusted: input.trusted,
-          destination: input.outDir,
-        }).pipe(
-          Effect.map(restored => ({ ok: true as const, restored })),
-          Effect.catchTag('BundleFailed', error => Effect.succeed({ ok: false as const, error })),
-        )
-        if (restored.ok)
-          return {
-            lane: input.lane,
-            key: before.key,
-            hit: found.value.from,
-            built: false,
-            published: false,
-            files: restored.restored.files,
-            bytes: restored.restored.bytes,
-            outDir: input.outDir,
-            source: before.source,
-            stamp: restored.restored.stamp,
-            uploadBytes: 0,
-            downloadBytes: restored.restored.bytes,
-            notes,
-          } satisfies BundleOutcome
-        notes.push(`the manifest for this key was rejected (${restored.error.message}); built it instead`)
-      }
-    }
-    const parent = path.dirname(input.outDir)
-    yield* fs
-      .makeDirectory(parent, { recursive: true })
-      .pipe(Effect.mapError(platform(`cannot create ${parent}`, 'Check that the destination directory is writable.')))
-    const staging = yield* fs
-      .makeTempDirectory({ directory: parent, prefix: '.bundle-' })
-      .pipe(Effect.mapError(platform(`cannot create a staging directory inside ${parent}`, 'Check that the destination directory is writable.')))
-    return yield* Effect.gen(function* () {
-      yield* (input.run ?? runProductionBuild)({ lane: input.lane, cwd: input.cwd, outDir: staging })
-      const stamp = yield* stampOf({ directory: staging, lane: input.lane })
-      const collected = yield* collectBundleFiles(staging).pipe(
-        Effect.map(files => ({ ok: true as const, files })),
+export const buildBundle = Effect.fn('cache bundle build')(function* (input: BundleRequest) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const started = yield* Clock.currentTimeMillis
+  if (yield* fs.exists(input.outDir).pipe(Effect.orElseSucceed(() => true)))
+    return yield* refuse(
+      `the destination ${input.outDir} already exists`,
+      'A bundle restores into a new directory: pass --out-dir naming a path that does not exist yet.',
+    )
+  const before = yield* bundleKey({ lane: input.lane, cwd: input.cwd, tree: yield* readTree(input.cwd) })
+  const notes: Array<string> = []
+  if (input.read) {
+    const found = yield* Stores.lookup({ stores: input.manifests, key: before.key, trust: 'signed', trusted: input.trusted })
+    if (Option.isSome(found)) {
+      const restored = yield* restoreBundle({
+        key: before.key,
+        lane: input.lane,
+        source: before.source,
+        entry: found.value.entry,
+        blobs: input.blobs,
+        trusted: input.trusted,
+        destination: input.outDir,
+      }).pipe(
+        Effect.map(restored => ({ ok: true as const, restored })),
         Effect.catchTag('BundleFailed', error => Effect.succeed({ ok: false as const, error })),
       )
-      if (!collected.ok) notes.push(`not published: ${collected.error.message}`)
-      const after = yield* bundleKey({ lane: input.lane, cwd: input.cwd, tree: yield* readTree(input.cwd) })
-      const stable = after.key === before.key
-      if (!stable) notes.push('not published: its inputs changed while it ran')
-      const unhashed = yield* unhashedInputs(input.cwd)
-      if (unhashed.length > 0)
-        notes.push(`not published: ${unhashed.join(', ')} would change the build and no key hashes ${unhashed.length === 1 ? 'it' : 'them'}`)
-      if (input.signer === undefined) notes.push('not published: no signing key on this machine (run node tooling/cache/main.ts keygen --write)')
-      const manifest: BundleManifest | undefined = collected.ok
-        ? { version: 1, epoch: artifactEpoch, lane: input.lane, key: before.key, source: before.source, stamp, files: collected.files }
+      if (restored.ok)
+        return {
+          lane: input.lane,
+          key: before.key,
+          hit: found.value.from,
+          built: false,
+          published: false,
+          files: restored.restored.files,
+          bytes: restored.restored.bytes,
+          outDir: input.outDir,
+          source: before.source,
+          stamp: restored.restored.stamp,
+          uploadBytes: 0,
+          downloadBytes: restored.restored.bytes,
+          notes,
+        } satisfies BundleOutcome
+      notes.push(`the manifest for this key was rejected (${restored.error.message}); built it instead`)
+    }
+  }
+  const parent = path.dirname(input.outDir)
+  yield* fs
+    .makeDirectory(parent, { recursive: true })
+    .pipe(Effect.mapError(platform(`cannot create ${parent}`, 'Check that the destination directory is writable.')))
+  const staging = yield* fs
+    .makeTempDirectory({ directory: parent, prefix: '.bundle-' })
+    .pipe(Effect.mapError(platform(`cannot create a staging directory inside ${parent}`, 'Check that the destination directory is writable.')))
+  return yield* Effect.gen(function* () {
+    yield* (input.run ?? runProductionBuild)({ lane: input.lane, cwd: input.cwd, outDir: staging })
+    const stamp = yield* stampOf({ directory: staging, lane: input.lane })
+    const collected = yield* collectBundleFiles(staging).pipe(
+      Effect.map(files => ({ ok: true as const, files })),
+      Effect.catchTag('BundleFailed', error => Effect.succeed({ ok: false as const, error })),
+    )
+    if (!collected.ok) notes.push(`not published: ${collected.error.message}`)
+    const after = yield* bundleKey({ lane: input.lane, cwd: input.cwd, tree: yield* readTree(input.cwd) })
+    const stable = after.key === before.key
+    if (!stable) notes.push('not published: its inputs changed while it ran')
+    const unhashed = yield* unhashedInputs(input.cwd)
+    if (unhashed.length > 0)
+      notes.push(`not published: ${unhashed.join(', ')} would change the build and no key hashes ${unhashed.length === 1 ? 'it' : 'them'}`)
+    if (input.signer === undefined) notes.push('not published: no signing key on this machine (run node tooling/cache/main.ts keygen --write)')
+    const manifest: BundleManifest | undefined = collected.ok
+      ? { version: 1, epoch: artifactEpoch, lane: input.lane, key: before.key, source: before.source, stamp, files: collected.files }
+      : undefined
+    const published =
+      manifest !== undefined && stable && unhashed.length === 0 && input.signer !== undefined
+        ? yield* publishBundle({
+            manifest,
+            directory: staging,
+            manifests: input.manifests,
+            blobs: input.blobs,
+            signer: input.signer,
+            millis: (yield* Clock.currentTimeMillis) - started,
+            at: new Date().toISOString(),
+          })
         : undefined
-      const published =
-        manifest !== undefined && stable && unhashed.length === 0 && input.signer !== undefined
-          ? yield* publishBundle({
-              manifest,
-              directory: staging,
-              manifests: input.manifests,
-              blobs: input.blobs,
-              signer: input.signer,
-              millis: (yield* Clock.currentTimeMillis) - started,
-              at: new Date().toISOString(),
-            })
-          : undefined
-      yield* fs
-        .rename(staging, input.outDir)
-        .pipe(Effect.mapError(platform(`cannot move the build to ${input.outDir}`, 'Check that the destination directory is writable and on one filesystem.')))
-      const bytes = manifest === undefined ? 0 : manifest.files.reduce((total, file) => total + file.size, 0)
-      return {
-        lane: input.lane,
-        key: before.key,
-        hit: undefined,
-        built: true,
-        published: published !== undefined,
-        files: manifest?.files.length ?? 0,
-        bytes,
-        outDir: input.outDir,
-        source: before.source,
-        stamp,
-        uploadBytes: published?.uploadBytes ?? 0,
-        downloadBytes: 0,
-        notes,
-      } satisfies BundleOutcome
-    }).pipe(Effect.ensuring(fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore)))
-  })
+    yield* fs
+      .rename(staging, input.outDir)
+      .pipe(Effect.mapError(platform(`cannot move the build to ${input.outDir}`, 'Check that the destination directory is writable and on one filesystem.')))
+    const bytes = manifest === undefined ? 0 : manifest.files.reduce((total, file) => total + file.size, 0)
+    return {
+      lane: input.lane,
+      key: before.key,
+      hit: undefined,
+      built: true,
+      published: published !== undefined,
+      files: manifest?.files.length ?? 0,
+      bytes,
+      outDir: input.outDir,
+      source: before.source,
+      stamp,
+      uploadBytes: published?.uploadBytes ?? 0,
+      downloadBytes: 0,
+      notes,
+    } satisfies BundleOutcome
+  }).pipe(Effect.ensuring(fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore)))
+})

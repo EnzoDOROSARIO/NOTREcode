@@ -208,12 +208,11 @@ const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned:
  * a command module that imports one plugin's operations belongs in that plugin (`tooling/plugin-boundaries`): `mao tool`
  * stays a command and still reads the contract.
  */
-const listedToolIds = (caller: Caller, operations?: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const { toolsList } = yield* Effect.promise(() => import('@maocode/mcp/contracts'))
-    const catalog = yield* caller.invoke(toolsList, operations === undefined ? {} : { operations })
-    return catalog.tools.map(tool => tool.operation)
-  })
+const listedToolIds = Effect.fn('exposed tools list')(function* (caller: Caller, operations?: ReadonlyArray<string>) {
+  const { toolsList } = yield* Effect.promise(() => import('@maocode/mcp/contracts'))
+  const catalog = yield* caller.invoke(toolsList, operations === undefined ? {} : { operations })
+  return catalog.tools.map(tool => tool.operation)
+})
 
 /** `tools.list` in this kernel, written as the manifest for the signature computed now. */
 const write = (kernel: KernelShape) =>

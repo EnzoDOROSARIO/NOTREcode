@@ -249,23 +249,22 @@ const blockedBecause = (
 }
 
 /** The operator's projection: a file, decoded strictly, never a call to accounts.list from here. */
-const readQuotaEvidence = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const text = yield* fs
-      .readFileString(file)
-      .pipe(
-        Effect.catchTag('PlatformError', cause =>
-          Effect.fail(
-            usageError(
-              `No quota readings at ${file}: ${cause.message}`,
-              'Write the projection from authorized `mao accounts list` output, one row per host and account, or drop --quota-file to place on capacity alone.',
-            ),
+const readQuotaEvidence = Effect.fn('fleet.quotaRead')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs
+    .readFileString(file)
+    .pipe(
+      Effect.catchTag('PlatformError', cause =>
+        Effect.fail(
+          usageError(
+            `No quota readings at ${file}: ${cause.message}`,
+            'Write the projection from authorized `mao accounts list` output, one row per host and account, or drop --quota-file to place on capacity alone.',
           ),
         ),
-      )
-    return yield* QuotaEvidence.decode(text)
-  })
+      ),
+    )
+  return yield* QuotaEvidence.decode(text)
+})
 
 const placeCommand = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {

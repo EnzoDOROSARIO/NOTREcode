@@ -84,6 +84,17 @@ const isOwnedSource = perFile(context => {
   return /\/(?:packages|plugins|apps)\/[^/]+\/src\//u.test(filename) && !testFilePattern.test(filename) && !testDirectoryPattern.test(filename)
 })
 
+/**
+ * Effect source where a named unit should carry a span: product source, plus the tooling and verification scripts whose
+ * long runs (land, gates, checks) a trace has to attribute.
+ */
+const isNamedUnitSource = perFile(context => {
+  const filename = normalizePath(context.getFilename())
+  if (filename.includes(fixturesPath)) return importsEffect(context)
+  const owned = /\/(?:packages|plugins|apps)\/[^/]+\/src\//u.test(filename) || /\/(?:tooling|verification)\//u.test(filename)
+  return owned && importsEffect(context) && !testFilePattern.test(filename) && !testDirectoryPattern.test(filename)
+})
+
 /** Code that runs in a browser tab: the web shell's client half. */
 const isBrowserSource = perFile(context => {
   const filename = normalizePath(context.getFilename())
@@ -499,6 +510,22 @@ const plugin = {
             const body = node.arguments[0]
             if (!isEffectCall(unwrapExpression(returnedExpression(body)), ['gen'], context)) return
             context.report({ node: body, message: 'Effect.fn already runs a generator; pass function* (params) { … } directly instead of wrapping Effect.gen in an arrow.' })
+          },
+        }
+      },
+    },
+    'no-effect-gen-arrow': {
+      create(context) {
+        return {
+          VariableDeclarator(node) {
+            if (!isNamedUnitSource(context) || node.id.type !== 'Identifier' || !isFunctionNode(node.init)) return
+            const owner = node.parent?.parent
+            if (owner?.type !== 'Program' && owner?.type !== 'ExportNamedDeclaration') return
+            if (!isEffectCall(unwrapExpression(returnedExpression(node.init)), ['gen'], context)) return
+            context.report({
+              node: node.id,
+              message: `\`${node.id.name}\` is a named effect written as an arrow returning Effect.gen, so a trace cannot name it: write \`Effect.fn('<subject> <verb>')(function* (…) { … })\` (Effect.fnUntraced only on a hot pure path).`,
+            })
           },
         }
       },

@@ -89,14 +89,13 @@ const decodeTrustVerdict = Schema.decodeUnknownOption(TrustVerdict)
  * Whether the installation trusts this checkout. Deliberately stricter than a recipe's: a runtime that registers no
  * `trust.status`, or one that cannot answer, denies — a repair runs a generator, so "unknown" is not "trusted".
  */
-const trustOf = (project: string): Effect.Effect<boolean, never, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return false
-    const report = yield* kernel.invokeEncoded('trust.status', { project }).pipe(Effect.option)
-    if (Option.isNone(report)) return false
-    return Option.match(decodeTrustVerdict(report.value), { onNone: () => false, onSome: verdict => verdict.status === 'trusted' })
-  })
+const trustOf = Effect.fn('trust read')(function* (project: string) {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return false
+  const report = yield* kernel.invokeEncoded('trust.status', { project }).pipe(Effect.option)
+  if (Option.isNone(report)) return false
+  return Option.match(decodeTrustVerdict(report.value), { onNone: () => false, onSome: verdict => verdict.status === 'trusted' })
+})
 
 /** A row key: a table row's first cell, so two different rows under one number refuse instead of merging. */
 const rowKey = (row: string): string => row.split('|')[1]?.trim() ?? row

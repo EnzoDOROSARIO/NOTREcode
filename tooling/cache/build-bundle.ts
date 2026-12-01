@@ -45,16 +45,15 @@ const flag = (args: ReadonlyArray<string>, name: string) => {
  * `MAOCODE_CACHE_SIGNER` + `MAOCODE_CACHE_SIGNING_KEY`). Without either nothing is signed and nothing is uploaded, and
  * the build still lands where it was asked to.
  */
-const signerFor = (
+const signerFor = Effect.fn('cache bundle signer')(function* (
   config: { readonly home: string; readonly dir: string; readonly signer: string; readonly seed: string; readonly signerFile: string },
   path: Path.Path,
-) =>
-  Effect.gen(function* () {
-    if (config.signer !== '' && config.seed !== '') return Stores.signerFromSeed({ name: config.signer, seed: config.seed }) satisfies Signer
-    const file = config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile
-    const stored = yield* readSignerFile(file).pipe(Effect.orElseSucceed(() => Option.none<SignerFile>()))
-    return Option.isNone(stored) ? undefined : signerOf(stored.value)
-  })
+) {
+  if (config.signer !== '' && config.seed !== '') return Stores.signerFromSeed({ name: config.signer, seed: config.seed }) satisfies Signer
+  const file = config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile
+  const stored = yield* readSignerFile(file).pipe(Effect.orElseSucceed(() => Option.none<SignerFile>()))
+  return Option.isNone(stored) ? undefined : signerOf(stored.value)
+})
 
 const program = Effect.gen(function* () {
   const host = yield* Host

@@ -85,23 +85,28 @@ const conventionalTitle = /^[a-z][a-z0-9-]*(?:\([^)]+\))?!?: \S/u
 
 const commandLine = (args: ReadonlyArray<string>) => `jj ${args.join(' ')}`
 
-const spawn = (input: {
+/** One spawned command: the binary, its arguments, and where it runs. */
+interface SpawnInput {
   readonly command: string
   readonly args: ReadonlyArray<string>
   readonly cwd: string
   readonly env?: Record<string, string | undefined> | undefined
-}) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true }))
-      const [code, stdout, stderr] = yield* Effect.all(
-        [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
-        { concurrency: 'unbounded' },
-      )
-      return { code: Number(code), stdout, stderr }
-    }),
-  ).pipe(
+}
+
+/** One span per spawned process, so a trace names the unit a hung land waited on. */
+const spawnProcess = Effect.fn('process spawn')(function* (input: SpawnInput) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true }))
+  const [code, stdout, stderr] = yield* Effect.all(
+    [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
+    { concurrency: 'unbounded' },
+  )
+  return { code: Number(code), stdout, stderr }
+}, Effect.scoped)
+
+/** A spawn whose platform failure names the binary and how to get it: no start is ever a silent defect. */
+const spawn = (input: SpawnInput) =>
+  spawnProcess(input).pipe(
     Effect.catchTag('PlatformError', error =>
       Effect.fail(
         new JjCommandFailed({
@@ -122,13 +127,14 @@ const repositoryOf = (context: Context) => context.root ?? context.cwd
  * Every jj call carries `-R <repository>`: a leaked `cwd` (a test run from inside a real workspace, a shell in another
  * checkout) then cannot make jj snapshot, restore or rewrite a repository this context was not given.
  */
-const jjRun = (context: Context, args: ReadonlyArray<string>) =>
-  spawn({
+const jjRun = Effect.fn('jj run')(function* (context: Context, args: ReadonlyArray<string>) {
+  return yield* spawn({
     command: 'jj',
     args: [...globalArgs, '-R', repositoryOf(context), ...args],
     cwd: repositoryOf(context),
     env: context.env,
   })
+})
 
 const jjOutput = (context: Context, args: ReadonlyArray<string>, options?: { readonly snapshot?: boolean }) =>
   Effect.flatMap(jjRun(context, options?.snapshot === true ? args : ['--ignore-working-copy', ...args]), result =>
@@ -155,66 +161,66 @@ interface WriteStep {
   readonly verify: Effect.Effect<void, JjWriteNotVerified | JjCommandFailed, ChildProcessSpawner.ChildProcessSpawner>
 }
 
-const runAttempt = (context: Context, args: ReadonlyArray<string>, step: string) =>
-  Effect.gen(function* () {
-    const result = yield* jjRun(context, args)
-    const label = commandLine(args)
-    if (result.code !== 0) {
-      if (gitIndexLock.test(result.stderr)) return yield* new GitIndexLocked({ command: label, stderr: result.stderr })
-      return yield* new JjCommandFailed({
-        message: `\`${label}\` exited ${result.code}: ${(result.stderr || result.stdout).trim()}`,
-        hint: `Run \`${label}\` in ${repositoryOf(context)} to see the full error.`,
-        command: label,
-        code: result.code,
-        stderr: result.stderr,
-      })
-    }
-    if (failedStderr.test(result.stderr)) {
-      return yield* new JjCommandFailed({
-        message: `${step}: \`${label}\` exited 0 but reported a failure on stderr: ${result.stderr.trim()}`,
-        hint: `Treat it as failed: run \`${label}\` in ${repositoryOf(context)} and read its output before landing again.`,
-        command: label,
-        code: 0,
-        stderr: result.stderr,
-      })
-    }
-    return result
-  })
+/** One attempt of a jj write, under a span: a failure the land triages (`index.lock`, a reported error) is classified here. */
+const runAttempt = Effect.fn('jj attempt')(function* (context: Context, args: ReadonlyArray<string>, step: string) {
+  const result = yield* jjRun(context, args)
+  const label = commandLine(args)
+  if (result.code !== 0) {
+    if (gitIndexLock.test(result.stderr)) return yield* new GitIndexLocked({ command: label, stderr: result.stderr })
+    return yield* new JjCommandFailed({
+      message: `\`${label}\` exited ${result.code}: ${(result.stderr || result.stdout).trim()}`,
+      hint: `Run \`${label}\` in ${repositoryOf(context)} to see the full error.`,
+      command: label,
+      code: result.code,
+      stderr: result.stderr,
+    })
+  }
+  if (failedStderr.test(result.stderr)) {
+    return yield* new JjCommandFailed({
+      message: `${step}: \`${label}\` exited 0 but reported a failure on stderr: ${result.stderr.trim()}`,
+      hint: `Treat it as failed: run \`${label}\` in ${repositoryOf(context)} and read its output before landing again.`,
+      command: label,
+      code: 0,
+      stderr: result.stderr,
+    })
+  }
+  return result
+})
 
-const write = (input: WriteStep) =>
-  Effect.gen(function* () {
-    const retries = input.context.retries ?? 3
-    const retryDelay = input.context.retryDelay ?? '200 millis'
-    const result = yield* runAttempt(input.context, input.args, input.step).pipe(
-      Effect.retry({
-        schedule: Schedule.recurs(retries).pipe(Schedule.addDelay(() => Effect.succeed(retryDelay))),
-        while: error => error._tag === 'GitIndexLocked',
-      }),
-      Effect.catchTag('GitIndexLocked', locked =>
-        Effect.fail(
-          new JjCommandFailed({
-            message: `${input.step}: \`${locked.command}\` failed ${retries + 1} time(s) on a busy git index.lock: ${locked.stderr.trim()}`,
-            hint: 'Another process holds the repository index. Wait for it, or delete the stale index.lock under .git if no git process is running, then land again.',
-            command: locked.command,
-            code: 0,
-            stderr: locked.stderr,
-          }),
-        ),
+/** One jj write: its retries, and the postcondition that says it happened, under a span named for the write step. */
+const write = Effect.fn('jj write')(function* (input: WriteStep) {
+  const retries = input.context.retries ?? 3
+  const retryDelay = input.context.retryDelay ?? '200 millis'
+  const result = yield* runAttempt(input.context, input.args, input.step).pipe(
+    Effect.retry({
+      schedule: Schedule.recurs(retries).pipe(Schedule.addDelay(() => Effect.succeed(retryDelay))),
+      while: error => error._tag === 'GitIndexLocked',
+    }),
+    Effect.catchTag('GitIndexLocked', locked =>
+      Effect.fail(
+        new JjCommandFailed({
+          message: `${input.step}: \`${locked.command}\` failed ${retries + 1} time(s) on a busy git index.lock: ${locked.stderr.trim()}`,
+          hint: 'Another process holds the repository index. Wait for it, or delete the stale index.lock under .git if no git process is running, then land again.',
+          command: locked.command,
+          code: 0,
+          stderr: locked.stderr,
+        }),
       ),
-    )
-    yield* input.verify.pipe(
-      Effect.catchTag('JjWriteNotVerified', error =>
-        Effect.fail(
-          new JjWriteNotVerified({
-            message: `${input.step}: ${error.message} (\`${commandLine(input.args)}\`${result.stderr.trim() === '' ? '' : `: ${result.stderr.trim()}`})`,
-            hint: error.hint,
-            observed: error.observed,
-          }),
-        ),
+    ),
+  )
+  yield* input.verify.pipe(
+    Effect.catchTag('JjWriteNotVerified', error =>
+      Effect.fail(
+        new JjWriteNotVerified({
+          message: `${input.step}: ${error.message} (\`${commandLine(input.args)}\`${result.stderr.trim() === '' ? '' : `: ${result.stderr.trim()}`})`,
+          hint: error.hint,
+          observed: error.observed,
+        }),
       ),
-    )
-    return result
-  })
+    ),
+  )
+  return result
+})
 
 const parseCommits = (output: string): ReadonlyArray<Commit> =>
   output
