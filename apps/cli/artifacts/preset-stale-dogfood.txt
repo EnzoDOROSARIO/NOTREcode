@@ -1,4 +1,4 @@
-$ mao presets catalog   # <scratch>/presets.json holds quiet-desk: agent-loop on, web-tools off
+$ mao presets catalog --json   # <scratch>/presets.json holds quiet-desk: agent-loop on, web-tools off
 [
   {
     "name": "essentials",

@@ -82,7 +82,7 @@ describe('a preset is applied from the preview it was read on, not a stale one',
         const record = path.join(dirs.home, 'packs', 'installed', 'quiet-desk.json')
 
         // (1) The catalog names it as the person's own recipe, and the preview lists both plugins it names.
-        const catalog = yield* mao(dirs, ['presets', 'catalog'])
+        const catalog = yield* mao(dirs, ['presets', 'catalog', '--json'])
         assert.isTrue(catalog.success, catalog.output)
         const listed = catalogOf(catalog).find(entry => entry.name === 'quiet-desk')
         assert.isDefined(listed, `the catalog names the scratch recipe: ${catalog.output}`)
@@ -144,7 +144,7 @@ describe('a preset is applied from the preview it was read on, not a stale one',
         // The transcript the artifact holds: the same commands, in the order a person ran them.
         const text = normalize(
           transcript([
-            line('mao presets catalog   # <scratch>/presets.json holds quiet-desk: agent-loop on, web-tools off', catalog),
+            line('mao presets catalog --json   # <scratch>/presets.json holds quiet-desk: agent-loop on, web-tools off', catalog),
             line('mao presets preview --name quiet-desk', preview),
             line('mao presets install-preview --name quiet-desk   # the plan an apply takes: it carries the token', plan),
             line(`mao plugins configure web-tools '${edit}'   # one mentioned plugin, changed independently`, configured),
