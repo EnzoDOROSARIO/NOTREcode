@@ -110,6 +110,8 @@ const notifyTerminal = (input: { readonly command: string; readonly execution: s
 interface Job {
   readonly id: string
   readonly command: string
+  /** The thread whose agent started the job; `null` when a person started it outside any thread. */
+  readonly thread: string | null
   readonly stdout: Tail
   readonly stderr: Tail
   status: ShellStatus
@@ -298,6 +300,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
           const job: Job = {
             id: registry.nextId(),
             command: input.command,
+            thread: (yield* CurrentInvocation).scope.thread ?? null,
             ...tails,
             status: 'running',
             exitCode: null,
@@ -340,11 +343,19 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
         }),
     })
 
-    const findJob = (jobId: string) =>
+    /**
+     * A job belongs to the thread whose agent started it: its output is a build or a deploy log and its process is that
+     * thread's server. Another thread's agent gets the answer a missing id gets, so a job's existence never crosses
+     * threads; a person reaches every job, and a job started outside a thread belongs to nobody in particular.
+     */
+    const findJob = (call: { readonly jobId: string; readonly invocation: Invocation }) =>
       Effect.suspend(() => {
-        const job = registry.jobs.get(jobId)
-        return job === undefined
-          ? Effect.fail(new JobNotFound({ jobId, hint: 'No such background job in this installation: start one with shell.run and background: true.' }))
+        const job = registry.jobs.get(call.jobId)
+        const hidden = job !== undefined && job.thread !== null && call.invocation.participant.kind !== 'human' && call.invocation.scope.thread !== job.thread
+        return job === undefined || hidden
+          ? Effect.fail(
+              new JobNotFound({ jobId: call.jobId, hint: 'No such background job in this installation: start one with shell.run and background: true.' }),
+            )
           : Effect.succeed(job)
       })
 
@@ -353,7 +364,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const job = yield* findJob(input.jobId)
+          const job = yield* findJob({ jobId: input.jobId, invocation: yield* CurrentInvocation })
           if (input.wait === true)
             yield* Effect.timeoutOption(Deferred.await(job.done), Duration.millis(timeoutOf(input.timeoutMs, limits.shellTimeoutMs) ?? 0))
           return snapshot(job)
@@ -365,7 +376,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const job = yield* findJob(input.jobId)
+          const job = yield* findJob({ jobId: input.jobId, invocation: yield* CurrentInvocation })
           if (job.fiber !== undefined) yield* Fiber.interrupt(job.fiber)
           // A fiber interrupted before its first step runs no handlers: settle the job here too.
           if (job.status === 'running') job.status = 'killed'
