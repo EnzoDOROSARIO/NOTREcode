@@ -52,6 +52,23 @@ cancelled, and `answer: …` with the last agent text of that turn clipped to `p
 `threads.subscriptions` is how a thread finds out what it is hearing, and `threads.mute` is how it stops one of them
 without forgetting that it wanted it; `threads.unsubscribe` drops the edge instead.
 
+## The Subscriptions panel
+
+The web surface of the same three operations: a **Subscriptions** panel kind ([src/ui-metadata.ts](src/ui-metadata.ts),
+the component an Effect UI island at [src/ui/subscriptions.ts](src/ui/subscriptions.ts)), which the palette opens and the
+shell fetches only when it is drawn, so the page's entry chunk carries nothing of it. The TUI's `/subscriptions` screen
+draws the same three actions for a terminal.
+
+1. **Pick a thread** from the 20 most recently updated ones (`threads.list`); the panel opens on the newest and reads it
+   at once.
+2. **Hears** and **Heard by** are the two directions of `threads.subscriptions`: one row per subscription with the other
+   thread's title (or `(gone)` for a thread that was deleted while the edge stayed) and `wakes` or `muted`.
+3. **Mute/Unmute** runs `threads.mute` on the row's pair — the subscription stays, its wake stops or starts — and
+   **Stop** asks for a second press before it runs `threads.unsubscribe`, because a stopped edge is gone. Any other press
+   disarms the row.
+
+`multiple: true`: two panels keep their own picked thread and their own armed row.
+
 ## Design decisions
 
 1. **The typed context-injection path, not `notifications.publish`.** The notice has to wake an agent turn; the neutral
@@ -110,8 +127,7 @@ thread's title and its muted state; a muted subscription still records the turn 
 read it, and unmuting wakes the next one; muting a pair nobody recorded reports `changed: false`; a thread naming
 another thread's subscriptions or edge is refused with `ThreadWatchRefused` and records nothing.
 
-## Open
-
-1. A web surface: the timeline shows the notice as an automation message, and the TUI has `/subscriptions`, but no web
-   view lists a thread's subscriptions or mutes them (the CLI/MCP/palette path is `threads.subscriptions` and
-   `threads.mute`); it waits for the Effect UI thread panel.
+`test/ui.effect.test.ts` covers the panel: `ui.contributions` lists the `subscriptions` panel kind and its island module,
+and the island's scenes list both directions with `(gone)` for a deleted thread, mute a `Hears` row and stop a `Heard by`
+one after the second press, say `Hears no thread.` / `No thread hears this one.` for an empty pair list, and show a failed
+read as the alert alone.
