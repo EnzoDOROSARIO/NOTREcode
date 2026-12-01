@@ -59,7 +59,7 @@ describe('web: the first-run card belongs to the machine, not to the transport',
       const servedRemotely = yield* bootShell()
       yield* appeared(servedRemotely.element, '#thread-title')
       // The page reads its checklist first; only an installation with something left to finish names the host.
-      servedRemotely.root.send(ShellMessage.GotOnboardingMessage({ message: OnboardingMessage.Loaded({ report: '{"complete":false}' }) }))
+      servedRemotely.root.send(ShellMessage.GotOnboardingMessage({ message: OnboardingMessage.Loaded({ report: '{"complete":false}', complete: false }) }))
       yield* appeared(servedRemotely.element, '[data-remote-setup]', 'Finish setup on the host: mao setup')
       assert.isNull(servedRemotely.element.querySelector('#onboarding-island'), 'the remote page never draws the host’s checklist')
     }).pipe(

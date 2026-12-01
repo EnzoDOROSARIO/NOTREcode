@@ -12,18 +12,23 @@ import { ProfileLook } from '../shell/chrome-parts.ts'
 /**
  * The user profiles (`profiles.*`, plugins/config): which one applies here and why, the others to switch to. Called by
  * id with the fields it reads decoded here, so the page does not carry the profile contracts (they import the runtime's
- * config module).
+ * config module). Every tag below is the contract's own, spelled out rather than widened to `string`:
+ * `apps/web/test/profiles-contract.test.ts` fails the typecheck when the contract renames or retypes one.
  */
 export const ProfileRow = Schema.Struct({
   name: Schema.String,
   description: Schema.String,
-  source: Schema.String,
+  source: Schema.Literals(['builtin', 'home', 'project', 'distribution']),
   active: Schema.Boolean,
   shadowed: Schema.Boolean,
 })
 export type ProfileRow = typeof ProfileRow.Type
 
-const ActiveProfile = Schema.Struct({ name: Schema.String, selectedBy: Schema.String, source: Schema.String })
+const ActiveProfile = Schema.Struct({
+  name: Schema.String,
+  selectedBy: Schema.Literals(['invocation', 'installation-project', 'installation', 'project']),
+  source: Schema.String,
+})
 
 export const ProfileList = Schema.Struct({ active: Schema.NullOr(ActiveProfile), chosen: Schema.Boolean, profiles: Schema.Array(ProfileRow) })
 export type ProfileList = typeof ProfileList.Type

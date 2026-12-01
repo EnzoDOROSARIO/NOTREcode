@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { BudgetStatus, budgetsStatus } from '@maocode/budgets/contracts'
 import { runsWatch } from '@maocode/runs/contracts'
-import { Effect, Layer, Option, Schema, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl } from '../url-state.ts'
@@ -167,7 +167,8 @@ export const OnboardingModel = Schema.Struct({
 })
 export type OnboardingModel = typeof OnboardingModel.Type
 export const OnboardingMessage = UiSchema.TaggedEnum({
-  Loaded: { report: Schema.String },
+  /** `complete` decides the card, `report` is what the island reads; the answer crosses as JSON because its row types are the card's. */
+  Loaded: { report: Schema.String, complete: Schema.Boolean },
   Failed: { message: Schema.String },
   Refresh: {},
   Refreshed: {},
@@ -176,15 +177,19 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
 })
 export type OnboardingMessage = typeof OnboardingMessage.Type
 
-/** The checklist, by operation id: the card owns the decoded type, so the page only carries the answer across as JSON. */
+/**
+ * The checklist, called by contract. The contract module loads with the first status read, not with the page: it carries
+ * the plugin-manager contracts (19 kB gz, over half the page's headroom), and the shell only needs the answer.
+ */
 class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding', { args: {}, success: OnboardingMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        client.invokeById('onboarding.status', {}).pipe(
+        Effect.promise(() => import('@maocode/plugin-manager/contracts')).pipe(
+          Effect.flatMap(({ onboardingStatus }) => client.invoke(onboardingStatus, {})),
           Effect.match({
-            onSuccess: report => OnboardingMessage.Loaded({ report: JSON.stringify(report) }),
+            onSuccess: report => OnboardingMessage.Loaded({ report: JSON.stringify(report), complete: report.complete }),
             onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -192,15 +197,10 @@ class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding',
   )
 }
 
-const ReportComplete = Schema.Struct({ complete: Schema.Boolean })
-
-const cardVisible = (report: string) =>
-  Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(ReportComplete))(report), { onNone: () => false, onSome: flags => !flags.complete })
-
 const onboardingUpdate = (model: OnboardingModel, message: OnboardingMessage): OnboardingModel => {
   switch (message._tag) {
     case 'Loaded':
-      return { ...model, report: message.report, visible: model.dismissed ? false : cardVisible(message.report), placed: model.placed + 1 }
+      return { ...model, report: message.report, visible: model.dismissed ? false : !message.complete, placed: model.placed + 1 }
     case 'Failed':
       return { ...model, error: message.message }
     case 'Dismissed':
