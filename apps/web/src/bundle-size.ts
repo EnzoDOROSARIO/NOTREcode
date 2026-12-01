@@ -121,6 +121,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * (`ui-control/run-command.ts`, 2 933 B gz shared); what stays is the update's run path, the keys' command lookup
  * and that chunk's preload list. Dropping the keys' answer before the chunk arrives would save 53 B; it stays, so
  * ⌘K works from the first frame.
+ *
+ * Entry 49 155 → 41 193 and initial 330 268 → 322 383 on 2026-12-01 (`node apps/web/src/bundle-size.ts`, same M-series
+ * Mac), with no budget moved: main was already 55 B over the entry before any branch. Settings' dialog frame was in the
+ * page: `@effect/ui-kit`'s Dialog and its modal/transition/top-layer machinery (8 145 B gz, measured by stubbing the
+ * frame out) drew on the first frame, though Settings opens only on a click. It is now a child of the shell root
+ * (`shell/settings-dialog.ts`, `Component.lazy`, 8 436 B gz of its own chunk) drawn on the first open and kept mounted
+ * after it closes, so its focus trap still hands the focus back. The sections stay the shell's content, passed as the
+ * frame's `sections` slot: moving them into the chunk would have taken the Settings panels and the plugin sections with
+ * it. `apps/web/test/bundle-budget.test.ts` pins the frame and the ui-kit Dialog out of every initial chunk, and
+ * `apps/web/test/shell-root.effect.test.ts` opens Settings and finds the sections inside the dialog.
  */
 export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 331_900 } as const
 

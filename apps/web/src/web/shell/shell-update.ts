@@ -171,7 +171,7 @@ const loadingSettings = (): ReadonlyArray<ShellCommand> => [LoadSettings.make({}
 const openSettings = (model: ShellModel): ShellStep => {
   if (Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings))
     return step(model, [OpenSettingsPanel.make({}), ...loadingSettings()])
-  return step({ ...model, settings: { ...model.settings, isOpen: true } }, loadingSettings())
+  return step({ ...model, settings: { ...model.settings, isOpen: true }, settingsShown: true }, loadingSettings())
 }
 
 const closeSettings = (model: ShellModel): ShellModel => ({ ...model, settings: { ...model.settings, isOpen: false } })
@@ -510,7 +510,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'GotPluginManagerMessage':
         return step({ ...model, pluginManager: ChromeParts.pluginManagerUpdate(model.pluginManager, message.message) })
       case 'GotSettingsMessage':
-        return step({ ...model, settings: { ...model.settings, isOpen: message.message._tag === 'RequestedOpen' } })
+        return step({
+          ...model,
+          settings: { ...model.settings, isOpen: message.message._tag === 'RequestedOpen' },
+          settingsShown: model.settingsShown || message.message._tag === 'RequestedOpen',
+        })
       // Its empty list's "Install a plugin" opens the manager's Install form, which sits in the same Settings tab.
       case 'GotPluginsMessage':
         return step(EmptyActions.openPluginInstall(model))
@@ -622,6 +626,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       enabledPlugins: [],
       pluginsLoaded: false,
       settingsExpanded: false,
+      settingsShown: false,
       threadTitles: [],
       threads: {},
       threadList: {},

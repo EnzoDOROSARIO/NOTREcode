@@ -108,6 +108,22 @@ describe('web bundle budget', () => {
           [],
           'the plugin island specifier table loads with the page: keep it behind a dynamic import()',
         )
+        // Settings' dialog frame and the ui-kit Dialog behind it (its modal, transition and top-layer machinery, ~8 kB gz)
+        // draw on the first open, never with the page: the frame is a child of its own and its chunk loads then. The
+        // sections stay the shell's content, handed over as the frame's `sections` slot.
+        assert.deepStrictEqual(
+          initialModules.filter(
+            id =>
+              id.endsWith('/web/shell/settings-dialog.ts') ||
+              /\/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?@effect\/ui-kit\/dist\/(?:Dialog|internal\/modal)\.js$/u.test(id),
+          ),
+          [],
+          'the Settings dialog frame loads with the first open, not with the page',
+        )
+        assert.isTrue(
+          measured.chunks.some(chunk => chunk.isDynamicEntry && chunk.fileName.includes('/settings-dialog-')),
+          'the Settings dialog frame must be a dynamic entry of its own',
+        )
         // Rich markdown is lazy from the thread view; Pele is lazy again, only after a closed fence mounts.
         const peleModule = /\/node_modules\/pele\//u
         assert.deepStrictEqual(

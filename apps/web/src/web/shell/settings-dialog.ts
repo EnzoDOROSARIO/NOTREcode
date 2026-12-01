@@ -1,18 +1,22 @@
-import type { View } from '@effect/ui'
-import type { Html } from '@effect/ui/html'
+import { UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
 import { Dialog } from '@effect/ui-kit'
+import { Schema } from 'effect'
 import { classes, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '../icons.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { ShellChrome, shellStyles } from './chrome.ts'
-import { SettingsDialogMessage } from './chrome-parts.ts'
-import { ShellMessage, type ShellModel } from './shell-model.ts'
 
 /**
  * Settings opens as a dialog (VS Code's): Expand fills the window, Open as tab moves it into the layout as a Settings
  * panel that splits, moves and docks like any other. The ui-kit dialog keeps the focus inside while open, answers
  * Escape and a press outside, and gives the focus back to what opened it.
+ *
+ * The frame is a child of the shell root and a chunk of its own: it draws on the first open, never with the page, so
+ * `@effect/ui-kit`'s Dialog and its top-layer machinery stay out of the entry (`test/bundle-budget.test.ts`). Its
+ * sections stay the shell's content, handed over as the `sections` slot: they are the Settings panels and the plugin
+ * sections, which the shell draws and which send the shell's own messages.
  */
 
 const styles = {
@@ -76,70 +80,101 @@ const styles = {
 
 const settingsTitleId = 'settings-title'
 
-export const settingsDialog = <M, R>(
-  h: Html.H<M>,
-  model: ShellModel,
-  inputs: { readonly sections: View.Content<M, R>; readonly wrap: (message: ShellMessage) => M },
-) => {
-  const expanded = model.settingsExpanded
-  const wrap = inputs.wrap
-  return Dialog(h, {
-    props: { open: model.settings.isOpen, id: model.settings.id },
-    onEmit: {
-      RequestedOpen: () => wrap(ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedOpen() })),
-      RequestedClose: () => wrap(ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedClose() })),
-      Settled: () => undefined,
-    },
-    view: dialog =>
-      h.div.attr('data-settings-dialog', '').children(
-        // The portal is a zero-size top-layer box; the popup is what a person (and an assistive tool) sees as the dialog,
-        // so the popup carries the role and the title, and the portal none (a title part would label the portal).
-        dialog.portal(h.dialog.attr('role', 'presentation'))?.children(
-          dialog.backdrop(h.div.class(styles.backdrop)),
-          dialog.viewport(h.div.class(styles.viewport)).children(
-            dialog
-              .popup(
-                h.div
-                  .class(styles.popup)
-                  .attr('role', 'dialog')
-                  .attr('aria-modal', 'true')
-                  .attr('aria-labelledby', settingsTitleId)
-                  .attr('data-expanded', String(expanded)),
-              )
-              .children(
-                h.div
-                  .class(classes(styles.sheet, phoneTargets))
-                  .attr('data-settings-expanded', String(expanded))
-                  .children(
-                    h.div.class(styles.head).children(
-                      h.h2.class(styles.title).attr('id', settingsTitleId).children('Settings'),
-                      h.div.class(shellStyles.settingsActions).children(
-                        ShellChrome.button(h, {
-                          label: expanded ? 'Restore size' : 'Expand',
-                          icon: expanded ? 'collapse' : 'expand',
-                          variant: 'icon',
-                          onClick: wrap(ShellMessage.ToggledSettingsSize()),
-                          id: 'settings-expand',
-                        }).attr('title', expanded ? 'Restore size' : 'Expand'),
-                        ShellChrome.button(h, {
-                          label: 'Open as tab',
-                          icon: 'tab',
-                          variant: 'icon',
-                          onClick: wrap(ShellMessage.OpenedSettingsTab()),
-                          id: 'settings-as-tab',
-                        }).attr('title', 'Open as tab'),
-                        // The close button carries the same icon square as Expand and Open as tab: an unstyled one drew a
-                        // 24 px dismiss beside two 36 px controls, and 31 px wide under a finger.
-                        dialog
-                          .close(h.button.attr('type', 'button').class(buttonClasses.icon).attr('aria-label', 'Close settings'))
-                          .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+/** What the shell hands its frame: the dialog's id, whether it is open, and whether Expand fills the window. */
+const SettingsDialogProps = Schema.Struct({ id: Schema.String, open: Schema.Boolean, expanded: Schema.Boolean })
+
+const SettingsDialogUiMessage = UiSchema.TaggedEnum({
+  RequestedOpen: {},
+  RequestedClose: {},
+  ToggledSize: {},
+  OpenedTab: {},
+})
+
+/** The four steps the frame reports: a press outside, Escape, Expand and Open as tab all belong to the shell. */
+const SettingsDialogUiEvents = UiSchema.TaggedEnum({
+  RequestedOpen: {},
+  RequestedClose: {},
+  ToggledSize: {},
+  OpenedTab: {},
+})
+
+const SettingsDialogDef = Html.component({
+  name: 'SettingsDialog',
+  props: SettingsDialogProps,
+  model: Schema.Struct({}),
+  message: SettingsDialogUiMessage,
+  events: SettingsDialogUiEvents,
+  slots: ['sections'],
+})
+
+export const SettingsDialog = SettingsDialogDef.make({
+  init: () => ({}),
+  update: {
+    RequestedOpen: $ => $.emit(SettingsDialogUiEvents.RequestedOpen()),
+    RequestedClose: $ => $.emit(SettingsDialogUiEvents.RequestedClose()),
+    ToggledSize: $ => $.emit(SettingsDialogUiEvents.ToggledSize()),
+    OpenedTab: $ => $.emit(SettingsDialogUiEvents.OpenedTab()),
+  },
+  view: h => {
+    const expanded = h.props.expanded
+    return Dialog(h, {
+      props: { open: h.props.open, id: h.props.id },
+      onEmit: {
+        RequestedOpen: () => SettingsDialogUiMessage.RequestedOpen(),
+        RequestedClose: () => SettingsDialogUiMessage.RequestedClose(),
+        Settled: () => undefined,
+      },
+      view: dialog =>
+        h.div.attr('data-settings-dialog', '').children(
+          // The portal is a zero-size top-layer box; the popup is what a person (and an assistive tool) sees as the dialog,
+          // so the popup carries the role and the title, and the portal none (a title part would label the portal).
+          dialog.portal(h.dialog.attr('role', 'presentation'))?.children(
+            dialog.backdrop(h.div.class(styles.backdrop)),
+            dialog.viewport(h.div.class(styles.viewport)).children(
+              dialog
+                .popup(
+                  h.div
+                    .class(styles.popup)
+                    .attr('role', 'dialog')
+                    .attr('aria-modal', 'true')
+                    .attr('aria-labelledby', settingsTitleId)
+                    .attr('data-expanded', String(expanded)),
+                )
+                .children(
+                  h.div
+                    .class(classes(styles.sheet, phoneTargets))
+                    .attr('data-settings-expanded', String(expanded))
+                    .children(
+                      h.div.class(styles.head).children(
+                        h.h2.class(styles.title).attr('id', settingsTitleId).children('Settings'),
+                        h.div.class(shellStyles.settingsActions).children(
+                          ShellChrome.button(h, {
+                            label: expanded ? 'Restore size' : 'Expand',
+                            icon: expanded ? 'collapse' : 'expand',
+                            variant: 'icon',
+                            onClick: SettingsDialogUiMessage.ToggledSize(),
+                            id: 'settings-expand',
+                          }).attr('title', expanded ? 'Restore size' : 'Expand'),
+                          ShellChrome.button(h, {
+                            label: 'Open as tab',
+                            icon: 'tab',
+                            variant: 'icon',
+                            onClick: SettingsDialogUiMessage.OpenedTab(),
+                            id: 'settings-as-tab',
+                          }).attr('title', 'Open as tab'),
+                          // The close button carries the same icon square as Expand and Open as tab: an unstyled one drew a
+                          // 24 px dismiss beside two 36 px controls, and 31 px wide under a finger.
+                          dialog
+                            .close(h.button.attr('type', 'button').class(buttonClasses.icon).attr('aria-label', 'Close settings'))
+                            .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                        ),
                       ),
+                      h.slots.sections,
                     ),
-                    inputs.sections,
-                  ),
-              ),
+                ),
+            ),
           ),
         ),
-      ),
-  })
-}
+    })
+  },
+})

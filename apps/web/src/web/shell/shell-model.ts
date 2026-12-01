@@ -88,6 +88,12 @@ export const ShellModel = Schema.Struct({
    */
   pluginsLoaded: Schema.Boolean,
   settingsExpanded: Schema.Boolean,
+  /**
+   * Settings opened once in this page: its dialog frame mounts on the first open and stays after it closes, so the
+   * frame's focus trap hands the focus back to the control that opened it. Before that the frame is not in the page at
+   * all: it is a lazy child, and its chunk loads with the first open (`test/bundle-budget.test.ts`).
+   */
+  settingsShown: Schema.Boolean,
   /** The thread whose tab should close (it was archived): a subscription hands it to the update once. */
   closedThread: Schema.NullOr(Schema.String),
   /** The titles the shell names threads by (`threads.list`, kept current with `threads.watch`). */

@@ -60,8 +60,14 @@ describe('the shell as an Effect UI root', () => {
 
       for (const message of commandMessages('settings.open')) page.root.send(message)
       yield* appeared(page.element, 'dialog#settings')
+      // The frame is a lazy child and its sections its slot: both arrive with the first open, inside the dialog.
+      yield* appeared(page.element, 'dialog#settings #settings-sections-island [role="tab"]')
       assert.isTrue(page.model().settings.isOpen)
       page.root.send(ShellMessage.GotSettingsMessage({ message: { _tag: 'RequestedClose' } }))
+      yield* until(page.element, () => !page.model().settings.isOpen)
+      // The frame stays mounted once it has drawn: its focus trap hands the focus back to the control that opened it.
+      assert.isTrue(page.model().settingsShown)
+      assert.isNotNull(page.element.querySelector('[data-settings-dialog]'), 'the frame unmounted on close, taking the focus with it')
 
       for (const message of commandMessages('picker.open')) page.root.send(message)
       yield* appeared(page.element, '#model-picker-layer #picker-search')

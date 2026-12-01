@@ -46,6 +46,7 @@ import {
   PluginManagerMessage,
   PluginsMessage,
   ProfilesMessage,
+  SettingsDialogMessage,
   ShortcutsMessage,
   ThreadListMessage,
   TracesMessage,
@@ -53,7 +54,6 @@ import {
 } from './chrome-parts.ts'
 import { paletteFrame } from './palette-frame.ts'
 import { draftKind } from './plugin-contributions.ts'
-import { settingsDialog } from './settings-dialog.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, type ShellRegistry, shellKinds, shellSlots } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
@@ -72,6 +72,12 @@ type Content = View.Content<ShellMessage, KernelClient>
 
 /** The WebMCP strip (`webmcp-strip.ts`): its own chunk, loaded with the pairing that draws it. */
 const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('./webmcp-strip.ts').then(module => module.WebMcpStrip))
+
+/**
+ * The Settings dialog's frame (`settings-dialog.ts`): its own chunk, loaded with the first open. The sections stay the
+ * shell's content (the `sections` slot), so the frame can move out of the page without them.
+ */
+const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 
 const identity = (message: ShellMessage) => message
 const toPanels = (message: Parameters<typeof ShellMessage.GotPanelsMessage>[0]['message']) => ShellMessage.GotPanelsMessage({ message })
@@ -517,7 +523,27 @@ export const makeShellView = (options: ShellViewOptions) => {
                     : h.span.class(phoneTargets).children(ShellChrome.drawerButton(h, model, { id: 'open-sidebar', wrap: identity })),
               }),
             ),
-          settingsDialog(h, model, { sections: settingsSections(h, model), wrap: identity }),
+          // Settings' dialog frame draws with its first open, then stays mounted so its focus trap gives the focus back
+          // to the control that opened it when it closes (the sections arrive as the frame's slot).
+          model.settingsShown
+            ? SettingsDialogChild(h, {
+                key: 'settings-dialog',
+                props: { id: model.settings.id, open: model.settings.isOpen, expanded: model.settingsExpanded },
+                slots: { sections: settingsSections(h, model) },
+                onEmit: event => {
+                  switch (event._tag) {
+                    case 'RequestedOpen':
+                      return ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedOpen() })
+                    case 'RequestedClose':
+                      return ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedClose() })
+                    case 'ToggledSize':
+                      return ShellMessage.ToggledSettingsSize()
+                    case 'OpenedTab':
+                      return ShellMessage.OpenedSettingsTab()
+                  }
+                },
+              })
+            : null,
           backlog(h, model),
           picker(h, model),
           paletteFrame(h, {
