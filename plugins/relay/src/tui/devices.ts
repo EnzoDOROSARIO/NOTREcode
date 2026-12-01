@@ -50,17 +50,21 @@ const statusRows = (status: RelayStatus): ReadonlyArray<ScreenRow> => [
 /** Where a device sits: one still waiting for its match code, one reaching this installation, one already cut off. */
 const sectionOf = (device: Device): string => (device.revokedAt === null ? (device.confirmedAt === null ? 'awaiting confirmation' : 'paired') : 'revoked')
 
-/** One row per device: its mark, its id, what it may reach, when it was last seen and what it may do. */
+/**
+ * One row per device: a device still waiting for its owner leads with the match code to compare against the phone, then
+ * its mark, its id, what it may reach, when it was last seen and what it may do. A pending device whose handshake carried
+ * no code says so rather than inventing one.
+ */
 const deviceRow = (device: Device): ScreenRow => ({
   key: `device:${device.id}`,
   label: `${device.revokedAt !== null ? '✗' : device.confirmedAt === null ? '?' : '●'} ${device.name}`,
   detail: [
+    ...(device.revokedAt === null && device.confirmedAt === null ? [device.sas === null ? 'match code unavailable' : `match code ${device.sas}`] : []),
     device.id,
     device.expose.join(',') || 'nothing exposed',
     `seen ${device.lastSeenAt === null ? 'never' : at(device.lastSeenAt)}`,
     ...(device.expiresAt === null ? [] : [`expires ${at(device.expiresAt)}`]),
     ...(device.approve ? ['may approve runs'] : []),
-    ...(device.confirmedAt === null ? [`match code ${device.sas ?? 'XXXX-XXXX'}`] : []),
     ...(device.revokedAt === null ? [] : [`revoked ${at(device.revokedAt)}`]),
   ].join(' · '),
   section: sectionOf(device),
