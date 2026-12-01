@@ -1,0 +1,105 @@
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import { adminOperations, exposureOf, OwnerTokens, ownerAuthorityOf, Runtime, server, uiOperations } from '../src/index.ts'
+import { environment, platform, scratch } from './harness.ts'
+
+const ownerToken = 'owner-token-8c17'
+const aliceToken = 'alice-token-4d2a'
+
+/**
+ * The operations the minted owner credential has to reach over the transport: creating, changing, test-firing a trigger
+ * and queueing or cancelling a landing write with the installation's authority, so they are `@admin` decisions; the
+ * reads of the same families are `@ui` page reads. None of them is a `@default` read, and none may widen another group.
+ */
+const ownerWrites = ['triggers.create', 'triggers.update', 'triggers.fire', 'integrations.enqueue', 'integrations.cancel'] as const
+
+const ownerReads = ['triggers.get', 'triggers.sources', 'integrations.list', 'integrations.watch', 'checks.list', 'checks.runs'] as const
+
+/** A one-line answer against a served installation. */
+const post = (options: { readonly url: string; readonly body: string; readonly headers?: Readonly<Record<string, string>> | undefined }) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const request = HttpClientRequest.post(options.url).pipe(HttpClientRequest.bodyText(options.body, 'application/json'))
+    const sent = Object.entries(options.headers ?? {}).reduce((each, [name, value]) => HttpClientRequest.setHeader(each, name, value), request)
+    const response = yield* client.execute(sent)
+    return { status: response.status, body: yield* response.text }
+  }).pipe(Effect.orDie)
+
+const postInvokeBody = (url: string, operation: string, bearer: string, body: Schema.Json) =>
+  post({ url: `${url}/invoke/${operation}`, body: JSON.stringify(body), headers: { authorization: `Bearer ${bearer}` } })
+
+describe('the operations the minted owner credential reaches', () => {
+  it('the minted owner authority includes the trigger, queue and checks operations', () => {
+    const authority = ownerAuthorityOf({
+      server: { host: '127.0.0.1', expose: ['@default'], tokens: [{ token: OwnerTokens.reference, participant: { id: 'owner' } }] },
+    })
+    assert.isDefined(authority, 'a zero-config loopback serve grants the minted owner its authority')
+    const granted = authority.granted
+    for (const operation of [...ownerWrites, ...ownerReads]) assert.include([...granted], operation, `the owner reaches ${operation}`)
+    // The assignment, not just the outcome: a write is an owner decision, a read is a full-client read.
+    for (const operation of ownerWrites) assert.include(adminOperations, operation, `${operation} is an owner decision`)
+    for (const operation of ownerReads) assert.include(uiOperations, operation, `${operation} is a page read`)
+    const plain = exposureOf(['@default'])
+    for (const operation of ownerWrites) assert.notInclude(plain, operation, `${operation} starts work or writes a repository: never a @default call`)
+    for (const operation of ownerReads) assert.notInclude(plain, operation, `${operation} is a page read, not a @default one`)
+  })
+})
+
+const ownerLayer = (home: string) =>
+  server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: home, MAOCODE_SECRET_ALICE: aliceToken })))
+
+const timeout = 10_000
+
+describe('the minted owner credential over HTTP', () => {
+  it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
+    it.effect(
+      'over HTTP the owner token creates a trigger and reads the sources; a @default token is refused the create',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          // The owner credential `mao serve` mints: no `expose` key, so `ownerAuthorityOf` applies and the token carries
+          // `@default`, `@ui` and `@admin`.
+          yield* dirs.writeJson(dirs.installationFile, {
+            participant: { id: 'owner', kind: 'human' },
+            server: {
+              host: '127.0.0.1',
+              port: 0,
+              tokens: [
+                { token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } },
+                { token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } },
+              ],
+            },
+          })
+          yield* fs.makeDirectory(path.join(dirs.home, 'secrets'), { recursive: true })
+          yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'), `${ownerToken}\n`)
+          yield* Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const sources = yield* postInvokeBody(running.url, 'triggers.sources', ownerToken, {})
+            assert.strictEqual(sources.status, 200, sources.body)
+            assert.include(sources.body, 'timer', 'the source catalog names the built-in timer source')
+            const created = yield* postInvokeBody(running.url, 'triggers.create', ownerToken, {
+              name: 'owner-made',
+              source: { type: 'timer', config: { every: '1 hour' } },
+              action: { _tag: 'Invoke', operation: 'threads.list', input: {} },
+              enabled: false,
+            })
+            assert.strictEqual(created.status, 200, created.body)
+            assert.include(created.body, 'owner-made')
+            const refused = yield* postInvokeBody(running.url, 'triggers.create', aliceToken, {
+              name: 'alice-made',
+              source: { type: 'timer', config: { every: '1 hour' } },
+              action: { _tag: 'Invoke', operation: 'threads.list', input: {} },
+              enabled: false,
+            })
+            assert.strictEqual(refused.status, 403, refused.body)
+            assert.include(refused.body, 'not exposed', 'a @default token learns nothing about the group it is missing')
+          }).pipe(Effect.provide(ownerLayer(dirs.home)))
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+  })
+})

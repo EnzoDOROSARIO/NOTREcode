@@ -442,6 +442,12 @@ export const adminOperations: ReadonlyArray<string> = [
   'improve.apply',
   'improve.dismiss',
   'triggers.remove',
+  // Creating, changing or test-firing a trigger starts work with the installation's authority, and queueing or cancelling a landing writes the repository: owner decisions like triggers.remove and workspaces.integrate.
+  'triggers.create',
+  'triggers.update',
+  'triggers.fire',
+  'integrations.enqueue',
+  'integrations.cancel',
   'sessions.enable',
   'sessions.importRecent',
   // It fetches over the network and writes installation-wide rows every client would then read: @admin only.
@@ -635,6 +641,13 @@ export const uiOperations: ReadonlyArray<string> = [
   'turns.timing',
   // The timeline cards: a project check's receipt, and the agent's question plus the person's answer.
   'checks.get',
+  // The owner's reads of the same families: a trigger, the source catalog, the landing queue and a thread's check receipts.
+  'triggers.get',
+  'triggers.sources',
+  'integrations.list',
+  'integrations.watch',
+  'checks.list',
+  'checks.runs',
   'questions.get',
   'questions.answer',
   // Settings › Notifications: this browser's own push subscription (no endpoint or key ever leaves the server).
