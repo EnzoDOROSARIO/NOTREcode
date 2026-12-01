@@ -15,9 +15,16 @@ const isPattern = (source: string) => {
   }
 }
 
+/**
+ * The `<thread-lineage>` turn the agent loop inserts before a child's own message. It names the parent's
+ * title, so it would route every subagent to its coordinator's turns; the child's conversation starts at its task.
+ */
+const isLineageTurn = (message: ModelRequest['messages'][number]) =>
+  message.role === 'user' && typeof message.content === 'string' && message.content.startsWith('<thread-lineage>')
+
 /** The text a `match` is tested against: the first user message of the request, else every message. */
 const conversationOf = (request: ModelRequest) => {
-  const first = request.messages.find(message => message.role === 'user')
+  const first = request.messages.find(message => message.role === 'user' && !isLineageTurn(message))
   return JSON.stringify(first === undefined ? request.messages : first.content)
 }
 

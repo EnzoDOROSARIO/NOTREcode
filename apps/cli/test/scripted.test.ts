@@ -39,6 +39,28 @@ describe('MAOCODE_SCRIPTED_MODEL', () => {
     }),
   )
 
+  it.effect('a subagent is routed by its own task, not by the lineage turn naming its coordinator', () =>
+    Effect.gen(function* () {
+      const steps = yield* load([
+        { match: 'coordinate', text: ['c1'] },
+        { match: 'coordinate', text: ['c2'] },
+        { match: 'haiku', text: ['h1'] },
+      ])
+      const lineage =
+        '<thread-lineage>\nYou are working in a thread started from another thread. It comes from: "coordinate the work" (t-1).\n</thread-lineage>'
+      const child: ModelRequest = {
+        model: 'scripted/default',
+        messages: [
+          { role: 'user', content: lineage },
+          { role: 'user', content: 'write a haiku' },
+        ],
+      }
+      assert.deepStrictEqual(play(steps, 0, ask('coordinate the work'))?.text, ['c1'])
+      assert.deepStrictEqual(play(steps, 1, child)?.text, ['h1'])
+      assert.deepStrictEqual(play(steps, 2, ask('coordinate the work'))?.text, ['c2'])
+    }),
+  )
+
   it.effect('a file that names its model starts a turn that names none on it', () =>
     Effect.gen(function* () {
       // A scripted turn has no `models.recommend` to ask, so the file itself says which model its turns start on.
