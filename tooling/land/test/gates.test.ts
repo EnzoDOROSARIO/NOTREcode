@@ -110,6 +110,33 @@ describe('gates', () => {
     }),
   )
 
+  it.effect('plans the affected gate from the checks selector, deduplicated against the batch', () =>
+    Effect.sync(() => {
+      const base = 'a'.repeat(40)
+      const files = ['src/a.test.ts', 'src/b.test.ts', 'src/c.test.ts']
+      const recorded = { _tag: 'Selected' as const, files, recorded: files.length, unrecorded: [] }
+      // The batch already runs `b`, by that exact path: the affected gate adds the other two and says who answered.
+      const selected = Gates.affectedPlan({ selection: recorded, alreadyRunning: ['src/b.test.ts'], base })
+      assert.strictEqual(selected.kind, 'selected')
+      assert.deepStrictEqual(selected.kind === 'selected' ? selected.files : [], ['src/a.test.ts', 'src/c.test.ts'])
+      assert.match(selected.why, /checks\.select/u)
+      assert.include(selected.why, base.slice(0, 12))
+      // A near-duplicate is not a duplicate: the batch names what the lead typed, the selector a checkout-relative path.
+      assert.strictEqual(
+        Gates.affectedPlan({ selection: { ...recorded, files: ['./src/b.test.ts'] }, alreadyRunning: ['src/b.test.ts'], base }).kind,
+        'selected',
+      )
+      // Nothing left to add is an explicit skip, never an unfiltered run.
+      const none = Gates.affectedPlan({ selection: { ...recorded, files: ['src/b.test.ts'] }, alreadyRunning: ['src/b.test.ts'], base })
+      assert.strictEqual(none.kind, 'none')
+      assert.match(none.why, /no unit file this batch does not already run/u)
+      // A refusal no record can carry runs every unit file and names the reason and the paths that decided it.
+      const full = Gates.affectedPlan({ selection: { _tag: 'Full', reason: 'toolchain', paths: ['vitest.config.ts'] }, alreadyRunning: [], base })
+      assert.strictEqual(full.kind, 'full')
+      assert.match(full.why, /every unit file.*full run \(toolchain\): vitest\.config\.ts/u)
+    }),
+  )
+
   it.effect('calls a file that passes alone FLAKY_UNDER_LOAD and keeps one that still fails red', () =>
     Effect.gen(function* () {
       const classified = yield* Gates.classifyReruns({
