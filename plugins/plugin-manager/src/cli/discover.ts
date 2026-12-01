@@ -1,6 +1,7 @@
 import { defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Config, Effect, FileSystem, Option, Path, Schema, Terminal } from 'effect'
+import { embeddedCatalog } from './embedded-catalog.ts'
 
 /**
  * `mao plugins discover`: the catalog projection the web Discover panel and the setup app read
@@ -9,9 +10,10 @@ import { Config, Effect, FileSystem, Option, Path, Schema, Terminal } from 'effe
  * one file read and never loads a plugin (`plans/work/discover.v2026-11-27.md`, chunk H). The command declares
  * `boot: 'none'` for the same reason: nothing here calls an operation.
  *
- * The catalog is a build product, not a shipped table: `node --run docs:build` writes it in this checkout, and
- * `--catalog <file>` reads another build's. A checkout with no projection is a refusal that names that command, never an
- * empty list that reads like “no plugin exists”.
+ * The catalog is a build product, not a shipped table: `apps/cli/build.ts` embeds the projection
+ * `node --run docs:build` writes (`embedded-catalog.ts`), so an installed `mao` answers this with no checkout beside it,
+ * and `--catalog <file>` reads another build's. A source run reads the projection in this checkout; a checkout with no
+ * projection is a refusal that names that command, never an empty list that reads like “no plugin exists”.
  */
 
 /** One key setting as the projection carries it: the switch and the sentence its catalog page wrote for it. */
@@ -318,26 +320,44 @@ const detail = (options: { readonly catalog: string; readonly entry: DiscoverDet
     )
   })
 
+/** Where a run reads its catalog: a path a person can open, or the copy a build embedded. */
+interface CatalogSource {
+  /** What the answer names: the file this run read, or `embedded` when the bundle carries its own copy. */
+  readonly name: string
+  /** The text, when it did not come from a file (`--catalog` and a source run read one). */
+  readonly text: string | null
+}
+
 /**
- * The catalog file this run reads: `--catalog`, else the projection this checkout's docs build wrote. Both are a path
- * a person can check; a relative one is resolved from the working directory.
+ * The catalog this run reads, in order: `--catalog`, the projection the bundle embeds, and — only for a source run, which
+ * is the one place a checkout exists — the file `node --run docs:build` wrote. A build that embedded none names the two
+ * things an installed `mao` can actually do instead of a path under a checkout it does not have.
  */
 const catalogOf = (options: { readonly catalog: string | undefined }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    if (options.catalog !== undefined) return path.resolve(options.catalog)
-    return yield* checkoutProjection
+    if (options.catalog !== undefined) return { name: path.resolve(options.catalog), text: null }
+    if (embeddedCatalog === null) return { name: yield* checkoutProjection, text: null }
+    if (embeddedCatalog.text === null)
+      return yield* failure(
+        'this build carries no catalog projection',
+        'Pass one with `mao plugins discover <query> --catalog <file>` (a projection `node --run docs:build` wrote), or install a release: its bundle carries one.',
+        'not_found',
+      )
+    return { name: 'embedded', text: embeddedCatalog.text }
   })
-
-const readProjection = (file: string) =>
+const readProjection = (source: CatalogSource) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString(file).pipe(Effect.mapError(() => failure(`no catalog at ${file}`, catalogHint, 'not_found')))
+    const text =
+      source.text ?? (yield* fs.readFileString(source.name).pipe(Effect.mapError(() => failure(`no catalog at ${source.name}`, catalogHint, 'not_found'))))
     const projection = decodeProjection(text)
     if (Option.isNone(projection))
       return yield* failure(
-        `the catalog at ${file} is not the shape this build reads`,
-        'Rebuild it in the maocode checkout with `node --run docs:build`, or pass another build’s projection with --catalog <file>.',
+        source.text === null ? `the catalog at ${source.name} is not the shape this build reads` : 'the catalog this build embedded is not the shape it reads',
+        source.text === null
+          ? 'Rebuild it in the maocode checkout with `node --run docs:build`, or pass another build’s projection with --catalog <file>.'
+          : 'This bundle was built against an older projection: install a newer release, or pass another build’s projection with --catalog <file>.',
         'invalid_value',
       )
     return projection.value
@@ -352,13 +372,13 @@ const catalogHint =
  */
 const discover = (options: { readonly query: string | undefined; readonly catalog: string | undefined }) =>
   Effect.gen(function* () {
-    const file = yield* catalogOf(options)
-    const projection = yield* readProjection(file)
+    const source = yield* catalogOf(options)
+    const projection = yield* readProjection(source)
     const switches = yield* switchedOff
     const query = options.query?.trim() ?? ''
     const entry = query === '' ? undefined : projection.entries.find(each => each.id === query)
-    if (entry !== undefined) return yield* detail({ catalog: file, entry: detailOf(entry, switches) })
-    return yield* listing({ catalog: file, query, entries: matches(projection.entries, query).map(each => rowOf(each, switches)) })
+    if (entry !== undefined) return yield* detail({ catalog: source.name, entry: detailOf(entry, switches) })
+    return yield* listing({ catalog: source.name, query, entries: matches(projection.entries, query).map(each => rowOf(each, switches)) })
   })
 
 /**
@@ -373,7 +393,9 @@ export const discoverCommand = defineCliCommand({
   }),
   flags: Schema.Struct({
     catalog: Schema.optionalKey(
-      Schema.String.annotate({ description: 'Read this catalog projection instead of the one `node --run docs:build` writes in this checkout.' }),
+      Schema.String.annotate({
+        description: 'Read this catalog projection instead of the one this build carries (or, in a source run, the one `node --run docs:build` writes).',
+      }),
     ),
   }),
   prepare: () => Effect.succeed({ boot: 'none' as const, value: undefined }),
