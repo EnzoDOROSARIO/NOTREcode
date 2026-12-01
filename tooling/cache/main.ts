@@ -6,7 +6,7 @@ import { Config, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stdio
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { audit, type AuditOutcome, type AuditRow, exitCodeOf } from './audit.ts'
-import { type CacheContext, runTask, runVitest, type TaskOutcome, taskKey, type VitestOutcome } from './cache.ts'
+import { type CacheContext, runTask, runVitest, type TaskOutcome, taskKey, type VitestOutcome, vitestOk } from './cache.ts'
 import { readTree } from './inputs.ts'
 import {
   defaultSignerName,
@@ -204,7 +204,7 @@ const program = Effect.gen(function* () {
       const projects = rest.flatMap((arg, index) => (rest[index - 1] === '--project' ? [arg] : []))
       const outcome = yield* runVitest({ context, projects: projects.length === 0 ? ['unit'] : projects, filters: positional(rest), cacheable: ['unit'] })
       yield* report({ task: 'vitest', ...outcome })
-      if (outcome.failed.length > 0) yield* host.setExitCode(1)
+      if (!vitestOk(outcome)) yield* host.setExitCode(1)
       return
     }
     case 'audit': {

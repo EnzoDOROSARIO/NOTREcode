@@ -144,10 +144,19 @@ export interface VitestOutcome {
   /** The first files that ran, to see what an edit invalidated. */
   readonly ranFiles: ReadonlyArray<string>
   readonly failed: ReadonlyArray<string>
+  /**
+   * Errors Vitest reports outside any test: an unhandled rejection, a crash while a file loaded. Nothing from such a run
+   * is stored, so its verdict is not a pass however many assertions passed — the run's own decision reads this count,
+   * rather than inheriting the exit status Vitest sets as a side effect.
+   */
+  readonly unhandled: number
   readonly stored: number
   readonly millis: number
   readonly notes: ReadonlyArray<string>
 }
+
+/** Whether a run proved anything: no failed file, and no error outside a test. */
+export const vitestOk = (outcome: VitestOutcome) => outcome.failed.length === 0 && outcome.unhandled === 0
 
 /**
  * Per-file test results. A file is looked up in two steps, the way ccache's direct mode does: its manifest (keyed by the
@@ -201,7 +210,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       { concurrency: 16, discard: true },
     )
     const run = misses.length === 0 ? { testModules: [], unhandledErrors: [] } : yield* Effect.promise(() => vitest.runTestSpecifications(misses))
-    const unhandled = run.unhandledErrors.length > 0
+    const unhandled = run.unhandledErrors.length
     const failed: Array<string> = []
     const notes: Array<string> = []
     let stored = 0
@@ -212,7 +221,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         if (module.state() === 'failed') failed.push(file)
         continue
       }
-      if (unhandled || !input.cacheable.includes(module.project.name)) continue
+      if (unhandled > 0 || !input.cacheable.includes(module.project.name)) continue
       if (flaky(module)) {
         notes.push(`${file}: passed after a retry, not cached`)
         continue
@@ -240,13 +249,14 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       yield* store({ context: input.context, entry: { version: 1, key: resultKey, task: `vitest ${file}`, ok: true, millis, at, log: '' } })
       stored++
     }
-    if (unhandled) notes.push(`${run.unhandledErrors.length} unhandled error(s): nothing from this run was cached`)
+    if (unhandled > 0) notes.push(`${unhandled} unhandled error(s): nothing from this run was cached`)
     return {
       files: specifications.length,
       hits,
       ran: misses.length,
       ranFiles: misses.slice(0, 15).map(specification => relative(specification.moduleId)),
       failed,
+      unhandled,
       stored,
       millis: (yield* Clock.currentTimeMillis) - started,
       notes,
