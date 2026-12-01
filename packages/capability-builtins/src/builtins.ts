@@ -470,20 +470,22 @@ const AgentRuntimesConfig = Schema.Struct({
 const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'agent-runtimes',
-    description: 'Claude Code, Codex, OpenCode, Copilot and Vibe as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
+    description: 'Claude Code, Codex, OpenCode, Copilot, Vibe and pi as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
     enabledByDefault: false,
     config: AgentRuntimesConfig,
     manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop', 'runs'] }, capabilities: { permissions: ['process'] } },
     load: async config => {
-      const { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, protocolsLayer, vibeRuntime } = await import('@maocode/agent-runtimes')
-      // The protocols these five runtimes resolve, declared once here: a distribution that ships another CLI swaps this
-      // layer for `withProtocols([itsProtocol])`, which keeps the five and adds its own.
+      const { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, piRuntime, protocolsLayer, vibeRuntime } =
+        await import('@maocode/agent-runtimes')
+      // The protocols these six runtimes resolve, declared once here: a distribution that ships another CLI swaps this
+      // layer for `withProtocols([itsProtocol])`, which keeps the six and adds its own.
       const platform = Layer.merge(options.platform, protocolsLayer)
       return [
         withSetupServices<never, PlatformServices>(claudeCodeRuntime(), platform),
         withSetupServices<never, PlatformServices>(codexRuntime(), platform),
         withSetupServices<never, PlatformServices>(copilotRuntime(), platform),
         withSetupServices<never, PlatformServices>(opencodeRuntime(), platform),
+        withSetupServices<never, PlatformServices>(piRuntime(), platform),
         withSetupServices<never, PlatformServices>(vibeRuntime({ auth: config.auth ?? 'cli' }), platform),
       ]
     },
