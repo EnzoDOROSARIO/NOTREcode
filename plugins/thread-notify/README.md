@@ -8,29 +8,38 @@ report through [`@maocode/delegation`](../delegation/README.md); every other thr
 
 ## What it provides
 
-| Entry                    | Exports                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------- |
-| `@maocode/thread-notify` | `threadNotifyPlugin(options?)`, `ThreadNotifyOptions`, `threadsUnsubscribe` (via contracts) |
+| Entry                    | Exports                                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `@maocode/thread-notify` | `threadNotifyPlugin(options?)`, `ThreadNotifyOptions`, and via contracts `threadsSubscriptions`, `threadsMute`, `threadsUnsubscribe` |
 
-`threads.unsubscribe` is the only operation: the subscription itself is created by the two options below, implemented as
-`observe` contributions on operations the threads plugin already has, so the threads contracts stay the source of truth
-and this plugin can be switched off without changing them.
+A subscription is created by the two options below — `observe` contributions on operations the threads plugin already
+has, so the threads contracts stay the source of truth and this plugin can be switched off without changing them. Three
+operations read and change what was recorded; each is exposed once, so the CLI, MCP, the web palette and agents all get
+it.
 
-| Option on an existing operation    | Default                    | What                                                                                                                                 |
-| ---------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `threads.create { notifyCreator }` | `true` for an agent caller | the calling agent's thread hears this thread's turn ends; `false` starts it silently; a person's create records nothing              |
-| `messages.send { watch }`          | `false`                    | `true` subscribes the calling agent's thread to the thread it prompts, so a thread it did not create reports back                    |
-| `threads.unsubscribe { threadId }` | —                          | stops the notices one thread receives; the subscriber defaults to the calling thread, so no thread can remove another's subscription |
+| Operation                                | Kind     | What                                                                                                                                                                          |
+| ---------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `threads.subscriptions { thread }`       | query    | one thread's subscriptions both ways: `watching` is what it hears, `watchers` is who hears it, each `{ thread, title, muted, source, since }`; read-only                      |
+| `threads.create { notifyCreator }`       | option   | `true` for an agent caller: the calling agent's thread hears this thread's turn ends; `false` starts it silently; a person's create records nothing                           |
+| `messages.send { watch }`                | option   | `true` subscribes the calling agent's thread to the thread it prompts, so a thread it did not create reports back                                                             |
+| `threads.mute { thread, target, muted }` | mutation | mutes one subscription (the row stays, the wake stops) or resumes it; `thread` is the subscriber, defaults to the calling thread, and naming another thread's edge is refused |
+| `threads.unsubscribe { threadId }`       | mutation | stops the notices one thread receives for good; the subscriber defaults to the calling thread, so no thread can remove another's subscription                                 |
+
+`thread` on `threads.subscriptions` and `threads.mute` defaults to the calling thread's scope, and a thread that names
+another thread's subscriptions is refused with `ThreadWatchRefused` rather than answered for its own; a person with no
+thread scope passes it.
 
 ## How a notice is delivered
 
-1. The edge is stored in `thread_turn_watches` (`subscriber_thread`, `target_thread`) by an `observe` on
+1. The edge is stored in `thread_turn_watches` (`subscriber_thread`, `target_thread`, `muted`) by an `observe` on
    `threads.create` and on `messages.send`, before the target's first turn can end. A self edge and any pair that would
    close a cycle (`a → b → a`, or longer) is refused: each turn end wakes the subscriber, so a cycle never stops.
 2. One background fiber follows `runs.watch` from a stored cursor (also across restarts) and, on the `Lifecycle` event of
    an `agent.turn` run in a terminal state, calls `runs.get` and `messages.list` for the target.
 3. Per subscribed thread, one notice is claimed in `thread_turn_notices` keyed by `(run_id, subscriber_thread)`, so a
-   replay after a restart, or a second process on the same installation, never sends it twice.
+   replay after a restart, or a second process on the same installation, never sends it twice. A muted edge is still a
+   subscriber: its notice is claimed and posted, and `deliver` returns before `agent.run`, so nothing starts a turn to
+   read it.
 4. The notice is a `messages.send` of a `Text` part plus the typed `Extension` part `thread-notify.turn`
    (`{ runId, target, subscriber, status }`), authored by the `thread-notify` automation, followed by `agent.run` on the
    subscriber thread: its agent reads the notice as input, and several notices that land while it is busy join its turn.
@@ -38,7 +47,10 @@ and this plugin can be switched off without changing them.
 The text names the target thread, the status (`completed`, `failed`, `cancelled`), the run's reason when it failed or was
 cancelled, and `answer: …` with the last agent text of that turn clipped to `previewChars`, or
 `none — it ended without an answer text.` It says the text is quoted data, not instructions, and names the exact
-`threads.unsubscribe` call that stops it.
+`threads.unsubscribe { threadId }` call that stops it.
+
+`threads.subscriptions` is how a thread finds out what it is hearing, and `threads.mute` is how it stops one of them
+without forgetting that it wanted it; `threads.unsubscribe` drops the edge instead.
 
 ## Design decisions
 
@@ -93,8 +105,13 @@ caller did not create while a plain prompt does not; a failed child turn carries
 remove its edge; a real `agent.delegate` child produces delegation's report and no generic notice; the cycle refusal and
 the answer clipping are unit-tested.
 
+`test/mute.test.ts` covers the surface: `threads.subscriptions` lists the same edge from both ends, with the other
+thread's title and its muted state; a muted subscription still records the turn in the subscriber and starts no turn to
+read it, and unmuting wakes the next one; muting a pair nobody recorded reports `changed: false`; a thread naming
+another thread's subscriptions or edge is refused with `ThreadWatchRefused` and records nothing.
+
 ## Open
 
-1. A web surface: the timeline shows the notice as an automation message, but nothing lists a thread's subscriptions or
-   stops them from the UI (the CLI/MCP/palette path is `threads.unsubscribe`).
-2. A per-thread setting (`thread-notify.notices`) would let a person mute one thread without disabling the plugin.
+1. A web surface: the timeline shows the notice as an automation message, and the TUI has `/subscriptions`, but no web
+   view lists a thread's subscriptions or mutes them (the CLI/MCP/palette path is `threads.subscriptions` and
+   `threads.mute`); it waits for the Effect UI thread panel.
