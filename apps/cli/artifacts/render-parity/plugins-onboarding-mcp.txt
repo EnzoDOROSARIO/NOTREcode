@@ -1,2 +1,3 @@
 $ mao plugins onboarding mcp
+No onboarding steps for mcp.
 
