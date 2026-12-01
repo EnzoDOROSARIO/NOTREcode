@@ -36,7 +36,7 @@ operations and renders what comes back.
   mao <group> <command>   one-shot commands; \`mao guide commands\` lists them all
   mao ops describe <id>   the exact input/output/error schema of any operation
 
-Chapters: ${'start overview threads runs agents models workspaces plugins profiles ops config serve page fleet federation json headless repl env completions'}.
+Chapters: ${'start overview threads runs agents models workspaces plugins profiles ops mcp config serve page fleet federation json headless repl env completions'}.
 Read one with \`mao guide <chapter>\`.`,
   profiles: `A profile is one person's saved settings and plugin switches, with a name. \`minimal\` is the defaults every
 installation runs; \`full\` turns on every first-party plugin that makes sense for one person; your own (\`alex\`) is what
@@ -87,6 +87,16 @@ thread; \`mao workspaces list\` shows them; \`mao workspaces integrate <thread>\
   mao ops run <id> '<json>'           one call; '-' or --input - reads the JSON from stdin
   mao ops watch <id> '<json>'         a stream, one JSON line per element
   mao ops explain <id> ['<json>']     which plugin implements it, every guard and decorator, and why`,
+  mcp: `\`mao mcp serve\` speaks MCP over stdio, so an MCP client starts it as a child process: the tools it serves are
+the ones exposed by the installation that process runs in (its MAOCODE_HOME, project and config), and every write an MCP
+caller runs follows that installation's approval policy (plugins.builtin.mcp.config.callerWrites, approvals.mode).
+
+  claude mcp add maocode -- mao mcp serve   register this installation with Claude Code
+  mao help mcp                              the mcp commands, their flags, and the HTTP endpoint \`mao serve\` mounts
+  mao tools                                 what is exposed, the same list a client sees
+
+A client discovers tools with \`tools/list\`; when the surface is progressive some tools are deferred and reached through
+\`tools.search\`, \`tools.describe\` and \`tools.call\`, so one \`tools/list\` answer need not list every exposed tool.`,
   config: `Configuration lives in $MAOCODE_HOME/config.json (installation, default ~/.maocode) and
 <project>/.maocode/config.json (project; it may tighten, never widen trust). Secrets are secret:ALIAS references,
 resolved from MAOCODE_SECRET_<ALIAS> at boot and never printed.`,

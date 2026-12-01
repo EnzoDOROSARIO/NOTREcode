@@ -35,4 +35,26 @@ describe('mao guide: where to start and how a profile layers', () => {
       }),
     boots,
   )
+
+  live(
+    'guide mcp gives the copyable stdio setup command, the help page and the discovery method',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+
+        const mcp = yield* mao('guide', 'mcp')
+        assert.isTrue(mcp.success, mcp.output)
+        assert.include(mcp.stdout, 'claude mcp add maocode -- mao mcp serve')
+        assert.include(mcp.stdout, 'mao help mcp')
+        assert.include(mcp.stdout, 'tools/list')
+        assert.include(mcp.stdout, 'approval')
+
+        const overview = yield* mao('guide')
+        assert.isTrue(overview.success, overview.output)
+        const chapterLine = overview.stdout.split('\n').find(line => line.startsWith('Chapters:')) ?? ''
+        assert.include(chapterLine.split(' '), 'mcp')
+      }),
+    boots,
+  )
 })
