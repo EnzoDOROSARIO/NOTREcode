@@ -1,5 +1,5 @@
 import { fillTemplate, onboardingSkip, onboardingStatus, type OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
-import { Effect, Option, Schema, Stdio } from 'effect'
+import { Effect, Option, Ref, Schema, Stdio } from 'effect'
 import { Prompt } from 'effect/cli'
 import { callerOf } from '../caller.ts'
 import { type CliFailure, cliErrors } from '../errors.ts'
@@ -232,11 +232,16 @@ const summarize = (report: OnboardingReport) =>
 
 /**
  * The guided setup on a terminal: each pending step shows its hint and offers its action (asking for the values it
- * needs), skip, or later; skipped and finished steps are listed once. Re-running resumes where it stopped.
+ * needs), skip, or later; skipped and finished steps are listed once. Re-running resumes where it stopped. A prompt is
+ * titled by its step, since two steps can offer the same action (`ai-accounts/adopt-logins` and `harness/model-source`
+ * both adopt logins), and one answer leaves every optional step that would follow, so a first run is not eleven
+ * questions about extras.
  */
 export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?: string }) =>
   Effect.gen(function* () {
     const out = yield* Output
+    /** Set by `Later, and the remaining optional steps`: every optional step after it is left without asking again. */
+    const rest = yield* Ref.make(false)
     for (const step of (yield* status(options.calls, options.plugin)).steps)
       if (step.status !== 'todo') yield* out.line(`${mark(step)} ${step.title}${step.status === 'skipped' ? ' (skipped)' : ''}`)
     const walked = yield* walk({
@@ -245,20 +250,27 @@ export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?:
       decide: step =>
         Effect.gen(function* () {
           yield* out.line(`${mark(step)} ${step.title}${step.optional ? ' (optional)' : ''}`)
+          if (step.optional && (yield* Ref.get(rest))) return settle(step, 'left', 'left for later')
           yield* out.line(`  ${step.hint}`)
           if (step.command !== null) yield* out.line(`  or: ${step.command}`)
           if (step.action === null) return settle(step, 'left', 'follow the hint above')
           const action = step.action
           const choice = yield* ask(
             Prompt.Select({
-              message: `${action.label}?`,
+              message: `${step.title}?`,
               choices: [
+                // The action's own label is the first choice: the prompt already says which step this is.
                 { title: action.label, value: 'run' as const },
                 { title: 'Skip (stop asking)', value: 'skip' as const },
                 { title: 'Later', value: 'later' as const },
+                ...(step.optional ? [{ title: 'Later, and the remaining optional steps', value: 'rest' as const }] : []),
               ],
             }),
           )
+          if (choice === 'rest') {
+            yield* Ref.set(rest, true)
+            return settle(step, 'left', 'left for later')
+          }
           if (choice === 'later') return settle(step, 'left', 'left for later')
           if (choice === 'skip') {
             yield* options.calls.invokeEncoded(onboardingSkip.id, { plugin: step.plugin, id: step.id })
