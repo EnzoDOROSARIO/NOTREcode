@@ -1,4 +1,4 @@
-import { contribute, definePlugin, invoke, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
+import { contribute, definePlugin, invoke, type InvokeError, Kernel, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
 import { type Exposure, exposeTools } from '@maocode/mcp/contracts'
 import { activity, type RunScope, runKind } from '@maocode/runs/authoring'
 import { runsGet, runsStart } from '@maocode/runs/contracts'
@@ -666,36 +666,83 @@ interface HostedCoordinator {
   readonly coordinator: Coordinator
 }
 
-/**
- * The same plugin, owning its coordinator: the built-in a runtime server profile hosts when `fleet.enabled` is set.
- * The runtime provides `SecureRandom`, `Digest` and the platform services it needs.
- *
- * The coordinator belongs to the plugin value, not to a generation: the kernel re-runs every setup when it swaps in a
- * new generation, so a coordinator built per setup would bind another port and see no joined worker, while the retired
- * generation's own keeps listening until it drains. The first holder builds it in a scope of its own, every later
- * generation shares it, and the last one to release closes it.
- */
-export const hostedFleetPlugin = (options: HostedFleetOptions) => {
-  // Per call, so two `hostedFleetPlugin` values still get two independent listeners; serialized, so make-before-break
-  // (the next generation's setup runs before the retired one closes) never counts down to zero between the two.
-  const lock = Semaphore.makeUnsafe(1)
-  let shared: HostedCoordinator | undefined
-  let holders = 0
+/** The listener a hosted plugin asks for, after defaults: two values with one shape serve one coordinator. */
+interface HostedShape {
+  readonly host: string
+  readonly port: number
+  readonly leaseTtlMs: number
+  readonly heartbeatMs: number
+  readonly maxPayloadBytes: number | undefined
+  readonly blobBatchBytes: number
+  readonly minFreeDiskBytes: number | undefined
+}
 
-  const build = Effect.gen(function* () {
+/** A listening coordinator and the generations of one kernel holding it. */
+interface HostedEntry {
+  /**
+   * `KernelHandle.current` of the kernel that built it, which is one value per `makeKernel`. A reload of that kernel is a
+   * new plugin value and must find this entry; a second kernel in the same process must not, or it would adopt a listener
+   * whose workers belong to the first (`worker id <id> is already connected`).
+   */
+  readonly kernel: KernelHandleShape['current']
+  readonly shape: HostedShape
+  /** The port the coordinator bound, which a later plugin value may pin as `listen.port` instead of the requested one. */
+  readonly boundPort: number
+  readonly held: HostedCoordinator
+  holders: number
+}
+
+/**
+ * Module-level, because a config change is a new plugin value: `profiles.ts` builds one per reload, and a coordinator
+ * belonging to the value would bind a second listener on a pinned port (EADDRINUSE) or move to a new port and leave the
+ * joined workers behind. Entries are keyed by kernel and shape, so two values that want the same listener find one another.
+ */
+const hosted: Array<HostedEntry> = []
+/** Serialized, so make-before-break (the next generation's setup runs before the retired one closes) never closes an entry another generation is about to hold. */
+const hostedLock = Semaphore.makeUnsafe(1)
+
+/** The port a coordinator url names: the one its listener bound. */
+const boundPortOf = (url: string) => Number(url.slice(url.lastIndexOf(':') + 1))
+
+const hostedShape = (options: HostedFleetOptions): HostedShape => ({
+  host: options.listen?.host ?? '127.0.0.1',
+  port: options.listen?.port ?? 0,
+  leaseTtlMs: options.leaseTtlMs ?? 10_000,
+  heartbeatMs: options.heartbeatMs ?? 1_000,
+  maxPayloadBytes: options.maxPayloadBytes,
+  blobBatchBytes: options.blobBatchBytes ?? defaultBlobBatchBytes,
+  minFreeDiskBytes: options.minFreeDiskMb === undefined ? undefined : Math.round(options.minFreeDiskMb * 1024 * 1024),
+})
+
+/**
+ * Whether `shape` is served by `entry`: every listener setting but the port is equal, and the port asked for is the one
+ * that entry requested (both `0`, or the same pinned port) or the one it bound (the port a live coordinator reports).
+ */
+const sharesListener = (entry: HostedEntry, shape: HostedShape) =>
+  entry.shape.host === shape.host &&
+  entry.shape.leaseTtlMs === shape.leaseTtlMs &&
+  entry.shape.heartbeatMs === shape.heartbeatMs &&
+  entry.shape.maxPayloadBytes === shape.maxPayloadBytes &&
+  entry.shape.blobBatchBytes === shape.blobBatchBytes &&
+  entry.shape.minFreeDiskBytes === shape.minFreeDiskBytes &&
+  (shape.port === entry.shape.port || shape.port === entry.boundPort)
+
+/** A coordinator of this shape in a scope of its own, so it outlives every generation holding it. */
+const buildHosted = (shape: HostedShape) =>
+  Effect.gen(function* () {
     const scope = yield* Scope.make()
     return yield* Effect.gen(function* () {
       // The coordinator's tokens and request ids come from Node's crypto; both layers live as long as the coordinator.
       const crypto = yield* Layer.buildWithScope(Layer.mergeAll(NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom), scope)
       const coordinator = yield* Effect.provideContext(
         makeCoordinator({
-          ...(options.listen?.host === undefined ? {} : { host: options.listen.host }),
-          ...(options.listen?.port === undefined ? {} : { port: options.listen.port }),
-          leaseTtlMs: options.leaseTtlMs ?? 10_000,
-          heartbeatMs: options.heartbeatMs ?? 1_000,
-          ...(options.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: options.maxPayloadBytes }),
-          blobBatchBytes: options.blobBatchBytes ?? defaultBlobBatchBytes,
-          ...(options.minFreeDiskMb === undefined ? undefined : { minFreeDiskBytes: Math.round(options.minFreeDiskMb * 1024 * 1024) }),
+          host: shape.host,
+          port: shape.port,
+          leaseTtlMs: shape.leaseTtlMs,
+          heartbeatMs: shape.heartbeatMs,
+          ...(shape.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: shape.maxPayloadBytes }),
+          blobBatchBytes: shape.blobBatchBytes,
+          ...(shape.minFreeDiskBytes === undefined ? {} : { minFreeDiskBytes: shape.minFreeDiskBytes }),
         }),
         crypto,
       ).pipe(Scope.provide(scope))
@@ -703,32 +750,48 @@ export const hostedFleetPlugin = (options: HostedFleetOptions) => {
     }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
   })
 
-  /** Builds the coordinator for the first holder, then counts this generation among them; the caller holds the lock. */
-  const hold = Effect.gen(function* () {
-    const held = shared ?? (yield* build)
-    shared = held
-    holders += 1
+/** The entry serving this shape in this kernel, built for the first holder; the caller holds the lock. */
+const holdHosted = (kernel: KernelHandleShape['current'], shape: HostedShape) =>
+  Effect.gen(function* () {
+    const found = hosted.find(entry => entry.kernel === kernel && sharesListener(entry, shape))
+    const held = yield* found === undefined ? buildHosted(shape) : Effect.succeed(found.held)
+    const entry = found ?? { kernel, shape, boundPort: boundPortOf(held.coordinator.url), held, holders: 0 }
+    if (found === undefined) hosted.push(entry)
+    entry.holders += 1
     yield* Effect.addFinalizer(() =>
-      lock.withPermit(
+      hostedLock.withPermit(
         Effect.suspend(() => {
-          holders -= 1
-          if (holders > 0 || shared !== held) return Effect.void
-          // Reset before closing, so the setup of a later generation builds a fresh coordinator instead of reusing a dead one.
-          shared = undefined
-          return Scope.close(held.scope, Exit.void)
+          entry.holders -= 1
+          if (entry.holders > 0) return Effect.void
+          // Drop before closing, so the setup of a later generation builds a fresh coordinator instead of holding a dead one.
+          hosted.splice(hosted.indexOf(entry), 1)
+          return Scope.close(entry.held.scope, Exit.void)
         }),
       ),
     )
-    return held
+    return entry
   })
 
+/**
+ * The same plugin, owning its coordinator: the built-in a runtime server profile hosts when `fleet.enabled` is set.
+ * The runtime provides `SecureRandom`, `Digest` and the platform services it needs.
+ *
+ * The kernel re-runs every setup when it swaps in a new generation, so a coordinator built per setup would bind another
+ * port and see no joined worker, while the retired generation's own keeps listening until it drains. The coordinator
+ * therefore belongs to its kernel and listener shape, not to the plugin value or the generation: the first holder builds
+ * it in a scope of its own, every later generation and every plugin value asking that kernel for the same listener shares
+ * it, and the last one to release closes it.
+ */
+export const hostedFleetPlugin = (options: HostedFleetOptions) => {
+  const shape = hostedShape(options)
   return definePlugin({
     id: 'fleet',
     version: '1.0.0',
     operations: fleetOperations,
     setup: Effect.gen(function* () {
-      const held = yield* lock.withPermit(hold)
-      return yield* Effect.provideContext(fleetPlugin({ ...options, coordinator: held.coordinator }).setup, held.crypto)
+      const handle = yield* KernelHandle
+      const entry = yield* hostedLock.withPermit(holdHosted(handle.current, shape))
+      return yield* Effect.provideContext(fleetPlugin({ ...options, coordinator: entry.held.coordinator }).setup, entry.held.crypto)
     }),
   })
 }

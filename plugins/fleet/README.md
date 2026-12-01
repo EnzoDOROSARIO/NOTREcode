@@ -100,8 +100,10 @@ It is a runtime built-in (`hostedFleetPlugin`), appears in `runtime.info.plugins
 For workers on another machine, `fleet.listen.host` must be an address they can reach (the coordinator URL in
 `fleet.enroll` uses it); `fleet.leaseTtlMs`/`fleet.heartbeatMs` decide how fast a killed worker's shard is rescheduled.
 
-A reload that keeps the same `hostedFleetPlugin` value keeps its listener, its port and its joined workers: the
-coordinator belongs to the plugin value, and only the last generation holding it closes it (`test/hosted-reload.test.ts`).
+A reload that keeps the same `hostedFleetPlugin` value keeps its listener, its port and its joined workers
+(`test/hosted-reload.test.ts`), and so does a reload that swaps in a value asking for the listener that is already running: the
+coordinator belongs to the kernel and its listener shape, not to the plugin value, and only the last generation holding it
+closes it (`test/hosted-shared-coordinator.test.ts`).
 
 ## Design decisions (carried from the retired spike)
 
@@ -314,10 +316,14 @@ two runs:
 11. **`fleet.exec` reports `signal: null`.** Effect's process handle surfaces a signal-killed child as a failed exit code,
     not a signal name, so a cancel or timeout is visible as `exitCode: null` (`timedOut` says which). Reading the signal
     would need a platform-specific handle this package deliberately does not take.
-12. **Changing `fleet.listen`, `fleet.leaseTtlMs` or `fleet.heartbeatMs` still restarts the hosted coordinator.** A new
-    setting is a new plugin value, so `profiles.ts` builds a new coordinator on a new port and the connected workers are
-    left behind; each one retries the URL it was given, so a worker only comes back if that port is the one the new
-    coordinator listens on (`fleet.listen.port`, Open 4 has the rejoin token that makes the retry work).
+12. **A setting that decides the listener still restarts the hosted coordinator.** `fleet.leaseTtlMs`,
+    `fleet.heartbeatMs`, `fleet.maxPayloadBytes`, `fleet.blobBatchBytes`, `fleet.minFreeDiskMb` and a `fleet.listen` naming
+    another host or port build a new coordinator, and the connected workers are left behind; each one retries the URL it was
+    given, so a worker only comes back if that port is the one the new coordinator listens on (Open 4 has the rejoin token
+    that makes the retry work). Reusing instead is per listener: the same settings, or `fleet.listen.port` pinned to the
+    port the coordinator already bound, keep the listener, the url and the joined workers. On a pinned port, a changed
+    setting that cannot reuse therefore fails with `EADDRINUSE` and the kernel's `plugin fleet failed to set up … The
+    previous plugins keep serving`; restart `mao serve` to apply it, and the workers rejoin by themselves.
 
 ## Kernel changes this package would want (not made here)
 
