@@ -7,7 +7,7 @@ import { messagesSend, messagesWatch, type Message } from '@maocode/threads/cont
 import { approvalsPlugin } from '@maocode/tools-core'
 import { Deferred, Effect, Fiber, FileSystem, Logger, Stream } from 'effect'
 import { agentExternalAccountFailed, vibeDefaultModel } from '../src/index.ts'
-import { accountIn, detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+import { accountIn, detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, type Scratch, withSession } from './harness.ts'
 
 /** What ai-accounts registers next to the router: a refusal is recorded, and nothing else is tried here. */
 const refusals = () =>
@@ -198,6 +198,51 @@ describe.concurrent('vibe -p --output streaming', () => {
         { plugins: [approvalsPlugin({ defaultMode: 'full-access' })] },
       ),
     spawns(1),
+  )
+
+  live(
+    'an oidc turn whose login is an API key fails naming agent-runtimes.auth cli',
+    () =>
+      Effect.gen(function* () {
+        // The account's login is an API key: `VIBE_HOME` and `MISTRAL_API_KEY`, no browser sign-in.
+        const apiKeyLogin = (dirs: Scratch) => [
+          accountIn({
+            runtime: 'vibe',
+            account: 'vibe-api-key',
+            profileDir: `${dirs.home}/vibe-api-key`,
+            environment: dir => ({ VIBE_HOME: dir, MISTRAL_API_KEY: 'synthetic-key' }),
+          }),
+        ]
+        yield* withSession(
+          'vibe-api-key',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('hello')
+              const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+              assert.strictEqual(started.state, 'failed')
+              const reason = (yield* detailOf(started.runId)).reason ?? ''
+              assert.include(reason, 'Missing MISTRAL_API_KEY environment variable for mistral provider')
+              // The way out names the setting, not a sign-in the login does not need.
+              assert.include(reason, 'mao config set agent-runtimes.auth cli')
+            }),
+          { auth: 'oidc', account: apiKeyLogin },
+        )
+        // The same login runs once the CLI keeps its own environment.
+        yield* withSession(
+          'vibe-api-key',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('hello')
+              const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+              assert.strictEqual(started.state, 'completed')
+              assert.include(textOf(yield* messagesOf(threadId)), 'inheritedMistralKey:true')
+            }),
+          { auth: 'cli', account: apiKeyLogin },
+        )
+      }),
+    spawns(2),
   )
 
   live(

@@ -95,6 +95,7 @@ const runtimeModes = [
   'copilot-hang',
   'vibe',
   'vibe-hang',
+  'vibe-api-key',
   'pi',
   'pi-hang',
 ] as const
@@ -153,8 +154,11 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     const copilot = { binary: process.execPath, args: [options.fakeCopilot, ...(options.mode === 'copilot-hang' ? ['--fake-hang'] : [])] }
     runtimes.push(withSpawner(copilotRuntime(copilot), NodeServices.layer))
   }
-  if (options.mode === 'vibe' || options.mode === 'vibe-hang') {
-    const vibe = { binary: process.execPath, args: [options.fakeVibe, ...(options.mode === 'vibe-hang' ? ['--fake-hang'] : [])] }
+  if (options.mode === 'vibe' || options.mode === 'vibe-hang' || options.mode === 'vibe-api-key') {
+    const vibe = {
+      binary: process.execPath,
+      args: [options.fakeVibe, ...(options.mode === 'vibe-hang' ? ['--fake-hang'] : []), ...(options.mode === 'vibe-api-key' ? ['--fake-api-key-login'] : [])],
+    }
     runtimes.push(withSpawner(vibeRuntime({ ...vibe, auth: options.vibeAuth ?? 'cli' }), NodeServices.layer))
   }
   if (options.mode === 'pi' || options.mode === 'pi-hang') {

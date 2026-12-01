@@ -1,8 +1,8 @@
 // A stand-in for `vibe -p --output streaming --output-dir <dir>` (Vibe 3.x): it prints one completed history entry per
 // line and writes `export.json`, so the runtime's parsing, message posting, usage, session resume, cancel and refusal
 // paths are tested without the real CLI (it spends the user's Mistral usage and needs a signed-in profile). Mode comes
-// from argv (`--fake-hang`, `--fake-exhausted`); the protocol's own flags are still passed through, so `--model`,
-// `--resume`, `--auto-approve` and `--output-dir` are observable.
+// from argv (`--fake-hang`, `--fake-exhausted`, `--fake-api-key-login`); the protocol's own flags are still passed
+// through, so `--model`, `--resume`, `--auto-approve` and `--output-dir` are observable.
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
@@ -54,6 +54,12 @@ const toolPair = () =>
   })
 
 const run = async () => {
+  // A login that is an API key (no browser sign-in) needs the key in its environment, and says so when it is gone.
+  if (argv.includes('--fake-api-key-login') && !Object.hasOwn(process.env, 'MISTRAL_API_KEY')) {
+    process.stderr.write('Missing MISTRAL_API_KEY environment variable for mistral provider\n')
+    process.exitCode = 1
+    return
+  }
   if (argv.includes('--fake-exhausted') || profile.endsWith('/exhausted')) {
     await writeExport({
       outcome: 'infrastructure_failure',
