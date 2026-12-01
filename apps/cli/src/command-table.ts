@@ -116,6 +116,8 @@ export const commandGroups: CommandGroupDescriptions = {
   page: 'An open maocode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol.',
   fleet: "This installation's fleet coordinator (`mao config set fleet.enabled true`, hosted by `mao serve`).",
   worker: 'Fleet workers: dial out to a coordinator and serve its work.',
+  'worker cache':
+    'The blobs a worker downloaded and the snapshots it materialized: the disk a machine holds after it drains, cleared by the machine that served it.',
   compute: 'On-demand workers (fleet.compute): provision a machine with a provider (local, ssh, docker), list, show, release.',
   tests: 'Run test files through the fleet: planned here or sharded across workers.',
   federation: 'Share individual threads with another installation (`mao config set federation.enabled true`).',
