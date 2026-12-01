@@ -13,6 +13,7 @@ import {
   failure,
   Server,
   type ServerShape,
+  type ServerTarget,
 } from '@maocode/cli-plugin'
 import { Kernel, type Plugin } from '@maocode/kernel'
 import { Runtime, type RuntimeServices, Secrets } from '@maocode/runtime'
@@ -49,24 +50,28 @@ interface BootOptions {
 }
 
 /**
- * The installation's running `mao serve`, for a command that declared `remote.url`: the address its own `--url` named, or
- * the one `server.host:server.port` gives, with that server's token resolved here and never sent anywhere else. It is the
- * same resolution and the same wire errors a hand-written command had when it called `invokeServer` itself.
+ * The installation's running `mao serve`, for a command that declared `remote.url`: the address the CLI's own
+ * `--remote-url` or `--server` named, or the one `server.host:server.port` gives, with that server's token resolved here
+ * and never sent anywhere else. It is the same resolution and the same wire errors a hand-written command had when it
+ * called `invokeServer` itself. The contribution's target is the default, so `server.invoke(operation, input)` reaches
+ * the server its own flags named without the module naming one: a command declares no address flag of its own.
  */
-const serverService = Effect.gen(function* () {
-  const runtime = yield* Runtime
-  const secrets = yield* Secrets
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  return {
-    invoke: (operation, input, target = {}) =>
-      serverTarget(target).pipe(
-        Effect.provideService(Runtime, runtime),
-        Effect.provideService(Secrets, secrets),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.flatMap(server => invokeServer(server, operation, input)),
-      ),
-  } satisfies ServerShape
-})
+const serverService = (target: RemoteTarget) =>
+  Effect.gen(function* () {
+    const runtime = yield* Runtime
+    const secrets = yield* Secrets
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const named: ServerTarget = target._tag === 'Remote' ? { url: target.url, server: target.server } : {}
+    return {
+      invoke: (operation, input, at = named) =>
+        serverTarget(at).pipe(
+          Effect.provideService(Runtime, runtime),
+          Effect.provideService(Secrets, secrets),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.flatMap(server => invokeServer(server, operation, input)),
+        ),
+    } satisfies ServerShape
+  })
 
 /** What a `boot: 'none'` command gets instead of a kernel and a server: it declared it needs neither, so reaching one is its bug. */
 const noProfile = () =>
@@ -129,6 +134,8 @@ export const runContribution = (options: {
   readonly command: CliCommand
   readonly input: CliInput
   readonly target: RemoteTarget
+  /** `remote.url`: the command's work is the named server's, so its own boot here needs no remote caller. */
+  readonly serverBound?: boolean
   readonly entry: { readonly plugin: string; readonly capabilities?: ReadonlyArray<string> }
 }): Effect.Effect<void, CliFailure, CliRequirements> =>
   // The scope is the command's own: a `prepare` that acquires a directory for a session keeps it until `run` returns.
@@ -168,7 +175,7 @@ export const runContribution = (options: {
        */
       const booted = (caller: typeof Caller.Service, kernel: CliKernelShape | undefined) =>
         Effect.gen(function* () {
-          const server = yield* serverService
+          const server = yield* serverService(options.target)
           return yield* run({ caller, server, kernel, installation: yield* installationHere({ remote: caller.remote }) })
         })
       /** This process's profile as a command reads it: its kernel, the project it resolved and the participant it calls as. */
@@ -190,16 +197,20 @@ export const runContribution = (options: {
             'Update the plugin or run `mao plugins info` to inspect its requirements.',
           )
         if (wanted !== undefined) boot.capabilities = wanted
+        // A server-bound command makes no caller call at all: every call goes through `Server`, whose target the flags
+        // already resolved. Booting here keeps the plugin's own hint when that server cannot be reached (`mao fleet
+        // enroll` says the fleet is off rather than that a token is missing) and costs no remote caller.
+        const local = options.target._tag === 'Local' || options.serverBound === true
         // A row that names no capability boots the core profile, so it never imports a model provider, the tools or the
         // agent loop — unless it loads the installation's plugin files, which may extend any capability.
-        if (options.target._tag === 'Local' && wanted?.length === 0 && boot.pluginLoad !== 'config')
+        if (local && wanted?.length === 0 && boot.pluginLoad !== 'config')
           return yield* withCoreRuntime(services => booted(callerOf(services.kernel), kernelHere(services)), {
             ...(boot.plugins === undefined ? {} : { plugins: boot.plugins }),
             ...(boot.pluginLoad === undefined ? {} : { pluginLoad: boot.pluginLoad }),
           })
         // A local boot is this process's own profile, so the command reaches its kernel; a remote one sends its calls to
         // the installation's `mao serve` and has no kernel of its own to hand out.
-        if (options.target._tag === 'Local') return yield* withCliRuntime(services => booted(callerOf(services.kernel), kernelHere(services)), boot)
+        if (local) return yield* withCliRuntime(services => booted(callerOf(services.kernel), kernelHere(services)), boot)
         return yield* withCaller(options.target, boot, caller => booted(caller, undefined))
       })
       // A throwaway installation (`mao get-help --join --temporary-home`) is read by the boot itself, so the override wraps it.

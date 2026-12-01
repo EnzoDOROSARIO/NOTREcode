@@ -144,9 +144,10 @@ export const PluginCliCommand = Schema.Struct({
   /**
    * How this command reaches another installation, or why it cannot. `localOnly`: it stays in this process, and its help
    * lists none of `--remote`, `--remote-url`, `--server` (a command that opens the user's editor on this machine's file,
-   * say). `url`: it runs here but its work runs on a server it names itself with `--url` (`mao fleet enroll`), so it takes
-   * no `--remote` either, and the reason says why the work cannot stay here. Omitted, it reaches the installation's
-   * running `mao serve` like every generated command.
+   * say). `url`: its work always runs on a server (`mao fleet enroll` issues a token on the coordinator `mao serve` hosts),
+   * so it takes `--remote-url` and `--server` and no `--remote` (that flag places the work a call starts), and the reason
+   * says why the work cannot stay here. Omitted, it reaches the installation's running `mao serve` like every generated
+   * command.
    */
   remote: Schema.optionalKey(Schema.Union([Schema.Struct({ localOnly: Schema.NonEmptyString }), Schema.Struct({ url: Schema.NonEmptyString })])),
   /**

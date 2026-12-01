@@ -63,7 +63,7 @@ describe('mao compute over mao serve', () => {
         )
         // `--port 0` picks a port, so every command names the server it is not configured with (`server.host:server.port`).
         const url = yield* Deferred.await(bound)
-        const at = (args: ReadonlyArray<string>) => mao([...args, '--url', url])
+        const at = (args: ReadonlyArray<string>) => mao([...args, '--remote-url', url])
 
         const providers = yield* at(['compute', 'providers'])
         const provisioned = yield* at([

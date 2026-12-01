@@ -1,4 +1,4 @@
-import { type CliFailure, defineCliCommand, failure, Output, render, Server, type ServerTarget } from '@maocode/cli-plugin'
+import { type CliFailure, defineCliCommand, failure, Output, render, Server } from '@maocode/cli-plugin'
 import { renderOutput, TableLayout } from '@maocode/runtime-contracts/render'
 import { Effect, Schema, Terminal } from 'effect'
 import { type ComputeSpec, computeGet, computeList, computeProviders, computeProvision, computeRelease, type MachineState } from '../contracts.ts'
@@ -14,23 +14,16 @@ const disabled = () => failure('no compute on this installation', '`mao config s
 /**
  * A disabled plugin explains how to enable it instead of answering "unknown operation": compute rides on the fleet
  * coordinator the running server hosts, so the server that has it off decides. A missing address or token raises its own
- * failure first, and that one names `mao serve` too.
+ * failure first, and that one names `mao serve` too. A `--server` name nothing is paired under is the exception: that
+ * failure names the flag to fix, and relabelling it as a plugin switch is a dead end.
  */
 const onCompute = <A>(call: Effect.Effect<A, CliFailure>): Effect.Effect<A, CliFailure> =>
   call.pipe(
     Effect.catchIf(
-      error => error.code === 'not_found',
+      error => error.code === 'not_found' && !error.message.startsWith('no server is named '),
       () => disabled(),
     ),
   )
-/** `mao serve` address when it is not `server.host:server.port` (after `mao serve --port 0`). */
-const urlFlag = Schema.optionalKey(
-  Schema.String.annotate({
-    description: '`mao serve` address when it is not server.host:server.port (for example after `mao serve --port 0`).',
-  }),
-)
-
-const targetOf = (flags: { readonly url?: string | undefined }): ServerTarget => (flags.url === undefined ? {} : { url: flags.url })
 
 /** The terminal's cells, or the 80 a pipe and a CI log are readable at: a table is laid out where it is printed. */
 const terminalWidth = Effect.gen(function* () {
@@ -58,40 +51,40 @@ const printed = <O, I>(operation: string, output: O, input: I) =>
     )
   })
 
-const providers = (options: { readonly target: ServerTarget }) =>
+const providers = () =>
   Effect.gen(function* () {
     const server = yield* Server
-    return yield* printed(computeProviders.id, yield* onCompute(server.invoke(computeProviders, {}, options.target)), {})
+    return yield* printed(computeProviders.id, yield* onCompute(server.invoke(computeProviders, {})), {})
   })
 
-const provision = (options: { readonly target: ServerTarget; readonly provider: string; readonly machineId: string | undefined; readonly spec: ComputeSpec }) =>
+const provision = (options: { readonly provider: string; readonly machineId: string | undefined; readonly spec: ComputeSpec }) =>
   Effect.gen(function* () {
     const server = yield* Server
     const asked = { provider: options.provider, spec: options.spec }
     const input = options.machineId === undefined ? asked : { ...asked, machineId: options.machineId }
-    return yield* printed(computeProvision.id, yield* onCompute(server.invoke(computeProvision, input, options.target)), input)
+    return yield* printed(computeProvision.id, yield* onCompute(server.invoke(computeProvision, input)), input)
   })
 
-const list = (options: { readonly target: ServerTarget; readonly states: ReadonlyArray<MachineState> | undefined }) =>
+const list = (options: { readonly states: ReadonlyArray<MachineState> | undefined }) =>
   Effect.gen(function* () {
     const server = yield* Server
     const input = options.states === undefined ? {} : { states: options.states }
-    return yield* printed(computeList.id, yield* onCompute(server.invoke(computeList, input, options.target)), input)
+    return yield* printed(computeList.id, yield* onCompute(server.invoke(computeList, input)), input)
   })
 
-const show = (options: { readonly target: ServerTarget; readonly machineId: string }) =>
+const show = (options: { readonly machineId: string }) =>
   Effect.gen(function* () {
     const server = yield* Server
     const input = { machineId: options.machineId }
-    return yield* printed(computeGet.id, yield* onCompute(server.invoke(computeGet, input, options.target)), input)
+    return yield* printed(computeGet.id, yield* onCompute(server.invoke(computeGet, input)), input)
   })
 
-const release = (options: { readonly target: ServerTarget; readonly machineId: string; readonly confirm: boolean }) =>
+const release = (options: { readonly machineId: string; readonly confirm: boolean }) =>
   options.confirm
     ? Effect.gen(function* () {
         const server = yield* Server
         const input = { machineId: options.machineId, confirm: true } as const
-        return yield* printed(computeRelease.id, yield* onCompute(server.invoke(computeRelease, input, options.target)), input)
+        return yield* printed(computeRelease.id, yield* onCompute(server.invoke(computeRelease, input)), input)
       })
     : Effect.fail(
         failure(
@@ -134,14 +127,13 @@ const specOf = (flags: {
 
 export const computeProvidersCommand = defineCliCommand({
   args: Schema.Struct({}),
-  flags: Schema.Struct({ url: urlFlag }),
-  run: ({ flags }) => providers({ target: targetOf(flags) }),
+  flags: Schema.Struct({}),
+  run: providers,
 })
 
 export const computeProvisionCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
-    url: urlFlag,
     provider: Schema.String.annotate({ description: 'A provider from `mao compute providers` (local, ssh, docker, …).' }),
     id: Schema.optionalKey(Schema.String.annotate({ description: 'Machine id and idempotency key (default: generated).' })),
     cpu: Schema.optionalKey(Schema.Int.annotate({ description: 'vCPUs (the local adapter: worker slots).' })),
@@ -153,7 +145,6 @@ export const computeProvisionCommand = defineCliCommand({
   }),
   run: ({ flags }) =>
     provision({
-      target: targetOf(flags),
       provider: flags.provider,
       machineId: flags.id,
       spec: specOf(flags),
@@ -163,27 +154,25 @@ export const computeProvisionCommand = defineCliCommand({
 export const computeListCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
-    url: urlFlag,
     state: Schema.optionalKey(
       Schema.Literals(['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed']).annotate({
         description: 'Only machines in this state.',
       }),
     ),
   }),
-  run: ({ flags }) => list({ target: targetOf(flags), states: flags.state === undefined ? undefined : [flags.state] }),
+  run: ({ flags }) => list({ states: flags.state === undefined ? undefined : [flags.state] }),
 })
 
 export const computeShowCommand = defineCliCommand({
   args: Schema.Struct({ id: machineId }),
-  flags: Schema.Struct({ url: urlFlag }),
-  run: ({ args, flags }) => show({ target: targetOf(flags), machineId: args.id }),
+  flags: Schema.Struct({}),
+  run: ({ args }) => show({ machineId: args.id }),
 })
 
 export const computeReleaseCommand = defineCliCommand({
   args: Schema.Struct({ id: machineId }),
   flags: Schema.Struct({
-    url: urlFlag,
     confirm: toggle('Required: the machine and its worker directory are destroyed.'),
   }),
-  run: ({ args, flags }) => release({ target: targetOf(flags), machineId: args.id, confirm: flags.confirm === true }),
+  run: ({ args, flags }) => release({ machineId: args.id, confirm: flags.confirm === true }),
 })

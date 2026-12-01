@@ -1,4 +1,4 @@
-import { type CliFailure, defineCliCommand, failure, Output, render, Server, type ServerTarget } from '@maocode/cli-plugin'
+import { type CliFailure, defineCliCommand, failure, Output, render, Server } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { TableLayout } from '@maocode/runtime-contracts/render'
 import { Effect, Schema, Terminal } from 'effect'
@@ -11,6 +11,12 @@ import { fleetEnroll, fleetWorkers, type WorkerSummary } from '../contracts.ts'
 const noCoordinator = () => failure('no fleet coordinator on this installation', '`mao config set fleet.enabled true` — then `mao serve` hosts it.')
 
 /**
+ * The failure this CLI's own target resolution raises for a `--server` name nothing is paired under: it names the flag
+ * that is wrong, so it is the one `not_found` the fleet does not relabel.
+ */
+const unpaired = (error: CliFailure) => error.message.startsWith('no server is named ')
+
+/**
  * A disabled plugin explains how to enable it instead of answering "unknown operation": the fleet coordinator rides on
  * the running server, so the server that hosts it decides. A fleet that is off there raises `not_found`, and the address
  * or token this installation is missing raises its own failure before the call is made (both end up naming `mao serve`,
@@ -19,7 +25,7 @@ const noCoordinator = () => failure('no fleet coordinator on this installation',
 export const onFleet = <A>(call: Effect.Effect<A, CliFailure>): Effect.Effect<A, CliFailure> =>
   call.pipe(
     Effect.catchIf(
-      error => error.code === 'not_found',
+      error => error.code === 'not_found' && !unpaired(error),
       () => noCoordinator(),
     ),
     // The coordinator is a feature of the running server, so "this installation has no server token" means the fleet
@@ -30,16 +36,7 @@ export const onFleet = <A>(call: Effect.Effect<A, CliFailure>): Effect.Effect<A,
     ),
   )
 
-/** `mao serve` address when it is not `server.host:server.port` (after `mao serve --port 0`). */
-const urlFlag = Schema.optionalKey(
-  Schema.String.annotate({
-    description: '`mao serve` address when it is not server.host:server.port (for example after `mao serve --port 0`).',
-  }),
-)
-
 const noFields = Schema.Struct({})
-
-const targetOf = (flags: { readonly url?: string | undefined }): ServerTarget => (flags.url === undefined ? {} : { url: flags.url })
 
 /** The terminal's cells, or the 80 a pipe and a CI log are readable at: the table is laid out where it is printed. */
 const terminalWidth = Effect.gen(function* () {
@@ -58,21 +55,21 @@ const workerTable = (workers: ReadonlyArray<WorkerSummary>) => ({
 })
 
 /** Issues an enrollment token on the running coordinator and prints the command for the other machine. */
-const enroll = (options: { readonly target: ServerTarget }) =>
+const enroll = () =>
   Effect.gen(function* () {
     const server = yield* Server
     const out = yield* Output
-    const enrollment = yield* onFleet(server.invoke(fleetEnroll, {}, options.target))
+    const enrollment = yield* onFleet(server.invoke(fleetEnroll, {}))
     yield* render(enrollment, out.line(`mao worker join ${enrollment.url} --token ${enrollment.token}`))
     yield* out.status(`the token stays valid for ${Math.round(enrollment.expiresInMs / 1000)} s; run this again for a fresh one`)
   })
 
 /** The workers connected to the running coordinator, with what they advertise and how much they already cached. */
-const workers = (options: { readonly target: ServerTarget }) =>
+const workers = () =>
   Effect.gen(function* () {
     const server = yield* Server
     const out = yield* Output
-    const connected = yield* onFleet(server.invoke(fleetWorkers, {}, options.target))
+    const connected = yield* onFleet(server.invoke(fleetWorkers, {}))
     // Totals summed from the rows above, never a guess: a coordinator with no worker reports none, not zero capacity.
     const total = (pick: (worker: WorkerSummary) => number) => connected.reduce((sum, worker) => sum + pick(worker), 0)
     yield* render(
@@ -100,12 +97,12 @@ const workers = (options: { readonly target: ServerTarget }) =>
 /** `mao fleet enroll`: the token and the join line for the machine that will run the work. */
 export const fleetEnrollCommand = defineCliCommand({
   args: noFields,
-  flags: Schema.Struct({ url: urlFlag }),
-  run: ({ flags }) => enroll({ target: targetOf(flags) }),
+  flags: Schema.Struct({}),
+  run: enroll,
 })
 
 export const fleetWorkersCommand = defineCliCommand({
   args: noFields,
-  flags: Schema.Struct({ url: urlFlag }),
-  run: ({ flags }) => workers({ target: targetOf(flags) }),
+  flags: Schema.Struct({}),
+  run: workers,
 })

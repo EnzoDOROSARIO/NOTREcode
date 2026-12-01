@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { Command } from 'effect/cli'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedIndex } from './contributed.gen.ts'
@@ -24,6 +24,8 @@ const invoke = (options: {
   readonly parser: Parser
   readonly values: Parameters<Parser['input']>[0]
   readonly target: RemoteTarget
+  /** Its work is the named server's alone, so the command boots here and every call it makes goes through `Server`. */
+  readonly serverBound?: boolean
 }) =>
   Effect.gen(function* () {
     const route = options.entry.path.join(' ')
@@ -41,7 +43,13 @@ const invoke = (options: {
         ),
     })
     const { runContribution } = yield* Effect.promise(() => import('./contributed-runtime.ts'))
-    return yield* runContribution({ command, input: { ...input, usage }, target: options.target, entry: options.entry })
+    return yield* runContribution({
+      command,
+      input: { ...input, usage },
+      target: options.target,
+      serverBound: options.serverBound === true,
+      entry: options.entry,
+    })
   })
 
 const describe = (entry: Declaration) => `${entry.summary}\n\n--json: ${entry.json}`
@@ -57,9 +65,24 @@ const commandAt = (options: { readonly name: string; readonly exact: Declaration
   const { name, exact, parser } = options
   if (exact === undefined || parser === undefined) return Command.make(name)
   const input = { entry: exact, parser }
+  const declared = exact.remote
   /** A command that declared itself local keeps its recorded help: no `--remote`, `--remote-url` or `--server`. */
-  if (exact.remote !== undefined)
+  if (declared !== undefined && 'localOnly' in declared)
     return Command.make(name, { args: parser.args, flags: parser.flags }, values => invoke({ ...input, values, target: { _tag: 'Local' } }))
+  /**
+   * A server-bound command (`remote.url`) does its work on the running server, so it takes the two flags that name one
+   * (`--remote-url`, `--server`) and no `--remote`: that flag places the work a call starts, it never decides where the
+   * call runs, and this command has nowhere else to run it. Its target is always remote.
+   */
+  if (declared !== undefined)
+    return Command.make(name, { args: parser.args, flags: parser.flags, remoteUrl: remoteFlags.remoteUrl, server: remoteFlags.server }, values =>
+      invoke({
+        ...input,
+        values,
+        serverBound: true,
+        target: { _tag: 'Remote', url: Option.getOrUndefined(values.remoteUrl), server: Option.getOrUndefined(values.server) },
+      }),
+    )
   return Command.make(name, { args: parser.args, flags: parser.flags, ...remoteFlags }, values => invoke({ ...input, values, target: targetOf(values) }))
 }
 

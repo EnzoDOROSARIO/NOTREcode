@@ -266,7 +266,7 @@ describe.concurrent('fleet and federation commands', () => {
         const tests = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
-          args: ['tests', 'run', 'a.test.mjs', '--remote', '--url', 'http://127.0.0.1:1'],
+          args: ['tests', 'run', 'a.test.mjs', '--remote', '--remote-url', 'http://127.0.0.1:1'],
         })
         assert.isFalse(tests.success)
         assert.include(tests.failure?.hint ?? '', 'fleet')

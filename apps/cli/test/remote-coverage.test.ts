@@ -73,8 +73,8 @@ const adminWrites = [
   'secrets.remove',
 ] as const
 
-/** Every command that reaches another installation through `--url`, so its help must accept it. */
-const overUrl = commandTable.filter(entry => entry.remote !== undefined && 'via' in entry.remote && entry.remote.via === 'url').map(entry => entry.path)
+/** Every command bound to a server (`remote.url` in its manifest), so its help must accept the server flags. */
+const overServer = commandTable.filter(entry => entry.remote !== undefined && 'via' in entry.remote && entry.remote.via === 'url').map(entry => entry.path)
 
 /** Every hand-written command that takes `--remote` / `--remote-url` like a generated one, so its help must list both. */
 const overRemote = commandTable.filter(entry => entry.remote !== undefined && 'via' in entry.remote && entry.remote.via === 'remote').map(entry => entry.path)
@@ -101,17 +101,20 @@ describe('remote coverage', () => {
   })
 
   live(
-    'a command that reaches a server documents --url, so a script can point it elsewhere',
+    'a server-bound command documents --remote-url and --server, never --url',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        for (const path of overUrl) {
+        assert.isAbove(overServer.length, 0, 'a `remote.url` row exists to check')
+        for (const path of overServer) {
           const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...path.split(' '), '--help'] })
           assert.isTrue(help.success, `${path} --help: ${help.output}`)
-          assert.include(help.output, '--url', `mao ${path} lists --url`)
+          assert.include(help.output, '--remote-url', `mao ${path} lists --remote-url`)
+          assert.include(help.output, '--server', `mao ${path} lists the paired-server alias --server`)
+          assert.notMatch(help.output, /--url\b/u, `mao ${path} names no flag of its own: the server flags are the CLI's`)
         }
       }),
-    // Each --help of a hand-written command boots the core runtime once: 8 commands, over 2 s at load 30.
+    // Each --help of a server-bound command boots the core runtime once: 8 commands, over 2 s at load 30.
     90_000,
   )
 

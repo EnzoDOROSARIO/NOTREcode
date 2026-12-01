@@ -1,16 +1,7 @@
-import { defineCliCommand, failure, Output, Server, type ServerTarget } from '@maocode/cli-plugin'
+import { defineCliCommand, failure, Output, Server } from '@maocode/cli-plugin'
 import { Effect, Schema } from 'effect'
 import { testsRun } from '../contracts.ts'
 import { onFleet } from './fleet.ts'
-
-/** `mao serve` address when it is not `server.host:server.port` (after `mao serve --port 0`). */
-const urlFlag = Schema.optionalKey(
-  Schema.String.annotate({
-    description: '`mao serve` address when it is not server.host:server.port (for example after `mao serve --port 0`).',
-  }),
-)
-
-const targetOf = (flags: { readonly url?: string | undefined }): ServerTarget => (flags.url === undefined ? {} : { url: flags.url })
 
 interface RunOptions {
   /** Test files, relative to the workspace root (or `--workspace`). */
@@ -21,7 +12,6 @@ interface RunOptions {
   readonly remote: boolean
   /** Concurrent test processes on the server when work falls back locally. */
   readonly slots: number
-  readonly target: ServerTarget
 }
 
 /**
@@ -38,7 +28,7 @@ const runTests = (options: RunOptions) =>
       placement: options.remote ? ('remote' as const) : ('auto' as const),
     }
     const input = options.workspace === undefined ? asked : { ...asked, workspace: options.workspace }
-    const result = yield* onFleet(server.invoke(testsRun, input, options.target))
+    const result = yield* onFleet(server.invoke(testsRun, input))
     const ranOn = [...new Set(result.results.map(entry => entry.ranOn))].join(', ')
     yield* out.status(
       `${result.placement.chosen} (${result.placement.reason}): ${result.results.length} file(s) on ${ranOn || 'nothing'}; ${
@@ -63,7 +53,6 @@ export const testsRunCommand = defineCliCommand({
     workspace: Schema.optionalKey(Schema.String.annotate({ description: 'Snapshot root passed to tests.plan/tests.run.' })),
     remote: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Require worker placement instead of letting tests.plan decide.' })),
     slots: Schema.optionalKey(Schema.Int.annotate({ description: 'Concurrent test processes when work falls back to the server.' })),
-    url: urlFlag,
   }),
   run: ({ args, flags }) =>
     runTests({
@@ -71,6 +60,5 @@ export const testsRunCommand = defineCliCommand({
       workspace: flags.workspace,
       remote: flags.remote === true,
       slots: flags.slots ?? 1,
-      target: targetOf(flags),
     }),
 })
