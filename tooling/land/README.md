@@ -86,9 +86,9 @@ diff and files are unchanged (it skips with a line on stderr outside a jj worksp
    `map --check`, `features:check`, `obvious:check`, then the tests. Each is read structurally — a process exit code, or
    vitest's `--reporter=json` report; never a grep over human output. Each gate declares the repo paths it reads
    ([`paths`](./gates.ts)); a gate that declares none reads the whole tree and is therefore invalidated by any move. The
-   test batch is the paths typed on the command line, plus [`alwaysRun`](./gates.ts), plus what
-   `vitest related <changed files>` selects. A file that failed in the batch is rerun alone: it passes alone, it is
-   `FLAKY_UNDER_LOAD` and the land refuses unless `--accept-flaky`; it fails alone, the land is red.
+   test batch is the paths typed on the command line, plus [`alwaysRun`](./gates.ts), plus what the affected gate
+   selects. A file that failed in the batch is rerun alone: it passes alone, it is `FLAKY_UNDER_LOAD` and the land
+   refuses unless `--accept-flaky`; it fails alone, the land is red.
 9. **Push.** Re-read the base first: `jj git fetch` again, and when `main@origin` moved meanwhile, rebase the stack onto
    the new tip and restore the generated files it conflicts on — the same rule step 3 applies. Only the gates whose
    declared paths the intervening commits touched run a second time; the rest keep the result they earned, and the tests
@@ -97,6 +97,30 @@ diff and files are unchanged (it skips with a line on stderr outside a jj worksp
    agreeing. Any mismatch is `PUSH_MISMATCH` (exit 5) with both ids.
 10. **Cleanup.** Only after a verified push: forget the agent workspace and delete its folder, and only when the folder is
     exactly `<repo-parent>/agent-<workspace>`; any doubt leaves it in place with a warning.
+
+### The affected unit gate
+
+The affected gate is computed, not guessed, in a checkout that has a `test:select` script: `runTests` calls the same
+`select` implementation `checks.select` contributes (the recorded map of what each `unit` test file loaded, read against
+the stack from `main@origin`), and runs exactly the files it names. Its receipt says which selector answered:
+
+| Receipt                                                                        | What ran                                                                                                       |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `N file(s) selected by checks.select against <base>`                           | the recorded selection, minus the exact paths the batch already runs                                           |
+| `N file(s) — every unit file, because checks.select chose a full run (<why>)`  | the whole `unit` project: a toolchain file, a path added, deleted or renamed, an input no record names, no map |
+| `N file(s) — every unit file, because checks.select could not answer (<why>)`  | the whole `unit` project, because the selector failed                                                          |
+| `skipped: checks.select selected no unit file this batch does not already run` | nothing: no Vitest child starts at all                                                                         |
+| `N file(s) selected by vitest related`                                         | `vitest related`, kept for checkouts without `test:select` and for `MAOCODE_LAND_SELECT_UNIT=0`                |
+
+Every real `unit` run carries `--experimental.recordDependencies`, so the map the gate selects from is the map its own
+runs write. The plan is read before the batch starts: a batch that ran first would record only the files it touched and
+every other file would read as unrecorded, which is a full run by another name. When `main@origin` moves during the
+gates, the record answers for the base that just moved, so the recheck runs every `unit` file instead of the files the
+move touched. The gate never narrows the `system` or the acceptance suites: those are the remote heavy gate's, and no
+record can carry a file that spawns a process.
+
+`MAOCODE_LAND_SELECT_UNIT=0` is the diagnostic opt-out: it keeps the `vitest related` path on a checkout that has the
+selector, so a lead can compare the two.
 
 ## Files
 
@@ -111,7 +135,9 @@ diff and files are unchanged (it skips with a line on stderr outside a jj worksp
 Tests: `test/land.system.test.ts` runs the pipeline against throwaway colocated jj repos with a local bare Git remote
 (never the real one), proves each refusal, and guards repository pinning (`acts only on the repository it was given`,
 `leaves the workspace the suite runs from untouched`); `test/queue.test.ts` covers the lock; `test/gates.test.ts` covers
-report parsing plus one real vitest run.
+report parsing, the affected gate's plan and one real vitest run; `test/land-select.system.test.ts` runs the affected
+gate against a real scratch jj stack whose green base recorded a real Vitest map — the selection, a cold map, an empty
+selection and a moved base.
 
 ## Not here (yet)
 

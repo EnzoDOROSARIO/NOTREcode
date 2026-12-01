@@ -1,10 +1,14 @@
-import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from 'effect'
+import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Result, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CacheContext } from '../cache/cache.ts'
 import { readTree, type Tree } from '../cache/inputs.ts'
 import { gateTask, openCache, passFor, recordPass } from './cache.ts'
 import { exitCodes } from './jj.ts'
 import type { LandSelection } from './selection.ts'
+// The selector itself, not a second copy of its rules: `checks.select` contributes this same implementation, and the
+// affected gate must answer exactly what the operation answers. Only the selector is imported — the gate's own path rules
+// stay here, so `tooling/land` never depends on the plugin package.
+import { type Selection, select } from '../../plugins/project-checks/src/test-select.ts'
 
 /**
  * The gates a land must clear, each read structurally: a process exit code for typecheck, lint, format, docs, the map,
@@ -479,6 +483,13 @@ interface TestsInput {
   readonly acceptFlaky: boolean
   /** Which projects run here, which tests always run, and where the heavy suites went. */
   readonly selection: LandSelection
+  /** The commits the stack sits between: `base` is the revision the selection reads the stack against. */
+  readonly budgetRange: { readonly base: string; readonly tip: string }
+  /**
+   * A recheck after `main@origin` moved: the record was written on the base that just moved, so every `unit` file runs
+   * again rather than the files the move touched.
+   */
+  readonly recheck?: boolean | undefined
   readonly timeout?: Duration.Input | undefined
 }
 
@@ -487,57 +498,141 @@ interface TestsOutcome {
   readonly flaky: ReadonlyArray<string>
 }
 
+/**
+ * What the affected gate runs, decided before any Vitest child starts: the selector's files, the whole `unit` project,
+ * a `vitest related` guess, or an explicit skip. `why` is the receipt a lead reads.
+ */
+type AffectedPlan =
+  | { readonly kind: 'related'; readonly files: ReadonlyArray<string>; readonly why: string }
+  | { readonly kind: 'selected'; readonly files: ReadonlyArray<string>; readonly why: string }
+  | { readonly kind: 'full'; readonly why: string }
+  | { readonly kind: 'none'; readonly why: string }
+
+/** The one flag every real `unit` run carries: it rewrites the record the affected gate selects from. */
+const recordDependencies = '--experimental.recordDependencies'
+
 const testArgs = (input: {
-  readonly label: string
+  readonly mode: 'related' | 'run'
   readonly files: ReadonlyArray<string>
   readonly projects: ReadonlyArray<string>
   readonly extra: ReadonlyArray<string>
 }) => {
   const filters = input.projects.flatMap(project => ['--project', project])
-  return input.label === 'related'
-    ? ['related', ...input.files, '--run', ...filters, '--passWithNoTests', ...input.extra]
-    : ['run', ...input.files, ...filters, ...input.extra]
+  return input.mode === 'related'
+    ? ['related', ...input.files, '--run', ...filters, '--passWithNoTests', ...input.extra, recordDependencies]
+    : ['run', ...input.files, ...filters, ...input.extra, recordDependencies]
 }
 
 /**
- * The batch the lead asked for, plus the always-run tests and the tests `vitest related` selects for what the stack
- * touched. A failing file is rerun alone: it passes alone, it is `FLAKY_UNDER_LOAD` and, unless accepted, the land
- * refuses; it fails alone, the land is red.
+ * What the affected gate covers, from the answer `checks.select` gave: its files minus the ones the batch already runs
+ * (an exact path match — the batch names a path the lead typed, the selector names one relative to the checkout, and
+ * deciding that `./x` and `x` are the same file is not this gate's call), every `unit` file when it answered `Full`, and
+ * an explicit skip when nothing is left. `why` is the receipt: it says which selector answered and what made its answer
+ * unusable, in the lead's words.
+ */
+const affectedPlan = (input: { readonly selection: Selection; readonly alreadyRunning: ReadonlyArray<string>; readonly base: string }): AffectedPlan => {
+  if (input.selection._tag === 'Full') {
+    const named = input.selection.paths
+    const paths = named.length === 0 ? '' : `: ${named.slice(0, 3).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''}`
+    return { kind: 'full', why: `— every unit file, because checks.select chose a full run (${input.selection.reason})${paths}` }
+  }
+  const running = new Set(input.alreadyRunning)
+  const files = input.selection.files.filter(file => !running.has(file))
+  if (files.length === 0) return { kind: 'none', why: 'checks.select selected no unit file this batch does not already run' }
+  return { kind: 'selected', files, why: `selected by checks.select against ${input.base}` }
+}
+
+/** `MAOCODE_LAND_SELECT_UNIT=0`: the diagnostic opt-out, for comparing this gate with the `vitest related` one. */
+const selectionOptedOut = (env: Record<string, string | undefined> | undefined) => env?.['MAOCODE_LAND_SELECT_UNIT'] === '0'
+
+/**
+ * Whether this checkout has a selector at all: the `test:select` script is what makes a checkout a maocode one, so a
+ * fixture, a bench repository or any other checkout keeps `vitest related` instead of failing on a tool it does not have.
+ */
+const hasSelector = (cwd: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const file = path.join(cwd, 'package.json')
+    if (!(yield* fs.exists(file))) return false
+    const manifest = yield* Schema.decodeUnknownEffect(
+      Schema.fromJsonString(Schema.Struct({ scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })),
+    )(yield* fs.readFileString(file))
+    return manifest.scripts?.['test:select'] !== undefined
+  }).pipe(Effect.orElseSucceed(() => false))
+
+/**
+ * The affected gate's plan. Three rules, in the order a lead needs them: a base that moved under the gates invalidates
+ * every record the selection was read from, so the recheck runs every `unit` file; a checkout without `test:select` (or
+ * with `MAOCODE_LAND_SELECT_UNIT=0`) keeps `vitest related`; otherwise the recorded selection answers, and a refusal no
+ * record can carry — a toolchain file, an added, deleted or renamed path, no record at all, a selector that cannot read
+ * the checkout — runs every `unit` file and says why.
+ */
+const planFor = (input: TestsInput): Effect.Effect<AffectedPlan, never, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    if (input.recheck === true) return { kind: 'full', why: '— every unit file, because the base moved under the recorded map' } satisfies AffectedPlan
+    if (selectionOptedOut(input.env) || !(yield* hasSelector(input.cwd)))
+      return { kind: 'related', files: input.changedFiles, why: 'selected by vitest related' } satisfies AffectedPlan
+    const answer = yield* Effect.result(select({ directory: input.cwd, base: input.budgetRange.base }))
+    if (Result.isFailure(answer))
+      return { kind: 'full', why: `— every unit file, because checks.select could not answer (${answer.failure.message})` } satisfies AffectedPlan
+    return affectedPlan({
+      selection: answer.success.selection,
+      alreadyRunning: [...input.files, ...input.selection.alwaysRun],
+      base: answer.success.base.slice(0, 12),
+    })
+  })
+
+/**
+ * The batch the lead asked for, plus the always-run tests, plus what the affected gate selects for what the stack
+ * touched: `checks.select`'s recorded files where the checkout has a selector, `vitest related` where it does not. A
+ * failing file is rerun alone: it passes alone, it is `FLAKY_UNDER_LOAD` and, unless accepted, the land refuses; it fails
+ * alone, the land is red. No arm here narrows the `system` or the acceptance suites: those are the heavy gate's.
  */
 const runTests = (input: TestsInput) =>
   Effect.gen(function* () {
     const timeout = input.timeout ?? '3600 seconds'
+    // The plan is read before any child runs: every run below carries `--experimental.recordDependencies`, so a batch that
+    // ran first would rewrite the record with the few files it touched and every other file would read as unrecorded.
+    const plan = input.changedFiles.length === 0 && input.recheck !== true ? undefined : yield* planFor(input)
     const batch = yield* runVitest({
       cwd: input.cwd,
       env: input.env,
       label: input.files.length > 0 ? `lead paths (${input.files.length})` : 'batch',
-      args: testArgs({ label: 'batch', files: [...input.files, ...input.selection.alwaysRun], projects: input.selection.projects, extra: [] }),
+      args: testArgs({ mode: 'run', files: [...input.files, ...input.selection.alwaysRun], projects: input.selection.projects, extra: [] }),
       timeout,
     })
-    const affected =
-      input.changedFiles.length === 0
+    const selected =
+      plan === undefined || plan.kind === 'none'
         ? undefined
         : yield* runVitest({
             cwd: input.cwd,
             env: input.env,
-            label: 'related',
-            args: testArgs({ label: 'related', files: input.changedFiles, projects: input.selection.projects, extra: [] }),
+            label: plan.kind === 'related' ? 'related' : 'selection',
+            args: testArgs({
+              mode: plan.kind === 'related' ? 'related' : 'run',
+              files: plan.kind === 'full' ? [] : plan.files,
+              projects: input.selection.projects,
+              extra: [],
+            }),
             timeout,
           })
     const failed = [
-      ...new Set([...batch.failedFiles.map(file => relativeTo(input.cwd, file)), ...(affected?.failedFiles ?? []).map(file => relativeTo(input.cwd, file))]),
+      ...new Set([...batch.failedFiles.map(file => relativeTo(input.cwd, file)), ...(selected?.failedFiles ?? []).map(file => relativeTo(input.cwd, file))]),
     ]
     const outcomes: Array<GateOutcome> = [
       { name: 'tests', ok: batch.failedFiles.length === 0, millis: batch.millis, detail: describeReport(batch.report) },
-      ...(affected === undefined
+      ...(plan === undefined
         ? []
         : [
-            {
-              name: 'affected',
-              ok: affected.failedFiles.length === 0,
-              millis: affected.millis,
-              detail: `${describeReport(affected.report)}, ${affected.report.testResults.length} file(s) selected by vitest related`,
-            } satisfies GateOutcome,
+            plan.kind === 'none' || selected === undefined
+              ? ({ name: 'affected', ok: true, millis: 0, detail: `skipped: ${plan.why}` } satisfies GateOutcome)
+              : ({
+                  name: 'affected',
+                  ok: selected.failedFiles.length === 0,
+                  millis: selected.millis,
+                  detail: `${describeReport(selected.report)}, ${selected.report.testResults.length} file(s) ${plan.why}`,
+                } satisfies GateOutcome),
           ]),
     ]
     if (failed.length === 0) return { outcomes, flaky: [] } satisfies TestsOutcome
@@ -549,7 +644,7 @@ const runTests = (input: TestsInput) =>
             cwd: input.cwd,
             env: input.env,
             label: `rerun ${file}`,
-            args: testArgs({ label: 'batch', files: [file], projects: input.selection.projects, extra: [] }),
+            args: testArgs({ mode: 'run', files: [file], projects: input.selection.projects, extra: [] }),
             timeout,
           }),
           rerun => {
@@ -578,7 +673,6 @@ const runTests = (input: TestsInput) =>
   })
 
 interface GatesInput extends TestsInput {
-  readonly budgetRange: { readonly base: string; readonly tip: string }
   readonly regen: boolean
   /** `false` forces every gate to run; absent reads `--no-cache` off the land's own command line. */
   readonly cache?: boolean | undefined
@@ -685,7 +779,7 @@ const runAgain = (input: GatesInput & { readonly previous: ReadonlyArray<GateOut
       const outcome = byName.get(gate.name)
       return outcome === undefined ? [] : [outcome]
     })
-    const tests = yield* runTests({ ...input, changedFiles: [...new Set([...input.changedFiles, ...input.movedPaths])] })
+    const tests = yield* runTests({ ...input, changedFiles: [...new Set([...input.changedFiles, ...input.movedPaths])], recheck: true })
     return { outcomes: [...merged, ...tests.outcomes], flaky: tests.flaky } satisfies GatesOutcome
   })
 
@@ -700,6 +794,7 @@ export const Gates = {
   runVitest,
   classifyReruns,
   runTests,
+  affectedPlan,
   runAll,
   runAgain,
   runGate,
