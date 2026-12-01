@@ -68,6 +68,47 @@ const lineWithCacheRead = (line: string): string => {
   return rewritten === undefined ? line : `${line.startsWith('data:') ? 'data: ' : ''}${JSON.stringify(rewritten)}`
 }
 
+/** The body a wrong-endpoint answer is replaced with: what the caller can act on, never the page that arrived. */
+const notHtmlBody = JSON.stringify({ error: { message: 'Expected JSON or SSE, not HTML', type: 'invalid_request_error' } })
+
+/**
+ * A 2xx page instead of an answer. An edge gateway in front of the API answers a challenge with HTML and status 200, so
+ * the SDK would read the page as a stream that happens to carry nothing: an empty answer, billed as a call. The status
+ * is corrected here, at the adapter, so the provider's own error classification does the rest.
+ *
+ * Two cases, two corrections: a branded challenge page (`server: cloudflare` with a `cf-ray`, which the vendor always
+ * sends together) is an upstream failure the same request may retry, so it becomes a 502; any other page means the
+ * account's `baseUrl` is not a chat-completions endpoint, so it becomes a 400 the SDK reports as an invalid request.
+ * The page itself is never parsed, logged or forwarded: only `retry-after` survives the correction.
+ */
+const statusForHtml = (response: HttpClientResponse.HttpClientResponse, headers: Readonly<Record<string, string>>): Response | undefined => {
+  if (response.status < 200 || response.status >= 300) return undefined
+  if (!(headers['content-type'] ?? '').trim().toLowerCase().startsWith('text/html')) return undefined
+  const branded = (headers['server'] ?? '').trim().toLowerCase() === 'cloudflare' && (headers['cf-ray'] ?? '').trim() !== ''
+  if (!branded) return new Response(notHtmlBody, { status: 400, headers: { 'content-type': 'application/json' } })
+  const retryAfter = headers['retry-after']
+  return new Response(null, retryAfter === undefined ? { status: 502 } : { status: 502, headers: { 'retry-after': retryAfter } })
+}
+
+/** Releases the body of a response whose content is discarded, so the connection is not held open by an unread page. */
+const cancelBody = (response: HttpClientResponse.HttpClientResponse): Effect.Effect<void> => {
+  const web = HttpClientResponse.toWeb(response)
+  if (Option.isNone(web)) return Effect.void
+  const body = web.value.body
+  if (body === null) return Effect.void
+  return Effect.catchCause(
+    Effect.promise(() => body.cancel()),
+    () => Effect.void,
+  )
+}
+
+/** `response`, unless it is a 2xx page: then the corrected status with an empty or invented body, and no page on it. */
+const withoutHtml = (response: HttpClientResponse.HttpClientResponse): Effect.Effect<HttpClientResponse.HttpClientResponse> => {
+  const corrected = statusForHtml(response, response.headers)
+  if (corrected === undefined) return Effect.succeed(response)
+  return Effect.as(cancelBody(response), HttpClientResponse.fromWeb(response.request, corrected))
+}
+
 /**
  * The same response with that rewrite applied to its body and every other byte as the server sent it. Backends that
  * hand over no Web body keep the original response: only a fetch-backed client can be rewritten this way.
@@ -107,9 +148,10 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
           apiKey: call.apiKey,
           apiUrl: call.account?.baseUrl ?? options.baseUrl,
           transformClient: (inner: HttpClient.HttpClient) =>
-            HttpClient.transformResponse(
-              headers === undefined ? inner : HttpClient.mapRequest(inner, HttpClientRequest.setHeaders(headers)),
-              Effect.map(withCacheRead),
+            // The transformation receives the response effect, not the response: `flatMap` is what sees the status and
+            // the headers of the answer before `withCacheRead` rewrites a body that carries a model answer.
+            HttpClient.transformResponse(headers === undefined ? inner : HttpClient.mapRequest(inner, HttpClientRequest.setHeaders(headers)), responses =>
+              Effect.flatMap(responses, response => Effect.map(withoutHtml(response), withCacheRead)),
             ),
         })
         return yield* OpenAiLanguageModel.make({
