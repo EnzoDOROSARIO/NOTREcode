@@ -33,6 +33,13 @@ export const WebServer = Schema.Struct({
 })
 export type WebServer = typeof WebServer.Type
 
+/**
+ * Whether two stored addresses name one server: `http://box:7397/` and `http://box:7397` differ only by the slash a
+ * person's paste keeps or drops, so `--server` and `--url` resolve either spelling. Nothing else is normalised: two
+ * pairings onto one server stay two entries, with their own names and their own tokens.
+ */
+export const sameAddress = (left: string, right: string) => left.replace(/\/+$/u, '') === right.replace(/\/+$/u, '')
+
 /** The setting `mao servers` writes and `--server` reads: the same entries `web.servers` lists and `web.open` signs into. */
 export const serversConfigKey = 'web-app.servers'
 

@@ -3,6 +3,7 @@
    contributed runtime and the tests import by name, both from the booted runtime and from the thin path's dynamic import. */
 import { type AnyOperation, type OperationDef, type StreamKind, type UnaryKind, WireError } from '@maocode/kernel'
 import { layerEnvSecrets, type MaocodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime'
+import { sameAddress } from '@maocode/runtime-contracts/servers'
 import type { Connection } from '@maocode/sdk/client'
 import { ClientInfo } from '@maocode/transport'
 import { Config, Effect, type FileSystem, Option, type Path, Redacted, Schema, Stream } from 'effect'
@@ -12,7 +13,7 @@ import { Socket } from 'effect/socket'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
-import { sameAddress, serversOf } from './servers-config.ts'
+import { serversOf } from './servers-config.ts'
 import { version } from './version.ts'
 
 /** Where a local CLI command reaches the installation's running `mao serve`, and the token it authenticates with. */

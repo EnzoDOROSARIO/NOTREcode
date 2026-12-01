@@ -1,7 +1,7 @@
 import { type CallerShape, type CliFailure, Caller, CliSettings, Confirm, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
-import { ServerList, serversConfigKey, WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
+import { ServerList, sameAddress, serversConfigKey, WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 
@@ -184,6 +184,23 @@ const add = (options: {
     )
   })
 
+/**
+ * The addresses two or more names resolve to, each with the names sorted: a server paired twice (the same address pasted
+ * with and without its trailing slash) stays two entries — the two may hold different permissions — so the read says
+ * which flag chooses between them instead of picking one. JSON is unchanged: this is what a person reads, not a field.
+ */
+const sharedAddresses = (servers: ReadonlyArray<WebServer>): ReadonlyArray<{ readonly address: string; readonly names: ReadonlyArray<string> }> => {
+  const groups: Array<{ address: string; names: Array<string> }> = []
+  for (const entry of servers) {
+    const group = groups.find(candidate => sameAddress(candidate.address, entry.url))
+    if (group === undefined) groups.push({ address: entry.url, names: [entry.name] })
+    else group.names.push(entry.name)
+  }
+  return groups
+    .filter(group => group.names.length > 1)
+    .map(group => ({ address: group.address.replace(/\/+$/u, ''), names: [...group.names].sort((left, right) => left.localeCompare(right)) }))
+}
+
 const list = () =>
   Effect.gen(function* () {
     const caller = yield* Caller
@@ -206,6 +223,12 @@ const list = () =>
                 { width: widthOf(yield* CliSettings) },
               )
         yield* Effect.forEach(lines, line => out.line(line), { discard: true })
+        // After the rows: a name is chosen with `--server`, and neither name nor its token changes here.
+        yield* Effect.forEach(
+          sharedAddresses(servers),
+          shared => out.status(`warning: ${shared.address} is paired as ${shared.names.join(', ')}; use --server <name> to choose.`),
+          { discard: true },
+        )
       }),
     )
   })

@@ -1,6 +1,7 @@
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { titleProcess } from '@maocode/host'
 import { loadInstallation, localInvocation, runtimePaths, Secrets } from '@maocode/runtime'
+import { sameAddress } from '@maocode/runtime-contracts/servers'
 import { hotSource, kernelConnection, mouseEnabled, parseArguments, processInput, runTui, usage, type HotCandidate } from '@maocode/tui'
 import type { Connection } from '@maocode/sdk/client'
 import { Config, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
@@ -9,7 +10,7 @@ import { cliErrors } from '../errors.ts'
 import { longLived } from '../long-lived.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
-import { sameAddress, serversOf } from '../servers-config.ts'
+import { serversOf } from '../servers-config.ts'
 
 export interface TuiOptions {
   readonly url: string | undefined
