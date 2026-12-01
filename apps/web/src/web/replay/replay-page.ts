@@ -139,7 +139,7 @@ const styles = {
     fontSize: 'sm',
     cursor: 'pointer',
   }),
-  seek: css.class({ flex: 1, minWidth: '8rem', accentColor: 'accent' }),
+  seek: css.class({ flex: 1, minWidth: '8rem', accentColor: 'accent', phone: { flexBasis: '100%' } }),
   frame: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'sm', whiteSpace: 'nowrap' }),
   body: css.class({ flex: 1, display: 'flex', flexDirection: 'column', paddingInline: 1.5, phone: { paddingInline: 0 }, paddingBlock: 1, minHeight: 0 }),
 }
@@ -218,7 +218,14 @@ export const ReplayPageNoDeps = ReplayDef.make({
               .class(styles.button)
               .children('Next'),
             h.input
-              .attrs({ type: 'range', id: 'replay-seek', min: '0', max: String(Math.max(total - 1, 0)), 'aria-label': 'Waypoint' })
+              .attrs({
+                type: 'range',
+                id: 'replay-seek',
+                min: '0',
+                max: String(Math.max(total - 1, 0)),
+                'aria-label': 'Waypoint',
+                'aria-valuetext': `${model.index + 1} of ${total}${waypoint === undefined ? '' : `, ${waypoint.tag}`}`,
+              })
               .class(styles.seek)
               .value(String(model.index))
               .on('input', ({ value }) => ReplayMessage.Sought({ index: Number.parseInt(value, 10) })),
