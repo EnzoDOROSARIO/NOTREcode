@@ -146,11 +146,14 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
       }
     })
 
-    /** The next unary answer: a result or a failure, stepping only over the items of streams still running. */
+    /**
+     * The next unary answer: a result or a failure, stepping only over the deliveries (items, ends, cancels) of streams
+     * still running.
+     */
     const nextUnaryRecord = Effect.gen(function* () {
       for (;;) {
         const record = yield* next
-        if (record === undefined || record.kind !== 'item') return record
+        if (record === undefined || !isStreamDelivery(record)) return record
       }
     })
 
