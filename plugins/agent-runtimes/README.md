@@ -1,12 +1,13 @@
 # @maocode/agent-runtimes
 
 Drive an external agent CLI as a maocode runtime: the same thread, the same isolated workspace, the same durable run
-and the same interrupt. Claude Code and OpenAI Codex are built in; the spawn/parse core is generic over a CLI protocol
-([plans/09-decisions.md](../../plans/09-decisions.md) "Agent runtimes", [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G15).
+and the same interrupt. Claude Code, OpenAI Codex, OpenCode, Copilot, Vibe and pi are built in; the spawn/parse core is
+generic over a CLI protocol ([plans/09-decisions.md](../../plans/09-decisions.md) "Agent runtimes",
+[plans/11-feature-gap.md](../../plans/11-feature-gap.md) G15).
 
 The contract lives in [`@maocode/agent-runtime-contracts`](../../packages/agent-runtime-contracts/README.md): the operations, the
-option Schemas, the turn and event types and the `ExternalProtocol` port. This package is the five protocol adapters (Claude
-Code, Codex, OpenCode, Copilot, Vibe) and the runtime that drives them, so a team with its own CLI imports the contract and
+option Schemas, the turn and event types and the `ExternalProtocol` port. This package is the six protocol adapters (Claude
+Code, Codex, OpenCode, Copilot, Vibe, pi) and the runtime that drives them, so a team with its own CLI imports the contract and
 registers a protocol instead of forking this package: its protocol joins the `Protocols` layer, its runtime names the id,
 and the turns then run like any other — `test/third-party.protocol.test.ts` proves it with a CLI this repository does not
 ship.
@@ -21,10 +22,11 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `claudeCodeRuntime(options?)`                                                                                                                                         | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                         |
 | `codexRuntime(options?)`                                                                                                                                              | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                    |
+| `piRuntime(options?)`                                                                                                                                                 | Plugin: `agent.run` for agent id `pi` through `pi --mode json` (+ `--session`); a thread that is not full-access gets only pi's read-only tools (`--tools read,grep,find,ls`).                       |
 | `externalAgentPlugin(definition, { protocols? })`                                                                                                                     | The generic runtime: any agent id, a protocol id it resolves, its own binary and extra args. The protocols it may name are the `Protocols` layer's; `protocols` adds to them for this runtime alone. |
-| `protocolsLayer`, `withProtocols(extra)`                                                                                                                              | The layer a provider supplies its protocol through, `withProtocols([mine])` on top of the five; a boot that provides none still resolves the five.                                                   |
+| `protocolsLayer`, `withProtocols(extra)`                                                                                                                              | The layer a provider supplies its protocol through, `withProtocols([mine])` on top of the six; a boot that provides none still resolves the six.                                                     |
 | `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                                               | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                                |
-| `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `vibeProtocol`, `builtinProtocols`                                                      | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                             |
+| `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `piProtocol`, `vibeProtocol`, `builtinProtocols`                                        | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                             |
 | `externalTurnKind`, `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output.   |
 
 ### Operations it defines or extends
