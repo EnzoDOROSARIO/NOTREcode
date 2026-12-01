@@ -117,15 +117,19 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
 
     if (options.workspace) {
       // A runtime this command did not boot (the one that wrote the command manifest, or the REPL's) has no auto-workspace
-      // contribution, so a new thread may arrive without one: create it here instead of failing a workspace the user asked for.
+      // contribution, so a new thread may arrive without one: create it here instead of failing a workspace the user asked
+      // for. It lands in the project the thread records — the server's own on a remote turn, so a remote `--workspace`
+      // never touches this machine's copy.
       const fetched = calls.invoke(workspacesGet, { thread: threadId })
       const workspace = yield* (
-        options.thread === 'new' ? fetched.pipe(Effect.catch(() => calls.invoke(workspacesCreate, { thread: threadId, project }))) : fetched
+        options.thread === 'new'
+          ? fetched.pipe(Effect.catch(() => calls.invoke(workspacesCreate, { thread: threadId, project: threadProject ?? project })))
+          : fetched
       ).pipe(
         Effect.catch(() =>
           cliErrors.failure(
             `thread ${threadId} was created without a JJ workspace`,
-            'Enable the workspace built-in (plugins.builtin.workspace) or create one with `mao ops run workspaces.create`. The thread itself exists and is usable.',
+            `Enable the workspace built-in (plugins.builtin.workspace) or create one with \`mao workspaces create ${threadId}\`. The thread itself exists and is usable.`,
           ),
         ),
       )
@@ -187,22 +191,17 @@ const remoteChat = (options: ChatOptions & { readonly target: Extract<RemoteTarg
 
 /** One turn: post the message, run the native loop, stream its text to stdout and its progress to stderr. */
 export const runChat = (options: ChatOptions) => {
-  if (options.workspace && options.thread !== 'new')
+  if (options.workspace && options.thread !== 'new') {
+    // A named server is the flag this client already holds; `--remote-url` and `--remote` name their own target.
+    const there = options.target._tag === 'Remote' && options.target.server !== undefined ? ` --server ${options.target.server}` : ''
     return Effect.fail(
       cliErrors.failure(
         '--workspace creates a workspace together with a new thread',
-        'Run `mao chat new "<text>" --workspace`, or create the workspace explicitly with `mao ops run workspaces.create` from another shell.',
+        `Run \`mao chat new "<text>" --workspace${there}\`, or create the workspace explicitly with \`mao workspaces create ${options.thread}${there}\` from another shell.`,
         'invalid_value',
       ),
     )
-  if (options.workspace && options.target._tag === 'Remote')
-    return Effect.fail(
-      cliErrors.failure(
-        '--workspace creates the workspace on the machine that runs the turn',
-        'Run the chat on the server (drop --remote/--server) to create one, or create it there with `mao ops run workspaces.create --server <name>`.',
-        'invalid_value',
-      ),
-    )
+  }
   if (options.target._tag === 'Remote') return remoteChat({ ...options, target: options.target })
   return withCliRuntime(
     ({ kernel, project }) => chatTurn(options, callerOf(kernel), project, project),

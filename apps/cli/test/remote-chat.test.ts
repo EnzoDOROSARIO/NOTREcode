@@ -1,11 +1,44 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { runCliIn, scratch, type Scratch, type CliStream, startCli } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+
+/** Runs `jj` in a directory; the child inherits PATH so the test uses the installed `jj`. */
+const jj = (args: ReadonlyArray<string>, cwd: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* spawner.spawn(ChildProcess.make('jj', [...args], { cwd, env: jjEnvironment, extendEnv: true }))
+        const [stdout, stderr, exitCode] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+          { concurrency: 'unbounded' },
+        )
+        if (exitCode !== 0) return yield* Effect.fail(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+        return stdout
+      }),
+    )
+  })
+
+/** A real JJ repository with a `main` bookmark on its base revision and an empty working copy on top: what a workspace
+ * create branches from. The server's project has to be one for `--workspace` to mean anything there. */
+const initRepo = (root: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(root, { recursive: true })
+    yield* jj(['git', 'init'], root)
+    yield* fs.writeFileString(path.join(root, 'notes.txt'), 'hello world\n')
+    yield* jj(['describe', '-m', 'base'], root)
+    yield* jj(['bookmark', 'create', 'main', '-r', '@'], root)
+    yield* jj(['new'], root)
+  })
 
 const tokenValue = 'server-token'
 const env = { MAOCODE_SECRET_ME: tokenValue }
@@ -38,7 +71,10 @@ const serverHome = (script: string, extraTokens: ReadonlyArray<typeof beaTokenEn
         {
           server: {
             tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }, ...extraTokens],
-            expose: ['@default', 'agent.run', 'agent.events'],
+            // Both workspace operations are outside `@default` (`workspaces.create` is `@admin`, `workspaces.get` is
+            // `@ui`), so a paired client cannot call them unless this server serves them too: `--workspace` on a remote
+            // turn needs the server's own `server.expose` to name them (G9).
+            expose: ['@default', 'agent.run', 'agent.events', 'workspaces.create', 'workspaces.get'],
           },
         },
         null,
@@ -142,16 +178,38 @@ describe('mao chat --remote-url / --server: the turn runs on the server, not her
   )
 
   live(
-    '--workspace refuses a remote turn instead of silently creating nothing',
+    '--workspace creates the workspace on the server, in the server project',
     () =>
       Effect.gen(function* () {
+        const server = yield* serverHome(JSON.stringify([{ text: ['Remote answer one.'] }]))
         const client = yield* clientHome
-        const result = yield* mao(client, ['chat', 'new', 'workspace please', '--server', 'nope', '--workspace'])
-        assert.isFalse(result.success)
-        assert.include(result.failure?.message ?? '', '--workspace creates the workspace on the machine that runs the turn')
+        yield* initRepo(server.dirs.project)
+        const remote = yield* startCli({ home: server.dirs.home, project: server.dirs.project, args: ['serve', '--port', '0'], env: server.env })
+        const url = yield* remote.nextLine
+        yield* Effect.addFinalizer(() => remote.stop)
+        yield* pair(client, server.dirs, url)
+
+        const created = yield* mao(client, ['chat', 'new', 'workspace please', '--server', 'vps', '--workspace', '--yes'], server.env)
+        assert.isTrue(created.success, `${created.failure?.message ?? ''}\n${created.failure?.hint ?? ''}\n${created.output}`)
+        assert.include(created.stdout, 'Remote answer one.', created.output)
+        const printed = /^workspace (.+)$/mu.exec(created.stderr)?.[1]
+        assert.isDefined(printed, `the status line names the workspace: ${created.output}`)
+        const workspacePath = printed ?? ''
+        // The server owns the project, so the workspace sits beside it — never beside this machine's project.
+        assert.isFalse(workspacePath.startsWith(client.project), `not this machine's project: ${workspacePath}`)
+        assert.isTrue(workspacePath.startsWith(server.dirs.root), `beside the server's own project: ${workspacePath}`)
+
+        const listed = yield* mao(client, ['threads', 'list', '--server', 'vps', '--json'], server.env)
+        assert.isTrue(listed.success, listed.output)
+        const thread = Schema.decodeUnknownSync(ThreadList)(listed.stdout).threads.find(entry => entry.title === 'workspace please')
+        assert.isDefined(thread, 'the remote turn created the thread')
+        const answered = yield* mao(client, ['workspaces', 'get', thread?.id ?? '', '--server', 'vps'], server.env)
+        assert.isTrue(answered.success, `${answered.failure?.message ?? ''}\n${answered.failure?.hint ?? ''}\n${answered.output}`)
+        assert.strictEqual(answered.stdout.trim(), workspacePath, 'and the server records that same workspace for the thread')
       }),
-    // One CLI boot: the refusal happens before any runtime call.
-    60_000,
+    // One serve (full CLI profile, SQLite, every capability), a pair, `jj git init` on the server project and one remote
+    // turn that creates a workspace there.
+    180_000,
   )
 })
 
