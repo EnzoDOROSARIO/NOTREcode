@@ -3,7 +3,7 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { Config, Console, Effect, Layer, Option, Path } from 'effect'
+import { Config, Console, Effect, Layer, Option, Path, Ref, Schedule } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import type { CleanupReport } from './move-cleanup.ts'
 import type { CoordinatorMessage } from './protocol.ts'
@@ -59,37 +59,84 @@ const reportLine = (report: CleanupReport) =>
         ].join(' '),
       )
 
-/** The worker daemon behind `mao worker join`: dial out, enroll, then serve until the connection closes. */
+/**
+ * The worker daemon behind `mao worker join`: dial out, enroll, serve until the connection ends, then come back with the
+ * rejoin token the `Welcome` handed out — a worker whose coordinator restarted, whose lease expired or whose generation
+ * was swapped must not need a person to issue another enrollment token. The first attempt is the exception: a wrong URL
+ * or a stale token is one fast error, not a loop.
+ */
 export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = {}) =>
   Effect.gen(function* () {
     const home = input.home ?? (yield* homeFor(input.workerId))
-    yield* Effect.scoped(
-      runWorker({
-        url: input.url,
-        token: input.token,
-        workerId: input.workerId,
-        homeDirectory: home,
-        slots: input.slots,
-        tools: input.tools,
-        labels: input.labels,
-        execPath: input.execPath,
-        cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
-        keepRunDirectories: input.keepRunDirectories ?? false,
-        keepAwake: input.keepAwake ?? true,
-        ...(options.onJoined === undefined ? {} : { onJoined: options.onJoined }),
-        ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
-        onReconcile: options.onReconcile ?? reportLine,
+    const report = options.onStatus ?? ((line: string) => Console.error(line))
+    /** The rejoin token the last `Welcome` handed out; a coordinator from before reconnection hands out none. */
+    const rejoinToken = yield* Ref.make(Option.none<string>())
+    const attempt = (presented: string, rejoining: boolean) =>
+      Effect.gen(function* () {
+        return yield* Effect.scoped(
+          runWorker({
+            url: input.url,
+            token: presented,
+            workerId: input.workerId,
+            homeDirectory: home,
+            slots: input.slots,
+            tools: input.tools,
+            labels: input.labels,
+            execPath: input.execPath,
+            cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
+            keepRunDirectories: input.keepRunDirectories ?? false,
+            keepAwake: input.keepAwake ?? true,
+            onWelcome: welcome => (welcome.rejoinToken === undefined ? Effect.void : Ref.set(rejoinToken, Option.some(welcome.rejoinToken))),
+            onJoined: Effect.gen(function* () {
+              if (rejoining) yield* report(`fleet worker ${input.workerId}: rejoined ${input.url}`)
+              if (options.onJoined !== undefined) yield* options.onJoined
+            }),
+            ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
+            onReconcile: options.onReconcile ?? reportLine,
+          }),
+        )
+      })
+    const lost = `fleet worker ${input.workerId}: lost the coordinator at ${input.url}; reconnecting`
+    yield* attempt(input.token, false)
+    // A coordinator that handed out no rejoin token cannot take this worker back: it ends with its session, as before.
+    if (Option.isNone(yield* Ref.get(rejoinToken))) return
+    /*
+     * A session that ended is a connection that ended: the worker serves again on a new one, one step of the schedule
+     * later. An attempt that found nothing listening costs one step and no line; a refused enrollment stops here,
+     * because retrying a token this coordinator never issued would loop forever with nothing to show for it.
+     */
+    yield* report(lost)
+    yield* Effect.repeat(
+      Effect.gen(function* () {
+        const ended = yield* attempt(
+          Option.getOrElse(yield* Ref.get(rejoinToken), () => input.token),
+          true,
+        ).pipe(Effect.match({ onSuccess: () => undefined, onFailure: error => error }))
+        if (ended === undefined) return yield* report(lost)
+        if (ended._tag === 'CoordinatorUnreachable') return
+        return yield* ended
       }),
+      options.reconnect ?? defaultReconnect,
     )
   })
 
+/**
+ * The default pace of a rejoin: half a second doubling, no longer than one attempt per 30 s, jittered so a fleet whose
+ * coordinator restarted does not come back in lockstep.
+ */
+const defaultReconnect = Schedule.min([Schedule.exponential('500 millis'), Schedule.spaced('30 seconds')]).pipe(Schedule.jittered)
+
 export interface JoinWorkerOptions {
-  /** Runs once the coordinator accepted this worker: a ready signal for a parent process. */
+  /** Runs once the coordinator accepted this worker: a ready signal for a parent process, once per join. */
   readonly onJoined?: Effect.Effect<void> | undefined
   /** Observes each coordinator frame, for status lines and readiness signals. */
   readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
   /** Replaces the line a person gets when an earlier epoch's resources could not be reaped; a test observes it here. */
   readonly onReconcile?: ((report: CleanupReport) => Effect.Effect<void>) | undefined
+  /** Receives the line that says the connection ended and the one that says it came back; default: stderr. */
+  readonly onStatus?: ((line: string) => Effect.Effect<void>) | undefined
+  /** How long to wait before each rejoin attempt. Default: 500 ms doubling, jittered, at most one attempt per 30 s. */
+  readonly reconnect?: Schedule.Schedule<unknown> | undefined
 }
 
 const splitList = (value: string) =>

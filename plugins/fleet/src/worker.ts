@@ -34,6 +34,31 @@ export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError'
   ),
 }) {}
 
+/**
+ * The coordinator is not answering: the connection ended before it greeted this worker, or the URL it was told carries
+ * nothing. The session is gone, not this machine's environment, so `mao worker join` reconnects on it.
+ */
+export class CoordinatorUnreachable extends Schema.TaggedError<CoordinatorUnreachable>()('CoordinatorUnreachable', {
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Start the coordinator again (mao serve), then run mao worker join with the URL it prints.')),
+  ),
+}) {}
+
+/**
+ * The coordinator refused the token this worker presented: an enrollment token is spent by its first join, so coming
+ * back takes the fresh one `mao fleet enroll --worker-id <id>` issues.
+ */
+export class EnrollmentDenied extends Schema.TaggedError<EnrollmentDenied>()('EnrollmentDenied', {
+  reason: Schema.String,
+  hint: Schema.String,
+}) {
+  /** The coordinator's reason, read as the sentence a log line or a caller prints. */
+  override get message(): string {
+    return `enrollment denied: ${this.reason}`
+  }
+}
+
 export interface WorkerOptions {
   readonly url: string
   readonly token: string
@@ -49,6 +74,11 @@ export interface WorkerOptions {
   readonly execPath?: string | undefined
   /** Runs once the coordinator accepted the worker: a caller's ready signal (`mao worker join` prints it). */
   readonly onJoined?: Effect.Effect<void> | undefined
+  /**
+   * Receives the `Welcome` that opened this session, before any frame is served: `mao worker join` keeps the rejoin
+   * token in it, so a connection that ends can be opened again without a person issuing a new enrollment token.
+   */
+  readonly onWelcome?: ((welcome: Extract<CoordinatorMessage, { _tag: 'Welcome' }>) => Effect.Effect<void>) | undefined
   /** Observes each frame the coordinator sends, for progress lines and tests; never changes the work. */
   readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
   /** Sees the cleanup pass that greets this epoch: what an earlier daemon left, and what could not be reaped. */
@@ -120,7 +150,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
 
   const socket = yield* Socket.makeWebSocket(options.url)
   const pull = yield* Socket.readerString(socket).pipe(
-    Effect.mapError(error => new WorkerError({ message: `cannot reach coordinator at ${options.url}: ${error.message}` })),
+    Effect.mapError(error => new CoordinatorUnreachable({ message: `cannot reach coordinator at ${options.url}: ${error.message}` })),
   )
   const writer = yield* socket.writer
   // audit-justified unbounded-queue: the coordinator waits for each reply (Ready, ShardDone, CommandDone), so few frames are in flight; the socket reader must not drop one
@@ -171,9 +201,13 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   })
   const welcome = yield* Effect.raceFirst(
     Queue.take(inbox),
-    Effect.andThen(receive, Effect.fail(new WorkerError({ message: 'coordinator closed the connection before Welcome' }))),
+    Effect.andThen(receive, Effect.fail(new CoordinatorUnreachable({ message: `coordinator at ${options.url} closed the connection before Welcome` }))),
   )
-  if (welcome._tag === 'Denied') return yield* new WorkerError({ message: `enrollment denied: ${welcome.reason}` })
+  if (welcome._tag === 'Denied')
+    return yield* new EnrollmentDenied({
+      reason: welcome.reason,
+      hint: `Ask the coordinator for a fresh token (mao fleet enroll --worker-id ${options.workerId}), then run mao worker join ${options.url} --token <token> --id ${options.workerId}.`,
+    })
   if (welcome._tag !== 'Welcome') return yield* new WorkerError({ message: `expected Welcome, got ${welcome._tag}` })
   /*
    * The coordinator names the wire version this session speaks; a coordinator from before the handshake names none, and
@@ -186,6 +220,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       message: `the coordinator chose fleet protocol version ${wireVersion}, which this worker does not speak (it speaks ${fleetWireVersions.join(', ')})`,
       hint: 'Upgrade maocode on this machine (mao upgrade), or on the coordinator, so both speak a common version, then run mao worker join again.',
     })
+  if (options.onWelcome !== undefined) yield* options.onWelcome(welcome)
   if (options.onJoined !== undefined) yield* options.onJoined
   /**
    * The reap runs once enrollment answered and before the first frame is served: what the last epoch left on this

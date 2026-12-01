@@ -230,7 +230,7 @@ two runs:
    on the wire, there is no compression, the worker blob cache is never garbage-collected, and a per-worker in-flight cap
    (how much a slow worker may owe at once) is still open. The transfer caps above refuse an oversized snapshot before the
    first blob.
-4. **Enrollment tokens are reusable until they expire** unless `fleet.enroll { workerId }` binds one to a worker id, which the first join spends (what [compute](../compute/README.md) issues per machine). Nothing authenticates the coordinator to the worker. Workers
+4. **Enrollment tokens are reusable until they expire** unless `fleet.enroll { workerId }` binds one to a worker id, which the first join spends (what [compute](../compute/README.md) issues per machine). Each `Welcome` also hands the worker a rejoin token bound to its id and valid for 24 h, spent by its next join: that is how `mao worker join` comes back by itself, with backoff and one stderr line per disconnect, after a lease expiry, a generation swap or a coordinator restart, and a refused rejoin stops with the `mao fleet enroll --worker-id <id>` step instead of retrying a token that coordinator never issued. Nothing authenticates the coordinator to the worker. Workers
    run arbitrary commands with no sandbox (security hardening is a later plan).
 5. **Retries are unbounded** at the shard level; a shard that kills every worker it touches cycles through them.
 6. **Durable only with the runs plugin.** When `runs.start` is loaded, `tests.run` starts run kind `tests.run`: the
@@ -253,8 +253,8 @@ two runs:
     would need a platform-specific handle this package deliberately does not take.
 12. **Changing `fleet.listen`, `fleet.leaseTtlMs` or `fleet.heartbeatMs` still restarts the hosted coordinator.** A new
     setting is a new plugin value, so `profiles.ts` builds a new coordinator on a new port and the connected workers are
-    left behind; the next step is to rejoin them (`mao worker join <url> --token <token>`, re-enrolled with
-    `mao fleet enroll`), or to fix the port so workers reconnect by themselves once worker reconnection exists.
+    left behind; each one retries the URL it was given, so a worker only comes back if that port is the one the new
+    coordinator listens on (`fleet.listen.port`, Open 4 has the rejoin token that makes the retry work).
 
 ## Kernel changes this package would want (not made here)
 
