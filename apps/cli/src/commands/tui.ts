@@ -9,7 +9,7 @@ import { cliErrors } from '../errors.ts'
 import { longLived } from '../long-lived.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
-import { serversOf } from '../servers-config.ts'
+import { sameAddress, serversOf } from '../servers-config.ts'
 
 export interface TuiOptions {
   readonly url: string | undefined
@@ -41,9 +41,6 @@ const mouseSetting = Effect.gen(function* () {
   const installation = yield* loadInstallation({ home: paths.home })
   return installation.value.tui?.mouse
 }).pipe(Effect.orElseSucceed(() => undefined))
-
-/** `http://box:7397/` and `http://box:7397` name one server: what a person pastes keeps or drops the slash. */
-const sameAddress = (left: string, right: string) => left.replace(/\/+$/u, '') === right.replace(/\/+$/u, '')
 
 /**
  * The token one value names. A `secret:ALIAS` is a reference: it is resolved here, on the machine that keeps it, and

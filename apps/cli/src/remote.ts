@@ -12,13 +12,18 @@ import { Socket } from 'effect/socket'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
-import { serversOf } from './servers-config.ts'
+import { sameAddress, serversOf } from './servers-config.ts'
 import { version } from './version.ts'
 
 /** Where a local CLI command reaches the installation's running `mao serve`, and the token it authenticates with. */
 export interface ServerTarget {
   readonly url: string
   readonly token: string
+  /**
+   * The name `mao servers add` paired it under, when a pairing resolved the address: the server is another machine, so
+   * a failure names the pairing the reader can repair rather than "the installation's server".
+   */
+  readonly server?: string
   /**
    * What this command tells the server it is, sent with every call and every stream. Self-reported and untrusted: it
    * labels the session in the server's client list, it grants nothing.
@@ -113,16 +118,24 @@ const targetFrom = (options: {
         )
       }
       const token = yield* options.secrets.resolve(paired.token)
-      return { url: paired.url.replace(/\/$/, ''), token: Redacted.value(token), client: yield* clientIdentity }
+      return { url: paired.url.replace(/\/$/, ''), token: Redacted.value(token), server: paired.name, client: yield* clientIdentity }
     }
     const first = config.server.tokens[0]
-    if (first === undefined)
+    if (first === undefined) {
+      // The address may be one this installation already paired: `--remote-url` is what `--help` documents for a
+      // `mao serve --port 0`, and telling that reader to hand-edit `server.tokens` is the one thing not to do. The
+      // pairing's token stays `--server`'s to use, so this names that flag rather than reading the secret here.
+      const named = options.url
+      const paired = named === undefined ? undefined : (yield* serversOf(config)).find(entry => sameAddress(entry.url, named))
       return yield* Effect.fail(
         cliErrors.failure(
           'this installation has no server token, so a local command cannot reach its server',
-          'Add a token with `mao config edit` (server.tokens) and export the secret it references, or run `mao serve` on a loopback bind: it mints secret:SERVER_OWNER itself. A remote server can be paired with `mao servers add` instead.',
+          paired === undefined
+            ? 'Add a token with `mao config edit` (server.tokens) and export the secret it references, or run `mao serve` on a loopback bind: it mints secret:SERVER_OWNER itself. A remote server can be paired with `mao servers add` instead.'
+            : `That address is the server \`${paired.name}\` this installation paired: pass \`--server ${paired.name}\`, which carries its token. Pair another with \`mao servers add <name> <url> --code <code>\`.`,
         ),
       )
+    }
     const url = options.url ?? `http://${localHost(config.server.host)}:${config.server.port}`
     const token = yield* options.secrets.resolve(first.token)
     return { url: url.replace(/\/$/, ''), token: Redacted.value(token), client: yield* clientIdentity }
@@ -145,12 +158,23 @@ export const thinServerTarget = (options: {
     return Option.some(yield* targetFrom({ url: options.url, server: options.server, config: disk.config, secrets }))
   }).pipe(Effect.catch(error => (cliErrors.isCliFailure(error) ? Effect.fail(error) : Effect.succeed(Option.none<ServerTarget>()))))
 
+/**
+ * The one failure a caller meets before any operation runs. A server this installation runs is started here; a paired
+ * one is another machine, so its name and the pairing commands that repair it are the only useful next step (QA remote
+ * 2026-12-01: the paired case said "the installation's server … or pass --url", a flag no command takes).
+ */
 const unreachable = (target: ServerTarget) => (error: { readonly message: string }) =>
-  cliErrors.failure(
-    `could not reach the installation's server at ${target.url}: ${error.message}`,
-    `Start it with \`mao serve\` on that address (config server.host/server.port), or pass --url with the address it printed.`,
-    'server_unreachable',
-  )
+  target.server === undefined
+    ? cliErrors.failure(
+        `could not reach the installation's server at ${target.url}: ${error.message}`,
+        `Start it with \`mao serve\` on that address (config server.host/server.port), or pass --remote-url with the address it printed.`,
+        'server_unreachable',
+      )
+    : cliErrors.failure(
+        `could not reach the paired server ${target.server} at ${target.url}: ${error.message}`,
+        `Check that \`mao serve\` is running there and still bound to that address: \`mao servers list\` shows every pairing, and \`mao servers add ${target.server} <url> --replace\` points this one at a new address once its \`mao web login\` prints a code. This machine cannot start it.`,
+        'server_unreachable',
+      )
 
 /** The input as the transport sends it: canonical JSON, whatever the operation's input codec encodes to. */
 const toJson = (operationId: string, value: unknown): Effect.Effect<Schema.Json, CliFailure> =>

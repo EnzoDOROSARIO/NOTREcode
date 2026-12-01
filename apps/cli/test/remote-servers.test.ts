@@ -157,6 +157,95 @@ describe('mao servers: pairing a remote serve instead of hand-building a home', 
   )
 })
 
+describe('an unreachable server is reported as the server it is', () => {
+  // The QA session, with the server killed: `--server vps` answered "could not reach the installation's server at
+  // http://…" and told the reader to start it on that address "or pass --url", a flag no command takes, and to look at
+  // `config server.host/server.port`, which is not where a pairing's address lives. The server is a different machine:
+  // nothing here can start it, and the address is the pairing's.
+  live(
+    'a paired server that does not answer is named, with the pairing commands that repair it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        // A token the thin path can read (the home's own `secrets/<ALIAS>` file), so the call reaches the socket and
+        // fails on the connection rather than on the credential.
+        yield* fs.makeDirectory(path.join(dirs.home, 'secrets'), { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'SERVER_VPS'), 'a-token-this-test-never-prints')
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify(
+            { plugins: { builtin: { 'web-app': { config: { servers: [{ name: 'vps', url: 'http://127.0.0.1:49998', token: 'secret:SERVER_VPS' }] } } } } },
+            null,
+            2,
+          ),
+        )
+        const refused = yield* mao(dirs, ['threads', 'list', '--server', 'vps'])
+        assert.isFalse(refused.success)
+        assert.include(refused.failure?.message ?? '', 'paired server vps')
+        assert.include(refused.failure?.message ?? '', 'http://127.0.0.1:49998')
+        assert.notInclude(refused.failure?.message ?? '', "installation's server")
+        assert.include(refused.failure?.hint ?? '', 'mao servers list')
+        assert.include(refused.failure?.hint ?? '', 'mao servers add vps')
+        assert.notInclude(refused.failure?.hint ?? '', 'server.host')
+        assert.notInclude(refused.failure?.hint ?? '', '`--url`')
+      }),
+    // One CLI boot on one scratch home: it fails on a closed port, so nothing listens.
+    60_000,
+  )
+})
+
+describe('an address a pairing already holds is reachable advice, not a config edit', () => {
+  /** A client home that paired one server by hand and holds no `server.tokens` of its own. */
+  const pairedOnly = (url: string) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      yield* fs.writeFileString(
+        path.join(dirs.home, 'config.json'),
+        JSON.stringify(
+          {
+            plugins: {
+              builtin: {
+                'secret-stores': { config: { writeTo: 'file' } },
+                'web-app': { config: { servers: [{ name: 'vps', url, token: 'secret:SERVER_VPS' }] } },
+              },
+            },
+          },
+          null,
+          2,
+        ),
+      )
+      return dirs
+    })
+
+  // The QA session's dead end: `--help` documents `--remote-url` as the way to reach a `mao serve --port 0` address, and
+  // on a home whose only token is a pairing it answered "this installation has no server token … add one with
+  // `mao config edit`", which is the one thing the user must not do. Two boots, no server.
+  live(
+    '--remote-url names the paired server that holds that address, and stays quiet about a stranger',
+    () =>
+      Effect.gen(function* () {
+        const client = yield* pairedOnly('http://127.0.0.1:49999')
+        const refused = yield* mao(client, ['threads', 'list', '--remote-url', 'http://127.0.0.1:49999'])
+        assert.isFalse(refused.success)
+        assert.include(refused.failure?.message ?? '', 'no server token')
+        assert.include(refused.failure?.hint ?? '', '--server vps')
+        assert.notInclude(refused.failure?.hint ?? '', 'mao config edit')
+
+        // An address nothing knows keeps the pairing advice it had: no `--server` to name.
+        const stranger = yield* mao(client, ['threads', 'list', '--remote-url', 'http://127.0.0.1:49998'])
+        assert.isFalse(stranger.success)
+        assert.include(stranger.failure?.hint ?? '', 'mao servers add')
+        assert.notInclude(stranger.failure?.hint ?? '', '--server vps')
+      }),
+    // Two CLI boots on one scratch home.
+    60_000,
+  )
+})
+
 /** `mao server status --json`, whose shape `--json` keeps even when the human form changed (`plans/work/cli-output.md`). */
 const ServerStatus = Schema.fromJsonString(Schema.Struct({ home: Schema.String, servers: Schema.Array(Schema.Unknown) }))
 
