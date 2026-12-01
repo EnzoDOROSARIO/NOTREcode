@@ -107,6 +107,30 @@ describe.concurrent('probation', () => {
 })
 
 describe.concurrent('plugins.revert', () => {
+  for (const restoreFiles of [true, false]) {
+    it.live(`refuses to remove a later plugin with restoreFiles: ${restoreFiles}`, () =>
+      Effect.gen(function* () {
+        const ws = yield* workspace
+        yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'hi' })
+        const { kernel, host } = yield* ws.boot()
+        const first = yield* expectTag(yield* host.reload, 'Reloaded')
+        yield* ws.write('project', 'born.plugin.ts', { id: 'born', born: true })
+        yield* expectTag(yield* host.reload, 'Reloaded')
+        const bytes = yield* ws.read('project', 'born.plugin.ts')
+        const output = yield* kernel.invoke(born, {})
+        const entries = yield* kernel.invoke(pluginsHistory, {})
+
+        const refused = yield* Effect.flip(kernel.invoke(pluginsRevert, { to: first.entry, restoreFiles }))
+        if (refused._tag !== 'RevertUnavailable') return assert.fail(`expected RevertUnavailable, got ${refused._tag}`)
+        assert.include(refused.reason, 'project/born.plugin.ts')
+        assert.include(refused.hint, 'mao plugins history')
+        assert.strictEqual(yield* ws.read('project', 'born.plugin.ts'), bytes)
+        assert.strictEqual(yield* kernel.invoke(born, {}), output)
+        assert.deepStrictEqual(yield* kernel.invoke(pluginsHistory, {}), entries)
+      }).pipe(Effect.provide(platform)),
+    )
+  }
+
   it.live('a version that holds no plugin file is refused instead of deleting every plugin this installation has', () =>
     Effect.gen(function* () {
       // The first boot of a fresh installation records a `good` version with no plugin file at all (`files: {}`), and
