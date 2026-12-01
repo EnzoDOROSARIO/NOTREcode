@@ -13,7 +13,7 @@ import {
 } from '@maocode/kernel'
 import type { Participant } from '@maocode/kernel'
 import { eventsPublish } from '@maocode/mcp/contracts'
-import { type CheckRun, checksDone, checksList, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
+import { type CheckRun, CheckIsolationUnavailable, checksDone, checksList, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
 import { activity, type RunControl, RunScope, runKind } from '@maocode/runs/authoring'
 import { type ActivityTimedOut, runsCancel, runsGet, runsStart, type RunSummary, type SkipRejected } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage'
@@ -97,6 +97,14 @@ const ChecksOutput = Schema.Struct({
    * asked. Recorded on the entry, never acted on: the gate's verdict stands.
    */
   advice: Schema.NullOr(FlakeAdvice.Verdict).pipe(Schema.withDecodingDefaultKey(Effect.succeed<FlakeAdviceVerdict | null>(null))),
+  /**
+   * The one isolated timeout-only rerun this verdict rests on, when one ran: the receipt it was decided against, the
+   * receipt it produced, and the check ids it ran with their `timeoutRerunArgs`. Null when no rerun happened, so a
+   * verdict decided by a second run is never indistinguishable from one that was not.
+   */
+  rerun: Schema.NullOr(Schema.Struct({ of: Schema.String, receipt: Schema.String, isolated: Schema.Array(Schema.String) })).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed<{ readonly of: string; readonly receipt: string; readonly isolated: ReadonlyArray<string> } | null>(null)),
+  ),
   /**
    * The machine whose signed pass the gate accepted instead of running the checks, and null when the gate ran them. The
    * entry's note says `cached from <machine>`, so a landing nobody rechecked is never silent about it.
@@ -361,6 +369,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         firstLine: '',
         advice: null,
         cachedFrom: null,
+        rerun: null,
       })
 
       /** A checks run that died leaves no receipt: no landing, and the cause goes into the entry's note. */
@@ -373,6 +382,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         firstLine: '',
         advice: null,
         cachedFrom: null,
+        rerun: null,
       })
 
       /** The required checks a receipt says failed, in declared order: the isolated rerun runs exactly these. */
@@ -424,28 +434,63 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             firstLine: '',
             advice: null,
             cachedFrom: signers,
+            rerun: null,
           } satisfies ChecksOutput)
         })
 
       /**
-       * Runs the project checks on the rebased tree; no declared checks is data, not a failure. A batch that fails is
-       * rerun once, alone: exactly the checks that failed, so the isolated run answers after one command and no second
-       * rerun follows however it ends (`gates.ts` classifies a land's flakes the same way). The rerun passing is a
-       * `FLAKY_UNDER_LOAD`-style flake: the entry lands and says so; failing again is a real red. `tree` is the stacked
-       * tip the checks would run on: a signed pass for exactly it skips the run, and its absence proves nothing.
+       * Whether the receipt proves its red was nothing but the runner's own per-test watchdog: every failed required
+       * result carries the complete `tests.timeoutOnly` evidence. A mixed red, a killed run (no report at all), a stale
+       * revision and a check that prints no reporter summary are all negatives — never "probably a timeout".
+       */
+      const provenTimeoutOnly = (receipt: CheckRun) => {
+        const failed = receipt.results.filter(result => result.required && result.status !== 'passed')
+        return failed.length > 0 && failed.every(result => result.tests?.timeoutOnly === true)
+      }
+
+      /**
+       * Runs the project checks on the rebased tree; no declared checks is data, not a failure. One red may be given a
+       * second look: the gate reruns once, on the same candidate and the same full selection, with the project's own
+       * `timeoutRerunArgs` for the checks that failed (`checks.run`'s `isolatedTimeoutChecks`) — and only when the
+       * receipt proves every failed required check was the runner's watchdog. A passing rerun is a flake the landing
+       * accepts and names; a red rerun refuses. A mixed, killed, unknown or moved-candidate red is never rerun, and no
+       * cached pass stands in for the rerun. `tree` is the stacked tip the checks would run on: a signed pass for
+       * exactly it skips the run, and its absence proves nothing.
        */
       const runChecks = (kernel: KernelShape, thread: string, tree: string, trusted: Effect.Effect<ReadonlyArray<TrustedPassKey>>) => {
-        const attempt = (checkIds?: ReadonlyArray<string>) =>
+        /** One `checks.run` over `checkIds` (the whole selection when undefined), plus the verdict it leaves. */
+        const attempt = (checkIds: ReadonlyArray<string> | undefined, isolated?: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const receipt = yield* kernel.invoke(checksRun, checkIds === undefined ? { threadId: thread } : { threadId: thread, checks: [...checkIds] })
+            const base = { threadId: thread }
+            const selection = checkIds === undefined ? base : { ...base, checks: [...checkIds] }
+            const receipt = yield* kernel.invoke(checksRun, isolated === undefined ? selection : { ...selection, isolatedTimeoutChecks: [...isolated] })
             const done = yield* kernel.invoke(checksDone, { threadId: thread })
             return { receipt, done }
           })
+        /** A receipt's verdict as the gate reports it: what a bisection, a refusal and a landing all read. */
+        const refused = (
+          receipt: CheckRun,
+          reason: string,
+          rerun: ChecksOutput['rerun'],
+          firstLine = firstFailureLine(receipt),
+          failedChecks = failingChecks(receipt),
+        ): ChecksOutput => ({
+          verdict: 'refused',
+          checkRunId: receipt.id,
+          reason,
+          flaky: [],
+          failed: [...failedChecks],
+          firstLine,
+          advice: null,
+          cachedFrom: null,
+          rerun,
+        })
         return Effect.gen(function* () {
           if (Option.isNone(yield* Effect.option(kernel.operation(checksRun.id)))) return checksUnavailable('no project-checks plugin is loaded')
           const cached = yield* cachedGate(kernel, thread, tree, trusted)
           if (Option.isSome(cached)) return cached.value
-          return yield* attempt(settings.checks === undefined ? undefined : [...settings.checks]).pipe(
+          const selection = settings.checks === undefined ? undefined : [...settings.checks]
+          return yield* attempt(selection).pipe(
             Effect.flatMap(first => {
               const failed = failingChecks(first.receipt)
               if (first.done.done)
@@ -458,42 +503,52 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   firstLine: '',
                   advice: null,
                   cachedFrom: null,
+                  rerun: null,
                 } satisfies ChecksOutput)
               // A receipt that is not done without a failed check (a stale revision, a skipped required check) has nothing
-              // to rerun: the reason says what to fix.
-              if (failed.length === 0)
-                return Effect.succeed({
-                  verdict: 'refused' as const,
-                  checkRunId: first.receipt.id,
-                  reason: first.done.reason,
-                  flaky: [],
-                  failed,
-                  firstLine: firstFailureLine(first.receipt),
-                  advice: null,
-                  cachedFrom: null,
-                } satisfies ChecksOutput)
-              return Effect.map(attempt(failed), second =>
-                second.done.done
-                  ? ({
+              // to rerun, and a red that is not watchdog-only has nothing a second run could explain: the reason says
+              // what to fix either way.
+              if (failed.length === 0 || !provenTimeoutOnly(first.receipt)) return Effect.succeed(refused(first.receipt, first.done.reason, null))
+              // The one rerun: the same full selection, the failed ids on their configured `timeoutRerunArgs`.
+              return attempt(selection, failed).pipe(
+                Effect.map(second => {
+                  const rerun = { of: first.receipt.id, receipt: second.receipt.id, isolated: [...failed] }
+                  // Both receipts have to describe the same candidate: a rerun that started on another tree proves
+                  // nothing about the tree the gate refused (`null` is a target no VCS reports, so nothing to compare).
+                  if (first.receipt.revision !== null && second.receipt.revision !== first.receipt.revision)
+                    return refused(
+                      second.receipt,
+                      `the candidate moved between the gate and its rerun: the rerun read ${second.receipt.revision?.slice(0, 12) ?? 'no revision'} after the gate read ${first.receipt.revision.slice(0, 12)}`,
+                      rerun,
+                      '',
+                      failed,
+                    )
+                  if (second.done.done)
+                    return {
                       verdict: 'passed' as const,
                       checkRunId: second.receipt.id,
                       reason: second.done.reason,
-                      flaky: failed,
+                      flaky: [...failed],
                       failed: [],
                       firstLine: '',
                       advice: null,
                       cachedFrom: null,
-                    } satisfies ChecksOutput)
-                  : ({
-                      verdict: 'refused' as const,
-                      checkRunId: second.receipt.id,
-                      reason: second.done.reason,
-                      flaky: [],
-                      failed: failingChecks(second.receipt),
-                      firstLine: firstFailureLine(second.receipt),
-                      advice: null,
-                      cachedFrom: null,
-                    } satisfies ChecksOutput),
+                      rerun,
+                    } satisfies ChecksOutput
+                  // The second look saw the same red: the gate's own receipt stays the evidence, the rerun is recorded.
+                  return {
+                    ...refused(
+                      first.receipt,
+                      `${second.done.reason}; the isolated timeout rerun of ${failed.join(', ')} failed too`,
+                      rerun,
+                      firstFailureLine(second.receipt),
+                    ),
+                  } satisfies ChecksOutput
+                }),
+                // A check with no `timeoutRerunArgs` cannot be rerun that way: the red stands, and nothing ran twice.
+                Effect.catchTag('CheckIsolationUnavailable', (error: CheckIsolationUnavailable) =>
+                  Effect.succeed(refused(first.receipt, `${error.message}: ${error.hint}`, null)),
+                ),
               )
             }),
             Effect.catchTag('NoChecksDeclared', (error: NoChecksDeclared) => Effect.succeed(checksUnavailable(error.message))),

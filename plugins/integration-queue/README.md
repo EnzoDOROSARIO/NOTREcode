@@ -73,7 +73,8 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
    a one-shot `mao integrations enqueue` would otherwise exit first.
 4. **Stack, gate once, land.** `workspaces.stack` stacks the entries in queue order on `merge-queue/staging-<run id>`
    (local, never pushed) and reports each one's conflicts; `checks.run` + `checks.done` then run once, in the last
-   entry's workspace, which holds the whole stack. On a pass, `workspaces.stackLand` moves the base to the stack tip with
+   entry's workspace, which holds the whole stack (and once more, on its isolated argv, only for a proven watchdog red —
+   item 5). On a pass, `workspaces.stackLand` moves the base to the stack tip with
    `expectedBaseCommit` — a base that moved under it requeues the entries while their attempts last. With `remote.push`
    it then publishes that exact commit in one non-forced push: a remote that moved while the gate ran is `baseMoved`, so
    the entries go back in line and are stacked and gated again on the new base, and a push the remote refused settles them
@@ -85,18 +86,28 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
    entry's note says `cached from <machine>`. A pass for another tree, one signed by a key the project does not enrol, a
    tree the stack did not report (`topCommit: ''`), a cache that cannot answer and a queue without a cache plugin all run
    the checks; a partial hit does too, because a receipt of a subset is not a landing's proof.
-5. **Bisection finds the culprit in O(log N) gate runs.** A red batch is probed by prefix: gate the first half; pass, and
+5. **Only a proven watchdog red is rerun, once, on its own argv.** A red gate is rerun exactly when every failed required
+   check's receipt carries `tests.timeoutOnly` — the reporter proved the whole failed tally was the runner's own per-test
+   watchdog — and the project gave those checks a `timeoutRerunArgs`. The rerun runs the **same** full selection with
+   `checks.run`'s `isolatedTimeoutChecks` for the failed ids, so it answers in one command and no second rerun follows.
+   A passing rerun is a flake the landing accepts, names, and journals (`rerun: { of, receipt, isolated }` on the gate's
+   activity) — both receipts must describe the same candidate, or the landing refuses with the reason the rerun proves
+   nothing about the gated tree. A rerun that is red too refuses and keeps the gate's own receipt as the evidence; a
+   mixed red, a killed run (no report at all), an unknown receipt and a check with no `timeoutRerunArgs` are never rerun,
+   and no cached pass stands in for a rerun.
+
+6. **Bisection finds the culprit in O(log N) gate runs.** A red batch is probed by prefix: gate the first half; pass, and
    that half lands and the search moves right; fail, and it moves left. Three probes name one bad entry in a batch of
    four, and its verdict carries the failing gate, the batch size and the first line the check printed. The entries after
    the culprit are then restacked on what landed (`from` names where each one sits) and gated again, so they still land.
-6. **Parking is a recovery, not a dead end.** A conflict, a failing required check or a moved base settles the entry and
+7. **Parking is a recovery, not a dead end.** A conflict, a failing required check or a moved base settles the entry and
    posts, as the service in the thread, what to do next: resolve and re-enqueue for a conflict, `mao checks get <id>` for
    a failing check, enqueue again otherwise. The person behind the requester also gets an inbox notification
    (`source: { kind: 'integration', id }`). It also publishes `integration.parked` on `events.watch` (source
    `plugin:integration-queue`), whatever `notify` says, so one trigger can wake the thread's agent to fix the entry and
    enqueue again (the recipe below). Notification is best effort: a missing threads, inbox or `events.publish` plugin, or
    a local failure, is logged and never fails the run.
-7. **Restart recovery.** Setup releases the batch rows a dead process left with no running entry, settles every
+8. **Restart recovery.** Setup releases the batch rows a dead process left with no running entry, settles every
    `running` entry whose run already ended (or whose journal is gone) from the run's output, then drains every target
    that still has a queued entry. A `paused` queue does none of it.
 
@@ -131,7 +142,7 @@ I fix", and the full check output stays in the thread and `mao checks get <id>`.
 
 ## Tests
 
-`pnpm exec vitest run plugins/integration-queue` (54): the exposure test pins all four tool ids; the system tests drive a
+`pnpm exec vitest run plugins/integration-queue` (64): the exposure test pins all four tool ids; the system tests drive a
 real `jj` repository and the real runs engine — two threads land in order with `batchSize: 1` (the second's check sees the
 first's file, and `startedAt` of the second follows `settledAt` of the first), a conflicted thread parks with
 `mao integrations enqueue` in its thread while a clean sibling lands, a failing check refuses the landing with a `failed`
@@ -142,7 +153,14 @@ failed batch is bisected to its culprit in three gate runs with the other three 
 and landed alone afterwards, and `batchSize: 1` behaves exactly like the old queue. The gate's cache suite
 (`test/gate-consults-cache.test.ts`) counts `checks.run` through a contribution: a pass a trusted key signed for the
 stacked tree skips the run and the entry lands with `cached from m1`, while a pass for another tree, a stranger's key or
-a stack that reports no tree still run the checks. The remote suite (`test/remote.system.test.ts`) drives a real bare
+a stack that reports no tree still run the checks. The host-lock suite (`test/host-lock.system.test.ts`) drives two
+kernels with their own queue database and their own repository against one lock path: neither stages while the other
+holds it, a holder that dies mid-stage frees the path for the one waiting (and both leave the file alone), and a path
+that cannot be taken refuses the entry instead of landing it. The timeout-gate suite
+(`test/timeout-gate.system.test.ts`) prints real Vitest reporter text from a `/bin/sh` check: a watchdog-only red lands
+after one isolated rerun that both receipts agree is the same candidate, while a mixed red, a run the watchdog killed,
+a rerun that is red too and a rerun on another revision all refuse — the last two naming the original receipt — and a
+batch of four whose red no receipt proves is still bisected with no rerun recorded. The remote suite (`test/remote.system.test.ts`) drives a real bare
 origin: a landed batch reaches it, a base that moved before the stack is fetched and landed on top of, a base that moved
 while the gate ran keeps the competing tip because the stack is re-stacked and re-gated instead of published, and a push
 the remote refuses withholds the landing and names the `jj git push` that publishes it.
