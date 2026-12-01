@@ -18,7 +18,7 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * page's CSP.
  */
 
-const MembersMessage = UiSchema.TaggedEnum({
+export const MembersMessage = UiSchema.TaggedEnum({
   Loaded: {
     enforced: Schema.Boolean,
     orgs: Schema.Array(Org),
@@ -52,7 +52,7 @@ const loaded = (input: {
 }) => MembersMessage.Loaded({ ...input, orgs: [...input.orgs], members: [...input.members], roles: [...input.roles] })
 
 /** `orgs.list`, then `orgs.get` for the selected organization (the first one when none is named). */
-class LoadMembers extends Command.Service<LoadMembers>()('members-island/LoadMembers', {
+export class LoadMembers extends Command.Service<LoadMembers>()('members-island/LoadMembers', {
   args: { org: Schema.String },
   success: MembersMessage,
   mode: 'switch',
@@ -76,7 +76,7 @@ class LoadMembers extends Command.Service<LoadMembers>()('members-island/LoadMem
 }
 
 /** `orgs.create`: the first one turns membership on and makes the caller its owner. */
-class CreateOrg extends Command.Service<CreateOrg>()('members-island/CreateOrg', {
+export class CreateOrg extends Command.Service<CreateOrg>()('members-island/CreateOrg', {
   args: { id: Schema.String },
   success: MembersMessage,
 }) {
@@ -362,7 +362,7 @@ const orgView = MembersDef.fragment((h, model: MembersModel) =>
     ),
 )
 
-export const Members = MembersDef.make({
+export const MembersNoDeps = MembersDef.make({
   init: $ =>
     $.set({
       enforced: false,
@@ -423,7 +423,12 @@ export const Members = MembersDef.make({
         model.busy && model.orgs.length === 0 ? h.p.class(settingsNote).children('Loading…') : [],
         model.orgs.length === 0 ? (model.busy ? [] : emptyView(h, model)) : orgView(h, model),
       ),
-}).pipe(Component.provide([LoadMembers.layer, CreateOrg.layer, AddMember.layer, SetMemberRole.layer, RemoveMember.layer, InviteMember.layer]))
+})
+
+/** The section with the six kernel calls it makes: the island's component (`effect-ui/island-loaders.ts`). */
+export const Members = MembersNoDeps.pipe(
+  Component.provide([LoadMembers.layer, CreateOrg.layer, AddMember.layer, SetMemberRole.layer, RemoveMember.layer, InviteMember.layer]),
+)
 
 /** What the section tells the shell: the one upward event an island has. */
 export const MembersEvents = IslandEvents
