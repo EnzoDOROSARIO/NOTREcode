@@ -1,8 +1,10 @@
 import {
   type ApprovalIssuerShape,
   CallerGrant,
+  CallerOwner,
   type Invocation,
   type KernelShape,
+  OperationDenied,
   type Participant,
   type ScopeChain,
   WireError,
@@ -49,6 +51,21 @@ const callerOf = (options: McpServeOptions, client: McpSchema.Implementation | u
 
 const bearer = (header: string | undefined) => (header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined)
 
+/**
+ * What one MCP call runs as: who the request authenticated as, and the authority that came with that credential. Every
+ * field is the transport's own answer, never something the client said.
+ */
+interface Caller {
+  readonly invocation: Invocation
+  /**
+   * What this credential may use, as the unary transport computes it for the same token: its `granted` narrowed by its
+   * own `ceiling`, so a guest's ceiling also caps what it may start. Absent only when the credential has neither.
+   */
+  readonly granted: ReadonlySet<string> | undefined
+  /** The credential is the installation owner's own (`Authenticated.owner`), never a client's claim. */
+  readonly owner: boolean
+}
+
 /** The invocation one MCP request runs as: the bearer token's participant over HTTP, the stdio caller otherwise. */
 const invocationOf = (options: McpServeOptions) =>
   Effect.gen(function* () {
@@ -57,7 +74,12 @@ const invocationOf = (options: McpServeOptions) =>
     const token = bearer(headers?.['authorization'])
     const correlationId = `mcp:${crypto.randomUUID()}`
     if (token === undefined)
-      return { invocation: { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId }, granted: undefined }
+      return {
+        invocation: { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId },
+        granted: undefined,
+        // A client that spawns the server is never the owner: no credential was authenticated, so nothing claims it.
+        owner: false,
+      } satisfies Caller
     const authenticate = options.authenticate
     if (authenticate === undefined) return yield* new McpSchema.InvalidParams({ message: 'this MCP endpoint does not accept bearer tokens' })
     const authenticated: Authenticated = yield* authenticate
@@ -66,13 +88,41 @@ const invocationOf = (options: McpServeOptions) =>
     return {
       invocation: { participant: authenticated.participant, scope: authenticated.scope, correlationId },
       // The token's grant travels with the call: an operation that starts work on the owner's behalf (runs.start) checks it.
-      granted: authenticated.granted,
-    }
+      granted: callerGrantOf(authenticated),
+      owner: authenticated.owner === true,
+    } satisfies Caller
   })
 
+/**
+ * What the caller may use, exactly as the transport's `callerGrantOf` computes it: its grant narrowed by its own
+ * ceiling. Absent only when the credential has neither (an unrestricted caller).
+ */
+const callerGrantOf = (authenticated: Authenticated): ReadonlySet<string> | undefined => {
+  const { granted: allowed, ceiling } = authenticated
+  if (ceiling === undefined) return allowed
+  if (allowed === undefined) return ceiling
+  return new Set([...allowed].filter(operationId => ceiling.has(operationId)))
+}
+
 /** The caller's grant on one MCP call, for the operations that check what they start; a caller without one is unrestricted. */
-const granted = <A, E, R>(caller: { readonly granted: ReadonlySet<string> | undefined }, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+const granted = <A, E, R>(caller: Caller, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   caller.granted === undefined ? effect : Effect.provideService(effect, CallerGrant, caller.granted)
+
+/** The owner flag, for the reads that only the installation owner at their own machine may have (the transport's `ownerEffect`). */
+const ownerEffect = <A, E, R>(caller: Caller, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  caller.owner ? Effect.provideService(effect, CallerOwner, true) : effect
+
+/** A tool the caller's own credential leaves out: refused here, before anything runs, with the way to fix the credential. */
+const notGranted = (operationId: string) =>
+  errorResult(
+    new OperationDenied({
+      operationId,
+      // Not the exposure: the served catalog still lists it. This caller's grant, after its ceiling, does not carry it.
+      by: 'credential',
+      reason: 'this credential’s grant does not include it',
+      hint: `Ask the installation’s owner for a credential whose grant includes ${operationId}, then reconnect; \`mao ops describe ${operationId}\` shows it at their own CLI.`,
+    }),
+  )
 
 const text = (value: string) => McpSchema.TextContent.make({ type: 'text', text: value })
 
@@ -184,7 +234,10 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
   Effect.gen(function* () {
     const caller = yield* invocationOf(options)
     const invocation = caller.invocation
-    const call = granted(caller, options.kernel.invokeEncoded(tool.operation, payload ?? {})).pipe(withInvocation(invocation))
+    // The tool is required in the effective grant before anything runs: `tools.call` reaches this with its own target,
+    // so both paths are refused here rather than by the operation the caller may not start.
+    if (caller.granted !== undefined && !caller.granted.has(tool.operation)) return notGranted(tool.operation)
+    const call = granted(caller, ownerEffect(caller, options.kernel.invokeEncoded(tool.operation, payload ?? {}))).pipe(withInvocation(invocation))
     const first = yield* Effect.result(call)
     if (first._tag === 'Success') return toolResult(Option.getOrElse(jsonOf(first.success), () => null))
     const error = first.failure
