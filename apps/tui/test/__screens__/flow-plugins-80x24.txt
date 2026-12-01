@@ -4,7 +4,7 @@
 │ │   ● runs                 builtin · 0.2.0 · 27 ops                        │ │
 │ │   ○ inbox                builtin · no version · 3 ops                    │ │
 │ │   ● notification-routing builtin · 0.1.0 · 6 ops                         │ │
-│ │   ● mcp                  builtin · 1.0.0+811c9dc5 · 15 ops               │ │
+│ │   ● mcp                  builtin · 1.0.0+811c9dc5 · 18 ops               │ │
 │ │   ● usage                builtin · 1.0.0 · 2 ops                         │ │
 │ │   ● decisions            builtin · 1.0.0 · 1 op                          │ │
 │ │   ○ tracing              builtin · no version · 2 ops                    │ │

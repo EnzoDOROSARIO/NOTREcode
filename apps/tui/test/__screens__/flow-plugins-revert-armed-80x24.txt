@@ -3,7 +3,7 @@
 │ │   ○ References           builtin · no version · 1 op                     │ │
 │ │   ● Agent plan           builtin · 0.1.0 · 2 ops                         │ │
 │ │   ○ Project checks       builtin · no version · 1 op                     │ │
-│ │   ● Self-improve         builtin · 0.1.0 · 8 ops                         │ │
+│ │   ● Self-improve         builtin · 0.1.0 · 10 ops                        │ │
 │ │   ● Agent presets        builtin · 0.1.0 · 7 ops                         │ │
 │ │   ● keep-awake           builtin · 0.1.0 · 1 op                          │ │
 │ │   ● starters             builtin · 0.1.0 · 1 op                          │ │
