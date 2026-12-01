@@ -93,6 +93,16 @@
           "kind": "unit",
           "file": "plugins/federation/test/carry.test.ts",
           "test": "an unpinned attachment stays unpinned on the new host"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/carry-redaction.test.ts",
+          "test": "redacts messages when moving a thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/carry-redaction.test.ts",
+          "test": "the preview counts redacted values per rule; unredacted: true ships them as stored"
         }
       ]
     },
