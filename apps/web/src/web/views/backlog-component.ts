@@ -18,7 +18,7 @@ import { configSet } from '@maocode/config/contracts'
 import { Context, Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { describeError } from '../errors.ts'
+import { describeError, explainError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { BoardFilter, PageUrl } from '../url-state.ts'
@@ -75,17 +75,19 @@ const dragType = 'application/x-maocode-backlog'
 type BacklogReply = typeof BacklogMessage.Type
 
 /** A missing `backlog.list` means the plugin is off, the state the board draws with its switch. */
-const isOff = (error: unknown) => describeError(error).includes('backlog.list')
+const isOff = (error: unknown) => {
+  const explained = explainError(error)
+  return explained.tag === 'ResolutionError' || (explained.tag === 'OperationDenied' && explained.text.includes('backlog.list'))
+}
+
+export const boardFailure = (error: unknown): BacklogReply =>
+  isOff(error) ? BacklogMessage.Off() : BacklogMessage.Failed({ message: describeError(error) })
 
 /** The board read, as one Message: the columns and items, the plugin's off state, or why the read failed. */
 const readBoard = (client: Context.Service.Shape<typeof KernelClient>) =>
   client.invoke(backlogList, {}).pipe(
     Effect.map(board => BacklogMessage.Loaded({ columns: board.columns, items: board.items })),
-    Effect.catch(error =>
-      isOff(error)
-        ? Effect.succeed<BacklogReply>(BacklogMessage.Off())
-        : Effect.succeed<BacklogReply>(BacklogMessage.Failed({ message: describeError(error) })),
-    ),
+    Effect.catch(error => Effect.succeed(boardFailure(error))),
   )
 
 /** One write, then the board again (the sheet reloads from the watch); a write failure names its reason. */
