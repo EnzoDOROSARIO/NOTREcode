@@ -4,7 +4,7 @@ import { CurrentInvocation, OperationDenied } from '@maocode/kernel'
 import { membersPlugin, orgsCreate } from '@maocode/members'
 import { builtin } from '@maocode/runtime'
 import { type RunSummary, runsApprove, runsGet, runsList, runsWatch } from '@maocode/runs'
-import { messagesList, messagesSend, threadsCreate, threadsModel } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsGet, threadsModel, threadsRename } from '@maocode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
@@ -109,6 +109,9 @@ const expectDenied = (error: unknown): OperationDenied => {
 const threadOperations = ['messages.send', 'messages.list', 'messages.watch', 'peers.thread.read', 'peers.thread.watch', 'peers.thread.act'] as const
 
 const approvingOperations = [...threadOperations, 'peers.thread.approve'] as const
+
+/** Renaming a shared thread on its host: its own grant, which sharing a thread does not include. */
+const managingOperations = [...threadOperations, 'peers.thread.manage'] as const
 
 const membersBuiltin = builtin({
   id: 'members',
@@ -251,6 +254,40 @@ describe('federation: runs, approvals, steering and agent events routed to the t
         assert.strictEqual(onHost.state, 'completed', 'the run completed on the installation that holds it')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Two full installations, a refused peer call and an approval that resumes the parked turn.
+    15_000,
+  )
+
+  it.live(
+    'renaming a shared thread needs peers.thread.manage; without it the owner refuses, with it the host is renamed',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared({})
+        const refused = expectDenied(
+          yield* Effect.flip(shared.b.kernel.invoke(threadsRename, { thread: shared.resource, title: 'Renamed by bob' }).pipe(as(shared.bob))),
+        )
+        assert.include(refused.by, 'federation', 'the owner refused the rename before it ran anything')
+        assert.include(refused.reason, 'peers.thread.manage')
+        const untouched = yield* shared.a.kernel.invoke(threadsGet, { thread: shared.localThread })
+        assert.strictEqual(untouched.title, 'shared', 'the host thread kept its title')
+
+        // The owner grants managing on its own: sharing a thread never includes it.
+        const generous = yield* shared.a.kernel
+          .invoke(capabilitiesGrant, {
+            resource: shared.resource,
+            grantee: shared.bob.id,
+            operations: [...managingOperations],
+            ttlMs: 3_600_000,
+          })
+          .pipe(as(shared.alice))
+        yield* shared.b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, generous))
+
+        const renamed = yield* shared.b.kernel.invoke(threadsRename, { thread: shared.resource, title: 'Renamed by bob' }).pipe(as(shared.bob))
+        assert.strictEqual(renamed.title, 'Renamed by bob')
+        assert.strictEqual(renamed.id, shared.resource, 'the caller reads the resource id it listed')
+        const onHost = yield* shared.a.kernel.invoke(threadsGet, { thread: shared.localThread })
+        assert.strictEqual(onHost.title, 'Renamed by bob', 'the rename landed on the installation that hosts the thread')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // Two full installations, a refused peer call and a rename that lands on the host.
     15_000,
   )
 
