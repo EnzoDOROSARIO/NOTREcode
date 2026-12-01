@@ -161,7 +161,11 @@ describe('offline shell', () => {
 
             // Activate sweeps: an entry the rules no longer allow, and a cache of another generation, both go. A shipped
             // worker is a changed script, so the new generation registers under its own URL; the worker's `activated`
-            // state is the signal — it flips once the activate event's own work, the sweep, is done.
+            // state is the signal — it flips once the activate event's own work, the sweep, is done. Chromium holds a
+            // skipWaiting worker in `waiting` while the active one still has fetch events in flight, and a busy machine can
+            // leave it there past the test's deadline (1 pass in 5 at load ~25, 4 viewports): the reload's requests settle
+            // first, so the swap starts from an idle worker.
+            yield* Effect.promise(() => page.waitForLoadState('networkidle'))
             const activated = yield* Effect.promise(() =>
               page.evaluate(
                 async ({ cacheName, chunk }) => {
