@@ -1,18 +1,26 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
+import { HttpClient, HttpClientResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   allowedRunsToday,
+  circleCiMessageOf,
   creditsPerRunFrom,
   daysLeftInPeriod,
   decide,
+  DEFAULT_DEFINITION_ID,
+  DEFAULT_PROJECT_SLUG,
+  defectFailure,
   emptyState,
   lastTriggeredOf,
   MEASURED_SINCE,
   parseArgs,
+  pipelineRunRequest,
   policyDefaults,
+  refusalOf,
   runsTodayOf,
+  startPipeline,
   stateAfterTrigger,
   type DecideInput,
 } from '../throttle.ts'
@@ -122,6 +130,60 @@ describe('the credits a run costs', () => {
   })
 })
 
+describe('the CircleCI pipeline trigger', () => {
+  it('asks the GitHub App route with the project slug and the pipeline definition id', () => {
+    const request = pipelineRunRequest({ projectSlug: DEFAULT_PROJECT_SLUG, definitionId: DEFAULT_DEFINITION_ID, branch: 'main' })
+    assert.strictEqual(request.url, `https://circleci.com/api/v2/project/${DEFAULT_PROJECT_SLUG}/pipeline/run`)
+    assert.notInclude(request.url, 'gh/astahmer/maocode', 'a GitHub App project answers 404 on the gh/org/repo slug')
+    assert.deepStrictEqual(request.body, {
+      definition_id: DEFAULT_DEFINITION_ID,
+      config: { branch: 'main' },
+      checkout: { branch: 'main' },
+    })
+  })
+
+  it('renders a refusal with the status, CircleCI’s own message and one next step', () => {
+    const refusal = refusalOf({
+      summary: `CircleCI refused to start a pipeline for main ${sha.slice(0, 12)}`,
+      status: 404,
+      body: '{"message":"Project not found"}',
+      nextStep: 'Check the project slug (--project-slug) and that CIRCLECI_TOKEN can start a pipeline there, then run it again.',
+    })
+    assert.strictEqual(refusal.message, `CircleCI refused to start a pipeline for main ${sha.slice(0, 12)}: HTTP 404, Project not found`)
+    assert.include(refusal.hint, '--project-slug')
+    assert.strictEqual(circleCiMessageOf('{not json'), '{not json', 'a body that is not JSON is quoted, never dropped')
+    assert.strictEqual(circleCiMessageOf(''), '')
+  })
+
+  it('renders a defect as one message with a next step, never silence', () => {
+    const failure = defectFailure(new Error('Expected an HttpClientRequest'))
+    assert.include(failure.message, 'unexpected error: Expected an HttpClientRequest')
+    assert.include(failure.hint, 'report')
+    assert.include(defectFailure('a thrown string').message, 'unexpected error: a thrown string')
+  })
+
+  it.effect('fails with the status and message instead of dying silently when CircleCI refuses', () =>
+    Effect.gen(function* () {
+      const client = HttpClient.make(request =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response('{"message":"Project not found"}', { status: 404, headers: { 'content-type': 'application/json' } }),
+          ),
+        ),
+      )
+      const failure = yield* startPipeline({ token: 'test-token', sha, projectSlug: DEFAULT_PROJECT_SLUG, definitionId: DEFAULT_DEFINITION_ID }).pipe(
+        Effect.provide(Layer.succeed(HttpClient.HttpClient, client)),
+        Effect.flip,
+      )
+      assert.strictEqual(failure._tag, 'ThrottleFailed')
+      assert.include(failure.message, 'HTTP 404')
+      assert.include(failure.message, 'Project not found')
+      assert.include(failure.hint, 'CIRCLECI_TOKEN')
+    }),
+  )
+})
+
 describe('the throttle flags', () => {
   const defaults = { repo: '/repo', stateFile: '/state' }
 
@@ -144,6 +206,10 @@ describe('the throttle flags', () => {
         '/other',
         '--state',
         '/other/state.json',
+        '--project-slug',
+        'circleci/aaa/bbb',
+        '--definition-id',
+        'definition-1',
       ],
     })
     assert.deepStrictEqual(parsed, {
@@ -156,6 +222,8 @@ describe('the throttle flags', () => {
         minIntervalMinutes: 30,
         debounceMinutes: 5,
         maxWaitHours: 1,
+        projectSlug: 'circleci/aaa/bbb',
+        definitionId: 'definition-1',
       },
     })
     assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--help'] }), { tag: 'help' })
@@ -247,6 +315,26 @@ describe('the throttle command', () => {
           })
           assert.strictEqual(result.code, 0, result.stderr)
           assert.include(result.stdout, `nothing new: main is ${repo.main.slice(0, 12)}`)
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.effect(
+    'exits 1 and prints the failure with its next step instead of swallowing it',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const repo = yield* checkout()
+          yield* fs.writeFileString(repo.stateFile, 'not json')
+          const result = yield* run({
+            args: ['--once', '--repo', repo.work, '--state', repo.stateFile, '--credits-per-run', '250'],
+            env: { PATH: repo.env['PATH'] ?? '', HOME: repo.home },
+          })
+          assert.strictEqual(result.code, 1, result.stdout)
+          assert.include(result.stderr, 'is not what this tool writes')
+          assert.include(result.stderr, 'Delete') // the hint is printed, not just the typed error
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     20_000,

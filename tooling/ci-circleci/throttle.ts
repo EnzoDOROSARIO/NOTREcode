@@ -23,7 +23,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  *
  * Every number below carries its reason, and every one is overridable by a flag. `--once` reads `main` from
  * `git ls-remote origin refs/heads/main`, keeps `~/.cache/maocode/ci-throttle.json` (the last trigger and today's count)
- * and starts `POST /api/v2/project/gh/astahmer/maocode/pipeline` with `CIRCLECI_TOKEN`, which is never printed.
+ * and starts the project's pipeline definition with `POST /api/v2/project/<slug>/pipeline/run` and `CIRCLECI_TOKEN`, which
+ * is never printed.
  */
 
 /** A run at most once an hour: the Free plan is 30,000 credits a month, so a busy day cannot spend the month in a burst. */
@@ -50,9 +51,18 @@ export const MEASURED_SINCE = '2026-11-29T00:00:00Z'
  */
 const FALLBACK_CREDITS_PER_RUN = 250
 
-const PROJECT_SLUG = 'gh/astahmer/maocode'
-const pipelineUrl = `https://circleci.com/api/v2/project/${PROJECT_SLUG}/pipeline`
-const insightsUrl = `https://circleci.com/api/v2/insights/${PROJECT_SLUG}/workflows/ci`
+/**
+ * This repository is a CircleCI GitHub App project, so its API slug is `circleci/<org id>/<project id>`, never
+ * `gh/astahmer/maocode`: `GET /api/v2/project/gh/astahmer/maocode` answers 404, so the old `gh/org/repo` slug could not
+ * reach a pipeline at all. A GitHub App project also triggers through `POST /pipeline/run` with a pipeline definition.
+ */
+export const DEFAULT_PROJECT_SLUG = 'circleci/Krc1vA6PXLHrCA4m8Gui4v/UG7LvPHxkjD6dcyupVMv41'
+
+/** The project's one pipeline definition (`build-and-test`, reading `.circleci/github-actions-ci.yml`), as CircleCI names it. */
+export const DEFAULT_DEFINITION_ID = '0649b3cb-be6b-47a4-bbe3-316e9deb091c'
+
+const pipelineRunUrl = (projectSlug: string) => `https://circleci.com/api/v2/project/${projectSlug}/pipeline/run`
+const insightsUrl = (projectSlug: string) => `https://circleci.com/api/v2/insights/${projectSlug}/workflows/ci`
 
 const usage = `usage: node tooling/ci-circleci/throttle.ts --once [flags]
 
@@ -66,6 +76,8 @@ Starts at most one CircleCI pipeline for main, at most once an hour, after a bur
   --max-wait-hours <n>          the longest a change waits for the next run (default ${MAX_WAIT_HOURS})
   --repo <path>                 the checkout whose origin/main is read (default this repository)
   --state <path>                last trigger and today's count (default ~/.cache/maocode/ci-throttle.json)
+  --project-slug <slug>         the CircleCI project to trigger (default ${DEFAULT_PROJECT_SLUG})
+  --definition-id <id>          the pipeline definition to run (default ${DEFAULT_DEFINITION_ID})
   --help                        this text
 
 Environment: CIRCLECI_TOKEN (a personal API token from https://app.circleci.com/settings/user/tokens) and HOME.`
@@ -214,15 +226,41 @@ export const creditsPerRunFrom = (input: { readonly runs: ReadonlyArray<{ readon
   return credits
 }
 
-const averageCreditsPerRun = (input: { readonly token: string; readonly now: Date }) =>
+const averageCreditsPerRun = (input: { readonly token: string; readonly now: Date; readonly projectSlug: string }) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
-    const url = `${insightsUrl}?start-date=${MEASURED_SINCE}&end-date=${input.now.toISOString()}&all-branches=true`
-    const response = yield* client.execute(HttpClientRequest.get(url).pipe(HttpClientRequest.bearerToken(input.token)))
-    if (response.status >= 400) return undefined
-    const runs = yield* HttpIncomingMessage.schemaBodyJson(InsightsRuns)(response)
+    const url = `${insightsUrl(input.projectSlug)}?start-date=${MEASURED_SINCE}&end-date=${input.now.toISOString()}&all-branches=true`
+    const response = yield* client.execute(HttpClientRequest.get(url).pipe(HttpClientRequest.bearerToken(input.token))).pipe(
+      Effect.mapError(
+        error =>
+          new ThrottleFailed({
+            message: `the CircleCI API could not be reached: ${error.message}`,
+            hint: 'Check this machine can reach https://circleci.com, or pass --credits-per-run <n> to skip the Insights read, then run it again.',
+          }),
+      ),
+    )
+    if (response.status >= 400) {
+      const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''))
+      return yield* new ThrottleFailed(
+        refusalOf({
+          summary: `CircleCI could not report what a run costs on ${input.projectSlug}`,
+          status: response.status,
+          body,
+          nextStep: 'Pass --credits-per-run <n> (Plan → Plan Usage prices one pipeline) to skip the Insights read, then run it again.',
+        }),
+      )
+    }
+    const runs = yield* HttpIncomingMessage.schemaBodyJson(InsightsRuns)(response).pipe(
+      Effect.mapError(
+        () =>
+          new ThrottleFailed({
+            message: `CircleCI's Insights API answered ${input.projectSlug} in a shape this tool cannot read`,
+            hint: 'Pass --credits-per-run <n> to skip the Insights read, then run it again.',
+          }),
+      ),
+    )
     return creditsPerRunFrom({ runs: runs.items, since: new Date(MEASURED_SINCE) })
-  }).pipe(Effect.catch(() => Effect.succeed<number | undefined>(undefined)))
+  })
 
 interface Options {
   repo: string
@@ -233,6 +271,8 @@ interface Options {
   /** `null`: derive it from the insights API, falling back to `FALLBACK_CREDITS_PER_RUN`. */
   creditsPerRun: number | null
   creditsLeft: number
+  projectSlug: string
+  definitionId: string
 }
 
 type ParsedArgs = { readonly tag: 'options'; readonly options: Options } | { readonly tag: 'help' } | { readonly tag: 'problem'; readonly problem: string }
@@ -252,6 +292,8 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
     maxWaitHours: MAX_WAIT_HOURS,
     creditsPerRun: null,
     creditsLeft: FREE_CREDITS_PER_MONTH,
+    projectSlug: DEFAULT_PROJECT_SLUG,
+    definitionId: DEFAULT_DEFINITION_ID,
   }
   let once = false
   for (let index = 0; index < input.args.length; index += 1) {
@@ -268,7 +310,9 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
       arg !== '--debounce-minutes' &&
       arg !== '--max-wait-hours' &&
       arg !== '--credits-left' &&
-      arg !== '--credits-per-run'
+      arg !== '--credits-per-run' &&
+      arg !== '--project-slug' &&
+      arg !== '--definition-id'
     )
       return { tag: 'problem', problem: `unknown argument '${arg}'` }
     const value = input.args[index + 1]
@@ -280,6 +324,14 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
     }
     if (arg === '--state') {
       options.stateFile = value
+      continue
+    }
+    if (arg === '--project-slug') {
+      options.projectSlug = value
+      continue
+    }
+    if (arg === '--definition-id') {
+      options.definitionId = value
       continue
     }
     const number = Number(value)
@@ -365,36 +417,83 @@ const writeState = (input: { readonly file: string; readonly state: ThrottleStat
 
 const PipelineStarted = Schema.Struct({ id: Schema.optional(Schema.String), number: Schema.optional(Schema.Number) })
 
-const startPipeline = (input: { readonly token: string; readonly sha: string }) =>
+/**
+ * The recommended trigger for a GitHub App project: the definition names the config, `checkout` names the code (a
+ * GitHub App project has no `gh/org/repo` slug, so its route is `/pipeline/run`, not `/pipeline`). Body shape from
+ * https://circleci.com/docs/api/v2/index.html (Pipeline → "[Recommended] Trigger a new pipeline").
+ */
+export const pipelineRunRequest = (input: { readonly projectSlug: string; readonly definitionId: string; readonly branch: string }) => ({
+  url: pipelineRunUrl(input.projectSlug),
+  body: { definition_id: input.definitionId, config: { branch: input.branch }, checkout: { branch: input.branch } },
+})
+
+export const startPipeline = (input: { readonly token: string; readonly sha: string; readonly projectSlug: string; readonly definitionId: string }) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
-    const response = yield* client
-      .execute(HttpClientRequest.post(pipelineUrl).pipe(HttpClientRequest.bearerToken(input.token), HttpClientRequest.bodyJson({ branch: 'main' })))
-      .pipe(
-        Effect.mapError(
-          error =>
-            new ThrottleFailed({
-              message: `the CircleCI API could not be reached: ${error.message}`,
-              hint: 'Check this machine can reach https://circleci.com, then run it again.',
-            }),
-        ),
+    const run = pipelineRunRequest({ ...input, branch: 'main' })
+    const request = yield* HttpClientRequest.post(run.url).pipe(
+      HttpClientRequest.acceptJson,
+      HttpClientRequest.bearerToken(input.token),
+      HttpClientRequest.bodyJson(run.body),
+      Effect.mapError(
+        () =>
+          new ThrottleFailed({
+            message: `the pipeline trigger for main ${short(input.sha)} could not be encoded as JSON`,
+            hint: 'Report this: the request builder in tooling/ci-circleci/throttle.ts sends a plain object, so an encoding failure is a bug in this tool.',
+          }),
+      ),
+    )
+    const response = yield* client.execute(request).pipe(
+      Effect.mapError(
+        error =>
+          new ThrottleFailed({
+            message: `the CircleCI API could not be reached: ${error.message}`,
+            hint: 'Check this machine can reach https://circleci.com, then run it again.',
+          }),
+      ),
+    )
+    if (response.status >= 400) {
+      const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''))
+      return yield* new ThrottleFailed(
+        refusalOf({
+          summary: `CircleCI refused to start a pipeline for main ${short(input.sha)}`,
+          status: response.status,
+          body,
+          nextStep: `Check that CIRCLECI_TOKEN is a personal API token that can start a pipeline on ${input.projectSlug} (create one at https://app.circleci.com/settings/user/tokens), that the pipeline definition is still ${input.definitionId}, and pass --project-slug / --definition-id when either moved, then run it again.`,
+        }),
       )
-    if (response.status >= 400)
-      return yield* new ThrottleFailed({
-        message: `CircleCI refused a pipeline for main ${short(input.sha)} with HTTP ${response.status}`,
-        hint: 'Check that CIRCLECI_TOKEN is a personal API token that can start a pipeline on gh/astahmer/maocode (create one at https://app.circleci.com/settings/user/tokens), then run it again.',
-      })
+    }
     const started = yield* HttpIncomingMessage.schemaBodyJson(PipelineStarted)(response).pipe(
       Effect.mapError(
         () =>
           new ThrottleFailed({
             message: `CircleCI accepted a pipeline for main ${short(input.sha)} but answered no pipeline id`,
-            hint: 'Read the pipeline on https://app.circleci.com/pipelines/github/astahmer/maocode to confirm it started.',
+            hint: 'Read the pipeline on https://app.circleci.com/pipelines to confirm it started.',
           }),
       ),
     )
     return started.number === undefined ? (started.id ?? 'unnamed') : `#${started.number}`
   })
+
+/** The one line CircleCI sends in a refusal body (`{"message": …}`), else the body itself: a refusal never renders empty. */
+export const circleCiMessageOf = (body: string) => {
+  const trimmed = body.trim()
+  if (trimmed === '') return ''
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (typeof parsed === 'object' && parsed !== null && 'message' in parsed && typeof parsed.message === 'string' && parsed.message.trim() !== '')
+      return parsed.message.trim().slice(0, 300)
+  } catch {
+    // Not JSON: the body itself is the only message there is.
+  }
+  return trimmed.slice(0, 300)
+}
+
+/** A failed request as the CLI prints it: the HTTP status, CircleCI's own message, and the one next step. */
+export const refusalOf = (input: { readonly summary: string; readonly status: number; readonly body: string; readonly nextStep: string }) => {
+  const message = circleCiMessageOf(input.body)
+  return { message: `${input.summary}: HTTP ${input.status}${message === '' ? '' : `, ${message}`}`, hint: input.nextStep }
+}
 
 const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
@@ -412,7 +511,7 @@ const program = Effect.gen(function* () {
   const main = yield* readMain({ repo: options.repo })
   const state = yield* readState({ file: options.stateFile })
   const token = yield* Config.String('CIRCLECI_TOKEN').pipe(Config.withDefault(''))
-  const measured = options.creditsPerRun === null && token !== '' ? yield* averageCreditsPerRun({ token, now }) : undefined
+  const measured = options.creditsPerRun === null && token !== '' ? yield* averageCreditsPerRun({ token, now, projectSlug: options.projectSlug }) : undefined
   const decision = decide({
     now,
     mainSha: main.sha,
@@ -431,14 +530,25 @@ const program = Effect.gen(function* () {
       'no pipeline started: CIRCLECI_TOKEN is unset. next: create a personal API token at https://app.circleci.com/settings/user/tokens, then export CIRCLECI_TOKEN=<token> (or store it with `mao secrets set CIRCLECI_TOKEN`) for the hourly run.',
     )
   }
-  const started = yield* startPipeline({ token, sha: main.sha })
+  const started = yield* startPipeline({ token, sha: main.sha, projectSlug: options.projectSlug, definitionId: options.definitionId })
   yield* writeState({ file: options.stateFile, state: stateAfterTrigger({ state, now, mainSha: main.sha }) })
   yield* Console.log(`started pipeline ${started} for main ${short(main.sha)}: ${decision.reason}`)
 })
 
+/**
+ * A defect as the CLI prints it: `disableErrorReporting` keeps a typed refusal to one clean message, and would leave a
+ * defect silent, which is how a failed trigger once exited 1 with nothing to read.
+ */
+export const defectFailure = (defect: Error | string) =>
+  new ThrottleFailed({
+    message: `this tool hit an unexpected error: ${typeof defect === 'string' ? defect : defect.message}`,
+    hint: 'Run it again, and if the same line comes back, report it: an unexpected error in this tool is a bug.',
+  })
+
 if (import.meta.main)
   NodeRuntime.runMain(
     program.pipe(
+      Effect.catchDefect(defect => Effect.fail(defectFailure(defect instanceof Error || typeof defect === 'string' ? defect : String(defect)))),
       Effect.tapError(error => Console.error(`${error.message}\n${error.hint}`)),
       Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
     ),
