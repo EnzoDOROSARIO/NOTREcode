@@ -89,4 +89,47 @@ describe('accounts.provision.list', () => {
       assert.strictEqual(Option.getOrThrow(stored).state, 'approved')
     }),
   )
+
+  it.effect('a received or revoked receipt never ages out, and the limit is taken after the filter', () =>
+    Effect.gen(function* () {
+      const store = yield* provisionStore
+      yield* store.insert(receipt({ receipt: 'prv_aaaaaaaaaaaaaaaa', createdAt: 1, expiresAt: 100 }))
+      yield* store.insert(
+        receipt({ receipt: 'prv_eeeeeeeeeeeeeeee', createdAt: 3, expiresAt: 5, state: 'revoked', revokedAt: 6, revokedReason: 'owner withdrew it' }),
+      )
+      yield* store.insert(
+        receipt({ receipt: 'prv_ffffffffffffffff', createdAt: 2, expiresAt: 5, state: 'received', receivedAt: 6, approvedBy: null, approvedAt: null }),
+      )
+      yield* store.insert(receipt({ receipt: 'prv_gggggggggggggggg', createdAt: 4, expiresAt: 1_000, approvedBy: null, approvedAt: null }))
+
+      // Long after their lifetime, the two states that delivered or were withdrawn keep what they are.
+      const received = yield* store.list({ state: 'received', limit: 10, now: 100_000 })
+      assert.deepStrictEqual(
+        received.map(each => each.state),
+        ['received'],
+      )
+      const revoked = yield* store.list({ state: 'revoked', limit: 10, now: 100_000 })
+      assert.deepStrictEqual(
+        revoked.map(each => each.state),
+        ['revoked'],
+      )
+
+      // The newest two rows, whatever their state, with the aged one shown as expired.
+      const newest = yield* store.list({ limit: 2, now: 100 })
+      assert.deepStrictEqual(
+        newest.map(each => [each.receipt, each.state]),
+        [
+          ['prv_gggggggggggggggg', 'approved'],
+          ['prv_eeeeeeeeeeeeeeee', 'revoked'],
+        ],
+      )
+
+      // The limit is taken after the filter: newer rows a state excludes do not consume it.
+      const oldest = yield* store.list({ state: 'expired', limit: 1, now: 100 })
+      assert.deepStrictEqual(
+        oldest.map(each => [each.receipt, each.state]),
+        [['prv_aaaaaaaaaaaaaaaa', 'expired']],
+      )
+    }),
+  )
 })
