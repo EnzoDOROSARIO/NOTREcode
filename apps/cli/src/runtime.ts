@@ -165,7 +165,7 @@ export const withCoreRuntime = <A, E>(
     if (shared !== undefined) return shared.value
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const only = yield* ProfileBuiltins
-    const pluginLoad = options.pluginLoad ?? 'off'
+    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: false }))
     const keep = options.secrets === true ? keptForSecrets : []
     const coreOptions = {
       project,
