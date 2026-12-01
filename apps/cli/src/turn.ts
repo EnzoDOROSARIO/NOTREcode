@@ -2,7 +2,7 @@ import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, ty
 import { type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
 import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /**
@@ -238,6 +238,38 @@ const interruptRun = (calls: ReplCalls, runId: string, driver: Fiber.Fiber<unkno
     yield* Fiber.interrupt(driver)
   })
 
+/** The failure a truncated turn reports: what stopped, and the command that shows the rest of the transcript. */
+const incompleteTurn = (threadId: string, what: string): CliFailure =>
+  cliErrors.failure(
+    `${what} stopped before the turn finished, so the rest of its output is missing`,
+    `Follow the turn again with \`mao threads tail ${threadId}\` to read what it wrote.`,
+  )
+
+/**
+ * What a follower that stopped before the turn finished means: its output is truncated, so the turn cannot pass for
+ * complete. A follower usually ends by being interrupted (Ctrl-C, or the turn's own interrupt once the run rests) and
+ * that is not a failure; any other cause — a dropped transport, an undecodable delivery, a defect — is recorded once,
+ * and the turn fails with it instead of printing what reached it and exiting 0.
+ */
+const followerStops = (threadId: string) =>
+  Effect.gen(function* () {
+    const stopped = yield* Ref.make<Option.Option<CliFailure>>(Option.none())
+    /** Completed when a follower stopped, so the turn need not wait out a flush bound nothing can fill. */
+    const signalled = yield* Deferred.make<void>()
+    return {
+      signalled,
+      failure: Ref.get(stopped),
+      /** The `catchCause` handler: ignores an interrupted follower, records any other cause, first one wins. */
+      record: (what: string) => (cause: Cause.Cause<unknown>) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.andThen(
+              Ref.update(stopped, current => (Option.isSome(current) ? current : Option.some(incompleteTurn(threadId, what)))),
+              Deferred.succeed(signalled, undefined).pipe(Effect.asVoid),
+            ),
+    }
+  })
+
 /**
  * One agent turn on a thread: subscribe to its live events first (so no delta is lost), post the message, start the
  * native loop without blocking (`wait: false`, so the run id is known at once and Ctrl-C can interrupt it), follow
@@ -254,6 +286,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const restingSeen = yield* Queue.unbounded<RunState>()
     const followerDone = yield* Deferred.make<void>()
     const emit = (event: TurnEvent) => Effect.flatMap(Ref.get(currentRun), runId => options.emit({ runId, event }))
+    const follower = yield* followerStops(options.threadId)
     /** Waits until the journal follower rendered the resting state the run ended in; a follower that ended is not waited for. */
     const drainFollower = (state: RunState) =>
       Effect.gen(function* () {
@@ -277,7 +310,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
           if (mapped.type === 'approval') yield* Deferred.succeed(approvalSeen, undefined)
         }),
       ),
-      Effect.catchCause(() => Effect.void),
+      Effect.catchCause(follower.record('the live event stream')),
       Effect.forkChild({ startImmediately: true }),
     )
     yield* Deferred.await(subscribed)
@@ -315,7 +348,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
           if (entry.event._tag === 'Lifecycle') yield* Queue.offer(restingSeen, entry.event.state)
         }),
       ),
-      Effect.catchCause(() => Effect.void),
+      Effect.catchCause(follower.record("the run's journal")),
       Effect.ensuring(Effect.ignore(Deferred.succeed(followerDone, undefined))),
       Effect.forkChild({ startImmediately: true }),
     )
@@ -332,20 +365,26 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
       }
       const run = yield* settle(calls, runId, options.decide)
       // The native loop publishes TurnFinished before its run settles, so waiting for it flushes queued deltas. An
-      // external runtime publishes no agent.events: its terminal run state is the completion signal. Bounded either way.
-      if (run.state === 'completed' && run.kind === turnRunKind) yield* Deferred.await(turnFinished).pipe(Effect.timeoutOption('5 seconds'))
+      // external runtime publishes no agent.events: its terminal run state is the completion signal. Bounded either way,
+      // and cut short by a follower that stopped, since nothing is left to flush.
+      if (run.state === 'completed' && run.kind === turnRunKind)
+        yield* Deferred.await(turnFinished).pipe(Effect.raceFirst(Deferred.await(follower.signalled)), Effect.timeoutOption('5 seconds'))
       return { run, steps: yield* Ref.get(steps) }
     }).pipe(Effect.forkDetach({ startImmediately: true }))
     // The two followers outlive the driver, so drain both on every exit (success, failure, interruption) before returning:
     // a failing `decide` used to fail straight out of the `join`, skipping these interrupts, and the still-subscribed
     // event fiber wrote its pending `approval` line after the caller had printed its `result` line.
-    return yield* Fiber.join(driver).pipe(
+    const outcome = yield* Fiber.join(driver).pipe(
       Effect.onInterrupt(() => interruptRun(calls, runId, driver)),
       // Interrupting the follower while it still holds journal events dropped their lines: wait (bounded) until it rendered
       // the resting state the run ended in. A follower that ended on its own is not waited for.
       Effect.tap(outcome => drainFollower(outcome.run.state)),
       Effect.ensuring(Effect.all([Fiber.interrupt(following), Fiber.interrupt(events)], { concurrency: 'unbounded', discard: true })),
     )
+    // A follower that stopped before `turn_finish` printed a truncated transcript: the turn says so instead of exiting 0.
+    const stopped = yield* follower.failure
+    if (Option.isSome(stopped) && !(yield* Deferred.isDone(turnFinished))) return yield* Effect.fail(stopped.value)
+    return outcome
   })
 
 /**
@@ -385,6 +424,7 @@ const attachTurn = <R>(options: {
   Effect.gen(function* () {
     const cursor = yield* Ref.make<number | undefined>(options.after)
     const flushed = yield* Deferred.make<void>()
+    const follower = yield* followerStops(options.threadId)
     const events = yield* options.kernel
       .stream(agentEvents, options.after === undefined ? { threadId: options.threadId } : { threadId: options.threadId, after: options.after })
       .pipe(
@@ -398,7 +438,7 @@ const attachTurn = <R>(options: {
             if (mapped.type === 'turn_finish') yield* Deferred.succeed(flushed, undefined)
           }),
         ),
-        Effect.catchCause(() => Effect.void),
+        Effect.catchCause(follower.record('the live event stream')),
         Effect.forkChild({ startImmediately: true }),
       )
     const ended = yield* options.kernel.stream(runsWatch, { runId: options.runId }).pipe(
@@ -411,10 +451,15 @@ const attachTurn = <R>(options: {
       ),
     )
     // The loop publishes `TurnFinished` before its run settles, so waiting for that delivery (bounded) flushes the deltas
-    // the journal's terminal state overtook. An external runtime publishes none: the bound is the whole wait.
-    yield* Deferred.await(flushed).pipe(Effect.timeoutOption('5 seconds'))
+    // the journal's terminal state overtook. An external runtime publishes none: the bound is the whole wait, cut short
+    // by a follower that stopped, since no delivery is coming to flush.
+    yield* Deferred.await(flushed).pipe(Effect.raceFirst(Deferred.await(follower.signalled)), Effect.timeoutOption('5 seconds'))
     yield* Fiber.interrupt(events)
     const lastSeen = yield* Ref.get(cursor)
+    // A follower that stopped before `turn_finish` delivered a truncated transcript: the follow says so instead of
+    // returning the last cursor it happened to read.
+    const stopped = yield* follower.failure
+    if (Option.isSome(stopped) && !(yield* Deferred.isDone(flushed))) return yield* Effect.fail(stopped.value)
     return yield* Option.match(ended, {
       onNone: () =>
         cliErrors.failure(
