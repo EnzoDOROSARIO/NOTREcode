@@ -3,8 +3,8 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@maocode/docklayout'
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect, FileSystem, Layer, Option, Path, Queue, Schema } from 'effect'
+import { Effect, Layer, Queue, Schema } from 'effect'
+import { webBuiltins } from '../src/server/profile.ts'
 import { IslandEvents, IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import type { IslandEntry } from '../src/web/effect-ui/islands.ts'
 import { islands } from '../src/web/effect-ui/islands.ts'
@@ -108,11 +108,12 @@ describe('islands registry', () => {
 
   /**
    * The plugin whose operations each built-in view calls, pinned here: the palette leaves a view's row out while its
-   * plugin is off (`shell-actions.ts` `pluginOff`), so the id must be the one `plugins.list` reports — the plugin's own
-   * id, and the directory it ships in under `plugins/`. A view the core always answers carries none.
+   * plugin is off (`shell-actions.ts` `pluginOff`), so the id must be the one `plugins.list` reports: the built-in
+   * catalog's id, which can differ from the package that ships it (`plugins/workspace-jj` is served as `workspace`). A
+   * view the core always answers carries none.
    */
   const viewPlugins = {
-    workspaces: 'workspace-jj',
+    workspaces: 'workspace',
     'side-chat': 'side-chat',
     activity: 'activity',
     invite: 'invites',
@@ -144,24 +145,10 @@ describe('islands registry', () => {
     for (const id of coreViews) assert.isUndefined(islands.find(each => each.id === id)?.plugin, id)
   })
 
-  it.layer(NodeServices.layer)(it => {
-    it.effect('names a plugin that ships in plugins/, under the id its manifest declares', () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const root = path.resolve(import.meta.dirname, '../../..')
-        const pluginPackage = Schema.Struct({ maocode: Schema.optionalKey(Schema.Struct({ id: Schema.String })) })
-        for (const [id, plugin] of Object.entries(viewPlugins)) {
-          const folder = path.join(root, 'plugins', plugin)
-          assert.isTrue(yield* fs.exists(folder), `the ${id} view names the ${plugin} plugin, which ships in plugins/${plugin}`)
-          const text = yield* fs.readFileString(path.join(folder, 'package.json'))
-          const declared = Schema.decodeUnknownOption(Schema.fromJsonString(pluginPackage))(text)
-          // A plugin whose id lives in its own manifest (`builtin({ id })`) declares none here: its directory is the id.
-          if (Option.isSome(declared) && declared.value.maocode !== undefined)
-            assert.strictEqual(declared.value.maocode.id, plugin, `plugins/${plugin}/package.json declares its own id`)
-        }
-      }),
-    )
+  it('names each view’s plugin by the id the web app’s built-in catalog serves, which is what plugins.list reports', () => {
+    const served = new Set(webBuiltins({ scriptedTurns: undefined, project: null, coreTools: false }).map(entry => entry.id))
+    for (const [id, plugin] of Object.entries(viewPlugins))
+      assert.isTrue(served.has(plugin), `the ${id} view names the ${plugin} plugin, which the web app's built-ins do not list`)
   })
 
   it('offers the approval mode panel for the focused thread', () => {

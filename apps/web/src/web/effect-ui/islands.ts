@@ -53,7 +53,7 @@ export interface IslandEntry {
 export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'workspaces',
-    plugin: 'workspace-jj',
+    plugin: 'workspace',
     label: 'Workspaces',
     icon: iconMasks.panel,
     place: 'panel',
