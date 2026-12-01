@@ -409,7 +409,7 @@ const applyAt = (options: {
   if (value !== true) return setIn(root, target, null)
   const inner = shapeAt(shape, target, root)
   if (target.length === 0 && rootDefault !== null) return rootDefault
-  return defaultFor(inner?.kind === 'nullable' ? inner.inner : (inner ?? shape))
+  return setIn(root, target, defaultFor(inner?.kind === 'nullable' ? inner.inner : (inner ?? shape)))
 }
 
 /** The value at `path` taken out of `root` (an optional field left to its default). */
