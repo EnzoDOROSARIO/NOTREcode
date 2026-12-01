@@ -3,11 +3,11 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { Config, Console, Effect, Layer, Option, Path, Ref, Schedule } from 'effect'
+import { Config, Console, Deferred, Effect, Layer, Option, Path, Ref, Schedule } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import type { CleanupReport } from './move-cleanup.ts'
 import type { CoordinatorMessage } from './protocol.ts'
-import { runWorker } from './worker.ts'
+import { CoordinatorUnreachable, EnrollmentDenied, runWorker, WorkerError, type WorkerSessionEnd } from './worker.ts'
 
 export interface JoinWorkerInput {
   /** Coordinator URL, as `fleet.enroll` returned it. */
@@ -64,6 +64,10 @@ const reportLine = (report: CleanupReport) =>
  * rejoin token the `Welcome` handed out — a worker whose coordinator restarted, whose lease expired or whose generation
  * was swapped must not need a person to issue another enrollment token. The first attempt is the exception: a wrong URL
  * or a stale token is one fast error, not a loop.
+ *
+ * A drained session is the other exception, and the reason `runWorker` says how it ended: the coordinator took this
+ * machine out of the fleet on purpose and revoked the token the session held, so rejoining would undo the drain and
+ * fight the operator doing it. The daemon ends with the one line that says how to bring the machine back.
  */
 export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = {}) =>
   Effect.gen(function* () {
@@ -86,7 +90,11 @@ export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = 
             cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
             keepRunDirectories: input.keepRunDirectories ?? false,
             keepAwake: input.keepAwake ?? true,
-            onWelcome: welcome => (welcome.rejoinToken === undefined ? Effect.void : Ref.set(rejoinToken, Option.some(welcome.rejoinToken))),
+            onWelcome: welcome =>
+              Effect.andThen(
+                welcome.rejoinToken === undefined ? Effect.void : Ref.set(rejoinToken, Option.some(welcome.rejoinToken)),
+                options.onWelcome === undefined ? Effect.void : options.onWelcome(welcome),
+              ),
             onJoined: Effect.gen(function* () {
               if (rejoining) yield* report(`fleet worker ${input.workerId}: rejoined ${input.url}`)
               if (options.onJoined !== undefined) yield* options.onJoined
@@ -97,7 +105,11 @@ export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = 
         )
       })
     const lost = `fleet worker ${input.workerId}: lost the coordinator at ${input.url}; reconnecting`
-    yield* attempt(input.token, false)
+    const drained = `fleet worker ${input.workerId}: drained at ${input.url}, so it stays down; to use this machine again, ask for a fresh enrollment token (mao fleet enroll --worker-id ${input.workerId}), then run mao worker join ${input.url} --token <token> --id ${input.workerId}`
+    /** Completes when a session ended drained: the rejoin loop races on it, so one drained session ends the daemon. */
+    const stopped = yield* Deferred.make<void>()
+    const first = yield* attempt(input.token, false)
+    if (first === 'drained') return yield* report(drained)
     // A coordinator that handed out no rejoin token cannot take this worker back: it ends with its session, as before.
     if (Option.isNone(yield* Ref.get(rejoinToken))) return
     /*
@@ -111,13 +123,23 @@ export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = 
         const ended = yield* attempt(
           Option.getOrElse(yield* Ref.get(rejoinToken), () => input.token),
           true,
-        ).pipe(Effect.match({ onSuccess: () => undefined, onFailure: error => error }))
-        if (ended === undefined) return yield* report(lost)
-        if (ended._tag === 'CoordinatorUnreachable') return
-        return yield* ended
+        ).pipe(
+          Effect.match({
+            onSuccess: (end: WorkerSessionEnd) => ({ _tag: 'Ended' as const, end }),
+            onFailure: (error: WorkerError | EnrollmentDenied | CoordinatorUnreachable) => ({ _tag: 'Failed' as const, error }),
+          }),
+        )
+        if (ended._tag === 'Failed') {
+          if (ended.error._tag === 'CoordinatorUnreachable') return
+          return yield* ended.error
+        }
+        if (ended.end !== 'drained') return yield* report(lost)
+        yield* report(drained)
+        yield* Deferred.succeed(stopped, undefined)
+        return yield* Effect.never
       }),
       options.reconnect ?? defaultReconnect,
-    )
+    ).pipe(Effect.raceFirst(Deferred.await(stopped)))
   })
 
 /**
@@ -129,6 +151,11 @@ const defaultReconnect = Schedule.min([Schedule.exponential('500 millis'), Sched
 export interface JoinWorkerOptions {
   /** Runs once the coordinator accepted this worker: a ready signal for a parent process, once per join. */
   readonly onJoined?: Effect.Effect<void> | undefined
+  /**
+   * Receives each `Welcome` before any frame is served: a test reads the rejoin token a session was handed here. The
+   * daemon keeps that token itself, so this observes it and never replaces it.
+   */
+  readonly onWelcome?: ((welcome: Extract<CoordinatorMessage, { _tag: 'Welcome' }>) => Effect.Effect<void>) | undefined
   /** Observes each coordinator frame, for status lines and readiness signals. */
   readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
   /** Replaces the line a person gets when an earlier epoch's resources could not be reaped; a test observes it here. */

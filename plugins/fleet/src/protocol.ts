@@ -83,6 +83,16 @@ export const negotiateFleetWireVersion = (theirs: ReadonlyArray<number> | undefi
     undefined,
   )
 
+/**
+ * The close code a session ends with when the coordinator drained the worker on purpose: `4001`, in the private-use range
+ * a WebSocket close may carry, never the `1001` an ordinary loss closes with. It is the difference between "this machine
+ * was taken out of the fleet" and "the socket broke", which the worker cannot read any other way — a frame saying so
+ * would arrive after the session it belongs to is over. A worker built before this code sees a plain close and falls back
+ * to rejoining, which is why a completed drain also revokes the rejoin token: the code tells this worker to stay down,
+ * the revocation makes every other worker stay down too.
+ */
+export const workerDrainedCloseCode = 4001
+
 /** One snapshot directory a worker holds: its id, when it was last written, and whether a run uses it right now. */
 export const CachedRun = Schema.Struct({ snapshotId: Schema.String, mtimeMs: Schema.Number, active: Schema.Boolean })
 export type CachedRun = typeof CachedRun.Type

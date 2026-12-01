@@ -16,6 +16,7 @@ import {
   speaksFleetWireVersion,
   type WorkerMessage,
   WorkerMessageJson,
+  workerDrainedCloseCode,
 } from './protocol.ts'
 import { HostReadings, type HostReading } from './host-reading.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
@@ -58,6 +59,13 @@ export class EnrollmentDenied extends Schema.TaggedError<EnrollmentDenied>()('En
     return `enrollment denied: ${this.reason}`
   }
 }
+
+/**
+ * How a session ended: `drained` when the coordinator closed it on `workerDrainedCloseCode` — it took this machine out of
+ * the fleet on purpose — and `disconnected` for every other end (a lost socket, a restarted coordinator, a lease that
+ * expired, a drain that gave up on work in flight), which the daemon rejoins from.
+ */
+export type WorkerSessionEnd = 'drained' | 'disconnected'
 
 export interface WorkerOptions {
   readonly url: string
@@ -111,7 +119,13 @@ const decodeInbound = Schema.decodeUnknownExit(CoordinatorMessageJson)
 
 const toWorkerError = (error: { readonly message: string }) => new WorkerError({ message: error.message })
 
-/** A worker daemon: dials out to the coordinator, enrolls, then serves snapshot syncs, shard runs and commands until the socket closes. */
+/** The close code a socket error carries; a read, write, open or upgrade failure carries none. */
+const closeCodeOf = (error: Socket.SocketError) => (error.reason._tag === 'SocketCloseError' ? error.reason.code : undefined)
+
+/**
+ * One worker session: dials out to the coordinator, enrolls, then serves snapshot syncs, shard runs and commands until the
+ * socket closes, and answers how it ended — `drained`, which a caller must not rejoin from, or `disconnected`.
+ */
 export const runWorker = Effect.fn('fleet worker serve')(function* (options: WorkerOptions) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -155,7 +169,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const writer = yield* socket.writer
   // audit-justified unbounded-queue: the coordinator waits for each reply (Ready, ShardDone, CommandDone), so few frames are in flight; the socket reader must not drop one
   const inbox = yield* Queue.unbounded<CoordinatorMessage>()
-  const receive = pull.pipe(
+  /** Reads coordinator frames into `inbox` until the socket ends; a close fails this with the `SocketError` that carries it. */
+  const pump = pull.pipe(
     Effect.flatMap(frames =>
       Effect.sync(() => {
         for (const frame of frames) {
@@ -165,8 +180,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       }),
     ),
     Effect.forever,
-    Effect.ignore,
   )
+  /** Before `Welcome` every end is the same thing: nothing greeted this worker, so `joinWorker` may dial again. */
+  const receive = pump.pipe(Effect.ignore)
   const send = (message: WorkerMessage) => writer.write(encodeOutbound(message)).pipe(Effect.mapError(toWorkerError))
 
   /**
@@ -736,5 +752,13 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     ),
     Effect.forever,
   )
-  yield* Effect.raceFirst(serve, receive)
+  /**
+   * Reads frames until the socket ends, and says which end it was. Only a `SocketCloseError` carries a close code, so a
+   * read that broke without one is an ordinary loss; the reserved code is this coordinator saying it drained this
+   * machine, which a worker that read as a loss would undo by rejoining.
+   */
+  const untilClosed: Effect.Effect<WorkerSessionEnd> = pump.pipe(
+    Effect.catch(error => Effect.succeed<WorkerSessionEnd>(closeCodeOf(error) === workerDrainedCloseCode ? 'drained' : 'disconnected')),
+  )
+  return yield* Effect.raceFirst(serve, untilClosed)
 })

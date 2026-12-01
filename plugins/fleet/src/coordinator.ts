@@ -10,6 +10,7 @@ import {
   type WorkerCapabilities,
   type WorkerMessage,
   WorkerMessageJson,
+  workerDrainedCloseCode,
 } from './protocol.ts'
 import type { HostReading } from './host-reading.ts'
 import type { Snapshot } from './snapshot.ts'
@@ -115,6 +116,11 @@ interface WorkerSession {
   status: 'live' | 'lost'
   /** A draining worker finishes what it holds but is never picked for new work. */
   draining: boolean
+  /**
+   * The rejoin token this session's `Welcome` handed out: what a completed drain revokes, so the token that session ended
+   * with buys nothing. Replaced by the next session's own token, because a rejoin spends its token and gets a new one.
+   */
+  rejoinToken: string | undefined
 }
 
 /** An enrollment token: reusable until it expires, or bound to one worker id and spent by its first successful join. */
@@ -271,7 +277,12 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const tokens = new Map<string, IssuedToken>()
   const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)
 
-  const markLost = (session: WorkerSession, reason: string) =>
+  /**
+   * Ends a session: what it held fails, observers hear why, and the connection closes. The close code is the default
+   * `1001` (going away — a lost socket, a lease that expired, a broken session), except for a drain, which closes on
+   * `workerDrainedCloseCode` so the worker can tell an intentional end from an accidental one.
+   */
+  const markLost = (session: WorkerSession, reason: string, closeCode = 1001) =>
     Effect.suspend(() => {
       if (session.status === 'lost') return Effect.void
       session.status = 'lost'
@@ -281,7 +292,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       for (const stream of session.streams.values()) Queue.failCauseUnsafe(stream, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.streams.clear()
       publish({ _tag: 'WorkerLost', workerId: session.id, reason })
-      return session.connection.close(1001, 'lease lost')
+      return session.connection.close(closeCode, reason)
     })
 
   /** Refuses an enrollment: the observers see why, the worker reads the same reason, and the connection closes. */
@@ -317,18 +328,21 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         reading: message.reading,
         status: 'live',
         draining: false,
+        rejoinToken: undefined,
       }
       sessions.set(session.id, session)
       /**
        * The token this worker comes back with: bound to its id and spent by that rejoin, which hands out the next one.
        * A day is long enough for a machine that was rebooting, and a worker id that is already connected cannot use it
-       * (`enrollmentRefusal` refuses a live id), so the window is not a way in.
+       * (`enrollmentRefusal` refuses a live id), so the window is not a way in. The session keeps it, so a drain can
+       * revoke the exact token its `Welcome` handed out and leave every other token alone.
        */
       const rejoinToken = Effect.map(random.randomBytes(24), bytes => {
         const now = Date.now()
         for (const [token, issuedToken] of tokens) if (issuedToken.expiresAt < now) tokens.delete(token)
         const token = toHex(bytes)
         tokens.set(token, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
+        session.rejoinToken = token
         return token
       })
       // Welcome before WorkerJoined: a caller that syncs on the join event must never send a frame before the handshake.
@@ -800,6 +814,11 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
      * Stops picking `workerId`, waits until what it holds settles (or `timeoutMs` passes), then closes its connection.
      * Answers how many requests and streams were still in flight when it closed (0 after a clean drain). A live streamed
      * command counts and is waited for, so a maintenance restart is not sent into a running program.
+     *
+     * A drain that gave up with work still in flight did not complete: that session was lost mid-work, so it closes the
+     * ordinary way and the worker comes back and is drained again once it is idle. A completed drain is final — the
+     * exact rejoin token that session was handed is revoked and the connection closes on `workerDrainedCloseCode` — so
+     * the machine stays out of the fleet instead of undoing the drain the next time its socket ends.
      */
     drain: (workerId: string, timeoutMs: number) =>
       Effect.gen(function* () {
@@ -812,9 +831,17 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             while (inFlight(session) > 0 && session.status === 'live') yield* PubSub.take(updates)
           }),
         )
-        yield* Effect.ignore(Effect.timeout(settled, timeoutMs))
+        yield* Effect.timeoutOption(settled, timeoutMs)
         const left = inFlight(session)
-        yield* markLost(session, 'drained')
+        // A session the lease took down while this drain waited is already gone: it decides its own close.
+        if (session.status !== 'live') return left
+        if (left > 0) {
+          yield* markLost(session, `drained with ${left} still in flight`)
+          return left
+        }
+        // Revoked before the close frame: a worker that cannot read the code still finds its rejoin refused.
+        if (session.rejoinToken !== undefined) tokens.delete(session.rejoinToken)
+        yield* markLost(session, 'drained', workerDrainedCloseCode)
         return left
       }),
     /**
