@@ -1,0 +1,21 @@
+// The Cloudflare verification profile: one worker, one Durable Object class, `<name>.<account>.workers.dev`, and no
+// credential in the tree — the isolated deploy that proves the ThreadsObject profile on the edge without touching the
+// Alchemy stack, the cache Worker or the local test config (`wrangler.jsonc`, run only by workerd tests).
+//
+// The bearer token is a secret, never a var. Set it before deploying, and run a dry run first:
+//   wrangler deploy --config wrangler.proof.jsonc --dry-run
+//   wrangler secret put MAOCODE_TOKEN --config wrangler.proof.jsonc
+{
+  "name": "maocode-threads-proof",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-11-01",
+  "no_bundle": true,
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [{ "name": "THREADS", "class_name": "ThreadsObject" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ThreadsObject"] }],
+  "vars": {
+    "MAOCODE_PARTICIPANT": "cloudflare-proof",
+  },
+}
