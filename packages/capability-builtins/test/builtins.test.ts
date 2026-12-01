@@ -79,7 +79,7 @@ describe('the shared capability built-ins', () => {
       const plugins = yield* entry.resolve({})
       assert.deepStrictEqual(
         plugins.map(plugin => plugin.id).sort(),
-        ['claude-code', 'codex', 'copilot', 'opencode', 'vibe'].map(id => `agent-runtimes-${id}`).sort(),
+        ['claude-code', 'codex', 'copilot', 'opencode', 'pi', 'vibe'].map(id => `agent-runtimes-${id}`).sort(),
       )
     }),
   )
