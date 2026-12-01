@@ -3,7 +3,8 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@maocode/docklayout'
-import { Effect, Layer, Queue, Schema } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem, Layer, Option, Path, Queue, Schema } from 'effect'
 import { IslandEvents, IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import type { IslandEntry } from '../src/web/effect-ui/islands.ts'
 import { islands } from '../src/web/effect-ui/islands.ts'
@@ -66,6 +67,8 @@ const everything = {
   canSend: false,
   canAttach: false,
   pluginPanels: [],
+  enabledPlugins: [],
+  pluginsLoaded: false,
 }
 
 /** The shell with one thread tab focused on `threadId`. */
@@ -101,6 +104,64 @@ describe('islands registry', () => {
       ShellMessage.OpenedSettings(),
       ShellMessage.GotSettingsSectionsMessage({ message: { _tag: 'Opened', value: 'island:fake-settings', push: false } }),
     ])
+  })
+
+  /**
+   * The plugin whose operations each built-in view calls, pinned here: the palette leaves a view's row out while its
+   * plugin is off (`shell-actions.ts` `pluginOff`), so the id must be the one `plugins.list` reports — the plugin's own
+   * id, and the directory it ships in under `plugins/`. A view the core always answers carries none.
+   */
+  const viewPlugins = {
+    workspaces: 'workspace-jj',
+    'side-chat': 'side-chat',
+    activity: 'activity',
+    invite: 'invites',
+    checkpoints: 'checkpoints',
+    review: 'reviews',
+    portals: 'portals',
+    members: 'members',
+    team: 'team',
+    skills: 'skills',
+    memory: 'memory',
+    instructions: 'instructions',
+    models: 'models',
+    'mcp-servers': 'mcp',
+    'notification-inbox': 'inbox',
+    'past-sessions': 'sessions',
+    triggers: 'triggers',
+    improve: 'self-improve',
+  } satisfies Record<string, string>
+
+  /** The views the core answers whatever is installed: their row and their action never wait on a plugin's switch. */
+  const coreViews: ReadonlyArray<string> = ['health', 'backup', 'approval-mode', 'session', 'sessions', 'access-requests', 'discover']
+
+  it('names the plugin behind each view, and none for a view the core always answers', () => {
+    assert.deepStrictEqual(
+      Object.fromEntries(islands.flatMap(each => (each.plugin === undefined ? [] : [[each.id, each.plugin]]))),
+      viewPlugins,
+      'set each entry’s plugin where the view calls one, and leave it off for the views the core answers',
+    )
+    for (const id of coreViews) assert.isUndefined(islands.find(each => each.id === id)?.plugin, id)
+  })
+
+  it.layer(NodeServices.layer)(it => {
+    it.effect('names a plugin that ships in plugins/, under the id its manifest declares', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(import.meta.dirname, '../../..')
+        const pluginPackage = Schema.Struct({ maocode: Schema.optionalKey(Schema.Struct({ id: Schema.String })) })
+        for (const [id, plugin] of Object.entries(viewPlugins)) {
+          const folder = path.join(root, 'plugins', plugin)
+          assert.isTrue(yield* fs.exists(folder), `the ${id} view names the ${plugin} plugin, which ships in plugins/${plugin}`)
+          const text = yield* fs.readFileString(path.join(folder, 'package.json'))
+          const declared = Schema.decodeUnknownOption(Schema.fromJsonString(pluginPackage))(text)
+          // A plugin whose id lives in its own manifest (`builtin({ id })`) declares none here: its directory is the id.
+          if (Option.isSome(declared) && declared.value.maocode !== undefined)
+            assert.strictEqual(declared.value.maocode.id, plugin, `plugins/${plugin}/package.json declares its own id`)
+        }
+      }),
+    )
   })
 
   it('offers the approval mode panel for the focused thread', () => {

@@ -58,6 +58,8 @@ const context: PaletteContext = {
   canSend: true,
   canAttach: true,
   pluginPanels: ['processes'],
+  enabledPlugins: [],
+  pluginsLoaded: false,
 }
 
 const tool: PaletteTool = {

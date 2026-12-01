@@ -143,6 +143,17 @@ const islandParams = (entry: IslandEntry, model: ShellModel) =>
   Object.fromEntries((entry.params ?? []).flatMap(name => (name === 'threadId' && focusedThreadId(model) !== '' ? [[name, focusedThreadId(model)]] : [])))
 
 /**
+ * Whether the plugin a view calls is off: `plugins.list` answered, and it does not name it. A view the core answers has no
+ * plugin, and nothing is off before `plugins.list` has answered — a slow one must not blank the palette.
+ */
+const pluginOff = (entry: IslandEntry, state: { readonly enabledPlugins: ReadonlyArray<string>; readonly pluginsLoaded: boolean }): boolean =>
+  entry.plugin !== undefined && state.pluginsLoaded && !state.enabledPlugins.includes(entry.plugin)
+
+/** Why a view whose plugin is off refuses, in the same string shape the Processes opener returns: the way back, named. */
+const refusal = (entry: IslandEntry): string =>
+  `${entry.label} is off: turn on the ${entry.plugin} plugin in Settings › Plugins, or run mao plugins enable ${entry.plugin}.`
+
+/**
  * One action per registered island: its panel opens in the layout (the layout keeps the tab), its Settings section opens
  * the Settings dialog on the island's own tab. Injected `entries` because a test builds its own example, `islands` in the
  * app.
@@ -159,21 +170,29 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
               : `Opens the ${entry.label} panel where it belongs (the side chat opens in the right dock), leaving the current panel in place.`,
           input: noInput,
           run: call => {
+            if (pluginOff(entry, call.model)) return refusal(entry)
             const opened = { kind: entry.id, params: islandParams(entry, call.model) }
             return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(entry.to === undefined ? opened : { ...opened, to: entry.to }) })]
           },
-          palette: () => [{ label: entry.paletteLabel ?? `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
+          palette: query =>
+            pluginOff(entry, query) ? [] : [{ label: entry.paletteLabel ?? `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
         })
       : action({
           name: `island.${entry.id}`,
           title: `Settings: ${entry.label}`,
           description: `Opens Settings on its ${entry.label} section.`,
           input: noInput,
-          run: call => [
-            call.m.OpenedSettings(),
-            call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: `island:${entry.id}`, push: call.model.panels.phone }) }),
-          ],
-          palette: () => [{ label: `Settings: ${entry.label}`, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
+          run: call =>
+            pluginOff(entry, call.model)
+              ? refusal(entry)
+              : [
+                  call.m.OpenedSettings(),
+                  call.m.GotSettingsSectionsMessage({
+                    message: SettingsSectionsMessage.Opened({ value: `island:${entry.id}`, push: call.model.panels.phone }),
+                  }),
+                ],
+          palette: query =>
+            pluginOff(entry, query) ? [] : [{ label: `Settings: ${entry.label}`, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
         }),
   )
 

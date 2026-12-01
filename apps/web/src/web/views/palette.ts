@@ -84,6 +84,10 @@ export const PaletteContext = Schema.Struct({
   canAttach: Schema.Boolean,
   /** Panel kinds currently contributed by plugins. */
   pluginPanels: Schema.Array(Schema.String),
+  /** Plugin ids `plugins.list` reports enabled. */
+  enabledPlugins: Schema.Array(Schema.String),
+  /** Whether `plugins.list` has answered; before it has, no row is hidden. */
+  pluginsLoaded: Schema.Boolean,
 })
 export type PaletteContext = typeof PaletteContext.Type
 

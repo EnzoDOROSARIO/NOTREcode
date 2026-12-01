@@ -32,6 +32,8 @@ const context: PaletteContext = {
   canSend: false,
   canAttach: false,
   pluginPanels: ['processes'],
+  enabledPlugins: [],
+  pluginsLoaded: false,
 }
 
 /** The palette's rows with the shell actions loaded, as the page has them from right after boot. */
@@ -50,6 +52,7 @@ describe('command palette rows', () => {
         'action:approval.reject',
         'action:wake.open',
         'action:run.interrupt',
+        'action:thread.holds',
         'action:shortcuts.open',
         'action:island.workspaces',
         'action:island.processes',
@@ -75,6 +78,18 @@ describe('command palette rows', () => {
     assert.include(labels(['processes']), 'Open Processes')
     assert.notInclude(labels([]), 'Open Processes')
     assert.include(labels(['processes']), 'Open Processes')
+  })
+
+  it('leaves out a built-in view whose plugin plugins.list reports off, and lists it before plugins.list answers', () => {
+    const labels = (query: string, over: Partial<PaletteContext>) => rowsOf({ query, hits: [], context: { ...context, ...over } }).map(row => row.label)
+    assert.notInclude(labels('Open Portals', { pluginsLoaded: true, enabledPlugins: [] }), 'Open Portals')
+    assert.include(labels('Open Portals', { pluginsLoaded: true, enabledPlugins: ['portals'] }), 'Open Portals')
+    // A slow plugins.list must not blank the palette: until it answers, every row is listed.
+    assert.include(labels('Open Portals', { pluginsLoaded: false, enabledPlugins: [] }), 'Open Portals')
+    assert.notInclude(labels('Settings: Memory', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: Memory')
+    assert.include(labels('Settings: Memory', { pluginsLoaded: true, enabledPlugins: ['memory'] }), 'Settings: Memory')
+    // A view the core always answers carries no plugin, so the switch never hides it.
+    assert.include(labels('Settings: Health', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: Health')
   })
 
   it('lists nothing before the shell actions arrive, and every row runs a declared page action', () => {
@@ -110,6 +125,7 @@ describe('command palette rows', () => {
         ['action:review.reject', 'Reject review', { _tag: 'Page', name: 'review.reject', input: { confirm: true } }],
         ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
         ['action:wake.open', 'Wake me when…', { _tag: 'Page', name: 'wake.open', input: {} }],
+        ['action:thread.holds', 'Archive holds', { _tag: 'Page', name: 'thread.holds', input: {} }],
         ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
         ['action:island.workspaces', 'Open Workspaces', { _tag: 'Page', name: 'island.workspaces', input: {} }],
         ['action:island.processes', 'Open Processes', { _tag: 'Page', name: 'island.processes', input: {} }],
@@ -205,7 +221,8 @@ describe('command palette rows', () => {
     const rows = rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
     assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
-    assert.strictEqual(Palette.nextKey(rows, 'action:wake.open', 1), 'action:shortcuts.open')
+    assert.strictEqual(Palette.nextKey(rows, 'action:wake.open', 1), 'action:thread.holds')
+    assert.strictEqual(Palette.nextKey(rows, 'action:thread.holds', 1), 'action:shortcuts.open')
     assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.workspaces')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.workspaces', 1), 'action:island.processes')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.processes', 1), 'action:island.side-chat')

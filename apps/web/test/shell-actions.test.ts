@@ -23,6 +23,8 @@ const everything: PaletteQuery = {
   canSend: true,
   canAttach: true,
   pluginPanels: ['processes'],
+  enabledPlugins: [],
+  pluginsLoaded: false,
 }
 
 /** The shell with one thread tab focused, its message box holding `draft`. */
@@ -95,6 +97,24 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       ['Open settings'],
     )
     assert.include(settings, 'Open settings as a tab')
+  })
+
+  it('refuses a view whose plugin is off, and opens it again once plugins.list names it', async () => {
+    const actions = await Effect.runPromise(loadShellActions)
+    const portals = actions.find(action => action.name === 'island.portals')
+    assert.isDefined(portals)
+    if (portals === undefined) return
+    const off: PaletteQuery = { ...everything, query: 'portals', pluginsLoaded: true, enabledPlugins: [] }
+    assert.deepStrictEqual(portals.palette(off), [], 'the row is gone while the plugin is off')
+    assert.strictEqual(
+      portals.run({ m: ShellMessage, model: { ...withThread('draft'), pluginsLoaded: true, enabledPlugins: [] }, input: {}, correlationId: '' }),
+      'Portals is off: turn on the portals plugin in Settings › Plugins, or run mao plugins enable portals.',
+    )
+    const on: PaletteQuery = { ...off, enabledPlugins: ['portals'] }
+    assert.deepStrictEqual(
+      portals.palette(on).map(row => row.label),
+      ['Open Portals'],
+    )
   })
 
   it('every shell action is a palette row, or says why the palette leaves it out', () => {

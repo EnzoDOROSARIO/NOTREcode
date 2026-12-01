@@ -38,6 +38,8 @@ const context: PaletteContext = {
   canSend: false,
   canAttach: true,
   pluginPanels: [],
+  enabledPlugins: [],
+  pluginsLoaded: false,
 }
 
 const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({ query: '', tool: '', error: '', context, ...seed })

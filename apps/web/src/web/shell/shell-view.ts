@@ -398,6 +398,8 @@ export const makeShellView = (options: ShellViewOptions) => {
         .kinds()
         .filter(kind => kind.plugin !== undefined)
         .map(kind => kind.id),
+      enabledPlugins: model.enabledPlugins,
+      pluginsLoaded: model.pluginsLoaded,
     }
   }
 

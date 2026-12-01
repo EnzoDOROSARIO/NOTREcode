@@ -23,6 +23,11 @@ export interface IslandEntry {
   readonly label: string
   /** The palette row's words, when they are not `Open <label>` (`Invite people to this thread`). */
   readonly paletteLabel?: string
+  /**
+   * The plugin whose operations this view calls; while `plugins.list` says it is off, the palette leaves the row out and
+   * the action refuses. Omitted for a view the core always answers.
+   */
+  readonly plugin?: string
   /** The mask class drawing the entry's glyph (`iconMasks`). */
   readonly icon: string
   /** `settings` opens as its own Settings tab; `panel` opens in the layout, from the palette or `layout.open`. */
@@ -48,6 +53,7 @@ export interface IslandEntry {
 export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'workspaces',
+    plugin: 'workspace-jj',
     label: 'Workspaces',
     icon: iconMasks.panel,
     place: 'panel',
@@ -55,6 +61,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'side-chat',
+    plugin: 'side-chat',
     label: 'Side chat',
     paletteLabel: 'Ask in a side chat',
     icon: iconMasks.chat,
@@ -82,6 +89,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'activity',
+    plugin: 'activity',
     label: 'Activity',
     icon: iconMasks.clock,
     place: 'panel',
@@ -89,6 +97,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'invite',
+    plugin: 'invites',
     label: 'Invite people to this thread',
     paletteLabel: 'Invite people to this thread',
     icon: iconMasks.users,
@@ -99,6 +108,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'checkpoints',
+    plugin: 'checkpoints',
     label: 'Checkpoints',
     icon: iconMasks.clock,
     place: 'panel',
@@ -117,6 +127,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'review',
+    plugin: 'reviews',
     label: 'Review',
     icon: iconMasks.branch,
     place: 'panel',
@@ -126,6 +137,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'portals',
+    plugin: 'portals',
     label: 'Portals',
     icon: iconMasks.expand,
     place: 'panel',
@@ -135,6 +147,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'members',
+    plugin: 'members',
     label: 'Members',
     icon: iconMasks.users,
     place: 'settings',
@@ -142,6 +155,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'team',
+    plugin: 'team',
     label: 'Team',
     icon: iconMasks.users,
     place: 'panel',
@@ -150,6 +164,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'skills',
+    plugin: 'skills',
     label: 'Skills',
     icon: iconMasks.check,
     place: 'settings',
@@ -157,6 +172,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'memory',
+    plugin: 'memory',
     label: 'Memory',
     icon: iconMasks.chat,
     place: 'settings',
@@ -172,6 +188,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'instructions',
+    plugin: 'instructions',
     label: 'Instructions',
     icon: iconMasks.plan,
     place: 'settings',
@@ -179,6 +196,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'models',
+    plugin: 'models',
     label: 'Models',
     icon: iconMasks.model,
     // The model catalog and what a turn would run on: reads only, so a Settings tab and no panel of its own.
@@ -187,6 +205,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'mcp-servers',
+    plugin: 'mcp',
     label: 'MCP servers',
     icon: iconMasks.settings,
     place: 'settings',
@@ -202,6 +221,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'notification-inbox',
+    plugin: 'inbox',
     label: 'Notifications',
     icon: iconMasks.bell,
     place: 'panel',
@@ -216,6 +236,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'past-sessions',
+    plugin: 'sessions',
     label: 'Past sessions',
     icon: iconMasks.search,
     // The sessions other harnesses recorded, read and imported: a thing you configure, so a Settings tab.
@@ -224,6 +245,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'triggers',
+    plugin: 'triggers',
     label: 'Triggers',
     icon: iconMasks.clock,
     // Every trigger this installation has, not one thread's: the wake menu in the header is the thread-scoped one.
@@ -232,6 +254,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'improve',
+    plugin: 'self-improve',
     label: 'Improve',
     icon: iconMasks.plan,
     // The installation's own friction and proposals, not one thread's: a thing you review, so a Settings tab.
