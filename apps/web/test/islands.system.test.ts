@@ -118,7 +118,7 @@ const seeTouchTarget = (page: Page, selector: string) =>
 const workspaceActions = [
   '[data-action="diff"]',
   '[data-action="integrate"]',
-  '[data-action="remove"]',
+  '[data-action="menu"]',
   '[data-confirm="integrate"] [data-action="confirm"]',
   '[data-confirm="integrate"] [data-action="cancel"]',
 ]
@@ -295,6 +295,13 @@ describe('web: registry islands', () => {
             if (phone(viewport)) yield* Effect.forEach(workspaceActions, selector => seeTouchTarget(page, selector), { discard: true })
             yield* clickSelector(page, '[data-confirm="integrate"] [data-action="cancel"]')
             yield* seeGone(page, '[data-confirm="integrate"]')
+            // Remove sits last under the row's `⋯` menu (15b98b75c): measured once the menu is open, and Escape folds it away.
+            if (phone(viewport)) {
+              yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="menu"]`)
+              yield* seeTouchTarget(page, '[data-menu-items] [data-action="remove"]')
+              yield* pressKey(page, 'Escape')
+              yield* seeGone(page, '[data-menu-items]')
+            }
 
             // Activity: one timeline over every kind the installation records, with the kind states beside it. The filter
             // bar (window, level, kinds) draws chips that wrap on a phone instead of scrolling sideways.
