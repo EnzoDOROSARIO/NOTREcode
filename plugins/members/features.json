@@ -84,6 +84,16 @@
           "file": "plugins/members/test/policy.test.ts",
           "test": "private by default keeps a thread to its creator, admins and grants"
         },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/reporting.test.ts",
+          "test": "lists reporting lines and rejects cycles"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/reporting.test.ts",
+          "test": "removing a manager clears the lines that pointed at them; a line names another member of the same organization"
+        },
         { "kind": "cli", "recording": "apps/cli/artifacts/members-session.txt" }
       ]
     },

@@ -33,7 +33,7 @@ const access = [
   'your rights: {rights|join:, }',
   { each: 'grants', lines: ['  {participant}: {rights|join:, } (by {grantedBy})'] },
 ]
-const membership = '{participant} is {role} in {org}[[ (project {project})]]'
+const membership = '{participant} is {role} in {org}[[ (project {project})]][[, reports to {reportsTo}]]'
 
 /** One declaration: agent tools, MCP tools, generated `mao orgs …` / `mao members …` / `mao threads share` commands and palette actions. */
 export const exposures = exposeTools({
@@ -72,7 +72,7 @@ export const exposures = exposeTools({
         _tag: 'Text',
         lines: [
           '{org.id} ({org.name})',
-          { each: 'members', lines: ['  {participant}\t{role}[[\tproject {project}]]\t{source}'] },
+          { each: 'members', lines: ['  {participant}\t{role}[[\tproject {project}]]\t{source}[[\t→ {reportsTo}]]'] },
           'projects: {projects|join:, }',
           'roles: {roles|count}',
         ],
@@ -142,7 +142,7 @@ export const exposures = exposeTools({
           // What the 80-column output audit asked for: who, what they may do, and since when. The id stays whole and a
           // display name rides beside it; the project scope belongs to the role it narrows, not to a column of its own.
           { label: 'MEMBER', value: '{participant}[[ ({name})]]' },
-          { label: 'ROLE', value: '{role}[[ in {project}]]' },
+          { label: 'ROLE', value: '{role}[[ in {project}]][[ → {reportsTo}]]' },
           { label: 'JOINED', value: '{addedAt|time}' },
         ],
         empty: 'no members in {@input.org}\nnext: mao members add {@input.org} <participant> --role member',
