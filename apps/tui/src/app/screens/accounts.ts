@@ -72,7 +72,8 @@ const quotaText = (view: Schema.Schema.Type<typeof AccountView>) => {
   if (view.quota === null) return 'quota not read'
   if (view.quota.state === 'unknown') return 'quota unknown'
   if (view.quota.exhausted) return 'quota spent'
-  if (view.quota.remainingPercent === null) return 'quota read'
+  if (view.quota.remainingPercent === null) return 'remaining amount unavailable'
+  if (view.quota.remainingPercent > 0 && view.quota.remainingPercent < 1) return '<1% left'
   return `${Math.round(view.quota.remainingPercent)}% left`
 }
 

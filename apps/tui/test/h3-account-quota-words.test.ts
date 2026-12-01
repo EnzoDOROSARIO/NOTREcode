@@ -4,7 +4,13 @@ import { accountsScreen } from '../src/app/screens/accounts.ts'
 const detail = (quota: { state: 'known' | 'unknown'; windows: []; exhausted: boolean; remainingPercent: number | null; reason: null } | null, enabled = true) =>
   accountsScreen.rows([{ account: { id: 'claude', kind: 'claude', displayName: 'Claude', host: 'local', enabled }, auth: null, quota }])[0]?.detail
 
-const quota = (remainingPercent: number | null, exhausted = false) => ({ state: 'known' as const, windows: [] as [], exhausted, remainingPercent, reason: null })
+const quota = (remainingPercent: number | null, exhausted = false) => ({
+  state: 'known' as const,
+  windows: [] as [],
+  exhausted,
+  remainingPercent,
+  reason: null,
+})
 
 describe('account quota words', () => {
   it('distinguishes a sliver from zero', () => {
