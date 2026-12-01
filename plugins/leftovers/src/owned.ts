@@ -59,11 +59,26 @@ const ownerStateOf = (owner: LeftoverOwner): Effect.Effect<OwnerState, InvokeErr
 const whereOf = (record: OwnedRecord): string =>
   record.worker === null && record.epoch === null ? '' : ` on worker ${record.worker ?? 'unnamed'}, epoch ${record.epoch ?? 'unnamed'}`
 
+/** Why the preview calls a record blocked: nothing removal could prove it started. */
+const unprovedBlocker = 'No recorded command line or marked folder proves what to remove.'
+
+/**
+ * The one proof test the preview, its explanation and removal share: a pid together with the command line recorded at
+ * start (the pid is signalled only while the live line still matches it), or a folder together with the marker naming
+ * the record. A pid without its command line proves nothing, so such a record is listed and never claimed removable.
+ */
+const hasRemovalProof = (record: {
+  readonly pid: number | null
+  readonly command: string | null
+  readonly path: string | null
+  readonly marker: string | null
+}): boolean => (record.pid !== null && record.command !== null) || (record.pid === null && record.path !== null && record.marker !== null)
+
 /** What removal would do, said in the item's own line so the preview explains itself without a second read. */
 const removalOf = (record: OwnedRecord): string => {
-  if (record.pid !== null) return `removing stops pid ${record.pid} once its command line still matches the one recorded at start`
-  if (record.path !== null && record.marker !== null) return `removing deletes ${record.path} once its marker ${record.marker} still names this record`
-  return 'removing is refused: the record has neither a pid nor a marked folder to prove'
+  if (!hasRemovalProof(record)) return 'removing is refused: no recorded command line or marked folder proves what to remove'
+  if (record.pid !== null && record.command !== null) return `removing stops pid ${record.pid} once its command line still matches the one recorded at start`
+  return `removing deletes ${record.path} once its marker ${record.marker} still names this record`
 }
 
 /** The records the ledger holds whose owner is gone, as leftovers of kind `owned`. */
@@ -83,8 +98,8 @@ export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Crite
         owner: record.owner,
         ownerGone: true,
         since: record.startedAt,
-        removable: true,
-        blocker: null,
+        removable: hasRemovalProof(record),
+        blocker: hasRemovalProof(record) ? null : unprovedBlocker,
       }))
   }).pipe(Effect.withSpan('leftovers scan owned'), Effect.mapError(leftoverFailure))
 
@@ -192,9 +207,9 @@ export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyAr
           const state = yield* ownerStateOf(record.owner)
           if (state.state !== 'gone') return { id, removed: false, message: `The owner is ${state.state} (${state.reason}): nothing was removed.` }
           const proof =
-            record.pid !== null
+            record.pid !== null && record.command !== null
               ? yield* stopRecordedPid(deps, { pid: record.pid, command: record.command })
-              : record.path !== null && record.marker !== null
+              : record.pid === null && record.path !== null && record.marker !== null
                 ? yield* removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker })
                 : {
                     removed: false,
