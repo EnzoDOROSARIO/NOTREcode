@@ -26,8 +26,6 @@ describe('criterion 2: an agent runs end to end (loop, tools, compaction, JJ wor
         const project = path.join(scratch, 'project')
         yield* jjRepository(project, { 'notes.txt': 'hello\n' })
         const where = yield* installation({ project })
-        // A small window (20k estimated tokens) so three long messages cross 80% of it on the third turn.
-        yield* where.writeConfig({ plugins: { builtin: { 'agent-loop': { config: { compaction: { contextWindow: 20_000 } } } } } })
         const script = path.join(where.root, 'turns.json')
         /** `MAOCODE_SCRIPTED_MODEL`: the scripted provider replays these turns through the real models path, in call order. */
         const chat = (turns: Schema.Json, args: ReadonlyArray<string>) =>
@@ -75,6 +73,13 @@ describe('criterion 2: an agent runs end to end (loop, tools, compaction, JJ wor
         )
 
         // Compaction: three long user turns on one thread; the third crosses the threshold and summarizes the first.
+        // The threshold sits 12 500 tokens above this short thread's prompt (system prompt, tool specs, the turn above):
+        // two long turns stay under it, a third crosses it, and the floor a summary keeps (the prompt plus the two kept
+        // turns) stays under it, so context.compact does not refuse (0f30680ee). A fixed window broke once the system
+        // prompt and tool specs grew past 6 000 tokens.
+        const threshold = 0.8
+        const contextWindow = Math.ceil((context.estimatedTokens + 12_500) / threshold)
+        yield* where.writeConfig({ plugins: { builtin: { 'agent-loop': { config: { compaction: { contextWindow, threshold } } } } } })
         yield* chat([{ text: ['first ok'] }], ['new', long('first')])
         const longThread = (yield* maoOk(cli, where, ['threads', 'list'])).stdout.split('\t')[0] ?? ''
         yield* chat([{ text: ['second ok'] }], [longThread, long('second')])
