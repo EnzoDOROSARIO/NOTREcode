@@ -39,6 +39,14 @@ export const AiAccountsOptions = Schema.Struct({
     description:
       'Also refresh stale local accounts in the background every this many milliseconds (`accounts.refresh`), so selects rarely wait. Off by default: it spends process starts while nobody routes.',
   }),
+  /**
+   * Also refresh accounts whose CLI profile lives on a fleet worker in the same background sweep, one `accounts.refresh`
+   * per host through `fleet.exec`. Off by default: it spends that machine's time and needs a connected worker.
+   */
+  refreshRemote: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "Also refresh accounts whose CLI profile lives on a fleet worker in the same background sweep, one accounts.refresh per host through fleet.exec. Off by default: it spends that machine's time and needs a connected worker.",
+  }),
   /** How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. */
   exhaustedCooldownMs: Schema.optionalKey(Millis).annotate({
     description: 'How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes.',

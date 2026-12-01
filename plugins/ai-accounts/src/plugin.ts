@@ -222,10 +222,25 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       })
       if (decoded.refreshIntervalMs !== undefined) {
         const every = decoded.refreshIntervalMs
+        const refreshRemote = decoded.refreshRemote === true
         const handle = yield* KernelHandle
-        const sweep = Effect.flatMap(handle.ready, kernel => kernel.invoke(accountsRefresh, { host: localHost })).pipe(
-          Effect.catchCause(cause => Effect.logWarning('background account refresh failed; the next one retries', { cause })),
-        )
+        // This machine first, alone unless the installation opted in: a remote read spends that worker's time and needs
+        // it connected, so it never happens behind the owner's back.
+        const sweep = Effect.gen(function* () {
+          const kernel = yield* handle.ready
+          yield* kernel.invoke(accountsRefresh, { host: localHost })
+          if (!refreshRemote) return
+          const listed = yield* kernel.invoke(accountsList, {})
+          const hosts = [...new Set(listed.map(view => view.account.host).filter(host => host !== localHost))]
+          yield* Effect.forEach(
+            hosts,
+            host =>
+              kernel
+                .invoke(accountsRefresh, { host })
+                .pipe(Effect.catchCause(cause => Effect.logWarning('background refresh of a remote host failed; the next sweep retries', { host, cause }))),
+            { concurrency: 2, discard: true },
+          )
+        }).pipe(Effect.catchCause(cause => Effect.logWarning('background account refresh failed; the next one retries', { cause })))
         // Sleep first: a boot never pays for process starts.
         yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(every), sweep)))
       }
