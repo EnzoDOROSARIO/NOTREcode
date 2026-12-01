@@ -131,7 +131,7 @@ describe('web: Settings › Session', () => {
             yield* seeAttached(page, '#connection[data-status="connected"]')
 
             yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'Session')
+            yield* settingsTab(page, 'Sign-out timer')
             yield* seeAttached(page, '#session-panel')
             yield* seeAttached(page, '#session-expiry')
             const before = yield* expiryOf(page)

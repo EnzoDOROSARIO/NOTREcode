@@ -11,8 +11,8 @@ import { component as Session, LoadSession, SessionMessage, SessionNoDeps } from
 import { LoadSessions, SessionsMessage, SessionsNoDeps } from '../src/web/views/islands/sessions-component.ts'
 
 /**
- * The idle window (`plugins.builtin.web-app.config.sessionIdleHours`) as a person reads it: Settings › Session and
- * Settings › Sessions say a browser ends after N hours without a call, or at its absolute expiry, whichever comes first —
+ * The idle window (`plugins.builtin.web-app.config.sessionIdleHours`) as a person reads it: Settings › Sign-out timer and
+ * Settings › Signed-in browsers say a browser ends after N hours without a call, or at its absolute expiry, whichever comes first —
  * with the last activity the window counts from, and which row this device is. The window is never a separate answer:
  * `web.sessions` carries each row's `idleAt`, and the page reads the hours back from the gap between it and the last
  * call, so a session with no window configured still names only its date.
@@ -77,7 +77,7 @@ const connection = (sessions: ReadonlyArray<WebSession>) => {
   return { client, calls }
 }
 
-describe('Settings › Session on an installation with an idle window', () => {
+describe('Settings › Sign-out timer on an installation with an idle window', () => {
   it.effect('the section reads the window from its own row, and says the earlier of the two endings', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionNoDeps, {})
@@ -118,7 +118,7 @@ describe('Settings › Session on an installation with an idle window', () => {
   )
 })
 
-describe('Settings › Sessions on an installation with an idle window', () => {
+describe('Settings › Signed-in browsers on an installation with an idle window', () => {
   it.effect('each row says when idleness closes it, when it was last used, and which one this device is', () =>
     Effect.gen(function* () {
       const other = idling({ id: 'Zt7Qq0m2n4p6r8s0u2w4Y', lastSeenAt: seen + 5 * hour, idleAt: seen + 13 * hour })

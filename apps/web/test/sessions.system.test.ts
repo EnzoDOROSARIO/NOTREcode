@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
- * Settings › Sessions on the real dev process, desktop 1280 and phone 390: two browsers sign in from the links
+ * Settings › Signed-in browsers on the real dev process, desktop 1280 and phone 390: two browsers sign in from the links
  * `web.login` mints, `web.sessions` lists both, and each page's own row says "This device".
  *
  * A login link is redeemed by the page that renders it — `POST /web/login`, same-origin, which is the route the served
@@ -90,7 +90,7 @@ const listOf = (page: Page) =>
     return { ids, own }
   })
 
-describe('web: Settings › Sessions', () => {
+describe('web: Settings › Signed-in browsers', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'two browsers sign in from their own links, each row is listed, and this device is marked on both viewports',
@@ -127,7 +127,7 @@ describe('web: Settings › Sessions', () => {
           const own: Array<string> = []
           for (const { viewport, page } of signedIn) {
             yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'Sessions')
+            yield* settingsTab(page, 'Signed-in browsers')
             yield* seeAttached(page, '#sessions-list')
             // The page keeps a session of its own, so the section offers the one command that ends it.
             yield* seeAttached(page, '#sessions-current')

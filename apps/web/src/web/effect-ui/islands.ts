@@ -164,7 +164,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'session',
-    label: 'Session',
+    label: 'Sign-out timer',
     icon: iconMasks.clock,
     // When this browser signs out and the two ways to push it out (`web.extend`): configured on the server, so Settings.
     place: 'settings',
@@ -194,7 +194,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   },
   {
     id: 'sessions',
-    label: 'Sessions',
+    label: 'Signed-in browsers',
     icon: iconMasks.users,
     // This device's own browser session, ended behind a confirmation: a thing you configure, so a Settings tab.
     place: 'settings',

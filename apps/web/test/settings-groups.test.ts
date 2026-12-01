@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { islands } from '../src/web/effect-ui/islands.ts'
 import { SettingsGroups } from '../src/web/settings-groups.ts'
 
 const section = (value: string, label: string) => ({ value, label })
@@ -83,6 +84,18 @@ describe('Settings sections grouping', () => {
       'the shown section stays listed while the query does not match it',
     )
     assert.deepStrictEqual(SettingsGroups.filter(groups, { query: '', selected: 'profile' }), groups)
+  })
+
+  it('never lets two Settings tabs differ only by a trailing s', () => {
+    // A tab is picked by reading its label: `Session` and `Sessions` would read as one tab spelled two ways, so the two
+    // labels name what each tab is about instead of the noun they share.
+    const labels = new Map<string, { id: string; label: string }>()
+    for (const entry of islands.filter(island => island.place === 'settings')) {
+      const stem = entry.label.toLowerCase().replace(/s$/u, '')
+      const taken = labels.get(stem)
+      assert.isUndefined(taken, `Settings tabs ${taken?.id} ("${taken?.label}") and ${entry.id} ("${entry.label}") differ only by a trailing s`)
+      labels.set(stem, entry)
+    }
   })
 
   it('shows the filter only once the list is longer than the threshold', () => {

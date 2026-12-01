@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { LoadSessions, SessionsMessage, SessionsNoDeps, SignOutThisDevice } from '../src/web/views/islands/sessions-component.ts'
 
 /**
- * Settings › Sessions (work order H4): the row this page signed in with leaves the visible list the moment
+ * Settings › Signed-in browsers (work order H4): the row this page signed in with leaves the visible list the moment
  * `web.revoke` answers, before the app's own session watch swaps in the sign-in screen. Other browsers stay, and an
  * older `web.sessions` answer that still lists the ended row never brings it back.
  */
@@ -35,7 +35,7 @@ const other = session({ id: 'Zt7Qq0m2n4p6r8s0u2w4Y', userAgent: 'Mozilla/5.0 (Ma
 
 const action = (name: string) => Locator.attr('data-sessions-action', name)
 
-describe('Settings › Sessions: the ended device leaves the list at once', () => {
+describe('Settings › Signed-in browsers: the ended device leaves the list at once', () => {
   it.effect('scene: the signed-out row is gone, the other browser stays, and the success copy is the only status', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionsNoDeps, {})

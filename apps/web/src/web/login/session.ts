@@ -9,7 +9,7 @@ import { Effect, Option, Schema } from 'effect'
  * page state: nothing else writes it, and the service worker never caches it.
  *
  * The session's own id and expiry ride along (`{ token, sessionId, participant, expiresAt }`, the `web.redeem`
- * contract), so Settings › Session can say when this browser signs out and let the person extend it: past the server's
+ * contract), so Settings › Sign-out timer can say when this browser signs out and let the person extend it: past the server's
  * ceiling that extension asks a person first. Both are optional, because a session stored by an older build has them
  * neither, and the page then names the sign-in it needs instead of guessing.
  *
@@ -28,8 +28,8 @@ const Redeemed = Schema.Struct({
 })
 
 /**
- * What this origin keeps: the token, who it acts as, the id of the session row it minted (which Settings › Sessions hands
- * to `web.revoke` so a device ends itself and nothing else) and when that session ends, which Settings › Session extends
+ * What this origin keeps: the token, who it acts as, the id of the session row it minted (which Settings › Signed-in browsers hands
+ * to `web.revoke` so a device ends itself and nothing else) and when that session ends, which Settings › Sign-out timer extends
  * through `web.extend`. Both are optional because a page signed in by an older server, or by a build before these fields,
  * still holds a working token, and the sections say what they do not know instead of guessing.
  */
@@ -200,7 +200,7 @@ const adopt = (session: {
   )
 
 /**
- * Records the expiry an extension answered with, so Settings › Session draws the new date at once. A stored session that
+ * Records the expiry an extension answered with, so Settings › Sign-out timer draws the new date at once. A stored session that
  * is gone (another tab signed out meanwhile) changes nothing.
  */
 const touch = (expiresAt: number): void => {
@@ -282,7 +282,7 @@ const probe = (token: string): Effect.Effect<SessionProblem> =>
   )
 
 /**
- * The id of the session this page signed in with, when the server answered one: Settings › Sessions passes it to
+ * The id of the session this page signed in with, when the server answered one: Settings › Signed-in browsers passes it to
  * `web.revoke`, so a sign-out ends this browser only.
  */
 const ownSessionId = (): Option.Option<string> => Option.flatMap(stored(), session => Option.fromUndefinedOr(session.sessionId))

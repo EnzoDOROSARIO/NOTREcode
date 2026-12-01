@@ -12,7 +12,7 @@ import { LoginSession } from '../../login/session.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
- * Settings › Sessions (`plans/17-verification-debt.md` RL4): the browser sessions minted from login links, this page's
+ * Settings › Signed-in browsers (`plans/17-verification-debt.md` RL4): the browser sessions minted from login links, this page's
  * own row marked "This device", and one command that ends it — `web.revoke` for the id the redeem answered.
  *
  * Each row says when that browser was last used and when it ends, and on an installation that set
@@ -241,7 +241,7 @@ export const SessionsNoDeps = SessionsDef.make({
 export const SessionsEvents = IslandEvents
 
 /**
- * Settings › Sessions on Effect UI: its Commands read and revoke through the page's own connection, and the id comes
+ * Settings › Signed-in browsers on Effect UI: its Commands read and revoke through the page's own connection, and the id comes
  * from the page's stored session. Nested provides, because an array is merged flat and its elements never see each
  * other: the outer `CurrentSession` is what the two command layers read.
  */

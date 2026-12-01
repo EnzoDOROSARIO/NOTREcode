@@ -11,7 +11,7 @@ import { KernelClient } from '../src/web/kernel-client.ts'
 import { CurrentSession, LoadSessions, SessionsMessage, SessionsNoDeps, SignOutThisDevice } from '../src/web/views/islands/sessions-component.ts'
 
 /**
- * Settings › Sessions (plans/17-verification-debt.md RL4): the page shows the browser session it signed in with and
+ * Settings › Signed-in browsers (plans/17-verification-debt.md RL4): the page shows the browser session it signed in with and
  * ends it through `web.revoke`, behind a confirmation. The id is the one the login link's redeem answered, so the view
  * ends this device and never another one; the app's own session watch then reloads into the sign-in screen, because the
  * transport refuses a revoked session on its next call.
@@ -77,7 +77,7 @@ const connection = (answers: Answers) => {
   return { client, calls }
 }
 
-describe('Settings › Sessions', () => {
+describe('Settings › Signed-in browsers', () => {
   it.effect("the page's own id is what the revoke carries, and the view then says it is signed out", () =>
     Effect.gen(function* () {
       const answered = connection({ sessions: { sessions: [session(), other] }, revoked: session({ revokedAt: start }) })
