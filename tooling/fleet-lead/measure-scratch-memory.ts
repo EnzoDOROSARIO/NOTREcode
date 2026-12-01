@@ -19,6 +19,12 @@ import { Host } from '@maocode/host'
  * these processes cost" and a PSS the kernel withheld stays unknown instead of becoming zero.
  */
 
+/** A measurement that could not be made: the run stops and says which sample failed and what to check. */
+class ScratchMemoryFailure extends Schema.TaggedError<ScratchMemoryFailure>()('ScratchMemoryFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** A process as `/proc/<pid>/stat` names it: `startTime` is the identity a reused pid does not keep. */
 export interface ProcStat {
   readonly pid: number
@@ -346,7 +352,11 @@ const run = Effect.gen(function* () {
     if (row === undefined) return undefined
     return { pid: row.pid, startTime: row.startTime }
   })
-  if (identity === undefined) return yield* Effect.die(new Error(`pid ${pid} vanished before its identity could be read`))
+  if (identity === undefined)
+    return yield* new ScratchMemoryFailure({
+      message: `pid ${pid} vanished before its identity could be read.`,
+      hint: `The server this recipe spawned exited early: run the same serve command by hand in ${project} and read its stderr.`,
+    })
   /** The ws URL the server prints on its second line: the transport is bound and the first plugin load is done. */
   const ws = yield* Effect.gen(function* () {
     const ready = yield* Deferred.make<string>()
@@ -372,7 +382,10 @@ const run = Effect.gen(function* () {
   if (Option.isNone(ws)) {
     const text = yield* fs.readFileString(log).pipe(Effect.orElseSucceed(() => ''))
     yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-    return yield* Effect.die(new Error(`the scratch server printed no ws:// line. Its log:\n${text.trim().split('\n').slice(-15).join('\n')}`))
+    return yield* new ScratchMemoryFailure({
+      message: `The scratch server printed no ws:// line. Its log:\n${text.trim().split('\n').slice(-15).join('\n')}`,
+      hint: 'Read the log lines above: the serve command failed or bound nothing; fix that and rerun the recipe.',
+    })
   }
   const readyPhase = yield* sample(identity)
   const runId = yield* Effect.scoped(

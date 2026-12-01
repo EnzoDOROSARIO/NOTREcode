@@ -5,7 +5,10 @@ import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 /** The one file this generator owns: the alias levels the CLI reads at boot. */
 export const aliasLevelsFile = 'apps/cli/src/command-aliases.gen.ts'
 
-class AliasLevelsStale extends Schema.TaggedError<AliasLevelsStale>()('AliasLevelsStale', { message: Schema.String }) {}
+class AliasLevelsStale extends Schema.TaggedError<AliasLevelsStale>()('AliasLevelsStale', { message: Schema.String, hint: Schema.String }) {}
+
+/** The declarations this generator reads threw while loading: a failure, so the tool names it instead of a stack. */
+class AliasLevelsFailed extends Schema.TaggedError<AliasLevelsFailed>()('AliasLevelsFailed', { message: Schema.String, hint: Schema.String }) {}
 
 /**
  * The file, rendered from the declarations: one line per level, the prefix and its words sorted, so a command or a letter
@@ -15,7 +18,14 @@ class AliasLevelsStale extends Schema.TaggedError<AliasLevelsStale>()('AliasLeve
 const render = Effect.fn('cli alias levels render')(function* () {
   // Loaded here, not at the top: the tool that spawns this generator (`tooling/regen/main.ts`) reads the file's path and
   // must not pay for the CLI's module graph to do it.
-  const { commandAliases } = yield* Effect.promise(() => import('../../apps/cli/src/command-aliases.ts'))
+  const { commandAliases } = yield* Effect.tryPromise({
+    try: () => import('../../apps/cli/src/command-aliases.ts'),
+    catch: error =>
+      new AliasLevelsFailed({
+        message: `Could not load apps/cli/src/command-aliases.ts: ${error instanceof Error ? error.message : String(error)}`,
+        hint: 'Fix the error it names in the command table, then rerun node tooling/regen/alias-levels.ts.',
+      }),
+  })
   const rows = commandAliases
     .levelsOf({ paths: commandAliases.declaredPaths, declared: commandAliases.declaredAliases({}) })
     .map(
@@ -50,7 +60,8 @@ const program = Effect.gen(function* () {
   const current = (yield* fs.exists(file)) ? yield* fs.readFileString(file) : ''
   if (current !== generated)
     return yield* new AliasLevelsStale({
-      message: `${aliasLevelsFile} is stale; run node --run regen -- --only cli-alias-levels, then commit it.`,
+      message: `${aliasLevelsFile} is stale.`,
+      hint: 'Run node --run regen -- --only cli-alias-levels, then commit the file it rewrites.',
     })
 })
 

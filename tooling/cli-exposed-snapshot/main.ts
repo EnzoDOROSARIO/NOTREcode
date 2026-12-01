@@ -14,6 +14,12 @@ import type { ExposedOperation } from '../../apps/cli/src/exposed/manifest.ts'
 
 const target = 'apps/cli/src/exposed/builtin-operations.gen.ts'
 
+/** The file a run rewrote does not match the boot it just made: a failure, with the one command that refreshes it. */
+class SnapshotStale extends Schema.TaggedError<SnapshotStale>()('SnapshotStale', { message: Schema.String, hint: Schema.String }) {}
+
+/** The CLI modules this tool loads threw: a failure, so the generator names it instead of a stack. */
+class SnapshotFailed extends Schema.TaggedError<SnapshotFailed>()('SnapshotFailed', { message: Schema.String, hint: Schema.String }) {}
+
 /**
  * The fields a command needs to *run*: help reads the command spelling, the summary and the flags' schemas, the boot set
  * is what a narrowed one-shot read boots, and a call reads its rendering and its completion lists. Everything a command
@@ -85,8 +91,22 @@ const snapshot = Effect.gen(function* () {
   const project = yield* fs.makeTempDirectory({ prefix: 'mao-snapshot-project-' })
   const output = yield* bufferedOutput
   return yield* Effect.gen(function* () {
-    const { withCliRuntime } = yield* Effect.promise(() => import('../../apps/cli/src/runtime.ts'))
-    const { exposedManifest } = yield* Effect.promise(() => import('../../apps/cli/src/exposed/manifest.ts'))
+    const { withCliRuntime } = yield* Effect.tryPromise({
+      try: () => import('../../apps/cli/src/runtime.ts'),
+      catch: error =>
+        new SnapshotFailed({
+          message: `Could not load apps/cli/src/runtime.ts: ${error instanceof Error ? error.message : String(error)}`,
+          hint: 'Fix the error it names, then rerun node tooling/cli-exposed-snapshot/main.ts.',
+        }),
+    })
+    const { exposedManifest } = yield* Effect.tryPromise({
+      try: () => import('../../apps/cli/src/exposed/manifest.ts'),
+      catch: error =>
+        new SnapshotFailed({
+          message: `Could not load apps/cli/src/exposed/manifest.ts: ${error instanceof Error ? error.message : String(error)}`,
+          hint: 'Fix the error it names, then rerun node tooling/cli-exposed-snapshot/main.ts.',
+        }),
+    })
     const operations = yield* withCliRuntime(({ kernel }) => exposedManifest.write(kernel))
     return operations.map(projectedOf)
   }).pipe(
@@ -95,8 +115,6 @@ const snapshot = Effect.gen(function* () {
     Effect.ensuring(Effect.ignore(fs.remove(project, { recursive: true }))),
   )
 })
-
-class SnapshotStale extends Schema.TaggedError<SnapshotStale>()('SnapshotStale', { message: Schema.String }) {}
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -111,7 +129,11 @@ const program = Effect.gen(function* () {
     return
   }
   const current = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
-  if (current !== text) return yield* new SnapshotStale({ message: `${target} is stale; run node --run regen -- --only cli-exposed.` })
+  if (current !== text)
+    return yield* new SnapshotStale({
+      message: `${target} is stale.`,
+      hint: 'Run node --run regen -- --only cli-exposed, then commit the file it rewrites.',
+    })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

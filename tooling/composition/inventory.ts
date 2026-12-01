@@ -33,6 +33,12 @@ CLI's entry chunk from a rolldown build.
 /** The kinds, in the order a table should read them: erased first, then core API, then what a distribution owns. */
 const kinds: ReadonlyArray<ImportKind> = ['type-only', 'contract', 'built-in registry', 'runtime', 'test-kit']
 
+/** An argument this tool does not take: usage, whose way back is the usage text itself. */
+class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {}
+
+/** A rolldown build that refused the CLI's entry: a syntax or resolve error, a failure a person fixes, not a defect. */
+class InventoryFailed extends Schema.TaggedError<InventoryFailed>()('InventoryFailed', { message: Schema.String, hint: Schema.String }) {}
+
 const bytes = (count: number): string => (count >= 1024 * 1024 ? `${(count / (1024 * 1024)).toFixed(1)} MiB` : `${(count / 1024).toFixed(1)} KiB`)
 
 /** One table, as aligned text or as markdown, so one run feeds both the terminal and the work plan. */
@@ -94,15 +100,21 @@ interface Graph {
 const graphOf = (root: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const output = yield* Effect.promise(() =>
-      build({
-        input: path.join(root, 'apps/cli/src/main.ts'),
-        platform: 'node',
-        external: [...bundleExternals],
-        logLevel: 'silent',
-        output: { format: 'esm', minify: true, codeSplitting: true, entryFileNames: 'mao.mjs', chunkFileNames: 'chunks/[name]-[hash].mjs' },
-      }),
-    )
+    const output = yield* Effect.tryPromise({
+      try: () =>
+        build({
+          input: path.join(root, 'apps/cli/src/main.ts'),
+          platform: 'node',
+          external: [...bundleExternals],
+          logLevel: 'silent',
+          output: { format: 'esm', minify: true, codeSplitting: true, entryFileNames: 'mao.mjs', chunkFileNames: 'chunks/[name]-[hash].mjs' },
+        }),
+      catch: error =>
+        new InventoryFailed({
+          message: `Building apps/cli/src/main.ts failed: ${error instanceof Error ? error.message : String(error)}`,
+          hint: 'Fix the import or syntax error rolldown names in the message, then rerun node tooling/composition/inventory.ts.',
+        }),
+    })
     const chunks = output.output.flatMap(file => (file.type === 'chunk' ? [file] : []))
     const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
     const sizeOf = (chunk: (typeof chunks)[number]) => new TextEncoder().encode(chunk.code).length
@@ -188,10 +200,7 @@ const program = Effect.gen(function* () {
   const argv = (yield* (yield* Stdio.Stdio).args).filter(argument => argument !== '')
   const options = parse(argv)
   const unknown = argv.filter(argument => argument !== '--markdown' && argument !== '--no-graph')
-  if (unknown.length > 0) {
-    yield* Console.error(`${usage}\n\nunknown argument ${unknown.join(' ')}`)
-    return yield* Effect.fail(new Error(`unknown argument ${unknown.join(' ')}`))
-  }
+  if (unknown.length > 0) return yield* new UsageError({ message: `unknown argument ${unknown.join(' ')}`, hint: usage })
 
   const [context, allow] = yield* Effect.all([CompositionWorkspace.context(root), CompositionWorkspace.allowlist(root)])
   const heading = (title: string) => (options.markdown ? `### ${title}\n` : `\n${title}\n${'-'.repeat(title.length)}`)

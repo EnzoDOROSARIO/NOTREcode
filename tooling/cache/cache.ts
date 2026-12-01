@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import { Clock, Effect, FileSystem, Option, Path } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { TestModule, TestSpecification } from 'vitest/node'
 import { createVitest } from 'vitest/node'
 import { Gates } from '../land/gates.ts'
@@ -23,6 +23,19 @@ export interface CacheContext {
   /** Run everything, still recording results: the "no cache" baseline with the same bookkeeping. */
   readonly read: boolean
 }
+
+/**
+ * A vitest call that threw: a config error or a run that crashed the runner. A failure a person can act on, so it keeps a
+ * `hint` instead of reaching the gate as a defect with a stack.
+ */
+export class CacheFailed extends Schema.TaggedError<CacheFailed>()('CacheFailed', { message: Schema.String, hint: Schema.String }) {}
+
+/** One vitest call, its rejection mapped into `CacheFailed`: vitest throws where these callers expect a typed failure. */
+const vitestCall = <A>(what: string, evaluate: () => Promise<A>, hint: string) =>
+  Effect.tryPromise({
+    try: evaluate,
+    catch: error => new CacheFailed({ message: `${what}: ${error instanceof Error ? error.message : String(error)}`, hint }),
+  })
 
 export interface TaskOutcome {
   readonly task: string
@@ -178,12 +191,18 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
     ...envParts(vitestEnv(input.context.environment), input.context.environment),
     ...fileParts([...tree].filter(([file]) => !file.includes('/') || isManifest(file) || vitestGlobalRoots.some(root => file.startsWith(`${root}/`))).sort()),
   ])
-  const vitest = yield* Effect.promise(() =>
-    createVitest('test', { run: true, watch: false, project: [...input.projects], passWithNoTests: true, reporters: ['dot'] }),
+  const vitest = yield* vitestCall(
+    'starting vitest',
+    () => createVitest('test', { run: true, watch: false, project: [...input.projects], passWithNoTests: true, reporters: ['dot'] }),
+    'Check vitest.config.ts: every --project name must be a project it declares, and the file must load on its own.',
   )
   return yield* Effect.gen(function* () {
-    yield* Effect.promise(() => vitest.standalone())
-    const specifications = yield* Effect.promise(() => vitest.globTestSpecifications([...input.filters]))
+    yield* vitestCall('running vitest', () => vitest.standalone(), 'A vitest config hook threw: fix vitest.config.ts and rerun.')
+    const specifications = yield* vitestCall(
+      'collecting test files',
+      () => vitest.globTestSpecifications([...input.filters]),
+      'Check that the filters name files of the projects vitest.config.ts declares.',
+    )
     const relative = (file: string) => (file.startsWith(`${cwd}/`) ? file.slice(cwd.length + 1) : file)
     const manifestKeyOf = (specification: TestSpecification) =>
       digest(['vitest manifest', global, specification.project.name, relative(specification.moduleId), tree.get(relative(specification.moduleId)) ?? 'missing'])
@@ -209,7 +228,14 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         }),
       { concurrency: 16, discard: true },
     )
-    const run = misses.length === 0 ? { testModules: [], unhandledErrors: [] } : yield* Effect.promise(() => vitest.runTestSpecifications(misses))
+    const run =
+      misses.length === 0
+        ? { testModules: [], unhandledErrors: [] }
+        : yield* vitestCall(
+            'running the missed test files',
+            () => vitest.runTestSpecifications(misses),
+            'A test file crashed the runner itself: run it alone with `pnpm exec vitest run <file>` to see why.',
+          )
     const unhandled = run.unhandledErrors.length
     const failed: Array<string> = []
     const notes: Array<string> = []

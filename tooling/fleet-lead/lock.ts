@@ -1,7 +1,16 @@
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const maximumPid = 2 ** 31 - 1
+
+/** Another process holds the recovery guard: a lock outcome, handled by asking again, never a broken program. */
+export class LockBusy extends Schema.TaggedError<LockBusy>()('LockBusy', { message: Schema.String, hint: Schema.String }) {}
+
+/** A lock directory whose `pid` file names no holder: the caller decides whether to remove it, so it must not be a defect. */
+export class LockHolderCorrupt extends Schema.TaggedError<LockHolderCorrupt>()('LockHolderCorrupt', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 /** What one `ps` probe answered: a row for that pid, POSIX's "no such process", or something we cannot read. */
 type ProbeVerdict = 'alive' | 'dead' | 'unknown'
@@ -60,7 +69,11 @@ export const acquireLock = <Requirements>(options: {
       Effect.as(true),
       Effect.catch(() => Effect.succeed(false)),
     )
-    if (!entered) return yield* Effect.fail(new Error(`Recovery guard ${guard} is busy or stale; verify its owner before removing it`))
+    if (!entered)
+      return yield* new LockBusy({
+        message: `Recovery guard ${guard} is busy or stale.`,
+        hint: `Another process is recovering ${options.lock}. Wait for it to finish, or remove ${guard} after verifying the pid it names is gone.`,
+      })
     const pidFile = path.join(options.lock, 'pid')
     const identity = `${options.pid}\n${options.token}`
     return yield* Effect.gen(function* () {
@@ -68,7 +81,10 @@ export const acquireLock = <Requirements>(options: {
         const holder = yield* fs.readFileString(pidFile).pipe(Effect.catch(() => Effect.succeed('')))
         const match = /^(\d+)\n([^\n]+)$/.exec(holder)
         if (!match || Number(match[1]) < 1)
-          return yield* Effect.fail(new Error(`Lock holder in ${pidFile} is incomplete; verify the owner before removing the lock`))
+          return yield* new LockHolderCorrupt({
+            message: `Lock holder in ${pidFile} is incomplete.`,
+            hint: `Read ${pidFile} and the pid it names: if that process is gone, remove ${options.lock} and retry.`,
+          })
         if (yield* options.isAlive(Number(match[1]))) return null
         if ((yield* fs.readFileString(pidFile)) !== holder) return null
         yield* fs.remove(options.lock, { recursive: true })
@@ -80,7 +96,11 @@ export const acquireLock = <Requirements>(options: {
           Effect.as(true),
           Effect.catch(() => Effect.succeed(false)),
         )
-        if (!enteredRelease) return yield* Effect.fail(new Error(`Recovery guard ${guard} is busy or stale; retry release after verifying its owner`))
+        if (!enteredRelease)
+          return yield* new LockBusy({
+            message: `Recovery guard ${guard} is busy or stale.`,
+            hint: `Retry the release of ${options.lock} after verifying the owner named in ${guard}'s lock.`,
+          })
         yield* Effect.gen(function* () {
           const holder = yield* fs.readFileString(pidFile).pipe(Effect.catch(() => Effect.succeed('')))
           if (holder === identity) yield* fs.remove(options.lock, { recursive: true })
