@@ -409,6 +409,10 @@ export const adminOperations: ReadonlyArray<string> = [
   // on @admin, and the Traces page asks as the owner.
   'traces.list',
   'traces.get',
+  // The event bus carries every plugin's payloads across threads (parked landings, trigger fires, MCP notifications): the
+  // owner's view, not a thread client's. `events.publish` stays in no group.
+  'events.recent',
+  'events.watch',
   // A note is memory this installation keeps; importing a document creates a thread.
   'memory.note',
   // Settings › Memory, Skills and Instructions read and change local content: the notes this installation keeps, the

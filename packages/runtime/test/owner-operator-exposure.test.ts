@@ -17,6 +17,13 @@ const ownerWrites = ['triggers.create', 'triggers.update', 'triggers.fire', 'int
 
 const ownerReads = ['triggers.get', 'triggers.sources', 'integrations.list', 'integrations.watch', 'checks.list', 'checks.runs'] as const
 
+/**
+ * The event bus carries every plugin's payloads across threads (parked landings, trigger fires, MCP notifications), so
+ * reading it (`events.recent`) or following it (`events.watch`) is the owner's view. Not a `@ui` read: paired phones and
+ * web sessions carry `@ui`, and publishing (`events.publish`) stays in no group at all.
+ */
+const ownerBusReads = ['events.recent', 'events.watch'] as const
+
 /** A one-line answer against a served installation. */
 const post = (options: { readonly url: string; readonly body: string; readonly headers?: Readonly<Record<string, string>> | undefined }) =>
   Effect.gen(function* () {
@@ -44,6 +51,16 @@ describe('the operations the minted owner credential reaches', () => {
     const plain = exposureOf(['@default'])
     for (const operation of ownerWrites) assert.notInclude(plain, operation, `${operation} starts work or writes a repository: never a @default call`)
     for (const operation of ownerReads) assert.notInclude(plain, operation, `${operation} is a page read, not a @default one`)
+    // The event bus: the owner reads and follows it, a page read does not, and a paired phone (which carries `@ui`) sees
+    // neither, so a parked landing stays the owner's to act on.
+    for (const operation of ownerBusReads) {
+      assert.include([...granted], operation, `the owner reaches ${operation}`)
+      assert.include(adminOperations, operation, `${operation} carries every plugin's payloads: an owner decision`)
+      assert.notInclude(uiOperations, operation, `${operation} is not a full-client page read: a paired phone must not follow the bus`)
+      assert.notInclude(plain, operation, `${operation} is an owner read, not a @default one`)
+      assert.notInclude(exposureOf(['@default', '@ui']), operation, `${operation} stays out of the served page's groups`)
+    }
+    assert.notInclude([...granted], 'events.publish', 'publishing an event stays in no exposure group')
   })
 })
 
