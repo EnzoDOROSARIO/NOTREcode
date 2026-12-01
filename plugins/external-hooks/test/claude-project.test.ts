@@ -76,7 +76,10 @@ const claudeProject = Effect.gen(function* () {
   const path = yield* Path.Path
   const fixture = import.meta.dirname
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'hooks-home-' })
-  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'hooks-claude-project-' })
+  // The project's own hook compares the absolute path Claude Code sends with `pwd`, which bash reports physically. macOS
+  // serves `/var/folders` through a symlink to `/private/var`, so the scratch project is named by its real path: the
+  // logical one made the fixture's compare miss the file and its hook exit 0 without a word.
+  const project = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'hooks-claude-project-' }))
   for (const file of copied) {
     yield* fs.makeDirectory(path.dirname(path.join(project, file)), { recursive: true })
     yield* fs.writeFileString(path.join(project, file), yield* fs.readFileString(path.join(fixture, 'fixtures', 'claude-project', file)))
