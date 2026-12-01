@@ -9,8 +9,13 @@ import { demo, exampleSpec, exists, hostPlatform, noGrant, outcomeOf, platform, 
 const python = '/usr/bin/python3'
 const hasPython = await Effect.runPromise(exists(python).pipe(Effect.provide(platform)))
 
-/** `go` is not on this machine's PATH; GO_BINARY (or a usual install path) names it. Without one the Go example is skipped. */
-const goCandidates = [globalThis.process.env.GO_BINARY ?? '', '/usr/local/go/bin/go', '/opt/homebrew/bin/go', '/usr/local/bin/go'].filter(Boolean)
+/**
+ * GO_BINARY or a usual install path names it; CI's sandbox job sets it, so the Go example never skips there. Ubuntu's
+ * `apt install golang-go` is `/usr/bin/go`, which no other path here covers.
+ */
+const goCandidates = [globalThis.process.env.GO_BINARY ?? '', '/usr/bin/go', '/usr/local/go/bin/go', '/opt/homebrew/bin/go', '/usr/local/bin/go'].filter(
+  Boolean,
+)
 const goBinary = await Effect.runPromise(
   Effect.findFirst(goCandidates, candidate => exists(candidate)).pipe(
     Effect.map(found => (found._tag === 'Some' ? found.value : undefined)),
