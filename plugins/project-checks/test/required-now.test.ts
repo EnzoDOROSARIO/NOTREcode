@@ -5,7 +5,7 @@ import { ChecksModel } from '../src/model.ts'
 /**
  * `ChecksModel.done` answers "are the checks required now passing on the current revision". Which checks are required is
  * read from the current declarations, not from the receipt: a check that became required must block even though the run
- * recorded it optional, and a demoted check must stop blocking even though the run recorded it required.
+ * recorded it optional, and a demoted or removed check must stop blocking even though the run recorded it required.
  */
 
 const result = (checkId: string, status: 'passed' | 'failed', required: boolean): CheckResult => ({
@@ -57,5 +57,26 @@ describe('done reads which checks are required now', () => {
       threadId: null,
     })
     assert.strictEqual(verdict.done, true)
+  })
+
+  it('a failed check no longer declared is ignored', () => {
+    const verdict = ChecksModel.done({
+      declared: declared({ id: 'test', command: 'true' }),
+      run: run([result('old', 'failed', true), result('test', 'passed', true)]),
+      currentRevision: 'rev1',
+      threadId: null,
+    })
+    assert.strictEqual(verdict.done, true)
+  })
+
+  it('a passing receipt on another revision stays stale', () => {
+    const verdict = ChecksModel.done({
+      declared: declared({ id: 'test', command: 'true' }),
+      run: run([result('test', 'passed', true)]),
+      currentRevision: 'rev2',
+      threadId: null,
+    })
+    assert.strictEqual(verdict.done, false)
+    assert.strictEqual(verdict.freshness, 'stale')
   })
 })
