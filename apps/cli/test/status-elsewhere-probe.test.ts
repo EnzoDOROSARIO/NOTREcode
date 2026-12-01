@@ -341,14 +341,16 @@ describe('mao status --probe', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        // The real runs plugin: a scratch installation pairs no server and holds no share, so its probe asks nobody and
-        // answers an empty `runs` — which is an answer about the places it has, never a claim that the peers are idle.
+        // The real runs plugin: since 57dbbbe74 `runs.elsewhere` with `probe` checks every share this installation holds
+        // (none on a scratch home) for the owner, so the answer is an empty list: a check that found nothing, which the
+        // screen must not draw as "not checked" nor as an unavailable probe.
         const probed = yield* mao(['status', '--probe'])
         assert.isTrue(probed.success, probed.output)
         assert.match(probed.stdout, /^· nothing runs here$/mu)
         assert.match(probed.stdout, /^Elsewhere$/mu)
         assert.match(probed.stdout, /^ {2}no active runs reported elsewhere$/mu)
         assert.notInclude(probed.stdout, 'elsewhere not checked')
+        assert.notInclude(probed.stdout, 'probe unavailable')
 
         const answer: unknown = JSON.parse((yield* mao(['status', '--probe', '--json'])).stdout)
         const elsewhere = Schema.is(Schema.Struct({ elsewhere: Schema.Struct({ runs: Schema.Json, unreachable: Schema.Json }) }))(answer)
