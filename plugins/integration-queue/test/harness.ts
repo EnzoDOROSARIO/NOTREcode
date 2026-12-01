@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeInboxPlugin } from '@maocode/inbox'
 import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
+import { eventsPublish, eventsRecent, eventsWatch } from '@maocode/mcp/contracts'
 import { projectChecksPlugin } from '@maocode/project-checks'
 import { type CheckDefinition, checksRun } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
@@ -15,6 +16,8 @@ import { workspacesCreate, workspacesSnapshot } from '@maocode/workspace-jj/cont
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
+// The mcp event hub, taken from its module rather than from `@maocode/mcp`, which needs the runtime's `Secrets` layer.
+import { makeEventHub } from '../../mcp/src/events.ts'
 import { type IntegrationEntry, type IntegrationQueueOptions, integrationsWatch, isSettled } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { queueNotificationKinds } from '../src/notification.ts'
@@ -79,12 +82,14 @@ export const boot = (
     readonly messagesFail?: boolean | undefined
     /** Load the center with this queue's kind, to prove a parked entry still reaches the person who asked. */
     readonly inbox?: boolean | undefined
+    /** Load the mcp event seam (`events.watch`/`recent`/`publish` on one hub), to prove a parked entry publishes. */
+    readonly events?: boolean | undefined
   } & IntegrationQueueOptions,
 ) =>
   Effect.gen(function* () {
     const command = yield* executable('jj')
     const git = yield* executable('git')
-    const { filename, declared, checksCrash, messagesFail, inbox, ...options } = input
+    const { filename, declared, checksCrash, messagesFail, inbox, events, ...options } = input
     // Built for the whole test, not around this effect: a layer provided to `boot` closes its connection when it returns.
     const services = yield* Layer.build(SqlitePlatform.node({ filename }))
     return yield* makeKernel([
@@ -96,6 +101,7 @@ export const boot = (
       ...(checksCrash === true ? [crashingChecksPlugin] : []),
       ...(messagesFail === true ? [brokenMessagesPlugin] : []),
       ...(inbox === true ? [makeInboxPlugin({ notificationKinds: [...queueNotificationKinds] })] : []),
+      ...(events === true ? [eventHubPlugin()] : []),
       integrationQueuePlugin(options),
     ]).pipe(Effect.provideContext(services))
   })
@@ -141,6 +147,24 @@ const brokenMessagesPlugin = definePlugin({
     }),
   ]),
 })
+
+/**
+ * The mcp event seam as a plugin: one hub per boot, behind the three operations mcp contributes. Wired here instead of
+ * loading `mcpPlugin`, which needs the runtime's `Secrets` layer, a dependency this test package does not carry.
+ */
+const eventHubPlugin = () => {
+  const hub = makeEventHub({ retain: 64 })
+  return definePlugin({
+    id: 'events-hub',
+    version: '1.0.0',
+    operations: [eventsWatch, eventsRecent, eventsPublish],
+    setup: Effect.succeed([
+      contribute(eventsWatch).impl({ name: 'hub', run: hub.watch }),
+      contribute(eventsRecent).impl({ name: 'hub', run: hub.recent }),
+      contribute(eventsPublish).impl({ name: 'hub', run: hub.publish }),
+    ]),
+  })
+}
 
 /** A project-checks stand-in whose `checks.run` dies: the queue must refuse, never call it "nothing to check". */
 const crashingChecksPlugin = definePlugin({

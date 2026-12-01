@@ -11,6 +11,7 @@
     "@maocode/integration-queue": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
+    "@maocode/mcp": "workspace:*",
     "@maocode/notification-routing": "workspace:*",
     "@maocode/project-checks": "workspace:*",
     "@maocode/runs": "workspace:*",
