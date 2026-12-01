@@ -3,7 +3,8 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { Config, Console, Deferred, Effect, Layer, Option, Path, Ref, Schedule } from 'effect'
+import { Host } from '@maocode/host'
+import { Config, Console, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedule } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import type { CleanupReport } from './move-cleanup.ts'
 import type { CoordinatorMessage } from './protocol.ts'
@@ -16,7 +17,7 @@ export interface JoinWorkerInput {
   readonly token: string
   /** Unique per coordinator: a second live connection with the same id is denied. */
   readonly workerId: string
-  /** Blob cache and materialized snapshots. Default: `<TMPDIR>/maocode-worker-<workerId>`. */
+  /** Blob cache and materialized snapshots. Default: `<maocode home>/workers/<workerId>` (`homeFor`). */
   readonly home?: string | undefined
   /** Test processes and concurrent shards this worker runs. Default 1. */
   readonly slots?: number | undefined
@@ -36,13 +37,29 @@ export interface JoinWorkerInput {
   readonly keepAwake?: boolean | undefined
 }
 
-/** Effect exposes no OS temporary directory, so this one adapter reads TMPDIR and falls back to /tmp. */
-const homeFor = (workerId: string) =>
+/**
+ * The directory a worker keeps its blob cache, its materialized snapshots and its pid file in:
+ * `<maocode home>/workers/<workerId>`, where the maocode home is `MAOCODE_HOME`, else `$HOME/.maocode` — the same
+ * resolution a snapshot refuses to carry (`snapshot.ts` `maocodeHomeOf`). A cache under the installation home sits
+ * beside the runs that filled it, so an operator finds it where they look for what this machine costs and
+ * `mao worker cache clear` empties it in place; the 2026-11-30 dogfood found 126 MB left in `$TMPDIR` long after the
+ * worker that made it drained (G26). `$TMPDIR/maocode-worker-<workerId>` is the fallback for a machine with neither
+ * variable set, which has no installation to belong to.
+ */
+export const homeFor = (workerId: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+    const workers = (root: string) => path.join(root, 'workers', workerId)
+    const explicit = yield* Config.option(Config.String('MAOCODE_HOME'))
+    if (Option.isSome(explicit)) return workers(path.resolve(explicit.value))
+    const userHome = yield* Config.option(Config.String('HOME'))
+    if (Option.isSome(userHome)) return workers(path.join(path.resolve(userHome.value), '.maocode'))
     const temporaryRoot = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
     return path.join(temporaryRoot, `maocode-worker-${workerId}`)
   })
+
+/** The pid a joined daemon records in the home it serves, which is what `mao worker cache clear` reads. */
+export const workerPidFile = (path: Path.Path, home: string) => path.join(home, 'worker.pid')
 
 /**
  * The one line a person gets when a restart could not clean up after the daemon before it: what is left, and the step
@@ -69,9 +86,8 @@ const reportLine = (report: CleanupReport) =>
  * machine out of the fleet on purpose and revoked the token the session held, so rejoining would undo the drain and
  * fight the operator doing it. The daemon ends with the one line that says how to bring the machine back.
  */
-export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = {}) =>
+const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string) =>
   Effect.gen(function* () {
-    const home = input.home ?? (yield* homeFor(input.workerId))
     const report = options.onStatus ?? ((line: string) => Console.error(line))
     /** The rejoin token the last `Welcome` handed out; a coordinator from before reconnection hands out none. */
     const rejoinToken = yield* Ref.make(Option.none<string>())
@@ -143,6 +159,22 @@ export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = 
   })
 
 /**
+ * Run the daemon and record the pid serving `home` while it runs, so `mao worker cache clear` refuses a home a live
+ * worker is reading blobs from instead of deleting them under a running shard. The file leaves with the daemon, however
+ * the daemon ends: a drain, a lost coordinator or Ctrl-C.
+ */
+export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = {}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = input.home ?? (yield* homeFor(input.workerId))
+    const pidFile = workerPidFile(path, home)
+    yield* fs.makeDirectory(home, { recursive: true })
+    yield* fs.writeFileString(pidFile, `${(yield* Host).pid}\n`)
+    return yield* serve(input, options, home).pipe(Effect.ensuring(fs.remove(pidFile, { force: true }).pipe(Effect.ignore)))
+  })
+
+/**
  * The default pace of a rejoin: half a second doubling, no longer than one attempt per 30 s, jittered so a fleet whose
  * coordinator restarted does not come back in lockstep.
  */
@@ -209,7 +241,9 @@ const join = Command.make(
   {
     url: Flag.String('url').pipe(Flag.withDescription('Coordinator WebSocket URL, as fleet.enroll returned it.')),
     id: Flag.String('id').pipe(Flag.withDescription('Worker id, unique per coordinator.')),
-    home: Flag.optional(Flag.String('home')).pipe(Flag.withDescription('Directory for the blob cache and materialized snapshots.')),
+    home: Flag.optional(Flag.String('home')).pipe(
+      Flag.withDescription('Directory for the blob cache and materialized snapshots (default: <maocode home>/workers/<id>).'),
+    ),
     slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes this worker runs (default 1).')),
     tools: Flag.optional(Flag.String('tools')).pipe(Flag.withDescription('Comma-separated advertised tools (default node).')),
     labels: Flag.optional(Flag.String('labels')).pipe(

@@ -48,6 +48,7 @@ export const declaredLevels: ReadonlyArray<AliasLevel> = [
   { prefix: "threads remote", words: [["list", undefined]] },
   { prefix: "triggers", words: [["run", undefined]] },
   { prefix: "usage", words: [["report", undefined]] },
-  { prefix: "worker", words: [["join", undefined]] },
+  { prefix: "worker", words: [["cache", undefined], ["join", undefined]] },
+  { prefix: "worker cache", words: [["clear", undefined]] },
   { prefix: "workspaces", words: [["create", undefined], ["recipe", undefined]] },
 ]

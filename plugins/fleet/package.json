@@ -142,6 +142,22 @@
       },
       {
         "path": [
+          "worker",
+          "cache",
+          "clear"
+        ],
+        "summary": "Remove a worker's cached blobs and materialized snapshots, when no worker is serving that home.",
+        "module": "./cli/worker",
+        "export": "workerCacheClearCommand",
+        "operations": [],
+        "capabilities": [],
+        "json": "not applicable (one line: what it cleared and the bytes)",
+        "remote": {
+          "localOnly": "a worker home is a directory on the machine that serves that worker, which no other installation can see or empty"
+        }
+      },
+      {
+        "path": [
           "tests",
           "run"
         ],

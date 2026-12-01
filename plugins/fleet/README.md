@@ -38,7 +38,7 @@ Path-taking mutations say they run only when the user asked, as the kernel contr
 | `fleetOperations` / `fleetOperationIds`            | The operation list and its ids, for entries that expose them on the transport (the runtime adds them to `server.expose`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `makeCoordinator(options)`                         | The WebSocket server in a scope: enrollment tokens, sessions, heartbeats/leases, snapshot sync, shard and command dispatch, and an event `PubSub`. Options: `leaseTtlMs`, `heartbeatMs`, `port` (0), `host`, `maxPayloadBytes`, `listen` (server factory).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `runWorker(options)`                               | A worker daemon in a scope: dials out, enrolls, keeps a blob cache in `homeDirectory`, materializes snapshots with hard links, runs shards and commands, and deletes a run's directory when it ends: a command's or stream's immediately (a `Cancel` included), a `tests.run`'s when the coordinator's `Release` arrives, once its last shard ends. `keepRunDirectories` (default false; `mao worker join --keep-run-directories`) keeps them for debugging. `onJoined`/`onMessage` observe readiness and frames. `cache: { maxBytes, maxRuns }` (defaults 2 GiB, 20; `mao worker join --cache-max-bytes/--cache-max-runs`) bounds the cache at start: the oldest snapshot directories and least recently written blobs go before the worker advertises its cache (`test/worker-cache.test.ts`). |
-| `joinWorker(input, options?)` / `workerMain(argv)` | The `mao worker join` seam and the standalone CLI entry. `workerPlatformLayer` is the Node layer set the standalone entry provides once.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `joinWorker(input, options?)` / `workerMain(argv)` | The `mao worker join` seam and the standalone CLI entry: it records the daemon's pid in `<home>/worker.pid` for as long as it serves, which is what `mao worker cache clear` reads. `homeFor(workerId)` is the default home, `workerPidFile(path, home)` the file. `workerPlatformLayer` is the Node layer set the standalone entry provides once.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `PlacementPlanner`                                 | The pure cost model: `estimateLocalMs`, `estimateRemoteFloorMs`, `estimateRemote`, `packFiles` (LPT), `eligibleWorkers`, `earlyDecision`, `compare`. Unit tests use it with no cluster.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |     | `takeSnapshot(root, options?)` | A sha256 manifest of the working copy on disk (uncommitted and untracked files included). Skips `node_modules`, VCS internals, SQLite databases, `.env*` and key/credential files, and refuses a root that is, contains or sits inside the maocode home. Reads blobs back only if they still hash. `options.maxBytes` and `options.maxFileBytes` refuse an oversized snapshot before it can be uploaded. |
 | `runProcess` / `runTestFile`                       | The process runner both placements share (timeout kills the process group; stdout/stderr tails are kept).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Schemas and errors                                 | `Placement`, `CostModel`, `TestFile`, `TestResult`, `CommandResult`, `CommandPlacement`, `TestsInput`, `FleetRunInput`, `FleetExecInput`, `FleetExecEvent`, `PlacementFailed`, `NoSuchWorker`, `FleetFailure` (`FleetError` is their union).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -91,7 +91,9 @@ It is a runtime built-in (`hostedFleetPlugin`), appears in `runtime.info.plugins
 
 1. `mao fleet enroll` prints `mao worker join ws://… --token …` (short-lived, reusable until it expires).
 2. On the other machine: `mao worker join <url> --token <token> --id worker-b --slots 2`; it opens no port and needs no
-   `mao` home, kernel or database. Status lines (`joined`, `lease …`, `command …`) go to stderr.
+   kernel or database. Its cache, its materialized snapshots and its pid file live in one directory,
+   `<maocode home>/workers/<id>` (`MAOCODE_HOME`, else `$HOME/.maocode`; `$TMPDIR/maocode-worker-<id>` only when neither is
+   set), which `--home` overrides. Status lines (`joined`, `lease …`, `command …`) go to stderr.
 3. `mao fleet workers` lists who is connected; `mao tests run <files…> [--remote] [--workspace <dir>]` plans and runs them
    (`--remote` forces workers instead of letting the planner choose), printing the placement and results as JSON.
 
@@ -161,6 +163,30 @@ Nothing else changes: a lost socket, a restarted coordinator and an expired leas
 `markLost` still closes them with `1001`. `test/drain-reconnect.test.ts` covers both sides against a real coordinator and
 a real daemon; `test/worker-reconnect.test.ts` covers the ordinary loss with a loopback server that closes on `1001`.
 
+## Clearing a worker's cache
+
+A worker that has served work keeps the blobs it downloaded and the snapshots it materialized, in
+`<maocode home>/workers/<id>`: under the installation home, where an operator sees what this machine costs, and never in
+`$TMPDIR` unless the machine has neither `MAOCODE_HOME` nor `HOME`. That cache is bounded while the worker runs
+(`cacheMaxBytes`, `cacheMaxRuns`), but bounding is not emptying, and nothing used to remove a home whose worker was gone
+(the 2026-11-30 dogfood found 126 MB in `/tmp/maocode-worker-emi` after a drain). `mao worker cache clear` is that step:
+
+```sh
+mao worker cache clear --id emi --confirm    # the home `<MAOCODE_HOME>/workers/emi`
+mao worker cache clear --home /data/emi --confirm
+```
+
+It removes `blobs/` and `runs/`, leaves the home itself for the next join, and prints one line: `cleared 126.3 MB from
+<home>`. Two refusals come first, and each says the next step:
+
+1. **No `--confirm`**: deleting a cache cannot be undone, so the flag is required and the refusal names what it removes.
+2. **A worker is running**: a joined daemon records its pid in `<home>/worker.pid` at start and removes it when it ends,
+   so the command probes that pid with `kill -0` (through `effect/process`, no signal sent) and refuses with `worker <id>
+   is running (pid N)` and the `mao fleet drain <id>` step. A shard reading a blob it is about to need is the reason.
+
+The command boots no profile (`boot: 'none'`): it reads a directory on this machine, and the worker it belonged to may not
+exist any more. It is `localOnly` for the same reason: no other installation can see this home.
+
 ## Tests
 
 - `test/planner.test.ts` — the cost model as pure functions: LPT packing, remote floor, slow links, eligibility, and the
@@ -195,6 +221,9 @@ a real daemon; `test/worker-reconnect.test.ts` covers the ordinary loss with a l
 - `test/worker-reconnect.test.ts` — a loopback coordinator fixture that closes the first connection on the ordinary `1001`
   code: the daemon rejoins and presents the token its lost session was handed, and a rejoin the coordinator never issued
   stops with the `mao fleet enroll --worker-id <id>` step.
+- `test/worker-cache-clear.test.ts` — the worker home default (`MAOCODE_HOME`, then `$HOME/.maocode`, then `$TMPDIR`), the
+  pid a joined daemon records in the home it serves and removes when it ends, `mao worker cache clear` refusing that live
+  home, its `--confirm` refusal touching nothing, and a confirmed run removing `blobs/` and `runs/` and reporting the bytes.
 - `test/snapshot.test.ts` — snapshots skip `node_modules`, VCS internals, SQLite databases, `.env*` and key/credential
   files, refuse a root that is, contains or sits inside the maocode home, and refuse a blob read when the file changed
   after the snapshot.
@@ -227,8 +256,8 @@ them once.
 | Enrollment tokens, request ids           | `SecureRandom`                                               | `NodeCrypto.layerSecureRandom`                                                                                  |
 
 Gaps, as in the spike: Effect exposes no CPU count (the worker reports `navigator.hardwareConcurrency`) and no OS temporary
-directory (the standalone worker's default home comes from `$TMPDIR`, falling back to `/tmp`). The worker reports
-`process.platform` for its advertised platform.
+directory (`homeFor`: `<maocode home>/workers/<id>` from `MAOCODE_HOME`, else `$HOME/.maocode`; `$TMPDIR` falling back to
+`/tmp` only when neither is set). The worker reports `process.platform` for its advertised platform.
 
 ## Measured
 
