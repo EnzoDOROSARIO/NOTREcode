@@ -74,6 +74,7 @@ const keys = {
   help: 'f1',
   starter: 'ctrl+1-3',
   newline: 'ctrl+j',
+  editor: 'ctrl+g',
   quit: 'ctrl+q',
   interrupt: 'ctrl+c',
 } as const
@@ -461,6 +462,7 @@ const editorHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.enter, what: 'send; while a turn runs, steer it at the next step' },
   { keys: 'meta+enter, ctrl+s', what: 'steer now (interrupts the model call)' },
   { keys: keys.newline, what: 'newline in the composer' },
+  { keys: keys.editor, what: 'edit the draft in $VISUAL or $EDITOR; save and quit to bring it back' },
   { keys: keys.upDown, what: 'a prompt this thread sent: up on the first line, down on the last, the unsent draft after the newest one' },
   { keys: 'ctrl+r', what: 'search the prompts this thread sent: enter puts the match in the composer, esc keeps the draft' },
   { keys: keys.word, what: 'by word; cmd+←/→ moves to the start/end of the line; shift+arrows select' },
