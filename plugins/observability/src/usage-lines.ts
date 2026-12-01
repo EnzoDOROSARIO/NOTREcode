@@ -24,10 +24,19 @@ const noneOf = {
   provider: '(no provider)',
   account: '(no account)',
   project: '(no project)',
+  hour: '(no time)',
 } as const satisfies Readonly<Record<UsageGroupBy, string>>
+
+/** An hour key is the hour's start in epoch milliseconds; it reads as the ISO hour it starts (`2026-12-01T10:00Z`). */
+const hourLabel = (key: string) => `${new Date(Number(key)).toISOString().slice(0, 13)}:00Z`
+
+const keyLabel = (group: UsageGroup, groupBy: UsageGroupBy) => {
+  if (group.key === null) return noneOf[groupBy]
+  return groupBy === 'hour' ? hourLabel(group.key) : group.key
+}
 
 /** One usage row: the group, its calls, tokens, cache hit share and cost. */
 export const usageLine = (group: UsageGroup, groupBy: UsageGroupBy = 'thread') =>
-  `${group.key ?? noneOf[groupBy]}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached (${hitPercent(group)}% hit)\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`
+  `${keyLabel(group, groupBy)}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached (${hitPercent(group)}% hit)\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`
 
 export const emptyUsageLine = 'no usage recorded yet; a model call records it (for example `mao chat new "hi"`).'

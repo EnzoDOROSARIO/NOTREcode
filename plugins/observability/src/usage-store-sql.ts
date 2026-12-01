@@ -58,6 +58,14 @@ const groupColumns = {
   project: 'project',
 } as const
 
+/**
+ * The `SELECT` expression a group key comes from. A column groups on itself; `hour` has no column, so it is integer
+ * division to the hour's start, cast so every store answers text — SQLite, Postgres and D1 all divide integers the
+ * same way and none of them needs `strftime`, which D1 lacks. Epoch milliseconds are 13 digits, so text order is time
+ * order, the same order the memory store's sorted keys take.
+ */
+const hourExpression = 'CAST((at / 3600000) * 3600000 AS TEXT)'
+
 const toStoreError = (error: { readonly message: string }) =>
   new UsageStoreError({ reason: `usage store query failed: ${error.message}. Check the SQL connection, or provide memoryUsageStore instead.` })
 
@@ -67,11 +75,12 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     yield* migrate({ plugin: 'observability', migrations })
+    const groupExpression = (groupBy: UsageQuery['groupBy']) => (groupBy === 'hour' ? sql.literal(hourExpression) : sql.literal(groupColumns[groupBy]))
     const findGroups = SqlSchema.findAll({
       Request: UsageQuery,
       Result: UsageGroup,
       execute: query => {
-        const column = sql.literal(groupColumns[query.groupBy])
+        const column = groupExpression(query.groupBy)
         return sql`SELECT ${column} AS "key",
             COUNT(*) AS "calls",
             SUM(input_tokens) AS "inputTokens",

@@ -4,7 +4,7 @@ import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '../
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'
 
 /** The groups `mao usage --by` takes, in the order the contract lists them. */
-const groupBys = ['participant', 'thread', 'model', 'provider', 'account', 'project'] as const
+const groupBys = ['participant', 'thread', 'model', 'provider', 'account', 'project', 'hour'] as const
 
 const durationPattern = /^(?<amount>\d+)(?<unit>[smhdw])$/u
 
@@ -104,7 +104,9 @@ const report = (options: {
 export const usageCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
-    by: Schema.optionalKey(Schema.Literals(groupBys).annotate({ description: 'Group by participant (default), thread, model, provider, account or project.' })),
+    by: Schema.optionalKey(
+      Schema.Literals(groupBys).annotate({ description: 'Group by participant (default), thread, model, provider, account, project or hour.' }),
+    ),
     since: Schema.optionalKey(
       Schema.String.annotate({ description: 'Only calls since this moment: a duration (7d, 24h, 90m, 2w) or an ISO date such as 2026-11-01.' }),
     ),

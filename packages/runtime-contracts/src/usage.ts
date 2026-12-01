@@ -65,11 +65,14 @@ export const UsageEntry = Schema.Struct({
 })
 export type UsageEntry = typeof UsageEntry.Type
 
-export const UsageGroupBy = Schema.Literals(['participant', 'thread', 'model', 'provider', 'account', 'project'])
+export const UsageGroupBy = Schema.Literals(['participant', 'thread', 'model', 'provider', 'account', 'project', 'hour'])
 export type UsageGroupBy = typeof UsageGroupBy.Type
 
 export const UsageQuery = Schema.Struct({
-  groupBy: UsageGroupBy.annotate({ description: 'What one row totals: participant, thread, model, provider, account or project.' }),
+  groupBy: UsageGroupBy.annotate({
+    description:
+      "What one row totals: participant, thread, model, provider, account, project, or hour (the key is the hour's start in epoch milliseconds, UTC).",
+  }),
   /** Inclusive lower bound, epoch milliseconds. */
   from: Schema.optionalKey(Count),
   /** Exclusive upper bound, epoch milliseconds. */
@@ -84,7 +87,7 @@ export const UsageQuery = Schema.Struct({
 export type UsageQuery = typeof UsageQuery.Type
 
 export const UsageGroup = Schema.Struct({
-  /** The participant, thread, model, provider, account or project; `null` groups entries recorded without one. */
+  /** The participant, thread, model, provider, account or project, or the hour's start in epoch milliseconds; `null` groups entries recorded without one. */
   key: Schema.NullOr(Schema.String),
   calls: Count,
   inputTokens: Count,
@@ -123,7 +126,7 @@ export const usageReport = defineOperation({
   id: 'usage.report',
   kind: 'query',
   description:
-    'Tokens and cost consumed, grouped by participant, thread, model, provider, account or project, over an optional time range and with optional filters.',
+    'Tokens and cost consumed, grouped by participant, thread, model, provider, account, project or hour, over an optional time range and with optional filters.',
   input: UsageQuery,
   output: UsageReport,
   error: UsageStoreError,
