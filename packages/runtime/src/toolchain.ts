@@ -271,11 +271,32 @@ const probe = (spawner: ProcessSpawner, requirement: ToolRequirement, cwd: Optio
   })
 }
 
+const runsFromCheckout = Effect.gen(function* () {
+  const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
+  const path = yield* Effect.serviceOption(Path.Path)
+  if (Option.isNone(fs) || Option.isNone(path)) return false
+  const start = yield* path.value.fromFileUrl(new URL('.', import.meta.url)).pipe(Effect.option)
+  if (Option.isNone(start)) return false
+  let directory = start.value
+  while (true) {
+    if (yield* fs.value.exists(path.value.join(directory, 'apps/cli/build.ts')).pipe(Effect.orElseSucceed(() => false))) return true
+    const parent = path.value.dirname(directory)
+    if (parent === directory) return false
+    directory = parent
+  }
+})
+
 /**
  * The developer tools maocode drives on a host, and how it reads and judges them. `requirements` is the one manifest;
  * `read` answers the `tools` finding every channel prints for `mao doctor` (golden rule 3).
  */
 export class Toolchain {
+  static readonly forInstallation = (deps: {
+    readonly requirements: ReadonlyArray<ToolRequirement>
+    readonly checkout: boolean
+  }): ReadonlyArray<ToolRequirement> =>
+    deps.checkout ? deps.requirements : deps.requirements.map(row => (row.tool === 'node' ? row : { ...row, required: false }))
+
   /** The floors of the tools maocode drives: node and pnpm to build and start it, git and jj to do the work. */
   static readonly requirements: ReadonlyArray<ToolRequirement> = [
     {
@@ -387,6 +408,7 @@ export class Toolchain {
   static readonly read = (deps: {
     readonly spawner: Option.Option<ProcessSpawner>
     readonly requirements?: ReadonlyArray<ToolRequirement> | undefined
+    readonly checkout?: boolean | undefined
   }): Effect.Effect<DoctorFinding> =>
     Option.match(deps.spawner, {
       onNone: () =>
@@ -401,8 +423,9 @@ export class Toolchain {
           Effect.gen(function* () {
             const cwd = yield* scratchDirectory
             const floors = yield* currentProjectFloors
+            const checkout = deps.checkout ?? (yield* runsFromCheckout)
             const rows = yield* Effect.forEach(
-              withProjectFloors(deps.requirements ?? Toolchain.requirements, floors),
+              withProjectFloors(Toolchain.forInstallation({ requirements: deps.requirements ?? Toolchain.requirements, checkout }), floors),
               requirement => probe(spawner, requirement, cwd),
               {
                 concurrency: 4,
