@@ -20,6 +20,7 @@ node --run fleet -- queue add flash-2 apps/cli/test/chat.test.ts
 node --run fleet -- place --need 6 --active alpha=2 --role linux
 node --run fleet -- relay gamma flash-2       # print the git argv that beams that branch home
 node --run fleet -- place --free-disk alpha=8589934592 # caller-supplied free bytes
+node --run fleet -- place --need 2 --quota-file ~/.config/maocode-fleet/quota.json --route vibe # which account, too
 node --run fleet -- bookmark-glob 'agent-*'  # print one safely encoded glob argument
 node --run fleet -- sweep worker dead 1200000 0 # print keep or eligible; never kill
 ```
@@ -74,6 +75,40 @@ orders ──▶ session per order (your agent command, placed with `fleet place
 
 Disk readings are caller-supplied, not probed: if any readings are supplied, hosts without a reading or with less than 8 GiB free are excluded. If no readings are supplied, placement retains its legacy behavior and does not check disk. Sweep uses caller-supplied millisecond timestamps and liveness, and only returns a decision. The batch-bisection helper is not an operational lander.
 
+### Quota-gated preview
+
+`place --quota-file <file> --route <id>` answers one question more than capacity: which recorded account on that host can
+start the order. Both flags go together, and neither changes the plain answer when they are absent.
+
+```json
+{
+  "readings": [
+    {
+      "host": "alpha",
+      "account": "claude:work",
+      "route": "vibe",
+      "checkedAt": 1764600000000,
+      "remainingPercent": 0,
+      "exhausted": true,
+      "resetAt": 1764605400000
+    }
+  ]
+}
+```
+
+You write that file from authorized `accounts.list` output — it is a projection, not this tool's source of truth. Every
+field is required and unknown fields are refused; `resetAt` is `null` when the provider names no reset. A reading is
+**positive evidence** only when it is fresh (at most five minutes old), not exhausted, has allowance left and — when it
+names a reset — that reset has not elapsed. Stale, missing and contradictory rows never become capacity.
+
+The answer keeps the disk, role and cap ordering, adds one rule — each account backs one session, so it is claimed once —
+and names the account next to the host: `session 1 → beta · vibe:main`. When every host that would otherwise fit is
+spent, it prints the earliest account-ready timestamp instead of "no capacity"; when a host nobody read would fit, it says
+`quota unknown` rather than guessing. Bounds are finite: 32 rows per host, 128 rows in total.
+
+It is a preview. Nothing is spawned, no row is marked dispatched and no queue file is touched: a positive reading is
+evidence about a few minutes ago, so the launch itself needs a new reading and the same account binding.
+
 The cadence is yours: a LaunchAgent, a cron entry or a loop. This tool only answers questions, so a wrong schedule
 cannot corrupt a queue.
 
@@ -102,17 +137,18 @@ mistake leaks paths, which is why the default path is outside the repository.
 `pnpm exec vitest run tooling/fleet-lead` runs these, and `tooling/fleet-lead` is in the root `tsconfig.json` so the gates
 typecheck it.
 
-| Behavior        | Where                                                | What the test proves                                                                                                                                                |
-| --------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Config rules    | [test/config.test.ts](test/config.test.ts)           | Unique names, safe tokens, caps, ssh target, refused unknown fields.                                                                                                |
-| Queue file      | [test/queue.test.ts](test/queue.test.ts)             | Comments, duplicate workspace, re-queue ordering.                                                                                                                   |
-| Placement       | [test/placement.test.ts](test/placement.test.ts)     | Caps, roles, ties, unplaced work, unknown counts, and a host under 8 GiB — or with no disk reading at all — counting as full.                                       |
-| Relay argv      | [test/relay.test.ts](test/relay.test.ts)             | Staging ref, skipped prefixes, local host.                                                                                                                          |
-| Batch bisection | [test/landing.test.ts](test/landing.test.ts)         | The culprit among six fails alone; every other member still lands; an empty batch attempts nothing.                                                                 |
-| Landing runner  | [test/land-runner.test.ts](test/land-runner.test.ts) | Real `/bin/sh` children: argv stays literal, a gate failure bisects, a rejected push restages and re-gates, and a failing command is not reported as a bad branch.  |
-| Host lock       | [test/lock.test.ts](test/lock.test.ts)               | A live holder blocks, a stale holder is reclaimed through a real `ps` probe on a pid that has exited, and a successor's lock survives the previous owner's release. |
-| Sweep grace     | [test/sweep.test.ts](test/sweep.test.ts)             | Only a known dead session past ten minutes of silence is eligible; unknown ownership, liveness or timestamps keep everything.                                       |
-| Glob quoting    | [test/import.test.ts](test/import.test.ts)           | `d?-*` and quotes reach jj as one escaped string literal, never as a shell pattern.                                                                                 |
-| Recovery plans  | [test/recovery.test.ts](test/recovery.test.ts)       | Preservation commands plus the steps that block a resume; escaped KeepAlive plist.                                                                                  |
+| Behavior        | Where                                                        | What the test proves                                                                                                                                                                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Config rules    | [test/config.test.ts](test/config.test.ts)                   | Unique names, safe tokens, caps, ssh target, refused unknown fields.                                                                                                                                                                                                                                                                                |
+| Queue file      | [test/queue.test.ts](test/queue.test.ts)                     | Comments, duplicate workspace, re-queue ordering.                                                                                                                                                                                                                                                                                                   |
+| Placement       | [test/placement.test.ts](test/placement.test.ts)             | Caps, roles, ties, unplaced work, unknown counts, and a host under 8 GiB — or with no disk reading at all — counting as full.                                                                                                                                                                                                                       |
+| Quota placement | [test/quota-placement.test.ts](test/quota-placement.test.ts) | A spent host loses to a host with fresh evidence, spent-only names the earliest reset, stale or missing rows are never capacity, one account backs one session, and role/disk/cap still apply. A duplicate alias, an unknown host, another route, an oversized or out-of-range projection and a malformed `--active` value are refused with a hint. |
+| Relay argv      | [test/relay.test.ts](test/relay.test.ts)                     | Staging ref, skipped prefixes, local host.                                                                                                                                                                                                                                                                                                          |
+| Batch bisection | [test/landing.test.ts](test/landing.test.ts)                 | The culprit among six fails alone; every other member still lands; an empty batch attempts nothing.                                                                                                                                                                                                                                                 |
+| Landing runner  | [test/land-runner.test.ts](test/land-runner.test.ts)         | Real `/bin/sh` children: argv stays literal, a gate failure bisects, a rejected push restages and re-gates, and a failing command is not reported as a bad branch.                                                                                                                                                                                  |
+| Host lock       | [test/lock.test.ts](test/lock.test.ts)                       | A live holder blocks, a stale holder is reclaimed through a real `ps` probe on a pid that has exited, and a successor's lock survives the previous owner's release.                                                                                                                                                                                 |
+| Sweep grace     | [test/sweep.test.ts](test/sweep.test.ts)                     | Only a known dead session past ten minutes of silence is eligible; unknown ownership, liveness or timestamps keep everything.                                                                                                                                                                                                                       |
+| Glob quoting    | [test/import.test.ts](test/import.test.ts)                   | `d?-*` and quotes reach jj as one escaped string literal, never as a shell pattern.                                                                                                                                                                                                                                                                 |
+| Recovery plans  | [test/recovery.test.ts](test/recovery.test.ts)               | Preservation commands plus the steps that block a resume; escaped KeepAlive plist.                                                                                                                                                                                                                                                                  |
 
 The `fleet` CLI is not spawned by a test: it only wires these functions to `Stdio`.

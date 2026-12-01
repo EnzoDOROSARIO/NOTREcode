@@ -4,7 +4,8 @@ import { Cause, Clock, Config, Console, Effect, Exit, FileSystem, Option, Path, 
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FleetConfig, FleetConfigInvalid, type Fleet } from './config.ts'
 import { FleetQueue } from './queue.ts'
-import { place, type ActiveCount } from './placement.ts'
+import { place } from './placement.ts'
+import { parseActiveCounts, placeWithQuota, QuotaEvidence, QuotaEvidenceInvalid } from './quota-placement.ts'
 import { relayPlan } from './relay.ts'
 import { bookmarkGlobArgument } from './import.ts'
 import { decideSweep } from './sweep.ts'
@@ -30,7 +31,8 @@ Usage:
   node --run fleet -- relay <host> <branch…>
   node --run fleet -- bookmark-glob <glob>
   node --run fleet -- sweep <owner> <alive|dead|unknown> <now-ms> <last-activity-ms>
-  place also accepts repeated --free-disk <host>=<bytes> readings.
+  place also accepts repeated --free-disk <host>=<bytes> readings, and --quota-file <file> --route <id> together to
+  gate placement on recorded account quota (a preview: nothing is started or marked dispatched).
 
 \`drain\` is the queue's one verb and the only one that mutates anything: it locks the queue, stacks up to --batch lines,
 lands that stack once with \`node --run land\`, bisects a red stack member by member (\`bisectLanding\`), prints one verdict
@@ -51,7 +53,21 @@ class FleetUsage extends Schema.TaggedError<FleetUsage>()('FleetUsage', {
 
 const usageError = (message: string, hint: string) => new FleetUsage({ message, hint, code: 2 })
 
-const valueFlags = new Set(['--config', '--queue', '--need', '--role', '--active', '--free-disk', '--batch', '--repo', '--land', '--head', '--conflicts'])
+const valueFlags = new Set([
+  '--config',
+  '--queue',
+  '--need',
+  '--role',
+  '--active',
+  '--free-disk',
+  '--quota-file',
+  '--route',
+  '--batch',
+  '--repo',
+  '--land',
+  '--head',
+  '--conflicts',
+])
 
 /** Positional words, skipping the value of a known `--flag value` pair and every `--flag=value`. */
 const positional = (args: ReadonlyArray<string>) => {
@@ -210,11 +226,45 @@ const queueCommand = (words: ReadonlyArray<string>, args: ReadonlyArray<string>)
     yield* Effect.fail(usageError(`Unknown queue command "${subcommand}".`, 'Try `queue list` or `queue add <workspace> [tests…]`.'))
   })
 
-const parseCounts = (raw: ReadonlyArray<string>): ReadonlyArray<ActiveCount> =>
-  raw.map(pair => {
-    const [host = '', count = ''] = pair.split('=')
-    const active = Number.parseInt(count, 10)
-    return { host, active: Number.isSafeInteger(active) && active >= 0 ? active : 0 }
+const usedBy = (active: ReadonlyArray<{ host: string; active: number }>, name: string) => active.find(count => count.host === name)?.active ?? 0
+
+/**
+ * Why the last session has nowhere to go, in the one sentence a caller needs: a spent allowance names the moment to ask
+ * again, and a projection nobody refreshed says so instead of pretending the fleet is full.
+ */
+const blockedBecause = (
+  result: { blocked: 'capacity' | 'quota-exhausted' | 'quota-unknown' | null; accountReadyAt: number | null; assignments: ReadonlyArray<unknown> },
+  route: string,
+) => {
+  if (result.blocked === 'capacity') return 'no eligible host has both capacity and sufficient reported disk space'
+  if (result.blocked === 'quota-unknown') {
+    return `no fresh account reading on route "${route}": project --quota-file again from \`mao accounts list\``
+  }
+  const when =
+    result.accountReadyAt === null
+      ? 'no reading names when one comes back'
+      : `the earliest account comes back at ${new Date(result.accountReadyAt).toISOString()}`
+  // A session already placed means the allowance was not all spent: what ran out is an unclaimed account to start another.
+  return result.assignments.length > 0 ? `no unclaimed account left on route "${route}"; ${when}` : `every account on route "${route}" is spent; ${when}`
+}
+
+/** The operator's projection: a file, decoded strictly, never a call to accounts.list from here. */
+const readQuotaEvidence = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const text = yield* fs
+      .readFileString(file)
+      .pipe(
+        Effect.catchTag('PlatformError', cause =>
+          Effect.fail(
+            usageError(
+              `No quota readings at ${file}: ${cause.message}`,
+              'Write the projection from authorized `mao accounts list` output, one row per host and account, or drop --quota-file to place on capacity alone.',
+            ),
+          ),
+        ),
+      )
+    return yield* QuotaEvidence.decode(text)
   })
 
 const placeCommand = (args: ReadonlyArray<string>) =>
@@ -225,7 +275,7 @@ const placeCommand = (args: ReadonlyArray<string>) =>
     if (!Number.isSafeInteger(need) || need < 1) {
       yield* Effect.fail(usageError(`--need must be a positive whole number, got "${rawNeed}".`, 'For example: --need 6'))
     }
-    const active = parseCounts(flagValues(args, '--active'))
+    const active = yield* parseActiveCounts(flagValues(args, '--active'))
     const freeDisk: Array<{ host: string; bytes: number }> = []
     const diskFlagPresent = args.some(arg => arg === '--free-disk' || arg.startsWith('--free-disk='))
     const diskReadings = flagValues(args, '--free-disk')
@@ -243,20 +293,36 @@ const placeCommand = (args: ReadonlyArray<string>) =>
       }
       freeDisk.push({ host: match[1] ?? '', bytes })
     }
-    const placement = place({
-      hosts: fleet.hosts,
-      active,
-      freeDisk: diskFlagPresent ? freeDisk : undefined,
-      need: need < 1 ? 1 : need,
-      role: flagValue(args, '--role'),
-    })
+    const role = flagValue(args, '--role')
+    const quotaFile = flagValue(args, '--quota-file')
+    const route = flagValue(args, '--route')
+    if ((quotaFile === undefined) !== (route === undefined)) {
+      return yield* Effect.fail(
+        usageError(
+          '--quota-file and --route go together.',
+          'Pass both to gate placement on recorded quota (--quota-file <file> --route <id>), or neither for the capacity-only answer.',
+        ),
+      )
+    }
+    const targets = { hosts: fleet.hosts, active, freeDisk: diskFlagPresent ? freeDisk : undefined, need: need < 1 ? 1 : need, role }
+    if (quotaFile !== undefined && route !== undefined) {
+      const evidence = yield* readQuotaEvidence(quotaFile)
+      const now = yield* Clock.currentTimeMillis
+      const result = yield* placeWithQuota({ ...targets, route, readings: evidence.readings, now })
+      for (const [index, assignment] of result.assignments.entries()) yield* Console.log(`session ${index + 1} → ${assignment.host} · ${assignment.account}`)
+      if (result.unplaced > 0) yield* Console.log(`unplaced ${result.unplaced}: ${blockedBecause(result, route)}`)
+      for (const name of result.unknown) yield* Console.log(`warning: active count names "${name}", which is not in the config`)
+      for (const name of result.invalidCounts) yield* Console.log(`warning: the active count for "${name}" could not be read, so it carries no room`)
+      for (const host of fleet.hosts) yield* Console.log(`  ${host.name}: ${usedBy(active, host.name)}/${host.sessions}`)
+      yield* Console.log('preview only: the launch needs a fresh reading and the same account binding')
+      return
+    }
+    const placement = place(targets)
     for (const [index, host] of placement.assignments.entries()) yield* Console.log(`session ${index + 1} → ${host}`)
     if (placement.unplaced > 0) yield* Console.log(`unplaced ${placement.unplaced}: no eligible host has both capacity and sufficient reported disk space`)
     for (const name of placement.unknown) yield* Console.log(`warning: active count names "${name}", which is not in the config`)
-    for (const host of fleet.hosts) {
-      const used = active.find(count => count.host === host.name)?.active ?? 0
-      yield* Console.log(`  ${host.name}: ${used}/${host.sessions}`)
-    }
+    for (const name of placement.invalidCounts) yield* Console.log(`warning: the active count for "${name}" could not be read, so it carries no room`)
+    for (const host of fleet.hosts) yield* Console.log(`  ${host.name}: ${usedBy(active, host.name)}/${host.sessions}`)
   })
 
 /** A caller's argv as one command: the flags take a space-separated string so a queue file stays the only file to edit. */
@@ -371,6 +437,7 @@ const program = Effect.gen(function* () {
 
 const codeOf = (error: unknown) => {
   if (error instanceof FleetConfigInvalid) return 3
+  if (error instanceof QuotaEvidenceInvalid) return 2
   if (error instanceof DrainRefused) return error.code
   if (error instanceof FleetUsage) return error.code
   return 1
@@ -380,6 +447,7 @@ const explain = (error: unknown) => {
   if (error instanceof FleetConfigInvalid) return `\nfleet-lead: ${error.message}\nhint: ${error.hint}\n`
   if (error instanceof DrainRefused) return `\nfleet-lead: ${error.message}\nhint: ${error.hint}\n`
   if (error instanceof FleetUsage) return `\nfleet-lead: ${error.message}\nhint: ${error.hint}\n`
+  if (error instanceof QuotaEvidenceInvalid) return `\nfleet-lead: ${error.message}\nhint: ${error.hint}\n`
   return `\nfleet-lead: ${String(error)}\n`
 }
 

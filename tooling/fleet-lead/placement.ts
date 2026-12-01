@@ -37,6 +37,13 @@ export interface Placement {
 /** Vibe sessions die with ENOSPC, so a host under this much free disk counts as full (launch-pending.sh, 2026-11-29). */
 const minimumFreeDisk = 8 * 1024 ** 3
 
+/** The counts a caller handed in, split into the ones a host may be sized from and the ones that could not be read. */
+interface ActiveReadings {
+  readonly readings: ReadonlyMap<string, number>
+  readonly unknown: ReadonlyArray<string>
+  readonly invalidCounts: ReadonlyArray<string>
+}
+
 const diskIndex = (readings: NonNullable<PlacementInput['freeDisk']>): ReadonlyMap<string, number | null> => {
   const disk = new Map<string, number | null>()
   for (const reading of readings) {
@@ -60,7 +67,7 @@ const hasDiskRoom = (disk: ReadonlyMap<string, number | null> | undefined, host:
   return bytes !== undefined && bytes !== null && bytes >= minimumFreeDisk
 }
 
-export const place = (input: PlacementInput): Placement => {
+const readActiveCounts = (input: Pick<PlacementInput, 'hosts' | 'active'>): ActiveReadings => {
   const known = new Set(input.hosts.map(host => host.name))
   const unknown: Array<string> = []
   const invalidCounts: Array<string> = []
@@ -87,28 +94,57 @@ export const place = (input: PlacementInput): Placement => {
     if (!invalidCounts.includes(count.host)) readings.set(count.host, count.active)
   }
 
+  return { readings, unknown, invalidCounts }
+}
+
+/** An invalid reading leaves no room to trust, so that host carries no capacity at all rather than a guessed one. */
+const roomOf = (host: Host, counts: ActiveReadings): number =>
+  counts.invalidCounts.includes(host.name) ? 0 : host.sessions - (counts.readings.get(host.name) ?? 0)
+
+/**
+ * The hosts a role filter leaves, in the order sessions should fill them: most free room first, then the larger cap, then
+ * config order (a stable sort keeps the owner's list). Both placements read this one ordering, so adding a quota gate
+ * cannot quietly change which host wins when accounts are equal.
+ */
+const fillOrder = (room: (host: Host) => number) => (left: Host, right: Host) => {
+  const byRoom = room(right) - room(left)
+  if (byRoom !== 0) return byRoom
+  return right.sessions - left.sessions
+}
+
+export const place = (input: PlacementInput): Placement => {
   // A role filter narrows who may run the work; a host outside it still reports its bad reading, since the count is wrong
   // whatever the filter. Everything downstream reads the validated index, never the raw list.
   const eligible = input.hosts.filter(host => input.role === undefined || (host.roles ?? []).includes(input.role))
   const need = Math.max(input.need, 0)
-  const activeOf = (name: string) => readings.get(name) ?? 0
-  // An invalid reading leaves no room to trust, so that host carries no capacity at all rather than a guessed one.
-  const remaining = new Map(eligible.map(host => [host.name, invalidCounts.includes(host.name) ? 0 : host.sessions - activeOf(host.name)]))
+  const counts = readActiveCounts(input)
+  const { unknown, invalidCounts } = counts
+  const room = (host: Host) => roomOf(host, counts)
+  const remaining = new Map(eligible.map(host => [host.name, room(host)]))
   const assignments: Array<string> = []
   const disk = input.freeDisk === undefined ? undefined : diskIndex(input.freeDisk)
 
   for (let index = 0; index < need; index += 1) {
     const candidate = eligible
       .filter(host => (remaining.get(host.name) ?? 0) > 0 && hasDiskRoom(disk, host.name))
-      .sort((left, right) => {
-        const byRoom = (remaining.get(right.name) ?? 0) - (remaining.get(left.name) ?? 0)
-        if (byRoom !== 0) return byRoom
-        return right.sessions - left.sessions
-      })[0]
+      .sort(fillOrder(host => remaining.get(host.name) ?? 0))[0]
     if (candidate === undefined) break
     assignments.push(candidate.name)
     remaining.set(candidate.name, (remaining.get(candidate.name) ?? 0) - 1)
   }
 
   return { assignments, unplaced: need - assignments.length, unknown, invalidCounts }
+}
+
+/**
+ * The parts a second placement reuses, in one namespace so `place` stays this module's API: reading the counts, sizing a
+ * host from them, and the ordering both placements fill hosts in. A quota-gated preview must not re-derive any of it, or
+ * two answers to "where does this session go" would drift apart.
+ */
+export const PlacementRules = {
+  diskIndex,
+  hasDiskRoom,
+  readActiveCounts,
+  roomOf,
+  fillOrder,
 }
