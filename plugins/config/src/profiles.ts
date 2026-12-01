@@ -58,6 +58,30 @@ const PackRows = Schema.Array(
 
 const emptyLayer = (location: string): FileLayer => ({ document: {}, location, active: true })
 
+/** One reason a `maocode.profile` may not be committed in a project, as `UserProfiles.sharedProblem` reports it. */
+type SharedProblem = NonNullable<ReturnType<typeof UserProfiles.sharedProblem>>
+
+/** What `profiles.import` says about a profile it may not store in the project, by the setting it names. */
+const sharedRefusalMessage = (problem: SharedProblem) => {
+  switch (problem.kind) {
+    case 'accounts':
+      return 'a profile shared in the project cannot carry accounts'
+    case 'secret':
+      return `a profile shared in the project cannot carry a secret reference (${problem.path})`
+    case 'model':
+      return `a profile shared in the project cannot choose a model (${problem.path})`
+    case 'machine-path':
+      return `a profile shared in the project cannot name a machine path (${problem.path}: ${problem.value ?? ''})`
+  }
+}
+
+/**
+ * What `profiles.import` says next, for every kind: a committed profile holds settings only, and the home profile of the
+ * same name lays a person's own accounts, secrets, models and paths over it.
+ */
+const sharedRefusalHint =
+  'Import it into your home instead (--place home): a committed profile holds settings only, and a same-named home profile layers its accounts over it.'
+
 /** `profiles.*` over the same store, registry and selection rules as `config.*` and the boot. */
 export const makeProfileService = (options: ProfileServiceOptions) => {
   const store = options.store
@@ -568,12 +592,9 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     yield* validateConfig(checked)
     const project = yield* loadedProject(projectOf(input))
     const place = yield* placeOf(input.place, project)
-    if (place === 'project' && (decoded.accounts?.length ?? 0) > 0)
-      return yield* new ProfileRefused({
-        name,
-        message: `a profile shared in the project cannot carry accounts`,
-        hint: `Import it into your home instead (--place home): a committed profile holds settings only, and a same-named home profile layers its accounts over it.`,
-      })
+    // A committed profile is shared: it never carries one person's accounts, secrets, models or machine paths.
+    const shared = place === 'project' ? UserProfiles.sharedProblem({ document: decoded, project }) : undefined
+    if (shared !== undefined) return yield* new ProfileRefused({ name, message: sharedRefusalMessage(shared), hint: sharedRefusalHint })
     const target = targetOf(name, place, project)
     const replaces = Option.isSome(yield* store.read(target))
     const document: UserProfileFile = { ...decoded, name }
