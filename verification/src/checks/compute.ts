@@ -1,4 +1,4 @@
-import { Effect, Path } from 'effect'
+import { Effect, Path, Random } from 'effect'
 import { build } from 'rolldown'
 import { type Check, CheckFailure, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
@@ -31,6 +31,9 @@ export const dockerReal: Check = {
 
 const sshOptions = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8']
 
+/** One POSIX shell word: single-quoted, with embedded quotes closed and escaped (a path is never split by the host shell). */
+const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`
+
 /** One rolldown bundle of the fleet worker entry: a single file a host with only Node can run (~0.3 MB). */
 const bundleWorker = (repoRoot: string, outFile: string) =>
   Effect.gen(function* () {
@@ -50,12 +53,15 @@ const bundleWorker = (repoRoot: string, outFile: string) =>
  * `plans/17-verification-debt.md` CP2: compute-ssh against a real host. The target is `MAOCODE_VERIFY_SSH_TARGET`, else
  * `MULTI_HOST_SSH_TARGET` (the variable dshfiles' multi-host integration test reads for the same Raspberry Pi). The
  * host needs Node 22+ (found on PATH or under fnm) and must reach this machine back on the address it sees in
- * `$SSH_CLIENT`. The check bundles the worker, copies it to `~/.maocode-verify/worker.mjs`, then runs
- * `plugins/compute/test/ssh.system.test.ts`: provision → `fleet.run` on the host → release.
+ * `$SSH_CLIENT`. The check bundles the worker into a root only this attempt uses (`~/.maocode-verify/attempt-<id>`,
+ * removed on the way out even when an assertion fails, never the shared `worker.mjs`), then runs
+ * `plugins/compute/test/ssh.system.test.ts`: `fleet.run` demand → on-demand provisioning on the host → the run reaches
+ * the cloned workspace → the idle release → the host itself reports the machine directory gone. That absence is part of
+ * the success marker: without it the run leaves a machine behind and CP2 stays unproved.
  */
 export const sshReal: Check = {
   id: 'compute/ssh-real',
-  title: 'compute-ssh provisions a worker on a real host over ssh, runs a command there and removes it',
+  title: 'compute-ssh provisions a worker on demand on a real host over ssh, runs a command there and removes its directory',
   cost: 'machine',
   ledger: 'CP2',
   requires: {
@@ -87,45 +93,67 @@ export const sshReal: Check = {
       if (home === undefined) return Checks.skipped(`${target} did not report $HOME`)
       if (node === undefined) return Checks.skipped(`${target} has no Node 22+ (PATH or fnm); install one or set MAOCODE_VERIFY_SSH_NODE`)
 
+      const scp = context.env['MAOCODE_SCP_PATH'] ?? '/usr/bin/scp'
       const path = yield* Path.Path
       const dir = yield* Commands.tempDirectory('maocode-ssh-real-')
       const bundle = path.join(dir, 'worker.mjs')
       yield* bundleWorker(context.repoRoot, bundle)
-      const prepare = yield* Commands.run({ command: ssh, args: [...sshOptions, target, 'mkdir -p .maocode-verify'], timeoutMs: 30_000 })
-      yield* Checks.requireThat(prepare.exitCode === 0, `could not create ~/.maocode-verify on ${target}`, Checks.tail(prepare.stdout, prepare.stderr))
-      const copy = yield* Commands.run({
-        command: context.env['MAOCODE_SCP_PATH'] ?? '/usr/bin/scp',
-        args: [...sshOptions, '-q', bundle, `${target}:.maocode-verify/worker.mjs`],
-        timeoutMs: 60_000,
-      })
-      yield* Checks.requireThat(copy.exitCode === 0, `could not copy the worker bundle to ${target}`, Checks.tail(copy.stdout, copy.stderr))
-
-      const result = yield* Commands.run({
-        command: 'pnpm',
-        args: ['exec', 'vitest', 'run', 'plugins/compute/test/ssh.system.test.ts', '--project', 'system'],
-        cwd: context.repoRoot,
-        env: {
-          MAOCODE_VERIFY_SSH: '1',
-          MAOCODE_VERIFY_SSH_TARGET: target,
-          MAOCODE_VERIFY_SSH_CALLBACK_HOST: client,
-          MAOCODE_VERIFY_SSH_NODE: node,
-          // Absolute: the worker starts inside its machine directory.
-          MAOCODE_VERIFY_SSH_WORKER: `${home}/.maocode-verify/worker.mjs`,
-        },
-        timeoutMs: 240_000,
-      })
-      if (result.exitCode !== 0)
-        return yield* new CheckFailure({
-          message: `the ssh compute run on ${target} exited ${result.exitCode}`,
-          hint: `If the worker never joined, ${target} could not dial ${client}: set MAOCODE_VERIFY_SSH_CALLBACK_HOST to an address it reaches (a LAN IP), or allow the port in the firewall or tailnet policy.`,
-          evidence: Checks.tail(result.stdout, result.stderr),
+      // One root per attempt: the uploaded worker and every machine directory nest inside it, so the finalizer removes
+      // exactly what this run created. The shared ~/.maocode-verify/worker.mjs belongs to no run and is left alone.
+      const attempt = (yield* Random.nextIntBetween(0, 0xff_ff_ff)).toString(16).padStart(6, '0')
+      const relative = `.maocode-verify/attempt-${attempt}`
+      const root = `${home}/${relative}`
+      const cleanup = Commands.run({ command: ssh, args: [...sshOptions, target, `/bin/rm -rf ${quote(root)}`], timeoutMs: 60_000 }).pipe(Effect.ignore)
+      return yield* Effect.gen(function* () {
+        const prepare = yield* Commands.run({ command: ssh, args: [...sshOptions, target, `/bin/mkdir -p ${quote(relative)}`], timeoutMs: 30_000 })
+        yield* Checks.requireThat(prepare.exitCode === 0, `could not create ~/${relative} on ${target}`, Checks.tail(prepare.stdout, prepare.stderr))
+        const copy = yield* Commands.run({
+          command: scp,
+          args: [...sshOptions, '-q', bundle, `${target}:${relative}/worker.mjs`],
+          timeoutMs: 60_000,
         })
-      yield* Checks.requireThat(/\b1 passed\b/u.test(result.stdout), 'the run did not report the ssh test passing', Checks.quote(result.stdout, 12))
-      const ranOn = /ssh-real ran on ([\w-]+)/u.exec(`${result.stdout}\n${result.stderr}`)?.[1] ?? 'the host'
-      return Checks.passed(
-        `a worker started over ssh on ${target} (${probe.stdout.trim().split('\n').at(-1) ?? ''}, ${node.split('/').find(part => part.startsWith('v')) ?? 'node'}) joined, ran \`fleet.run\` (${ranOn}) and was removed`,
-        Checks.quote(result.stdout, 6),
-      )
+        yield* Checks.requireThat(copy.exitCode === 0, `could not copy the worker bundle to ${target}`, Checks.tail(copy.stdout, copy.stderr))
+
+        const result = yield* Commands.run({
+          command: 'pnpm',
+          args: ['exec', 'vitest', 'run', 'plugins/compute/test/ssh.system.test.ts', '--project', 'system'],
+          cwd: context.repoRoot,
+          env: {
+            MAOCODE_VERIFY_SSH: '1',
+            MAOCODE_VERIFY_SSH_TARGET: target,
+            MAOCODE_VERIFY_SSH_CALLBACK_HOST: client,
+            MAOCODE_VERIFY_SSH_NODE: node,
+            // Absolute, and inside this attempt's root: the worker starts in the machine directory nested below it.
+            MAOCODE_VERIFY_SSH_WORKER: `${root}/worker.mjs`,
+            MAOCODE_VERIFY_SSH_ROOT: root,
+            // The markers below are read from the raw output, so no escape codes between a word and its number.
+            NO_COLOR: '1',
+          },
+          timeoutMs: 240_000,
+        })
+        if (result.exitCode !== 0)
+          return yield* new CheckFailure({
+            message: `the ssh compute run on ${target} exited ${result.exitCode}`,
+            hint: `If the worker never joined, ${target} could not dial ${client}: set MAOCODE_VERIFY_SSH_CALLBACK_HOST to an address it reaches (a LAN IP), or allow the port in the firewall or tailnet policy.`,
+            evidence: Checks.tail(result.stdout, result.stderr),
+          })
+        const output = `${result.stdout}\n${result.stderr}`
+        yield* Checks.requireThat(/\b1 passed\b/u.test(result.stdout), 'the run did not report the ssh test passing', Checks.quote(result.stdout, 12))
+        const ranOn = /ssh-real ran on ([\w-]+)/u.exec(output)?.[1]
+        yield* Checks.requireThat(ranOn !== undefined, 'the run did not name the provisioned worker it ran on', Checks.quote(result.stdout, 12))
+        // The success marker needs the host's own word: the machine directory is gone. A run that leaves one behind
+        // proves provisioning but not cleanup, so it does not close CP2.
+        const gone = /ssh-real cleaned up (\S+) \(absent=(\S+)\)/u.exec(output)
+        yield* Checks.requireThat(
+          gone !== null && gone[2] === gone[1],
+          `the run did not report the machine directory gone on ${target}; CP2 needs the host-side absence of a directory under ${root}`,
+          Checks.quote(result.stdout, 20),
+        )
+        return Checks.passed(
+          `a worker provisioned on demand over ssh on ${target} (${probe.stdout.trim().split('\n').at(-1) ?? ''}, ${node.split('/').find(part => part.startsWith('v')) ?? 'node'}) joined, ran \`fleet.run\` on the cloned workspace (${ranOn ?? '?'}), the idle release removed it and ${target} confirmed ${gone?.[1] ?? '?'} is gone; the attempt root ${relative} was removed`,
+          Checks.quote(result.stdout, 6),
+        )
+      }).pipe(Effect.ensuring(Effect.ignore(cleanup)))
     }),
 }
 
