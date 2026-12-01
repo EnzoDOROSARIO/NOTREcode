@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { goalsBlock, goalsComplete, goalsCreate } from '@maocode/goals/contracts'
 import { Kernel, type KernelShape } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { type Message, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { type Message, messagesSend, threadsArchive, threadsCreate } from '@maocode/threads/contracts'
 import { agentRun } from '@maocode/agent-loop'
 import { questionsAnswer, questionsList } from '@maocode/agent-loop/questions'
 import { Effect, Queue } from 'effect'
@@ -110,6 +110,33 @@ describe('thread-notify: what a lead hears besides a clean turn end', () => {
             const blocked = yield* nextOfKind(feed, 'thread-notify.goal')
             assert.include(textOf(blocked), 'goal blocked')
             assert.include(textOf(blocked), 'registry token is missing')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    "an archived thread's goal stop sends no notice",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const { lead, child, feed } = yield* childOf(kernel, 'Archived child')
+            const archivedGoal = yield* kernel.invoke(goalsCreate, { threadId: child.id, objective: 'Archived objective', start: false })
+            yield* kernel.invoke(threadsArchive, { thread: child.id })
+            yield* kernel.invoke(goalsBlock, { id: archivedGoal.id, reason: 'archived reason' })
+
+            const live = yield* agentThread(kernel, { creator: lead.id, title: 'Live child' })
+            const liveGoal = yield* kernel.invoke(goalsCreate, { threadId: live.id, objective: 'Live objective', start: false })
+            yield* kernel.invoke(goalsComplete, { id: liveGoal.id, evidence: 'the live objective was met' })
+
+            const notice = yield* nextOfKind(feed, 'thread-notify.goal')
+            assert.include(textOf(notice), 'Live objective')
+            assert.notInclude(textOf(notice), 'Archived objective')
           }),
         )
       }),

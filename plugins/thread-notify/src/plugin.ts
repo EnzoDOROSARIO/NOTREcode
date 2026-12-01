@@ -395,7 +395,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           const wakes = yield* store.wakesOf(input.target)
           if (wakes.length === 0) return
           const targetThread = yield* kernel.invoke(threadsGet, { thread: input.target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
-          if (targetThread === null) return
+          if (targetThread === null || targetThread.archivedAt !== null) return
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
           for (const { subscriber, muted } of wakes) {
             yield* deliver(kernel, {
