@@ -20,6 +20,22 @@ P11–P69) has landed. Rule of thumb from the owner: anything that makes the res
    browser per worker), 9.9 / 9.12 (CPU, disk and concurrency budgets; a default effort per model route), 12.10 (move an
    installation from local to cloud), 5.20 (the change graph view).
 
+## Core before UI (owner, 2026-12-01 evening)
+
+The UI should become a thin view over operations, so core, host and server work comes first. After the items above, in
+this order, before more UI work:
+
+1. VISION 2.23 profile composition beyond one `extends`; 11.6 and 11.13 every operation on a shared thread works
+   remotely, with live updates; 9.6, 9.13 and 9.14 remote accounts, quota through each CLI, Vibe without API credit;
+   3.2 one thread on Claude Code or Codex through their official CLIs; 11.19 workers provisioned on demand; 12.11
+   rolling upgrades.
+2. VISION 12.3 a real Cloudflare Workers / Durable Objects deployment: worth trying before UI work, deferred if it does
+   not work quickly.
+3. An audit of Effect requirements (the `R` channel), Layers and type holes across the repository, turned into orders.
+4. Deferred until then (UI): every UI region a slot (VISION 1.30), a typed dialog API (10.56), plugin mention providers
+   (10.57), a typed SDK for Module plugins and typed panel parameters.
+5. Low: plugins in other languages and DSH plugin compatibility (VISION 1.17, 1.20, 1.22).
+
 ## Never started without the owner asking
 
 Jira and Notion sources, Postgres and hosted storage, replicas and failover, UCAN permission chains, end-to-end
