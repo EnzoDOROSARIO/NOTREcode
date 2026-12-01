@@ -10,15 +10,15 @@ import { SettingsCatalog } from '../src/registry.ts'
 const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })
 
-/** One profile as a test writes it on disk: JSON the store reads back, so the real decode runs. */
-interface TestDocument {
+/** One profile as a test writes it: JSON the store reads back, so the real decode runs, and what `profiles.import` takes. */
+type TestDocument = {
   readonly name: string
   readonly format: 'maocode.profile'
   readonly version: number
   readonly description?: string
   readonly extends?: string
   readonly use?: ReadonlyArray<string>
-  readonly config?: unknown
+  readonly config?: Schema.Json
   readonly accounts?: ReadonlyArray<{ readonly provider: string; readonly name: string }>
 }
 
@@ -259,6 +259,38 @@ describe('config composition: named failures', () => {
       const problem = problemOf(yield* Effect.flip(disk.resolve('mine')))
       assert.strictEqual(problem._tag, 'ProfileOverlayIncomplete')
       assert.include(problem.hint ?? '', 'extends')
+    }),
+  )
+})
+
+describe('config composition: importing a composed profile', () => {
+  live('the preview shows every layer a parent composes, not only the document it wrote', () =>
+    Effect.gen(function* () {
+      const disk = yield* home([
+        doc('base', { config: { plugins: { builtin: { tracing: { enabled: true } } } } }),
+        doc('bridge', { extends: 'base', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+      ])
+      const preview = yield* disk.profiles.import({ document: doc('mine', { use: ['bridge[plugins]'] }), place: 'home' })
+      assert.isFalse(preview.applied)
+      assert.deepStrictEqual(
+        preview.diff.map(row => [row.key, row.value]).sort(),
+        [
+          ['backlog.enabled', true],
+          ['tracing.enabled', true],
+        ],
+        'bridge contributed its own switch and the one it inherited from base',
+      )
+      assert.isFalse((yield* disk.store.listProfiles({ project: null })).includes('mine'), 'a preview writes nothing')
+    }),
+  )
+
+  live('a self-cycle is a named cycle, not a missing parent, though the candidate is not on disk yet', () =>
+    Effect.gen(function* () {
+      const disk = yield* home([doc('base', { config: { plugins: { builtin: { tracing: { enabled: true } } } } })])
+      const problem = problemOf(yield* Effect.flip(disk.profiles.import({ document: doc('loop', { use: ['base', 'loop'] }), place: 'home' })))
+      assert.strictEqual(problem._tag, 'ProfileUnknown')
+      assert.include(problem.message, 'loop → loop')
+      assert.isFalse((yield* disk.store.listProfiles({ project: null })).includes('loop'))
     }),
   )
 })

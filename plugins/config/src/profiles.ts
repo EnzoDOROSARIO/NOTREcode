@@ -72,11 +72,24 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
 
   const available = (project: string | null) => ConfigLayers.profileNames({ store, project })
 
-  const resolveNamed = (name: string, project: string | null) =>
+  /**
+   * One profile as boot reads it, through the same read the runtime uses. `candidate` answers for one place and name
+   * instead of the store: a profile being previewed is resolved whole, with every parent it composes, before anything
+   * is written.
+   */
+  const resolveNamed = (
+    name: string,
+    project: string | null,
+    candidate?: { readonly where: 'home' | 'project'; readonly name: string; readonly document: UserProfileFile; readonly file: string },
+  ) =>
     UserProfiles.resolve({
       name,
       selectedBy: 'invocation',
-      read: (where, each) => ConfigLayers.readProfile({ store, where, project, name: each }).pipe(Effect.mapError(storeFailure)),
+      read: (where, each) => {
+        if (candidate !== undefined && candidate.where === where && candidate.name === each)
+          return Effect.succeed(Option.some({ document: candidate.document, file: candidate.file }))
+        return ConfigLayers.readProfile({ store, where, project, name: each }).pipe(Effect.mapError(storeFailure))
+      },
       available: available(project).pipe(Effect.mapError(storeFailure)),
       distributionFile: distributionProfile.file,
     }).pipe(
@@ -570,18 +583,10 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         message: `${name} sets both extends and use`,
         hint: `Keep \`extends\` for one parent, or \`use\` for several: \`"use": ["${document.extends}"]\` reads the same.`,
       })
-    if (document.extends !== undefined) yield* resolveNamed(document.extends, project)
-    for (const entry of document.use ?? []) yield* resolveNamed(UserProfiles.parseExtendsEntry(entry).name, project)
-    // A composed document previews what its own settings change over the composition, so a `use` preview shows its real
-    // effect instead of pretending the document sets only what is written in it.
-    const contributions = document.use ?? (document.extends === undefined ? [] : [document.extends])
-    let inherited: ProfileConfig = {}
-    for (const entry of contributions) {
-      const parent = yield* resolveNamed(UserProfiles.parseExtendsEntry(entry).name, project)
-      const parts = yield* UserProfiles.partsFor({ profile: name, entry, document: parent.document })
-      inherited = UserProfiles.layer(inherited, UserProfiles.contribute({ document: parent.document, parts }))
-    }
-    const rows = yield* diffRows(UserProfiles.layer(inherited, checked), null)
+    // The preview resolves the document as boot will, with the parents it composes in turn: a document that is not on
+    // disk yet answers for itself, so a composed profile previews its real effect and a loop is named as one.
+    const resolved = yield* resolveNamed(name, project, { where: place, name, document: { ...document, config: checked }, file: store.location(target) })
+    const rows = yield* diffRows(resolved.config, null)
     if (input.apply === true) {
       if (decoded.config?.approvals?.mode !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
       yield* store.write(target, yield* toJson(document))
