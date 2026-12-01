@@ -1,7 +1,7 @@
 import { contribute, CurrentInvocation, type Contribution, type EachContribution, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Clock, Effect, type FileSystem, Option, type Path, Schema } from 'effect'
+import { Clock, Config, Effect, type FileSystem, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -45,6 +45,7 @@ import {
   type WorkspaceCreated,
   workspaceRepos,
 } from './contracts.ts'
+import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './conflict-repair.ts'
 import type { Git } from './git.ts'
 import { fileListLimit } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
@@ -565,6 +566,90 @@ export const workspaceContributions = ({
         ),
     }),
   )
+
+  /** Bounded: a unit touching more paths than this is no repair candidate, and its bytes are not read at all. */
+  const maxRepairPaths = 64
+
+  /** Whether this installation lets a stack repair its own conflicts: opt-in, off unless it names a trusted checkout. */
+  const repairConfigured = Effect.map(Effect.option(Config.String(stackRepairRootEnv)), Option.isSome)
+
+  /**
+   * The three versions a three-way merge needs for every path the unit's tip changes, read before the rebase rewrites
+   * that revision: the tip's own parent (the merge base), the tip (this unit's side) and the revision it is rebased onto
+   * (the other side). A version that cannot be read stays `undefined`, which the repair refuses rather than guesses.
+   */
+  const conflictSources = (options: { readonly cwd: string; readonly side: string; readonly other: string }) =>
+    Effect.gen(function* () {
+      const parent = yield* jj.text(['log', '--no-graph', '-r', `${options.side}-`, '-T', 'change_id'], { cwd: options.cwd }).pipe(Effect.option)
+      if (Option.isNone(parent)) return new Map<string, OriginalBytes>()
+      const mergeBase = parent.value.trim()
+      const listed = yield* jj.text(['diff', '--name-only', '--from', mergeBase, '--to', options.side], { cwd: options.cwd }).pipe(Effect.option)
+      if (Option.isNone(listed)) return new Map<string, OriginalBytes>()
+      const files = listed.value
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line.length > 0)
+      if (files.length > maxRepairPaths) return new Map<string, OriginalBytes>()
+      const at = (revision: string, file: string) =>
+        jj.raw(['file', 'show', '-r', revision, file], { cwd: options.cwd }).pipe(
+          Effect.option,
+          Effect.map(found => Option.match(found, { onNone: () => undefined, onSome: text => text })),
+        )
+      const entries = yield* Effect.forEach(
+        files,
+        file =>
+          Effect.map(
+            Effect.all([at(mergeBase, file), at(options.side, file), at(options.other, file)], { concurrency: 1 }),
+            ([base, unit, other]) => [file, { base, unit, parent: other }] as const,
+          ),
+        { concurrency: 1 },
+      )
+      return new Map(entries)
+    })
+
+  /**
+   * Tries the opt-in repair for one conflicted unit and says whether it may stack after it. Anything it does not
+   * understand keeps the caller's existing behaviour: the unit goes back onto the base and parks with its conflicts. One
+   * attempt per unit per stack, and only the shape this slice covers — one nonempty revision with the conflict confined
+   * to it — so no earlier revision of the unit is rewritten.
+   */
+  const attemptStackRepair = (options: {
+    readonly thread: string
+    readonly project: string
+    readonly parent: string
+    readonly tip: string
+    readonly conflicts: ReadonlyArray<Revision>
+    readonly revisions: ReadonlyArray<Revision>
+    readonly originals: ReadonlyMap<string, OriginalBytes>
+  }): Effect.Effect<boolean, never, Kernel> =>
+    Effect.gen(function* () {
+      if (!(yield* repairConfigured)) return false
+      const nonEmpty = options.revisions.filter(revision => !revision.empty)
+      if (nonEmpty.length !== 1 || nonEmpty[0]?.changeId !== options.tip) return false
+      // An empty working-copy child inherits the conflict, which `conflicts()` reports too: only the content matters.
+      const offending = options.conflicts.filter(conflict => !conflict.empty)
+      if (offending.length !== 1 || offending[0]?.changeId !== options.tip) return false
+      const parentCommit = yield* jj.text(['log', '--no-graph', '-r', options.parent, '-T', 'commit_id'], { cwd: options.project }).pipe(Effect.option)
+      if (Option.isNone(parentCommit)) return false
+      const outcome = yield* repairStackConflict(
+        { jj, fs, path, spawner },
+        {
+          thread: options.thread,
+          project: options.project,
+          parent: options.parent,
+          parentCommit: parentCommit.value.trim(),
+          tip: options.tip,
+          originals: options.originals,
+          timeoutMs: setupTimeoutMs,
+        },
+      )
+      if (outcome._tag === 'refused') {
+        yield* Effect.logInfo(`the stack repair declined ${options.thread}: ${outcome.reason}`)
+        return false
+      }
+      yield* Effect.logInfo(`the stack repair resolved ${outcome.paths.join(', ')} for ${options.thread}`)
+      return true
+    })
 
   return [
     unlandedHold,
@@ -1108,9 +1193,29 @@ export const workspaceContributions = ({
                 revision => jj.text(['describe', '-r', revision.changeId, '-m', description], { cwd: entry.repo.path }),
                 { discard: true, concurrency: 1 },
               )
+            // The repair needs the bytes this rebase is about to rewrite, so they are read while they still exist.
+            const originals = (yield* repairConfigured)
+              ? yield* conflictSources({ cwd: repo.project, side: tip.changeId, other: destination })
+              : new Map<string, OriginalBytes>()
             yield* jj.text(['rebase', '-s', `roots((${repo.base})..(${current.head}))`, '-d', destination], { cwd: repo.project })
             yield* jj.text(['workspace', 'update-stale'], { cwd: entry.repo.path })
-            const conflicts = yield* jj.log(`conflicts() & ((${repo.base})..(${current.head}))`, { cwd: repo.project })
+            let conflicts = yield* jj.log(`conflicts() & ((${repo.base})..(${current.head}))`, { cwd: repo.project })
+            if (
+              conflicts.length > 0 &&
+              (yield* attemptStackRepair({
+                thread: entry.workspace.thread,
+                project: repo.project,
+                parent: destination,
+                tip: tip.changeId,
+                conflicts,
+                revisions,
+                originals,
+              }))
+            ) {
+              // The repair wrote through the unit's revision: bring this workspace up to it, then re-read the range.
+              yield* jj.text(['workspace', 'update-stale'], { cwd: entry.repo.path })
+              conflicts = yield* jj.log(`conflicts() & ((${repo.base})..(${current.head}))`, { cwd: repo.project })
+            }
             if (conflicts.length > 0) {
               // Out of the batch: back onto the base, where its own landing reports the conflict it would meet.
               yield* jj.text(['rebase', '-s', `roots((${repo.base})..(${current.head}))`, '-d', repo.base], { cwd: repo.project })

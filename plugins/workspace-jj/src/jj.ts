@@ -48,6 +48,11 @@ export interface JjOptions {
 export interface Jj {
   /** Runs JJ and returns its trimmed stdout; a nonzero exit is a `JjCommandFailed`. */
   readonly text: (args: ReadonlyArray<string>, options: JjRunOptions) => Effect.Effect<string, JjCommandFailed>
+  /**
+   * Runs JJ and returns its stdout exactly as it printed it. A command whose output *is* data — `jj file show`, which
+   * hands back a file's bytes — must not be trimmed: a trailing newline is part of the file.
+   */
+  readonly raw: (args: ReadonlyArray<string>, options: JjRunOptions) => Effect.Effect<string, JjCommandFailed>
   /** `jj log` of a revset in JJ's order (newest first). */
   readonly log: (revset: string, options: JjRunOptions) => Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed>
   /** The full change id of one revision. */
@@ -122,6 +127,20 @@ export const makeJj = (options: JjOptions = {}) =>
             ),
       )
 
+    const raw = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
+      Effect.flatMap(run(args, runOptions), result =>
+        result.exitCode === 0
+          ? Effect.succeed(result.stdout)
+          : Effect.fail(
+              failure(
+                args,
+                result.exitCode,
+                result.stderr,
+                'Read the stderr message; the repository or revision may need a fetch, a bookmark or a conflict resolution first.',
+              ),
+            ),
+      )
+
     const log = (revset: string, runOptions: JjRunOptions) =>
       Effect.map(text(['log', '--no-graph', '-r', revset, '-T', revisionTemplate], runOptions), output =>
         output
@@ -146,5 +165,5 @@ export const makeJj = (options: JjOptions = {}) =>
 
     const root = (runOptions: JjRunOptions) => text(['root'], runOptions)
 
-    return { text, log, changeId, files, root } satisfies Jj
+    return { text, raw, log, changeId, files, root } satisfies Jj
   })
