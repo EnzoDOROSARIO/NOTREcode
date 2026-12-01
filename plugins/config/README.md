@@ -79,7 +79,8 @@ the shared base, the home one is the person's layer over it. A collaborator clon
 their `~/.maocode/profiles/alex.json` adds their accounts, theme and overrides, and every setting the home file is
 silent about still comes from the committed one. `profiles.get` reports the layers base-first (`layers`, one `{ source, file }`
 per document), and `profiles.list` shows the project row as `(base under the home profile)`. An account never lives in the
-committed copy: the runtime refuses a project profile that carries `accounts`, with the home path as the fix. The active
+committed copy: the runtime refuses a project profile that carries one, with the home path as the fix ([what a shared
+profile may carry](#what-a-shared-profile-may-carry)). The active
 profile's `accounts` block is references only, and `@maocode/ai-accounts` reconciles it into the account store on first
 use (`accounts.declare`): a declaration matching an unused official CLI login adopts it, one with none gets its own
 profile directory to sign in to, and `mao doctor` names any declaration still missing with the command that creates it.
@@ -126,6 +127,25 @@ them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocod
   "notes": ["…"]
 }
 ```
+
+### What a shared profile may carry
+
+A profile committed at `<project>/.maocode/profiles/<name>.json` is shared with everyone who clones the repository, so it
+holds plugins and general settings and nothing that belongs to one person or one machine. The runtime checks it at boot
+and `profiles.import` checks it again before writing, with one rule (`sharedProfileProblem` in `@maocode/runtime`); the
+first offending setting is named, and the hint points at the same-named `<home>/profiles/<name>.json`, which layers over
+the committed file and may carry all four:
+
+| Refused            | What counts                                                                                                                                                                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accounts`         | any entry: the committed file names no account                                                                                                                                                                                                                    |
+| a secret reference | any `secret:ALIAS` string: an alias names one person's secret                                                                                                                                                                                                     |
+| a model choice     | any value under `config.plugins.builtin.models.config` (accounts, default model, routes, prices), and any object key `model` or `defaultModel` anywhere under `config.plugins.builtin.agent-loop.config` (`defaultModel`, `agents.<n>.model`, `compaction.model`) |
+| a machine path     | any string under `config` that starts with `/`, `~/` or a drive (`C:\`, `C:/`), unless it is the project root or sits inside it: a path in the repository is shared by everyone who has it                                                                        |
+
+A command is a name, never one machine's file: `/bin/sh` counts as a machine path. Only the project profile is checked;
+the installation config and a home profile belong to one person and may name their models, their files and their
+secrets.
 
 ### Composition
 
