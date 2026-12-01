@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { pageTools } from '@maocode/webmcp/driver'
 import { pairedTools } from './paired-page.ts'
 import { Effect, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport, webmcpBrowser } from './dev-session.ts'
 
 const variants: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -115,26 +115,31 @@ describe('page actions: the palette and WebMCP share one list', () => {
             const shoot = (name: string) => paths.shoot(page, `page-actions-${viewport.name}-${name}.png`)
             const chunks: Array<string> = []
             page.on('request', request => chunks.push(request.url()))
+            // The section is URL state, so a reload reopens the dialog by itself once the layout restores, and on a phone
+            // the Menu drawer's button sits under it: wait for that dialog, and reach for the app's controls only when
+            // the page has none up.
+            const restoredDialog = () =>
+              Effect.promise(() =>
+                page
+                  .getByRole('dialog')
+                  .waitFor({ state: 'visible', timeout: 5_000 })
+                  .then(
+                    () => true,
+                    () => false,
+                  ),
+              )
             const openSettingsTab = (name: string) =>
-              Effect.promise(async () => {
-                if (viewport.width < 768) await page.getByRole('button', { name: 'Menu', exact: true }).click()
-                // The shell re-renders while `ui.contributions` loads, which can replace the Settings button between the
-                // click's own mousedown and mouseup: click until the dialog is open, then pick the section.
-                for (let attempt = 0; attempt < 3; attempt++) {
-                  await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
-                  const opened = await page
-                    .locator('dialog[open]')
-                    .waitFor({ timeout: 3_000 })
-                    .then(() => true)
-                    .catch(() => false)
-                  if (opened) break
-                }
-                await page.getByRole('tab', { name, exact: true }).click()
+              Effect.gen(function* () {
+                if (!(yield* restoredDialog())) yield* openSettings(page, viewport)
+                yield* settingsTab(page, name)
               })
             assert.isFalse(yield* Effect.promise(() => page.evaluate(() => 'modelContext' in document)), 'this Chromium has no WebMCP')
             yield* openSettingsTab('WebMCP')
             yield* seeAttached(page, '#webmcp-polyfill:not([disabled])')
-            yield* Effect.promise(() => page.locator('#webmcp-polyfill').check())
+            // The switch flips on this browser's own storage through a run, so its checked state lands a moment after the
+            // click: `check()` reads the state straight back and cannot see it, the section's own attribute can.
+            yield* Effect.promise(() => page.locator('#webmcp-polyfill').click())
+            yield* seeAttached(page, '[data-webmcp-settings="on"]')
             assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => localStorage.getItem('maocode.webmcp.polyfill'))), 'mcp-b')
             yield* shoot('06-polyfill-switch')
             // The opt-in loads the bridge with the polyfill: the page registers its tools on the polyfilled API.
