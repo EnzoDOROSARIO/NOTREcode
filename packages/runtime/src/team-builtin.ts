@@ -26,7 +26,7 @@ export const teamBuiltin = (): BuiltinPlugin =>
     threadSettings: ['commitTrailers'],
     manifest: {
       name: 'Team',
-      requires: { plugins: ['threads'] },
+      requires: { plugins: ['threads', 'members', 'federation'] },
       capabilities: { operations: ['team.*'] },
     },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
