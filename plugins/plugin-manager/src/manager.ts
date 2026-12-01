@@ -686,7 +686,7 @@ export const makeManager = (options: ManagerOptions) =>
           id: known.id,
           issues,
           message: `the config of ${known.id} is invalid: ${describeIssues(issues)}`,
-          hint: `\`mao plugins info ${known.id}\` shows the config Schema; fix the reported keys and try again.`,
+          hint: `\`mao plugins info ${known.id} --json\` shows its configSchema; fix the reported keys and try again.`,
         })
       })
 

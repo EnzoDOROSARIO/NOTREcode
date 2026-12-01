@@ -177,7 +177,9 @@ describe('plugin manager', () => {
               invalid.issues.map(issue => issue.path),
               ['greeting', 'times', 'extra'],
             )
-            assert.include(invalid.hint, 'mao plugins info greeter')
+            // The command the hint names has to show the Schema: `plugins info` prints `schema: mao plugins info <id> --json`.
+            assert.include(invalid.hint, 'mao plugins info greeter --json')
+            assert.include(invalid.hint, 'fix the reported keys')
             assert.strictEqual(yield* greet('ada'), 'hello ada', 'an invalid config changes nothing')
             // A step that is not done reports what its check saw, so setup names it when an action does not take effect.
             const pending = yield* kernel.invoke(onboardingStatus, { plugin: 'greeter' })
