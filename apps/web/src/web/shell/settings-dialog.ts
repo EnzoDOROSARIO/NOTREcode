@@ -4,6 +4,7 @@ import { Dialog } from '@effect/ui-kit'
 import { classes, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '../icons.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
 import { ShellChrome, shellStyles } from './chrome.ts'
 import { SettingsDialogMessage } from './chrome-parts.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
@@ -127,7 +128,11 @@ export const settingsDialog = <M, R>(
                           onClick: wrap(ShellMessage.OpenedSettingsTab()),
                           id: 'settings-as-tab',
                         }).attr('title', 'Open as tab'),
-                        dialog.close(h.button.attr('aria-label', 'Close settings')).children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                        // The close button carries the same icon square as Expand and Open as tab: an unstyled one drew a
+                        // 24 px dismiss beside two 36 px controls, and 31 px wide under a finger.
+                        dialog
+                          .close(h.button.attr('type', 'button').class(buttonClasses.icon).attr('aria-label', 'Close settings'))
+                          .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
                       ),
                     ),
                     inputs.sections,

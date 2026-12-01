@@ -4,15 +4,19 @@ import { css } from '@maocode/design/css'
  * The button as YumCSS classes (DESIGN.md, "Components"): one plain class string per variant and size, which an Effect UI
  * component uses as its `class` (`class: buttonClasses.primarySm`).
  *
- * Sizes are xs 24 / sm 28 / md 36, and the phone condition lifts every one to the 44 px target. The press treatment is
- * declared here, so the classes pull no framework into a component's chunk.
+ * Sizes are xs 24 / sm 28 / md 36, and both a phone's width and a pointer that cannot hover lift every one to the 44 px
+ * target: a finger presses a tablet or a touch laptop as it presses a phone. The press treatment is declared here, so the
+ * classes pull no framework into a component's chunk.
  */
+const touchTarget = { minHeight: '44px', minWidth: '44px' } as const
+
 const press = {
   transitionProperty: 'background-color, color, border-color, transform, opacity',
   transitionDuration: 'fast',
   transitionTimingFunction: 'out',
   _active: { transform: 'scale(0.98)' },
-  phone: { minHeight: '44px', minWidth: '44px' },
+  phone: touchTarget,
+  touch: touchTarget,
 } as const
 
 const base = {
