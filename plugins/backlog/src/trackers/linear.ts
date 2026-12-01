@@ -24,6 +24,8 @@ const LinearIssue = Schema.Struct({
       Schema.Struct({ id: Schema.String, body: Schema.String, createdAt: Schema.String, user: Schema.NullOr(Schema.Struct({ name: Schema.String })) }),
     ),
   }),
+  /** Relations pointing at this issue: a `blocks` one means its source blocks this issue. */
+  inverseRelations: Schema.Struct({ nodes: Schema.Array(Schema.Struct({ type: Schema.String, issue: Schema.Struct({ identifier: Schema.String }) })) }),
 })
 
 const IssuesData = Schema.Struct({ issues: Schema.Struct({ nodes: Schema.Array(LinearIssue) }) })
@@ -46,7 +48,8 @@ const envelope = <S extends Schema.Top>(data: S) =>
 export const linearIssuesQuery = `query Issues($team: String!) {
   issues(first: 250, filter: { team: { key: { eq: $team } } }) {
     nodes { identifier url title description updatedAt state { type } labels { nodes { name } }
-      comments { nodes { id body createdAt user { name } } } }
+      comments { nodes { id body createdAt user { name } } }
+      inverseRelations { nodes { type issue { identifier } } } }
   }
 }`
 export const linearStatesQuery = `query States($id: String!) { issue(id: $id) { id team { states { nodes { id type } } } } }`
@@ -70,6 +73,7 @@ const toIssue = (issue: typeof LinearIssue.Type): TrackerIssue => ({
     body: comment.body,
     at: Date.parse(comment.createdAt) || 0,
   })),
+  blockedBy: issue.inverseRelations.nodes.flatMap(relation => (relation.type === 'blocks' ? [relation.issue.identifier] : [])),
 })
 
 export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecret | undefined }) =>

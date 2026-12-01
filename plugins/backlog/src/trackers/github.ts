@@ -51,6 +51,8 @@ const toIssue = (repo: string, issue: typeof GhIssue.Type): TrackerIssue => ({
     body: comment.body,
     at: Date.parse(comment.createdAt) || 0,
   })),
+  // `gh issue list --json` exposes no blocked-by field, so GitHub issues never carry a dependency.
+  blockedBy: [],
 })
 
 const decoder = new TextDecoder()

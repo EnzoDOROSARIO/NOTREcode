@@ -537,6 +537,8 @@ export const TrackerIssue = Schema.Struct({
   /** Opaque change marker (GitHub `updatedAt`); a different value means the issue changed since the last sync. */
   version: Schema.String,
   comments: Schema.Array(TrackerComment),
+  /** Tracker keys of the issues that block this one (Linear's `blocks` relation); empty when the tracker says none. */
+  blockedBy: Schema.Array(Schema.String),
 })
 export type TrackerIssue = typeof TrackerIssue.Type
 

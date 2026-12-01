@@ -9,6 +9,8 @@ interface FakeLinearIssue {
   readonly title: string
   readonly labels?: ReadonlyArray<string>
   readonly comments?: ReadonlyArray<{ readonly id: string; readonly body: string; readonly user: string }>
+  /** Identifiers of the issues that block this one, answered as `inverseRelations` of type `blocks`. */
+  readonly blockedBy?: ReadonlyArray<string>
 }
 
 const defaultIssues: ReadonlyArray<FakeLinearIssue> = [
@@ -24,7 +26,8 @@ const defaultIssues: ReadonlyArray<FakeLinearIssue> = [
  * An in-process Linear GraphQL endpoint: answers the four documents the tracker sends and records what it received.
  * `issues` sets what the team holds (default: one `ENG-7` labeled `perf`); every issue starts in a started state, and
  * the first update mutation moves them all to completed, like a team with one workflow. `update: 'rejected'` is the
- * team that refuses the move: the mutation answers `success: false` and no state changes.
+ * team that refuses the move: the mutation answers `success: false` and no state changes. An issue's `blockedBy` is
+ * answered as the `inverseRelations` a `blocks` relation leaves on it, which is how Linear reports a blocker.
  */
 export const fakeLinear = (options: { readonly issues?: ReadonlyArray<FakeLinearIssue>; readonly update?: 'accepted' | 'rejected' } = {}) => {
   const issues = options.issues ?? defaultIssues
@@ -56,6 +59,9 @@ export const fakeLinear = (options: { readonly issues?: ReadonlyArray<FakeLinear
                   createdAt: '2026-01-01T00:00:00Z',
                   user: { name: comment.user },
                 })),
+              },
+              inverseRelations: {
+                nodes: (issue.blockedBy ?? []).map(identifier => ({ type: 'blocks', issue: { identifier } })),
               },
             })),
           },

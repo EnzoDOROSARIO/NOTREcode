@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { Effect, Redacted, type Scope } from 'effect'
-import { backlogGet, backlogList, backlogMove, backlogSync, backlogTrackerPush, type TrackerSource } from '../src/contracts.ts'
+import { backlogGet, backlogList, backlogMove, backlogReady, backlogSync, backlogTrackerPush, type TrackerSource } from '../src/contracts.ts'
 import { fakeLinear } from './fake-linear.ts'
 import { scratch, session } from './harness.ts'
 
@@ -42,6 +42,86 @@ describe('linear sync', () => {
           const update = linear.received.find(entry => entry.query.startsWith('mutation Update'))
           assert.deepStrictEqual(update?.variables, { id: 'uuid-7', stateId: 's-done' })
           assert.lengthOf((yield* kernel.invoke(backlogSync, {}))[0]?.flagged ?? [], 0, 'the tracker now agrees')
+        }),
+      )
+    }),
+  )
+
+  live('a blocks relation in Linear becomes a depends-on link, so the blocked issue is not ready until its blocker is done', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const linear = fakeLinear({
+        issues: [
+          { identifier: 'ENG-7', title: 'Schema' },
+          { identifier: 'ENG-8', title: 'Migrate', blockedBy: ['ENG-7'] },
+        ],
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          backlog: { sources: [source], http: linear.layer, resolveSecret: ref => Effect.succeed(Redacted.make(`token-for-${ref}`)) },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [first] = yield* kernel.invoke(backlogSync, {})
+          assert.isNull(first?.error ?? null)
+          const items = (yield* kernel.invoke(backlogList, {})).items
+          const blocker = items.find(item => item.external?.key === 'ENG-7')
+          const blocked = items.find(item => item.external?.key === 'ENG-8')
+          if (blocker === undefined || blocked === undefined) return assert.fail('both issues are imported')
+          const links = blocked.links.filter(link => link.type === 'item' && link.target === blocker.id)
+          assert.lengthOf(links, 1, 'the Linear blocks relation becomes one item link')
+          assert.strictEqual(links[0]?.relation, 'depends-on', 'the blocked issue depends on its blocker')
+
+          const [waiting] = yield* kernel.invoke(backlogReady, { id: blocked.id })
+          assert.isFalse(waiting?.ready, 'an issue Linear reports as blocked is not ready')
+          const reason = waiting?.reasons.find(each => each._tag === 'BlockedBy')
+          assert.strictEqual(reason?._tag === 'BlockedBy' ? reason.item : undefined, blocker.id, 'the reason names the blocker')
+
+          yield* kernel.invoke(backlogMove, { id: blocker.id, status: 'done' })
+          const [unblocked] = yield* kernel.invoke(backlogReady, { id: blocked.id })
+          assert.isTrue(unblocked?.ready, 'with its blocker done the issue is ready')
+
+          yield* kernel.invoke(backlogSync, {})
+          const again = (yield* kernel.invoke(backlogGet, { id: blocked.id })).item
+          assert.lengthOf(
+            again.links.filter(link => link.type === 'item' && link.target === blocker.id),
+            1,
+            'a second sync adds no second link',
+          )
+        }),
+      )
+    }),
+  )
+
+  live('two issues that block each other flag the second link instead of storing a dependency loop', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const linear = fakeLinear({
+        issues: [
+          { identifier: 'ENG-7', title: 'Schema', blockedBy: ['ENG-8'] },
+          { identifier: 'ENG-8', title: 'Migrate', blockedBy: ['ENG-7'] },
+        ],
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          backlog: { sources: [source], http: linear.layer, resolveSecret: ref => Effect.succeed(Redacted.make(`token-for-${ref}`)) },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [report] = yield* kernel.invoke(backlogSync, {})
+          assert.isNull(report?.error ?? null)
+          const items = (yield* kernel.invoke(backlogList, {})).items
+          const seven = items.find(item => item.external?.key === 'ENG-7')
+          const eight = items.find(item => item.external?.key === 'ENG-8')
+          if (seven === undefined || eight === undefined) return assert.fail('both issues are imported')
+          const links = (item: typeof seven, target: string) => item.links.filter(link => link.type === 'item' && link.target === target)
+          assert.lengthOf(links(seven, eight.id), 1, 'the first link is written')
+          assert.lengthOf(links(eight, seven.id), 0, 'the link that would close the loop is not written')
+          assert.include((report?.flagged ?? []).map(flag => flag.reason).join('\n'), 'would close a dependency cycle', 'the loop is left for a person')
         }),
       )
     }),

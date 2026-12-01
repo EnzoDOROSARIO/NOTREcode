@@ -136,6 +136,50 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
         }),
       { discard: true },
     )
+    // ── Dependencies: a tracker's blocks relation becomes a `depends-on` link ──
+    // After the pull loop, so every issue it imported already has an item to link; before `missing`, so the link is
+    // written for an item this source still holds. The sync adds a link and never removes one.
+    yield* Effect.forEach(
+      fetched.issues.filter(issue => issue.blockedBy.length > 0),
+      issue =>
+        Effect.gen(function* () {
+          const blocked = yield* backlog.store.byExternal(source.id, issue.key)
+          if (Option.isNone(blocked)) return
+          yield* Effect.forEach(
+            issue.blockedBy,
+            key =>
+              Effect.gen(function* () {
+                const found = yield* backlog.store.byExternal(source.id, key)
+                // A closed issue is never imported: a blocker with no item on the board is skipped, not created.
+                if (Option.isNone(found)) return
+                const blocker = found.value
+                yield* backlog.serialized(
+                  Effect.gen(function* () {
+                    const latest = yield* backlog.load(blocked.value.id)
+                    const linked = latest.links.some(link => link.type === 'item' && link.target === blocker.id && link.relation === 'depends-on')
+                    if (linked) return
+                    const at = yield* Clock.currentTimeMillis
+                    const next = BoardRules.withLink(latest, { type: 'item', target: blocker.id, relation: 'depends-on', at })
+                    const all = yield* backlog.store.all()
+                    const loop = BoardRules.cycle(all.map(each => (each.id === next.id ? next : each)))
+                    // Storing a loop would leave every item on it waiting forever: leave it for a person instead.
+                    if (loop !== undefined) {
+                      report.flagged.push({ id: latest.id, reason: `${issue.key} blocked by ${key} on ${source.id} would close a dependency cycle` })
+                      return
+                    }
+                    yield* backlog.commit(
+                      next,
+                      { actor, kind: 'synced', text: `depends on b:${blocker.id} (${key} blocks ${issue.key} on ${source.id})` },
+                      { synced: true },
+                    )
+                  }),
+                )
+              }),
+            { discard: true },
+          )
+        }),
+      { discard: true },
+    )
     const missing = mine.filter(item => item.external !== null && !seen.has(item.external.key))
     yield* Effect.forEach(
       missing,
