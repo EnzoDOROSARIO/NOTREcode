@@ -63,8 +63,15 @@ const request = {
 /**
  * Protocol versions. 1: the original frames. 2: credit-based stream flow control (`Stream.credit`, `Credit`, `Lagged`)
  * and operation contract fingerprints in `Welcome` / `Generation`. A peer that sends no range speaks 1 only.
+ *
+ * A range is ordered (`min <= max`): an inverted one names no version at all, so it is a malformed frame and decodes as
+ * nothing, instead of reaching `negotiate` empty and being answered with a compatibility hint about a range the peer
+ * never asked for.
  */
-export const ProtocolRange = Schema.Struct({ min: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)), max: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)) })
+export const ProtocolRange = Schema.Struct({
+  min: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  max: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+}).check(Schema.makeFilter(range => range.min <= range.max, { message: 'a protocol range whose min is at most its max' }))
 export type ProtocolRange = typeof ProtocolRange.Type
 
 export const supportedProtocol: ProtocolRange = { min: 1, max: 2 }
