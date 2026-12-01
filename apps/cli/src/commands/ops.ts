@@ -175,9 +175,31 @@ const unknownOperation = (error: CliFailure) => error.code === 'not_found' && er
 
 const suggestOperation = (wanted: string, error: CliFailure) =>
   Effect.gen(function* () {
-    const close = closestIds(wanted, yield* operationIds)
+    // The id that was asked is never a suggestion: it is no typo, and `closestIds` groups on the same prefix, so the id
+    // itself came back for a streaming operation (`integrations.watch`).
+    const close = closestIds(wanted, yield* operationIds).filter(id => id !== wanted)
     if (close.length === 0) return yield* Effect.fail(error)
     return yield* Effect.fail(cliErrors.failure(error.message, `Did you mean ${close.join(', ')}? ${error.hint}`, error.code))
+  })
+
+/**
+ * The kernel refuses a streaming operation on `invokeEncoded` with `UnknownOperation` (`<id> is a subscription; use
+ * streamEncoded`), but a typo is not what happened: the id exists and answers many elements. `run` takes one value, so the
+ * recovery path is `watch`, which takes the same arguments, and nothing switches over on its own — a stream never ends
+ * without the person who chose to follow it.
+ */
+const suggestStreaming = (wanted: string, error: CliFailure) =>
+  Effect.gen(function* () {
+    const streaming = / is a (stream|subscription); use streamEncoded$/u.exec(error.message)
+    if (streaming === null) return yield* suggestOperation(wanted, error)
+    const kind = streaming[1] ?? 'stream'
+    return yield* Effect.fail(
+      cliErrors.failure(
+        `${wanted} is a ${kind}: it answers a stream, not one value`,
+        `Follow it with \`mao ops watch ${wanted} '<json>'\` (the same flags: --remote-url and --server included).`,
+        'invalid_value',
+      ),
+    )
   })
 
 /**
@@ -192,7 +214,7 @@ const run = (options: OpsCallOptions & { readonly target: RemoteTarget }) =>
       const input = yield* parseInput(options)
       const output = yield* caller
         .invokeEncoded(options.operation, input)
-        .pipe(Effect.catchIf(unknownOperation, error => suggestOperation(options.operation, error)))
+        .pipe(Effect.catchIf(unknownOperation, error => suggestStreaming(options.operation, error)))
       yield* out.line(yield* formats.prettyJson(output))
     }),
   )

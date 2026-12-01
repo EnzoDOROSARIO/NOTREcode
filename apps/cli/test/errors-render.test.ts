@@ -268,4 +268,19 @@ describe('a hint names the plugin the manifest records, never a guess', () => {
     assert.include(hint, 'mao plugins update greeter')
     assert.notInclude(hint, 'mao upgrade', 'an installed plugin is not maocode’s to update')
   })
+
+  /**
+   * The same rule for the plugin an unknown operation would need: `integrations.watch` belongs to the
+   * `integration-queue` plugin, and `integrations` is a group, not a plugin, so `mao plugins enable integrations` fails.
+   */
+  it('names the plugin the manifest records, not the id prefix', () => {
+    cliErrors.printWith({ owners: new Map([['integrations.watch', { plugin: 'integration-queue', kind: 'builtin' as const }]]) })
+    try {
+      const failure = cliErrors.renderError(resolutionError({ operationId: 'integrations.watch', kind: 'UnknownOperation', involved: [], message: 'x' }))
+      assert.include(failure.hint, 'mao plugins enable integration-queue', 'the plugin the manifest says serves it')
+      assert.notInclude(failure.hint, 'mao plugins enable integrations', '`integrations` is a group, not a plugin')
+    } finally {
+      cliErrors.printWith({ owners: undefined })
+    }
+  })
 })

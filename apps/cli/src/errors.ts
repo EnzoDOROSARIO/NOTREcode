@@ -219,12 +219,13 @@ const codeOfTag = (tag: string | undefined): ErrorCode => {
 
 /**
  * An operation this generation never registered is usually a plugin that is disabled or whose file did not load, so the
- * hint names that plugin and the two commands that bring it back: the operation's own group is the plugin id in every
- * first-party and documented plugin (`hello.greet` → `hello`).
+ * hint names that plugin and the two commands that bring it back. The plugin is the one this invocation's manifest records
+ * (`integrations.watch` belongs to `integration-queue`); the operation's first segment is only the fallback, and it is no
+ * plugin id wherever a group and a plugin differ (`agent.tools` → `agent`).
  */
 const unknownOperationHint = (operationId: string): string => {
   const at = operationId.indexOf('.')
-  const plugin = at > 0 ? operationId.slice(0, at) : undefined
+  const plugin = invocation.owners?.get(operationId)?.plugin ?? (at > 0 ? operationId.slice(0, at) : undefined)
   return plugin === undefined
     ? 'Run `mao ops` to list the operations this installation provides.'
     : `Enable the plugin that serves ${operationId} (mao plugins enable ${plugin}); if it is on already, mao plugins history says what its file did and mao plugins update ${plugin} reinstalls it. \`mao ops\` lists what this installation provides.`
