@@ -98,6 +98,9 @@ It is a runtime built-in (`hostedFleetPlugin`), appears in `runtime.info.plugins
 For workers on another machine, `fleet.listen.host` must be an address they can reach (the coordinator URL in
 `fleet.enroll` uses it); `fleet.leaseTtlMs`/`fleet.heartbeatMs` decide how fast a killed worker's shard is rescheduled.
 
+A reload that keeps the same `hostedFleetPlugin` value keeps its listener, its port and its joined workers: the
+coordinator belongs to the plugin value, and only the last generation holding it closes it (`test/hosted-reload.test.ts`).
+
 ## Design decisions (carried from the retired spike)
 
 1. **Outbound workers, short-lived tokens.** A worker opens the WebSocket and sends `Hello` with an enrollment token; the
@@ -140,6 +143,9 @@ For workers on another machine, `fleet.listen.host` must be an address they can 
 
 - `test/planner.test.ts` — the cost model as pure functions: LPT packing, remote floor, slow links, eligibility, and the
   early/compared decision vocabulary. No cluster.
+- `test/hosted-reload.test.ts` — the hosted plugin across kernel generations: a reload of the same plugin value keeps the
+  coordinator's url, its `fleet.workers` row and its running command with no second join, and a reload that drops the
+  plugin closes the listener (a fresh WebSocket connect is refused).
 - `test/fleet.test.ts` — in-process workers over real loopback WebSockets and real `node` test processes: enrollment and a
   forged token, capabilities, tiny job stays local without hashing, forced remote gives the same results, a big job
   shards across 3 workers, a slow link keeps it local after hashing, `workspace.root` resolution, delta sync,
@@ -237,6 +243,10 @@ two runs:
 11. **`fleet.exec` reports `signal: null`.** Effect's process handle surfaces a signal-killed child as a failed exit code,
     not a signal name, so a cancel or timeout is visible as `exitCode: null` (`timedOut` says which). Reading the signal
     would need a platform-specific handle this package deliberately does not take.
+12. **Changing `fleet.listen`, `fleet.leaseTtlMs` or `fleet.heartbeatMs` still restarts the hosted coordinator.** A new
+    setting is a new plugin value, so `profiles.ts` builds a new coordinator on a new port and the connected workers are
+    left behind; the next step is to rejoin them (`mao worker join <url> --token <token>`, re-enrolled with
+    `mao fleet enroll`), or to fix the port so workers reconnect by themselves once worker reconnection exists.
 
 ## Kernel changes this package would want (not made here)
 

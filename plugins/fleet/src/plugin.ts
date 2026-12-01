@@ -4,8 +4,8 @@ import { activity, type RunScope, runKind } from '@maocode/runs/authoring'
 import { runsGet, runsStart } from '@maocode/runs/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
-import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
-import type { Digest } from 'effect/crypto'
+import { Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope, Semaphore, Stream } from 'effect'
+import type { Digest, SecureRandom } from 'effect/crypto'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
   type CommandPlacement,
@@ -590,19 +590,34 @@ export const fleetPlugin = (options: FleetOptions) =>
     }),
   })
 
+/** The coordinator one hosted plugin value shares across its generations, with the crypto it was built on. */
+interface HostedCoordinator {
+  readonly scope: Scope.Closeable
+  readonly crypto: Context.Context<Digest.Digest | SecureRandom.SecureRandom>
+  readonly coordinator: Coordinator
+}
+
 /**
  * The same plugin, owning its coordinator: the built-in a runtime server profile hosts when `fleet.enabled` is set.
- * Building the coordinator in the plugin's setup keeps it in the generation's scope, so a reload closes its server and
- * sessions. The runtime provides `SecureRandom`, `Digest` and the platform services it needs.
+ * The runtime provides `SecureRandom`, `Digest` and the platform services it needs.
+ *
+ * The coordinator belongs to the plugin value, not to a generation: the kernel re-runs every setup when it swaps in a
+ * new generation, so a coordinator built per setup would bind another port and see no joined worker, while the retired
+ * generation's own keeps listening until it drains. The first holder builds it in a scope of its own, every later
+ * generation shares it, and the last one to release closes it.
  */
-export const hostedFleetPlugin = (options: HostedFleetOptions) =>
-  definePlugin({
-    id: 'fleet',
-    version: '1.0.0',
-    operations: fleetOperations,
-    setup: Effect.gen(function* () {
-      // The coordinator's tokens and request ids come from Node's crypto; the layer lives as long as the generation.
-      const crypto = yield* Layer.build(Layer.mergeAll(NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom))
+export const hostedFleetPlugin = (options: HostedFleetOptions) => {
+  // Per call, so two `hostedFleetPlugin` values still get two independent listeners; serialized, so make-before-break
+  // (the next generation's setup runs before the retired one closes) never counts down to zero between the two.
+  const lock = Semaphore.makeUnsafe(1)
+  let shared: HostedCoordinator | undefined
+  let holders = 0
+
+  const build = Effect.gen(function* () {
+    const scope = yield* Scope.make()
+    return yield* Effect.gen(function* () {
+      // The coordinator's tokens and request ids come from Node's crypto; both layers live as long as the coordinator.
+      const crypto = yield* Layer.buildWithScope(Layer.mergeAll(NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom), scope)
       const coordinator = yield* Effect.provideContext(
         makeCoordinator({
           ...(options.listen?.host === undefined ? {} : { host: options.listen.host }),
@@ -612,7 +627,37 @@ export const hostedFleetPlugin = (options: HostedFleetOptions) =>
           ...(options.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: options.maxPayloadBytes }),
         }),
         crypto,
-      )
-      return yield* Effect.provideContext(fleetPlugin({ ...options, coordinator }).setup, crypto)
+      ).pipe(Scope.provide(scope))
+      return { scope, crypto, coordinator }
+    }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
+  })
+
+  /** Builds the coordinator for the first holder, then counts this generation among them; the caller holds the lock. */
+  const hold = Effect.gen(function* () {
+    const held = shared ?? (yield* build)
+    shared = held
+    holders += 1
+    yield* Effect.addFinalizer(() =>
+      lock.withPermit(
+        Effect.suspend(() => {
+          holders -= 1
+          if (holders > 0 || shared !== held) return Effect.void
+          // Reset before closing, so the setup of a later generation builds a fresh coordinator instead of reusing a dead one.
+          shared = undefined
+          return Scope.close(held.scope, Exit.void)
+        }),
+      ),
+    )
+    return held
+  })
+
+  return definePlugin({
+    id: 'fleet',
+    version: '1.0.0',
+    operations: fleetOperations,
+    setup: Effect.gen(function* () {
+      const held = yield* lock.withPermit(hold)
+      return yield* Effect.provideContext(fleetPlugin({ ...options, coordinator: held.coordinator }).setup, held.crypto)
     }),
   })
+}
