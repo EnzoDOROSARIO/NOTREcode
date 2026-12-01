@@ -1,20 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
+import { invokeOperation } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { centerGroup, openSession, platform, type Viewport } from './dev-session.ts'
 
 /**
  * One instance per single-instance kind (VISION §10.22, opening focuses, never crashes): the shell draws Usage
  * through one Foldkit placement, so a layout from storage that holds two Usage panels draws that placement twice and
  * Foldkit kills the page with `duplicate h.submodel slotId "Usage@usage#usage-panel"` (the crash be2c74ac fixed for
- * Settings sections). Every way a layout enters the Model closes the later copy instead.
+ * Settings sections). Every way a layout enters the Model closes the later copy instead. An owner's layout is restored
+ * from the kernel (`docklayout.get`, per device): the test stores it there, through the page's own door.
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
 
 const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
 
-/** A layout an older build could have saved in `localStorage`: two Usage panels, in two groups of the split tree. */
-const twoUsagePanels = JSON.stringify({
+/** A layout an older build could have saved for this device: two Usage panels, in two groups of the split tree. */
+const twoUsagePanels = {
   version: 2,
   layout: {
     root: {
@@ -42,7 +44,19 @@ const twoUsagePanels = JSON.stringify({
     seq: 4,
   },
   states: {},
-})
+}
+
+/** Store a layout for this page's device through `docklayout.set`, with the page's own transport URL and token. */
+const storeLayout = (page: Page, document: Schema.Json) =>
+  Effect.gen(function* () {
+    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const device = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.device')))
+    assert.isNotNull(server, 'the page carries its transport URL')
+    assert.isNotNull(token, 'the page carries its token')
+    assert.isNotNull(device, 'the page minted its device id')
+    yield* invokeOperation({ server, token, operation: 'docklayout.set', input: { device, document } })
+  })
 
 describe('one instance per panel kind', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -53,7 +67,7 @@ describe('one instance per panel kind', () => {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
           const page = yield* open(desktop)
           yield* ready(page)
-          yield* Effect.promise(() => page.evaluate(text => globalThis.localStorage.setItem('maocode.layout', text), twoUsagePanels))
+          yield* storeLayout(page, twoUsagePanels)
           yield* Effect.promise(() => page.reload())
           // The restored layout draws its second group, or the page dies on the duplicate placement: settle on either
           // before asserting, so the failure names the crash instead of a locator timeout.
