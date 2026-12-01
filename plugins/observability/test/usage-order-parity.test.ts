@@ -1,10 +1,11 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import {
   memoryUsageStore,
+  UsageQuery,
   type UsageRecordInput,
   type UsageReport,
   type UsageStore,
@@ -22,7 +23,10 @@ import {
  * there and above it as bytes).
  */
 
-type UsageGroupBy = 'participant' | 'thread' | 'model' | 'provider' | 'account' | 'project'
+/** The query through the operation's Schema, as the CLI boundary does it: `groupBy` is a closed set of keys. */
+const query = (groupBy: UsageGroupBy) => Schema.decodeUnknownSync(UsageQuery)({ groupBy })
+
+type UsageGroupBy = 'participant' | 'thread' | 'model' | 'provider' | 'account' | 'project' | 'hour'
 
 const sqlStore = sqlUsageStore.pipe(Layer.provide(SqliteClient.layer({ filename: ':memory:' })))
 
@@ -46,7 +50,18 @@ const reportOn = (store: Layer.Layer<UsageStore, unknown>, rows: ReadonlyArray<U
       yield* TestClock.adjust('1 second')
       yield* kernel.invoke(usageRecord, row)
     }
-    return yield* kernel.invoke(usageReport, { groupBy })
+    return yield* kernel.invoke(usageReport, query(groupBy))
+  }).pipe(Effect.provide(store))
+
+/** Records each row at its own `at` (the record stamps the clock) and returns the whole grouped report. */
+const reportAt = (store: Layer.Layer<UsageStore, unknown>, rows: ReadonlyArray<readonly [number, UsageRecordInput]>, groupBy: UsageGroupBy) =>
+  Effect.gen(function* () {
+    const kernel = yield* makeKernel([usagePlugin])
+    for (const [at, row] of rows) {
+      yield* TestClock.setTime(at)
+      yield* kernel.invoke(usageRecord, row)
+    }
+    return yield* kernel.invoke(usageReport, query(groupBy))
   }).pipe(Effect.provide(store))
 
 const bothStores = (rows: ReadonlyArray<UsageRecordInput>, groupBy: UsageGroupBy) =>
@@ -134,6 +149,31 @@ describe('usage group order is the same on the memory and the SQL store', () => 
           ['\u007Fdel', 1, 10, 2, 0, 0],
           ['\uE000t', 1, 10, 2, 0, 0],
           ['\u{10000}t', 1, 3, 2, 0, 1],
+        ],
+      )
+    }),
+  )
+
+  it.effect('derives the same hour keys on both stores, from entries spread over three hours', () =>
+    Effect.gen(function* () {
+      const ten = Date.UTC(2026, 11, 1, 10, 0, 0)
+      // The last call of an hour and the first of the next one are one millisecond apart, and stay in two groups.
+      const rows: ReadonlyArray<readonly [number, UsageRecordInput]> = [
+        [ten + 1, call({ account: 'b', costMicros: 3 })],
+        [ten + 3_600_000 - 1, call({ account: 'a', costMicros: 5 })],
+        [ten + 3_600_000, call({ costMicros: 7 })],
+        [ten + 2 * 3_600_000 + 59_999, call({ account: 'a', costMicros: 11 })],
+      ]
+      const memory = yield* reportAt(memoryUsageStore, rows, 'hour')
+      const sql = yield* reportAt(sqlStore, rows, 'hour')
+      assert.deepStrictEqual(keys(sql), [String(ten), String(ten + 3_600_000), String(ten + 7_200_000)])
+      assert.deepStrictEqual(memory, sql)
+      assert.deepStrictEqual(
+        memory.groups.map(group => [group.key, group.calls, group.costMicros]),
+        [
+          [String(ten), 2, 8],
+          [String(ten + 3_600_000), 1, 7],
+          [String(ten + 7_200_000), 1, 11],
         ],
       )
     }),
