@@ -8,9 +8,13 @@ import { Schema } from 'effect'
 const Seconds = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }))
 
 export const PortalsOptions = Schema.Struct({
-  /** Lifetime of a new portal when `portals.open` names no `ttlSeconds`. Default 28 800 (8 hours). */
+  /**
+   * Lifetime of a new portal when `portals.open` names no `ttlSeconds`. Default 28 800 (8 hours), or `maxTtlSeconds`
+   * when that is lower: an unset lifetime is always one the operations accept.
+   */
   defaultTtlSeconds: Schema.optionalKey(Seconds(60, 31_536_000)).annotate({
-    description: 'How long a portal a thread opens stays reachable when `portals.open` names no lifetime. Default 28 800 seconds (8 hours).',
+    description:
+      'How long a portal a thread opens stays reachable when `portals.open` names no lifetime. Default 28 800 seconds (8 hours), or `maxTtlSeconds` when that is lower.',
   }),
   /** The longest a portal may live, and what `portals.extend` may reach without an approval. Default 604 800 (7 days). */
   maxTtlSeconds: Schema.optionalKey(Seconds(60, 31_536_000)).annotate({
@@ -51,9 +55,13 @@ const portalsDefaults = {
   panel: true,
 } as const
 
-export const settingsOf = (options: PortalsOptions): PortalsSettings => ({
-  defaultTtlSeconds: options.defaultTtlSeconds ?? portalsDefaults.defaultTtlSeconds,
-  maxTtlSeconds: options.maxTtlSeconds ?? portalsDefaults.maxTtlSeconds,
-  panel: options.panel ?? portalsDefaults.panel,
-  publishCommand: options.publish?.command,
-})
+export const settingsOf = (options: PortalsOptions): PortalsSettings => {
+  const maxTtlSeconds = options.maxTtlSeconds ?? portalsDefaults.maxTtlSeconds
+  return {
+    // An unset lifetime never exceeds the maximum, so `portals.open` without a `ttlSeconds` is never refused by it.
+    defaultTtlSeconds: options.defaultTtlSeconds ?? Math.min(portalsDefaults.defaultTtlSeconds, maxTtlSeconds),
+    maxTtlSeconds,
+    panel: options.panel ?? portalsDefaults.panel,
+    publishCommand: options.publish?.command,
+  }
+}
