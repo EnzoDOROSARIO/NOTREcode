@@ -4,17 +4,17 @@ const hunkHeader = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/
 
 const stripPrefix = (value: string) => (value.startsWith('a/') || value.startsWith('b/') ? value.slice(2) : value)
 
-const quotedEscapes: Record<string, number> = {
-  '\\': 0x5c,
-  '"': 0x22,
-  a: 0x07,
-  b: 0x08,
-  t: 0x09,
-  n: 0x0a,
-  v: 0x0b,
-  f: 0x0c,
-  r: 0x0d,
-}
+const quotedEscapes = new Map([
+  ['\\', 0x5c],
+  ['"', 0x22],
+  ['a', 0x07],
+  ['b', 0x08],
+  ['t', 0x09],
+  ['n', 0x0a],
+  ['v', 0x0b],
+  ['f', 0x0c],
+  ['r', 0x0d],
+])
 
 /** Decodes a git C-quoted path (`"a/caf\303\251.md"`): its escapes name bytes, not characters. */
 const unquote = (rest: string): string => {
@@ -30,7 +30,7 @@ const unquote = (rest: string): string => {
       index += 1 + octal[0].length
       continue
     }
-    const escape = char === '\\' ? quotedEscapes[rest.charAt(index + 1)] : undefined
+    const escape = char === '\\' ? quotedEscapes.get(rest.charAt(index + 1)) : undefined
     if (escape !== undefined) {
       bytes.push(escape)
       index += 2
