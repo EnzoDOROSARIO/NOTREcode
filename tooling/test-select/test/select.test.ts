@@ -22,14 +22,25 @@ const repo = new URL('../../../', import.meta.url).pathname
 const manifest = `${JSON.stringify({ name: 'test-select-fixture', private: true, type: 'module' }, undefined, 2)}\n`
 const editedManifest = manifest.replace('"type": "module"', '"type": "module", "scripts": {}')
 
-/** One `unit` project whose records land inside the fixture, never in this checkout's own cache. */
+/**
+ * One `unit` project whose records land inside the fixture, never in this checkout's own cache. Its config imports
+ * `fixture-include.ts` and its global setup imports `setup-helper.ts`, so the record names both as the project's own
+ * inputs: editing either decides which files run, exactly as editing the config file itself does.
+ */
 const config = `import { defineConfig } from 'vitest/config'
+import { include } from './fixture-include.ts'
 
 export default defineConfig({
   cacheDir: 'node_modules/.vitest',
-  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', include: ['*.test.ts'] } }] },
+  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', include, globalSetup: ['global-setup.ts'] } }] },
 })
 `
+
+/** The config's own import: the include list, and the edit that changes which files the project collects. */
+const includeFile = `export const include = ['*.test.ts']\n`
+/** The global setup and the module it imports: the second input a record names for the project. */
+const globalSetupFile = `import { label } from './setup-helper.ts'\n\nexport default (): void => {\n  void label\n}\n`
+const setupHelperFile = `export const label = 'fixture'\n`
 
 /** Two modules with one test file each, so a selection is one file or neither. The value the module returns changes
  * between cases while the test stays green: only what a file loaded decides the selection, never what it returns. */
@@ -58,6 +69,9 @@ const build = Effect.gen(function* () {
   yield* write('.gitignore', 'node_modules/\njj-config.toml\n')
   yield* write('package.json', manifest)
   yield* write('vitest.config.ts', config)
+  yield* write('fixture-include.ts', includeFile)
+  yield* write('global-setup.ts', globalSetupFile)
+  yield* write('setup-helper.ts', setupHelperFile)
   yield* write('a.ts', moduleFile('a', 1))
   yield* write('b.ts', moduleFile('b', 2))
   yield* write('a.test.ts', testFile('a'))
@@ -151,6 +165,65 @@ describe('test selection', () => {
           files: ['a.test.ts'],
           recorded: 1,
           unrecorded: [],
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'runs every unit file the record does not know, including one the change never touched',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.write('d.ts', moduleFile('d', 1))
+        yield* fixture.write('d.test.ts', testFile('d'))
+        yield* fixture.next
+        yield* fixture.write('a.ts', moduleFile('a', 13))
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['a.test.ts', 'd.test.ts'],
+          recorded: 1,
+          unrecorded: ['d.test.ts'],
+        })
+        // Recorded here, so the cases below are decided by their own edit and not by this file's missing record.
+        yield* fixture.run(['d.test.ts'])
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'refuses the record when the change touches a module the config that decides which files run imports',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.write('fixture-include.ts', `export const include = ['*.test.ts', 'never-*.test.ts']\n`)
+        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['fixture-include.ts'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'refuses the record when the change touches a module the global setup imports',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.write('setup-helper.ts', `export const label = 'edited'\n`)
+        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: ['setup-helper.ts'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'answers a new unit test file with the file itself, not with the whole project',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.write('e.test.ts', testFile('b'))
+        expect(yield* selection()).toStrictEqual({
+          _tag: 'Selected',
+          files: ['e.test.ts'],
+          recorded: 0,
+          unrecorded: ['e.test.ts'],
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
