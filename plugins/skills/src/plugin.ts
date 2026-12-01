@@ -289,7 +289,12 @@ export const skillsPlugin = (options: SkillsOptions) =>
       const skills = yield* makeSkills(options)
       const contributions = [
         contribute(skillsList).impl({ name: 'folders', run: skills.list }),
-        contribute(skillsGet).impl({ name: 'folders', run: skills.get }),
+        // The span names the skill it loaded, so `analytics.skills` totals loads without reading any payload: only on a
+        // successful lookup (a failed one names no skill) and only the name.
+        contribute(skillsGet).impl({
+          name: 'folders',
+          run: input => skills.get(input).pipe(Effect.tap(() => Effect.annotateCurrentSpan('skill.name', input.name))),
+        }),
         contribute(skillsAdd).impl({ name: 'folders', run: skills.add }),
         contribute(skillsRemove).impl({ name: 'folders', run: skills.remove }),
         contribute(skillsImportable).impl({ name: 'folders', run: skills.importable }),
