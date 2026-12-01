@@ -13,6 +13,22 @@ export interface ContractRow {
   readonly operations: () => Promise<ReadonlyArray<AnyOperation>>
 }
 
+/** The `@maocode/ai-accounts/contracts` exports `mao ops` lists one by one, kept off the row that names them. */
+const aiAccountsContractsValues = (module: typeof import('@maocode/ai-accounts/contracts')): ReadonlyArray<AnyOperation> => [
+  module.accountsList,
+  module.accountsAdd,
+  module.accountsLogin,
+  module.accountsStatus,
+  module.accountsQuota,
+  module.accountsEnable,
+  module.accountsDisable,
+  module.accountsRemove,
+  module.accountsRefresh,
+  module.accountsDetect,
+  module.accountsAdopt,
+  module.accountsDeclare,
+]
+
 /** Every contract module `mao ops` lists; the runtime's own operations are added beside these (`contracts.ts`). */
 export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@maocode/config', operations: () => import('@maocode/config/contracts').then(module => module.operations) },
@@ -60,4 +76,5 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@maocode/skills', operations: () => import('@maocode/skills/contracts').then(module => module.operations) },
   { package: '@maocode/prompt-stash', operations: () => import('@maocode/prompt-stash/contracts').then(module => module.operations) },
   { package: '@maocode/ai-accounts', operations: () => import('@maocode/ai-accounts/provision-contracts').then(module => module.provisionOperations) },
+  { package: '@maocode/ai-accounts', operations: () => import('@maocode/ai-accounts/contracts').then(module => aiAccountsContractsValues(module)) },
 ]

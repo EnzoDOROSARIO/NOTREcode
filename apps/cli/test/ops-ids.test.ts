@@ -12,16 +12,28 @@ const Dependencies = Schema.fromJsonString(Schema.Struct({ dependencies: Schema.
 
 /**
  * Today's `mao ops list --json`, recorded before the contract table became generated: `mao ops` lists the operations this
- * installation provides, so the table that replaces `apps/cli/src/registry.ts` must list the same ids and not one more
- * (the 77 contracts the CLI never listed stay out, an owner question and not a regression). Sorted, so a row moving
- * around the table is not a change.
+ * installation provides, so the table that replaces `apps/cli/src/registry.ts` must list the same ids, plus the account
+ * commands the help already offers and the table could not reach (the 77 contracts the CLI never listed stay out, an
+ * owner question and not a regression). Sorted, so a row moving around the table is not a change.
  */
-const recordedIds = `accounts.provision.approve
+const recordedIds = `accounts.add
+accounts.adopt
+accounts.declare
+accounts.detect
+accounts.disable
+accounts.enable
+accounts.list
+accounts.login
+accounts.provision.approve
 accounts.provision.list
 accounts.provision.plan
 accounts.provision.receive
 accounts.provision.revoke
 accounts.provision.send
+accounts.quota
+accounts.refresh
+accounts.remove
+accounts.status
 activity.list
 agent.children
 agent.context
