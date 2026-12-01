@@ -9,8 +9,9 @@ import { openSession, openSettings, platform, seeAttached, type Viewport } from 
  * the first row of the next group sat 4 px under the heading of the previous one: the list read as one flat column, and
  * a person could not tell "Agents & models" from the section under it.
  *
- * The check is what a person sees, not a class name: the heading is upper-cased text (computed `text-transform`), and the
- * space above a group is wider than the gap between the rows inside it.
+ * The check is what a person sees, not a class name: the heading is upper-cased text (computed `text-transform`), set
+ * semibold and tracked (computed `font-weight` and `letter-spacing`), and the space above a group is wider than the gap
+ * between the rows inside it.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -22,6 +23,10 @@ const viewports: ReadonlyArray<Viewport> = [
 interface Heading {
   /** `getComputedStyle(h3).textTransform`: `uppercase` once the heading is styled as a heading. */
   readonly transform: string
+  /** `getComputedStyle(h3).fontWeight`: `600` once the heading is semibold. */
+  readonly weight: string
+  /** `getComputedStyle(h3).letterSpacing`: `normal` until the heading is tracked. */
+  readonly tracking: string
   /** Pixels between the bottom of the previous group's last row and the top of this heading. */
   readonly gapAbove: number
 }
@@ -38,8 +43,11 @@ const heading = (page: Page, title: string) =>
       const rows = previous.querySelectorAll('[role="tab"]')
       const last = rows[rows.length - 1]
       if (last === undefined) return null
+      const style = getComputedStyle(drawn)
       const measured: Heading = {
-        transform: getComputedStyle(drawn).textTransform,
+        transform: style.textTransform,
+        weight: style.fontWeight,
+        tracking: style.letterSpacing,
         gapAbove: drawn.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
       }
       return measured
@@ -62,7 +70,9 @@ describe('Settings’ nav group headings', () => {
             assert.isNotNull(agents, 'the Agents & models group draws a heading under the General group’s rows')
             if (agents === null) return
 
-            assert.strictEqual(agents.transform, 'uppercase', 'the heading reads as a heading: upper-cased, semibold, tracked')
+            assert.strictEqual(agents.transform, 'uppercase', 'the heading reads as a heading: upper-cased')
+            assert.strictEqual(agents.weight, '600', `the heading reads as a heading: semibold (${agents.weight})`)
+            assert.isTrue(agents.tracking !== 'normal' && agents.tracking !== '', `the heading reads as a heading: tracked (${agents.tracking})`)
             assert.isAtLeast(agents.gapAbove, 12, `a group starts at least 12 px under the previous group’s last row (${agents.gapAbove}px)`)
 
             yield* paths.shoot(page, `settings-nav-${viewport.name}.png`)
