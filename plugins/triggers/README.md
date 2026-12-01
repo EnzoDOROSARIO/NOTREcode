@@ -4,7 +4,7 @@ The one wake primitive. A **trigger** is a **source** (what can happen) + an opt
 (what to do). Anything can wake an agent or start work: a timer or cron, a run reaching a state, a message in a thread,
 a managed process, `tests.run`, any `events.watch` event (MCP server notifications included), a plugin lifecycle outcome
 (a version reloaded, kept or reverted), a webhook (GitHub, Linear, generic HMAC), a poll whose output changed, a custom
-script's stdout, a GitHub PR. Sources are contributions
+script's stdout, a GitHub PR, a jj revision or git ref moving. Sources are contributions
 (`triggerSource`), so a plugin adds a new "something happened" without touching this one.
 
 Every fire goes through one pipeline — filter → loop check → dedup key → rate limit → action — and every decision is
@@ -39,27 +39,33 @@ default agent's allowlist.
 
 ### Sources
 
-| Type        | Config                                                                                                 | Event key (dedup)                     |
-| ----------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------- |
-| `timer`     | exactly one of `after` (`30m`), `at` (ISO / epoch ms), `every` (`1h`)                                  | `timer:<due>`                         |
-| `cron`      | `expression`, `tz?` (Effect `Cron`; only the latest missed occurrence fires)                           | `timer:<due>`                         |
-| `run`       | `runIds?` + `all?` (one batched "all done" event), `kind?`, `threadId?`, `states?` (default terminal)  | `run:<id>:<state>`, `runs:all:<ids>`  |
-| `thread`    | `threadId`, `authors?` (default `human`), `match?`, `mention?`                                         | `message:<id>`                        |
-| `process`   | `name`, `on: exit \| output`, `match?` (`processes.follow`)                                            | `process:<name>:<startedAt>:<status>` |
-| `operation` | `operation`, `outcome?` — any operation call finished (tapped only while watched)                      | `op:<id>:<correlation>:<at>`          |
-| `tests`     | `outcome?` (`passed`/`failed`/`any`) — `tests.run` finished                                            | `tests:<correlation>:<at>`            |
-| `event`     | `sources?` (`mcp:*`, `mcp:github`), `types?` — `events.watch`                                          | `event:<source>:<at>:<seq>`           |
-| `webhook`   | `preset: github \| linear \| generic`, `secret: secret:ALIAS`, `events?`, `toleranceSeconds?`          | `delivery:<id>`                       |
-| `poll`      | `command` or `operation` (+`input`), `every`, `select?` (JSON path), `fireOnStart?`                    | `poll:<fingerprint>`                  |
-| `script`    | `command` (long-running; each stdout line is an event, JSON lines keep `key`/`summary`)                | `script:<key>` or none                |
-| `github.pr` | `repo`, `number`, `every?`, `events?` (merged, closed, reopened, review, checks, comment, push), `gh?` | `pr:<repo>#<n>:<event>:<detail>`      |
-| `plugin`    | `on` (`Reloaded`/`Kept`/`Reverted`, at least one), `plugin?` (one plugin id)                           | `plugin:<seq>`                        |
+| Type        | Config                                                                                                                | Event key (dedup)                     |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `timer`     | exactly one of `after` (`30m`), `at` (ISO / epoch ms), `every` (`1h`)                                                 | `timer:<due>`                         |
+| `cron`      | `expression`, `tz?` (Effect `Cron`; only the latest missed occurrence fires)                                          | `timer:<due>`                         |
+| `run`       | `runIds?` + `all?` (one batched "all done" event), `kind?`, `threadId?`, `states?` (default terminal)                 | `run:<id>:<state>`, `runs:all:<ids>`  |
+| `thread`    | `threadId`, `authors?` (default `human`), `match?`, `mention?`                                                        | `message:<id>`                        |
+| `process`   | `name`, `on: exit \| output`, `match?` (`processes.follow`)                                                           | `process:<name>:<startedAt>:<status>` |
+| `operation` | `operation`, `outcome?` — any operation call finished (tapped only while watched)                                     | `op:<id>:<correlation>:<at>`          |
+| `tests`     | `outcome?` (`passed`/`failed`/`any`) — `tests.run` finished                                                           | `tests:<correlation>:<at>`            |
+| `event`     | `sources?` (`mcp:*`, `mcp:github`), `types?` — `events.watch`                                                         | `event:<source>:<at>:<seq>`           |
+| `webhook`   | `preset: github \| linear \| generic`, `secret: secret:ALIAS`, `events?`, `toleranceSeconds?`                         | `delivery:<id>`                       |
+| `poll`      | `command` or `operation` (+`input`), `every`, `select?` (JSON path), `fireOnStart?`                                   | `poll:<fingerprint>`                  |
+| `script`    | `command` (long-running; each stdout line is an event, JSON lines keep `key`/`summary`)                               | `script:<key>` or none                |
+| `github.pr` | `repo`, `number`, `every?`, `events?` (merged, closed, reopened, review, checks, comment, push), `gh?`                | `pr:<repo>#<n>:<event>:<detail>`      |
+| `plugin`    | `on` (`Reloaded`/`Kept`/`Reverted`, at least one), `plugin?` (one plugin id)                                          | `plugin:<seq>`                        |
+| `vcs.ref`   | `ref` (a jj revset naming one revision, or a git ref), `tool?` (`jj` default, `git`), `cwd?`, `every?`, `executable?` | `vcs:<ref>:<commit>`                  |
 
 `github.pr` names its events in `events?`. A `checks` event is keyed by the head it settled for
 (`pr:acme/app#12:checks:b2:passing`), so a push whose checks finish before the next poll fires it even when the result
 matches the previous head; a rollup still running (`state: PENDING`, or a `status` other than `COMPLETED`) fires nothing,
 and a legacy commit `StatusContext` (`state: SUCCESS | FAILURE | ERROR | PENDING`, no `status`/`conclusion`) counts like a
 check run's `conclusion`.
+
+`vcs.ref` reads `jj log --ignore-working-copy --no-graph -r <ref> -T 'commit_id'` (or `git rev-parse --verify
+<ref>^{commit}` when `tool: git`) in the local checkout and fires when the commit it names moves; it never fetches, so a
+ref another machine pushed fires once a `jj git fetch` or `git fetch` brought it in. A revset that names no revision, or
+several, fails with that reason and is observed again next interval.
 
 ### Actions
 
@@ -175,6 +181,9 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
 4. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact; an open REPL fires a due timer). Web: `apps/web/test/wake-menu.system.test.ts` (header menu, desktop and phone screenshots `apps/web/artifacts/*-wake-*.png`).
 5. `plugin-source.test.ts`: `triggers.sources` lists the `plugin` source with its config JSON Schema, and `triggers.check` refuses an unknown or empty `on` and `plugin` beside `Kept` alone; a `Reverted` outcome fires once and a `Reloaded` one only when watched; an outcome older than the trigger's `createdAt` never fires it; a restart from the cursor skips what it handled while a newer history entry still fires across processes; `plugin` narrows to the outcomes that name it.
 6. `github-pr.test.ts`: `github.pr` driven by a fake `gh` in a temp dir (no real GitHub) — a new head whose checks already finished fires `checks` for that head beside `push`, a legacy `StatusContext` `state` lands in the same aggregate, and a head still running fires only `push` until its checks settle.
+7. `vcs-source.test.ts`: `vcs.ref` driven by a fake `jj`/`git` in a temp dir (no repository, no network) — a revision that
+   stands still fires nothing and each move fires once with the commit it came from; `tool: git` asks `rev-parse --verify
+   main@origin^{commit}`; an unreadable `every` is refused by `triggers.check`.
 
 ## Open
 

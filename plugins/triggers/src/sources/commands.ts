@@ -95,6 +95,14 @@ const ScriptConfig = Schema.Struct({
   cwd: Schema.optionalKey(Schema.String),
 })
 
+const VcsConfig = Schema.Struct({
+  ref: Schema.NonEmptyString.annotate({ description: 'A jj revset that names one revision (main@origin, trunk()) or a git ref (origin/main, HEAD).' }),
+  tool: Schema.optionalKey(Schema.Literals(['jj', 'git'])).annotate({ description: 'Default jj.' }),
+  cwd: Schema.optionalKey(Schema.String),
+  every: Schema.optionalKey(Schema.String).annotate({ description: 'Interval, default 1m.' }),
+  executable: Schema.optionalKey(Schema.String).annotate({ description: 'The jj or git executable (default jj or git).' }),
+})
+
 const PrConfig = Schema.Struct({
   repo: Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.-]+$/)).annotate({ description: 'owner/name' }),
   number: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -176,7 +184,7 @@ const prEvents = (current: Json, previous: Json | null): ReadonlyArray<{ readonl
 const failed = (type: string, hint: string) => (cause: unknown) =>
   new SourceFailed({ type, message: cause instanceof Error ? cause.message : String(cause), hint })
 
-/** Sources that run commands: `poll` (a command or operation, fire on change), `script` (stdout lines) and `github.pr` (gh). */
+/** Sources that run commands: `poll` (a command or operation, fire on change), `script` (stdout lines), `github.pr` (gh) and `vcs.ref` (jj or git). */
 export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) => [
   ...triggerSource({
     type: 'poll',
@@ -310,6 +318,61 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
               summary: `PR ${config.repo}#${config.number} ${event.name}${event.name === 'review' || event.name === 'checks' ? ` (${String(Template.fieldOf(current, event.name === 'review' ? 'review' : 'checks'))})` : ''}`,
               data: { repo: config.repo, number: config.number, event: event.name, ...Template.objectOf(current) },
             })),
+      })
+    },
+  }),
+  ...triggerSource({
+    type: 'vcs.ref',
+    description: 'A jj revision or git ref moved in the local checkout (it does not fetch): the commit a revset or ref names changed.',
+    config: VcsConfig,
+    validate: config =>
+      config.every !== undefined && Durations.parse(config.every) === undefined ? `every: cannot read "${config.every}" as a duration` : null,
+    describe: config => ({ summary: `${config.tool ?? 'jj'} ${config.ref} moves` }),
+    events: (config, context) => {
+      const tool = config.tool ?? 'jj'
+      const executable = config.executable ?? tool
+      const vcsCommand = (args: ReadonlyArray<string>) =>
+        config.cwd === undefined
+          ? ChildProcess.make(executable, args, { stdin: 'ignore', forceKillAfter: '1 second' })
+          : ChildProcess.make(executable, args, { stdin: 'ignore', forceKillAfter: '1 second', cwd: config.cwd })
+      const observe = Effect.gen(function* () {
+        const command =
+          tool === 'git'
+            ? vcsCommand(['rev-parse', '--verify', `${config.ref}^{commit}`])
+            : vcsCommand(['log', '--ignore-working-copy', '--no-graph', '-r', config.ref, '-T', 'commit_id ++ "\n"'])
+        const result = yield* runCommand(spawner, { command, timeoutMs: 60_000 }).pipe(
+          Effect.mapError(error => `\`${executable}\` could not run: ${String(error)} (is it installed, and is the ref in this checkout?)`),
+        )
+        if (result.exitCode !== 0)
+          return yield* Effect.fail(`\`${tool} could not read ${config.ref}\` exited ${result.exitCode}: ${result.stderr.trim().slice(0, 300)}`)
+        const commits = result.stdout
+          .split('\n')
+          .map(line => line.trim())
+          .filter(line => line.length > 0)
+        if (commits.length === 0) return yield* Effect.fail(`${config.ref} names no revision`)
+        if (commits.length > 1) return yield* Effect.fail(`${config.ref} names ${commits.length} revisions; give a revset that names one`)
+        return { commit: commits[0] ?? '' }
+      })
+      const previous = Template.objectOf(context.cursor)['last'] ?? null
+      return changes({
+        everyMs: Durations.parse(config.every ?? '1m') ?? 60_000,
+        previous,
+        // The first observation only records the commit: a trigger created now fires on the next move, not on its own start.
+        fireOnStart: false,
+        observe,
+        label: `vcs ${config.ref}`,
+        toEvents: (current, before) => {
+          const commit = String(Template.fieldOf(current, 'commit'))
+          const previousCommit = Template.fieldOf(before, 'commit')
+          return [
+            {
+              key: `vcs:${config.ref}:${commit}`,
+              subject: null,
+              summary: `${config.ref} moved to ${commit.slice(0, 12)}`,
+              data: { ref: config.ref, tool, commit, previous: typeof previousCommit === 'string' ? previousCommit : null },
+            },
+          ]
+        },
       })
     },
   }),
