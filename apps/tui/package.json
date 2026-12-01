@@ -85,6 +85,8 @@
     "@maocode/checkpoints": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
+    "@xterm/addon-unicode11": "0.9.0",
+    "@xterm/headless": "6.0.0",
     "rolldown": "catalog:",
     "vite": "catalog:"
   }
