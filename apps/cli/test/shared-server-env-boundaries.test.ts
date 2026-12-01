@@ -12,4 +12,21 @@ describe('shared server slot key boundaries', () => {
       assert.notStrictEqual(forged, split)
     }),
   )
+
+  it.effect('insertion order and the server’s own variables still do not split a slot', () =>
+    Effect.gen(function* () {
+      const first = yield* envKey({ key, env: { MAOCODE_B: 't', MAOCODE_A: 's\nz' } })
+      const reordered = yield* envKey({
+        key,
+        env: {
+          MAOCODE_A: 's\nz',
+          MAOCODE_B: 't',
+          MAOCODE_SHARED_SERVER: 'off',
+          MAOCODE_SHARED_SERVER_IDLE_MS: '5',
+          PATH: '/x',
+        },
+      })
+      assert.strictEqual(reordered, first)
+    }),
+  )
 })
