@@ -201,11 +201,10 @@ describe('the tasks screen', () => {
         assert.include(errorOf(refused), 'mao tool backlog.create', 'the refusal names the command that starts a task')
         assert.notInclude(errorOf(refused), 'Expected a value with a length', 'the Schema error is not what a person reads')
 
-        // `v` asks first, then refuses the same way: nothing contributed to, nothing to verify.
-        yield* term.type('v')
-        yield* frameMatching(frames, seen => seen.text.includes('any key cancels'), 'the verify confirmation')
+        // `v` refuses the same way on its first press, without asking to confirm: nothing contributed to, nothing to verify.
         yield* term.type('v')
         const unverifiable = yield* frameMatching(frames, seen => errorOf(seen).includes('nothing to verify yet'), 'the verify refusal')
+        assert.isNull(unverifiable.model.overlay._tag === 'Screen' ? unverifiable.model.overlay.confirming : null, 'a refused verify never arms')
         assert.include(errorOf(unverifiable), 'mao tool backlog.create', 'the refusal names the command that starts a task')
 
         yield* term.press('escape', 'ctrl+q')

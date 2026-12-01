@@ -218,13 +218,13 @@ describe('the memory screen', () => {
         assert.include(none.text, 'No note matches')
         assert.include(none.text, 'esc clears the filter')
         yield* snapshot('memory-no-match', none)
-        // Enter keeps the empty answer so the screen's own keys act on it: `x` runs nothing on a row that names no note.
+        // Enter keeps the empty answer so the screen's own keys act on it: `x` runs nothing on a row that names no note,
+        // and refuses on its first press without asking to confirm.
         yield* term.press('return')
         yield* frameMatching(frames, seen => memory(seen)?.filtering === false && memory(seen)?.rows.length === 1, 'the kept empty answer')
         yield* term.type('x')
-        yield* frameMatching(frames, seen => memory(seen)?.confirming?.action === 'x', 'the armed forget on the hint')
-        yield* term.type('x')
-        yield* frameMatching(frames, seen => (memory(seen)?.error ?? '') !== '', 'the refusal on the empty answer')
+        const refused = yield* frameMatching(frames, seen => (memory(seen)?.error ?? '') !== '', 'the refusal on the empty answer')
+        assert.isNull(memory(refused)?.confirming ?? null, 'a refused forget never arms')
         // SAFETY: `memory.list` answers an array of notes; this test counts them and looks for the two texts.
         const kept = (yield* connection.invokeEncoded('memory.list', {})) as ReadonlyArray<{ readonly text: string }>
         assert.deepStrictEqual(kept.map(note => note.text).toSorted(), [sourdough, kubernetes].toSorted(), 'x on the hint forgot nothing')

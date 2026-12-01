@@ -136,19 +136,15 @@ describe('the policies screen', () => {
         const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
         yield* snapshot('policies-wide', wide)
 
-        // `x` on what is left, an installation rule: the second press refuses and says where that rule is changed.
-        yield* term.type('x')
-        yield* frameMatching(
-          frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'x',
-          'the armed removal',
-        )
+        // `x` on what is left, an installation rule: the first press refuses, without asking to confirm, and says where
+        // that rule is changed.
         yield* term.type('x')
         const refused = yield* frameMatching(
           frames,
           seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.error !== '',
           'the refusal',
         )
+        assert.isNull(refused.model.overlay._tag === 'Screen' ? refused.model.overlay.confirming : null, 'a refused removal never arms')
         assert.include(refused.text, 'the configuration owns that rule', 'the error names who owns the rule')
         yield* snapshot('policies-refused', refused)
 

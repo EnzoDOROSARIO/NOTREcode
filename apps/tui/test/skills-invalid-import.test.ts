@@ -10,7 +10,7 @@ import { frameMatching } from './screen-frames.ts'
 
 /**
  * The Skills screen's refusal (VISION, the TUI half of rank 7): a skill another harness keeps that `skills.importable`
- * classifies `invalid` is listed with the reason a copy cannot carry it, and pressing `i` twice there never sends
+ * classifies `invalid` is listed with the reason a copy cannot carry it, and pressing `i` there never sends
  * `skills.import`. The kernel keeps its own refusal — this one only declines an input it was already told is invalid, so
  * the reader learns why on the screen instead of from a call that fails.
  *
@@ -105,15 +105,10 @@ describe('the skills screen on an invalid candidate', () => {
         assert.include(opened.text, 'claude · nothing to copy', 'and its status says a copy has nothing to take')
         yield* record('skills-invalid-row', opened)
 
-        // `i` twice on it: the second press is refused on the screen, with the reason `skills.importable` gave.
-        yield* term.type('i')
-        yield* frameMatching(
-          frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming !== null,
-          'the armed import',
-        )
+        // `i` on it is refused on its first press, without asking to confirm, with the reason `skills.importable` gave.
         yield* term.type('i')
         const refusal = yield* frameMatching(frames, seen => refused(seen, 'cannot be imported'), 'the refusal of the invalid row')
+        assert.isNull(refusal.model.overlay._tag === 'Screen' ? refusal.model.overlay.confirming : null, 'a refused import never arms')
         yield* record('skills-invalid-refused', refusal)
         assert.include(refusal.text, "claude's README cannot be imported", 'the refusal names the harness and the skill')
         assert.include(refusal.text, 'not a valid skill', 'the reason `skills.importable` gave is on screen')
@@ -156,13 +151,8 @@ describe('the skills screen on an invalid candidate', () => {
         yield* record('skills-invalid-row-wide', wideRow)
 
         yield* term.type('i')
-        yield* frameMatching(
-          frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming !== null,
-          'the armed import at 120x40',
-        )
-        yield* term.type('i')
         const resized = yield* frameMatching(frames, seen => seen.model.width === 120 && refused(seen, 'cannot be imported'), 'the refusal at 120x40')
+        assert.isNull(resized.model.overlay._tag === 'Screen' ? resized.model.overlay.confirming : null, 'a refused import never arms at 120x40')
         assert.include(resized.text, 'not a valid skill name', 'a wider terminal shows more of the reason, still on one line')
         assert.deepStrictEqual(
           (yield* Ref.get(calls)).filter(call => call.operation === 'skills.import'),

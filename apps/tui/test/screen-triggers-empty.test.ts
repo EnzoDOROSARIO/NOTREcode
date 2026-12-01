@@ -68,15 +68,13 @@ describe('a key pressed on the triggers screen when nothing is scheduled', () =>
         assert.include(missing, 'no trigger', 'it says there is no trigger yet')
         assert.include(missing, 'mao triggers create', 'and names the command that makes one')
 
-        // Every other key asks twice: the first press arms the row, the second runs it.
+        // Every other key would ask twice on a trigger; on this row it answers on its first press, without asking to confirm.
         for (const key of ['e', 'f', 'x']) {
           yield* term.press('escape')
           yield* open(term, frames)
           yield* term.type(key)
-          const arming = yield* frameMatching(frames, seen => inScreen(seen, 'triggers') && seen.text.includes(`press ${key} again`), `the armed ${key}`)
-          assert.include(arming.text, 'any other key cancels')
-          yield* term.type(key)
           const answered = yield* answer(frames)
+          assert.isNull(answered.model.overlay._tag === 'Screen' ? answered.model.overlay.confirming : null, `a refused ${key} never arms`)
           const said = errorOf(answered, 'triggers') ?? ''
           assert.notInclude(said, 'does not match the screen', `the ${key} answer is not the decoder talking`)
           assert.include(said, 'no trigger', `the ${key} answer says there is no trigger yet`)
