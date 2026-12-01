@@ -34,10 +34,20 @@
       "id": "proposals",
       "title": "A recurring signal becomes one reviewable proposal",
       "summary": "improve.review proposes once a key recurs (default 2 threads or 3 hits, `self-improve.recurring` lowers the bar), one rule proposal per key, and re-proposes a dismissed key only on new evidence. improve.proposals lists them by status and improve.dismiss records a person's refusal with its reason.",
-      "surfaces": ["cli", "agent"],
+      "surfaces": ["cli", "agent", "web"],
       "operations": ["improve.proposals", "improve.review", "improve.dismiss"],
       "settings": ["self-improve.recurring"],
       "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/improve-settings.system.test.ts",
+          "test": "a recorded proposal is listed with its proof, and a dismissal through its question leaves the list at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/improve-settings-desktop-01-proposals.png",
+          "phone": "apps/web/artifacts/improve-settings-phone-01-proposals.png"
+        },
         {
           "kind": "unit",
           "file": "plugins/self-improve/test/self-improve.test.ts",
