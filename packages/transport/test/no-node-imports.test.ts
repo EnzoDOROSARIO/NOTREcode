@@ -156,6 +156,43 @@ const processReaders = [
   'bench/schema-compilers/zod-worker.ts',
 ]
 
+/**
+ * The host adapters: `@maocode/host` carries what Effect has no service for, and [AGENTS.md](../../../AGENTS.md) names
+ * each one so the allowlist above cannot grow undocumented.
+ */
+const hostAdapters = [
+  // `enableCompileCache`: the runtime's own V8 compile cache.
+  'packages/host/src/compile-cache.ts',
+  // `Host.networkAddresses` and `Host.totalMemory`: the machine's interfaces and its physical memory.
+  'packages/host/src/node.ts',
+  // `titleProcess`: a process's own name, written to `/proc/self/comm` on Linux.
+  'packages/host/src/process-name.ts',
+]
+
+/**
+ * Plugin library code that reaches `@effect/platform-node` today. Frozen: the audit moves these behind an entry module,
+ * and this list only stops new ones. A plugin's `src/` runs on every host (golden rule 6), so platform-node belongs in
+ * the `*-main.ts`, `platform.ts` or `node.ts` module that owns the layers, never in the plugin's core.
+ */
+const platformNodeReaders = [
+  // The LAN carrier's `NodeSocketServer`/`NodeSocket` transport; it should be supplied by the plugin's entry module.
+  "plugins/carrier-lan/src/carrier.ts: from '@effect/platform-node/NodeSocketServer",
+  "plugins/carrier-lan/src/carrier.ts: from '@effect/platform-node/NodeSocket",
+  // The fleet coordinator's WebSocket server, defaulted where a transport should be injected.
+  "plugins/fleet/src/coordinator.ts: from '@effect/platform-node/NodeSocketServer",
+  // The fleet's `NodeCrypto` default: a runtime service built where the plugin is composed, not at its entry module.
+  "plugins/fleet/src/plugin.ts: from '@effect/platform-node/NodeCrypto",
+  // The portals plugin's `NodeSocket` client, built inline in the plugin instead of its `node.ts`.
+  "plugins/portals/src/plugin.ts: from '@effect/platform-node/NodeSocket",
+  // The movable scratch dir's `NodeSocket`, likewise inline.
+  "plugins/processes/src/movable-scratch.ts: from '@effect/platform-node/NodeSocket",
+  // The supervisor daemon: a process entry module that has not taken a `-main.ts` name yet.
+  "plugins/processes/src/supervisor/daemon.ts: from '@effect/platform-node/NodeRuntime",
+  "plugins/processes/src/supervisor/daemon.ts: from '@effect/platform-node/NodeServices",
+  // A type-only `HttpAgentOptions`: the pinning options of the Node HTTP client leak into a plugin's own source.
+  "plugins/web-tools/src/pinned-lookup.ts: from '@effect/platform-node/NodeHttpClient",
+]
+
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u
 // Static imports and re-exports, dynamic `import()` and `require()`, also inside template strings that become child scripts.
 const nodeSpecifier =
@@ -163,6 +200,12 @@ const nodeSpecifier =
 // `globalThis.process`, or a bare `process.` member only the Node global has (a child-process handle also has `pid`, `kill`, `stdout`, `exitCode`…).
 const processGlobal =
   /\bglobalThis\s*\.\s*process\b|(?<![\w$.])process\s*\.\s*(?:env|argv|execPath|execArgv|platform|arch|versions?|cwd|chdir|exit\b|ppid|on|once|off|addListener|removeListener|listeners|emitWarning|nextTick|hrtime|memoryUsage|uptime|umask|title)\b/u
+// The same shapes, for `@effect/platform-node`: static imports and re-exports, dynamic `import()` and `require()`.
+const platformNodeSpecifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]@effect\/platform-node(?:\/[\w]+)?(?=["'`])/gu
+// `worker-main.ts`, `platform.ts`, `node.ts`: the module a plugin composes its Node layers in.
+const entryModule = /(?:^|\/)(?:[^/]+-main|platform|node)\.tsx?$/u
+// A plugin's library code: `plugins/<plugin>/src/**`, minus those entry modules and the tests beside them.
+const pluginLibrarySource = (file: string) => /^plugins\/[^/]+\/src\//u.test(file) && sourceFile.test(file) && !testFile.test(file) && !entryModule.test(file)
 // Test files, test helpers and the fixture scripts tests spawn.
 const testFile = /(?:^|\/)(?:test|tests|__tests__|fixtures)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u
 
@@ -192,6 +235,62 @@ describe('node:* imports', () => {
         assert.deepStrictEqual(found.flat(), adapters)
       }),
     )
+
+    it.effect('plugin library code reaches @effect/platform-node only at the frozen list', () =>
+      Effect.gen(function* () {
+        const sources = yield* workspaceSources
+        const found = yield* Effect.forEach(
+          // This file names the allowed imports itself.
+          sources.files.filter(file => file !== 'packages/transport/test/no-node-imports.test.ts' && pluginLibrarySource(file)),
+          file => Effect.map(sources.read(file), text => Array.from(text.matchAll(platformNodeSpecifier), match => `${file}: ${match[0]}`)),
+          { concurrency: 32 },
+        )
+        assert.deepStrictEqual(found.flat(), platformNodeReaders)
+      }),
+    )
+
+    it.effect('the host adapters the allowlist carries are named in AGENTS.md', () =>
+      Effect.gen(function* () {
+        const sources = yield* workspaceSources
+        const agents = yield* sources.read('AGENTS.md')
+        const start = agents.indexOf('## Effect')
+        const end = agents.indexOf('## Toolchain')
+        assert.isAbove(start, 0, 'AGENTS.md has an Effect section')
+        assert.isAbove(end, start, 'the Effect section ends at the Toolchain section')
+        const effect = agents.slice(start, end)
+        const listed = [
+          ...new Set([...adapters, ...processReaders].map(entry => entry.split(':')[0] ?? entry).filter(file => file.startsWith('packages/host/src/'))),
+        ]
+        assert.deepStrictEqual(listed, hostAdapters, 'every host adapter in the allowlist is in `hostAdapters`')
+        assert.deepStrictEqual(
+          hostAdapters.filter(adapter => !effect.includes(adapter)),
+          [],
+          'AGENTS.md Effect rule 5 names every host adapter, so the allowlist cannot grow undocumented',
+        )
+      }),
+    )
+
+    it('the platform-node pattern sees an import, a dynamic import and a require', () => {
+      const flagged = [
+        "import * as NodeSocket from '@effect/platform-node/NodeSocket'",
+        "import type { HttpAgentOptions } from '@effect/platform-node/NodeHttpClient'",
+        "const socket = await import('@effect/platform-node/NodeSocketServer')",
+        'const runtime = require("@effect/platform-node/NodeRuntime")',
+      ]
+      const allowed = [
+        "// Defaults to `@effect/platform-node`'s WebSocket server.",
+        "import * as Host from '@maocode/host'",
+        "import { NodeSocket } from './node.ts'",
+      ]
+      assert.deepStrictEqual(
+        flagged.filter(text => text.match(platformNodeSpecifier) === null),
+        [],
+      )
+      assert.deepStrictEqual(
+        allowed.filter(text => text.match(platformNodeSpecifier) !== null),
+        [],
+      )
+    })
 
     it.effect('the process global is read only at the listed files', () =>
       Effect.gen(function* () {
