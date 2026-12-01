@@ -199,19 +199,24 @@ const bindHello = (options: {
 
   const fault = (exit: Extract<CallExit, { _tag: 'Fault' }>) => Effect.die(faultOf(plugin, exit.message, exit.hint))
 
+  const decodeRepaired = (schema: Schema.Top, value: Json) =>
+    Codec.decodeValue(schema, value).pipe(
+      Effect.catch(issue =>
+        options.transport.repair === undefined ? Effect.fail(issue) : Effect.mapError(Codec.decodeValue(schema, options.transport.repair(value)), () => issue),
+      ),
+    )
+
   const settle = (exit: CallExit, operation: AnyOperation, schema: Schema.Top) => {
     if (exit._tag === 'Fault') return fault(exit)
     if (exit._tag === 'Success') {
-      const repair = options.transport.repair
-      return Codec.decodeValue(schema, exit.value).pipe(
-        Effect.catch(issue => (repair === undefined ? Effect.fail(issue) : Effect.mapError(Codec.decodeValue(schema, repair(exit.value)), () => issue))),
+      return decodeRepaired(schema, exit.value).pipe(
         Effect.catch(issue => Effect.die(faultOf(plugin, `it returned a value its contract rejects: ${issue.message}`))),
       )
     }
     if (isKernelError(exit.error)) return Effect.flatMap(Codec.decodeFailure(undefined, exit.error), Effect.fail)
     if (operation.error === undefined)
       return Effect.die(faultOf(plugin, `${operation.id} has no typed error, yet it failed with ${JSON.stringify(exit.error)}`))
-    return Codec.decodeValue(operation.error, exit.error).pipe(
+    return decodeRepaired(operation.error, exit.error).pipe(
       Effect.catch(issue => Effect.die(faultOf(plugin, `it failed with an error its contract rejects: ${issue.message}`))),
       Effect.flatMap(Effect.fail),
     )
