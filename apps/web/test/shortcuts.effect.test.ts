@@ -4,7 +4,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { listsBinding, shortcutGroups } from '../src/web/views/shortcuts-list.ts'
+import { bindingOf, listsBinding, shortcutGroups } from '../src/web/views/shortcuts-list.ts'
 import { ChromeParts, ShortcutsMessage } from '../src/web/shell/chrome-parts.ts'
 import { Shortcuts, ShortcutsEvents } from '../src/web/views/shortcuts-component.ts'
 
@@ -25,6 +25,9 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: 'shell/shell-subscriptions.ts', binding: 'Mod+K', source: "isMod(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k'" },
   { file: 'shell/shell-subscriptions.ts', binding: 'Escape', source: "event.key === 'Escape'" },
   { file: 'shell/chrome-parts.ts', binding: '?', source: "event.key === '?'" },
+  // A sequence, not a chord: the two keys are read one after the other, so the row names the second key's table.
+  { file: 'shell/key-sequence.ts', binding: 'G N', source: "sequenceKeys: ReadonlyArray<string> = ['N', 'S']" },
+  { file: 'shell/key-sequence.ts', binding: 'G S', source: "sequenceKeys: ReadonlyArray<string> = ['N', 'S']" },
   { file: 'views/composer-component.ts', binding: 'Enter', source: "key !== 'Enter'" },
   // `/` on an empty composer opens the command list; typed mid-sentence it stays a slash.
   { file: 'views/composer-component.ts', binding: '/', source: "key === '/' && model.draft === '' && plain" },
@@ -69,6 +72,13 @@ describe('the shortcut sheet', () => {
         .toHaveText(/Move up through the rows/u)
         .expect(row('ArrowDown'))
         .toHaveText(/Move down through the rows/u)
+        // A sequence reads as the two keys in turn, so nobody presses G and N together and expects a thread.
+        .expect(group('Go to'))
+        .toExist()
+        .expect(row('G N'))
+        .toHaveText('G then NStart a new thread')
+        .expect(row('G S'))
+        .toHaveText('G then SOpen Settings')
     }),
   )
 
@@ -127,7 +137,7 @@ describe('the shortcut sheet', () => {
         // Nothing invented: every row is bound by the shell or by the sheet itself.
         const bound = new Set(handlers.map(handler => handler.binding))
         for (const shortcut of shortcutGroups.flatMap(entry => entry.shortcuts))
-          assert.isTrue(bound.has(shortcut.keys.join('+')), `${shortcut.keys.join('+')} (${shortcut.action}) has no handler`)
+          assert.isTrue(bound.has(bindingOf(shortcut)), `${bindingOf(shortcut)} (${shortcut.action}) has no handler`)
         for (const shortcut of shortcutGroups.flatMap(entry => entry.shortcuts)) assert.isTrue(shortcut.action.trim() !== '')
       }),
     )

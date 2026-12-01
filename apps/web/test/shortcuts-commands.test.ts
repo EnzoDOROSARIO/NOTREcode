@@ -6,7 +6,7 @@ import { Effect } from 'effect'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { Shortcuts } from '../src/web/views/shortcuts-component.ts'
-import { type Shortcut, type ShortcutGroup, shortcutClashes, shortcutGroups } from '../src/web/views/shortcuts-list.ts'
+import { bindingOf, type Shortcut, type ShortcutGroup, shortcutClashes, shortcutGroups } from '../src/web/views/shortcuts-list.ts'
 
 /**
  * The shortcut sheet's rows are bindings to commands (golden rule 12): every key the sheet lists names a command id the
@@ -26,7 +26,7 @@ const sheetCommands = (keys: string): ReadonlySet<string> =>
   new Set(
     shortcutGroups
       .flatMap(group => group.shortcuts)
-      .filter(shortcut => shortcut.keys.join('+') === keys)
+      .filter(shortcut => bindingOf(shortcut) === keys)
       .flatMap(shortcut => shortcut.commands),
   )
 
@@ -43,7 +43,7 @@ const outsideTheKeyTable: ReadonlyArray<string> = []
 const withCommands = (keys: string, commands: ReadonlyArray<string>): ReadonlyArray<ShortcutGroup> =>
   shortcutGroups.map(group => ({
     ...group,
-    shortcuts: group.shortcuts.map(shortcut => (shortcut.keys.join('+') === keys ? { ...shortcut, commands } : shortcut)),
+    shortcuts: group.shortcuts.map(shortcut => (bindingOf(shortcut) === keys ? { ...shortcut, commands } : shortcut)),
   }))
 
 describe('the shortcut sheet’s bindings', () => {
@@ -59,7 +59,7 @@ describe('the shortcut sheet’s bindings', () => {
       assert.deepEqual(
         shortcutGroups
           .flatMap(group => group.shortcuts)
-          .filter(shortcut => shortcut.keys.join('+') === keys)
+          .filter(shortcut => bindingOf(shortcut) === keys)
           .map(shortcut => shortcut.commands),
         [[]],
         keys,
@@ -87,13 +87,13 @@ describe('the shortcut sheet’s bindings', () => {
     // The other direction, in the group that promises a key works anywhere: every row names a command the shell binds to
     // those keys, and the only rows answered elsewhere are the ones named above.
     const anywhere = shortcutGroups.filter(group => group.title === 'Anywhere').flatMap(group => group.shortcuts)
-    const unbound = anywhere.filter(shortcut => shellCommands(shortcut.keys.join('+')).size === 0).map(shortcut => shortcut.keys.join('+'))
+    const unbound = anywhere.filter(shortcut => shellCommands(bindingOf(shortcut)).size === 0).map(bindingOf)
     assert.deepEqual(unbound, outsideTheKeyTable, 'the Anywhere group teaches only keys the shell binds, or the sheet’s own')
-    for (const shortcut of anywhere.filter(entry => !unbound.includes(entry.keys.join('+'))))
+    for (const shortcut of anywhere.filter(entry => !unbound.includes(bindingOf(entry))))
       for (const command of shortcut.commands)
         assert.isTrue(
-          shellCommands(shortcut.keys.join('+')).has(command),
-          `Anywhere ${shortcut.keys.join('+')} (${shortcut.action}) names ${command}, and the shell binds that key to ${[...shellCommands(shortcut.keys.join('+'))].join(', ')}.`,
+          shellCommands(bindingOf(shortcut)).has(command),
+          `Anywhere ${bindingOf(shortcut)} (${shortcut.action}) names ${command}, and the shell binds that key to ${[...shellCommands(bindingOf(shortcut))].join(', ')}.`,
         )
   })
 
