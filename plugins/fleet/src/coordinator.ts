@@ -2,7 +2,14 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { Cause, Deferred, Effect, Exit, Fiber, Option, PubSub, Queue, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { Socket, SocketServer } from 'effect/socket'
-import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerCapabilities, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
+import {
+  type CoordinatorMessage,
+  CoordinatorMessageJson,
+  negotiateFleetWireVersion,
+  type WorkerCapabilities,
+  type WorkerMessage,
+  WorkerMessageJson,
+} from './protocol.ts'
 import type { Snapshot } from './snapshot.ts'
 import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
 
@@ -147,6 +154,12 @@ export const streamsUnsupported = (workerId: string, capabilities: WorkerCapabil
         hint: 'Upgrade maocode on that machine (mao upgrade), then rejoin it with mao worker join.',
       })
 
+/**
+ * What a worker whose wire versions do not overlap this coordinator's reads: the enrollment is refused before any session
+ * exists, and the next step is an upgrade on one side, not a second attempt with the same pair.
+ */
+const noCommonWireVersion = 'No common fleet protocol version; upgrade maocode on the worker or coordinator, then run mao worker join again.'
+
 const nodeListen = (input: ListenInput) => NodeSocketServer.makeWebSocket({ port: input.port, host: input.host, maxPayload: input.maxPayloadBytes })
 
 /** Why an enrollment is refused, if it is: an unknown or expired token, a token bound to another worker, a live worker id. */
@@ -193,15 +206,26 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return session.connection.close(1001, 'lease lost')
     })
 
+  /** Refuses an enrollment: the observers see why, the worker reads the same reason, and the connection closes. */
+  const deny = (connection: Connection, workerId: string, reason: string) =>
+    Effect.as(
+      Effect.andThen(
+        Effect.sync(() => publish({ _tag: 'EnrollmentDenied', workerId, reason })),
+        Effect.andThen(connection.send({ _tag: 'Denied', reason }), connection.close(1008, 'enrollment denied')),
+      ),
+      undefined,
+    )
+
   const enroll = (connection: Connection, message: Extract<WorkerMessage, { _tag: 'Hello' }>) =>
     Effect.suspend(() => {
       const issued = tokens.get(message.token)
       const existing = sessions.get(message.workerId)
       const reason = enrollmentRefusal({ issued, existing, workerId: message.workerId, now: Date.now() })
-      if (reason !== undefined) {
-        publish({ _tag: 'EnrollmentDenied', workerId: message.workerId, reason })
-        return Effect.as(Effect.andThen(connection.send({ _tag: 'Denied', reason }), connection.close(1008, 'enrollment denied')), undefined)
-      }
+      if (reason !== undefined) return deny(connection, message.workerId, reason)
+      // The version is settled before the token is spent: a worker whose first Hello named an incompatible version still
+      // presents the same enrollment after it is upgraded, instead of needing a fresh token.
+      const wireVersion = negotiateFleetWireVersion(message.wireVersions)
+      if (wireVersion === undefined) return deny(connection, message.workerId, noCommonWireVersion)
       if (issued?.workerId !== undefined) tokens.delete(message.token)
       const session: WorkerSession = {
         id: message.workerId,
@@ -218,7 +242,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       // Welcome before WorkerJoined: a caller that syncs on the join event must never send a frame before the handshake.
       return Effect.as(
         Effect.andThen(
-          connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs }),
+          connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs, wireVersion }),
           Effect.sync(() => publish({ _tag: 'WorkerJoined', workerId: session.id })),
         ),
         session,

@@ -56,6 +56,32 @@ export const workspaceRefusalReasons = [
 export const WorkspaceRefusalReason = Schema.Literals(workspaceRefusalReasons)
 export type WorkspaceRefusalReason = typeof WorkspaceRefusalReason.Type
 
+/**
+ * Wire versions of the frames a worker and a coordinator exchange: 1 is the protocol as shipped (enrollment, snapshot
+ * sync, shards, commands, streamed commands, staged workspaces). A side sends every version it speaks in its `Hello` or
+ * answers with the one both speak in its `Welcome`, so a rolling upgrade picks a common version instead of failing on a
+ * frame one side cannot read.
+ */
+export const fleetWireVersions = [1] as const
+
+/** The version a side speaks when its frame names none: a worker or a coordinator from before this handshake. */
+export const legacyFleetWireVersion = 1
+
+const spokenFleetWireVersions: ReadonlySet<number> = new Set(fleetWireVersions)
+
+/** Whether this maocode speaks one wire version: what a worker checks the version a coordinator chose against. */
+export const speaksFleetWireVersion = (version: number): boolean => spokenFleetWireVersions.has(version)
+
+/**
+ * The highest wire version both sides speak, or `undefined` when the lists do not overlap: an absent list means
+ * `legacyFleetWireVersion` only, so a new side still meets one built before versions existed.
+ */
+export const negotiateFleetWireVersion = (theirs: ReadonlyArray<number> | undefined): number | undefined =>
+  (theirs ?? [legacyFleetWireVersion]).reduce<number | undefined>(
+    (highest, version) => (speaksFleetWireVersion(version) && (highest === undefined || version > highest) ? version : highest),
+    undefined,
+  )
+
 /** Frames a worker sends. One JSON string per WebSocket frame; blobs travel base64-inline. */
 export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('Hello', {
@@ -63,6 +89,11 @@ export const WorkerMessage = Schema.Union([
     workerId: Schema.String,
     capabilities: WorkerCapabilities,
     cachedBlobs: Schema.Array(Schema.String),
+    /**
+     * Every wire version this worker speaks, highest last. Absent on a worker from before the handshake, which speaks
+     * `legacyFleetWireVersion` only: the coordinator answers the highest common one or refuses the enrollment.
+     */
+    wireVersions: Schema.optionalKey(Schema.Array(Schema.Int)),
   }),
   Schema.TaggedStruct('Heartbeat', {}),
   Schema.TaggedStruct('Need', { requestId: Schema.String, missing: Schema.Array(Schema.String) }),
@@ -102,7 +133,11 @@ export const WorkerMessage = Schema.Union([
 export type WorkerMessage = typeof WorkerMessage.Type
 /** Frames the coordinator sends. */
 export const CoordinatorMessage = Schema.Union([
-  Schema.TaggedStruct('Welcome', { heartbeatMs: Schema.Number }),
+  Schema.TaggedStruct('Welcome', {
+    heartbeatMs: Schema.Number,
+    /** The wire version this session speaks; absent on a coordinator from before the handshake, which means `1`. */
+    wireVersion: Schema.optionalKey(Schema.Int),
+  }),
   Schema.TaggedStruct('Denied', { reason: Schema.String }),
   Schema.TaggedStruct('Prepare', { requestId: Schema.String, snapshotId: Schema.String, manifest: Schema.Array(FileEntry) }),
   Schema.TaggedStruct('Blobs', { requestId: Schema.String, snapshotId: Schema.String, blobs: Schema.Array(Blob) }),

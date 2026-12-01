@@ -6,7 +6,17 @@ import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
 import type { CommandResult } from './contracts.ts'
-import { type ChangedFile, type CoordinatorMessage, CoordinatorMessageJson, type FileEntry, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
+import {
+  type ChangedFile,
+  type CoordinatorMessage,
+  CoordinatorMessageJson,
+  type FileEntry,
+  fleetWireVersions,
+  legacyFleetWireVersion,
+  speaksFleetWireVersion,
+  type WorkerMessage,
+  WorkerMessageJson,
+} from './protocol.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
@@ -128,6 +138,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },
     cachedBlobs: [...cached],
+    wireVersions: [...fleetWireVersions],
   })
   const welcome = yield* Effect.raceFirst(
     Queue.take(inbox),
@@ -135,6 +146,17 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   )
   if (welcome._tag === 'Denied') return yield* new WorkerError({ message: `enrollment denied: ${welcome.reason}` })
   if (welcome._tag !== 'Welcome') return yield* new WorkerError({ message: `expected Welcome, got ${welcome._tag}` })
+  /*
+   * The coordinator names the wire version this session speaks; a coordinator from before the handshake names none, and
+   * speaks version 1. A version this worker cannot read is a refusal before `onJoined`: a caller waiting for the ready
+   * signal never hears of a session that would then misread every frame.
+   */
+  const wireVersion = welcome.wireVersion ?? legacyFleetWireVersion
+  if (!speaksFleetWireVersion(wireVersion))
+    return yield* new WorkerError({
+      message: `the coordinator chose fleet protocol version ${wireVersion}, which this worker does not speak (it speaks ${fleetWireVersions.join(', ')})`,
+      hint: 'Upgrade maocode on this machine (mao upgrade), or on the coordinator, so both speak a common version, then run mao worker join again.',
+    })
   if (options.onJoined !== undefined) yield* options.onJoined
   /**
    * The reap runs once enrollment answered and before the first frame is served: what the last epoch left on this
