@@ -82,10 +82,15 @@ export class ActivityTimedOut extends Schema.TaggedError<ActivityTimedOut>()('Ac
   ),
 }) {}
 
-/** A child run a body awaited (`runChild`) ended failed or cancelled; the parent fails with this unless the body catches it. */
+/**
+ * A child run a body awaited (`runChild`) could not be used: it ended failed or cancelled, or its own drive broke under
+ * the parent (its row or claim moved, the kernel refused a pinned call). The parent fails with this unless the body
+ * catches it.
+ */
 export class ChildRunFailed extends Schema.TaggedError<ChildRunFailed>()('ChildRunFailed', {
   childRunId: Schema.String,
-  state: RunState,
+  /** How the child ended; absent when it could not be driven to a state at all. */
+  state: Schema.optionalKey(RunState),
   reason: Schema.NullOr(Schema.String),
   message: Schema.String,
   hint: Schema.String.pipe(

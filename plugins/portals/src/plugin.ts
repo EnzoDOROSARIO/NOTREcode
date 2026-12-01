@@ -557,7 +557,17 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const kernel = yield* Kernel
           const loaded = yield* kernel.operations
           if (!loaded.some(operation => operation.id === 'runtime.info')) return
-          const info = yield* kernel.invokeEncoded('runtime.info', {}).pipe(Effect.orDie)
+          const info = yield* kernel
+            .invokeEncoded('runtime.info', {})
+            .pipe(
+              Effect.mapError(error =>
+                refused(
+                  'invalid',
+                  `the runtime profile could not be read (${error._tag})`,
+                  'Retry; if it keeps failing, restart `mao serve` so the runtime plugin answers `runtime.info`, because a link minted by a process that cannot read it would be dead.',
+                ),
+              ),
+            )
           const profile = typeof info === 'object' && info !== null && 'profile' in info ? info.profile : undefined
           if (profile === 'server') return
           return yield* refused('invalid', `${what} only runs in \`mao serve\`, not in this command’s process`, hint)
@@ -601,7 +611,17 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               'another installation cannot reach this one: the relay plugin is not loaded',
               'Run `mao plugins enable relay` and set `relay.url`, then mint the link again. A browser viewer can use `mao portals ticket` instead.',
             )
-          const status = yield* kernel.invokeEncoded(relayStatus.id, {}).pipe(Effect.orDie)
+          const status = yield* kernel
+            .invokeEncoded(relayStatus.id, {})
+            .pipe(
+              Effect.mapError(error =>
+                refused(
+                  'invalid',
+                  `the relay status could not be read (${error._tag})`,
+                  'Retry; if it keeps failing, check that the relay plugin is healthy (`mao doctor`), then mint the link again.',
+                ),
+              ),
+            )
           const peerUrl = typeof status === 'object' && status !== null && 'peerUrl' in status ? status.peerUrl : null
           if (typeof peerUrl !== 'string' || peerUrl.length === 0)
             return yield* refused(

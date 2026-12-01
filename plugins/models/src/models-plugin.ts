@@ -246,10 +246,20 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         contribute(modelsRecommend).impl({
           name: 'cheapest',
           strength: 'default',
+          // Best effort: a catalog nobody can read names no available model, which is the documented offline fallback,
+          // and the warning says why the answer is the fallback. `models.recommend` has no error channel on purpose: a
+          // person asking for a default model is never refused.
           run: () =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
-              return recommend(yield* Effect.orDie(kernel.invoke(modelsList, {})))
+              const models = yield* kernel
+                .invoke(modelsList, {})
+                .pipe(
+                  Effect.catch((error): Effect.Effect<ReadonlyArray<ModelInfo>> =>
+                    Effect.as(Effect.logWarning(`models.recommend could not read the catalog (${error._tag}); recommending the offline default`), []),
+                  ),
+                )
+              return recommend(models)
             }),
         }),
         contribute(modelsAccount).impl({

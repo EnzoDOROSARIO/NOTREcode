@@ -1,7 +1,7 @@
 import { Context, Duration, Effect, Option, type Schedule, Schema } from 'effect'
 import type { OperationDenied } from '@maocode/kernel'
 import { type ApprovalDecision, ApprovalMode } from './approval.ts'
-import { ActivityTimedOut, type JournalError, RunSuspended, SkipRejected, type StaleEpoch, type WaitOutcome } from './contracts.ts'
+import { ActivityTimedOut, type ChildRunFailed, type JournalError, RunSuspended, SkipRejected, type StaleEpoch, type WaitOutcome } from './contracts.ts'
 import { describe, isRunControl, type RunControl } from './run-control.ts'
 import type { RunState } from './run-schemas.ts'
 
@@ -70,13 +70,14 @@ export interface RunScopeShape {
   readonly nextChildKey: Effect.Effect<string>
   /**
    * Creates the child run once (same pin and thread as this run), drives it until it settles or parks, and reports it.
-   * Refused with `OperationDenied` when the caller was not granted the child kind's start operation.
+   * Refused with `OperationDenied` when the caller was not granted the child kind's start operation; a drive that
+   * breaks under it (its row or claim moved) is `ChildRunFailed`.
    */
   readonly child: (spec: {
     readonly childRunId: string
     readonly kind: string
     readonly input: typeof Schema.Json.Type
-  }) => Effect.Effect<ChildStatus, RunControl | OperationDenied>
+  }) => Effect.Effect<ChildStatus, RunControl | OperationDenied | ChildRunFailed>
   /** Parks this run until the child settles; returns at once when it already has. */
   readonly awaitChild: (childRunId: string) => Effect.Effect<void, RunControl>
   /** A completed child's saga, run as part of the parent's compensation. */

@@ -37,6 +37,7 @@ import {
   workspacesStack,
   workspacesStackDrop,
   workspacesStackLand,
+  WorkspaceRevisionMissing,
   WorkspaceStackUnsupported,
   workspacesStatus,
   type Workspace,
@@ -54,12 +55,6 @@ import { makeForgeInspection, pullRequestContributions } from './pull-requests.t
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 
-/** `jj log -r @` printed no revision for a workspace whose folder is there, so nothing can record the change id. */
-class WorkspaceRevisionMissing extends Schema.TaggedError<WorkspaceRevisionMissing>()('WorkspaceRevisionMissing', {
-  message: Schema.String,
-  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Run `jj st` in that workspace and fix the revision its `@` names.'))),
-}) {}
-
 /** A thread has no workspace and the installation has no default one: both ways to find a root are gone. */
 class WorkspaceRootMissing extends Schema.TaggedError<WorkspaceRootMissing>()('WorkspaceRootMissing', {
   message: Schema.String,
@@ -67,6 +62,9 @@ class WorkspaceRootMissing extends Schema.TaggedError<WorkspaceRootMissing>()('W
     Schema.withConstructorDefault(Effect.succeed('Create a workspace for this thread (`workspace.create`), or register an installation default workspace.')),
   ),
 }) {}
+
+/** A storage error's own one line, for a message that names what could not be read. */
+const reasonOfStorage = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 export interface AutoWorkspace {
   /** Absolute path of the project new threads get a workspace in (a repository, a folder of repositories, or a .code-workspace file). */
@@ -602,8 +600,17 @@ export const workspaceContributions = ({
             wrap: next => input =>
               Effect.gen(function* () {
                 const when = autoWorkspace.when
-                if (when === undefined || Option.isSome(yield* store.find(input.thread).pipe(Effect.orDie)) || !(yield* when({ thread: input.thread })))
-                  return yield* next(input)
+                if (when === undefined) return yield* next(input)
+                const existing = yield* store.find(input.thread).pipe(
+                  Effect.mapError(
+                    error =>
+                      new ThreadsStorageFailure({
+                        message: `the workspace recorded for thread ${input.thread} could not be read: ${reasonOfStorage(error)}`,
+                        hint: 'Check that MAOCODE_HOME is writable and that `mao doctor` reports no storage problem, then send again.',
+                      }),
+                  ),
+                )
+                if (Option.isSome(existing) || !(yield* when({ thread: input.thread }))) return yield* next(input)
                 const kernel = yield* Kernel
                 const request =
                   autoWorkspace.base === undefined
@@ -790,7 +797,10 @@ export const workspaceContributions = ({
             }
             const [current] = yield* jj.log('@', { cwd: repo.path })
             if (current === undefined)
-              return yield* Effect.die(new WorkspaceRevisionMissing({ message: 'jj log -r @ returned no revision for an existing workspace' }))
+              return yield* new WorkspaceRevisionMissing({
+                message: `jj log -r @ returned no revision for the existing workspace ${repo.path}`,
+                hint: 'Run `jj st` in that workspace and fix the revision its `@` names, then retry.',
+              })
             // The change id survives the describe, so the described revision is exactly what was just recorded.
             yield* jj.text(['describe', '-m', message], { cwd: repo.path })
             yield* jj.text(['new'], { cwd: repo.path })

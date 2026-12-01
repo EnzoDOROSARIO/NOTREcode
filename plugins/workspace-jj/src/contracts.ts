@@ -399,6 +399,12 @@ export const workspacesDiff = defineOperation({
   error: CommandError,
 })
 
+/** `jj log -r @` printed no revision for a workspace whose folder is there, so nothing can record the change id. */
+export class WorkspaceRevisionMissing extends Schema.TaggedError<WorkspaceRevisionMissing>()('WorkspaceRevisionMissing', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** One repository's snapshot result. */
 export const WorkspaceRepoSnapshot = Schema.Struct({ name: Schema.String, changeId: Schema.String, description: Schema.String })
 export type WorkspaceRepoSnapshot = typeof WorkspaceRepoSnapshot.Type
@@ -409,7 +415,7 @@ export const workspacesSnapshot = defineOperation({
   description: `Describes the workspace's current change with \`message\` (a git worktree is committed) and starts a new empty change on top, so the described revision is what \`workspaces.integrate\` will land. A multi-repo project snapshots every member repository in one call. ${mutates}`,
   input: Schema.Struct({ thread: ThreadId, message: SnapshotMessage, trailers: Trailers }),
   output: Schema.Struct({ changeId: Schema.String, description: Schema.String, repos: Schema.Array(WorkspaceRepoSnapshot) }),
-  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed, GitCommandFailed]),
+  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, WorkspaceRevisionMissing, JjCommandFailed, GitCommandFailed]),
 })
 
 /** One repository's integration result. */

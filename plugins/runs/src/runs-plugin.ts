@@ -22,6 +22,7 @@ import { Cause, Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stre
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision } from './approval.ts'
 import {
+  ChildRunFailed,
   type JournalError,
   type RecoveryReport,
   RunNotFound,
@@ -123,6 +124,23 @@ const isSettled = (state: RunSummary['state']) => state === 'completed' || state
 
 /** The event a parent's child wait listens for. */
 const childEvent = (childRunId: string) => `run.child:${childRunId}`
+
+/**
+ * A child's drive that broke under its parent (`RunNotFound | RunStateConflict | StaleEpoch | InvokeError`): a typed
+ * failure the parent's reason keeps, with the child failure's own recovery path rather than a defect.
+ */
+const childFailure = (
+  spec: { readonly childRunId: string; readonly kind: string },
+  error: { readonly _tag: string; readonly message: string; readonly hint?: string | null | undefined },
+): ChildRunFailed => {
+  const hint = typeof error.hint === 'string' && error.hint.length > 0 ? error.hint : undefined
+  const fields = {
+    childRunId: spec.childRunId,
+    reason: describe(error),
+    message: `child run ${spec.childRunId} of kind ${spec.kind} could not be driven: ${error._tag}: ${error.message}`,
+  }
+  return hint === undefined ? new ChildRunFailed(fields) : new ChildRunFailed({ ...fields, hint })
+}
 
 /** A failed run keeps its committed work so `runs.retry` can finish it; a kind opts in to compensating failures on its own. */
 const defaultCompensateOn: ReadonlyArray<'failed' | 'cancelled'> = ['cancelled']
@@ -654,7 +672,7 @@ const makeEngine = (options: {
     readonly childRunId: string
     readonly kind: string
     readonly input: typeof Schema.Json.Type
-  }): Effect.Effect<ChildStatus, JournalError | OperationDenied, Kernel> =>
+  }): Effect.Effect<ChildStatus, JournalError | OperationDenied | ChildRunFailed, Kernel> =>
     Effect.gen(function* () {
       // A child is a run of its own kind, so `runs.start`'s rule covers it: the caller must be granted what that kind
       // spends. Checked before the row exists, so a refused child writes nothing.
@@ -696,10 +714,8 @@ const makeEngine = (options: {
       const status: ChildStatus = { state: run.state, reason: run.reason, output: row.output, compensable }
       return status
     }).pipe(
-      Effect.catch(error =>
-        error._tag === 'JournalError' || error._tag === 'OperationDenied'
-          ? Effect.fail(error)
-          : Effect.die(`child run ${spec.childRunId} could not be driven: ${error._tag}: ${error.message}`),
+      Effect.catch((error): Effect.Effect<ChildStatus, JournalError | OperationDenied | ChildRunFailed> =>
+        error._tag === 'JournalError' || error._tag === 'OperationDenied' ? Effect.fail(error) : Effect.fail(childFailure(spec, error)),
       ),
       Effect.withSpan('run child drive', { attributes: { runId: spec.childRunId, kind: spec.kind } }),
     )
