@@ -36,6 +36,19 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
     '&[data-expanded="true"]': { maxWidth: 'calc(100vw - 2rem)', height: 'calc(100dvh - 2rem)' },
+    // A phone's dialog is the sheet itself: the box a person and an assistive tool read as the dialog has to be the one
+    // that covers the screen, which it did not while the sheet alone was the fixed layer and the popup stayed a 50 px
+    // card in the middle. Expand has nothing left to grow into on a phone, so the expanded rule does not shrink it.
+    phone: {
+      position: 'fixed',
+      inset: 0,
+      maxWidth: '100vw',
+      maxHeight: '100dvh',
+      padding: 0,
+      borderWidth: 0,
+      borderRadius: 0,
+      '&[data-expanded="true"]': { maxWidth: '100vw', height: '100dvh' },
+    },
   }),
   // The dialog's content: a vertical section list beside the shown section on a wide screen, one full-screen list or
   // section on a phone. Capped to the dialog's own height, so the section panel scrolls inside; a phone's sheet fills
@@ -48,17 +61,12 @@ const styles = {
     maxHeight: 'calc(100dvh - 48px)',
     overflow: 'hidden',
     phone: {
-      position: 'fixed',
-      inset: 0,
       boxSizing: 'border-box',
-      width: '100vw',
-      height: '100dvh',
+      height: '100%',
       maxHeight: '100dvh',
       paddingInline: 2,
       $raw: { paddingTop: 'max(16px, env(safe-area-inset-top))', paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
       gap: 1,
-      backgroundColor: 'bg-raised',
-      borderRadius: 0,
     },
   }),
   head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }),
