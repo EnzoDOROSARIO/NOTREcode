@@ -27,6 +27,23 @@ describe('shared cache order within one clock tick', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('a same-tick replacement at capacity counts as the newest write', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000)
+      const kernel = yield* makeKernel([cachePlugin({ maxEntries: 2 })])
+      yield* put(kernel, 'a')
+      yield* put(kernel, 'b')
+      yield* put(kernel, 'a')
+      yield* put(kernel, 'c')
+      assert.isNotNull(yield* kernel.invoke(cacheGet, { key: 'a' }), 'the replaced row was written last among equals')
+      assert.isNull(yield* kernel.invoke(cacheGet, { key: 'b' }), 'the untouched earliest row is the one evicted')
+      assert.isNotNull(yield* kernel.invoke(cacheGet, { key: 'c' }), 'the newest write is never the evicted one')
+      const stats = yield* kernel.invoke(cacheStats, {})
+      assert.strictEqual(stats.oldest, 'a')
+      assert.strictEqual(stats.newest, 'c')
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('different timestamps still evict by time', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([cachePlugin({ maxEntries: 1 })])
