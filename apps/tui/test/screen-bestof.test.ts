@@ -25,7 +25,7 @@ const clean = (text: string) =>
   text
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
     .replace(/\b[0-9a-f]{8,}\b/gu, '<id>')
-    .replace(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/gu, '<at>')
+    .replace(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}|\d{4}-[\d\-: ]*(?=…)/gu, '<at>')
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-bestof-${name}-${seen.model.width}x${seen.model.height}.txt`))
@@ -202,18 +202,17 @@ describe('the best-of screen', () => {
         assert.include(resultText(cancelled), 'as evidence', 'and keeps what it started')
         yield* snapshot('cancel', cancelled)
 
-        // Back on the reloaded screen the batch moved to its own section, and a second cancel is refused: the first one
-        // ran exactly once.
+        // Back on the reloaded screen the batch moved to its own section, and a second cancel is refused on its first
+        // press, without asking to confirm: the first one ran exactly once.
         yield* term.press('escape')
         const reloaded = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('Best of · cancelled · 3'), 'the cancelled section')
         assert.include(reloaded.text, '2 attempts · cancelled', 'the batch row says it was cancelled')
         yield* snapshot('cancelled', reloaded)
 
         yield* term.type('x')
-        yield* frameMatching(frames, arming, 'the armed cancel of a cancelled batch')
-        yield* term.type('x')
-        const refusedArmed = yield* frameMatching(frames, seen => settled(seen) && (screenOf(seen)?.error ?? '') !== '', 'the refusal')
-        const refusal = screenOf(refusedArmed)?.error ?? ''
+        const refusedAtOnce = yield* frameMatching(frames, seen => settled(seen) && (screenOf(seen)?.error ?? '') !== '', 'the refusal')
+        assert.isNull(screenOf(refusedAtOnce)?.confirming ?? null, 'a refused cancel never arms')
+        const refusal = screenOf(refusedAtOnce)?.error ?? ''
         assert.include(refusal, 'that fan-out is cancelled already', 'a second cancel of the same batch is refused')
         assert.include(refusal, 'mao best-of start', 'and names what starts another fan-out')
 
@@ -239,12 +238,11 @@ describe('the best-of screen', () => {
         assert.include(opened.text, '○ no fan-out yet', 'the empty list is one row, not a blank panel')
         assert.include(screenOf(opened)?.rows[0]?.detail ?? '', 'mao best-of start --task', 'the row names the command that fills it')
 
-        // The row names no attempt: every key that would decide something says what to run first instead of a dead end. A
-        // key that changes something asks first, so the refusal comes on the second press.
-        yield* term.type('K')
-        yield* frameMatching(frames, arming, 'the armed keep')
+        // The row names no attempt: every key that would decide something says what to run first instead of a dead end,
+        // on the first press, before any confirmation is asked.
         yield* term.type('K')
         const refused = yield* frameMatching(frames, seen => settled(seen) && (screenOf(seen)?.error ?? '') !== '', 'the refusal')
+        assert.isNull(screenOf(refused)?.confirming ?? null, 'a refused keep never arms')
         assert.include(screenOf(refused)?.error ?? '', 'nothing to act on yet', 'keep refuses the row that names no attempt')
         assert.include(screenOf(refused)?.error ?? '', 'mao best-of start --task', 'and names the command that starts one')
         yield* snapshot('empty-refused', refused)

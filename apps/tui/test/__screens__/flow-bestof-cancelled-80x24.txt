@@ -4,7 +4,7 @@
 │  the parser drops th…││  ── Model scripted/default ──                        │
 │● the parser drops th…││                                                      │
 │ ┌─ Best of · cancelled · 3 ────────────────────────────────────────────────┐ │
-│ │ › ▤ Fix the failing parser test. 2 attempts · cancelled · started 2026-… │ │
+│ │ › ▤ Fix the failing parser test. 2 attempts · cancelled · started <at>… │ │
 │ │     1. candidate 1               the batch’s model · run <id> · no … │ │
 │ │     2. candidate 2               the batch’s model · run <id> · no … │ │
 │ │                                                                          │ │
