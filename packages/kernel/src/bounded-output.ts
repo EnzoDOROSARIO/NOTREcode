@@ -14,16 +14,22 @@ const decoder = new TextDecoder()
 
 /**
  * Bounds one command's output at `maxBytes`: the whole text while it fits, else its last `maxBytes` bytes behind a line
- * naming what was dropped. The cut lands on a byte, so a leading partial character is dropped rather than printed as
- * `U+FFFD`. `maxBytes` may differ per call (a `jj file list` on a monorepo prints far more paths than a diff does).
+ * naming what was dropped. The cut lands on a byte, and a leading partial character's continuation bytes are skipped,
+ * so it is never printed as `U+FFFD`; a replacement character the command printed is kept. `maxBytes` may differ per
+ * call (a `jj file list` on a monorepo prints far more paths than a diff does).
  */
 export const boundedOutput = (options: { readonly maxBytes: number }): BoundedOutput => {
   /** `kept` is the tail of `droppedBefore + kept.length` bytes that arrived. */
   const report = (kept: Uint8Array, droppedBefore: number): string => {
     const dropped = Math.max(0, droppedBefore + kept.length - options.maxBytes)
     if (dropped === 0) return decoder.decode(kept)
-    const shown = kept.subarray(Math.max(0, kept.length - options.maxBytes))
-    return `… (${dropped} bytes dropped)\n${decoder.decode(shown).replace(/^\uFFFD+/u, '')}`
+    let start = Math.max(0, kept.length - options.maxBytes)
+    // A UTF-8 character is at most 4 bytes: skipping up to 3 continuation bytes lands past the cut's partial one, and
+    // stops before anything that starts a character of its own (a printed `U+FFFD` starts with `0xEF`).
+    for (let skipped = 0; skipped < 3 && start < kept.length && ((kept[start] ?? 0) & 0xc0) === 0x80; skipped += 1) {
+      start += 1
+    }
+    return `… (${dropped} bytes dropped)\n${decoder.decode(kept.subarray(start))}`
   }
 
   const concatenate = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
