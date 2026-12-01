@@ -625,6 +625,18 @@ const profileNames = (options: { readonly store: ConfigStoreShape; readonly proj
  * One stored profile document, decoded as boot decodes it; its `name` must match the name it is stored under. A project
  * profile is shared with every collaborator, so it never carries accounts: those are references to one person's CLIs.
  */
+/**
+ * The dotted paths of every `secret:ALIAS` reference a JSON value holds
+ * (`config.plugins.builtin.models.config.accounts.0.key`). A profile committed in a project may hold none: the value
+ * never appears in config, but the alias names a person's secret, and the file is shared.
+ */
+const secretReferencesIn = (value: Schema.Json, at: string): ReadonlyArray<string> => {
+  if (typeof value === 'string') return value.startsWith('secret:') ? [at] : []
+  if (Array.isArray(value)) return value.flatMap((each, index) => secretReferencesIn(each, `${at}.${index}`))
+  if (value !== null && typeof value === 'object') return Object.entries(value).flatMap(([key, each]) => secretReferencesIn(each, `${at}.${key}`))
+  return []
+}
+
 const readProfile = (options: {
   readonly store: ConfigStoreShape
   readonly where: 'home' | 'project'
@@ -666,6 +678,15 @@ const readProfile = (options: {
         problem: 'a profile committed in a project carries accounts',
         hint: `A shared profile never carries accounts: move them to <home>/profiles/${options.name}.json, which layers over this one, and keep the committed file to settings and plugin switches.`,
       })
+    if (options.where === 'project') {
+      const paths = secretReferencesIn(decoded.config ?? {}, 'config')
+      if (paths.length > 0)
+        return yield* invalidConfig({
+          file,
+          problem: `a profile committed in a project carries a secret reference at ${paths[0]}`,
+          hint: `A shared profile never names a person's secrets: move that setting to <home>/profiles/${options.name}.json, which layers over this one.`,
+        })
+    }
     return Option.some({ document: decoded, file })
   })
 
