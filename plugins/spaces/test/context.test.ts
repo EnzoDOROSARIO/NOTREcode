@@ -1,8 +1,9 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { instructionsPlugin, instructionsResolve } from '@maocode/instructions'
 import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { agent } from '@maocode/kernel-test/invocation'
-import { Effect } from 'effect'
+import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { spacesSearch } from '../src/index.ts'
 import {
@@ -33,6 +34,9 @@ const resolveFor = (kernel: KernelShape, thread: string) =>
   )
 
 const pinnedKernel = (options: Parameters<typeof plugins>[0] = {}) => makeKernel([instructionsPlugin({ home: '/tmp', globalRoots: [] }), ...plugins(options)])
+
+/** The pins tests carry the instructions plugin, which reads through the `FileSystem` and `Path` its host provides. */
+const pinnedLayer = Layer.mergeAll(database, NodeServices.layer)
 
 describe('spaces: search', () => {
   it('is a query, not a mutation: it changes nothing', () => {
@@ -163,7 +167,7 @@ describe('spaces: pins and links', () => {
         (yield* unpinPage(kernel, { thread: 'thread-1', page: 'launch/index' })).pins.map(pin => pin.page.path),
         ['launch/plan'],
       )
-    }).pipe(Effect.provide(database)),
+    }).pipe(Effect.provide(pinnedLayer)),
   )
 
   it.effect('the pinned document moves at a human checkpoint, not at every keystroke', () =>
@@ -200,7 +204,7 @@ describe('spaces: pins and links', () => {
         yield* settle()
         assert.notStrictEqual((yield* resolveFor(kernel, 'thread-1'))?.hash, afterFirst)
       })
-    }).pipe(Effect.provide(database)),
+    }).pipe(Effect.provide(pinnedLayer)),
   )
 
   it.effect('a link records which thread used a page, once per message, and the page read shows it', () =>
