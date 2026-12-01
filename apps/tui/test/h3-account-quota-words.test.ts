@@ -1,12 +1,14 @@
 import { describe, expect, it } from '@effect/vitest'
 import { accountsScreen } from '../src/app/screens/accounts.ts'
 
-const detail = (quota: { state: 'known' | 'unknown'; windows: []; exhausted: boolean; remainingPercent: number | null; reason: null } | null, enabled = true) =>
+type Quota = { state: 'known' | 'unknown'; windows: []; exhausted: boolean; remainingPercent: number | null; reason: null }
+
+const detail = (quota: Quota | null, enabled = true) =>
   accountsScreen.rows([{ account: { id: 'claude', kind: 'claude', displayName: 'Claude', host: 'local', enabled }, auth: null, quota }])[0]?.detail
 
-const quota = (remainingPercent: number | null, exhausted = false) => ({
-  state: 'known' as const,
-  windows: [] as [],
+const quota = (remainingPercent: number | null, exhausted = false): Quota => ({
+  state: 'known',
+  windows: [],
   exhausted,
   remainingPercent,
   reason: null,
