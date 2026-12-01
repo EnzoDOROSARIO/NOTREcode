@@ -15,9 +15,10 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
  *
  * The screen counts answers, not rows. A `null` source is a place nothing checked, so the empty state names the press
  * that asks instead of claiming nothing runs, and a probe's empty list says no peer reported active work. The counts stay
- * apart for the same reason: what this installation knows, what answered, what is active, and what stayed silent are
- * four different facts, and a cached share or a local worker row is something this installation keeps — labeled as such,
- * never counted as a peer's answer.
+ * apart for the same reason: what this installation knows, what a check answered, what is active, and what explicitly
+ * did not answer are four different facts. A cached share, a cached team row and a local worker row are things this
+ * installation keeps — labeled as such, never counted as a peer's answer, whatever they say about their own state. A
+ * press whose check never ran says the probe is unavailable rather than asking for the same key again.
  */
 
 /** The thread a row opens, when it names one: a row whose data does not decode opens nothing. */
@@ -42,11 +43,32 @@ const describe = (row: ElsewherePlace): string => (row.hint === null ? row.detai
 /** The source a place came from, read off the report's own id (`server:`, `run:`, `shared:`, `team:`, …). */
 const sourceOf = (row: ElsewherePlace): string => row.id.slice(0, row.id.indexOf(':'))
 
-/** Whether a place is a peer's answer: a live run or an idle report, not a cache and not a local worker. */
-const answers = (row: ElsewherePlace): boolean => {
-  const source = sourceOf(row)
-  const answered = row.state === 'running' || row.state === 'idle'
-  return answered && row.kind !== 'worker' && source !== 'shared' && source !== 'team'
+/** What a check answered about each place it asked, keyed by the row id it is about: absent while nothing was asked. */
+type Probes = ElsewhereReport['probes']
+
+/** The check's own answer about one place, when a check covered it: the only evidence that a place answered or did not. */
+const probeOf = (row: ElsewherePlace, probes: Probes) => probes?.[row.id]
+
+/**
+ * Whether a place is a peer's answer: a check said `running` or `idle` about it, whatever source it came from, and a
+ * `run:` row exists only because a check found it running. A worker's own outstanding count and a cached row's reported
+ * status are what this installation already holds, so they are listed and never counted as something a peer said.
+ */
+const answers = (row: ElsewherePlace, probes: Probes): boolean => {
+  const probe = probeOf(row, probes)
+  if (probe?.state === 'running' || probe?.state === 'idle') return true
+  return sourceOf(row) === 'run'
+}
+
+/**
+ * Whether a place explicitly did not answer: a check that refused, stopped before it answered or could not name a state
+ * said so about that one place, and a peer the report lists as unreachable said so itself. A place nothing checked is
+ * neither answered nor silent — it is unknown, and the row carries the reason it has one.
+ */
+const unanswered = (row: ElsewherePlace, probes: Probes): boolean => {
+  const probe = probeOf(row, probes)
+  if (probe !== undefined) return probe.state !== 'running' && probe.state !== 'idle'
+  return row.state === 'unreachable'
 }
 
 /** What a row says under its label: the source's words, and the cache a cached row keeps rather than what it answered. */
@@ -62,24 +84,25 @@ interface Reading {
   readonly probed: boolean
   /** Every place the report names, whatever it said. */
   readonly known: number
-  /** The places that answered: a live run or an idle report from a peer. */
+  /** The places a check answered `running` or `idle`: a peer's own words, never a cache and never a local count. */
   readonly answered: number
   /** The rows drawn `▶`: what runs right now, wherever the report learned it. */
   readonly active: number
-  /** The peers that did not answer: a silent peer is not an idle one. */
+  /** The places that explicitly did not answer: a refusal, a pending check, an unreachable peer. */
   readonly unanswered: number
 }
 
 const readingOf = (output: Schema.Json): Reading => {
   const report = ScreenSpecs.decode(ElsewhereReport, output)
   const places = elsewherePlaces(report)
+  const probes = report.probes
   return {
     places,
     probed: elsewhereProbed(report),
     known: places.length,
-    answered: places.filter(answers).length,
+    answered: places.filter(row => answers(row, probes)).length,
     active: places.filter(row => row.state === 'running').length,
-    unanswered: places.filter(row => row.state === 'unreachable').length,
+    unanswered: places.filter(row => unanswered(row, probes)).length,
   }
 }
 
@@ -118,15 +141,24 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   return [reading.probed ? reportedNothing : knownNothing]
 }
 
+/**
+ * The press's answer when no check ran: `runs: null` under an explicit `p` is this connection answering from its own
+ * cache, so the next step is where the operation is described, never the same key again. The rows it does know keep
+ * their own counts, and none of them is drawn as something a peer said.
+ */
+const unavailable = (places: number, counts: string): string =>
+  places === 0
+    ? 'probe unavailable · no place known here and no peer asked · mao ops describe runs.elsewhere'
+    : `probe unavailable · ${counts} · no peer was asked · mao ops describe runs.elsewhere`
+
 /** The same answer in the wide view `p` opens: the four counts, then each place's own words and its next step. */
 const probeText = (output: Schema.Json): string => {
   const reading = readingOf(output)
-  if (reading.places.length === 0)
-    return reading.probed
-      ? 'probed · no places known here: no active work was reported'
-      : 'cached · no places known here: press p to ask the peers this installation pairs'
   const counts = `${reading.known} known · ${reading.answered} answered · ${reading.active} active · ${reading.unanswered} unanswered`
-  return [`${reading.probed ? 'probed' : 'cached'} · ${counts}`, ...reading.places.map(row => `${marks[row.state]} ${row.label} · ${detailOf(row)}`)].join('\n')
+  if (!reading.probed)
+    return [unavailable(reading.places.length, counts), ...reading.places.map(row => `${marks[row.state]} ${row.label} · ${detailOf(row)}`)].join('\n')
+  if (reading.places.length === 0) return 'probed · no places known here: no active work was reported'
+  return [`probed · ${counts}`, ...reading.places.map(row => `${marks[row.state]} ${row.label} · ${detailOf(row)}`)].join('\n')
 }
 
 /** What runs on this installation's servers, paired machines, fleet and shared threads, with `p` to probe it all. */

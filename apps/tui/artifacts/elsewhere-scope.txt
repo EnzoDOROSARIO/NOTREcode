@@ -1,4 +1,4 @@
-$ mao tui, scratch home, scripted model; /elsewhere at 80x24, three answers of runs.elsewhere
+$ mao tui, scratch home, scripted model; /elsewhere at 80x24, five answers of runs.elsewhere
 
 # runs: null — nothing here knows a place yet: the press that asks, not a claim that nothing runs
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
@@ -103,3 +103,42 @@ $ mao tui, scratch home, scripted model; /elsewhere at 80x24, three answers of r
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
  local  ● idle  default                   esc back · ↑↓ scroll · pgup pgdn page
+
+# answered — one share the check answered idle, one server left pending, one cached team run, one fleet worker
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Elsewhere · servers · 4 ────────────────────────────────────────────────┐ │
+│ │ › · vps                    paired server · mao servers list — the check… │ │
+│ │   ▶ w-1                    2 slots, 1 outstanding · mao fleet workers    │ │
+│ │   ○ Fix the watcher race   Ada · cached share                            │ │
+│ │   ▶ Split the quota ledger Bo · cached team feed                         │ │
+│ │                                                                          │ │
+│ │ [p] Probe  [esc] close                                                   │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default          esc close · ↑↓ move · tab section · enter open
+
+# the same answer under p: one answered, one unanswered, and the cached and local rows never answers
+probed · 4 known · 1 answered · 2 active · 1 unanswered
+· vps · paired server · mao servers list — the check stopped before this source answered: ask again
+▶ w-1 · 2 slots, 1 outstanding · mao fleet workers
+○ Fix the watcher race · Ada · cached share
+▶ Split the quota ledger · Bo · cached team feed
+
+# a press whose check never ran, runs: null: probe unavailable, not an invitation to press p again
+probe unavailable · 3 known · 0 answered · 1 active · 1 unanswered · no peer was asked · mao ops describe runs.elsewhere
+· vps · paired server · mao servers list
+✗ studio · did not answer — Run `mao pairing list` on that machine and reopen the app.
+▶ Fix the watcher race · Ada · cached share

@@ -89,6 +89,28 @@ const partial: Schema.Json = {
   unreachable: [{ name: 'studio', reason: 'Run `mao pairing list` on that machine and reopen the app.' }],
 }
 
+const teamThread = { owner: 'Bo', threadId: 'mao://z6Mkbo/thread/t-7', title: 'Split the quota ledger', state: 'running', updatedAt: 0 }
+
+/**
+ * The same sources once a check answered some of them: the held share answered idle, the paired server's check stopped
+ * before it answered, the team row is the feed's cache of a run, and the fleet worker counts its own outstanding request.
+ * Only the check's own answers are answers; the worker's slots and the cached team run are this installation's
+ * bookkeeping, and they say nothing on Ada's or Bo's behalf.
+ */
+const answered: Schema.Json = {
+  servers: [{ name: 'vps' }],
+  machines: null,
+  workers: [{ id: 'w-1', slots: 2, outstanding: 1, draining: false }],
+  shared: [sharedThread],
+  team: [teamThread],
+  runs: [],
+  probes: {
+    [`shared:Ada:${threadResource}`]: { state: 'idle' },
+    'server:vps': { state: 'pending', hint: 'the check stopped before this source answered: ask again' },
+  },
+  unreachable: [],
+}
+
 /** `runs: null`: nothing asked a peer, and no source names a place. Never the same answer as a probe's empty list. */
 const nothing: Schema.Json = { servers: null, machines: null, workers: null, shared: null, team: null, runs: null, unreachable: [] }
 
@@ -198,6 +220,39 @@ describe('the elsewhere screen', () => {
     assert.notInclude(text, '4 answered', 'the shared cache and the silent machine are not answers')
   })
 
+  it('counts what a check answered whatever the source, and a cached or local row never as an answer', () => {
+    const { text, frame } = probeOf(answered)
+    assert.include(
+      text,
+      'probed · 4 known · 1 answered · 2 active · 1 unanswered',
+      'one place the check answered, one it could not answer, and one it said nothing about',
+    )
+    assert.include(text, '○ Fix the watcher race · Ada', 'the share the check answered idle is drawn idle, whatever the source')
+    assert.include(text, 'the check stopped before this source answered', 'a place the check left pending says why, on its own row')
+    assert.include(text, '▶ Split the quota ledger · Bo · cached team feed', 'the cached team row stays labeled as a cache')
+    assert.include(text, '▶ w-1 · 2 slots, 1 outstanding', 'the fleet worker keeps its own counts')
+    assert.include(frame, '1 answered')
+    assert.include(frame, '1 unanswered')
+
+    // `active` counts the rows drawn `▶` wherever the report learned it: the worker's own count and the cached team run.
+    const { text: idle } = probeOf({ ...answered, team: null, workers: null })
+    assert.include(idle, 'probed · 2 known · 1 answered · 0 active · 1 unanswered', 'an idle answer is not an active one')
+  })
+
+  it('a press whose check never ran says the probe is unavailable, never to press the same key again', () => {
+    const { text, frame } = probeOf(cached)
+    assert.include(text, 'probe unavailable', '`runs: null` after an explicit press is a check that did not run')
+    assert.notInclude(text, 'press p', 'the same key is not the next step when no peer was asked')
+    assert.include(text, '3 known · 0 answered · 1 active · 1 unanswered', 'the cached rows keep their own counts, and no peer answered')
+    assert.include(text, '· cached ', 'the shares this installation holds are still labeled as cached')
+    assert.include(frame, 'probe unavailable')
+
+    const { text: empty } = probeOf(nothing)
+    assert.include(empty, 'probe unavailable')
+    assert.notInclude(empty, 'press p', 'a press nobody could run is not an invitation to press it again')
+    assert.include(empty, 'mao ops describe runs.elsewhere', 'the unavailable answer names where the next step is')
+  })
+
   it('Enter opens the thread a row names, and a row naming none opens nothing', () => {
     const opened = screenWith(cached)
     if (opened.overlay._tag !== 'Screen') return expect.fail('the screen overlay is open')
@@ -233,8 +288,9 @@ describe('the elsewhere screen', () => {
 })
 
 /**
- * The order's evidence, at the width a person reads it: the three answers this screen now tells apart — nothing known,
- * a probe that found nothing active, and a partial probe — drawn by the real transition and the real view.
+ * The order's evidence, at the width a person reads it: the answers this screen now tells apart — nothing known,
+ * a probe that found nothing active, a partial probe, one the check partly answered, and a press whose check never ran —
+ * drawn by the real transition and the real view.
  */
 const frame80 = (output: Schema.Json): string => {
   const screen = screenWith(output)
@@ -243,7 +299,7 @@ const frame80 = (output: Schema.Json): string => {
 }
 
 const transcript = [
-  '$ mao tui, scratch home, scripted model; /elsewhere at 80x24, three answers of runs.elsewhere',
+  '$ mao tui, scratch home, scripted model; /elsewhere at 80x24, five answers of runs.elsewhere',
   '',
   '# runs: null — nothing here knows a place yet: the press that asks, not a claim that nothing runs',
   frame80(nothing),
@@ -256,6 +312,15 @@ const transcript = [
   '',
   '# the same partial answer under p: known, answered, active and unanswered counted apart',
   probeOf(partial).frame,
+  '',
+  '# answered — one share the check answered idle, one server left pending, one cached team run, one fleet worker',
+  frame80(answered),
+  '',
+  '# the same answer under p: one answered, one unanswered, and the cached and local rows never answers',
+  probeOf(answered).text,
+  '',
+  '# a press whose check never ran, runs: null: probe unavailable, not an invitation to press p again',
+  probeOf(cached).text,
   '',
 ].join('\n')
 
