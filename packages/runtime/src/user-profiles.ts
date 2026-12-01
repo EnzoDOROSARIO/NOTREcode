@@ -1,6 +1,7 @@
 import { ApprovalModes, approvalModes, type ApprovalMode } from '@maocode/runtime-contracts/approvals'
 import { Effect, Option, Schema } from 'effect'
 import { ProfileParts } from './profile-parts.ts'
+import { sharedProfileProblem } from './shared-profile.ts'
 import type {
   ActiveProfile,
   InstallationConfigFile,
@@ -557,4 +558,6 @@ export class UserProfiles {
   static readonly contribute = contribute
   /** The parts one `use` entry takes, validated: the same rules boot applies, for `profiles.import` previews. */
   static readonly partsFor = partsFor
+  /** The first reason this document may not be committed in a project (accounts, secret, model, machine path). */
+  static readonly sharedProblem = sharedProfileProblem
 }

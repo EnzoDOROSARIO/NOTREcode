@@ -12,6 +12,7 @@ import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
 import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import distributionFile from '../distribution.json' with { type: 'json' }
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
+import { type SharedProfileProblem, sharedProfileProblem } from './shared-profile.ts'
 import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupported, UserProfiles } from './user-profiles.ts'
 
 export { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
@@ -639,22 +640,40 @@ const profileNames = (options: { readonly store: ConfigStoreShape; readonly proj
     return [...new Set([...UserProfiles.reserved, ...home, ...project])].toSorted()
   })
 
-/**
- * One stored profile document, decoded as boot decodes it; its `name` must match the name it is stored under. A project
- * profile is shared with every collaborator, so it never carries accounts: those are references to one person's CLIs.
- */
-/**
- * The dotted paths of every `secret:ALIAS` reference a JSON value holds
- * (`config.plugins.builtin.models.config.accounts.0.key`). A profile committed in a project may hold none: the value
- * never appears in config, but the alias names a person's secret, and the file is shared.
- */
-const secretReferencesIn = (value: Schema.Json, at: string): ReadonlyArray<string> => {
-  if (typeof value === 'string') return value.startsWith('secret:') ? [at] : []
-  if (Array.isArray(value)) return value.flatMap((each, index) => secretReferencesIn(each, `${at}.${index}`))
-  if (value !== null && typeof value === 'object') return Object.entries(value).flatMap(([key, each]) => secretReferencesIn(each, `${at}.${key}`))
-  return []
+/** What a refused shared profile says at boot, by kind: the message names the setting it found. */
+const sharedProfileProblemText = (problem: SharedProfileProblem) => {
+  switch (problem.kind) {
+    case 'accounts':
+      return 'a profile committed in a project carries accounts'
+    case 'secret':
+      return `a profile committed in a project carries a secret reference at ${problem.path}`
+    case 'model':
+      return `a profile committed in a project chooses a model at ${problem.path}`
+    case 'machine-path':
+      return `a profile committed in a project names a machine path at ${problem.path} (${problem.value ?? ''})`
+  }
 }
 
+/** What a refused shared profile says next, by kind: the same-named home profile that may carry it instead. */
+const sharedProfileProblemHint = (problem: SharedProfileProblem, name: string) => {
+  const home = `<home>/profiles/${name}.json`
+  switch (problem.kind) {
+    case 'accounts':
+      return `A shared profile never carries accounts: move them to ${home}, which layers over this one, and keep the committed file to settings and plugin switches.`
+    case 'secret':
+      return `A shared profile never names a person's secrets: move that setting to ${home}, which layers over this one.`
+    case 'model':
+      return `A shared profile never chooses a person's models: move that setting to ${home}, which layers over this one.`
+    case 'machine-path':
+      return `A shared profile never names one machine's files: use a command name or a path inside the project, or move that setting to ${home}, which layers over this one.`
+  }
+}
+
+/**
+ * One stored profile document, decoded as boot decodes it; its `name` must match the name it is stored under. A project
+ * profile is shared with every collaborator, so it carries settings only, never a person's accounts, secrets, models or
+ * machine paths (`sharedProfileProblem`).
+ */
 const readProfile = (options: {
   readonly store: ConfigStoreShape
   readonly where: 'home' | 'project'
@@ -690,20 +709,10 @@ const readProfile = (options: {
         problem: `it is stored as ${options.name} but names itself ${decoded.name}`,
         hint: `Rename the file or set "name": "${options.name}".`,
       })
-    if (options.where === 'project' && (decoded.accounts?.length ?? 0) > 0)
-      return yield* invalidConfig({
-        file,
-        problem: 'a profile committed in a project carries accounts',
-        hint: `A shared profile never carries accounts: move them to <home>/profiles/${options.name}.json, which layers over this one, and keep the committed file to settings and plugin switches.`,
-      })
     if (options.where === 'project') {
-      const paths = secretReferencesIn(decoded.config ?? {}, 'config')
-      if (paths.length > 0)
-        return yield* invalidConfig({
-          file,
-          problem: `a profile committed in a project carries a secret reference at ${paths[0]}`,
-          hint: `A shared profile never names a person's secrets: move that setting to <home>/profiles/${options.name}.json, which layers over this one.`,
-        })
+      const problem = sharedProfileProblem({ document: decoded, project: options.project })
+      if (problem !== undefined)
+        return yield* invalidConfig({ file, problem: sharedProfileProblemText(problem), hint: sharedProfileProblemHint(problem, options.name) })
     }
     return Option.some({ document: decoded, file })
   })
