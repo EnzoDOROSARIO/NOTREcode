@@ -1,13 +1,13 @@
 import { type Kernel } from '@maocode/kernel'
 import { titleProcess } from '@maocode/host'
 import type { Runtime, Secrets } from '@maocode/runtime'
-import { Config, Deferred, Effect, Exit, Option, Path, Stream } from 'effect'
+import { Config, Deferred, Effect, Exit, Option, Path } from 'effect'
 import { commandTable } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { longLived } from '../long-lived.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
-import { type ReplOptions, replLoop } from '../repl-loop.ts'
+import { type ReplOptions, replLoop, superviseTriggers } from '../repl-loop.ts'
 import type { CliRequirements } from '../runtime.ts'
 import type { SharedRuntimeShape } from '../shared-runtime.ts'
 import { installationHome } from '../shared-server/setting.ts'
@@ -115,13 +115,7 @@ export const inProcessRepl = Effect.gen(function* () {
               yield* Effect.forkScoped(exposedManifest.follow(kernel))
               // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.
               const { TriggersRuntime } = yield* Effect.promise(() => import('@maocode/runtime'))
-              if (TriggersRuntime.supervise(bootedRuntime.config) && (yield* kernel.operations).some(operation => operation.id === 'triggers.run'))
-                yield* Effect.forkScoped(
-                  kernel.streamEncoded('triggers.run', {}).pipe(
-                    Stream.runDrain,
-                    Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; mao triggers run restarts it', cause)),
-                  ),
-                )
+              if (TriggersRuntime.supervise(bootedRuntime.config)) yield* Effect.forkScoped(superviseTriggers(kernel))
               const services = { kernel, runtime: bootedRuntime, project: bootedProject }
               yield* Deferred.succeed(booted, kernel)
               yield* Deferred.succeed(shared, { services, context })

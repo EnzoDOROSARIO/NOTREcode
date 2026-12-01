@@ -1,37 +1,21 @@
 import { Effect, Schema } from 'effect'
-import { type Caller, withCaller } from '../caller.ts'
+import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
+import { exposedManifest } from '../exposed/manifest.ts'
 import { readInput } from '../stdin.ts'
 import { closestIds } from './ops.ts'
 
 const JsonValue = Schema.fromJsonString(Schema.Json)
 
 /**
- * The catalog `tools.list` answers, as this command reads it: the ids it lists, and nothing else. `mao tool` asks the
- * registry by id (`invokeEncoded`) instead of importing the MCP plugin's operation, so a build without that plugin still
- * spells this command, and a runtime that answers another shape is named here rather than read as undefined.
+ * The operation ids `tools.list` lists: the one asked for, or every exposed id when `operations` is omitted. The contract
+ * is read by `../exposed/manifest.ts` (`listedToolIds`) instead of here: the call goes through the caller, so a `--remote`
+ * run asks the server, and `mao tool` stays a command rather than an MCP plugin module.
  */
-const ToolCatalog = Schema.Struct({ tools: Schema.Array(Schema.Struct({ operation: Schema.String })) })
-
-/** The operation ids `tools.list` lists: the one asked for, or every exposed id when `operations` is omitted. */
-const listedIds = (caller: Caller, operations?: ReadonlyArray<string>) =>
-  caller.invokeEncoded('tools.list', operations === undefined ? {} : { operations }).pipe(
-    Effect.flatMap(output =>
-      Schema.decodeUnknownEffect(ToolCatalog)(output).pipe(
-        Effect.mapError(() =>
-          cliErrors.failure(
-            'tools.list answered a shape this command does not know',
-            'Update the CLI so its contracts match the runtime, then retry.',
-            'invalid_value',
-          ),
-        ),
-      ),
-    ),
-    Effect.map(catalog => catalog.tools.map(tool => tool.operation)),
-  )
+const listedIds = exposedManifest.listedToolIds
 
 /**
  * The arguments of `mao tool`: one JSON object (or `-` for stdin), or httpie-style pairs generated from the tool's

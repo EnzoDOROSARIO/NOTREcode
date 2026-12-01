@@ -1,9 +1,11 @@
 /* oxlint-disable antislop/no-export-bag -- CLI entry points and the source-selection seam are independent boundaries. */
-import type { KernelShape } from '@maocode/kernel'
-import { SecretAlias, SecretProvider } from '@maocode/runtime-contracts/secret-backends'
+import type { KernelShape, OperationDef, UnaryKind } from '@maocode/kernel'
+import { accountsAdopt, accountsDetect, accountsList } from '@maocode/ai-accounts/contracts'
+import { configDiff, configImport } from '@maocode/config/contracts'
+import { SecretAlias, SecretProvider, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { Host } from '@maocode/host'
-import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Redacted, Schema, Stdio } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { cliErrors } from '../errors.ts'
@@ -44,9 +46,6 @@ const SetupSecret = Schema.Struct({
   replace: Schema.optionalKey(Schema.Literal(true)),
 })
 
-/** What `secrets.set` answers, and all the setup page ever learns about a stored key: no value, no file path. */
-const StoredSecret = Schema.Struct({ alias: Schema.String, reference: Schema.String, store: Schema.String })
-
 export const SetupApply = Schema.Struct({ planId: Schema.String })
 const SetupExchange = Schema.Struct({ bootstrap: Schema.NonEmptyString })
 const ProfileName = Schema.Struct({ name: Schema.String })
@@ -79,31 +78,21 @@ const SetupAccounts = Schema.Struct({
   settled: Schema.Boolean,
   accounts: Schema.Array(SetupAccount),
 })
-/** `POST accounts/adopt`: the id of one detected login, which is the CLI's kind (`claude`, `codex`, …). */
+/**
+ * The `secrets.set` input this command builds: the page's paste, field by field, so an absent alias or provider is
+ * absent from the call and its value is the redacted type the contract declares.
+ */
+type SecretsSetInput = {
+  value: (typeof secretsSet.input.Type)['value']
+  alias?: typeof SecretAlias.Type
+  for?: typeof SecretProvider.Type
+  replace?: true
+}
+
+/** What `POST accounts/adopt`: the id of one detected login, which is the CLI's kind (`claude`, `codex`, …). */
 const SetupAdopt = Schema.Struct({ id: Schema.NonEmptyString.check(Schema.isMaxLength(40)) })
 /** What adopting answered: the account ids created, and why a login was passed over. */
 const SetupAdopted = Schema.Struct({ adopted: Schema.Array(Schema.String), skipped: Schema.Array(Schema.String) })
-
-/** A detected login, as `accounts.detect` answers it: this is read by the bridge only, so it may carry the paths. */
-const DetectionAnswer = Schema.Struct({
-  logins: Schema.Array(
-    Schema.Struct({ kind: Schema.String, profileDir: Schema.String, adoptable: Schema.Boolean, account: Schema.NullOr(Schema.String), hint: Schema.String }),
-  ),
-  pending: Schema.Int,
-  settled: Schema.Boolean,
-})
-/** One `accounts.list` row: the account it names, with the fields the setup page shows and no path. */
-const AccountsAnswer = Schema.Array(
-  Schema.Struct({
-    account: Schema.Struct({ id: Schema.String, kind: Schema.String, displayName: Schema.String, enabled: Schema.Boolean }),
-    auth: Schema.NullOr(Schema.Struct({ state: Schema.String })),
-  }),
-)
-/** What `accounts.adopt` answers: the accounts it created, and the logins it passed over with its reason. */
-const AdoptAnswer = Schema.Struct({
-  adopted: Schema.Array(Schema.Struct({ id: Schema.String })),
-  skipped: Schema.Array(Schema.Struct({ profileDir: Schema.String, reason: Schema.String })),
-})
 
 /**
  * A path in a hint, replaced: `/home/me/.claude`, `C:\\Users\\me\\.claude`. A detected login's hint names where its
@@ -142,11 +131,17 @@ const setupApi = (options: {
   readonly plans: Map<string, Plan>
   readonly finish: Deferred.Deferred<void>
 }) => {
-  const call = (operation: string, input: Schema.Json) => options.kernel.invokeEncoded(operation, input).pipe(Effect.mapError(cliErrors.renderError))
+  /** One operation called by its contract: the kernel decodes the input, the page reads the operation's output type, and
+   * its typed error is rendered into the failure the routes already answer (`cliErrors.renderError`). */
+  const call = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I) =>
+    options.kernel.invoke(operation, input).pipe(Effect.mapError(cliErrors.renderError))
+  /** The profile operations have no `./profile-contracts` subpath in `@maocode/config` yet, so these stay calls by id;
+   * the seam to add is one export entry in that package. */
+  const byId = (operationId: string, input: Schema.Json) => options.kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderError))
   const preview = (review: SetupReview) =>
     review.target === 'installation'
-      ? call('config.import', { document: review.document, mode: 'merge' })
-      : call('profiles.import', { document: review.document, place: 'home' })
+      ? call(configImport, { document: review.document, mode: 'merge' })
+      : byId('profiles.import', { document: review.document, place: 'home' })
   const refusal = (blocked: SetupRefusal) => refused(blocked.status, blocked.error, blocked.hint)
   return (request: HttpServerRequest.HttpServerRequest) => {
     const route = routeOf(request.url)
@@ -165,8 +160,8 @@ const setupApi = (options: {
       })
     if (request.method === 'GET' && route === 'state')
       return Effect.gen(function* () {
-        const diff = yield* call('config.diff', {})
-        const profiles = yield* Effect.option(call('profiles.list', {}))
+        const diff = yield* call(configDiff, {})
+        const profiles = yield* Effect.option(byId('profiles.list', {}))
         return json(200, { diff, profiles: Option.getOrNull(profiles) })
       })
     if (request.method === 'POST' && route === 'review')
@@ -194,19 +189,16 @@ const setupApi = (options: {
         options.plans.delete(input.planId)
         const applied =
           plan.review.target === 'installation'
-            ? yield* call('config.import', { document: plan.review.document, mode: 'merge', apply: true, confirm: true })
-            : yield* call('profiles.import', { document: plan.review.document, place: 'home', apply: true, confirm: true })
+            ? yield* call(configImport, { document: plan.review.document, mode: 'merge', apply: true, confirm: true })
+            : yield* byId('profiles.import', { document: plan.review.document, place: 'home', apply: true, confirm: true })
         const name = Schema.decodeUnknownOption(ProfileName)(plan.review.document)
         const used =
-          plan.review.target === 'profile' && plan.review.use === true && Option.isSome(name) ? yield* call('profiles.use', { name: name.value.name }) : null
+          plan.review.target === 'profile' && plan.review.use === true && Option.isSome(name) ? yield* byId('profiles.use', { name: name.value.name }) : null
         return json(200, { applied, used })
       })
     if (request.method === 'GET' && route === 'accounts')
       return Effect.gen(function* () {
-        const [detection, listed] = yield* Effect.all([
-          Effect.flatMap(call('accounts.detect', {}), Schema.decodeUnknownEffect(DetectionAnswer)),
-          Effect.flatMap(call('accounts.list', {}), Schema.decodeUnknownEffect(AccountsAnswer)),
-        ])
+        const [detection, listed] = yield* Effect.all([call(accountsDetect, {}), call(accountsList, {})])
         const answer: typeof SetupAccounts.Type = {
           logins: detection.logins.map(login => ({
             kind: login.kind,
@@ -229,7 +221,7 @@ const setupApi = (options: {
     if (request.method === 'POST' && route === 'accounts/adopt')
       return Effect.gen(function* () {
         const input = yield* Effect.flatMap(request.json, Schema.decodeUnknownEffect(SetupAdopt))
-        const detection = yield* Effect.flatMap(call('accounts.detect', {}), Schema.decodeUnknownEffect(DetectionAnswer))
+        const detection = yield* call(accountsDetect, {})
         const login = detection.logins.find(each => each.kind === input.id)
         // The row comes from a detection this page read: an id no detection named is a stale page, not a provider.
         if (login === undefined)
@@ -240,7 +232,8 @@ const setupApi = (options: {
           )
         if (!login.adoptable) return refused(422, withoutPaths(login.hint), 'Install the official CLI and sign in once, then reload this page.')
         if (login.account !== null) return refused(409, `${input.id} is already adopted as ${login.account}`, 'Nothing to do: reload the page and continue.')
-        const adopted = yield* Effect.flatMap(call('accounts.adopt', { kinds: [input.id] }), Schema.decodeUnknownEffect(AdoptAnswer))
+        // The kind comes from the login the detection named, which is the one account kind the contract accepts.
+        const adopted = yield* call(accountsAdopt, { kinds: [login.kind] })
         const answer: typeof SetupAdopted.Type = {
           adopted: adopted.adopted.map(each => each.id),
           skipped: adopted.skipped.map(each => withoutPaths(each.reason)),
@@ -261,13 +254,13 @@ const setupApi = (options: {
       return Effect.gen(function* () {
         const input = yield* Effect.flatMap(request.json, Schema.decodeUnknownEffect(SetupSecret))
         // Built field by field: an absent alias or provider is absent from the input, never undefined in it.
-        const secret: Array<readonly [string, string | boolean]> = [['value', input.value]]
-        if (input.alias !== undefined) secret.push(['alias', input.alias])
-        if (input.for !== undefined) secret.push(['for', input.for])
-        if (input.replace === true) secret.push(['replace', true])
-        const stored = yield* Effect.flatMap(call('secrets.set', Object.fromEntries(secret)), Schema.decodeUnknownEffect(StoredSecret))
+        const asked: SecretsSetInput = { value: Redacted.make(input.value) }
+        if (input.alias !== undefined) asked.alias = input.alias
+        if (input.for !== undefined) asked.for = input.for
+        if (input.replace === true) asked.replace = true
+        const stored = yield* call(secretsSet, asked)
         // The answer names the reference a config value uses, the store and the alias: never the value, never its location.
-        return json(200, stored)
+        return json(200, { alias: stored.alias, reference: stored.reference, store: stored.store })
       }).pipe(
         Effect.catchTag('CliFailure', error => Effect.succeed(refused(422, error.message, error.hint))),
         // A malformed body or a defect must not reach the request logger: the cause can quote what the person pasted.

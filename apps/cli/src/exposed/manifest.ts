@@ -2,6 +2,7 @@ import type { KernelShape, PlanExplanation } from '@maocode/kernel'
 import { CliNaming } from '@maocode/runtime-contracts/cli-naming'
 import { RenderSpec } from '@maocode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import type { Caller } from '../caller.ts'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
 
 /**
@@ -120,7 +121,6 @@ const read = (file: string) =>
     return yield* Schema.decodeUnknownEffect(ManifestJson)(text)
   }).pipe(Effect.option)
 
-const PluginKinds = Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.Literals(['builtin', 'installed', 'hot']) }))
 type Origin = { readonly plugin: string; readonly kind: 'builtin' | 'installed' | 'hot' }
 
 const pluginOf = (contribution: string) => contribution.slice(0, contribution.lastIndexOf('/'))
@@ -137,11 +137,9 @@ const originsOf = (options: {
   readonly explained: ReadonlyMap<string, PlanExplanation>
 }) =>
   Effect.gen(function* () {
-    const kinds = new Map(
-      (yield* options.kernel.invokeEncoded('plugins.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(PluginKinds)))).map(
-        plugin => [plugin.id, plugin.kind] as const,
-      ),
-    )
+    // Lazily: `--help` and completion read a cached manifest and must not load the plugin manager's contract.
+    const { pluginsList } = yield* Effect.promise(() => import('@maocode/plugin-manager/contracts'))
+    const kinds = new Map((yield* options.kernel.invoke(pluginsList, {})).map(plugin => [plugin.id, plugin.kind] as const))
     const origins = new Map<string, Origin>()
     for (const id of options.operations) {
       const plan = options.explained.get(id)
@@ -202,6 +200,19 @@ const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned:
         return [...new Set([...entries, ...alwaysBooted])].sort()
       },
     }
+  })
+
+/**
+ * The operation ids `tools.list` answers for `operations` (or every exposed id when it is omitted), read through a caller
+ * so a `--remote` run asks the server. It lives here because this module is the CLI's reader of that catalog, and because
+ * a command module that imports one plugin's operations belongs in that plugin (`tooling/plugin-boundaries`): `mao tool`
+ * stays a command and still reads the contract.
+ */
+const listedToolIds = (caller: Caller, operations?: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { toolsList } = yield* Effect.promise(() => import('@maocode/mcp/contracts'))
+    const catalog = yield* caller.invoke(toolsList, operations === undefined ? {} : { operations })
+    return catalog.tools.map(tool => tool.operation)
   })
 
 /** `tools.list` in this kernel, written as the manifest for the signature computed now. */
@@ -376,4 +387,4 @@ const follow = (kernel: KernelShape) =>
     ),
   )
 
-export const exposedManifest = { load, write, refresh, follow, inspect, offOwnerOf, pluginState, configNamesPlugins }
+export const exposedManifest = { load, write, refresh, follow, inspect, listedToolIds, offOwnerOf, pluginState, configNamesPlugins }
