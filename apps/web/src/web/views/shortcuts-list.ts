@@ -38,6 +38,8 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
     title: 'Composer',
     shortcuts: [
       { keys: ['Enter'], action: 'Send the message, or steer the running turn', commands: ['page.composer.send'] },
+      // The composer answers `/` itself, and only on an empty draft: typed mid-sentence it stays a slash.
+      { keys: ['/'], action: 'Open the command list from an empty composer', commands: ['page.palette.open'] },
       { keys: ['Shift', 'Enter'], action: 'Start a new line', commands: [] },
       // Interrupting is one command and sending the queued text is the next: the key runs both, in this order.
       { keys: ['Mod', 'Enter'], action: 'Interrupt the running turn and send now', commands: ['page.run.interrupt', 'page.composer.send'] },
