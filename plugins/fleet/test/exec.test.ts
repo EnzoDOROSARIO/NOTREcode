@@ -345,4 +345,59 @@ describe('fleet.exec', () => {
       ),
     deadline,
   )
+
+  // 15 s: a real worker over a loopback WebSocket plus real `node` processes.
+  it.live(
+    'setup runs once in the snapshot before the program, and a failing setup fails the stream before the program starts',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          // Empty on purpose: a snapshot carries no `node_modules`, which is what a setup program installs.
+          const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-setup-workspace-' })
+          const install = "const fs = require('fs'); fs.mkdirSync('node_modules', { recursive: true }); fs.writeFileSync('node_modules/.ready', 'ok')"
+          const collected = Array.from(
+            yield* Stream.runCollect(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                workspace,
+                setup: [process.execPath, '-e', install],
+                binary: process.execPath,
+                args: ['-e', "console.log(require('fs').readFileSync('node_modules/.ready','utf8'))"],
+                timeoutMs: 10_000,
+              }),
+            ),
+          )
+          const stdout = collected.flatMap(event => (event._tag === 'Stdout' ? [event.text] : [])).join('')
+          assert.strictEqual(stdout.trim(), 'ok', 'the program reads what the setup wrote in the same snapshot')
+          assert.deepStrictEqual(collected.at(-1), { _tag: 'Exited', exitCode: 0, signal: null, timedOut: false, ranOn: 'worker-1' })
+          // Dependencies installed on the worker are not edits: `node_modules` is never sent back to this workspace.
+          assert.isFalse(yield* fs.exists(path.join(workspace, 'node_modules')), 'the dependencies installed on the worker stay there')
+
+          const seen = yield* Ref.make<ReadonlyArray<FleetExecEvent>>([])
+          const failure = yield* Effect.flip(
+            Stream.runCollect(
+              cluster.kernel
+                .stream(fleetExec, {
+                  workerId: 'worker-1',
+                  workspace,
+                  setup: [process.execPath, '-e', 'process.exit(3)'],
+                  binary: process.execPath,
+                  args: ['-e', "console.log('program-started')"],
+                  timeoutMs: 10_000,
+                })
+                .pipe(Stream.tap(event => Ref.update(seen, current => [...current, event]))),
+            ),
+          )
+          assert.strictEqual(failure._tag, 'FleetFailure')
+          const message = failure._tag === 'FleetFailure' ? failure.message : ''
+          assert.include(message, 'setup')
+          assert.include(message, 'exited 3')
+          assert.deepStrictEqual(yield* Ref.get(seen), [], 'the program never started, so no output arrived')
+        }),
+      ),
+    deadline,
+  )
 })

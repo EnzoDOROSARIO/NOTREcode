@@ -33,6 +33,10 @@ const adapters = [
   "plugins/dsh-compat/test/policy-linux.system.test.ts: require('fs",
   // The worker's `-e` program counts the entries of the workspace it runs in: `require("fs")` is the child's import.
   'plugins/fleet/test/exec.test.ts: require("fs',
+  // The setup test's two `-e` programs write and read `node_modules/.ready` in the snapshot, because an installed
+  // dependency is what a setup program exists to produce; `require('fs')` is the child's import, not this file's.
+  "plugins/fleet/test/exec.test.ts: require('fs",
+  "plugins/fleet/test/exec.test.ts: require('fs",
   // The forge PoCs measure the runtime itself, in hand-run scripts with no Effect runtime in the process: GNU time and
   // `/proc` for the paired benchmark, the V8 snapshot API for the snapshot builder, and a CJS script it emits, which
   // reaches its built-ins through `require` (those strings are the emitted program, not this file's own imports).

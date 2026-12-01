@@ -152,6 +152,14 @@ describe('vibe --output streaming', () => {
     assert.include(vibeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: true, model: null, exportDir: null }), '--auto-approve')
   })
 
+  it('trusts the directory it runs in (--trust) only when the turn says its own trust list cannot know it', () => {
+    // A remote turn runs in a worker run directory, which no trust list on that machine names: without --trust Vibe
+    // ignores the project's AGENTS.md there. A local turn keeps the user's own trust decision.
+    assert.include(vibeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: null, exportDir: null, trustWorkspace: true }), '--trust')
+    assert.notInclude(vibeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: null, exportDir: null }), '--trust')
+    assert.notInclude(vibeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: null, exportDir: null, trustWorkspace: false }), '--trust')
+  })
+
   it('reads the session, the usage and the cost the stream cannot carry from export.json', () => {
     assert.deepStrictEqual(
       vibeProtocol.report?.read({
