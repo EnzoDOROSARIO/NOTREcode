@@ -1483,7 +1483,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
               .attr('id', 'thread-select')
               .attr('aria-pressed', model.selecting ? 'true' : 'false')
               .class(classes(buttonClasses.ghost, styles.newThread))
-              .children(model.selecting ? 'Done selecting' : 'Select threads'),
+              .children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), model.selecting ? 'Done selecting' : 'Select threads'),
           ]
 
     /** The bar the mode adds: how many rows the batch holds, and the one button that runs it. */
