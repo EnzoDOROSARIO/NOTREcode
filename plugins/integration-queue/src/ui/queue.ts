@@ -106,6 +106,8 @@ const QueueModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** Whether `integrations.list` has answered at least once: until it does, the panel knows nothing about the queue. */
+  loaded: Schema.Boolean,
 })
 
 type QueueModel = typeof QueueModel.Type
@@ -248,9 +250,9 @@ const groupView = QueueDef.fragment((h, model: QueueModel, target: string, entri
 )
 
 export const QueueNoDeps = QueueDef.make({
-  init: $ => $.set({ entries: [], confirming: '', notice: '', error: '', busy: false }).run(LoadQueue.make()),
+  init: $ => $.set({ entries: [], confirming: '', notice: '', error: '', busy: true, loaded: false }).run(LoadQueue.make()),
   update: {
-    Loaded: ($, { entries }) => $.evolve({ entries: [...entries], busy: false, error: '' }),
+    Loaded: ($, { entries }) => $.evolve({ entries: [...entries], busy: false, error: '', loaded: true }),
     // The watch re-sends an entry on every change: the row moves in place instead of a reload losing the scroll.
     Watched: ($, { entry }) => {
       const known = $.model.entries.some(row => row.id === entry.id)
@@ -287,24 +289,22 @@ export const QueueNoDeps = QueueDef.make({
       .attr('aria-busy', String(model.busy))
       .class(settingsPanel)
       .children(
-        h.p
-          .class(settingsNote)
-          .children(
-            'Landing, one entry at a time per target: `mao integrations enqueue <thread>` (or the integration tool) queues a thread, and the queue rebases it, runs the project checks and lands it.',
-          ),
         model.error === '' ? h.p.attr('id', 'queue-error') : h.p.attr('id', 'queue-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === ''
           ? []
           : h.p.attr('id', 'queue-notice').attr('data-queue-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
         model.entries.length === 0
-          ? // A failed read knows nothing about the queue: the alert says why, and no empty state claims there is none.
-            model.error === ''
-            ? h.p
-                .attr('id', 'queue-empty')
-                .attr('data-queue-empty', '')
-                .class(settingsNote)
-                .children('Nothing queued: `mao integrations enqueue <thread>` adds a thread, and its entry lists here as it lands.')
-            : []
+          ? model.error !== ''
+            ? // A failed read knows nothing about the queue: the alert says why, and no slot claims there is none.
+              []
+            : // Before the first answer, the panel says it is reading; only a read that came back empty says "Nothing queued".
+              model.loaded
+              ? h.p
+                  .attr('id', 'queue-empty')
+                  .attr('data-queue-empty', '')
+                  .class(settingsNote)
+                  .children('Nothing queued: `mao integrations enqueue <thread>` adds a thread, and its entry lists here as it lands.')
+              : h.p.attr('id', 'queue-reading').attr('role', 'status').class(settingsNote).children('Reading the landing queue…')
           : h.div
               .attr('id', 'queue-groups')
               .class(styles.group)
