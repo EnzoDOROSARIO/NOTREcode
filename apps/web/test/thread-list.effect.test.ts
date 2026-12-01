@@ -7,6 +7,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { shellChannel } from '../src/web/effect-ui/shell-channel.ts'
+import { iconMasks } from '../src/web/icons.ts'
 import {
   ArchiveSelected,
   ExpireToast,
@@ -297,6 +298,20 @@ describe('the thread list archives a selection', () => {
       s.click(pick('b')).click(Locator.attr('id', 'thread-select'))
       s.expect(Locator.attr('id', 'thread-select')).toHaveAttribute('aria-pressed', 'false')
       s.expect(count).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: the Select threads toggle draws its icon like New thread, and keeps its label', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      const toggle = Locator.attr('id', 'thread-select')
+      const icon = Locator.inside(toggle, Locator.tag('span'))
+      // The icon is decoration beside the label, so the button keeps its name and the mask carries no text.
+      s.expect(icon).toHaveCount(1)
+      s.expect(icon).toHaveAttribute('aria-hidden', 'true')
+      s.expect(icon).toHaveAttribute('class', iconMasks.check)
+      s.expect(toggle).toHaveText('Select threads')
+      s.click(toggle).expect(toggle).toHaveText('Done selecting')
     }),
   )
 
