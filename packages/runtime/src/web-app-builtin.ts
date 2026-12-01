@@ -68,12 +68,9 @@ export const webAppBuiltin = (): BuiltinPlugin =>
               resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value),
             })
             const contributed = yield* plugin.setup
-            const assets = assetsSource.loadWebAssets.pipe(
-              Effect.provideService(FileSystem.FileSystem, fs),
-              Effect.provideService(Path.Path, path),
-              // A malformed embedded map is a build defect (the route's own answer for an absent build is the 503 page).
-              Effect.orDie,
-            )
+            // One read for the whole server: the loader closes over the file system it is built in, and a build it cannot
+            // read answers 500 with the rebuild the route names (an absent build stays the 503 page).
+            const assets = yield* assetsSource.loadWebAssets.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
             // A plugin frame is served from its own route, through the same `ui.module` reader every plugin UI file uses,
             // so the built bundle's embedded folders answer too; only a missing file becomes a 404. The reader takes the
             // kernel the server hands the page factory, the same way every transport call does.

@@ -1,4 +1,3 @@
-import { makeRedactor, type Redactor } from '@maocode/federation/redaction'
 import type { Thread } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
 import type { TeamFeedProblem, TeamVisibilityLevel } from './contracts.ts'
@@ -19,17 +18,10 @@ import { Visibility, type VisibilityRow } from './visibility.ts'
 export type Redact = (text: string) => string
 
 /**
- * The default redactor, built once on first use: `makeRedactor` reads the home path and the named environment values when
- * it is made, so it never runs per row and a title costs one pass over the compiled rules. `Feed.rows` is the pure
- * projection both `team.feed` and `team.peer.feed` build their rows with, so the redactor it falls back to is made here
- * rather than injected by the plugin.
+ * The redactor a caller hands `Feed.rows` comes from its own plugin setup (`makeRedactor` reads the home path and the named
+ * environment values when it is made), so a row costs one pass over the compiled rules and two kernels in one process keep
+ * their own homes. Nothing is cached here: the projection stays pure, and the rules belong to whoever serves it.
  */
-let peerRedactor: Redactor | undefined
-const redactTitle: Redact = text => {
-  // oxlint-disable-next-line effect-antislop/no-domain-effect-run
-  peerRedactor ??= Effect.runSync(makeRedactor(undefined))
-  return peerRedactor.text(text).text
-}
 
 /** How many teammates one feed asks at once: a wedged member costs one slot, never the whole feed. */
 export const feedConcurrency = 4
@@ -119,15 +111,15 @@ export class Feed {
     readonly runs?: ReadonlyMap<string, FeedRun> | undefined
     /** Who watches each thread on this installation, from `presence.list`; absent when it is not served. */
     readonly attendance?: ReadonlyMap<string, FeedAttendance> | undefined
-    /** The redactor titles go through: an installation's own rules, or federation's defaults when omitted. */
-    readonly redact?: Redact | undefined
+    /** The redactor titles go through: the rules of the installation serving this row. */
+    readonly redact: Redact
   }): ReadonlyArray<FeedRow> =>
     options.visible.map(({ thread, resource, level }) => {
       const attendance = options.attendance?.get(thread.id) ?? nobodyWatching
       return {
         team: options.team,
         thread: resource,
-        title: (options.redact ?? redactTitle)(thread.title),
+        title: options.redact(thread.title),
         project: options.repoKey,
         owner: options.owner,
         level,

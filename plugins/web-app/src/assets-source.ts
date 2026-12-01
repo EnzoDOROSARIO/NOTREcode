@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path, Result, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, type PlatformError, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { embeddedAssets } from './embedded-assets.ts'
 
@@ -8,7 +8,9 @@ import { embeddedAssets } from './embedded-assets.ts'
  * `apps/cli/build.ts`), then `apps/web/dist` read from disk. A source checkout has no embedded map; a built binary has no
  * dist. Neither means the UI was never built, and the route answers 503 with the command.
  *
- * Loaded once per process: the files never change under a running server, and a request must not read the disk twice.
+ * `loadWebAssets` is the loader, not the read: it hands out an effect that reads the build once, so the server creates one
+ * in its setup and the route resolves it per request — a request never reads the disk twice, and two servers in one
+ * process never share a read.
  */
 
 export interface WebAsset {
@@ -19,12 +21,13 @@ export interface WebAsset {
 export type WebAssets = ReadonlyMap<string, WebAsset>
 
 /** A static file that cannot be served as itself: the build produced it wrong, so rebuilding is the recovery. */
-class WebAssetsFailure extends Schema.TaggedError<WebAssetsFailure>()('WebAssetsFailure', {
+export class WebAssetsFailure extends Schema.TaggedError<WebAssetsFailure>()('WebAssetsFailure', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
 
-const corruptAsset = (message: string) =>
+/** The one failure of a broken build, named where it happens so both directions of the compression share its hint. */
+export const corruptAsset = (message: string) =>
   new WebAssetsFailure({ message, hint: 'Rebuild the UI with node apps/web/src/build.ts (a binary: node apps/cli/build.ts), then restart.' })
 
 /** The route's paths, never the module's own: absolute, no `.` or `..` segment. */
@@ -33,10 +36,12 @@ const normalizePath = (path: string): string => {
   return trimmed.replace(/\/\.\//gu, '/')
 }
 
-const gzip = (bytes: Uint8Array) =>
-  Effect.promise(() => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
-    Effect.map(buffer => new Uint8Array(buffer)),
-  )
+/** A stream that rejects instead of throwing: a corrupt asset is the build's failure, never a defect of the server. */
+const gzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, WebAssetsFailure> =>
+  Effect.tryPromise({
+    try: () => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(),
+    catch: cause => corruptAsset(`the built file ${path} could not be compressed: ${String(cause)}`),
+  }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
 
 /** Either alphabet, so a producer that emits base64 or base64url still decodes. */
 const decodeEmbedded = (assets: Record<string, string>): Effect.Effect<WebAssets, WebAssetsFailure> =>
@@ -51,13 +56,15 @@ const decodeEmbedded = (assets: Record<string, string>): Effect.Effect<WebAssets
   })
 
 /** Every regular file under `directory`, keyed by its `/`-prefixed path; `None` when the directory does not exist. */
-export const loadAssetsFrom = (directory: string): Effect.Effect<Option.Option<WebAssets>, unknown, FileSystem.FileSystem | Path.Path> =>
+export const loadAssetsFrom = (
+  directory: string,
+): Effect.Effect<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     if (!(yield* fs.exists(directory))) return Option.none()
     const map = new Map<string, WebAsset>()
-    const walk = (relative: string): Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path> =>
+    const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
       Effect.gen(function* () {
         const entries = yield* fs.readDirectory(path.join(directory, relative))
         for (const entry of entries) {
@@ -65,22 +72,29 @@ export const loadAssetsFrom = (directory: string): Effect.Effect<Option.Option<W
           const absolute = path.join(directory, child)
           const info = yield* fs.stat(absolute)
           if (info.type === 'Directory') yield* walk(child)
-          else map.set(`/${child}`, { gz: yield* gzip(yield* fs.readFile(absolute)) })
+          else map.set(`/${child}`, { gz: yield* gzip(`/${child}`, yield* fs.readFile(absolute)) })
         }
       })
     yield* walk('')
     return Option.some(map)
   })
 
-const load = Effect.gen(function* () {
+const read = Effect.gen(function* () {
   if (embeddedAssets !== null) return Option.some(yield* decodeEmbedded(embeddedAssets))
   const path = yield* Path.Path
-  return yield* loadAssetsFrom(yield* path.fromFileUrl(new URL('../../../apps/web/dist', import.meta.url)))
+  // This module's own URL is always a file URL: a platform that says otherwise is a porting defect, not a broken build.
+  const directory = yield* path.fromFileUrl(new URL('../../../apps/web/dist', import.meta.url)).pipe(Effect.orDie)
+  return yield* loadAssetsFrom(directory)
 })
 
-let cached: Option.Option<WebAssets> | undefined
-
-/** The UI's assets, read once per process: the embedded map in a binary, else a source checkout's `apps/web/dist`. */
-export const loadWebAssets: Effect.Effect<Option.Option<WebAssets>, unknown, FileSystem.FileSystem | Path.Path> = Effect.suspend(() =>
-  cached === undefined ? load.pipe(Effect.tap(assets => Effect.sync(() => (cached = assets)))) : Effect.succeed(cached),
-)
+/**
+ * The UI's assets, read once: the loader the server creates in its setup and the route resolves per request, so the first
+ * request reads the build and the rest share it. Nothing is module-level, so two servers in one process read their own,
+ * and the file system it reads with is the one it was built in. `None` is a build that was never made, which the route
+ * answers 503 for; a map it cannot read is a `WebAssetsFailure` naming the rebuild.
+ */
+export const loadWebAssets: Effect.Effect<
+  Effect.Effect<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure>,
+  never,
+  FileSystem.FileSystem | Path.Path
+> = Effect.flatMap(Effect.context<FileSystem.FileSystem | Path.Path>(), context => Effect.cached(Effect.provideContext(read, context)))

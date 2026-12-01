@@ -33,14 +33,16 @@ const ProbeResult = Schema.Union([
 
 /**
  * The probe runs in its own process, from a copy outside the repo, so nothing it sees lives in a checkout: `loadWebAssets`
- * must answer from the map the plugin inlined, and the embedded branch resolves before it asks for `FileSystem`/`Path`, so
- * no platform layer is provided.
+ * must answer from the map the plugin inlined. The loader is built with the platform it reads with, and this bundle has
+ * no real one to give it: a noop stand-in is enough, because the embedded map answers before any file is asked for.
  */
-const probeSource = (module: string): string => `import { Effect } from 'effect'
+const probeSource = (module: string): string => `import { Effect, FileSystem, Path } from 'effect'
 import { loadWebAssets } from ${JSON.stringify(module)}
 
 const program = Effect.gen(function* () {
-  const assets = yield* loadWebAssets
+  // The loader reads with the platform it is built in; the map a binary carries answers before any file is asked for.
+  const load = yield* loadWebAssets.pipe(Effect.provide(FileSystem.layerNoop({})), Effect.provide(Path.layer))
+  const assets = yield* load
   if (assets._tag === 'None') return { kind: 'none' }
   const entries = [...assets.value.entries()].toSorted(([left], [right]) => (left < right ? -1 : 1))
   const index = assets.value.get('/index.html')

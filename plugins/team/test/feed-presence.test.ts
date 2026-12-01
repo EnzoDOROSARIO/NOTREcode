@@ -109,18 +109,21 @@ describe('team feed presence', () => {
       importedFrom: null,
     } as const
     const visible = [{ thread, resource: 'mao://o/thread/t1', level: 'team' } as const]
+    // What presence counts, not what the redactor does: the title goes through unchanged here.
+    const redact = (text: string) => text
     const withCount = Feed.rows({
       team: 'mao://o/team/1',
       repoKey: 'github.com/acme/app',
       owner: 'alice',
       visible,
       attendance: new Map([['t1', { watchers: 2, attended: true }]]),
+      redact,
     })
     assert.deepStrictEqual(
       withCount.map(row => [row.watchers, row.attended]),
       [[2, true]],
     )
-    const withoutCount = Feed.rows({ team: 'mao://o/team/1', repoKey: 'github.com/acme/app', owner: 'alice', visible })
+    const withoutCount = Feed.rows({ team: 'mao://o/team/1', repoKey: 'github.com/acme/app', owner: 'alice', visible, redact })
     assert.deepStrictEqual(
       withoutCount.map(row => [row.watchers, row.attended]),
       [[0, false]],

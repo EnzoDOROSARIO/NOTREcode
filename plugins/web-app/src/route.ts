@@ -1,7 +1,7 @@
-import { CurrentInvocation, type Invocation, type KernelShape } from '@maocode/kernel'
-import { Effect, Option, Schema } from 'effect'
-import { HttpServerRequest, HttpServerResponse } from 'effect/http'
-import type { WebAsset, WebAssets } from './assets-source.ts'
+import { CurrentInvocation, type Invocation, type InvokeError, type KernelShape } from '@maocode/kernel'
+import { Effect, Option, type PlatformError, Schema } from 'effect'
+import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { corruptAsset, type WebAsset, type WebAssets, type WebAssetsFailure } from './assets-source.ts'
 import { webRedeem, webRequestAccess, webRequestStatus } from './contracts.ts'
 
 /**
@@ -13,8 +13,8 @@ import { webRedeem, webRequestAccess, webRequestStatus } from './contracts.ts'
 
 export interface WebAppRouteOptions {
   readonly kernel: KernelShape
-  /** The UI's assets, resolved once at boot (`loadWebAssets`), so a request never reads the disk. */
-  readonly assets: Effect.Effect<Option.Option<WebAssets>>
+  /** The UI's assets, resolved from the loader the server built in its setup (`cachedWebAssets`), never read per request. */
+  readonly assets: Effect.Effect<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure>
   /**
    * Reads one plugin UI file for a frame route, through `ui.module` (the server's own embedded plugin folders); `null`
    * when the file is not served, so a missing frame is a 404 instead of a 500.
@@ -120,10 +120,12 @@ const servePathOf = (request: HttpServerRequest.HttpServerRequest): string | nul
 
 const acceptsGzip = (request: HttpServerRequest.HttpServerRequest): boolean => (request.headers['accept-encoding'] ?? '').includes('gzip')
 
-const gunzip = (bytes: Uint8Array) =>
-  Effect.promise(() => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).pipe(
-    Effect.map(buffer => new Uint8Array(buffer)),
-  )
+/** A stream that rejects instead of throwing: a corrupt asset is the build's failure, never a defect of the server. */
+const gunzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, WebAssetsFailure> =>
+  Effect.tryPromise({
+    try: () => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
+    catch: cause => corruptAsset(`the built file ${path} is not gzip: ${String(cause)}`),
+  }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
 
 interface Answer {
   readonly status: number
@@ -176,7 +178,18 @@ const serveFrame = (
       contentType: file.contentType,
       headers: frameSecurityHeaders,
     })
-  })
+  }).pipe(
+    // The reader is the kernel's (`ui.module`, its own error channel): a file it cannot answer for is that frame's 500,
+    // and the request still gets an answer that names the plugin.
+    Effect.catch(error =>
+      Effect.succeed(
+        json(500, {
+          error: `the UI file ui/${frame.file} of ${frame.plugin} could not be read: ${String(error)}`,
+          hint: `Open / for the page. If this is your plugin, check that its ui/${frame.file} is in the build, then restart.`,
+        }),
+      ),
+    ),
+  )
 
 /** The served page carries the marker the app reads instead of the Vite dev meta tags. */
 const markServed = (html: string): string => {
@@ -186,7 +199,7 @@ const markServed = (html: string): string => {
 
 const serveIndex = (request: HttpServerRequest.HttpServerRequest, asset: WebAsset) =>
   Effect.gen(function* () {
-    const html = markServed(new TextDecoder().decode(yield* gunzip(asset.gz)))
+    const html = markServed(new TextDecoder().decode(yield* gunzip('/index.html', asset.gz)))
     return respond(request, {
       status: 200,
       body: new TextEncoder().encode(html),
@@ -198,7 +211,7 @@ const serveIndex = (request: HttpServerRequest.HttpServerRequest, asset: WebAsse
 const serveAsset = (request: HttpServerRequest.HttpServerRequest, path: string, asset: WebAsset) =>
   Effect.gen(function* () {
     const gzipped = acceptsGzip(request)
-    const body = gzipped ? asset.gz : yield* gunzip(asset.gz)
+    const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
     // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever.
     const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
     const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl }
@@ -322,7 +335,9 @@ const pollAccess = (options: { readonly kernel: KernelShape }) =>
     )
   })
 
-const postRoute = (options: { readonly kernel: KernelShape }) =>
+const postRoute = (options: {
+  readonly kernel: KernelShape
+}): Effect.Effect<HttpServerResponse.HttpServerResponse, HttpServerError.HttpServerError | InvokeError, HttpServerRequest.HttpServerRequest> =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const [path = '/'] = request.url.split('?')
@@ -335,7 +350,13 @@ const postRoute = (options: { readonly kernel: KernelShape }) =>
     })
   })
 
-const serve = (options: WebAppRouteOptions) =>
+const serve = (
+  options: WebAppRouteOptions,
+): Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  HttpServerError.HttpServerError | InvokeError | PlatformError.PlatformError | WebAssetsFailure,
+  HttpServerRequest.HttpServerRequest
+> =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     if (request.method === 'POST') return yield* postRoute(options)
@@ -363,5 +384,16 @@ const serve = (options: WebAppRouteOptions) =>
     return notFound()
   })
 
-export const webAppRoute = (options: WebAppRouteOptions): Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest> =>
-  serve(options).pipe(Effect.withSpan('web app serve'))
+export const webAppRoute = (
+  options: WebAppRouteOptions,
+): Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  HttpServerError.HttpServerError | InvokeError | PlatformError.PlatformError,
+  HttpServerRequest.HttpServerRequest
+> =>
+  serve(options).pipe(
+    // A file the build wrote wrong is the person's to fix, and the message names how: rebuilding is one command, not a
+    // broken page or a crashed request.
+    Effect.catchTag('WebAssetsFailure', failure => Effect.succeed(json(500, { error: failure.message, hint: failure.hint }))),
+    Effect.withSpan('web app serve'),
+  )

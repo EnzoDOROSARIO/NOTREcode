@@ -1,4 +1,5 @@
 import { KeyIdentities, LocalInstallation } from '@maocode/federation'
+import { makeRedactor } from '@maocode/federation/redaction'
 import {
   FederatedRequest,
   type PeerError,
@@ -153,6 +154,9 @@ export const teamPlugin = definePlugin({
     const local = yield* LocalInstallation
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const now = Clock.currentTimeMillis
+    // Built once, from this kernel's config: a title is free text, and the home a rule replaces is this installation's own.
+    const redactor = yield* makeRedactor(undefined)
+    const redact = (text: string) => redactor.text(text).text
     const writes = yield* Semaphore.make(1)
     /** One roster write at a time in this process, so two joins cannot both see the same free invite code. */
     const write = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
@@ -1018,7 +1022,7 @@ export const teamPlugin = definePlugin({
         const runs = yield* runsOf(shown.map(each => each.thread.id))
         const attendance = yield* Presence.of(shown.map(each => each.thread.id))
         const me = members.find(member => member.installation === local.identity.did)
-        return Feed.rows({ team: row.team, repoKey: row.repoKey, owner: me?.name ?? local.identity.did, visible: shown, runs, attendance })
+        return Feed.rows({ team: row.team, repoKey: row.repoKey, owner: me?.name ?? local.identity.did, visible: shown, runs, attendance, redact })
       })
 
     /**
