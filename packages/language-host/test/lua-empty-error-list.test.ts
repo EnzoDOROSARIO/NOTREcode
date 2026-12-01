@@ -32,4 +32,21 @@ describe('Lua typed errors (wasmoon)', () => {
       assert.deepStrictEqual(outcome._tag === 'Failure' ? outcome.error : undefined, { choices: [] })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  it.effect('an object that already decodes stays an object; a wrong list is still a fault', () =>
+    Effect.gen(function* () {
+      const details = `{ type = 'object', properties = { details = { type = 'object' } } }`
+      const keepsObject = yield* scripted(probeScript(details, `return nil, { details = {} }`))
+      const served = yield* serve(keepsObject)
+      const kept = outcomeOf(yield* Effect.exit(served.kernel.invokeEncoded('probe.run', {})))
+      assert.strictEqual(kept._tag, 'Failure')
+      assert.deepStrictEqual(kept._tag === 'Failure' ? kept.error : undefined, { details: {} })
+
+      const wrong = yield* scripted(probeScript(choicesError, `return nil, { choices = { 1 } }`))
+      const other = yield* serve(wrong)
+      const faulted = outcomeOf(yield* Effect.exit(other.kernel.invokeEncoded('probe.run', {})))
+      assert.strictEqual(faulted._tag, 'Defect')
+      assert.include(faulted._tag === 'Defect' ? faulted.message : '', 'it failed with an error its contract rejects')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 })
