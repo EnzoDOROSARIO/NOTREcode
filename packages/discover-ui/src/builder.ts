@@ -185,10 +185,15 @@ const stateFromSettings = (catalog: CatalogData, settings: ReadonlyArray<{ reado
   return { switches, values }
 }
 
+/** One POSIX shell word: an apostrophe inside a single-quoted string is written `'\''`. */
+const shellQuoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
+
 /** One `mao config set` line per change: the manual way to apply the same thing. */
 const setCommands = (catalog: CatalogData, state: BuilderState) =>
   changes(catalog, state).map(change =>
-    change._tag === 'Switch' ? `mao config set ${change.plugin}.enabled ${change.enabled}` : `mao config set ${change.key} '${JSON.stringify(change.to)}'`,
+    change._tag === 'Switch'
+      ? `mao config set ${change.plugin}.enabled ${change.enabled}`
+      : `mao config set ${change.key} ${shellQuoted(JSON.stringify(change.to))}`,
   )
 
 /**
