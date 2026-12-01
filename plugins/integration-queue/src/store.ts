@@ -188,23 +188,45 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
 
   /**
    * Claims up to `limit` queued entries of `target`, oldest first, unless a batch already runs there. The batch row is
-   * inserted first: its primary key is the invariant, so a second process reads an empty claim instead of racing.
-   * Entries with nothing queued leave the row behind for `releaseBatch` to drop.
+   * inserted first: its primary key is the invariant, so a second process reads an empty claim instead of racing. The
+   * whole claim is one transaction, so a claim never sits half-written: either the batch row and its entries are both
+   * there, or neither is. A batch that found nothing queued clears its own row here, and the rows come back in the
+   * selected order (`enqueued_at, rowid`) rather than in whatever order SQLite returned the `UPDATE`.
    */
   const claimBatch = (target: string, limit: number, now: number) =>
-    Effect.gen(function* () {
-      const claimed = yield* sql<{ readonly target: string }>`INSERT INTO integration_batches (target, started_at) VALUES (${target}, ${now})
-        ON CONFLICT (target) DO NOTHING RETURNING target`.pipe(Effect.mapError(storageFailure))
-      if (claimed.length === 0) return [] satisfies ReadonlyArray<IntegrationEntry>
-      return yield* read(
-        sql`UPDATE integration_entries SET status = 'running', started_at = ${now}, attempts = attempts + 1
-          WHERE id IN (SELECT id FROM integration_entries WHERE target = ${target} AND status = 'queued' ORDER BY enqueued_at, rowid LIMIT ${limit})
-          RETURNING *`,
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const claimed = yield* sql<{ readonly target: string }>`INSERT INTO integration_batches (target, started_at) VALUES (${target}, ${now})
+            ON CONFLICT (target) DO NOTHING RETURNING target`
+          if (claimed.length === 0) return [] satisfies ReadonlyArray<IntegrationEntry>
+          const selected = (yield* sql<{ readonly id: string }>`SELECT id FROM integration_entries
+              WHERE target = ${target} AND status = 'queued' ORDER BY enqueued_at, rowid LIMIT ${limit}`).map(row => row.id)
+          if (selected.length === 0) {
+            yield* sql`DELETE FROM integration_batches WHERE target = ${target}`
+            return [] satisfies ReadonlyArray<IntegrationEntry>
+          }
+          const updated = yield* read(
+            sql`UPDATE integration_entries SET status = 'running', started_at = ${now}, attempts = attempts + 1
+              WHERE ${sql.in('id', selected)} RETURNING *`,
+          )
+          const byId = new Map(updated.map(row => [row.id, row]))
+          return selected.flatMap(id => {
+            const row = byId.get(id)
+            return row === undefined ? [] : [row]
+          })
+        }),
       )
-    })
+      .pipe(Effect.mapError(storageFailure))
 
-  /** Frees the target once its batch ended, so the next claim can start. */
-  const releaseBatch = (target: string) => sql`DELETE FROM integration_batches WHERE target = ${target}`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+  /**
+   * Frees the target once its batch ended, so the next claim can start. A target with a `running` entry is not ended:
+   * the pump releases on an empty claim too, and a loser of the claim race must not free the batch its winner runs.
+   */
+  const releaseBatch = (target: string) =>
+    sql`DELETE FROM integration_batches WHERE target = ${target} AND NOT EXISTS (
+      SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running'
+    )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   /** Batches a dead process left behind: a target row whose entries are all settled is released at boot. */
   const releaseStale = () =>
