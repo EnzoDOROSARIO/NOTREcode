@@ -155,15 +155,8 @@ describe('the federation screen', () => {
         assert.include(holds.text, '2025-11-25 · messages.send', 'a held capability names its expiry and what it covers')
         yield* snapshot('federation-held', holds)
         const beforeRefusal = (yield* Ref.get(calls)).length
-        yield* term.type('r')
-        const armedRefusal = yield* frameMatching(
-          frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'r',
-          'the armed refusal',
-        )
-        assert.include(armedRefusal.text, 'press r again to run it · any other key cancels', 'even a row that cannot be revoked asks first')
-        assert.strictEqual((yield* Ref.get(calls)).length, beforeRefusal, 'the first press runs nothing')
-        yield* snapshot('federation-refused', armedRefusal)
+        // A row that cannot be revoked answers on the first press, before any confirmation is asked ("refuse a screen
+        // action before it asks to confirm", 990f3f286).
         yield* term.type('r')
         const refused = yield* frameMatching(
           frames,
@@ -171,7 +164,9 @@ describe('the federation screen', () => {
           'the refusal on a held capability',
         )
         assert.include(refused.text, 'only its owner can revoke it', 'the refusal names who can take it back')
+        assert.isNull(refused.model.overlay._tag === 'Screen' ? refused.model.overlay.confirming : null, 'a refused revoke never arms')
         assert.strictEqual((yield* Ref.get(calls)).length, beforeRefusal, 'a refused row runs nothing')
+        yield* snapshot('federation-refused', refused)
 
         // Back on the live grant, `r` arms and the second press sends the picked row's own resource and capability id.
         yield* term.press('shift+tab', 'shift+tab')

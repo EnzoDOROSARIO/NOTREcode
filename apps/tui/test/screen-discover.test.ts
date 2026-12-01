@@ -201,10 +201,8 @@ describe('the discover screen', () => {
         assert.include(empty.text, 'nothing is published by this installation yet', 'the row says what to do first')
         yield* snapshot('discover-empty', empty)
 
-        // `r` takes two presses even here, and the second answers with the same sentence the row carries.
-        yield* term.type('r')
-        const asked = yield* frameMatching(frames, seen => screen(seen)?.confirming?.row === 'nothing-published', 'the armed empty row')
-        assert.strictEqual(screen(asked)?.confirming?.action, 'r', 'the empty row offers the withdrawal key')
+        // `r` on the empty row answers on its first press, before any confirmation is asked ("refuse a screen action
+        // before it asks to confirm", 990f3f286), with the same sentence the row carries.
         yield* term.type('r')
         const refused = yield* frameMatching(
           frames,

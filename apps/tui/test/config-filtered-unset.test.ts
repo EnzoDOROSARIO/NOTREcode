@@ -115,7 +115,7 @@ const find = (term: Term, frames: Frames, query: string) =>
     return yield* frameMatching(frames, seen => inScreen(seen) && screen(seen)?.filtering === false, 'the rows kept, the line left')
   })
 
-/** The frame after the second `u`: the write ran (the key left the list) or the screen refused it (its error line). */
+/** The frame after the answering `u`: the write ran (the key left the list) or the screen refused it (its error line). */
 const answered = (seen: Seen) => inScreen(seen) && screen(seen)?.confirming === null && (errorOf(seen) !== '' || seen.text.includes('No setting matches'))
 
 /** `u` twice on the highlighted row: one press asks, the second runs or refuses. */
@@ -125,6 +125,18 @@ const unsetTwice = (term: Term, frames: Frames) =>
     yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('press u again to run it'), 'the confirmation')
     yield* term.type('u')
     return yield* frameMatching(frames, answered, 'the write to answer')
+  })
+
+/**
+ * `u` once on a row the screen cannot unset: since "refuse a screen action before it asks to confirm" (990f3f286) the
+ * refusal lands on the first press and nothing asks to confirm.
+ */
+const unsetRefused = (term: Term, frames: Frames) =>
+  Effect.gen(function* () {
+    yield* term.type('u')
+    const refused = yield* frameMatching(frames, seen => answered(seen) && errorOf(seen) !== '', 'the refusal')
+    assert.isNull(screen(refused)?.confirming ?? null, 'a refused unset never arms')
+    return refused
   })
 
 describe('the config screen after a filter', () => {
@@ -165,7 +177,7 @@ describe('the config screen after a filter', () => {
         assert.deepStrictEqual(keys(found), ['trust.default'], 'the filter found the setting the environment overrides')
         assert.include(found.text, 'trusted · env', 'the row says the environment is what the reader sees')
 
-        const done = yield* unsetTwice(term, frames)
+        const done = yield* unsetRefused(term, frames)
         yield* record('unset-env', done)
         assert.match(errorOf(done), /by the environment/u, 'the refusal names the environment it cannot edit')
         const document = yield* readJson(path.join(home, 'config.json'))
@@ -188,7 +200,7 @@ describe('the config screen after a filter', () => {
         assert.deepStrictEqual(keys(found), ['approvals.mode'], 'the untrusted project’s setting is listed, as what it does not apply')
         assert.include(found.text, 'ask · default', 'the value on screen is the default, because the project file does not load')
 
-        const done = yield* unsetTwice(term, frames)
+        const done = yield* unsetRefused(term, frames)
         yield* record('refused-project', done)
         assert.match(errorOf(done), /does not load/u, 'the refusal names the project layer that does not load')
         // The sentence is longer than a narrow terminal shows, so the wider frame carries it whole as evidence.

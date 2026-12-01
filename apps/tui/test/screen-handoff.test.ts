@@ -109,11 +109,11 @@ describe('the handoff screen', () => {
         assert.include(empty.text, '[h] Hand off twice', 'the handoff asks for a second press')
         yield* snapshot('handoff-empty', empty)
 
-        // `h` on that row takes no target, and says what to do instead of leaving the frame identical.
-        yield* term.type('h')
-        yield* frameMatching(frames, seen => seen.text.includes('any key cancels'), 'the arm on the empty row')
+        // `h` on that row takes no target, and says what to do instead of leaving the frame identical, on the first press
+        // and without asking to confirm ("refuse a screen action before it asks to confirm", 990f3f286).
         yield* term.type('h')
         const refused = yield* frameMatching(frames, seen => seen.text.includes('! this thread has no handoff yet'), 'the refusal')
+        assert.isNull(refused.model.overlay._tag === 'Screen' ? refused.model.overlay.confirming : null, 'a refused handoff never arms')
         assert.include(refused.text, 'h on an agent below', 'the refusal names the key that does have a target')
 
         // One summarize handoff into a fresh thread, made through the same operation the screen calls: the screen lists

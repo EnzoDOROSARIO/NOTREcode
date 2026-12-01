@@ -195,23 +195,16 @@ describe('the landing queue screen’s cancel key', () => {
         assert.include(answered.text, `cancelled ${waiting.id.slice(0, 8)} for thread ${waiting.thread}`)
         yield* capture('queue-queued-cancelled', answered)
 
-        // Back on the list, the cursor sits where it was: up to the settled entry, whose first press arms as any row's
-        // does — the confirmation is the screen's own, and asking cancels nothing.
+        // Back on the list, the cursor sits where it was: up to the settled entry. A cancel there would cancel a landing
+        // that already happened, so its first press answers instead of asking to confirm or calling the kernel ("refuse a
+        // screen action before it asks to confirm", 990f3f286).
         yield* term.press('escape')
         yield* frameMatching(frames, inScreen, 'the list again')
         yield* term.press('up')
         yield* frameMatching(frames, onRow(0), 'the landed row')
         yield* term.type('t')
-        yield* frameMatching(frames, armedOn(landed.id), 'the cancel confirmation on the landed row')
-        assert.deepStrictEqual(
-          cancels(yield* Ref.get(calls)),
-          [{ operation: 'integrations.cancel', input: { id: waiting.id } }],
-          'closing the result and arming on a settled row send nothing new',
-        )
-
-        // The second press would cancel a landing that already happened: the screen answers instead of calling the kernel.
-        yield* term.type('t')
         const refused = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('already landed'), 'the landed entry refusal')
+        assert.isFalse(armedOn(landed.id)(refused), 'a refused cancel never arms')
         assert.include(refused.text, 'already landed', 'the answer names the state the row settled in')
         assert.include(refused.text, 'mao integrations enqueue', 'and the command that queues the thread again')
         assert.deepStrictEqual(

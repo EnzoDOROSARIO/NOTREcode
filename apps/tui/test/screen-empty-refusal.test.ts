@@ -81,11 +81,11 @@ describe('a key pressed on a screen that holds nothing', () => {
         yield* open(term, frames, 'config')
         yield* frameMatching(frames, seen => inScreen(seen, 'config'), 'the config screen')
 
-        // `u` asks twice: the first press arms the row, and the frame says so before the second runs it.
-        yield* term.type('u')
-        yield* frameMatching(frames, seen => inScreen(seen, 'config') && seen.text.includes('press u again'), 'the armed row')
+        // The row holds no setting, so `u` answers on its first press instead of asking to confirm ("refuse a screen
+        // action before it asks to confirm", 990f3f286).
         yield* term.type('u')
         const answered = yield* frameMatching(frames, seen => showsError(seen, 'config'), 'the answer under the list')
+        assert.isNull(answered.model.overlay._tag === 'Screen' ? answered.model.overlay.confirming : null, 'a refused unset never arms')
         const error = errorOf(answered, 'config') ?? ''
         assert.notInclude(error, 'does not match the screen', 'the answer is not the decoder talking')
         assert.include(error, 'there is no setting on this row to unset', 'it says the row holds no setting')

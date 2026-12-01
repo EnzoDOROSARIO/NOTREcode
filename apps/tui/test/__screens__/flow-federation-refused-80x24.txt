@@ -8,7 +8,7 @@
 │ │   ✗ thread thread-9 · …aAAAaaAA 2025-11-25 · messages.send, messages.li… │ │
 │ │ › ✓ thread/thread-1             2025-11-25 · messages.send, messages.li… │ │
 │ │                                                                          │ │
-│ │ press r again to run it · any other key cancels                          │ │
+│ │  ! only its owner can revoke it: this installation holds mao://z6Mkpeer… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │
@@ -21,4 +21,4 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>      any key cancels · r again to run it
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section
