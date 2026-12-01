@@ -34,15 +34,20 @@ const probe = (id: string, overlap: Ref.Ref<Overlap>) =>
     }),
   })
 
-/** Builds one generation from two probing plugins, with the trace armed or not, and reports what they saw. */
+/**
+ * Builds one generation from two probing plugins, with the trace armed or not, and reports what they saw. The trace is
+ * armed for that one boot only: a case cannot leave the module flag on for the file that runs after it.
+ */
 const boot = (traced: boolean) =>
   Effect.gen(function* () {
     if (traced) BootTrace.enable()
     else BootTrace.forget()
     const overlap = yield* Ref.make<Overlap>({ inside: 0, highest: 0 })
     yield* Effect.scoped(makeKernel([probe('first', overlap), probe('second', overlap)]))
-    return { highest: (yield* Ref.get(overlap)).highest, report: BootTrace.report() }
-  })
+    const highest = (yield* Ref.get(overlap)).highest
+    // Read before the finalizer drops the rows: the report is what that boot recorded, not what came after it.
+    return { highest, report: BootTrace.report() }
+  }).pipe(Effect.ensuring(Effect.sync(() => BootTrace.forget())))
 
 describe('a boot trace measures each plugin setup’s own time', () => {
   it.live('an untraced boot forks every setup at once and writes no row', () =>
@@ -61,6 +66,18 @@ describe('a boot trace measures each plugin setup’s own time', () => {
       assert.match(report, /^ {2}plugin setup +\d+\.\d {2}first$/mu)
       assert.match(report, /^ {2}plugin setup +\d+\.\d {2}second$/mu)
       assert.match(report, /^ {2}plugin setups +\d+\.\d$/mu)
+    }),
+  )
+
+  /**
+   * The trace is a module flag and the kernel's test files share one module graph (`isolate: false`), so a case that
+   * armed it hands it back disarmed: the file after this one boots without rows it never asked for, whatever order the
+   * worker runs them in.
+   */
+  it.live('a traced boot leaves the trace disarmed for the next file', () =>
+    Effect.gen(function* () {
+      yield* boot(true)
+      assert.isFalse(BootTrace.enabled(), 'the trace is armed for one boot, then forgotten')
     }),
   )
 })
