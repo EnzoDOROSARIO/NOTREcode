@@ -45,8 +45,8 @@ const projectTrust = (): Effect.Effect<ProjectTrust, never, Kernel> =>
   })
 
 /**
- * `instructions.resolve` and `instructions.list` over the files on disk. `FileSystem` and `Path` are optional: they are
- * resolved per call, and a host without them (a Worker, a Durable Object) loads the plugin and answers that it has no
+ * `instructions.resolve` and `instructions.list` over the files on disk. `FileSystem` and `Path` are requirements of the
+ * setup, resolved once here: a host without them does not load the plugin, rather than answering that it found no
  * instruction files. The parse cache lives in the plugin's generation, so a reload starts from fresh parses.
  */
 export const instructionsPlugin = (options: InstructionsOptions = {}) =>
@@ -57,7 +57,7 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
     setup: Effect.gen(function* () {
       const home = options.home ?? Option.getOrUndefined(yield* Config.option(Config.String('HOME')))
       const settings = { ...defaults, ...options, home }
-      const { discover } = makeDiscovery(settings)
+      const { discover } = yield* makeDiscovery(settings)
       /**
        * One discovery. `externalImports: 'trusted'` asks the runtime's trust floor first; the other policies never reach
        * the kernel, and discovery asks the thunk it gets at most once, only when an import leaves the workspace.

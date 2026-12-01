@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path } from 'effect'
+import { Effect, FileSystem, Path } from 'effect'
 import {
   type InstructionEntry,
   type InstructionMatch,
@@ -74,13 +74,6 @@ export interface DiscoveryView {
   readonly diagnostics: ReadonlyArray<string>
 }
 
-/** What a host without a filesystem answers: no instruction files, and a diagnostic naming why. */
-const noFilesystem = (input: ResolveInput): DiscoveryView => ({
-  workspaceRoot: input.cwd,
-  entries: [],
-  diagnostics: ['this host has no filesystem, so it reads no instruction files'],
-})
-
 interface Candidate {
   readonly path: string
   readonly scope: InstructionScope
@@ -91,10 +84,10 @@ interface Candidate {
 }
 
 /**
- * Reads the instruction files through the `FileSystem` and `Path` in the environment, resolved on every call: a
- * Durable Object or a Worker has neither, and the plugin still loads and answers (with no files) there.
+ * Reads the instruction files through one `FileSystem` and one `Path`. `makeDiscovery` resolves both once, and a host
+ * that has neither does not load the plugin rather than answering that it found no files.
  */
-export const makeDiscovery = (options: DiscoveryOptions) => {
+const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, path: Path.Path) => {
   const documents = makeDocumentCache({ capacity: options.cacheCapacity, racyWindowMillis: options.racyWindowMillis, maxBytes: options.maxBytes })
   const toPosix = (value: string, path: Path.Path) => value.split(path.sep).join('/')
   const isWithin = (root: string, candidate: string, path: Path.Path) => {
@@ -163,11 +156,7 @@ export const makeDiscovery = (options: DiscoveryOptions) => {
     })
 
   const discoverInner = Effect.fn('instructions discover')(function* (input: ResolveInput, projectTrust: ProjectTrust) {
-    const [maybeFs, maybePath] = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
-    if (Option.isNone(maybeFs) || Option.isNone(maybePath)) return noFilesystem(input)
-    const fs = maybeFs.value
-    const path = maybePath.value
-    /** The cache reads through the FileSystem resolved on this call, not one asked back from the kernel. */
+    /** The cache reads through the FileSystem this discovery was made with, not one asked back from the kernel. */
     const readDocument = (file: string): Effect.Effect<FileRead> => Effect.provideServiceEffect(documents.read(file), FileSystem.FileSystem, Effect.succeed(fs))
     if (!path.isAbsolute(input.cwd))
       return yield* new InstructionsError({
@@ -257,9 +246,9 @@ export const makeDiscovery = (options: DiscoveryOptions) => {
     const skip = (candidate: Candidate, problem: string, recovery: string) =>
       entries.push({ entry: { path: candidate.path, scope: candidate.scope, reason: candidate.reason, status: { _tag: 'Skipped', problem, recovery } } })
 
-    const visit = (candidate: Candidate, stack: ReadonlyArray<string>): Effect.Effect<void, never, FileSystem.FileSystem> =>
+    const visit = (candidate: Candidate, stack: ReadonlyArray<string>): Effect.Effect<void> =>
       Effect.gen(function* () {
-        // The cache reads through the FileSystem in scope here, so discovery's own requirement is passed on.
+        // The cache reads through the FileSystem this discovery was made with, so no read escapes it.
         const read = yield* readDocument(candidate.path)
         if (read._tag === 'Absent') {
           if (candidate.depth > 0)
@@ -338,11 +327,15 @@ export const makeDiscovery = (options: DiscoveryOptions) => {
     return { workspaceRoot, entries, diagnostics } satisfies DiscoveryView
   })
 
-  // FileSystem and Path are optional and resolved on every call, so the operations ask the kernel for no service:
-  // `serviceOption` reports the resolved pair as a requirement of its own, and this wrapper keeps it out of the type.
-  // SAFETY: discovery reads both services through `serviceOption` and hands every read the FileSystem it resolved, so
-  // the interpreter can never miss a service it would otherwise provide.
-  const discover: DiscoveryFor = (input, projectTrust = () => Effect.succeed(false)) =>
-    discoverInner(input, projectTrust) as Effect.Effect<DiscoveryView, InstructionsError>
+  // The operations ask the kernel for no service: `fs` and `path` are the ones this discovery was made with, so the
+  // kernel entry resolves both once, in the plugin's setup.
+  const discover: DiscoveryFor = (input, projectTrust = () => Effect.succeed(false)) => discoverInner(input, projectTrust)
   return { discover }
 }
+
+/**
+ * Discovery over the `FileSystem` and `Path` in the environment, resolved once here: both are declared, so a caller
+ * without them fails to compile instead of silently skipping every instruction file.
+ */
+export const makeDiscovery = (options: DiscoveryOptions) =>
+  Effect.map(Effect.all([FileSystem.FileSystem, Path.Path]), ([fs, path]) => discoveryWith(options, fs, path))
