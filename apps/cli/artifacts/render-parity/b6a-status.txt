@@ -11,7 +11,7 @@ Installation
   trust     trusted
 
 Model & approvals
-  model     offline/default — nothing answers yet
+  model     offline/default — the offline demo answers
   approvals ask: a change waits for you
 
 · nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
