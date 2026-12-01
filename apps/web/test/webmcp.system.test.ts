@@ -14,6 +14,8 @@ const State = Schema.Struct({
   overlays: Schema.Struct({ palette: Schema.Boolean, picker: Schema.Boolean, settings: Schema.Boolean, sidebar: Schema.Boolean }),
   layout: Schema.Struct({
     focusedGroup: Schema.NullOr(Schema.String),
+    menu: Schema.NullOr(Schema.String),
+    phone: Schema.Boolean,
     groups: Schema.Array(
       Schema.Struct({ id: Schema.String, active: Schema.String, panels: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })) }),
     ),
@@ -65,6 +67,13 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             const usage = opened.layout.groups.flatMap(group => group.panels).find(panel => panel.kind === 'usage')
             assert.isDefined(usage, 'the usage panel is in the layout')
             yield* seeAttached(page, `[data-wb-body="${usage?.id ?? ''}"]`)
+            if (viewport.width < 768) {
+              // A phone's layout menu is a command: opened by name, read back from page.state, closed by name again.
+              const listed = stateOf(yield* call('page.layout.menu', { menu: 'tabs:phone' }))
+              assert.strictEqual(listed.layout.menu, 'tabs:phone')
+              assert.isTrue(listed.layout.phone)
+              assert.isNull(stateOf(yield* call('page.layout.menu', { menu: null })).layout.menu)
+            }
             if (viewport.width >= 768) {
               // A second thread's tab in the thread group (a side dock is a group too), then split it off.
               const main = opened.layout.groups.find(group => group.panels.some(panel => panel.kind === 'thread'))

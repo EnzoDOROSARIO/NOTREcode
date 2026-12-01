@@ -26,6 +26,9 @@ const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegis
     overlays: { palette: model.palette.open, picker: model.picker.open, settings: model.settings.isOpen, sidebar: model.sidebarOpen },
     layout: {
       focusedGroup: layout.active,
+      // Which menu is open (`menu:<group>`, `tabs:<group>`, `tabs:phone`) and whether the phone layout is the one showing.
+      menu: model.panels.menu,
+      phone: model.panels.phone,
       maximized: layout.maximized,
       floating: layout.floating.map(floating => floating.group),
       groups: Object.values(layout.groups)
