@@ -1,5 +1,4 @@
 import type { AnyOperation } from '@maocode/kernel'
-import { fieldsOf } from '@maocode/runtime-contracts/schema-fields'
 import type { Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -52,10 +51,16 @@ export const validPattern = /^[A-Za-z][\w-]*(?:\.[\w-]+)*(?:\.\*)?$/u
  * Whether an operation is destructive by its own input: `confirm: true` is the opt-in a person gives per call, so an
  * operation that takes one is never one a standing approval runs unasked.
  */
-export const confirmsInput = (operation: AnyOperation) => {
-  const document = Schema.toJsonSchemaDocument(operation.input)
-  return fieldsOf({ ...document.schema, $defs: document.definitions }).some(field => field.confirm)
-}
+export const confirmsInput = (operation: AnyOperation) =>
+  // Loaded on the first covered call, not at boot: every command that boots this plugin (`mao status` among them) would
+  // otherwise load the generated-command field reader with it.
+  Effect.map(
+    Effect.promise(() => import('@maocode/runtime-contracts/schema-fields')),
+    ({ fieldsOf }) => {
+      const document = Schema.toJsonSchemaDocument(operation.input)
+      return fieldsOf({ ...document.schema, $defs: document.definitions }).some(field => field.confirm)
+    },
+  )
 
 /** The standing approvals table: what one MCP client may run unasked, until a person revokes it. */
 export const makeStandingApprovals = (sql: SqlClient.SqlClient) => ({

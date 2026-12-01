@@ -98,8 +98,6 @@ const callerWritesAsk = (standing: StandingApprovals) =>
     // `tools.call` runs another tool, whose own admission asks when that tool changes state.
     select: operation => operation.kind === 'mutation' && operation.id !== toolsCall.id,
     build: operation => {
-      // Read once, at contribution time: the input schema never changes for a given operation.
-      const confirms = confirmsInput(operation)
       return {
         phase: 'admit' as const,
         name: `caller-writes:${operation.id}`,
@@ -117,7 +115,7 @@ const callerWritesAsk = (standing: StandingApprovals) =>
               return Verdict.ask(
                 `${operation.id} changes state and MCP callers ask first (approval mode ${mode}). Approve it, let ${name} run it from now on with \`mao mcp approvals grant ${name} ${operation.id}\`, or set full access with \`mao config set approvals.mode full-access\`.`,
               )
-            if (confirms || (yield* markedDestructive(operation.id)))
+            if ((yield* confirmsInput(operation)) || (yield* markedDestructive(operation.id)))
               return Verdict.ask(
                 `${operation.id} is destructive, so MCP callers always ask, even under standing approval ${covering.id} (${covering.operations}). Approve this call.`,
               )
