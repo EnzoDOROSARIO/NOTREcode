@@ -114,6 +114,26 @@
       ]
     },
     {
+      "id": "hiring",
+      "title": "Hiring an agent can wait for an owner",
+      "summary": "orgs.hiring.set approval makes an admin's members.hire a pending hire request only an owner decides; open (the default) and owners hire at once, and members.add of an agent by an admin is refused with the hire command.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["orgs.hiring.get", "orgs.hiring.set", "members.hire"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/hiring.test.ts",
+          "test": "with hiring on approval an admin files a hire request an owner decides; members.add of an agent is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/hiring.test.ts",
+          "test": "open hiring admits at once; only an owner sets the policy and a viewer hires nobody"
+        },
+        { "kind": "debt", "id": "MEMBER1" }
+      ]
+    },
+    {
       "id": "guests",
       "title": "A browser guest reaches one thread only",
       "summary": "A participant whose id starts with `guest:` is decided before anything else, with or without an organization: it is allowed exactly what its invitation's grant holds on the thread the call names, and a call naming no thread is refused. Unsharing the invitation's pattern ends the guest's open watches at once.",
