@@ -100,6 +100,7 @@ const summaryOf = (worker: WorkerInfo) => ({
   slots: worker.capabilities.slots,
   tools: worker.capabilities.tools,
   platform: worker.capabilities.platform,
+  arch: worker.capabilities.arch ?? 'unknown',
   cachedBlobs: worker.cachedBlobs.size,
   labels: worker.capabilities.labels ?? [],
   outstanding: worker.outstanding,

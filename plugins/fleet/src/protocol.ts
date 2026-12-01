@@ -9,6 +9,8 @@ export const WorkerCapabilities = Schema.Struct({
   slots: Schema.Number,
   tools: Schema.Array(Schema.String),
   platform: Schema.String,
+  /** `arm64`, `x64`, … or `unknown` off Node. Absent on a worker from before this field. */
+  arch: Schema.optionalKey(Schema.String),
   /** Free-form `key` or `key=value` tags (`gpu`, `region=eu`); `fleet.run { labels }` places only on a worker carrying all of them. Absent on older workers. */
   labels: Schema.optionalKey(Schema.Array(Schema.String)),
   /**

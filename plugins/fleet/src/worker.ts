@@ -65,6 +65,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const digest = yield* Digest.Digest
+  const host = yield* Host
   const blobDirectory = path.join(options.homeDirectory, 'blobs')
   const runDirectory = path.join(options.homeDirectory, 'runs')
   /** Manifest entries and `cwd` are caller-controlled: resolve them and refuse anything that lands outside the root. */
@@ -121,7 +122,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       cpus: navigator.hardwareConcurrency,
       slots: options.slots ?? 1,
       tools: [...(options.tools ?? ['node'])],
-      platform: (yield* Host).platform,
+      platform: host.platform,
+      arch: host.arch,
       streams: true,
       ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },

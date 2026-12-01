@@ -128,6 +128,8 @@ export const WorkerSummary = Schema.Struct({
   slots: Schema.Number,
   tools: Schema.Array(Schema.String),
   platform: Schema.String,
+  /** `arm64`, `x64`, … or `unknown` when a worker joined before it advertised one. */
+  arch: Schema.String,
   /** Content-addressed blobs the worker already holds, so the next sync can skip them. */
   cachedBlobs: Schema.Number,
   /** Labels the worker advertises (`gpu`, `region=eu`); `fleet.run { labels }` matches them. */
@@ -143,7 +145,7 @@ export const fleetWorkers = defineOperation({
   id: 'fleet.workers',
   kind: 'query',
   description:
-    'Connected workers with the capabilities they advertise (cpus, slots, tools, platform) and how many workspace blobs each has cached. Empty until a worker joins with a fleet.enroll token.',
+    'Connected workers with the capabilities they advertise (cpus, slots, tools, platform, arch) and how many workspace blobs each has cached. Empty until a worker joins with a fleet.enroll token.',
   input: Schema.Struct({}),
   output: Schema.Array(WorkerSummary),
 })
