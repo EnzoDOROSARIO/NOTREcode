@@ -1,6 +1,6 @@
 import { contribute, contributeEach, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { usageRecord } from '@maocode/observability'
+import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { runsStart } from '@maocode/runs'
 import { Clock, Effect, Option, type Schema } from 'effect'
 import {

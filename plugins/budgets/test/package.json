@@ -12,6 +12,7 @@
     "@maocode/delegation": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
+    "@maocode/observability": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/triggers": "workspace:*"

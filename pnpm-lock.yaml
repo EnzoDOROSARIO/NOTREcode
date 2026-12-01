@@ -2852,9 +2852,6 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../models
-      '@maocode/observability':
-        specifier: workspace:*
-        version: link:../observability
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -2873,6 +2870,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../observability
 
   plugins/budgets/test:
     devDependencies:
@@ -2897,6 +2898,9 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../../observability
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
@@ -4922,9 +4926,9 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../models
-      '@maocode/observability':
+      '@maocode/runtime-contracts':
         specifier: workspace:*
-        version: link:../observability
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -4943,6 +4947,9 @@ importers:
       '@maocode/fleet':
         specifier: workspace:*
         version: link:../../fleet
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../../observability
       '@maocode/pools':
         specifier: workspace:*
         version: link:..

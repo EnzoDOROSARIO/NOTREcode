@@ -16,7 +16,7 @@ import {
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type ModelError, type ModelPart, type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
-import { usageRecord } from '@maocode/observability'
+import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { Clock, Effect, Layer, Option, Ref, Schema, Stream } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
