@@ -151,6 +151,23 @@ export const IntegrationQueueOptions = Schema.Struct({
     description:
       'Ask a judge (`decide.ask`) whether a flake the gate accepted was really a flake: `decide` records the verdict on the settled entry, `off` never asks. The gate’s verdict stands either way. Default `off`, because it spends model tokens per accepted flake.',
   }),
+  /**
+   * The remote the base comes from and goes back to. Off by default: a queue that fetched and pushed would need a
+   * network and a writable remote, which an installation without one does not have.
+   */
+  remote: Schema.optionalKey(
+    Schema.Struct({
+      /** The remote to fetch the base from and push it to; `origin` by default. */
+      name: Schema.optionalKey(Schema.NonEmptyString),
+      /** Default true when `remote` is set: fetch the base before the first stack of a batch. */
+      fetch: Schema.optionalKey(Schema.Boolean),
+      /** Default true when `remote` is set: push the landed base, retrying while the remote moved. */
+      push: Schema.optionalKey(Schema.Boolean),
+    }).annotate({
+      description:
+        'Off by default. `{ name: "origin", fetch: true, push: true }` when set: fetch the base before stacking, push the landed base with three tries.',
+    }),
+  ),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
 

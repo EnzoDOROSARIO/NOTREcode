@@ -44,6 +44,7 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 | `notify`        | `true`  | Post the recovery to the thread and notify the person who asked.                                                |
 | `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                   |
 | `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.            |
+| `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push what landed, 3 tries.                 |
 
 ## Design
 

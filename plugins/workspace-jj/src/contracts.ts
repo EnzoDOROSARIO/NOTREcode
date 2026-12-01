@@ -510,13 +510,15 @@ export type WorkspaceStackUnit = typeof WorkspaceStackUnit.Type
 export const workspacesStack = defineOperation({
   id: 'workspaces.stack',
   kind: 'mutation',
-  description: `Stacks several thread workspaces' revisions on one scratch bookmark that starts at the base, in the order given, so one gate run sees all of them: each unit is rebased onto the previous unit's tip, and a unit whose rebase conflicts is moved back onto the base and reported with its conflicts. The base itself never moves (use \`workspaces.stackLand\`); nothing is pushed or fetched. Deleting the bookmark is \`workspaces.stackDrop\`. ${mutates}`,
+  description: `Stacks several thread workspaces' revisions on one scratch bookmark that starts at the base, in the order given, so one gate run sees all of them: each unit is rebased onto the previous unit's tip, and a unit whose rebase conflicts is moved back onto the base and reported with its conflicts. With \`fetch\` the base is read from that remote first, so the stack starts where the remote is; without it nothing is fetched. The base itself never moves (use \`workspaces.stackLand\`); nothing is pushed. Deleting the bookmark is \`workspaces.stackDrop\`. ${mutates}`,
   input: Schema.Struct({
     /** The scratch bookmark: created at the base, moved up as each unit stacks. Local, never pushed. */
     bookmark: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
       description: 'Local bookmark the stack is built on, for example `merge-queue/staging-<run id>`. Created or reset at the base.',
     }),
     units: Schema.Array(StackUnit).check(Schema.isMaxLength(32)).annotate({ description: 'The units, in the order they should stack.' }),
+    /** Fetches the base from this remote before reading it: the stack then starts on what the remote has, not on a stale copy. */
+    fetch: Schema.optionalKey(Schema.Struct({ remote: Schema.NonEmptyString })),
   }),
   output: Schema.Struct({
     /** The project every unit lives in, and its base. */
@@ -538,7 +540,7 @@ export const workspacesStack = defineOperation({
 export const workspacesStackLand = defineOperation({
   id: 'workspaces.stackLand',
   kind: 'mutation',
-  description: `Advances the base bookmark to one revision of a stack, refusing when the base moved since the stack was built (\`expectedBaseCommit\`). Only the caller's gate result decides what lands: this operation moves the bookmark and nothing else. ${mutates}`,
+  description: `Advances the base bookmark to one revision of a stack, refusing when the base moved since the stack was built (\`expectedBaseCommit\`). Only the caller's gate result decides what lands: this operation moves the bookmark, and with \`push\` sends it to that remote, retrying while the remote moved under it; without \`push\` nothing is pushed. \`pushNote\` says what a failed push left for a person. ${mutates}`,
   input: Schema.Struct({
     /** Any workspace of the stack: it names the project, the base and its repository. */
     thread: ThreadId,
@@ -547,6 +549,17 @@ export const workspacesStackLand = defineOperation({
     expectedBaseCommit: Schema.optionalKey(Schema.String).annotate({
       description: 'The commit the base must still point at; when it moved, nothing lands and `baseMoved` is true.',
     }),
+    /**
+     * Pushes the landed base to this remote, retrying while the remote moved: each try fetches the base, rebases the
+     * landing onto what the remote has and pushes again. Never forced: a conflict stops the loop and is reported.
+     */
+    push: Schema.optionalKey(
+      Schema.Struct({
+        remote: Schema.NonEmptyString,
+        /** How many pushes one landing may try: a remote that keeps moving stops at the last one. */
+        attempts: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })),
+      }),
+    ),
   }),
   output: Schema.Struct({
     base: Schema.String,
@@ -556,6 +569,10 @@ export const workspacesStackLand = defineOperation({
     landedCommit: Schema.String,
     baseAdvanced: Schema.Boolean,
     baseMoved: Schema.Boolean,
+    /** Whether the landed base reached the remote; false when no `push` was asked for. */
+    pushed: Schema.Boolean,
+    /** Why the push stopped short: the remote that kept moving, or the conflict it left behind. Null when it pushed. */
+    pushNote: Schema.NullOr(Schema.String),
   }),
   error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, WorkspaceStackUnsupported, JjCommandFailed]),
 })

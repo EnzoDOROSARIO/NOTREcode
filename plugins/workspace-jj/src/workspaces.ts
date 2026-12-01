@@ -1027,6 +1027,23 @@ export const workspaceContributions = ({
               }),
             )
           yield* Effect.forEach(units, entry => requireDirectory(entry.workspace), { discard: true, concurrency: 1 })
+          const fetch = input.fetch
+          if (fetch !== undefined) {
+            yield* jj.text(['git', 'fetch', '--remote', fetch.remote, '--branch', repo.base], { cwd: repo.project })
+            // A landing nobody pushed leaves the local base and the fetched one on different histories, so the bookmark
+            // is conflicted: stacking on either side would gate a tree the remote does not have. Say how to resolve it.
+            yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project }).pipe(
+              Effect.mapError(
+                error =>
+                  new JjCommandFailed({
+                    command: error.command,
+                    exitCode: error.exitCode,
+                    stderr: error.stderr,
+                    hint: `\`${repo.base}\` diverged from \`${repo.base}@${fetch.remote}\` in ${repo.project}: push or drop the local landings, or \`jj bookmark set ${repo.base} -r ${repo.base}@${fetch.remote}\`, then enqueue again`,
+                  }),
+              ),
+            )
+          }
           const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
           // Each unit's own revisions, read before anything moves: a change id survives every rewrite below.
           const heads = yield* Effect.forEach(
@@ -1133,10 +1150,51 @@ export const workspaceContributions = ({
               landedCommit: baseCommit,
               baseAdvanced: false,
               baseMoved: true,
+              pushed: false,
+              pushNote: null,
             }
           const landedCommit = yield* jj.text(['log', '--no-graph', '-r', input.revision, '-T', 'commit_id'], { cwd: repo.project })
           yield* jj.text(['bookmark', 'set', repo.base, '-r', input.revision], { cwd: repo.project })
-          return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false }
+          const push = input.push
+          if (push === undefined) return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: false, pushNote: null }
+          const pushIt = `jj git push --remote ${push.remote} --bookmark ${repo.base}`
+          const remote = `${repo.base}@${push.remote}`
+          /** The commit the base carries now: a retry lands the rebased revision, not the one the caller named. */
+          let landed = landedCommit
+          let failure: JjCommandFailed | null = null
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one try per attempt: a remote that moved rewrites the landing before the next try
+          for (let attempt = 0; attempt < push.attempts; attempt++) {
+            const pushed = yield* Effect.result(jj.text(['git', 'push', '--remote', push.remote, '--bookmark', repo.base], { cwd: repo.project }))
+            if (pushed._tag === 'Success')
+              return { base: repo.base, baseCommit, landedCommit: landed, baseAdvanced: true, baseMoved: false, pushed: true, pushNote: null }
+            failure = pushed.failure
+            // The remote moved under the landing: fetch it, put the landing on top of what it has and try again. Never forced.
+            yield* jj.text(['git', 'fetch', '--remote', push.remote, '--branch', repo.base], { cwd: repo.project })
+            yield* jj.text(['rebase', '-s', `roots((${remote})..(${input.revision}))`, '-d', remote], { cwd: repo.project })
+            yield* jj.text(['bookmark', 'set', repo.base, '-r', input.revision, '--allow-backwards'], { cwd: repo.project })
+            const conflicts = yield* jj.log(`conflicts() & ((${remote})..(${input.revision}))`, { cwd: repo.project })
+            if (conflicts.length > 0)
+              return {
+                base: repo.base,
+                baseCommit,
+                landedCommit: yield* jj.text(['log', '--no-graph', '-r', input.revision, '-T', 'commit_id'], { cwd: repo.project }),
+                baseAdvanced: true,
+                baseMoved: false,
+                pushed: false,
+                pushNote: `Rebasing the landing onto \`${remote}\` conflicted (${conflicts.map(conflict => conflict.changeId).join(', ')}) in ${repo.project}: resolve it, then push with \`${pushIt}\`.`,
+              }
+            landed = yield* jj.text(['log', '--no-graph', '-r', input.revision, '-T', 'commit_id'], { cwd: repo.project })
+          }
+          const lastLine = (failure?.stderr ?? '').trim().split('\n').at(-1) ?? ''
+          return {
+            base: repo.base,
+            baseCommit,
+            landedCommit: landed,
+            baseAdvanced: true,
+            baseMoved: false,
+            pushed: false,
+            pushNote: `${lastLine === '' ? (failure?.hint ?? 'the push failed') : lastLine} Push it with \`${pushIt}\` in ${repo.project}.`,
+          }
         }),
     }),
 

@@ -179,6 +179,8 @@ const fixtureTargets = (input: { readonly project: string; readonly topCommit: s
             landedCommit: input.topCommit === '' ? 'ba5eba11' : input.topCommit,
             baseAdvanced: true,
             baseMoved: false,
+            pushed: false,
+            pushNote: null,
           }),
       }),
       contribute(workspacesStackDrop).impl({

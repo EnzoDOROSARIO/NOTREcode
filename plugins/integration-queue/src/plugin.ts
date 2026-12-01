@@ -129,6 +129,8 @@ const LandOutput = Schema.Struct({
   baseMoved: Schema.Boolean,
   landedCommit: Schema.String,
   note: Schema.NullOr(Schema.String),
+  /** What a push that stopped short left for a person; null when nothing was pushed or the push made it. */
+  pushNote: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<string | null>(null))),
   error: Schema.NullOr(Schema.String),
 })
 type LandOutput = typeof LandOutput.Type
@@ -200,6 +202,9 @@ const landedNote = (entry: IntegrationEntry, gateResult: ChecksOutput) => {
   return gateResult.advice === null ? flake : `${flake} ${FlakeAdvice.text(gateResult.advice)}`
 }
 
+/** A landed entry's note plus what the push had to say: the push is part of the landing, never a silent extra. */
+const withPushNote = (note: string | null, pushNote: string | null) => (pushNote === null ? note : note === null ? pushNote : `${note} ${pushNote}`)
+
 const exhaustedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: its base moved under all ${entry.attempts} attempt(s) (\`integration-queue.maxAttempts\`). ${note ?? 'the landing did not say why'} Enqueue again once the base settles.`
 
@@ -241,6 +246,11 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const batchSize = settings.batchSize ?? 4
       // Whether an accepted flake is put to a judge: off by default, since the advice spends tokens per flake.
       const flakeAdvice = settings.flakeAdvice ?? 'off'
+      // The remote the base comes from and goes back to: off by default, which is a queue that only touches local bookmarks.
+      const remote = settings.remote
+      const remoteName = remote?.name ?? 'origin'
+      const fetchBase = remote !== undefined && remote.fetch !== false
+      const pushBase = remote !== undefined && remote.push !== false
       // Run ids a queue pump in this process is driving right now. The run's own `ensuring` only pumps when it ended a
       // run nobody here drives (one a restart recovered); otherwise the pump that started it continues the loop itself.
       const driving = new Set<string>()
@@ -877,11 +887,12 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   key('stack'),
                   () =>
                     Effect.gen(function* () {
+                      const units = members.map(unitOf)
                       const called = yield* Effect.result(
-                        kernel.invoke(workspacesStack, {
-                          bookmark,
-                          units: members.map(unitOf),
-                        }),
+                        // The first stack of a batch starts on what the remote has; a restack inside it stays local.
+                        depth === 0 && fetchBase
+                          ? kernel.invoke(workspacesStack, { bookmark, units, fetch: { remote: remoteName } })
+                          : kernel.invoke(workspacesStack, { bookmark, units }),
                       )
                       if (called._tag === 'Failure')
                         return {
@@ -934,20 +945,20 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   key('land'),
                   () =>
                     Effect.gen(function* () {
-                      const called = yield* Effect.result(
-                        kernel.invoke(
-                          workspacesStackLand,
-                          expected === null
-                            ? { thread: tip.thread, revision: tip.changeId }
-                            : { thread: tip.thread, revision: tip.changeId, expectedBaseCommit: expected },
-                        ),
-                      )
+                      const bounded =
+                        expected === null
+                          ? { thread: tip.thread, revision: tip.changeId }
+                          : { thread: tip.thread, revision: tip.changeId, expectedBaseCommit: expected }
+                      // Three tries: a landing that loses the race twice is reported, never forced onto the remote.
+                      const landInput = pushBase ? { ...bounded, push: { remote: remoteName, attempts: 3 } } : bounded
+                      const called = yield* Effect.result(kernel.invoke(workspacesStackLand, landInput))
                       if (called._tag === 'Failure')
                         return {
                           advanced: false,
                           baseMoved: false,
                           landedCommit: '',
                           note: null,
+                          pushNote: null,
                           error: describeFailure(called.failure),
                         } satisfies LandOutput
                       return {
@@ -957,6 +968,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                         note: called.success.baseMoved
                           ? `\`${tip.entry.base}\` moved since the batch was stacked; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
                           : null,
+                        pushNote: called.success.pushNote,
                         error: null,
                       } satisfies LandOutput
                     }),
@@ -1007,7 +1019,14 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                         kernel.invoke(workspacesIntegrate, unit.description === undefined ? landInput : { ...landInput, description: unit.description }),
                       )
                       if (called._tag === 'Failure')
-                        return { advanced: false, baseMoved: false, landedCommit: '', note: null, error: describeFailure(called.failure) } satisfies LandOutput
+                        return {
+                          advanced: false,
+                          baseMoved: false,
+                          landedCommit: '',
+                          note: null,
+                          pushNote: null,
+                          error: describeFailure(called.failure),
+                        } satisfies LandOutput
                       return {
                         advanced: called.success.baseAdvanced,
                         baseMoved: called.success.baseMoved,
@@ -1015,6 +1034,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                         note: called.success.baseMoved
                           ? `\`${unit.entry.base}\` moved since the entry was rebased; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
                           : called.success.note,
+                        // A git base or a multi-repo project lands through `workspaces.integrate`, which never pushes.
+                        pushNote: null,
                         error: null,
                       } satisfies LandOutput
                     }),
@@ -1074,7 +1095,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   for (const unit of passed)
                     yield* record(unit.entry, {
                       status: 'landed',
-                      note: landedNote(unit.entry, gateResult),
+                      note: withPushNote(landedNote(unit.entry, gateResult), landed.pushNote),
                       checkRunId: gateResult.checkRunId,
                       failedChecks: gateResult.flaky,
                     })
