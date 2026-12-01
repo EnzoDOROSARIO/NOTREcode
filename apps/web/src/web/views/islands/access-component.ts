@@ -29,6 +29,8 @@ export const AccessMessage = UiSchema.TaggedEnum({
 
 const Model = Schema.Struct({
   requests: Schema.Array(AccessRequest),
+  /** The read the list is on, so a first read and a refused one never look like an empty list. */
+  read: Schema.Literals(['reading', 'read', 'failed']),
   busy: Schema.String,
   notice: Schema.String,
   error: Schema.String,
@@ -39,7 +41,10 @@ const loadWith = (client: Context.Service.Shape<typeof KernelClient>) =>
   client.invoke(webAccessRequests, {}).pipe(
     Effect.match({
       onSuccess: result => AccessMessage.Loaded({ requests: result.requests }),
-      onFailure: error => AccessMessage.ListFailed({ message: describeError(error) }),
+      onFailure: error =>
+        AccessMessage.ListFailed({
+          message: `${describeError(error)} The list asks again every two seconds; \`mao web requests\` reads it from a terminal.`,
+        }),
     }),
   )
 
@@ -132,15 +137,26 @@ const rowView = AccessDef.fragment((h, model: Model, request: typeof AccessReque
     ),
 )
 
+/** The list it is on: reading, refused (the alert alone), the rows, or the only empty answer that claims nobody waits. */
+const listArea = AccessDef.fragment((h, model: Model) => {
+  if (model.read === 'reading') {
+    return h.p.attr('data-access-reading', '').attr('role', 'status').class(styles.empty).children('Reading sign-in requests…')
+  }
+  if (model.read === 'failed') return []
+  if (model.requests.length === 0) return h.p.class(styles.empty).children('Nobody is waiting to sign in.')
+  return h.ul.class(styles.list).children(model.requests.map(request => rowView(h, model, request)))
+})
+
 /** The waiting sign-in requests, refreshed every two seconds while the panel is open. */
 export const AccessRequestsNoDeps = AccessDef.make({
-  init: $ => $.set({ requests: [], busy: '', notice: '', error: '' }).run(Load.make()),
+  init: $ => $.set({ requests: [], read: 'reading', busy: '', notice: '', error: '' }).run(Load.make()),
   update: {
-    Loaded: ($, { requests }) => $.evolve({ requests, busy: '', error: '' }),
+    Loaded: ($, { requests }) => $.evolve({ requests, read: 'read', error: '' }),
     ClickedApprove: ($, { id }) => $.evolve({ busy: id, notice: '', error: '' }).run(Approve.make({ id })),
     ClickedDeny: ($, { id }) => $.evolve({ busy: id, notice: '', error: '' }).run(Deny.make({ id })),
     Decided: ($, { notice }) => $.evolve({ busy: '', notice }).run(Load.make()),
-    ListFailed: ($, { message }) => $.evolve({ busy: '', error: message }),
+    // A read that lands on a list already read keeps its rows: only a list never read is unknown.
+    ListFailed: ($, { message }) => $.evolve({ read: $.model.read === 'read' ? 'read' : 'failed', error: message }),
     Failed: ($, { message }) => $.evolve({ busy: '', error: message }),
   },
   subscriptions: () => [
@@ -155,9 +171,7 @@ export const AccessRequestsNoDeps = AccessDef.make({
         h.p.class(settingsNote).children('Compare the match code with the browser before approving. A request waits five minutes.'),
         model.notice === '' ? [] : h.p.attr('role', 'status').class(settingsNote).children(model.notice),
         model.error === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
-        model.requests.length === 0
-          ? h.p.class(styles.empty).children('Nobody is waiting to sign in.')
-          : h.ul.class(styles.list).children(model.requests.map(request => rowView(h, model, request))),
+        listArea(h, model),
       ),
 })
 
