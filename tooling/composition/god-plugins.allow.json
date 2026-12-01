@@ -265,6 +265,12 @@
       "reason": "A mailbox per agent with the notification a message arrives: one record, one audience."
     },
     {
+      "plugin": "plugins/leftovers",
+      "verdict": "keep",
+      "concerns": ["leftover sweep", "ownership ledger"],
+      "reason": "Each kind is already behind the `leftovers.scan`/`leftovers.reap` seams its owning plugin contributes; the package is that preview and removal plus the ownership ledger, whose records carry the removal proof the same sweep checks."
+    },
+    {
       "plugin": "plugins/compositions",
       "verdict": "keep",
       "concerns": ["blocks", "resolve", "format"],
