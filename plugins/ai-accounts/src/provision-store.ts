@@ -55,6 +55,8 @@ const Row = Schema.Struct({
   target_label: Schema.String,
   destination: Schema.String,
   state: Schema.String,
+  /** The state this row has at the clock a `list` read was made with; absent from a `get`, which reads the row itself. */
+  effective_state: Schema.optionalKey(Schema.String),
   digest: Schema.String,
   note: Schema.String,
   created_at: Schema.Number,
@@ -90,7 +92,7 @@ const fromRow = (row: Row) =>
       target: { kind: row.target_kind, deviceId: row.target_id },
       targetLabel: row.target_label,
       destination,
-      state: row.state,
+      state: row.effective_state ?? row.state,
       digest: row.digest,
       note: row.note,
       createdAt: row.created_at,
@@ -118,9 +120,18 @@ export const makeProvisionStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(() => failure('read the receipt')),
     )
 
-  const list = (filter: { readonly state?: string | undefined; readonly limit: number }) =>
+  /**
+   * The receipts at the caller's clock. Only `fresh` writes `expired`, and a read never writes, so a receipt whose
+   * lifetime ran out while it was `proposed`, `approved` or `sent` is reported as `expired` here: the filter, the
+   * ordering and the limit all see that effective state, and the row keeps what it holds.
+   */
+  const list = (filter: { readonly state?: string | undefined; readonly limit: number; readonly now: number }) =>
     rows(
-      sql`SELECT * FROM ai_provision_receipts WHERE (${filter.state ?? null} IS NULL OR state = ${filter.state ?? null}) ORDER BY created_at DESC, receipt DESC LIMIT ${filter.limit}`,
+      sql`SELECT *, CASE WHEN state IN ('proposed', 'approved', 'sent') AND expires_at <= ${filter.now} THEN 'expired' ELSE state END AS effective_state
+        FROM ai_provision_receipts
+        WHERE (${filter.state ?? null} IS NULL
+          OR (CASE WHEN state IN ('proposed', 'approved', 'sent') AND expires_at <= ${filter.now} THEN 'expired' ELSE state END) = ${filter.state ?? null})
+        ORDER BY created_at DESC, receipt DESC LIMIT ${filter.limit}`,
     ).pipe(Effect.mapError(() => failure('read the receipts')))
 
   const insert = (receipt: ProvisionReceipt) =>

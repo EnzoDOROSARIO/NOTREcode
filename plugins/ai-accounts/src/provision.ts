@@ -688,7 +688,8 @@ export const makeProvision = (deps: ProvisionDeps) => {
   const list = (input: { readonly state?: ProvisionState | undefined; readonly limit?: number | undefined }) =>
     Effect.gen(function* () {
       yield* requireOwner
-      const receipts = yield* deps.store.list({ state: input.state, limit: input.limit ?? 50 }).pipe(Effect.mapError(storage))
+      const now = yield* deps.now
+      const receipts = yield* deps.store.list({ state: input.state, limit: input.limit ?? 50, now }).pipe(Effect.mapError(storage))
       return { receipts }
     })
 
