@@ -24,6 +24,7 @@ const lazyComponents = [
   'goal-chip-component',
   'thread-branches-component',
   'thread-context-component',
+  'thread-holds-component',
 ]
 
 describe('web bundle budget', () => {
