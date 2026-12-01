@@ -533,7 +533,7 @@ export const messagesSend = defineOperation({
   id: 'messages.send',
   kind: 'mutation',
   description:
-    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. Runs only when the participant asked to post.',
+    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. Runs only when the participant asked to post.',
   input: Schema.Struct({
     thread: Schema.String,
     parts: Schema.Array(MessagePart),

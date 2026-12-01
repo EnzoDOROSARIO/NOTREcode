@@ -29,6 +29,13 @@ describe('mao mcp serve', () => {
         })
         assert.strictEqual(status.state, 'connected', status.error ?? '')
         assert.includeMembers([...status.operations], ['mcp.mao.threads.create', 'mcp.mao.threads.list', 'mcp.mao.tools.list'])
+        // A model reading the tool list gets the operation's description, not its JSON Schema: the description has to name
+        // the text part's shape itself, or a caller guesses at `parts` and the server rejects the message.
+        const messageTool = (yield* kernel.operations).find(operation => operation.id === 'mcp.mao.messages.send')
+        assert.isDefined(messageTool, 'mao mcp serve exposes messages.send as a tool')
+        const descriptor = messageTool?.description ?? ''
+        assert.include(descriptor, '"_tag": "Text"')
+        assert.include(descriptor, '"text"')
         yield* kernel.invokeEncoded('mcp.mao.threads.create', { title: 'made over MCP' })
         const page = yield* kernel.invokeEncoded('mcp.mao.threads.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ToolOutput)))
         assert.include(page.text, 'made over MCP')
