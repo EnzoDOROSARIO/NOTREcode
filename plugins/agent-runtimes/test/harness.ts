@@ -112,6 +112,8 @@ export interface SessionOptions {
   readonly protocolCli: string
   readonly mode: RuntimeMode | 'protocols'
   readonly vibeAuth?: 'cli' | 'oidc'
+  /** Runtime options every CLI this boot loads takes: the limits a turn runs under. */
+  readonly runtimeOptions?: { readonly remoteTurnTimeoutMs?: number } | undefined
   /**
    * In `protocols` mode: the providers this boot loads, each with the definition a distribution ships (its agent id, the
    * protocol id it names, its binary and args) and the protocols its boot resolves, which the harness provides as the
@@ -137,7 +139,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const runtimes: Array<Plugin<RuntimeServices>> = []
   const hangs = options.mode === 'hang' || options.mode === 'hang-with-codex'
   if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || hangs) {
-    const base = fake(hangs ? ['--fake-hang'] : [])
+    const base = { ...fake(hangs ? ['--fake-hang'] : []), ...options.runtimeOptions }
     const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
     runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), NodeServices.layer))
   }

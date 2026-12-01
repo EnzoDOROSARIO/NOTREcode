@@ -53,13 +53,14 @@ type Scratch = Awaited<Effect.Success<typeof scratch>>
 type SessionUse = (dirs: Scratch) => Effect.Effect<void, unknown, Kernel | Runtime | NodeServices.NodeServices>
 
 /** A runtime that hosts the fleet coordinator, a leased account on `w1`, and a real worker joined to that coordinator. */
-const withWorker = (mode: RuntimeMode, use: SessionUse) =>
+const withWorker = (mode: RuntimeMode, use: SessionUse, runtimeOptions?: { readonly remoteTurnTimeoutMs?: number }) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     yield* session(
       {
         ...dirs,
         mode,
+        runtimeOptions,
         plugins: [withSpawner(hostedFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer), accountOnWorker],
       },
       use(dirs),
@@ -186,6 +187,33 @@ describe.concurrent('turns on the worker that holds the account', () => {
             assert.isTrue(cancelled._tag === 'Some', 'the run ends cancelled')
           }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
         }),
+      ),
+    deadline,
+  )
+
+  live(
+    'a remote turn past remoteTurnTimeoutMs fails as a timeout that names the setting, not sign-in',
+    () =>
+      withWorker(
+        'hang',
+        dirs =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const worker = yield* joinWorker(dirs.home)
+            yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.writeFileString(`${dirs.workspace}/README.md`, '# fixture\n')))
+            yield* Effect.gen(function* () {
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'remote timeout' })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'work forever' }] })
+              const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+              assert.strictEqual(started.state, 'failed')
+              const reason = (yield* kernel.invoke(runsGet, { runId: started.runId })).reason ?? ''
+              // The worker killed the process group at its limit: the reason says so, and names the setting that raises it.
+              assert.include(reason, 'timed out after 1s')
+              assert.include(reason, 'remoteTurnTimeoutMs')
+              assert.notInclude(reason, 'authenticated')
+            }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
+          }),
+        { remoteTurnTimeoutMs: 1_000 },
       ),
     deadline,
   )
