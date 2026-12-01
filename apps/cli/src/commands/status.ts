@@ -273,6 +273,15 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
   })
 }
 
+/** A thread another installation holds, as the Elsewhere block prints it: the fields a row reads, nothing more. */
+const ElsewhereThread = Schema.Struct({
+  owner: Schema.String,
+  threadId: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  state: Schema.NullOr(Schema.String),
+})
+type ElsewhereThread = typeof ElsewhereThread.Type
+
 /**
  * What runs elsewhere, and where it could run (`runs.elsewhere`), in the fields this block prints: read by operation
  * id, so a status screen names no plugin's contract (`--json` prints the operation's own answer). One field per source,
@@ -286,41 +295,84 @@ const ElsewhereReport = Schema.Struct({
   /** Connected fleet workers: the slots each holds, and whether it is being released. */
   workers: Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.String, slots: Schema.Number, outstanding: Schema.Number, draining: Schema.Boolean }))),
   // Threads other installations hold, which this block only distinguishes from "not checked": `runs` is `null` until
-  // something is asked, and `shared`/`team` are the caches a probe would read.
-  shared: Schema.NullOr(Schema.Array(Schema.Json)),
-  team: Schema.NullOr(Schema.Array(Schema.Json)),
-  runs: Schema.NullOr(Schema.Array(Schema.Json)),
+  // something is asked, and `shared`/`team` are the caches a probe would read. Only the fields a row prints are decoded,
+  // so a cache that grows a field keeps printing here.
+  shared: Schema.NullOr(Schema.Array(ElsewhereThread)),
+  team: Schema.NullOr(Schema.Array(ElsewhereThread)),
+  /** What a probe found running elsewhere: `null` until one asks, which is not the same answer as an empty list. */
+  runs: Schema.NullOr(Schema.Array(ElsewhereThread)),
   /** A peer that did not answer, with what to check: empty while nothing was probed. */
   unreachable: Schema.Array(Schema.Struct({ name: Schema.String, reason: Schema.String })),
 })
 type ElsewhereReport = typeof ElsewhereReport.Type
 
 /**
- * One line per place that could hold work, each naming the command that lists the rest of it: what `runs.elsewhere`
- * reports as names and counts. A place this installation names is not a claim that anything runs there — that is the
- * `runs` field, which stays `null` until something is asked.
+ * What the Activity block says when this machine is idle and no probe asked: it keeps "nothing runs here" meaning
+ * exactly here, and names the check nobody ran instead of implying a quiet world.
  */
-const elsewhereLines = (report: ElsewhereReport) => [
-  ...(report.servers ?? []).map(server => `  server ${server.name} · mao servers list`),
-  ...(report.machines ?? []).map(machine => `  machine ${machine.peerId} (${machine.kind}) · mao harness peers`),
-  ...(report.workers ?? []).map(
-    worker =>
-      `  worker ${worker.id} ${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
-  ),
-]
+const notChecked = 'nothing runs here · elsewhere not checked (mao servers list, mao harness peers)'
+
+/**
+ * One row per thread a cache holds or a probe answered for: its title (or its id when nobody titled it), what it does,
+ * whose it is, and the command that lists the rest. A state this block does not know keeps the plugin's own word.
+ */
+const elsewhereThreadRow = (label: 'shared' | 'team' | 'live', row: ElsewhereThread) =>
+  `  ${label} “${row.title ?? row.threadId}” ${stateLine(row.state ?? 'unknown')} · ${row.owner} · ${label === 'team' ? 'mao team feed' : 'mao threads remote list'}`
+
+/**
+ * How the live check ended, when it is not what the rows already say: an installation whose `runs.elsewhere` takes
+ * `probe` and answers from its own data reports no scan at all, which is neither "nothing runs there" nor a failure —
+ * and a probe that reached every peer and found nothing to report says exactly that. `null` once the rows are the answer.
+ */
+const probeOutcome = (report: ElsewhereReport) =>
+  report.runs === null
+    ? '  probe unavailable: no live scan (mao ops describe runs.elsewhere)'
+    : report.runs.length === 0
+      ? '  no active runs reported elsewhere'
+      : null
+
+/**
+ * One line per place that could hold work, each naming the command that lists the rest of it: what `runs.elsewhere`
+ * reports as names, counts and thread titles. A place this installation names is not a claim that anything runs there —
+ * that is the `runs` field, which stays `null` until something is asked, so an unprobed block closes by saying what it
+ * did not check and how to ask.
+ */
+const elsewhereLines = (report: ElsewhereReport, probed: boolean) => {
+  const places = [
+    ...(report.servers ?? []).map(server => `  server ${server.name} · mao servers list`),
+    ...(report.machines ?? []).map(machine => `  machine ${machine.peerId} (${machine.kind}) · mao harness peers`),
+    ...(report.workers ?? []).map(
+      worker =>
+        `  worker ${worker.id} ${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
+    ),
+    // A peer that did not answer is a reason and its fix, never a row that claims that peer holds nothing.
+    ...report.unreachable.map(peer => `  unreachable ${peer.name}: ${peer.reason} · mao harness peers`),
+    ...(report.shared ?? []).map(row => elsewhereThreadRow('shared', row)),
+    ...(report.team ?? []).map(row => elsewhereThreadRow('team', row)),
+    ...(report.runs ?? []).map(row => elsewhereThreadRow('live', row)),
+  ]
+  // Nothing to list and nothing was asked: the idle line already named the check nobody ran, so an empty section adds
+  // nothing. Nothing to list *after* asking is an answer, and it prints.
+  if (!probed && places.length === 0) return []
+  const closing = probed ? probeOutcome(report) : '  not probed: cached places only · mao status --probe'
+  return closing === null ? places : [...places, closing]
+}
 
 /**
  * One screen a person can read in a glance: a verdict first — can a turn answer, and if not the one command that fixes
  * it — then `Installation` (paths shortened with `~`, the builtins counted, what the plugin setting switches off),
  * `Model & approvals`, `Activity` (what runs on this machine, or one line saying that nothing does) and `Elsewhere`
- * (the servers, machines and workers this installation could ask, one row each). `--verbose`
- * adds the diagnosis a bug report needs (the database file, the boot time, the builtin names in columns); `--json` is
- * the same reading as data, unchanged.
+ * (the servers, machines, workers and threads this installation knows, one row each, and what the live check answered
+ * when `--probe` asked for one). `--verbose` adds the diagnosis a bug report needs (the database file, the boot time,
+ * the builtin names in columns); `--json` is the same reading as data, unchanged.
+ *
+ * `probe` is the only thing this screen ever asks a peer for: the default call sends no input, so printing a status
+ * costs no scan, and the `Elsewhere` block says "not probed" rather than dressing a cached read up as a live answer.
  *
  * With `--remote` it describes the running server instead (its mode, its boot time, the participant its token runs
  * as); the `MAO_*` variables stay this shell's, because they say where this command ran.
  */
-export const runStatus = (target: RemoteTarget) =>
+export const runStatus = (target: RemoteTarget, probe: boolean) =>
   // Only the config capability: the `Elsewhere` block names the servers this installation pairs, and that setting is
   // what `mao servers list` already reads this way. Everything else a status line shows comes from the runtime.
   withCaller(target, { capabilities: ['config'] }, caller =>
@@ -342,7 +394,8 @@ export const runStatus = (target: RemoteTarget) =>
           readRunning(caller, 'processes.list', {}, Schema.Array(ProcessRow)),
           readRunning(caller, 'keepAwake.status', {}, KeepAwakeRow),
           readRunning(caller, 'leftovers.list', {}, LeftoversRow),
-          readRunning(caller, 'runs.elsewhere', {}, ElsewhereReport),
+          // `{}` unless `--probe` asked: a status screen that always scanned would make every read wait on a peer.
+          readRunning(caller, 'runs.elsewhere', probe ? { probe: true } : {}, ElsewhereReport),
         ],
         { concurrency: 'unbounded' },
       )
@@ -453,18 +506,16 @@ export const runStatus = (target: RemoteTarget) =>
             yield* out.line(
               presentation.statusLabel('idle', {
                 color: settings.color,
-                // This machine is idle, which says nothing about the others: unless a probe reported what runs
-                // elsewhere, the line names the check it did not do rather than implying a quiet world.
-                word:
-                  elsewhere === null || elsewhere.decoded.runs === null
-                    ? 'nothing runs here · elsewhere not checked (mao servers list, mao harness peers)'
-                    : 'nothing runs here',
+                // This machine is idle, which says nothing about the others. A probe that ran said its own answer in the
+                // Elsewhere block below, and a probe nobody asked for is named here rather than implying a quiet world.
+                word: elsewhere === null || elsewhere.decoded.runs === null ? (probe ? 'nothing runs here' : notChecked) : 'nothing runs here',
               }),
             )
 
-          // The places this installation could ask, after what runs here: one row each, and nothing at all when it
-          // names none — an empty section says less than the idle line already did.
-          const places = elsewhere === null ? [] : elsewhereLines(elsewhere.decoded)
+          // The places this installation could ask, after what runs here: one row each, and — when `--probe` asked — the
+          // block always prints, because "no live scan" and "nobody else runs anything" are answers a person needs to
+          // read, and neither is the idle line's business.
+          const places = elsewhere === null ? [] : elsewhereLines(elsewhere.decoded, probe)
           if (places.length > 0) {
             yield* out.line('')
             yield* out.line('Elsewhere')

@@ -551,11 +551,22 @@ const lkg = (generated: Generated) =>
     ]),
   )
 
-const status = Command.make('status', { ...remoteFlags }, config =>
-  run(
-    () => import('./commands/status.ts'),
-    module => module.runStatus(targetOf(config)),
-  ),
+const status = Command.make(
+  'status',
+  {
+    ...remoteFlags,
+    probe: Flag.Boolean('probe').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        'Ask the peers this installation reaches what they run now (a couple of seconds per peer), instead of reporting cached and paired places only.',
+      ),
+    ),
+  },
+  config =>
+    run(
+      () => import('./commands/status.ts'),
+      module => module.runStatus(targetOf(config), config.probe),
+    ),
 ).pipe(described('status'))
 
 const guide = Command.make(
