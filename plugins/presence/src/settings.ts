@@ -8,13 +8,21 @@ import { Schema } from 'effect'
 const Millis = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }))
 
 export const PresenceOptions = Schema.Struct({
-  /** How long one heartbeat keeps a watcher listed. A lease past it disappears on the next read. Default 30 000. */
+  /**
+   * How long one heartbeat keeps a watcher listed. A lease past it disappears on the next read. Unset: three heartbeats,
+   * kept between 30 000 and 3 600 000.
+   */
   ttlMillis: Schema.optionalKey(Millis(1_000, 3_600_000)).annotate({
-    description: 'How long one heartbeat keeps a watcher listed. A lease past it disappears on the next read. Default 30 000.',
+    description:
+      'How long one heartbeat keeps a watcher listed. A lease past it disappears on the next read. Unset: three heartbeats, kept between 30 000 and 3 600 000.',
   }),
-  /** A watcher not seen for this long is still listed but marked stale (it missed a heartbeat). Default 15 000. */
+  /**
+   * A watcher not seen for this long is still listed but marked stale (it missed a heartbeat). Unset: one and a half
+   * heartbeats, kept between 15 000 and 3 600 000.
+   */
   staleAfterMillis: Schema.optionalKey(Millis(500, 3_600_000)).annotate({
-    description: 'A watcher not seen for this long is still listed but marked stale (it missed a heartbeat). Default 15 000.',
+    description:
+      'A watcher not seen for this long is still listed but marked stale (it missed a heartbeat). Unset: one and a half heartbeats, kept between 15 000 and 3 600 000.',
   }),
   /** The heartbeat interval clients are told to use (`heartbeatMillis` in every answer). Default 10 000. */
   heartbeatMillis: Schema.optionalKey(Millis(500, 3_600_000)).annotate({
@@ -47,12 +55,18 @@ export interface PresenceSettings {
   readonly panel: boolean
 }
 
-export const settingsOf = (options: PresenceOptions): PresenceSettings => ({
-  ttlMillis: options.ttlMillis ?? 30_000,
-  staleAfterMillis: options.staleAfterMillis ?? 15_000,
-  heartbeatMillis: options.heartbeatMillis ?? 10_000,
-  sweepEveryMillis: options.sweepEveryMillis ?? 60_000,
-  includeRuns: options.includeRuns ?? true,
-  maxWatchers: options.maxWatchers ?? 50,
-  panel: options.panel ?? true,
-})
+const MAX_LEASE_MILLIS = 3_600_000
+
+/** Unset lease windows follow the heartbeat, so a slower beat never expires a lease between two beats. */
+export const settingsOf = (options: PresenceOptions): PresenceSettings => {
+  const heartbeatMillis = options.heartbeatMillis ?? 10_000
+  return {
+    ttlMillis: options.ttlMillis ?? Math.min(MAX_LEASE_MILLIS, Math.max(30_000, 3 * heartbeatMillis)),
+    staleAfterMillis: options.staleAfterMillis ?? Math.min(MAX_LEASE_MILLIS, Math.max(15_000, Math.round(1.5 * heartbeatMillis))),
+    heartbeatMillis,
+    sweepEveryMillis: options.sweepEveryMillis ?? 60_000,
+    includeRuns: options.includeRuns ?? true,
+    maxWatchers: options.maxWatchers ?? 50,
+    panel: options.panel ?? true,
+  }
+}
