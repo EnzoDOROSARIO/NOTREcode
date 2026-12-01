@@ -139,6 +139,25 @@ coordinator belongs to the plugin value, and only the last generation holding it
 9. **No timing assertions in tests.** The tests assert decisions and results; wall-clock claims live in `bench/wall-clock.ts`.
 10. **Streamed programs are opt-in per worker.** `RunStream`/`Output`/`StreamDone`/`Cancel` are new frames, so a worker running an older maocode would silently drop them and hang. Workers advertise `streams: true` in their `Hello`; the coordinator refuses a worker without it with `WorkerUnavailable` and the recovery path (`mao upgrade` on that machine, then `mao worker join` again). A streamed request is its own request id (never in the pending map), so it is counted as work in flight (a streamed command keeps its worker from being reported idle, and `fleet.drain` waits for it, which is what keeps a maintenance restart out of a running program): `Output` frames queue until `StreamDone`/`Failed` ends the stream, an interrupted consumer sends `Cancel` (the worker interrupts the request fiber, whose scope kills the process group), and a lost worker fails the stream instead of hanging it. `Release` is the one frame a worker may miss: an older worker cannot decode it and falls back to the cache bounding its run directories.
 
+## Draining a worker
+
+`fleet.drain` is how a machine leaves the fleet on purpose, and the two ways that ends tell a worker different things:
+
+1. **A completed drain is terminal.** The coordinator waits until the worker holds nothing (or `timeoutMs` passes with
+   nothing left), revokes the exact rejoin token that session's `Welcome` handed out, and closes the connection on
+   `workerDrainedCloseCode` (`4001`, in the WebSocket private-use range) instead of the `1001` an ordinary loss uses.
+   `mao worker join` ends its process there and prints the one next step: a fresh enrollment token
+   (`mao fleet enroll --worker-id <id>`), then `mao worker join`. It no longer rejoins a coordinator that just removed
+   it, which is what a machine drained for maintenance must not do. Revocation is what makes that hold for a worker too
+   old to read the code: it sees a plain close, tries its token, and is refused with the same re-enroll hint.
+2. **A drain that gave up is not a completed drain.** With work still in flight when `timeoutMs` passed, the drain killed
+   that work: the session was lost mid-run, so it closes the ordinary way (`1001`), the token stays valid, and the daemon
+   rejoins with backoff exactly as it does after any lost socket. Drain it again once it is idle.
+
+Nothing else changes: a lost socket, a restarted coordinator and an expired lease are still ordinary losses, and
+`markLost` still closes them with `1001`. `test/drain-reconnect.test.ts` covers both sides against a real coordinator and
+a real daemon; `test/worker-reconnect.test.ts` covers the ordinary loss with a loopback server that closes on `1001`.
+
 ## Tests
 
 - `test/planner.test.ts` — the cost model as pure functions: LPT packing, remote floor, slow links, eligibility, and the
@@ -166,6 +185,13 @@ coordinator belongs to the plugin value, and only the last generation holding it
 - `test/drain-streams.test.ts` — a worker streaming a long-running `fleet.exec` program: `fleet.drain` answers 1 (the
   live stream is outstanding) instead of 0, and with a program that exits by itself the drain holds until the stream ends,
   answers 0 and lets the `Exited` frame through, so nothing is disconnected under a running program.
+- `test/drain-reconnect.test.ts` — a drain against a real daemon: a completed one makes `mao worker join` settle instead of
+  rejoining, leaves the coordinator with no live worker, prints the re-enroll step and makes the token its session held
+  refused (even to a second daemon presenting it); a drain that gave up on a live stream is a lost session instead, so the
+  daemon rejoins with its token still valid.
+- `test/worker-reconnect.test.ts` — a loopback coordinator fixture that closes the first connection on the ordinary `1001`
+  code: the daemon rejoins and presents the token its lost session was handed, and a rejoin the coordinator never issued
+  stops with the `mao fleet enroll --worker-id <id>` step.
 - `test/snapshot.test.ts` — snapshots skip `node_modules`, VCS internals, SQLite databases, `.env*` and key/credential
   files, refuse a root that is, contains or sits inside the maocode home, and refuse a blob read when the file changed
   after the snapshot.
@@ -232,7 +258,7 @@ two runs:
    on the wire, there is no compression, the worker blob cache is never garbage-collected, and a per-worker in-flight cap
    (how much a slow worker may owe at once) is still open. The transfer caps above refuse an oversized snapshot before the
    first blob.
-4. **Enrollment tokens are reusable until they expire** unless `fleet.enroll { workerId }` binds one to a worker id, which the first join spends (what [compute](../compute/README.md) issues per machine). Each `Welcome` also hands the worker a rejoin token bound to its id and valid for 24 h, spent by its next join: that is how `mao worker join` comes back by itself, with backoff and one stderr line per disconnect, after a lease expiry, a generation swap or a coordinator restart, and a refused rejoin stops with the `mao fleet enroll --worker-id <id>` step instead of retrying a token that coordinator never issued. Nothing authenticates the coordinator to the worker. Workers
+4. **Enrollment tokens are reusable until they expire** unless `fleet.enroll { workerId }` binds one to a worker id, which the first join spends (what [compute](../compute/README.md) issues per machine). Each `Welcome` also hands the worker a rejoin token bound to its id and valid for 24 h, spent by its next join: that is how `mao worker join` comes back by itself, with backoff and one stderr line per disconnect, after a lease expiry, a generation swap or a coordinator restart, and a refused rejoin stops with the `mao fleet enroll --worker-id <id>` step instead of retrying a token that coordinator never issued. A completed `fleet.drain` revokes that token and closes on `workerDrainedCloseCode`, so a drained machine ends instead of coming back (see [Draining a worker](#draining-a-worker)). Nothing authenticates the coordinator to the worker. Workers
    run arbitrary commands with no sandbox (security hardening is a later plan).
 5. **Retries are unbounded** at the shard level; a shard that kills every worker it touches cycles through them.
 6. **Durable only with the runs plugin.** When `runs.start` is loaded, `tests.run` starts run kind `tests.run`: the
