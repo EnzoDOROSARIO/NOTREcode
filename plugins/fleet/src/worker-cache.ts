@@ -36,9 +36,10 @@ const listStored = (directory: string) =>
   })
 
 /**
- * Bounds a worker's cache before it advertises it: removes the oldest snapshot directories past `maxRuns`, then the
- * least recently written blobs until the rest fit in `maxBytes`. Materialized files are hard links, so a removed blob
- * never breaks a kept snapshot. It runs at worker start only: mid-session the coordinator counts on the blobs it sent.
+ * Bounds a worker's cache before it advertises it: removes the oldest snapshot directories past `maxRuns`, then, newest
+ * first, keeps each blob that still fits in `maxBytes` and removes the rest. Materialized files are hard links, so a
+ * removed blob never breaks a kept snapshot. It runs at worker start only: mid-session the coordinator counts on the
+ * blobs it sent.
  */
 export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* (options: {
   readonly blobDirectory: string
@@ -52,11 +53,12 @@ export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* 
   const staleRuns = runs.slice(options.limits.maxRuns)
   yield* Effect.forEach(staleRuns, run => fs.remove(path.join(options.runDirectory, run.name), { recursive: true }), { discard: true })
 
-  const blobs = (yield* listStored(options.blobDirectory)).toSorted((left, right) => right.mtime - left.mtime)
+  const blobs = (yield* listStored(options.blobDirectory)).toSorted((left, right) => right.mtime - left.mtime || left.name.localeCompare(right.name))
   let kept = 0
   const staleBlobs = blobs.filter(blob => {
+    if (kept + blob.size > options.limits.maxBytes) return true
     kept += blob.size
-    return kept > options.limits.maxBytes
+    return false
   })
   yield* Effect.forEach(staleBlobs, blob => fs.remove(path.join(options.blobDirectory, blob.name)), { discard: true })
   const report = {
