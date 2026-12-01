@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { pageTools } from '@maocode/webmcp/driver'
 import { Effect, Schema } from 'effect'
 import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { pairedTools } from './paired-page.ts'
 
 /**
  * The "watching" chip in the real thread header (`thread.header.actions`, `plugins/presence/ui/watching.js`). Two pages
@@ -40,24 +40,23 @@ describe('web: the watching chip', () => {
           const { paths, open, pageErrors } = yield* openSession(script, { browserArgs: webmcpBrowser })
           for (const viewport of variants) {
             const first = yield* open(viewport)
-            const firstTools = pageTools(first)
-            yield* Effect.promise(() => firstTools.ready(['threads.create', 'page.thread.open']))
+            const firstTools = yield* pairedTools(first, viewport)
             const created = Schema.decodeUnknownSync(CreatedThread)(
-              (yield* Effect.promise(() => firstTools.call('threads.create', { title: `Presence ${viewport.name}` }))).structuredContent,
+              (yield* firstTools.call('threads.create', { title: `Presence ${viewport.name}` })).structuredContent,
             )
-            const openThread = (page: typeof first, tools: ReturnType<typeof pageTools>) =>
+            const openThread = (
+              page: typeof first,
+              tools: { readonly call: (tool: string, input?: Schema.Json) => Effect.Effect<{ readonly structuredContent: unknown }> },
+            ) =>
               Effect.gen(function* () {
-                const shown = Schema.decodeUnknownSync(Shown)(
-                  (yield* Effect.promise(() => tools.call('page.thread.open', { threadId: created.id }))).structuredContent,
-                )
-                yield* Effect.promise(() => tools.call('page.layout.activate', { panel: shown.thread.panel }))
+                const shown = Schema.decodeUnknownSync(Shown)((yield* tools.call('page.thread.open', { threadId: created.id })).structuredContent)
+                yield* tools.call('page.layout.activate', { panel: shown.thread.panel })
               })
             yield* openThread(first, firstTools)
 
             // A second page is a second context of the same participant: two leases, one person.
             const second = yield* open(viewport)
-            const secondTools = pageTools(second)
-            yield* Effect.promise(() => secondTools.ready(['page.thread.open']))
+            const secondTools = yield* pairedTools(second, viewport)
             yield* openThread(second, secondTools)
             yield* Effect.all([seeAttached(first, '[data-presence="alone"]'), seeAttached(second, '[data-presence="alone"]')], {
               concurrency: 'unbounded',
