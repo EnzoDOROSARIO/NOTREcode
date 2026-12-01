@@ -143,6 +143,7 @@ const ids = ReadyDef.fragment((h, label: string, attribute: string, list: Readon
 /** What a row opens into: every reason on its own line, the items it waits on, and its children. */
 const detail = ReadyDef.fragment((h, entry: Readiness) =>
   h.div
+    .attr('id', `backlog-ready-detail-${entry.id}`)
     .attr('data-ready-open', entry.id)
     .class(styles.detail)
     .children(
@@ -206,6 +207,7 @@ export const ReadyNoDeps = ReadyDef.make({
                         Button(h, { props: { type: 'button' }, onPress: ReadyMessage.Clicked({ id: entry.id }) })
                           .attr('data-ready-row', entry.id)
                           .attr('data-ready-status', entry.status)
+                          .attr('aria-controls', `backlog-ready-detail-${entry.id}`)
                           .attr('aria-expanded', model.open === entry.id ? 'true' : 'false')
                           .class(styles.row)
                           .children(
