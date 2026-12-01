@@ -84,8 +84,8 @@ const screen = (change: Partial<Extract<Overlay, { _tag: 'Screen' }>> = {}): Mod
       rowKey: 'p1',
       section: 0,
       rows: [
-        { key: 'p1', label: 'watch', detail: 'running · pid 42', data: {} },
-        { key: 'p2', label: 'build', detail: 'stopped', data: {} },
+        { key: 'p1', label: 'watch', detail: 'running · pid 42', data: { name: 'watch', command: 'node --run dev', cwd: '/tmp/app' } },
+        { key: 'p2', label: 'build', detail: 'stopped', data: { name: 'build', command: 'node --run build', cwd: '/tmp/app' } },
       ],
       confirming: null,
       error: '',

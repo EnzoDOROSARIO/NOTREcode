@@ -931,6 +931,15 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
           overlay: { ...overlay, confirming: null },
           notice: `nothing to ${action.label.toLowerCase()} yet`,
         })
+      // The input is what says whether this row takes the action at all, so it is read before the confirmation asks for
+      // a second press: a run that settled cannot be cancelled, and asking "again to run it" then refusing is a question
+      // with one answer.
+      let input: Schema.Json
+      try {
+        input = action.input(picked)
+      } catch (error) {
+        return stay({ ...model, overlay: { ...overlay, confirming: null, error: error instanceof Error ? error.message : String(error) } })
+      }
       if (action.confirm && (overlay.confirming?.action !== action.key || overlay.confirming.row !== picked.key))
         return stay({ ...model, overlay: { ...overlay, confirming: { action: action.key, row: picked.key } } })
       if (action.after === 'form') {
@@ -940,25 +949,18 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
             ...model,
             overlay: { ...overlay, confirming: null, error: `${action.operation} is not exposed: run it from the CLI, or open the palette` },
           })
-        const input = JSON.stringify(action.input(picked))
         return stay({
           ...model,
           overlay: {
             _tag: 'OpForm',
             tool,
-            input: { text: input, caret: 1 },
+            input: { text: JSON.stringify(input), caret: 1 },
             confirming: false,
             error: '',
             screen: overlay.id,
             at: { index: overlay.index, section: overlay.section },
           },
         })
-      }
-      let input: Schema.Json
-      try {
-        input = action.input(picked)
-      } catch (error) {
-        return stay({ ...model, overlay: { ...overlay, confirming: null, error: error instanceof Error ? error.message : String(error) } })
       }
       return run(
         { ...model, overlay: { ...overlay, confirming: null, error: '' } },
