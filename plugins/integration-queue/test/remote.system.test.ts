@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
+import type { CheckDefinition } from '@maocode/project-checks/contracts'
 import { Effect, Fiber, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { integrationsEnqueue } from '../src/contracts.ts'
@@ -47,6 +48,31 @@ const repoWithRemote = Effect.gen(function* () {
 
 /** The commit `main` points at in the project repository. */
 const localBase = (command: string, root: string) => jj(command, ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], root)
+
+/**
+ * A declared check that passes the tree it is given, then advances the remote base once from a second checkout, so the
+ * base the gate accepted is no longer the base a landing would publish onto. It rejects any tree that already carries
+ * `blocked`, which is what a stack rebuilt on the moved base looks like: the red recheck this suite asserts.
+ */
+const movesRemoteDuringGate = (input: { readonly marker: string; readonly checkout: string }): CheckDefinition => ({
+  id: 'move-remote',
+  command: '/bin/sh',
+  args: [
+    '-c',
+    [
+      'if [ -e blocked ]; then echo "the stack carries the competing change"; exit 1; fi',
+      'test -e "$1" && exit 0',
+      'printf "blocked\\n" > "$2/blocked"',
+      'git -C "$2" add blocked',
+      'git -C "$2" -c user.name="Maocode Test" -c user.email="test@maocode.local" commit -m "competing change"',
+      'git -C "$2" push origin HEAD:main',
+      ': > "$1"',
+    ].join('\n'),
+    'move-remote',
+    input.marker,
+    input.checkout,
+  ],
+})
 
 describe('integration queue (remote base)', () => {
   it.live(
@@ -96,5 +122,68 @@ describe('integration queue (remote base)', () => {
         assert.strictEqual(subjects[0], 'adds r.txt', 'the landing sits on top of what the remote already had')
       }).pipe(Effect.provide(platform)),
     60_000,
+  )
+
+  it.live(
+    'a base that moved during the gate is never published unchecked',
+    () =>
+      Effect.gen(function* () {
+        const { root, remote } = yield* repoWithRemote
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // A second checkout of the remote pushes a competing change while the gate is green: the stack the gate accepted
+        // is then stacked on a base that no longer exists, so publishing it would land a tree nobody checked.
+        const competing = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-competing-' }), 'competing')
+        yield* git(['clone', '--branch', 'main', remote, competing], root)
+        const marker = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-marker-' }), 'moved-once')
+        const kernel = yield* boot({
+          filename: yield* database,
+          remote: { name: 'origin' },
+          declared: [movesRemoteDuringGate({ marker, checkout: competing })],
+        })
+        const thread = yield* preparedThread(kernel, { root, title: 'adds r', file: 'r.txt', content: 'r\n', message: 'adds r.txt' })
+
+        const watched = yield* collect(kernel, 1)
+        yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
+        const outcome = yield* Fiber.join(watched)
+
+        const entry = [...outcome.latest.values()][0]
+        const subjects = (yield* git(['--git-dir', remote, 'log', '--format=%s', 'main'], root)).split('\n').map(line => line.trim())
+        assert.strictEqual(subjects[0], 'competing change', 'the remote tip stays on the commit that landed there while the gate ran')
+        assert.notInclude(subjects, 'adds r.txt', 'the stack the gate accepted is not on the remote: it was never checked against the new base')
+        assert.notStrictEqual(entry?.status, 'landed', 'nothing was published, so nothing landed')
+        assert.strictEqual(entry?.status, 'refused', 'the recheck stacks on the moved base, where the check fails: its usual refused recovery')
+        assert.strictEqual(entry?.attempts, 2, 'a base that moved under the landing requeues the entry instead of publishing it')
+        assert.include(entry?.note ?? '', 'move-remote failed alone', 'the red recheck carries the recovery a person acts on')
+        assert.include(entry?.note ?? '', 'the stack carries the competing change', 'the recheck gated the stack on the moved base, and rejected it there')
+      }).pipe(Effect.provide(platform)),
+    120_000,
+  )
+
+  it.live(
+    'a push the remote refuses lands nothing and says how to recover',
+    () =>
+      Effect.gen(function* () {
+        const { root, command, remote } = yield* repoWithRemote
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const before = yield* localBase(command, root)
+        // The remote is stationary and rejects the update: a locked ref is a refusal, not a race with another person.
+        yield* fs.writeFileString(path.join(remote, 'refs', 'heads', 'main.lock'), '')
+        const kernel = yield* boot({ filename: yield* database, remote: { name: 'origin' } })
+        const thread = yield* preparedThread(kernel, { root, title: 'adds r', file: 'r.txt', content: 'r\n', message: 'adds r.txt' })
+
+        const watched = yield* collect(kernel, 1)
+        yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
+        const outcome = yield* Fiber.join(watched)
+
+        const entry = [...outcome.latest.values()][0]
+        assert.strictEqual(entry?.status, 'failed', 'a landing that never reached the remote is not reported landed')
+        assert.include(entry?.note ?? '', 'could not land', 'the entry says the landing failed')
+        assert.include(entry?.note ?? '', 'jj git push', 'the recovery names the command that publishes it once the remote accepts')
+        assert.strictEqual(yield* localBase(command, root), before, 'the local base goes back to what the gate accepted')
+        assert.strictEqual(yield* git(['--git-dir', remote, 'rev-parse', 'main'], root), before, 'the remote still carries what it had')
+      }).pipe(Effect.provide(platform)),
+    120_000,
   )
 })

@@ -540,7 +540,7 @@ export const workspacesStack = defineOperation({
 export const workspacesStackLand = defineOperation({
   id: 'workspaces.stackLand',
   kind: 'mutation',
-  description: `Advances the base bookmark to one revision of a stack, refusing when the base moved since the stack was built (\`expectedBaseCommit\`). Only the caller's gate result decides what lands: this operation moves the bookmark, and with \`push\` sends it to that remote, retrying while the remote moved under it; without \`push\` nothing is pushed. \`pushNote\` says what a failed push left for a person. ${mutates}`,
+  description: `Advances the base bookmark to one revision of a stack, refusing when the base moved since the stack was built (\`expectedBaseCommit\`). Only the caller's gate result decides what lands: this operation moves the bookmark, and with \`push\` publishes exactly that commit to that remote in one non-forced push; without \`push\` nothing is pushed. A push that publishes nothing puts the local base back and fetches the remote: a remote already carrying the landing is success, a remote that moved is \`baseMoved\` (stack and gate again), anything else is a failed landing that \`pushNote\` explains. ${mutates}`,
   input: Schema.Struct({
     /** Any workspace of the stack: it names the project, the base and its repository. */
     thread: ThreadId,
@@ -550,16 +550,11 @@ export const workspacesStackLand = defineOperation({
       description: 'The commit the base must still point at; when it moved, nothing lands and `baseMoved` is true.',
     }),
     /**
-     * Pushes the landed base to this remote, retrying while the remote moved: each try fetches the base, rebases the
-     * landing onto what the remote has and pushes again. Never forced: a conflict stops the loop and is reported.
+     * Pushes the landed base to this remote, once and never forced: only the commit the caller's gate accepted may be
+     * published. A push that fails fetches the remote instead of rebuilding the landing here, because a stack no gate
+     * ran on must never reach the base.
      */
-    push: Schema.optionalKey(
-      Schema.Struct({
-        remote: Schema.NonEmptyString,
-        /** How many pushes one landing may try: a remote that keeps moving stops at the last one. */
-        attempts: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })),
-      }),
-    ),
+    push: Schema.optionalKey(Schema.Struct({ remote: Schema.NonEmptyString })),
   }),
   output: Schema.Struct({
     base: Schema.String,
@@ -569,9 +564,9 @@ export const workspacesStackLand = defineOperation({
     landedCommit: Schema.String,
     baseAdvanced: Schema.Boolean,
     baseMoved: Schema.Boolean,
-    /** Whether the landed base reached the remote; false when no `push` was asked for. */
+    /** Whether the checked commit reached the remote; false when no `push` was asked for, or when the push published nothing. */
     pushed: Schema.Boolean,
-    /** Why the push stopped short: the remote that kept moving, or the conflict it left behind. Null when it pushed. */
+    /** Why the push published nothing, with the command that publishes the landing once the remote accepts it. Null otherwise. */
     pushNote: Schema.NullOr(Schema.String),
   }),
   error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, WorkspaceStackUnsupported, JjCommandFailed]),

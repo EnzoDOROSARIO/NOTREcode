@@ -129,8 +129,6 @@ const LandOutput = Schema.Struct({
   baseMoved: Schema.Boolean,
   landedCommit: Schema.String,
   note: Schema.NullOr(Schema.String),
-  /** What a push that stopped short left for a person; null when nothing was pushed or the push made it. */
-  pushNote: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<string | null>(null))),
   error: Schema.NullOr(Schema.String),
 })
 type LandOutput = typeof LandOutput.Type
@@ -201,9 +199,6 @@ const landedNote = (entry: IntegrationEntry, gateResult: ChecksOutput) => {
   const flake = flakyText(entry, gateResult.flaky)
   return gateResult.advice === null ? flake : `${flake} ${FlakeAdvice.text(gateResult.advice)}`
 }
-
-/** A landed entry's note plus what the push had to say: the push is part of the landing, never a silent extra. */
-const withPushNote = (note: string | null, pushNote: string | null) => (pushNote === null ? note : note === null ? pushNote : `${note} ${pushNote}`)
 
 const exhaustedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: its base moved under all ${entry.attempts} attempt(s) (\`integration-queue.maxAttempts\`). ${note ?? 'the landing did not say why'} Enqueue again once the base settles.`
@@ -949,8 +944,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                         expected === null
                           ? { thread: tip.thread, revision: tip.changeId }
                           : { thread: tip.thread, revision: tip.changeId, expectedBaseCommit: expected }
-                      // Three tries: a landing that loses the race twice is reported, never forced onto the remote.
-                      const landInput = pushBase ? { ...bounded, push: { remote: remoteName, attempts: 3 } } : bounded
+                      // One push: the base lands only if the commit the gate accepted reaches the remote unchanged. A remote
+                      // that moved sends the entries back to the queue, which stacks and gates them again.
+                      const landInput = pushBase ? { ...bounded, push: { remote: remoteName } } : bounded
                       const called = yield* Effect.result(kernel.invoke(workspacesStackLand, landInput))
                       if (called._tag === 'Failure')
                         return {
@@ -958,17 +954,21 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                           baseMoved: false,
                           landedCommit: '',
                           note: null,
-                          pushNote: null,
                           error: describeFailure(called.failure),
                         } satisfies LandOutput
+                      const landed = called.success
+                      // A push that published nothing is a failed landing, never a landed one: the tree the gate passed is
+                      // not on the base.
+                      const unpublished = !landed.pushed && !landed.baseMoved && landed.pushNote !== null
                       return {
-                        advanced: called.success.baseAdvanced,
-                        baseMoved: called.success.baseMoved,
-                        landedCommit: called.success.landedCommit,
-                        note: called.success.baseMoved
+                        advanced: landed.baseAdvanced,
+                        baseMoved: landed.baseMoved,
+                        landedCommit: landed.landedCommit,
+                        note: landed.baseMoved
                           ? `\`${tip.entry.base}\` moved since the batch was stacked; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
-                          : null,
-                        pushNote: called.success.pushNote,
+                          : unpublished
+                            ? `\`${tip.entry.base}\` was not published: ${landed.pushNote}`
+                            : null,
                         error: null,
                       } satisfies LandOutput
                     }),
@@ -1024,7 +1024,6 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                           baseMoved: false,
                           landedCommit: '',
                           note: null,
-                          pushNote: null,
                           error: describeFailure(called.failure),
                         } satisfies LandOutput
                       return {
@@ -1034,8 +1033,6 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                         note: called.success.baseMoved
                           ? `\`${unit.entry.base}\` moved since the entry was rebased; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
                           : called.success.note,
-                        // A git base or a multi-repo project lands through `workspaces.integrate`, which never pushes.
-                        pushNote: null,
                         error: null,
                       } satisfies LandOutput
                     }),
@@ -1095,7 +1092,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   for (const unit of passed)
                     yield* record(unit.entry, {
                       status: 'landed',
-                      note: withPushNote(landedNote(unit.entry, gateResult), landed.pushNote),
+                      note: landedNote(unit.entry, gateResult),
                       checkRunId: gateResult.checkRunId,
                       failedChecks: gateResult.flaky,
                     })

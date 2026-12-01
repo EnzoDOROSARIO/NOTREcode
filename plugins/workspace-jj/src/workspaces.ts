@@ -1157,44 +1157,53 @@ export const workspaceContributions = ({
           yield* jj.text(['bookmark', 'set', repo.base, '-r', input.revision], { cwd: repo.project })
           const push = input.push
           if (push === undefined) return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: false, pushNote: null }
+          const baseOf = jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
+          const pushed = yield* Effect.result(jj.text(['git', 'push', '--remote', push.remote, '--bookmark', repo.base], { cwd: repo.project }))
+          if (pushed._tag === 'Success')
+            return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: true, pushNote: null }
           const pushIt = `jj git push --remote ${push.remote} --bookmark ${repo.base}`
+          const why = (failure: JjCommandFailed) => {
+            const lastLine = failure.stderr.trim().split('\n').at(-1)?.trim() ?? ''
+            return lastLine === '' ? failure.hint : lastLine
+          }
+          /** What a landing that published nothing reports: the base as it stands, and why. */
+          const unpublished = (outcome: { readonly baseMoved: boolean; readonly pushNote: string | null }) =>
+            Effect.map(baseOf, current => ({
+              base: repo.base,
+              baseCommit,
+              landedCommit: current,
+              baseAdvanced: false,
+              baseMoved: outcome.baseMoved,
+              pushed: false,
+              pushNote: outcome.pushNote,
+            }))
+          // The push published nothing, so the base goes back where the gate saw it — unless someone else moved it since,
+          // whose move this call never undoes. Then the remote, read fresh, says which of the three cases this is.
+          const current = yield* baseOf
+          const untouched = current === landedCommit || current === baseCommit
+          if (current === landedCommit) yield* jj.text(['bookmark', 'set', repo.base, '-r', baseCommit, '--allow-backwards'], { cwd: repo.project })
           const remote = `${repo.base}@${push.remote}`
-          /** The commit the base carries now: a retry lands the rebased revision, not the one the caller named. */
-          let landed = landedCommit
-          let failure: JjCommandFailed | null = null
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one try per attempt: a remote that moved rewrites the landing before the next try
-          for (let attempt = 0; attempt < push.attempts; attempt++) {
-            const pushed = yield* Effect.result(jj.text(['git', 'push', '--remote', push.remote, '--bookmark', repo.base], { cwd: repo.project }))
-            if (pushed._tag === 'Success')
-              return { base: repo.base, baseCommit, landedCommit: landed, baseAdvanced: true, baseMoved: false, pushed: true, pushNote: null }
-            failure = pushed.failure
-            // The remote moved under the landing: fetch it, put the landing on top of what it has and try again. Never forced.
-            yield* jj.text(['git', 'fetch', '--remote', push.remote, '--branch', repo.base], { cwd: repo.project })
-            yield* jj.text(['rebase', '-s', `roots((${remote})..(${input.revision}))`, '-d', remote], { cwd: repo.project })
-            yield* jj.text(['bookmark', 'set', repo.base, '-r', input.revision, '--allow-backwards'], { cwd: repo.project })
-            const conflicts = yield* jj.log(`conflicts() & ((${remote})..(${input.revision}))`, { cwd: repo.project })
-            if (conflicts.length > 0)
-              return {
-                base: repo.base,
-                baseCommit,
-                landedCommit: yield* jj.text(['log', '--no-graph', '-r', input.revision, '-T', 'commit_id'], { cwd: repo.project }),
-                baseAdvanced: true,
-                baseMoved: false,
-                pushed: false,
-                pushNote: `Rebasing the landing onto \`${remote}\` conflicted (${conflicts.map(conflict => conflict.changeId).join(', ')}) in ${repo.project}: resolve it, then push with \`${pushIt}\`.`,
-              }
-            landed = yield* jj.text(['log', '--no-graph', '-r', input.revision, '-T', 'commit_id'], { cwd: repo.project })
+          const fetched = yield* Effect.result(jj.text(['git', 'fetch', '--remote', push.remote, '--branch', repo.base], { cwd: repo.project }))
+          if (fetched._tag === 'Failure')
+            return yield* unpublished({
+              baseMoved: false,
+              pushNote: `${why(pushed.failure)} The remote could not be read back either (${why(fetched.failure)}), so nothing is published: push it with \`${pushIt}\` in ${repo.project}.`,
+            })
+          const remoteTip = yield* Effect.result(jj.text(['log', '--no-graph', '-r', remote, '-T', 'commit_id'], { cwd: repo.project }))
+          if (remoteTip._tag === 'Failure')
+            return yield* unpublished({
+              baseMoved: false,
+              pushNote: `${why(pushed.failure)} \`${remote}\` could not be read in ${repo.project}, so nothing is published: push it with \`${pushIt}\`.`,
+            })
+          // The remote already carries the checked commit: a response this call did not hear, not a lost landing.
+          if (remoteTip.success === landedCommit) {
+            if (untouched) yield* jj.text(['bookmark', 'set', repo.base, '-r', landedCommit], { cwd: repo.project })
+            return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: true, pushNote: null }
           }
-          const lastLine = (failure?.stderr ?? '').trim().split('\n').at(-1) ?? ''
-          return {
-            base: repo.base,
-            baseCommit,
-            landedCommit: landed,
-            baseAdvanced: true,
-            baseMoved: false,
-            pushed: false,
-            pushNote: `${lastLine === '' ? (failure?.hint ?? 'the push failed') : lastLine} Push it with \`${pushIt}\` in ${repo.project}.`,
-          }
+          // Someone published to the base while the gate ran: the stack sits on a base that no longer exists, and only a
+          // new stack plus a new gate may land it.
+          if (remoteTip.success !== baseCommit) return yield* unpublished({ baseMoved: true, pushNote: null })
+          return yield* unpublished({ baseMoved: false, pushNote: `${why(pushed.failure)} Push it with \`${pushIt}\` in ${repo.project}.` })
         }),
     }),
 

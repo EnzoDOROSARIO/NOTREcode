@@ -37,14 +37,14 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 
 ## Configuration (`integration-queue.*`, `plugins.builtin.integration-queue.config`)
 
-| Key             | Default | Meaning                                                                                                         |
-| --------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
-| `requireChecks` | `false` | `true`: refuse to land a thread whose project declares no checks. With `false` such an entry lands with a note. |
-| `checks`        | all     | The check ids passed to `checks.run` before landing.                                                            |
-| `notify`        | `true`  | Post the recovery to the thread and notify the person who asked.                                                |
-| `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                   |
-| `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.            |
-| `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push what landed, 3 tries.                 |
+| Key             | Default | Meaning                                                                                                          |
+| --------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| `requireChecks` | `false` | `true`: refuse to land a thread whose project declares no checks. With `false` such an entry lands with a note.  |
+| `checks`        | all     | The check ids passed to `checks.run` before landing.                                                             |
+| `notify`        | `true`  | Post the recovery to the thread and notify the person who asked.                                                 |
+| `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                    |
+| `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.             |
+| `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced. |
 
 ## Design
 
@@ -62,7 +62,10 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 3. **Stack, gate once, land.** `workspaces.stack` stacks the entries in queue order on `merge-queue/staging-<run id>`
    (local, never pushed) and reports each one's conflicts; `checks.run` + `checks.done` then run once, in the last
    entry's workspace, which holds the whole stack. On a pass, `workspaces.stackLand` moves the base to the stack tip with
-   `expectedBaseCommit` — a base that moved under it requeues the entries while their attempts last. Each gate run leaves
+   `expectedBaseCommit` — a base that moved under it requeues the entries while their attempts last. With `remote.push`
+   it then publishes that exact commit in one non-forced push: a remote that moved while the gate ran is `baseMoved`, so
+   the entries go back in line and are stacked and gated again on the new base, and a push the remote refused settles them
+   `failed` with the `jj git push` recovery rather than a landed entry nobody could check out. Each gate run leaves
    one span (`integration queue gate`, with `batch` and `depth`), and `workspaces.stackDrop` deletes the bookmark as the
    run ends, success or failure. Before running anything the gate asks the shared result cache (`cache.get`) whether a
    pass covers **every** check it would run for that tree (`workspaces.stack`'s `topCommit`, the only content id the queue
@@ -116,7 +119,7 @@ I fix", and the full check output stays in the thread and `mao checks get <id>`.
 
 ## Tests
 
-`pnpm exec vitest run plugins/integration-queue` (41): the exposure test pins all four tool ids; the system tests drive a
+`pnpm exec vitest run plugins/integration-queue` (54): the exposure test pins all four tool ids; the system tests drive a
 real `jj` repository and the real runs engine — two threads land in order with `batchSize: 1` (the second's check sees the
 first's file, and `startedAt` of the second follows `settledAt` of the first), a conflicted thread parks with
 `mao integrations enqueue` in its thread while a clean sibling lands, a failing check refuses the landing with a `failed`
@@ -127,7 +130,10 @@ failed batch is bisected to its culprit in three gate runs with the other three 
 and landed alone afterwards, and `batchSize: 1` behaves exactly like the old queue. The gate's cache suite
 (`test/gate-consults-cache.test.ts`) counts `checks.run` through a contribution: a pass a trusted key signed for the
 stacked tree skips the run and the entry lands with `cached from m1`, while a pass for another tree, a stranger's key or
-a stack that reports no tree still run the checks.
+a stack that reports no tree still run the checks. The remote suite (`test/remote.system.test.ts`) drives a real bare
+origin: a landed batch reaches it, a base that moved before the stack is fetched and landed on top of, a base that moved
+while the gate ran keeps the competing tip because the stack is re-stacked and re-gated instead of published, and a push
+the remote refuses withholds the landing and names the `jj git push` that publishes it.
 
 The guards were broken once each to prove the tests bite: dropping the unique index and the `NOT EXISTS` makes the second
 thread refuse (two claims of one target), skipping the rebase makes its check find no `a.txt` (refused), and returning
