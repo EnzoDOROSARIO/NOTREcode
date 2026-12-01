@@ -103,6 +103,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 28. ✓ A batched tool-call step. Read-only calls in one model step overlap up to a configurable cap (agent loop concurrency, 8 by default, 1 to keep every call serial), a write stays a barrier, results keep the model's order, each activity start and commit is gated by the model index so replay reuses the existing keys, and every `now` steering cut reaches every call it should. missing: a mutation cannot opt into overlapping (only reads do), and the wall-clock win of a ten-read step is recorded in no benchmark yet.
 29. ✓ The agent loop runs where there is no filesystem: the turn core takes no FileSystem or Path dependency, so a hosted composition runs a turn without a host. missing: an edit still needs a workspace provider.
 
+30. ○ A planner → executor → lander pipeline is a product feature: plan work, dispatch isolated execution and land verified results. missing: the integrated product workflow.
+
 ## 4. Tools and code intelligence
 
 1. ✓ File tools (read, write, edit, patch, find, search) and a shell, confined to the thread's workspace.
@@ -151,6 +153,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 25. ✗ Copy-on-write workspace clones (APFS clonefile, Linux reflink) behind a measured before and after, falling back to today's copy (deferred).
 26. ✗ A `link` list in the workspace recipe, so shared ignored files are symlinked instead of copied (deferred).
 27. ◐ A thread an agent creates or asks to watch reports each finished turn back to the creating thread with its status and a bounded answer, and wakes it; subagents keep delegation's own report. missing: a web surface listing and stopping a thread's subscriptions, and a per-thread switch to mute one.
+
+28. ○ The integration queue batches changes, bisects failures, regenerates generated artifacts, union-merges compatible changes and reruns timeouts. missing: regeneration, union merge and timeout reruns in the integrated queue.
 
 ## 6. Multiplayer and collaboration
 
@@ -205,6 +209,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 17. ✓ Attaching to a running turn works across machines and between people: a second participant, on their own installation pointed at the server that runs the turn, follows it from their own cursor, receives the remaining progress in order with nothing lost or repeated, and resumes after a disconnect from the cursor the last attach printed (`plans/05-execution-durability.md`).
 18. ○ One place to see what is running right now, across the machines and installations I can reach: my servers and paired machines, fleet workers, shared threads I hold and teammates' visible threads each contribute a row with its run state, and asking for the live check says which peer was slow or unreachable with the command that fixes it. Without that check the answer stays local and says so instead of pretending nobody else exists, and "nothing runs here" keeps meaning exactly here. missing: the aggregated read, the live probe with its per-peer budget, the `Elsewhere` block on `mao status` and the "elsewhere not checked" note, and the same answer on the web, TUI and MCP channels.
 
+19. ○ Work recovers after a host crash and resumes without repeating completed side effects. missing: host-crash recovery across long and remote jobs.
+
 ## 8. Work management
 
 1. ✓ A backlog board shared by people and agents: columns and claims, and each item flows from a thread with its workspace and run, to review, to done.
@@ -234,6 +240,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 14. ◐ Mistral Vibe runs use the CLI's browser sign-in and never spend API credit: every turn and every sign-in helper run under the CLI's own stored sign-in (`VIBE_CLI_OIDC_ENABLED=1`, with no API-key fallback), the CLI's home is pinned for adopted default profiles too, and an API key is read only for an account explicitly set to kind api. Mistral account cards read both buckets and name the one they cannot read. missing: measure the billing bucket of a consented live subscription turn.
 15. ✓ Usage charts break the same records down by provider, account, model and project, over a window (last 24 h, 7 days, 30 days or all time), in Settings › Usage: one bar per group with its cost, and the first step when nothing was recorded. Accounts and projects are attributed by the recorder, so a chart never guesses one. missing: hourly buckets, the machine dimension and each account's live quota on the chart are deferred.
+
+16. ○ Quota-aware scheduling picks available model capacity and avoids exhausted accounts. missing: scheduling against current quota across accounts and machines.
+17. ○ Model-provider failures retry and switch routes on 5xx responses. missing: provider-aware retry and route switching on server errors.
 
 ## 10. Interfaces
 
@@ -452,3 +461,4 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 39. ○ A change's test set is computed rather than guessed: a static import graph over the parser the workspace already pins is the first pass, a recorded map of what each test unit actually executed and read is the precision layer, and a change to one command selects the units that ran it instead of every unit that boots the CLI, with a full run whenever the change is a config, a lockfile, a new file, or a file no unit recorded. missing: the tooling graph, the read set in the runtime record, and the measured numbers on the p4 prototype.
 40. ◐ A lead never loses a child thread: the thread that created or watches a child hears each of its turn ends with the failure reason, each question it asks while the question still waits, and each goal that completes, blocks or pauses; nothing archives a thread that still holds unfinished work, and a skipped archive says why. An expired question stays answerable by its person and the asking thread reads the late answer, and the terminal UI lists a thread's holds at `/holds`. missing: no web view lists a thread's archive holds, and a lead agent can only relay a child's question, never answer it for the person.
 41. ◐ A frame costs the rows it shows, not the history behind them: the terminal UI derives a thread's rows once and rebuilds only the tail that streams, so a 5 000-message thread draws a frame in 3.6 ms and takes a keystroke in the middle of a reply in 1.9 ms (16 ms and 9 ms on the 2026-11-29 reference machine, `bench/tui-frame`). missing: each web frame still slices the row list it draws, and the first open at 5 000 messages is measured on the dev entry rather than the built bundle.
+42. ○ Detect tests whose outcomes depend on machine load, so a busy worker does not turn a passing change red. missing: load-sensitive test detection and a way to report the evidence.
