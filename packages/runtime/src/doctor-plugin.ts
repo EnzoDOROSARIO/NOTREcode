@@ -32,6 +32,19 @@ const worstOf = (findings: ReadonlyArray<DoctorFinding>): 'ok' | 'warn' | 'fail'
 const defaultDiskWarnMegabytes = 1024
 
 /**
+ * A probe that answers `false` instead of throwing the doctor off: a home that will not take a file, or a database that
+ * will not answer, is what the doctor reports, never what stops it. The cause is logged first so a defect inside a platform service stays visible in
+ * the trace, while an interrupt still ends the run instead of reading as a failed check.
+ */
+const probeFalse = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A | boolean, never, R> =>
+  self.pipe(
+    Effect.tapCause(cause => (Cause.hasInterrupts(cause) ? Effect.void : Effect.logWarning('installation probe failed', cause))),
+    // An interrupt is the person stopping `mao doctor`, not a broken installation: it ends the run instead of reading as
+    // an unwritable home. Every other cause is logged above and answered as a failed probe.
+    Effect.catchCause(cause => (Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(false))),
+  )
+
+/**
  * The name the `network` check resolves: a public A record. A resolver that answers means this machine reaches the
  * network, which is what every command that fetches needs; a name the installation configures would test nothing.
  */
@@ -161,20 +174,13 @@ export const doctorPlugin = definePlugin({
 
     const homeCheck = Effect.fn('doctor home')(function* () {
       const probe = path.join(config.home, '.doctor-probe')
-      const writable = yield* fs.writeFileString(probe, 'doctor').pipe(
-        Effect.andThen(fs.remove(probe)),
-        Effect.as(true),
-        Effect.catchCause(() => Effect.succeed(false)),
-      )
+      const writable = yield* fs.writeFileString(probe, 'doctor').pipe(Effect.andThen(fs.remove(probe)), Effect.as(true), probeFalse)
       if (writable) return ok('home', `${config.home} is writable`)
       return fail('home', `${config.home} is not writable`, `Make ${config.home} writable or set MAOCODE_HOME to a directory this user owns.`)
     })
 
     const databaseCheck = Effect.fn('doctor database')(function* () {
-      const database = yield* sql`SELECT 1 AS one`.pipe(
-        Effect.as(true),
-        Effect.catchCause(() => Effect.succeed(false)),
-      )
+      const database = yield* sql`SELECT 1 AS one`.pipe(Effect.as(true), probeFalse)
       if (database) return ok('database', `${config.sqlite} opens and answers a query`)
       return fail(
         'database',

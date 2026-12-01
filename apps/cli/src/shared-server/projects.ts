@@ -57,7 +57,10 @@ interface Entry {
   readonly drained: Deferred.Deferred<void>
 }
 
-/** `path:mtime:size`, or `path:-` when absent: the same stamp `exposedManifest` uses, so both agree what "changed" means. */
+/**
+ * `path:mtime:size`, or `path:-` when absent: the same stamp `exposedManifest` uses, so both agree what "changed" means.
+ * An unreadable file is expected absence, which `Effect.option` answers; a defect while stamping is not, and surfaces.
+ */
 const stampOf = (file: string): Effect.Effect<string, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -68,7 +71,7 @@ const stampOf = (file: string): Effect.Effect<string, never, FileSystem.FileSyst
       () => 0,
     )
     return `${file}:${at}:${String(info.value.size)}`
-  }).pipe(Effect.catchCause(() => Effect.succeed(`${file}:-`)))
+  })
 
 /** The files one project runtime reads at boot and would pick up on a reload, stamped. */
 const configStamps = (options: { readonly home: string; readonly project: string; readonly scriptedModelFile: string | undefined }) =>

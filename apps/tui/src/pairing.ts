@@ -97,6 +97,10 @@ const answerFor = (dispatch: TuiDispatch, options: PairingLoopOptions): Effect.E
 /**
  * Polls one lease until it ends. Every answer is claimed first and finished once, the way the channel insists: a ticket
  * is not reusable, and a terminal that answered without claiming is refused.
+ *
+ * A revoked, expired or replaced lease is the ordinary end of this fiber, and each call answers it in its `Effect.result`
+ * so the loop returns rather than fails. Anything else — a defect in the channel, an interrupt — is not a lease ending
+ * and is left to surface: the fiber above decides what to do with it.
  */
 export const pairingLoop = (options: PairingLoopOptions): Effect.Effect<void> =>
   Effect.gen(function* () {
@@ -113,8 +117,4 @@ export const pairingLoop = (options: PairingLoopOptions): Effect.Effect<void> =>
       const answer: TuiAnswer = yield* answerFor(dispatch, options)
       yield* options.connection.invoke(tuiPairOp, { _tag: 'Finish', pairing: options.pairing, ticket, answer }).pipe(Effect.ignore)
     }
-  }).pipe(
-    // A dropped connection ends the lease on the kernel's side too: this fiber stops, and the person's terminal keeps
-    // working. There is nothing to report, because a lease that ends is the shape of the feature.
-    Effect.catchCause(() => Effect.void),
-  )
+  })

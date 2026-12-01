@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, PlatformError, Schema } from 'effect'
 
 /**
  * What a plugin needs from the machine it is enabled on, declared in its manifest under `maocode.requires`:
@@ -65,8 +65,12 @@ export interface RequiresOptions {
 const wanted = (requirement: { readonly name: string; readonly version?: string | undefined }) =>
   requirement.version === undefined ? requirement.name : `${requirement.name} ${requirement.version}`
 
-/** A missing file is not a failure: a requirement is unmet, and that is an answer. */
-const ignoresErrors = (read: Effect.Effect<boolean, unknown>) => read.pipe(Effect.orElseSucceed(() => false))
+/**
+ * A missing, or unreadable, path is not a failure: a requirement is unmet, and that is an answer. Only the platform
+ * error is recovered — a defect in the file system still surfaces instead of reading as "not installed".
+ */
+const unreadableIsAbsent = (read: Effect.Effect<boolean, PlatformError.PlatformError>) =>
+  read.pipe(Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed(false)))
 
 /**
  * The requirements of `options.requires` the machine does not meet, in declaration order: binaries first, then packages.
@@ -76,9 +80,9 @@ export const unmetRequires = (options: RequiresOptions): Effect.Effect<ReadonlyA
   Effect.gen(function* () {
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
-    const existsOrFalse = (file: string) => ignoresErrors(fs.exists(file))
+    const existsOrFalse = (file: string) => unreadableIsAbsent(fs.exists(file))
     /** `stat` follows symlinks, so a link to a program counts as the program; a directory never does. */
-    const isFileOrFalse = (file: string) => ignoresErrors(Effect.map(fs.stat(file), info => info.type === 'File'))
+    const isFileOrFalse = (file: string) => unreadableIsAbsent(Effect.map(fs.stat(file), info => info.type === 'File'))
     const onPath = (name: string) =>
       path.isAbsolute(name)
         ? isFileOrFalse(name)

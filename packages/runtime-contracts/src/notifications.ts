@@ -289,6 +289,25 @@ const invokeFailed = (message: string): PublishReceipt => PublishReceipt.make({ 
 const NoAdapterReceipt = PublishReceipt.make({ _tag: 'NoAdapter' })
 
 /**
+ * The whole message a cause squashes to. A receiver that died on a multi-line message keeps every line: the receipt is
+ * what a producer reads to say why its notification went nowhere, so cutting it at the first line loses the reason.
+ */
+const causeMessage = (cause: Cause.Cause<unknown>): string => {
+  const squashed = Cause.squash(cause)
+  if (squashed instanceof Error && squashed.message.trim() !== '') return squashed.message
+  if (typeof squashed === 'string' && squashed.trim() !== '') return squashed
+  return Cause.pretty(cause)
+}
+
+/**
+ * A receiver that died is logged before its cause is mapped to a `Failed` receipt: a defect is a bug in the receiver, and
+ * the receipt alone names neither what died nor where. A typed failure is not logged — the receipt already carries its
+ * message — and the producer still answers rather than failing its own run over an optional receiver.
+ */
+const reportsCause = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  self.pipe(Effect.tapCause(cause => (Cause.hasDies(cause) ? Effect.logWarning('notification receiver died', cause) : Effect.void)))
+
+/**
  * The event fields a producer may omit. An omitted one is absent from the envelope, not `undefined`; adding each one by
  * a plain assignment keeps that difference visible to `exactOptionalPropertyTypes`.
  */
@@ -407,7 +426,8 @@ export class NotificationKinds {
           Effect.catchTag('ResolutionError', error => Effect.succeed(invokeFailed(`${error.kind}: ${error.message}`))),
           Effect.catchTag('InvalidInput', error => Effect.succeed(invokeFailed(`InvalidInput: ${error.message}`))),
           Effect.catchTag('PlanDrift', error => Effect.succeed(invokeFailed(`PlanDrift: ${error.message}`))),
-          Effect.catchCause(cause => Effect.succeed(invokeFailed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))),
+          reportsCause,
+          Effect.catchCause(cause => Effect.succeed(invokeFailed(causeMessage(cause)))),
         )
     })
 
@@ -434,7 +454,10 @@ export class NotificationKinds {
           resolution: input.resolution,
           resolvedAt: input.resolvedAt,
         })
-        .pipe(Effect.catchCause(cause => Effect.succeed(invokeFailed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))))
+        .pipe(
+          reportsCause,
+          Effect.catchCause(cause => Effect.succeed(invokeFailed(causeMessage(cause)))),
+        )
     })
 }
 
