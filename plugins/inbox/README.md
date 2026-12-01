@@ -107,7 +107,7 @@ in code; `desktopNotificationsPlugin({ kinds })` stays the narrower opt-out on t
 ```ts
 import { CurrentInvocation, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { inboxCounts, inboxList, inboxMarkAllRead, inboxPlugin, inboxWatch, notificationsSend } from '@maocode/inbox'
 import { Effect, Stream } from 'effect'
@@ -126,7 +126,7 @@ const program = Effect.gen(function* () {
 
   // A transport provides CurrentInvocation on the whole stream, not just on the effect that builds it.
   const stream = kernel.stream(inboxWatch, {}).pipe(Stream.provideService(CurrentInvocation, invocation))
-}).pipe(Effect.provide(node({ filename: 'mao.db' })), Effect.scoped)
+}).pipe(Effect.provide(SqlitePlatform.node({ filename: 'mao.db' })), Effect.scoped)
 ```
 
 ### Watchers and resume

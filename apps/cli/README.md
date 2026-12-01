@@ -680,8 +680,8 @@ closure of the `profile` chunk, which every kernel command loads (same tree A/B,
 → 238 / 190 ms (mean / min), inside the noise on this machine; the bytes are the claim. `test/cli.system.test.ts` fails
 if either module comes back into the profile's static closure.
 
-The CLI detects a Bun runtime (`process.versions.bun`) and passes the `bun:sqlite` driver from
-`@maocode/storage-sqlite/bun`, because Bun's `node:sqlite` refuses the option the Node driver always passes. The Node
+The CLI detects a Bun runtime (`process.versions.bun`) and passes `SqlitePlatform.bun` from
+`@maocode/storage-sqlite`, because Bun's `node:sqlite` refuses the option the Node driver always passes. The Node
 bundle marks `bun:sqlite` external, so Node never imports it.
 
 Run from sources with `node apps/cli/src/main.ts …` (Node 24 strips the types). Install the bundle as `mao` with a

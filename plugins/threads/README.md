@@ -44,7 +44,7 @@ Errors are typed and say how to recover: `ThreadNotFound`, `ThreadArchived`, `Th
 
 ```ts
 import { makeKernel, withInvocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate, threadsList, threadsSearch } from '@maocode/threads/contracts'
 
@@ -57,7 +57,7 @@ const program = Effect.gen(function* () {
   const rest = first.next === null ? [] : (yield* kernel.invoke(threadsList, { limit: 20, cursor: first.next })).threads
 
   const found = yield* kernel.invoke(threadsSearch, { query: 'login' })
-}).pipe(withInvocation(invocation), Effect.provide(node({ filename: 'mao.db' })), Effect.scoped)
+}).pipe(withInvocation(invocation), Effect.provide(SqlitePlatform.node({ filename: 'mao.db' })), Effect.scoped)
 ```
 
 Watch from a transport: provide `CurrentInvocation` on the whole stream (`Stream.provideService`), not on the effect that builds it; the kernel reads it when the stream starts.

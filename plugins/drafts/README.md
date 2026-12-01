@@ -144,7 +144,7 @@ turns it off, and nothing else is required.
 ```ts
 import { CurrentInvocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { draftTextName, draftsCreate, draftsGet, draftsUpdate, draftsWatch } from '@maocode/drafts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
@@ -167,7 +167,7 @@ const program = Effect.gen(function* () {
 
   // Another editor follows the same draft live.
   const events = kernel.stream(draftsWatch, { draftId: created.draft.id }).pipe(Stream.provideService(CurrentInvocation, invocation))
-}).pipe(Effect.provide(node({ filename: 'mao.db' })), Effect.scoped)
+}).pipe(Effect.provide(SqlitePlatform.node({ filename: 'mao.db' })), Effect.scoped)
 ```
 
 `drafts.watch` declares `resume: { cursor, from }` and `onGenerationChange: 'restart'`: a dropped socket or a plugin

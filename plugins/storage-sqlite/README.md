@@ -4,15 +4,17 @@ The SQLite driver for [`@maocode/storage`](../../packages/storage/README.md): it
 busy timeout, foreign keys on and the `storage.sqlite.synchronous` mode. Plugins write SQL against `SqlClient` from
 `effect/sql` and call `migrate`/`transaction` from the contract package; this package decides how that client is opened.
 
-| Entry                                    | What                                                             | Runtime                                                                                                                       |
-| ---------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/storage-sqlite`                | `sqliteDriver`, the default driver (`storage.driver` unset)      | Node, Bun: whichever platform opened it                                                                                       |
-| `@maocode/storage-sqlite/node`           | `node({ filename })`                                             | Node 24 (`node:sqlite` via `@effect/sql-sqlite-node`): WAL, 5 s busy timeout, foreign keys on                                 |
-| `@maocode/storage-sqlite/bun`            | `bun({ filename })`                                              | Bun (`bun:sqlite`). Separate entry: the Node client opens with extensions enabled, which Bun on macOS refuses                 |
-| `@maocode/storage-sqlite/durable-object` | `durableObject(ctx.storage)`                                     | Cloudflare Durable Objects; transactions go through the DO storage API, so it is built directly, not offered as a file driver |
-| `@maocode/storage-sqlite/platform`       | `platformSqlite({ filename })`, the layer `sqliteDriver` returns | The boot-failure paths (`apps/cli/src/lkg`) open the file through it without loading `@maocode/runtime`                       |
+| Entry                                    | What                                                        | Runtime                                                                                                                       |
+| ---------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/storage-sqlite`                | `sqliteDriver`, the default driver (`storage.driver` unset) | Node, Bun: whichever platform opened it                                                                                       |
+| `@maocode/storage-sqlite/durable-object` | `durableObject(ctx.storage)`                                | Cloudflare Durable Objects; transactions go through the DO storage API, so it is built directly, not offered as a file driver |
 
-Each driver has its own entry so a Node bundle never imports `bun:sqlite` and a Worker bundle never imports Node code.
+The root also exports the layers behind `sqliteDriver`, as `SqlitePlatform`: `.node({ filename })` opens through Node 24's
+`node:sqlite` (`@effect/sql-sqlite-node`), `.bun({ filename })` through Bun's `bun:sqlite` — a separate client, because the
+Node one opens with extensions enabled and Bun on macOS refuses that — and `.open({ filename })` picks between them, which
+is what `sqliteDriver` returns; the boot-failure paths in `apps/cli/src/lkg` open the file through it without loading
+`@maocode/runtime`. They live in `@maocode/storage`'s `platform-sqlite` module and are re-exported here, because the
+last-known-good fallback opens a database before any plugin layer loads, so the selection cannot live in a plugin.
 
 ## Tests
 

@@ -215,7 +215,7 @@ plugin's setup captures the store and the JJ runner in its contributions. It con
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { workspacesCreate, workspacesIntegrate, workspacesSnapshot } from '@maocode/workspace-jj/contracts'
@@ -232,7 +232,7 @@ const program = Effect.gen(function* () {
 
 program.pipe(
   Effect.scoped,
-  Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename: '/tmp/maocode.db' }), Workspace.layer('/code/app'), ShellJobs.layer)),
+  Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: '/tmp/maocode.db' }), Workspace.layer('/code/app'), ShellJobs.layer)),
 )
 ```
 

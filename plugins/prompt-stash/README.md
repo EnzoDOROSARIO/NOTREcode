@@ -25,7 +25,7 @@ The DSH plugin exposed these as Host API methods (`state`, `save`, `remove`) for
 import { makeKernel } from '@maocode/kernel'
 import { promptsSave, promptsList } from '@maocode/prompt-stash/contracts'
 import { promptStashPlugin } from '@maocode/prompt-stash'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect } from 'effect'
 
 const program = Effect.gen(function* () {
@@ -36,7 +36,7 @@ const program = Effect.gen(function* () {
   return yield* kernel.invoke(promptsList, { search: 'diff' })
 })
 
-program.pipe(Effect.provide(node({ filename: 'maocode.sqlite' })), Effect.scoped)
+program.pipe(Effect.provide(SqlitePlatform.node({ filename: 'maocode.sqlite' })), Effect.scoped)
 ```
 
 ## Design

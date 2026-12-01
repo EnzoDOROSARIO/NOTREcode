@@ -60,7 +60,7 @@ three judge calls per saved note, so the advice has to earn them.
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { memoryDigest, memoryNote, memorySearch } from '@maocode/memory/contracts'
 import { memoryPlugin } from '@maocode/memory'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect } from 'effect'
 
 const alice: Invocation = {
@@ -86,7 +86,7 @@ const program = Effect.gen(function* () {
   return { hits, digest }
 })
 
-program.pipe(Effect.provide(node({ filename: 'memory.db' })))
+program.pipe(Effect.provide(SqlitePlatform.node({ filename: 'memory.db' })))
 ```
 
 The `project` and `thread` on a stored note come from the invocation's scope chain, never from the input, so a caller

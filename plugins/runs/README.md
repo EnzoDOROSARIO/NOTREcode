@@ -55,7 +55,7 @@ re-exports both plus `runsPlugin`.
 ```ts
 import { definePlugin, invoke, layer } from '@maocode/kernel'
 import { activity, awaitApproval, recoverRuns, runKind, runsPlugin, runsStart } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Layer, Schema } from 'effect'
 
 const deployPlugin = definePlugin({
@@ -82,7 +82,7 @@ const program = Effect.gen(function* () {
   yield* Effect.forkChild(recoverRuns())
   const run = yield* invoke(runsStart, { kind: 'deploy', input: { ref: 'main' } }) // → waitingApproval
 })
-program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provide(node({ filename: 'maocode.sqlite' })))))
+program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provide(SqlitePlatform.node({ filename: 'maocode.sqlite' })))))
 ```
 
 ## Design (carried from the retired spike)

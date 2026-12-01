@@ -63,7 +63,7 @@ The CLI is generated from the contract: `mao checkpoints diff <thread> --since-m
 import { makeKernel } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { toolsCorePlugin } from '@maocode/tools-core'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -79,7 +79,7 @@ const kernel = Effect.gen(function* () {
     conversation: true,
     confirm: true,
   })
-}).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename: 'mao.db' })), Effect.scoped))
+}).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: 'mao.db' })), Effect.scoped))
 ```
 
 `options`: `eachTurn` (default `true`; `false` loads the plugin for manual checkpoints without needing `runs`),
