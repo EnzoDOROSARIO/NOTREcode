@@ -1087,7 +1087,7 @@ const root = {
   print: Flag.Boolean('print').pipe(Flag.withAlias('p'), Flag.withDefault(false), Flag.withDescription('Headless: run one turn and print the result.')),
   detach: Flag.Boolean('detach').pipe(
     Flag.withDefault(false),
-    Flag.withDescription('With -p: submit the turn to the running shared server and exit, printing the thread id (`mao serve` starts one).'),
+    Flag.withDescription('With -p: submit the turn to the running shared server and exit, printing the thread id (`mao server restart` starts one).'),
   ),
   outputFormat: Flag.Literals('output-format', outputFormats).pipe(Flag.withDefault('text'), Flag.withDescription('-p output: text | json | stream-json.')),
   continueLast: Flag.Boolean('continue').pipe(

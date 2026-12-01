@@ -19,8 +19,8 @@ import { homeKey, listSlots } from './slot.ts'
  * the command prints the thread id plus how to follow it.
  *
  * It never starts a server of its own: a one-shot command that did would leave a daemon behind for one turn. Without a
- * reachable server the refusal names the one next step (`mao serve`), and dropping the flag runs the turn in-process as
- * before.
+ * reachable server the refusal names the one next step (`mao server restart`; `mao serve` is the web transport and
+ * publishes no slot), and dropping the flag runs the turn in-process as before.
  */
 
 /**
@@ -73,7 +73,7 @@ const findServer = (options: {
     if (home === undefined)
       return yield* cliErrors.failure(
         '--detach needs a shared server, and neither MAOCODE_HOME nor HOME names an installation home',
-        'Start one with `mao serve`, or drop --detach to run the turn in this process.',
+        'Start one with `mao server restart`, or drop --detach to run the turn in this process.',
         'server_unreachable',
       )
     const build = yield* buildKey
@@ -95,7 +95,7 @@ const findServer = (options: {
     }
     return yield* cliErrors.failure(
       '--detach needs a running shared server, and none answers on this machine',
-      'Start one with `mao serve`, then run the command again; drop --detach to run the turn in this process.',
+      'Start one with `mao server restart`, then run the command again; drop --detach to run the turn in this process.',
       'server_unreachable',
     )
   }).pipe(Effect.mapError(cliErrors.renderError))
@@ -137,13 +137,13 @@ const openSession = (client: TransportClient, options: { readonly project: strin
     if (Option.isNone(sessionId))
       return yield* cliErrors.failure(
         'the shared server did not attach this terminal',
-        'Check `mao server status`, or restart it with `mao serve`.',
+        'Check `mao server status`, or restart it with `mao server restart`.',
         'server_unreachable',
       )
     if (sessionId.value === undefined)
       return yield* cliErrors.failure(
         'the shared server refused this terminal’s session',
-        'Check `mao server status`; a draining server takes no new turn, so run `mao serve` again.',
+        'Check `mao server status`; a draining server takes no new turn, so run `mao server restart`.',
         'server_unreachable',
       )
     return sessionId.value

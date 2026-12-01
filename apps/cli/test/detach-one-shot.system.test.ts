@@ -116,7 +116,7 @@ describe('mao -p --detach', () => {
   )
 
   it.live(
-    'refuses --detach when no shared server answers, naming mao serve and starting none',
+    'refuses --detach when no shared server answers, naming `mao server restart` and starting none',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -130,7 +130,10 @@ describe('mao -p --detach', () => {
         const output = `${both.stdout}${both.stderr}`
         assert.isTrue(Option.isSome(code), `the one-shot command never exited: ${output.slice(0, 800)}`)
         assert.notStrictEqual(Option.isSome(code) ? Number(code.value) : undefined, 0, `--detach without a server must fail: ${output.slice(0, 800)}`)
-        assert.include(output, 'mao serve', `the refusal names the one next step: ${output.slice(0, 800)}`)
+        // `mao serve` serves the web transport and writes `servers/served.json`; the daemon `--detach` submits to is the one
+        // at `servers/<build>-<envKey>/server.json`, which `mao server restart` (or a `mao` in a project) publishes. The
+        // refusal used to name `mao serve`, so a reader who took it landed on the same sentence again.
+        assert.include(output, 'mao server restart', `the refusal names the command that starts a shared server: ${output.slice(0, 800)}`)
         // A refusal, not a fallback: attaching nowhere must not leave a daemon behind.
         const slot = yield* readServer(dirs.home)
         assert.isUndefined(slot, '--detach started a shared server instead of refusing')
