@@ -71,7 +71,7 @@ A probe of all 101 packages: 15 activate with tools under the five stand-in serv
 3. **Profile bundles.** DSH composes `package.json` `dsh.profile.bundles` layers before the user patch; rows only a bundle defines are reported as unresolved patches.
 4. **Spans inside the plugin** (dshx `Effect.withSpan`, OTel) stay in the child; only the language host's spans around each call are recorded.
 5. **Events emitted outside a call** (timers, file watchers) are dropped: protocol 1 lets a plugin call the kernel only during an invoke.
-6. **Linux confinement** is the language host's: network only (`unshare --net`).
+6. **Linux confinement** is the language host's: bubblewrap takes the network and writes outside the grant; forks stay unenforced.
 
 ## Tests
 

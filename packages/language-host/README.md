@@ -4,11 +4,11 @@ Plugins written in any language become regular maocode plugins: their operations
 declare and exposed on every channel (agent tool, MCP, generated `mao` command, palette), their calls are validated by the
 kernel, and they run confined to what the user granted. Three transports share one protocol document:
 
-| Kind    | Runs as                                                                   | Kernel callbacks                                         | Confinement                                                                                                |
-| ------- | ------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `stdio` | a process speaking JSON lines (any language: Python, Go, Rust, …)         | `call` frame → `reply`, as the calling participant       | OS sandbox: macOS `sandbox-exec` (network, writes, forks); Linux `unshare --net` (network only); empty env |
-| `wasm`  | an [Extism](https://extism.org) module (`@extism/extism`), no WASI        | `extism:host/user` `maocode_invoke`, grant-checked       | none needed: the module sees no file, clock, env or socket; memory capped (`maxPages`)                     |
-| `lua`   | a script in [wasmoon](https://github.com/ceifa/wasmoon) (Lua 5.4 in WASM) | `maocode.invoke(ctx, id, input)` (awaits in a coroutine) | no `io`, `os`, `package`, `debug`, `load`, `dofile`; memory cap; CPU time per call                         |
+| Kind    | Runs as                                                                   | Kernel callbacks                                         | Confinement                                                                                                                                                   |
+| ------- | ------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stdio` | a process speaking JSON lines (any language: Python, Go, Rust, …)         | `call` frame → `reply`, as the calling participant       | OS sandbox: macOS `sandbox-exec` (network, writes, forks); Linux bubblewrap (network, writes; forks unenforced), else unshare --net (network only); empty env |
+| `wasm`  | an [Extism](https://extism.org) module (`@extism/extism`), no WASI        | `extism:host/user` `maocode_invoke`, grant-checked       | none needed: the module sees no file, clock, env or socket; memory capped (`maxPages`)                                                                        |
+| `lua`   | a script in [wasmoon](https://github.com/ceifa/wasmoon) (Lua 5.4 in WASM) | `maocode.invoke(ctx, id, input)` (awaits in a coroutine) | no `io`, `os`, `package`, `debug`, `load`, `dofile`; memory cap; CPU time per call                                                                            |
 
 Ported from `poc/interop` (stdio host, JSON Schema contracts, three validators); the frames and grant checks follow the
 isolation bridge in `packages/plugin-host/src/isolation`.
@@ -101,9 +101,10 @@ const kernel = yield * makeKernel([languages.plugin({ id: 'lua-tags', version: '
 4. **WASM on the main thread by default.** 44 µs per call vs 308 µs in a worker (below). A kernel callback must answer
    synchronously there; an asynchronous one gets a reply naming `wasm.thread: "worker"`, where callbacks may wait.
    Calls to one module are serialized: Extism resets its memory per call.
-5. **Stdio confinement fails closed on the network only** (as isolated plugins do): writes and forks are enforced where
-   the OS allows (macOS), and a warning names what is not. `allowUnenforced` (from `plugins.isolationNetwork`) runs a
-   plugin not granted `net` on a host with no sandbox.
+5. **Stdio confinement fails closed on the network** (as isolated plugins do): a plugin not granted `net` runs only
+   where the OS takes the network away — macOS, or on Linux bubblewrap (which also takes writes outside the grant) or
+   `unshare --net` without it. Forks are enforced on macOS only, and a warning names what is not. `allowUnenforced` (from
+   `plugins.isolationNetwork`) runs such a plugin on a host with no sandbox.
 6. **Each generation owns its process or VM** in a scope closed in the background when the generation closes, so a
    reload is make-before-break and a retired plugin's memory is released (K14 for polyglot plugins, measured below).
 
@@ -191,7 +192,7 @@ packages/language-host apps/cli/test/polyglot-plugins.system.test.ts`:
 1. **`around` and streaming** contributions are not carried (an `around`'s `next` would cross back mid-call; streams need
    notification frames). Isolated TypeScript plugins have the same limit.
 2. **Secrets and settings** callbacks are not carried yet; the grant's `secrets` is recorded but no callback resolves one.
-3. **Linux confinement** takes the network only; writes and forks are unenforced there (no test on Linux on this machine).
+3. **Linux confinement** is bubblewrap: network and writes outside the grant; forks stay unenforced, and without a bwrap binary `unshare --net` takes the network only.
 4. **Lua retains ~144 KiB per reload** (wasmoon); a long-lived host reloading a Lua plugin thousands of times would grow.
 5. **WASM worker callbacks cost ~3.5 ms** (Atomics round trip per callback); keep callback-heavy WASM on the main thread.
 6. **Go and other compiled examples** are built by the user (`go build`); the manifest points at the binary.

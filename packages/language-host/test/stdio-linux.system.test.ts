@@ -7,6 +7,8 @@ import { exists, noGrant, platform, serve } from './harness.ts'
 const python = '/usr/bin/python3'
 /** Absolute paths only, like the host resolves it: a PATH lookup could pick a look-alike. */
 const unshareCandidates = ['/usr/bin/unshare', '/bin/unshare', '/run/current-system/sw/bin/unshare']
+/** The same list `confinementFor` resolves a Linux write boundary from. */
+const bwrapCandidates = ['/usr/bin/bwrap', '/bin/bwrap', '/run/current-system/sw/bin/bwrap']
 
 /**
  * What a Linux box needs for this proof to mean anything: `unshare --user --map-root-user --net` creates the user and
@@ -45,6 +47,31 @@ const needNamespaces = Effect.gen(function* () {
     return yield* Effect.die(
       new Error(`unshare --user --map-root-user --net does not run on this Linux box, so its network denial cannot be proven: check ${sysctls}`),
     )
+})
+
+/**
+ * Writes are confined with bubblewrap on Linux, which not every Linux box carries: a box without it is reported with the
+ * package to install, never skipped, because a system test that skips proves nothing. `bwrap` also dies where
+ * unprivileged user namespaces are restricted, so its first mount is run here and the sysctl named.
+ */
+const needBubblewrap = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const present: Array<string> = []
+  for (const candidate of bwrapCandidates) if (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))) present.push(candidate)
+  const binary = present[0]
+  if (binary === undefined)
+    return yield* Effect.die(
+      new Error(
+        'bubblewrap is missing, so write confinement cannot be proven: install bubblewrap (apt install bubblewrap, or nix profile install nixpkgs#bubblewrap)',
+      ),
+    )
+  const ran = Effect.scoped(
+    Effect.flatMap(spawner.spawn(ChildProcess.make(binary, ['--ro-bind', '/', '/', '--', '/usr/bin/true'], { stdin: 'ignore' })), child => child.exitCode),
+  ).pipe(Effect.orElseSucceed(() => 1))
+  const outcome = yield* Effect.timeoutOption(ran, '5 seconds')
+  if (!(Option.isSome(outcome) && Number(outcome.value) === 0))
+    return yield* Effect.die(new Error(`bubblewrap does not run on this Linux box, so its write denial cannot be proven: check ${sysctls}`))
 })
 
 const probeRoot = Effect.flatMap(Path.Path, path => Effect.orDie(path.fromFileUrl(new URL('./fixtures', import.meta.url))))
@@ -90,10 +117,44 @@ describe.skipIf(globalThis.process.platform !== 'linux')('stdio plugins in a Lin
   )
 
   it.effect(
+    'a plugin is refused a write outside its grant and still writes inside it',
+    () =>
+      Effect.gen(function* () {
+        yield* needPython
+        yield* needBubblewrap
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-linux-write-' }))
+        const writable = path.join(scratch, 'granted')
+        yield* fs.makeDirectory(writable, { recursive: true })
+        // The host enforces Linux writes with bubblewrap, so this plugin serves without `allowUnenforced`.
+        const { kernel } = yield* serve({
+          id: 'probe',
+          version: '1.0.0',
+          kind: 'stdio',
+          root: yield* probeRoot,
+          entry: ['python3', 'probe.py'],
+          grant: { ...noGrant, write: [writable] },
+        })
+        assert.strictEqual(yield* kernel.invokeEncoded('probe.write', { path: path.join(writable, 'ok.txt') }), 'written')
+        // The root is a read-only bind, so a create outside the granted path fails with EROFS (30); a box that refuses it
+        // before the mount does so with EACCES (13).
+        assert.match(String(yield* kernel.invokeEncoded('probe.write', { path: path.join(scratch, 'outside.txt') })), /^denied: (30|13)$/u)
+        assert.isFalse(yield* exists(path.join(scratch, 'outside.txt')))
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Two Python starts under bubblewrap (one per kernel), plus the temporary directory.
+    20_000,
+  )
+
+  it.effect(
     'a plugin granted net connects to the same port, so the refusal above is the namespace and not a dead server',
     () =>
       Effect.gen(function* () {
         yield* needPython
+        yield* needBubblewrap
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-linux-net-' }))
         const port = yield* loopbackServer
         // The fixture's hello says `probe`, and the host refuses a hello that disagrees with the manifest, so both tests
         // here serve the same id in their own kernel.
@@ -106,8 +167,10 @@ describe.skipIf(globalThis.process.platform !== 'linux')('stdio plugins in a Lin
           grant: { ...noGrant, net: true },
         })
         assert.strictEqual(yield* kernel.invokeEncoded('probe.connect', { port }), 'connected')
+        // Net is granted and writes are not: the network stays up, the read-only root does not move.
+        assert.match(String(yield* kernel.invokeEncoded('probe.write', { path: path.join(scratch, 'outside.txt') })), /^denied: (30|13)$/u)
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // One Python start (~0.5 s).
+    // One Python start (~0.5 s) under bubblewrap.
     20_000,
   )
 })

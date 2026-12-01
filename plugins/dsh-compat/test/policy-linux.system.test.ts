@@ -9,9 +9,11 @@ import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * DC2: what an imported DSH plugin is confined by on Linux. The language host takes the network on Linux
- * (`unshare --user --map-root-user --net`) and cannot take writes or forking: this file pins both halves, so the day
- * Linux enforcement grows past the network the assertions below say so instead of letting DC2 read as closed.
+ * DC2: what an imported DSH plugin is confined by on Linux. The language host takes the network and writes on Linux
+ * (bubblewrap: a read-only root with the grant's paths bound read-write, no network unless granted) and cannot take
+ * forking: this file pins both halves, so the day Linux enforcement grows past them the assertions below say so instead
+ * of letting DC2 read as closed. Without a bwrap binary the host falls back to `unshare --user --map-root-user --net`,
+ * which takes the network only.
  *
  * The probe script below carries `require('net')` / `require('fs')` on purpose: it measures the OS policy from inside
  * the confined child, the way `plugins/fleet/test/exec.test.ts` does for its own child.
@@ -98,7 +100,7 @@ const base = definePlugin({
 const Manifest = Schema.Struct({ id: Schema.String, version: Schema.String, command: Schema.Array(Schema.String) })
 
 describe.skipIf(globalThis.process.platform !== 'linux')('an imported DSH plugin on Linux: its network and filesystem policy', () => {
-  it.effect('the policy selected for a plugin with no grant takes the network away, and names writes and forks unenforced', () =>
+  it.effect('the policy selected for a plugin with no grant takes the network and writes away, and names forks unenforced', () =>
     Effect.gen(function* () {
       const confinement = yield* confinementFor({ platform: 'linux', grant: noGrant })
       // A host that forbids unprivileged user namespaces resolves no prefix at all, and says so with all three unenforced.
@@ -107,6 +109,13 @@ describe.skipIf(globalThis.process.platform !== 'linux')('an imported DSH plugin
         assert.deepStrictEqual([...confinement.unenforced], ['net', 'write', 'process'])
         return
       }
+      // bubblewrap is preferred: a read-only root takes every write the grant does not name, and forks stay undenaable.
+      if ((confinement.prefix[0] ?? '').endsWith('/bwrap')) {
+        assert.deepStrictEqual([...confinement.enforced], ['net', 'write'])
+        assert.deepStrictEqual([...confinement.unenforced], ['process'])
+        return
+      }
+      // Without it, the fallback keeps today's network-only namespace.
       assert.deepStrictEqual([...confinement.prefix], ['/usr/bin/unshare', '--user', '--map-root-user', '--net'])
       assert.deepStrictEqual([...confinement.enforced], ['net'])
       assert.deepStrictEqual([...confinement.unenforced], ['write', 'process'])
@@ -114,7 +123,7 @@ describe.skipIf(globalThis.process.platform !== 'linux')('an imported DSH plugin
   )
 
   it.effect(
-    'a child under it connects nowhere and still writes outside every path a grant names: Linux takes the network only',
+    'a child under it connects nowhere and cannot write outside every path a grant names',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -125,9 +134,15 @@ describe.skipIf(globalThis.process.platform !== 'linux')('an imported DSH plugin
           const outcome = yield* probe({ prefix: confinement.prefix, outside })
           // A network namespace has no route out, so nothing listening or not, the kernel refuses the connect.
           assert.strictEqual(outcome.connect, 'denied:ENETUNREACH', `the prefix took no network away: ${JSON.stringify(outcome)}`)
-          // The half DC2 cannot claim yet: `unshare --net` takes nothing from the filesystem. Enforcement appearing
-          // would fail here, which is the point: the row moves with the product, not with the prose.
-          assert.strictEqual(outcome.write, 'written', `Linux enforces writes now: ${JSON.stringify(outcome)}`)
+          if ((confinement.prefix[0] ?? '').endsWith('/bwrap')) {
+            // The read-only root is the write boundary now: the create fails on the mount with EROFS.
+            assert.strictEqual(outcome.write, 'denied:EROFS', `bubblewrap did not take the write away: ${JSON.stringify(outcome)}`)
+            assert.isFalse(yield* fs.exists(probeTarget(outside)))
+            return
+          }
+          // The half the unshare fallback cannot claim: a network namespace takes nothing from the filesystem. Enforcement
+          // appearing there would fail here, which is the point: the row moves with the product, not with the prose.
+          assert.strictEqual(outcome.write, 'written', `Linux enforces writes without bubblewrap now: ${JSON.stringify(outcome)}`)
           assert.strictEqual(yield* fs.readFileString(probeTarget(outside)), 'probe')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
