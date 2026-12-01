@@ -16,6 +16,7 @@
     "@effect/ui-kit": "catalog:",
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/design": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",

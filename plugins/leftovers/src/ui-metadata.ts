@@ -2,11 +2,12 @@
  * Settings › Leftovers as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
  * `SlotItem` variant of `UiContribution`): the section list, the palette and the TUI reach it without loading a view.
  *
- * Plain data here rather than a value typed by `@maocode/docklayout/contracts`, because `plugins/leftovers` cannot
- * depend on the layout package: the cycle would be docklayout → mcp → tools-core → inbox → runs → leftovers. The
- * kernel's `contributeEach` selects `ui.contributions` by id in `plugin.ts` (the same seam `plugins/runs` uses), so a
- * kernel without the layout plugin still loads this one. `plugins/leftovers/test/ui.effect.test.ts` pins the exact
- * value, and the layout decodes it with its own Schema when the page registers the entry.
+ * A local interface rather than a value typed by `@maocode/docklayout/contracts`, because `plugins/leftovers` cannot
+ * depend on the layout package: `node --run lint:cycles` reports the cycle docklayout → mcp → tools-core → inbox →
+ * observability → runs → leftovers → threads → docklayout. The kernel's `contributeEach` selects `ui.contributions` by
+ * id in `plugin.ts` (the same seam `plugins/runs` uses), so a kernel without the layout plugin still loads this one.
+ * `apps/web/test/ui-metadata-contract.test.ts` pins this entry to the contract, by decoding it and by holding its type
+ * where both packages are visible, since this one cannot say `satisfies UiContribution` at home.
  */
 export interface LeftoversSettingsEntry {
   readonly _tag: 'SlotItem'

@@ -1,26 +1,14 @@
+import type { UiContribution } from '@maocode/docklayout/contracts'
+
 /**
- * The Subagents panel as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
- * `PanelKind` variant of `UiContribution`): the palette, the layout and the TUI reach it without loading a view.
- *
- * Plain data here rather than a value typed by `@maocode/docklayout/contracts`, because `plugins/delegation` cannot
- * depend on the layout package: the cycle would be docklayout → mcp → tools-core → inbox → runs → … and back. The
- * kernel's `contributeEach` selects `ui.contributions` by id instead, so a kernel without the layout plugin still loads
- * this one. `plugins/delegation/test/ui.effect.test.ts` pins the exact value, and the layout decodes it with its own
- * Schema when the page registers the entry.
+ * The Subagents panel as data, in the shape `ui.contributions` lists (the `PanelKind` variant of `UiContribution`): the
+ * palette, the layout and the TUI reach it without loading a view. Typed by the layout's own contract (`satisfies`, a
+ * type-only import), so a field the contract gains or renames is a type error here instead of a panel that silently draws
+ * nothing; `plugins/delegation/test/ui.effect.test.ts` pins the exact value.
  *
  * `multiple: true`: two Subagents panels are two independent views, one per coordinator thread (`threadId`), which is
  * what a second panel of one kind means (writing plugins, rule 7).
  */
-export interface SubagentsPanelKind {
-  readonly _tag: 'PanelKind'
-  readonly plugin: string
-  readonly id: string
-  readonly title: string
-  readonly icon?: string
-  /** `true`: two panels of this kind are useful side by side, and each keeps its own thread. */
-  readonly multiple?: boolean
-  readonly source: { readonly _tag: 'Island'; readonly module: string }
-}
 
 /** The one thread's children: its own `./ui/children` export, loaded when a panel first draws it. */
 export const subagentsPanel = {
@@ -31,4 +19,4 @@ export const subagentsPanel = {
   icon: 'users',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/delegation/ui/children' },
-} satisfies SubagentsPanelKind
+} satisfies UiContribution

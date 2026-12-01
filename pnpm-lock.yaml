@@ -2789,6 +2789,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3520,6 +3523,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3671,6 +3677,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -4950,6 +4959,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation
@@ -5274,6 +5286,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -6597,6 +6612,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

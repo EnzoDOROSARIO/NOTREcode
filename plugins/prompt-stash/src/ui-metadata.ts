@@ -1,22 +1,13 @@
+import type { UiContribution } from '@maocode/docklayout/contracts'
+
 /**
- * The Prompts panel as data, in the shape `ui.contributions` lists. Plain data with a local interface rather than a value
- * typed by `@maocode/docklayout/contracts`, the same way `plugins/drop` does it: the kernel's `contributeEach` selects
- * `ui.contributions` by id, so a kernel without the layout plugin keeps this entry instead of closing a dependency cycle
- * through the layout package.
+ * The Prompts panel as data, in the shape `ui.contributions` lists: the palette, the layout and the TUI reach it without
+ * loading a view. Typed by the layout's own contract (`satisfies`, a type-only import), so a field the contract gains or
+ * renames is a type error here instead of a panel that silently draws nothing.
  *
  * `multiple: true`: two Prompts panels are two independent views (their own search box, their own open prompt, their own
  * half-typed Save), which is what a second panel of one kind means (writing plugins, rule 7).
  */
-export interface PromptsPanelKind {
-  readonly _tag: 'PanelKind'
-  readonly plugin: string
-  readonly id: string
-  readonly title: string
-  readonly icon?: string
-  /** `true`: two panels of this kind are useful side by side, and each keeps its own view. */
-  readonly multiple?: boolean
-  readonly source: { readonly _tag: 'Island'; readonly module: string }
-}
 
 /** The prompt library panel: its own `./ui/prompts` export, loaded when a panel first draws it. */
 export const promptsPanel = {
@@ -28,4 +19,4 @@ export const promptsPanel = {
   icon: 'plan',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/prompt-stash/ui/prompts' },
-} satisfies PromptsPanelKind
+} satisfies UiContribution

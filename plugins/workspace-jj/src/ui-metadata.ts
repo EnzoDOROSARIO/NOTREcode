@@ -1,8 +1,9 @@
+import type { UiContribution } from '@maocode/docklayout/contracts'
+
 /**
- * The Pull request panel as data, in the shape `ui.contributions` lists. Plain data with a local interface rather than a
- * value typed by `@maocode/docklayout/contracts`, the same way `plugins/drop` and `plugins/runs` do it: the kernel's
- * `contributeEach` selects `ui.contributions` by id, so a kernel without the layout plugin keeps this entry instead of
- * closing a dependency cycle through the layout package.
+ * The Pull request panel as data, in the shape `ui.contributions` lists: the palette, the layout and the TUI reach it
+ * without loading a view. Typed by the layout's own contract (`satisfies`, a type-only import), so a field the contract
+ * gains or renames is a type error here instead of a panel that silently draws nothing.
  *
  * The panel is one thread's view, so its `threadId` arrives as a parameter (`IslandParams`): the shell hands it the
  * focused thread when it opens the panel from a thread, and `PluginUrl` carries the same name in the address bar
@@ -11,16 +12,6 @@
  * `multiple: true`: two Pull request panels are two threads' views, each with its own draft, which is what a second
  * panel of one kind means (writing plugins, rule 7).
  */
-export interface PullRequestPanelKind {
-  readonly _tag: 'PanelKind'
-  readonly plugin: string
-  readonly id: string
-  readonly title: string
-  readonly icon?: string
-  /** `true`: two panels of this kind are useful side by side, and each keeps its own view. */
-  readonly multiple?: boolean
-  readonly source: { readonly _tag: 'Island'; readonly module: string }
-}
 
 /** The thread pull request panel: its own `./ui/pull-request` export, loaded when a panel first draws it. */
 export const pullRequestPanel = {
@@ -31,4 +22,4 @@ export const pullRequestPanel = {
   icon: 'branch',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/pull-request' },
-} satisfies PullRequestPanelKind
+} satisfies UiContribution
