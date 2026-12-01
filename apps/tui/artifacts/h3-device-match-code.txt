@@ -1,0 +1,25 @@
+$ mao tui, scratch home, scripted model; /devices at 100x24, two pending devices with 60-character ids
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────────────────────────┐
+│/ search              ││                                                                          │
+│ no threads yet       ││                                                                          │
+│                      ││                                                                          │
+│    ┌─ Devices · relay · 5 ──────────────────────────────────────────────────────────────────┐    │
+│    │ › relay         wss://relay.example.com · connected via wss://relay.example.com        │    │
+│    │   installation  did:key:z6Mkinstallation · rendezvous rdv_0123456789                   │    │
+│    │   sessions      1 session · 2 devices · 1 pairing link open                            │    │
+│    │   ? Pixel 9     match code ABCD-EFGH · dev_pppppppppppppppppppppppppppppppppppppppppp… │    │
+│    │   ? Samsung A54 match code unavailable · dev_qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq… │    │
+│    │                                                                                        │    │
+│    │ [x] Revoke twice  [esc] close                                                          │    │
+│    └────────────────────────────────────────────────────────────────────────────────────────┘    │
+│                      ││                                                                          │
+│                      ││                                                                          │
+│                      ││                                                                          │
+│                      ││                                                                          │
+│                      ││                                                                          │
+│                      ││                                                                          │
+│                      │└──────────────────────────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────────────────────────┐
+│                      ││                                                                          │
+└──────────────────────┘└──────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>           esc close · ↑↓ move · tab section · x Revoke twice

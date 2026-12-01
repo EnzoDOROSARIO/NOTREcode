@@ -6,7 +6,7 @@
 │    │   relay         wss://relay.example.com · connected via wss://relay.example.com        │    │
 │    │   installation  did:key:z6Mkinstallation · rendezvous rdv_0123456789                   │    │
 │    │   sessions      1 session · 2 devices · 1 pairing link open                            │    │
-│    │ › ? Pixel 9     dev_phone · @default · seen never · match code ABCD-EFGH               │    │
+│    │ › ? Pixel 9     match code ABCD-EFGH · dev_phone · @default · seen never               │    │
 │    │   ● Work laptop dev_laptop · @default · seen 2023-11-14T22:14:20Z · may approve runs   │    │
 │    │                                                                                        │    │
 │    │ press x again to run it · any other key cancels                                        │    │
