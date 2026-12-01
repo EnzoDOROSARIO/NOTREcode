@@ -10,9 +10,10 @@ const Kind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
 
 /** What `plugins.builtin.leftovers.config` holds. */
 const LeftoversConfig = Schema.Struct({
-  /** The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`. */
+  /** The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs. */
   kinds: Schema.optionalKey(Schema.Array(Kind)).annotate({
-    description: 'The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`.',
+    description:
+      'The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs.',
   }),
   /** Grace period: a leftover younger than this many days is left alone. Default 7. */
   olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
@@ -35,16 +36,22 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
     manifest: { capabilities: { operations: ['leftovers.list', 'leftovers.remove'], permissions: ['fs'] } },
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     load: async config => {
-      const [{ leftoversPlugin }, { leftoversExposureEntries }] = await Promise.all([loadPlugin('@maocode/leftovers'), import('@maocode/leftovers/exposures')])
+      const [{ leftoversPlugin, leftoverKinds }, { leftoversExposureEntries }] = await Promise.all([
+        loadPlugin('@maocode/leftovers'),
+        import('@maocode/leftovers/exposures'),
+      ])
       const exposures = exposeTools({ name: 'leftovers', entries: leftoversExposureEntries })
-      const plugin = leftoversPlugin(config)
       return [
         definePlugin({
           id: 'leftovers',
           version: '0.1.0',
-          operations: plugin.operations ?? [],
+          operations: leftoversPlugin(config).operations ?? [],
           setup: Effect.gen(function* () {
             const active = yield* (yield* PluginControl).active
+            // Only the fleet coordinator lists `worker-run`, and only a server with fleet enabled hosts it: without it the
+            // default kind would answer `unavailable` on every installation, a row nobody can act on.
+            const kinds = config.kinds ?? leftoverKinds.filter(kind => kind !== 'worker-run' || active.base.includes('fleet'))
+            const plugin = leftoversPlugin({ ...config, kinds })
             return [
               ...(yield* plugin.setup),
               // `tools.exposed` belongs to the mcp built-in. The Settings section is the plugin's own: it is an Effect UI
