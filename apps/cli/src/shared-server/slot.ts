@@ -69,35 +69,55 @@ const readOrUndefined = (file: string) =>
   })
 
 /**
+ * A `key` file that does not hold 32 bytes: a start was interrupted between publishing the name and its body. The key is
+ * never rewritten on someone's behalf (another `mao` from this home may be using it), so the user decides.
+ */
+export class SharedServerKeyUnusable extends Schema.TaggedError<SharedServerKeyUnusable>()('SharedServerKeyUnusable', {
+  file: Schema.String,
+  length: Schema.Int,
+  hint: Schema.String,
+}) {}
+
+/** The whole 32-byte key at `file`, or the reason it is not a key: a name without its body is never used as one. */
+const readKey = Effect.fn('slot read home key')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const bytes = yield* fs.readFile(file)
+  if (bytes.length === 32) return bytes
+  return yield* new SharedServerKeyUnusable({
+    file,
+    length: bytes.length,
+    hint: `${file} holds ${bytes.length} bytes, not the 32 a shared-server key needs: a start was interrupted while writing it. If no \`mao\` from this home is running, delete that file and run \`mao\` again; otherwise set cli.sharedServer off to run in-process.`,
+  })
+})
+
+/**
  * The HMAC key every slot name derives from: 32 random bytes in `<home>/servers/key` (0600), created once. A shell that
- * reads the directory learns nothing about the secrets behind an `envKey`.
+ * reads the directory learns nothing about the secrets behind an `envKey`. The key is published whole, so a concurrent
+ * first attach reads either no file or all 32 bytes.
  */
 export const homeKey = Effect.fn('slot home key')(function* (home: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = path.join(home, 'servers')
   const file = path.join(directory, 'key')
-  const existing = yield* fs.readFile(file).pipe(Effect.catchIf(isMissing, () => Effect.succeed(undefined)))
-  if (existing !== undefined) return existing
   yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
   const bytes = SecureRandom.randomBytesUnsafe(32)
-  const created = yield* fs.writeFile(file, bytes, { flag: 'wx', mode: 0o600 }).pipe(
-    Effect.as(true),
-    Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
-  )
-  // Another process won the `wx`: its bytes are the key, and both of us derive the same slot from them.
-  return created ? bytes : yield* fs.readFile(file)
+  const mine = yield* publish({ file, data: bytes })
+  // Another process published the name first: its bytes are the key, and both of us derive the same slot from them.
+  return mine ? bytes : yield* readKey(file)
 })
 
 /**
- * Writes `text` at `file` only while the name is free, and whole: a temporary neighbour linked into place. A reader never
+ * Writes `data` at `file` only while the name is free, and whole: a temporary neighbour linked into place. A reader never
  * sees the name without the bytes behind it, which the `wx` an in-place claim used to hand it for the length of a write.
  */
-const publish = Effect.fn('slot publish')(function* (options: { readonly file: string; readonly text: string }) {
+const publish = Effect.fn('slot publish')(function* (options: { readonly file: string; readonly data: string | Uint8Array }) {
   const fs = yield* FileSystem.FileSystem
   const suffix = Array.from(SecureRandom.randomBytesUnsafe(8), byte => byte.toString(16).padStart(2, '0')).join('')
   const temporary = `${options.file}.${suffix}.tmp`
-  yield* fs.writeFileString(temporary, options.text, { mode: 0o600 })
+  yield* typeof options.data === 'string'
+    ? fs.writeFileString(temporary, options.data, { mode: 0o600 })
+    : fs.writeFile(temporary, options.data, { mode: 0o600 })
   const mine = yield* fs.link(temporary, options.file).pipe(
     Effect.as(true),
     Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
@@ -141,7 +161,7 @@ export const claimStartLock = Effect.fn('slot claim start lock')(function* (opti
   readonly now: number
 }) {
   const fs = yield* FileSystem.FileSystem
-  const claim = () => publish({ file: options.paths.startLock, text: JSON.stringify({ pid: options.pid, at: options.now }) })
+  const claim = () => publish({ file: options.paths.startLock, data: JSON.stringify({ pid: options.pid, at: options.now }) })
   yield* fs.makeDirectory(options.paths.directory, { recursive: true, mode: 0o700 })
   if (yield* claim()) return 'owned'
   if ((yield* startLockState({ paths: options.paths, now: options.now })) === 'held') return 'busy'
