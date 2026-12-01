@@ -108,6 +108,7 @@ const styles = {
   commandCell: css.class({ paddingBlock: 0, paddingRight: 2, textAlign: 'left', verticalAlign: 'top' }),
   // Selected whole on a click, so the id is ready to copy into a script.
   command: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', userSelect: 'all', overflowWrap: 'anywhere' }),
+  commandSeparator: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs' }),
   keys: css.class({
     display: 'inline-block',
     paddingBlock: 0.25,
@@ -133,7 +134,9 @@ const ShortcutsDef = Html.component({
 /**
  * One binding: the key and what it does, then — under it, small — the commands it runs by the id the page registers. The
  * ids are their own row so the readable line stays exactly what a person came for, and each id is drawn in an element of
- * its own so a script's id can be selected and copied without dragging the prose along.
+ * its own so a script's id can be selected and copied without dragging the prose along. A key that runs two commands
+ * (`Mod+Enter`: interrupt, then send) separates them with a comma: drawn flush, the two ids read — and copy — as one id
+ * no command has.
  */
 const shortcutRows = (h: Html.Tags<ShortcutsMessage>, group: ShortcutGroup, shortcut: Shortcut, apple: boolean) => {
   const binding = shortcut.keys.join('+')
@@ -154,12 +157,19 @@ const shortcutRows = (h: Html.Tags<ShortcutsMessage>, group: ShortcutGroup, shor
       : [
           h.tr
             .key(`${group.title}/${binding}/commands`)
-            .attr('data-command-row', 'true')
+            .attr('data-command-row', `${group.title}/${binding}`)
             .children(
               h.td
                 .attr('colspan', '2')
                 .class(styles.commandCell)
-                .children(...commands.map(command => h.code.key(command).attr('data-command', command).class(styles.command).children(command))),
+                .children(
+                  ...commands.flatMap((command, index) => [
+                    ...(index === 0
+                      ? []
+                      : [h.span.key(`${command}/separator`).attr('data-command-separator', 'true').class(styles.commandSeparator).children(', ')]),
+                    h.code.key(command).attr('data-command', command).class(styles.command).children(command),
+                  ]),
+                ),
             ),
         ]),
   ]
