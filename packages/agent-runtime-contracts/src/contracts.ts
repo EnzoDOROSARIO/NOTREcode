@@ -18,6 +18,7 @@ export const codexAgentId = 'codex'
 export const opencodeAgentId = 'opencode'
 export const copilotAgentId = 'copilot'
 export const vibeAgentId = 'vibe'
+export const piAgentId = 'pi'
 
 /** The `Extension` part kind that stores a CLI's own session id in the thread, so the next turn can `--resume` it. */
 export const sessionMarkerKind = 'agent.external.session'
@@ -27,8 +28,9 @@ export const codexProtocolId = 'codex'
 export const opencodeProtocolId = 'opencode'
 export const copilotProtocolId = 'copilot'
 export const vibeProtocolId = 'vibe'
+export const piProtocolId = 'pi'
 /**
- * The id a protocol is registered under: the five built-ins above, or a third party's own (`amp`, `my-cli`). A protocol
+ * The id a protocol is registered under: the six built-ins above, or a third party's own (`amp`, `my-cli`). A protocol
  * id is a plugin setting (`protocol`), so it stays a plain string the registry resolves; `UnknownProtocol` names the ids
  * a boot actually loaded when it does not.
  */
@@ -199,7 +201,7 @@ export interface ExternalProtocolReport {
 
 /**
  * One CLI adapter: how to build its argument list, what to write to its stdin, and how to decode its output lines. The
- * runtime ships five; a team with its own CLI fills the same shape and registers it, without touching this package.
+ * runtime ships six; a team with its own CLI fills the same shape and registers it, without touching this package.
  */
 export interface ExternalProtocol {
   readonly id: ExternalProtocolId
