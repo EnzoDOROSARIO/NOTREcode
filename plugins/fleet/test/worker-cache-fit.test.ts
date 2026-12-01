@@ -50,7 +50,7 @@ describe('worker cache blobs that do not fit', () => {
         ['huge', 30, 3],
       ])
       const report = yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: { maxBytes: 25, maxRuns: 20 } })
-      assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 1, bytesRemoved: 30 })
+      assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 1, bytesRemoved: 30, removedBlobs: ['huge'], runs: [] })
       assert.deepStrictEqual(yield* keptBlobs(blobDirectory), ['old-1', 'old-2'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -63,7 +63,7 @@ describe('worker cache blobs that do not fit', () => {
         ['b', 10, 2],
       ])
       const report = yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: { maxBytes: 20, maxRuns: 20 } })
-      assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 0, bytesRemoved: 0 })
+      assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 0, bytesRemoved: 0, removedBlobs: [], runs: [] })
       assert.deepStrictEqual(yield* keptBlobs(blobDirectory), ['a', 'b'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -76,7 +76,7 @@ describe('worker cache blobs that do not fit', () => {
         ['b', 10, 5],
       ])
       const report = yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: { maxBytes: 10, maxRuns: 20 } })
-      assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 1, bytesRemoved: 10 })
+      assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 1, bytesRemoved: 10, removedBlobs: ['b'], runs: [] })
       assert.deepStrictEqual(yield* keptBlobs(blobDirectory), ['a'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -89,7 +89,7 @@ describe('worker cache blobs that do not fit', () => {
         ['b', 10, 2],
       ])
       const report = yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: { maxBytes: 0, maxRuns: 20 } })
-      assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 2, bytesRemoved: 20 })
+      assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 2, bytesRemoved: 20, removedBlobs: ['b', 'a'], runs: [] })
       assert.deepStrictEqual(yield* keptBlobs(blobDirectory), [])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

@@ -3,6 +3,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Option, PubSub, Queue, Ref, Sched
 import { SecureRandom } from 'effect/crypto'
 import { Socket, SocketServer } from 'effect/socket'
 import {
+  type CachedRun,
   type CoordinatorMessage,
   CoordinatorMessageJson,
   negotiateFleetWireVersion,
@@ -52,6 +53,13 @@ export type CoordinatorEvent =
     }
   | { readonly _tag: 'WorkspaceActivated'; readonly workerId: string; readonly workspaceId: string; readonly epoch: number; readonly root: string }
   | { readonly _tag: 'RequestSettled'; readonly workerId: string; readonly requestId: string }
+  | {
+      /** A worker's periodic cache pass: how many blobs it dropped, and how many run directories it still holds. */
+      readonly _tag: 'CacheReported'
+      readonly workerId: string
+      readonly removedBlobs: number
+      readonly runs: number
+    }
 
 /** A live worker as callers see it, read at one instant. */
 export interface WorkerInfo {
@@ -63,6 +71,8 @@ export interface WorkerInfo {
   readonly draining: boolean
   /** The latest free disk and memory this worker reported; `undefined` when it reported none (an older build, a platform it cannot measure). */
   readonly reading: HostReading | undefined
+  /** Snapshot directories the worker last reported it holds, newest first; empty until its first cache report. */
+  readonly runs: ReadonlyArray<CachedRun>
 }
 
 /** The free-disk floor placement applies to what a worker reported, and the default it applies when a home sets none. */
@@ -97,6 +107,8 @@ interface WorkerSession {
   readonly pending: Map<string, Deferred.Deferred<WorkerMessage, WorkerUnavailable>>
   /** In-flight `RunStream` requests, by request id: their frame queues until the program exits or the stream is cancelled. */
   readonly streams: Map<string, Queue.Queue<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>>
+  /** What the worker's last cache report listed as still on disk: the worker's own view, never guessed on this side. */
+  runs: ReadonlyArray<CachedRun>
   lastHeardAt: number
   /** What the worker last reported about its machine; `undefined` until it says, or forever on a platform it cannot read. */
   reading: HostReading | undefined
@@ -195,6 +207,7 @@ const infoOf = (session: WorkerSession): WorkerInfo => ({
   outstanding: inFlight(session),
   draining: session.draining,
   reading: session.reading,
+  runs: session.runs,
 })
 
 const toHex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -293,6 +306,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         cachedBlobs: new Set(message.cachedBlobs),
         pending: new Map(),
         streams: new Map(),
+        runs: [],
         lastHeardAt: Date.now(),
         reading: message.reading,
         status: 'live',
@@ -326,6 +340,14 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       if (message._tag === 'Heartbeat' || message._tag === 'Hello') {
         // A heartbeat repeats the last reading its own slower probe took; an absent one says nothing new, never zero.
         if (message.reading !== undefined) session.reading = message.reading
+        return Effect.succeed(session)
+      }
+      if (message._tag === 'CacheReport') {
+        // The worker's cache is the truth, this side's set only an estimate: it dropped these blobs, so forget them.
+        // The frame is unsolicited and carries no request id, so nothing is answered and nothing is closed on it.
+        for (const hash of message.removedBlobs) session.cachedBlobs.delete(hash)
+        session.runs = message.runs
+        publish({ _tag: 'CacheReported', workerId: session.id, removedBlobs: message.removedBlobs.length, runs: message.runs.length })
         return Effect.succeed(session)
       }
       const stream = session.streams.get(message.requestId)

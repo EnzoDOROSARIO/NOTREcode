@@ -83,6 +83,10 @@ export const negotiateFleetWireVersion = (theirs: ReadonlyArray<number> | undefi
     undefined,
   )
 
+/** One snapshot directory a worker holds: its id, when it was last written, and whether a run uses it right now. */
+export const CachedRun = Schema.Struct({ snapshotId: Schema.String, mtimeMs: Schema.Number, active: Schema.Boolean })
+export type CachedRun = typeof CachedRun.Type
+
 /** Frames a worker sends. One JSON string per WebSocket frame; blobs travel base64-inline. */
 export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('Hello', {
@@ -103,6 +107,14 @@ export const WorkerMessage = Schema.Union([
   }),
   /** A heartbeat carries the latest reading, so the floor follows the disk without a probe per beat. */
   Schema.TaggedStruct('Heartbeat', { reading: Schema.optionalKey(HostReading) }),
+  /**
+   * What one periodic cache pass removed and what is left: the blob hashes it deleted, so the coordinator forgets them,
+   * and the snapshot directories still on disk, capped at the newest 200. Unsolicited: nothing answers it. This
+   * coordinator closes nothing on it and never treats it as a stale reply, since it carries no request id.
+   * A coordinator built before this frame cannot decode it and closes the session (`1003 invalid message`): upgrade the
+   * coordinator together with its workers (`mao upgrade`), then rejoin them.
+   */
+  Schema.TaggedStruct('CacheReport', { removedBlobs: Schema.Array(Schema.String), runs: Schema.Array(CachedRun) }),
   Schema.TaggedStruct('Need', { requestId: Schema.String, missing: Schema.Array(Schema.String) }),
   Schema.TaggedStruct('Ready', { requestId: Schema.String }),
   Schema.TaggedStruct('ShardDone', { requestId: Schema.String, results: Schema.Array(TestResult) }),

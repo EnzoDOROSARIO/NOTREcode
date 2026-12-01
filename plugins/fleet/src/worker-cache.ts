@@ -9,6 +9,15 @@ export interface WorkerCacheLimits {
 
 export const defaultWorkerCacheLimits: WorkerCacheLimits = { maxBytes: 2 * 1024 ** 3, maxRuns: 20 }
 
+/** How often a joined worker bounds its cache again; `0` prunes at start only. Ten minutes: long enough to cost nothing, short enough that a daemon running for days never drifts far past its bounds. */
+export const defaultWorkerCacheGcIntervalMs = 600_000
+
+/** One snapshot directory a pass kept: its snapshot id and when it was last written. */
+interface KeptRun {
+  readonly snapshotId: string
+  readonly mtimeMs: number
+}
+
 interface Stored {
   readonly name: string
   readonly size: number
@@ -36,21 +45,24 @@ const listStored = (directory: string) =>
   })
 
 /**
- * Bounds a worker's cache before it advertises it: removes the oldest snapshot directories past `maxRuns`, then, newest
- * first, keeps each blob that still fits in `maxBytes` and removes the rest. Materialized files are hard links, so a
- * removed blob never breaks a kept snapshot. It runs at worker start only: mid-session the coordinator counts on the
- * blobs it sent.
+ * Bounds a worker's cache: removes the oldest snapshot directories past `maxRuns` that no caller keeps, then, newest
+ * first, keeps each blob that still fits in `maxBytes` and removes the rest. Materialized files are copies, so a removed
+ * blob never breaks a kept snapshot. It runs at worker start and again on every gc tick, and reports the blob hashes it
+ * removed — so the worker forgets them and the coordinator stops counting them — and the snapshot directories it left.
  */
 export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* (options: {
   readonly blobDirectory: string
   readonly runDirectory: string
   readonly limits: WorkerCacheLimits
+  /** Snapshot ids this pass must not remove: a run in it has not ended. Never removed, whatever their age. */
+  readonly keep?: ReadonlySet<string> | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   yield* fs.makeDirectory(options.runDirectory, { recursive: true })
+  const keep = options.keep ?? new Set<string>()
   const runs = (yield* listStored(options.runDirectory)).toSorted((left, right) => right.mtime - left.mtime)
-  const staleRuns = runs.slice(options.limits.maxRuns)
+  const staleRuns = runs.slice(options.limits.maxRuns).filter(run => !keep.has(run.name))
   yield* Effect.forEach(staleRuns, run => fs.remove(path.join(options.runDirectory, run.name), { recursive: true }), { discard: true })
 
   const blobs = (yield* listStored(options.blobDirectory)).toSorted((left, right) => right.mtime - left.mtime || left.name.localeCompare(right.name))
@@ -61,11 +73,20 @@ export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* 
     return false
   })
   yield* Effect.forEach(staleBlobs, blob => fs.remove(path.join(options.blobDirectory, blob.name)), { discard: true })
+  const removed = new Set(staleRuns.map(run => run.name))
+  const removedBlobs = staleBlobs.map(blob => blob.name)
   const report = {
     runsRemoved: staleRuns.length,
-    blobsRemoved: staleBlobs.length,
+    blobsRemoved: removedBlobs.length,
     bytesRemoved: staleBlobs.reduce((total, blob) => total + blob.size, 0),
+    removedBlobs,
+    runs: runs.filter(run => !removed.has(run.name)).map((run): KeptRun => ({ snapshotId: run.name, mtimeMs: run.mtime })),
   }
-  yield* Effect.annotateCurrentSpan(report)
+  // Identities and counts only: the pass names what it removed by hash, which a span annotates as numbers here.
+  yield* Effect.annotateCurrentSpan({
+    runsRemoved: report.runsRemoved,
+    blobsRemoved: report.blobsRemoved,
+    bytesRemoved: report.bytesRemoved,
+  })
   return report
 })

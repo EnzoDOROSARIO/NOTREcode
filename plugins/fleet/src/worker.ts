@@ -21,7 +21,7 @@ import { HostReadings, type HostReading } from './host-reading.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
-import { defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
+import { defaultWorkerCacheGcIntervalMs, defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
 import { WorkspaceRefusal } from './workspace-transport.ts'
 import { makeWorkspaceWorker } from './workspace-worker.ts'
 
@@ -53,8 +53,11 @@ export interface WorkerOptions {
   readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
   /** Sees the cleanup pass that greets this epoch: what an earlier daemon left, and what could not be reaped. */
   readonly onReconcile?: ((report: CleanupReport) => Effect.Effect<void>) | undefined
-  /** Bounds the blob cache and snapshot directories, applied at start (defaults: 2 GiB, 20 snapshots). */
-  readonly cache?: { readonly maxBytes?: number | undefined; readonly maxRuns?: number | undefined } | undefined
+  /**
+   * Bounds the blob cache and snapshot directories, applied at start and again on every gc tick (defaults: 2 GiB, 20
+   * snapshots). `gcIntervalMs` is how often that tick runs while this session is up; `0` prunes at start only.
+   */
+  readonly cache?: { readonly maxBytes?: number | undefined; readonly maxRuns?: number | undefined; readonly gcIntervalMs?: number | undefined } | undefined
   /** Keep each run's materialized snapshot after it ends, for debugging. Default false: the run directory is deleted. */
   readonly keepRunDirectories?: boolean | undefined
   /**
@@ -103,13 +106,17 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     enabled: options.keepAwake ?? true,
     ...(options.inhibitor === undefined ? {} : { inhibitor: options.inhibitor }),
   })
-  yield* pruneWorkerCache({
-    blobDirectory,
-    runDirectory,
-    limits: { maxBytes: options.cache?.maxBytes ?? defaultWorkerCacheLimits.maxBytes, maxRuns: options.cache?.maxRuns ?? defaultWorkerCacheLimits.maxRuns },
-  }).pipe(Effect.mapError(toWorkerError))
+  const cacheLimits = {
+    maxBytes: options.cache?.maxBytes ?? defaultWorkerCacheLimits.maxBytes,
+    maxRuns: options.cache?.maxRuns ?? defaultWorkerCacheLimits.maxRuns,
+  }
+  yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: cacheLimits }).pipe(Effect.mapError(toWorkerError))
   const cached = new Set(yield* fs.readDirectory(blobDirectory).pipe(Effect.mapError(toWorkerError)))
   const manifests = new Map<string, ReadonlyArray<FileEntry>>()
+  /** Snapshots between `Prepare` and the final `Blobs`: a cache pass must not delete a blob one of them is about to need. */
+  const syncing = new Set<string>()
+  /** Snapshots whose run directory is materialized but no run has started in it yet: only this record keeps it on disk. */
+  const materialized = new Set<string>()
 
   const socket = yield* Socket.makeWebSocket(options.url)
   const pull = yield* Socket.readerString(socket).pipe(
@@ -207,6 +214,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       yield* cleanup
         .acquire({ kind: 'root', key: `runs/${snapshotId}`, title: `the run directory of snapshot ${snapshotId}`, path: root })
         .pipe(Effect.mapError(toWorkerError))
+    // No run started in it yet, so a cache pass would see an unheld directory and delete it under the coming run.
+    materialized.add(snapshotId)
     yield* Effect.forEach(
       manifest,
       entry => {
@@ -315,6 +324,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       )
       // The record goes with the directory it proved: a reap has nothing left to look for, and the ledger stays bounded.
       yield* cleanup.release(`root:runs/${snapshotId}`).pipe(Effect.mapError(toWorkerError))
+      materialized.delete(snapshotId)
     })
   /** Deletes an idle snapshot now, or after the last running shard ends (the coordinator released it mid-shard). */
   const requestCleanup = (snapshotId: string): Effect.Effect<void, WorkerError> =>
@@ -326,7 +336,12 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       }
       yield* removeRunDirectory(snapshotId)
     })
-  const beginRun = (snapshotId: string) => Effect.sync(() => activeRuns.set(snapshotId, (activeRuns.get(snapshotId) ?? 0) + 1))
+  const beginRun = (snapshotId: string) =>
+    Effect.sync(() => {
+      activeRuns.set(snapshotId, (activeRuns.get(snapshotId) ?? 0) + 1)
+      // A run holds the directory from here on: `activeRuns` is what a cache pass reads, not the materialized record.
+      materialized.delete(snapshotId)
+    })
   const endRun = (snapshotId: string, remove: boolean): Effect.Effect<void, WorkerError> =>
     Effect.gen(function* () {
       const remaining = (activeRuns.get(snapshotId) ?? 1) - 1
@@ -341,6 +356,37 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       if (options.keepRunDirectories === true || (!remove && !pending)) return
       yield* removeRunDirectory(snapshotId)
     })
+
+  /** How many run directories one cache report lists: enough to see what a worker holds, never a whole disk. */
+  const cacheReportRuns = 200
+
+  /**
+   * One cache pass during the session. The start-time prune ran once, so a daemon that lives for days would grow past its
+   * bounds until it restarted. A pass is skipped while a sync is in flight — a blob must not vanish between the `Need`
+   * that named it and the `Blobs` that carries it — never removes a run directory a run holds or is about to use, and
+   * tells the coordinator what it dropped, so that side's estimate follows this worker's own cache.
+   */
+  const cachePass = Effect.fn('fleet worker cache gc')(function* () {
+    if (syncing.size > 0) return
+    const pass = yield* pruneWorkerCache({
+      blobDirectory,
+      runDirectory,
+      limits: cacheLimits,
+      keep: new Set([...activeRuns.keys(), ...materialized]),
+    }).pipe(Effect.mapError(toWorkerError))
+    // The worker's cache is the truth: a hash it removed is not cached here, so a later `Need` asks for it again.
+    for (const hash of pass.removedBlobs) cached.delete(hash)
+    yield* send({
+      _tag: 'CacheReport',
+      removedBlobs: [...pass.removedBlobs],
+      runs: pass.runs.slice(0, cacheReportRuns).map(run => ({ ...run, active: activeRuns.has(run.snapshotId) })),
+    })
+    yield* Effect.annotateCurrentSpan({ removedBlobs: pass.removedBlobs.length, runs: pass.runs.length })
+  })
+
+  const gcIntervalMs = options.cache?.gcIntervalMs ?? defaultWorkerCacheGcIntervalMs
+  // A pass that fails leaves the cache as it was and the session serving frames: the next tick tries again.
+  if (gcIntervalMs > 0) yield* Effect.forkScoped(cachePass().pipe(Effect.ignore, Effect.repeat(Schedule.spaced(gcIntervalMs))))
 
   /** One `RunStream` program: streams its output, then answers its exit, or sends `Failed` and answers nothing. */
   const streamProgram = (
@@ -413,6 +459,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       case 'Prepare':
         return Effect.suspend(() => {
           manifests.set(message.snapshotId, message.manifest)
+          // From here until the final batch materializes, this snapshot's blobs must stay on disk: the `Need` below names
+          // what is missing, and a pass that ran in between would delete what the next `Blobs` frame is about to need.
+          syncing.add(message.snapshotId)
           const missing = [...new Set(message.manifest.map(entry => entry.hash))].filter(hash => !cached.has(hash))
           return send({ _tag: 'Need', requestId: message.requestId, missing })
         })
@@ -438,7 +487,14 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           }
           yield* materialize(message.snapshotId, manifest)
           yield* send({ _tag: 'Ready', requestId: message.requestId })
-        })
+        }).pipe(
+          // Only the final batch ends a sync, and a failed one ends it too: the coordinator reads `Failed`, no `Ready`.
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (message.final !== false) syncing.delete(message.snapshotId)
+            }),
+          ),
+        )
       case 'RunShard':
         return Effect.acquireUseRelease(
           beginRun(message.snapshotId),
