@@ -163,6 +163,42 @@
           "test": "a changed-path set runs only the checks it touches and records the rest as skipped"
         }
       ]
+    },
+    {
+      "id": "test-selection",
+      "title": "Run only the unit tests the change touches",
+      "summary": "checks.select answers which unit test files a workspace change must run, from Vitest's record of what each test file loaded (experimental.recordDependencies), or why the whole unit project must run: a toolchain or a recorded config or setup input changed, a non-test file was added or deleted, or the checkout has no record. Read-only, and from any folder inside the checkout: it resolves the root and names the revision it read, spawns jj, git and `vitest list`, and never the tests themselves. A new or edited test file is selected as itself, and every unit file the record does not know runs.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/checks-select-help.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["checks.select"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/test-select.test.ts",
+          "test": "answers from the record: an edit to one module selects only the test file that loaded it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/test-select.test.ts",
+          "test": "runs every unit file the record does not know, including one the change never touched"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/test-select.test.ts",
+          "test": "answers from a folder inside the checkout, and names the checkout and the base it read"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/checks-select-help.txt"
+        }
+      ]
     }
   ]
 }
