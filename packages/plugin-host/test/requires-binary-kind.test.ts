@@ -24,4 +24,33 @@ describe('plugin binary requirements', () => {
       }).pipe(Effect.provide(platform)),
     ),
   )
+
+  it.effect('a later PATH file and a symlink satisfy it; an absolute directory never does', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const folderOnly = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-kind-' })
+        const withFile = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-kind-' })
+        const withLink = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-kind-' })
+        const real = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-requires-kind-' })
+        yield* fs.makeDirectory(path.join(folderOnly, 'tool-xyz'))
+        yield* fs.writeFileString(path.join(withFile, 'tool-xyz'), '#!/bin/sh\n')
+        const realFile = path.join(real, 'tool-xyz-real')
+        yield* fs.writeFileString(realFile, '#!/bin/sh\n')
+        yield* fs.symlink(realFile, path.join(withLink, 'tool-xyz'))
+
+        const requires = { binaries: [{ name: 'tool-xyz', why: 'it renders' }] }
+        assert.deepStrictEqual(yield* unmetRequires({ plugin: 'demo', requires, directories: [folderOnly, withFile] }), [])
+        assert.deepStrictEqual(yield* unmetRequires({ plugin: 'demo', requires, directories: [folderOnly, withLink] }), [])
+
+        const absoluteFolder = { binaries: [{ name: path.join(folderOnly, 'tool-xyz'), why: 'it renders' }] }
+        const missing = yield* unmetRequires({ plugin: 'demo', requires: absoluteFolder, directories: [] })
+        assert.deepStrictEqual(
+          missing.map(each => each.name),
+          [path.join(folderOnly, 'tool-xyz')],
+        )
+      }).pipe(Effect.provide(platform)),
+    ),
+  )
 })
