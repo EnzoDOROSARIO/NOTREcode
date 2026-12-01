@@ -58,6 +58,7 @@ import {
   runsPrune,
   runsStorage,
   runsElsewhere,
+  type ElsewhereProbes,
   type RunForked,
   type RunTreeEntry,
   type SignalDelivery,
@@ -67,7 +68,8 @@ import {
 } from './contracts.ts'
 import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
-import { elsewhere } from './elsewhere.ts'
+import { elsewhereChecked } from './elsewhere.ts'
+import type { ElsewhereProbeBudgets } from './elsewhere-probe.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
 import { buildTimeline } from './timeline.ts'
@@ -1567,6 +1569,14 @@ export interface RunsOptions {
    * a threshold. On by default; `false` turns it off.
    */
   readonly storageWarning?: RunsStorageWarning | false
+  /**
+   * A check a composition supplies beside this plugin's own (`runs.elsewhere` with `probe`): the runtime reads this
+   * installation's paired servers with their stored credentials. Absent, a check covers only the shares this
+   * installation holds, and never spends a stored bearer.
+   */
+  readonly probes?: ElsewhereProbes
+  /** The share check's budgets, so a composition or a test can bound it: 4 at once, 2 s per peer, 5 s in all by default. */
+  readonly elsewhereProbe?: ElsewhereProbeBudgets
   readonly version?: string
 }
 
@@ -1867,8 +1877,12 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         // The seeded simulator (runs.simulate): pure, so it takes nothing from this setup.
         ...simulateRuns,
-        // Where else work could be: local reads only, each by operation id so a plugin this home leaves off costs a lookup.
-        contribute(runsElsewhere).impl({ name: 'elsewhere', run: () => elsewhere }),
+        // Where else work could be: local reads by operation id, so a plugin this home leaves off costs a lookup, and a
+        // check only when the caller asks for one (bounded, and never for a caller that is not the owner).
+        contribute(runsElsewhere).impl({
+          name: 'elsewhere',
+          run: input => elsewhereChecked(input, { probes: options.probes, budgets: options.elsewhereProbe }),
+        }),
         // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
         ...runLeftovers,
         // Its activity kind: contributed only when the activity plugin is in the generation too.

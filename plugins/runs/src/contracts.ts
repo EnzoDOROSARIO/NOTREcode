@@ -741,6 +741,20 @@ const ElsewhereThread = Schema.Struct({
   updatedAt: Schema.Number,
 })
 
+/**
+ * What one check of a place found: `running` or `idle` when its owner answered, and otherwise why nothing is claimed.
+ * `pending` means the check stopped before that place answered, `refused` that its owner declined the read and
+ * `unreachable` that it did not answer at all. A refusal or a stale read is never `idle`.
+ */
+const ElsewhereProbeState = Schema.Literals(['running', 'idle', 'pending', 'refused', 'unreachable', 'unknown'])
+
+/** What one check found about one place, and what to do about it. `hint` never carries an address, a token or a raw failure. */
+export const ElsewhereProbe = Schema.Struct({
+  state: ElsewhereProbeState,
+  hint: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+export type ElsewhereProbe = typeof ElsewhereProbe.Type
+
 /** What runs elsewhere, and where it could run: one field per source, each `null` when that source does not answer. */
 export const ElsewhereReport = Schema.Struct({
   /** The servers this installation pairs, by name: `null` when no config plugin answers here. */
@@ -755,10 +769,39 @@ export const ElsewhereReport = Schema.Struct({
   team: Schema.NullOr(Schema.Array(ElsewhereThread)),
   /** What a probe found running elsewhere: `null` until one asks, since "not checked" is not "nothing runs". */
   runs: Schema.NullOr(Schema.Array(ElsewhereThread)),
+  /**
+   * What one check found about a place, keyed by the `elsewherePlaces` row id it is about. Absent while nothing was
+   * checked; a place present here is never read as idle unless the check said so.
+   */
+  probes: Schema.optionalKey(Schema.Record(Schema.String, ElsewhereProbe)),
   /** A peer that did not answer, with what to check: empty while nothing was probed. */
   unreachable: Schema.Array(Schema.Struct({ name: Schema.String, reason: Schema.String })),
 })
 export type ElsewhereReport = typeof ElsewhereReport.Type
+
+/**
+ * One row the federation cache holds, in the fields this report reads: the owner-keyed resource, its title, the run its
+ * owner reported, and the team whose feed listed it. Structural, so the runs plugin reads the cache through the kernel
+ * without depending on the federation package.
+ */
+export const ElsewhereCacheRow = Schema.Struct({
+  resource: Schema.String,
+  owner: Schema.String,
+  title: Schema.String,
+  fetchedAt: Schema.Number,
+  run: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
+  team: Schema.NullOr(Schema.String),
+})
+export type ElsewhereCacheRow = typeof ElsewhereCacheRow.Type
+
+/**
+ * A check a composition supplies beside the ones this plugin can make: the runtime reads this installation's paired
+ * servers with their stored credentials and answers a state per `elsewherePlaces` row id. Absent, a check covers only
+ * the shares this installation holds, and no stored bearer is spent.
+ */
+export interface ElsewhereProbes {
+  readonly read: Effect.Effect<Readonly<Record<string, ElsewhereProbe>>, never, never>
+}
 
 /**
  * One place a client draws from an `ElsewhereReport`: the web panel and the TUI screen both read the operation's own
@@ -795,52 +838,68 @@ const threadPlace = (kind: 'thread' | 'team', source: string, row: typeof Elsewh
   }
 }
 
-/** Every place an `ElsewhereReport` names, grouped by source in a fixed order: servers, machines, workers, then threads. */
-export const elsewherePlaces = (report: ElsewhereReport): ReadonlyArray<ElsewherePlace> => [
-  ...(report.servers ?? []).map((server): ElsewherePlace => ({
-    kind: 'server',
-    id: `server:${server.name}`,
-    label: server.name,
-    detail: 'paired server · mao servers list',
-    state: 'unknown',
-    hint: null,
-    thread: null,
-    runs: 0,
-  })),
-  ...(report.machines ?? []).map((machine): ElsewherePlace => ({
-    kind: 'machine',
-    id: `machine:${machine.peerId}`,
-    label: machine.peerId,
-    detail: `${machine.kind} · ${machine.machineId} · mao harness peers`,
-    state: 'unknown',
-    hint: null,
-    thread: null,
-    runs: 0,
-  })),
-  ...report.unreachable.map((peer): ElsewherePlace => ({
-    kind: 'machine',
-    id: `unreachable:${peer.name}`,
-    label: peer.name,
-    detail: 'did not answer',
-    state: 'unreachable',
-    hint: peer.reason,
-    thread: null,
-    runs: 0,
-  })),
-  ...(report.workers ?? []).map((worker): ElsewherePlace => ({
-    kind: 'worker',
-    id: `worker:${worker.id}`,
-    label: worker.id,
-    detail: `${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
-    state: worker.outstanding > 0 ? 'running' : 'idle',
-    hint: null,
-    thread: null,
-    runs: worker.outstanding,
-  })),
-  ...(report.shared ?? []).map(row => threadPlace('thread', 'shared', row)),
-  ...(report.team ?? []).map(row => threadPlace('team', 'team', row)),
-  ...(report.runs ?? []).map(row => threadPlace('thread', 'run', row)),
-]
+/** How a place's state is drawn: what the source knows, then what a check found about it, when one ran. */
+const probePlace = (place: ElsewherePlace, probes: ElsewhereReport['probes']): ElsewherePlace => {
+  const probe = probes?.[place.id]
+  if (probe === undefined) return place
+  // The report's own states carry only what a client can draw; the probe's `pending` and `refused` are "not idle".
+  const state = probe.state === 'pending' ? 'unknown' : probe.state === 'refused' ? 'unreachable' : probe.state
+  return { ...place, state, hint: probe.hint ?? place.hint, runs: probe.state === 'running' ? Math.max(place.runs, 1) : 0 }
+}
+
+/**
+ * Every place an `ElsewhereReport` names, grouped by source in a fixed order: servers, machines, workers, then threads.
+ * A thread appears once: a row a check found running joins the cached row that already named it.
+ */
+export const elsewherePlaces = (report: ElsewhereReport): ReadonlyArray<ElsewherePlace> => {
+  const cached = new Set([...(report.shared ?? []), ...(report.team ?? [])].map(row => `${row.owner}\u0000${row.threadId}`))
+  return [
+    ...(report.servers ?? []).map((server): ElsewherePlace => ({
+      kind: 'server',
+      id: `server:${server.name}`,
+      label: server.name,
+      detail: 'paired server · mao servers list',
+      state: 'unknown',
+      hint: null,
+      thread: null,
+      runs: 0,
+    })),
+    ...(report.machines ?? []).map((machine): ElsewherePlace => ({
+      kind: 'machine',
+      id: `machine:${machine.peerId}`,
+      label: machine.peerId,
+      detail: `${machine.kind} · ${machine.machineId} · mao harness peers`,
+      state: 'unknown',
+      hint: null,
+      thread: null,
+      runs: 0,
+    })),
+    ...report.unreachable.map((peer): ElsewherePlace => ({
+      kind: 'machine',
+      id: `unreachable:${peer.name}`,
+      label: peer.name,
+      detail: 'did not answer',
+      state: 'unreachable',
+      hint: peer.reason,
+      thread: null,
+      runs: 0,
+    })),
+    ...(report.workers ?? []).map((worker): ElsewherePlace => ({
+      kind: 'worker',
+      id: `worker:${worker.id}`,
+      label: worker.id,
+      detail: `${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
+      state: worker.outstanding > 0 ? 'running' : 'idle',
+      hint: null,
+      thread: null,
+      runs: worker.outstanding,
+    })),
+    ...(report.shared ?? []).map(row => threadPlace('thread', 'shared', row)),
+    ...(report.team ?? []).map(row => threadPlace('team', 'team', row)),
+    // One row per thread: a probed row the cache already names keeps the cached row's place.
+    ...(report.runs ?? []).filter(row => !cached.has(`${row.owner}\u0000${row.threadId}`)).map(row => threadPlace('thread', 'run', row)),
+  ].map(place => probePlace(place, report.probes))
+}
 
 /** Whether the report asked any peer: until a probe answers, `runs` is `null` and every place is this installation's view. */
 export const elsewhereProbed = (report: ElsewhereReport): boolean => report.runs !== null
@@ -849,10 +908,10 @@ export const runsElsewhere = defineOperation({
   id: 'runs.elsewhere',
   kind: 'query',
   description:
-    'What runs somewhere other than this machine, from this installation’s own data: the servers it pairs (names only), the machines it may coordinate, the connected fleet workers, and the shared and team threads it has cached. Nothing here touches the network, and `null` marks a place nothing answered for or nothing checked — never that nothing runs. `probe` (2 s per peer, 5 s in all) is not wired yet.',
+    'What runs somewhere other than this machine: the servers it pairs (names only), the machines it may coordinate, the connected fleet workers, and the shared and team threads it holds. Without `probe` nothing touches the network and the read is this installation’s own cache. With `probe` each held share is asked once through the signed peer route (2 s per peer, 5 s in all) and each paired server once with its stored token; `probes` says what each check found, and `null` marks a place nothing checked — never that nothing runs.',
   input: Schema.Struct({
     probe: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'Ask the peers what they run, instead of reporting this installation’s own data only. Not wired yet: the read stays local.',
+      description: 'Ask the peers and paired servers what they run (bounded: 4 at a time, 2 s each, 5 s in all).',
     }),
   }),
   output: ElsewhereReport,
