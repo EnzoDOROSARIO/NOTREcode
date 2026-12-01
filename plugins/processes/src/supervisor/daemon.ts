@@ -16,7 +16,16 @@ import {
   ProcessStorageFailure,
   ProcessStartFailed,
 } from '../contracts.ts'
-import { type PingInfo, type ProcessPaths, processPaths, type StartRequest, startRequest, supervisorProtocol } from '../protocol.ts'
+import {
+  type PingInfo,
+  type ProcessPaths,
+  processPaths,
+  type StartRequest,
+  startRequest,
+  supervisorProtocol,
+  WireRequest,
+  type WireResponse,
+} from '../protocol.ts'
 import { supervisorControl } from '../control.ts'
 import { makeRegistry, migrations, type Registry } from './registry.ts'
 import { decideRestart, runSession } from './session.ts'
@@ -209,6 +218,11 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     const lastSweep = yield* Ref.make(0)
     const startedAt = yield* Clock.currentTimeMillis
     const log = (line: string) => appendLine(fs, paths.daemonLog, line)
+    /**
+     * A record the supervisor could not write is still something the caller has to know about, and the supervisor has no
+     * other channel than its own log: `ps` reads the record, `supervisor.log` reads what happened to it.
+     */
+    const warn = (line: string) => log(`warning: ${line}`)
 
     yield* migrate({ plugin: 'processes-supervisor', migrations })
     yield* reconcile(registry)
@@ -238,7 +252,9 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
             if (Cause.hasInterruptsOnly(exit.cause)) return
             const message = Option.match(Cause.findErrorOption(exit.cause), { onNone: () => 'the process could not be started', onSome: messageOf })
             const at = yield* Clock.currentTimeMillis
-            yield* registry.markFinished(request.name, 'failed', null, `Could not run: ${message}`, at).pipe(Effect.ignore)
+            yield* registry
+              .markFinished(request.name, 'failed', null, `Could not run: ${message}`, at)
+              .pipe(Effect.catch(error => warn(`could not record that ${request.name} failed to run: ${error.message}`)))
             yield* Deferred.succeed(gate, { _tag: 'Failed', message }).pipe(Effect.ignore)
             return
           }
@@ -251,11 +267,15 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
           })
           const at = yield* Clock.currentTimeMillis
           if (decision._tag === 'Finish') {
-            yield* registry.markFinished(request.name, decision.status, exitCode, decision.note, at).pipe(Effect.ignore)
+            yield* registry
+              .markFinished(request.name, decision.status, exitCode, decision.note, at)
+              .pipe(Effect.catch(error => warn(`could not record that ${request.name} ended (${decision.status}): ${error.message}`)))
             return
           }
           state.restarts += 1
-          yield* registry.markRestarting(request.name, state.restarts, at).pipe(Effect.ignore)
+          yield* registry
+            .markRestarting(request.name, state.restarts, at)
+            .pipe(Effect.catch(error => warn(`could not record restart ${state.restarts} of ${request.name}: ${error.message}`)))
           yield* Effect.sleep(Duration.millis(restartDelayMs))
           return yield* run
         })
@@ -294,7 +314,9 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
             yield* Fiber.interrupt(fiber)
             sessions.delete(request.name)
             const failedAt = yield* Clock.currentTimeMillis
-            yield* registry.markFinished(request.name, 'failed', null, message, failedAt).pipe(Effect.ignore)
+            yield* registry
+              .markFinished(request.name, 'failed', null, message, failedAt)
+              .pipe(Effect.catch(error => warn(`could not record that ${request.name} did not start: ${error.message}`)))
             return yield* new ProcessStartFailed({
               name: request.name,
               command: request.command,
@@ -419,20 +441,42 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         return { id: request.id, ok: false, error: encodeError(error) }
       })
 
+    /** The answer to a request nobody could decode: the caller is already waiting on a file only this can write. */
+    const undecodable = (id: string) =>
+      new ProcessRequestInvalid({
+        message: `the control request ${id} is not one this supervisor can read`,
+        hint: 'The plugin and the running supervisor are different versions, or something else wrote into the control directory. Run `processes.shutdown` and retry: the next call starts a supervisor from the current plugin.',
+      })
+
+    /**
+     * Writes one answer into the control directory. A write that fails has nowhere else to go — the caller is waiting on
+     * this file — so it is logged with the request it belongs to instead of vanishing.
+     */
+    const answer = (id: string, body: WireResponse) =>
+      control
+        .writeAtomic(paths.pendingResponse(id), paths.response(id), JSON.stringify(body))
+        .pipe(Effect.catch(error => warn(`could not write the answer to request ${id}: ${error.message}`)))
+
     const handleFile = (entry: string) =>
       Effect.gen(function* () {
         const id = entry.slice(0, -'.req'.length)
         const text = yield* fs.readFileString(paths.request(id)).pipe(Effect.orElseSucceed((): string | undefined => undefined))
         if (text === undefined) return
-        const decoded = decodeInput(Schema.Struct({ id: Schema.String, op: Schema.String, input: Schema.String }), text).pipe(Effect.option)
-        const request = Option.getOrUndefined(yield* decoded)
-        if (request === undefined) return
+        const decoded = yield* Effect.exit(decodeInput(WireRequest, text))
+        if (Exit.isFailure(decoded)) {
+          // Answered, not dropped: the caller fails now, with the reason, instead of at its own deadline.
+          const invalid = Option.getOrElse(Cause.findErrorOption(decoded.cause), () => undecodable(id))
+          yield* answer(id, { id, ok: false, error: encodeError(invalid) })
+          yield* fs.remove(paths.request(id), { force: true }).pipe(Effect.ignore)
+          return
+        }
+        const request = decoded.value
         const response = yield* respond(request)
-        yield* control.writeAtomic(paths.pendingResponse(id), paths.response(id), JSON.stringify(response))
+        yield* answer(id, response)
         yield* fs.remove(paths.request(id), { force: true }).pipe(Effect.ignore)
         // Only after the answer is on disk: completing the deferred stops the poll loop this request runs in.
         if (request.op === 'shutdown') yield* Deferred.succeed(shutdown, undefined)
-      }).pipe(Effect.ignore)
+      })
 
     /**
      * One poll's view of the control directory. A read failure is only transient while the installation exists: with
