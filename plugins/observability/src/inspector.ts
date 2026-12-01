@@ -24,6 +24,17 @@ const decodeTimeline = Schema.decodeUnknownEffect(Timeline)
 const why = (what: string) => (error: { readonly message: string }) => Effect.succeed({ ok: false as const, missing: `${what}: ${error.message}` })
 
 /**
+ * A peer the kernel cannot resolve is not in this boot, so name the plugin to turn on rather than the kernel's error
+ * class; a peer that failed for a real reason keeps its own message.
+ */
+const unavailable = (input: {
+  readonly operation: string
+  readonly plugin: string
+  readonly error: { readonly _tag: string; readonly message: string }
+}): string =>
+  input.error._tag === 'ResolutionError' ? `${input.plugin} is off: mao plugins enable ${input.plugin}` : `${input.operation}: ${input.error.message}`
+
+/**
  * `runs.inspect`: one run joined across the plugins that know about it, each read through the kernel, so a missing
  * peer (runs, decisions, usage) shows up in `missing` instead of failing the whole view.
  */
@@ -45,7 +56,7 @@ export const inspectRun = (options: {
       Effect.flatMap(decodeTimeline),
       Effect.catch(error =>
         Effect.as(
-          Effect.sync(() => missing.push(`runs.timeline: ${error.message}`)),
+          Effect.sync(() => missing.push(unavailable({ operation: 'runs.timeline', plugin: 'runs', error }))),
           undefined,
         ),
       ),
@@ -59,7 +70,7 @@ export const inspectRun = (options: {
       Effect.map(result => result.entries.filter(entry => correlations.has(entry.correlationId))),
       Effect.catch(error =>
         Effect.as(
-          Effect.sync(() => missing.push(`decisions.recent: ${error._tag}`)),
+          Effect.sync(() => missing.push(unavailable({ operation: 'decisions.recent', plugin: 'decisions', error }))),
           [],
         ),
       ),
@@ -72,7 +83,7 @@ export const inspectRun = (options: {
             Effect.map(report => report.groups),
             Effect.catch(error =>
               Effect.as(
-                Effect.sync(() => missing.push(`usage.report: ${error._tag}`)),
+                Effect.sync(() => missing.push(unavailable({ operation: 'usage.report', plugin: 'usage', error }))),
                 null,
               ),
             ),
