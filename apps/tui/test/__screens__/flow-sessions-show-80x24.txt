@@ -1,7 +1,7 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ sessions.show ──────────────────────────────────────────────────────────┐ │
 │ │ ◈ Add rate limiting to the login endpoint                                │ │
-│ │ codex:codex-1 · Codex · api · 3 messages · <age>                        │ │
+│ │ codex:codex-1 · Codex · api · 3 messages · <age>                         │ │
 │ │                                                                          │ │
 │ │ [1] user: Add rate limiting to the login endpoint                        │ │
 │ │ [2] tool: routes/login.ts                                                │ │
