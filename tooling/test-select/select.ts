@@ -16,9 +16,11 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * 1. **It reads the change from jj.** Vitest's default `git` provider runs `git diff` in the working copy, which a jj
  *    workspace does not have (`VITEST_GIT_COMMAND_FAILED`), so the change comes from `jj diff --summary --from <base>`
  *    (`git diff --name-status` and `git ls-files --others` when the checkout has no `.jj`).
- * 2. **It asks Vitest for the record answer, not the git answer.** `--sinceLastRun` compares the record against the files
- *    of the checkout that wrote it, which is the only comparison a jj workspace can make: the record lives in that
- *    checkout's own `node_modules/.vitest`, so it is per checkout by construction.
+ * 2. **It compares the change itself to the record, rather than asking Vitest what moved since its last run.**
+ *    `--sinceLastRun` compares the record's timestamps against the checkout's files, so any run — including the one this
+ *    tool hands over — refreshes the record and the next selection of the same unlanded change answers nothing. The
+ *    record the answer comes from is a list of modules per test file, so `select` reads it and matches the changed paths
+ *    against those lists, which is the same rule Vitest applies to `--changed <base>` — with the change named by `base`.
  */
 
 /** The cache directory `vitest.config.ts` pins, and the record inside it: `<cacheDir>/vitest/<hash>/dependencies.json`. */
@@ -26,15 +28,24 @@ const cacheDir = 'node_modules/.vitest'
 const recordFile = 'dependencies.json'
 
 /** The only project the record can answer for: a `system` file spawns processes, and no record sees what a child loaded. */
-const project = 'unit'
+const projectName = 'unit'
 
-/** The record's shape, as much as this tool reads: which test files the last run recorded, per project. */
+/**
+ * The record's shape, as much as this tool reads: per project, the modules its last run loaded (`modules`, as paths
+ * relative to the checkout) and, per test file, the indices into that list it loaded (`files.<test>.deps`).
+ */
 const Records = Schema.Struct({
-  projects: Schema.Record(Schema.String, Schema.Struct({ files: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)) })),
+  projects: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      modules: Schema.optionalKey(Schema.Array(Schema.String)),
+      files: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ deps: Schema.Array(Schema.Number) }))),
+    }),
+  ),
 })
 
-/** `vitest list --filesOnly --json=<file>`: one row per test file. */
-const ListedFile = Schema.Struct({ file: Schema.String, projectName: Schema.String })
+/** What the record knows about the `unit` project: per test file, the absolute paths of every module its last run loaded. */
+type Recorded = ReadonlyMap<string, ReadonlySet<string>>
 
 /** A changed path and the VCS status letter: `A` added, `D` deleted, `M` modified, `R` renamed. */
 interface Change {
@@ -177,60 +188,71 @@ const toolchain = (path: string): boolean =>
   /(^|\/)tsconfig[^/]*\.json$/.test(path) ||
   path.startsWith('tooling/vitest/')
 
-/** The test files every record in the pinned cache directory names, or `none` when the cache holds no record. */
+/**
+ * `cwd` and a path the VCS or the record printed as one absolute path. Both print `/`-joined paths relative to the
+ * checkout, and the checkouts this reads are the ones it runs on, so joining is the whole of the resolution.
+ */
+const absolute = (cwd: string, file: string) => (file.startsWith('/') ? file : `${cwd.replace(/\/+$/, '')}/${file}`)
+
+/** The test files every record in the pinned cache directory knows, with the modules each one loaded, or `none`. */
 const recordedFiles = (cwd: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = path.join(cwd, cacheDir, 'vitest')
     const entries = yield* Effect.option(fs.readDirectory(directory))
-    if (Option.isNone(entries)) return Option.none<ReadonlySet<string>>()
-    const files = new Set<string>()
+    if (Option.isNone(entries)) return Option.none<Recorded>()
+    const recorded = new Map<string, Set<string>>()
     for (const entry of entries.value) {
       const text = yield* Effect.option(fs.readFileString(path.join(directory, entry, recordFile)))
       if (Option.isNone(text)) continue
       const record = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Records))(text.value))
       if (Option.isNone(record)) continue
-      const recorded = record.value.projects[project]?.files
-      if (recorded === undefined) continue
-      for (const file of Object.keys(recorded)) files.add(file)
+      const facts = record.value.projects[projectName]
+      if (facts === undefined) continue
+      const modules = (facts.modules ?? []).map(file => absolute(cwd, file))
+      for (const [file, entryRecord] of Object.entries(facts.files ?? {})) {
+        const loaded = recorded.get(file) ?? new Set<string>()
+        for (const index of entryRecord.deps) {
+          const module = modules[index]
+          if (module !== undefined) loaded.add(module)
+        }
+        recorded.set(file, loaded)
+      }
     }
-    return files.size === 0 ? Option.none<ReadonlySet<string>>() : Option.some<ReadonlySet<string>>(files)
+    return recorded.size === 0 ? Option.none<Recorded>() : Option.some<Recorded>(recorded)
   })
 
-/** The JSON report `vitest list` writes into the cache directory; a run overwrites the previous one. */
-const reportName = 'test-select-list.json'
+/**
+ * A path whose loaded set the record can decide: one the change modified, or the target of a rename. An added or a
+ * deleted path is refused before this, because no record can name what loaded it.
+ */
+const decides = (change: Change) => change.status === 'M' || change.status === 'R'
 
-/** Vitest's answer from the records, as paths relative to the checkout, decoded once. */
-const listed = (cwd: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const report = path.join(cwd, cacheDir, reportName)
-    yield* fs.makeDirectory(path.dirname(report), { recursive: true })
-    const result = yield* runCommand({
-      command: 'node',
-      args: [path.join(cwd, 'node_modules/vitest/vitest.mjs'), 'list', '--project', project, '--sinceLastRun', '--filesOnly', `--json=${report}`],
-      cwd,
-      timeout: '120 seconds',
-    })
-    if (result.code !== 0 || result.timedOut)
-      return yield* new TestSelectFailed({
-        message: `\`vitest list\` could not answer from the records: ${result.stderr.trim() || `exit ${result.code}`}`,
-        hint: 'Record the map again with `node --run test:record`: a run of the whole unit project writes what every file loaded.',
-      })
-    const text = yield* fs.readFileString(report)
-    const rows = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(ListedFile)))(text).pipe(
-      Effect.mapError(
-        () =>
-          new TestSelectFailed({
-            message: `\`vitest list\` printed something this tool does not read: ${text.slice(0, 200)}`,
-            hint: 'Check the installed Vitest against package.json: `vitest list --filesOnly --json=<file>` is its own JSON shape.',
-          }),
-      ),
-    )
-    return rows.map(row => path.relative(cwd, row.file))
-  })
+/** Whether a path is a `unit` test file, by the names its project collects: `*.test.ts`, never a `*.system.test.ts`. */
+const testFile = (file: string) => file.endsWith('.test.ts') && !file.endsWith('.system.test.ts')
+
+/**
+ * The files a change selects: a test file it touched, or a test file whose recorded dependencies include a modified or
+ * renamed module — Vitest's own rule, applied to the paths `base` names rather than to the last run's timestamps.
+ *
+ * A test file the change touched that the record does not know is selected and reported as unrecorded: a file with no
+ * record always runs, which is what keeps an unrecorded file from being silently skipped.
+ */
+const selectedBy = (input: { readonly records: Recorded; readonly changed: ReadonlyArray<Change>; readonly cwd: string }) => {
+  const touched = new Set(input.changed.filter(decides).map(change => absolute(input.cwd, change.path)))
+  const files: Array<string> = []
+  const unrecorded: Array<string> = []
+  for (const [file, loaded] of input.records) {
+    if (touched.has(absolute(input.cwd, file)) || [...loaded].some(module => touched.has(module))) files.push(file)
+  }
+  for (const change of input.changed) {
+    if (!testFile(change.path) || input.records.has(change.path) || files.includes(change.path)) continue
+    files.push(change.path)
+    unrecorded.push(change.path)
+  }
+  return { files: files.sort(), unrecorded: unrecorded.sort() }
+}
 
 /**
  * The files a change has to run, or the reason the whole `unit` project runs instead.
@@ -253,12 +275,11 @@ export const select = (input: {
     if (deleted.length > 0) return { _tag: 'Full' as const, reason: 'deleted' as const, paths: deleted }
     const records = yield* recordedFiles(input.cwd)
     if (Option.isNone(records)) return { _tag: 'Full' as const, reason: 'no-record' as const, paths: [] }
-    const files = yield* listed(input.cwd)
-    const unrecorded = files.filter(file => !records.value.has(file))
+    const { files, unrecorded } = selectedBy({ records: records.value, changed: changes, cwd: input.cwd })
     return { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
   }).pipe(
-    // The filesystem is the one boundary the steps above read: a cache directory or report the process may not read is
-    // the record being unavailable, which a caller answers with the whole project.
+    // The filesystem is the one boundary the steps above read: a cache directory the process may not read is the record
+    // being unavailable, which a caller answers with the whole project.
     Effect.catchTag('PlatformError', error =>
       Effect.fail(
         new TestSelectFailed({
