@@ -877,6 +877,15 @@ export const makePluginHost = (options: PluginHostOptions) =>
           })
         const current = yield* Ref.get(serving)
         const disk = yield* history.snapshot
+        const missing = [...new Set([...Object.keys(Option.isSome(current) ? current.value.entry.files : {}), ...Object.keys(disk.files)])]
+          .filter(key => !(key in files))
+          .sort()
+        if (missing.length > 0)
+          return yield* new RevertUnavailable({
+            id: input.to,
+            reason: `version ${input.to} would remove plugin files: ${missing.join(', ')}`,
+            hint: 'Use mao plugins history to pick a version that includes these plugins.',
+          })
         if (Option.isSome(current) && current.value.entry.manifest === target.value.manifest) {
           if (input.restoreFiles && disk.manifest !== target.value.manifest) yield* history.restore(files)
           return {
