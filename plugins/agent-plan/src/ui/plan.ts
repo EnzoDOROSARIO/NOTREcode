@@ -23,6 +23,8 @@ export const PlanStepMessage = UiSchema.TaggedEnum({
   Loaded: { plan: PlanView },
   /** A read this page may not make, or a server that does not serve the plugin: the chip becomes its retry. */
   Failed: { message: Schema.String },
+  /** A press on the retry: it reads the plan again, and never toggles a list it did not open. */
+  Retried: {},
   Clicked: {},
 })
 
@@ -157,6 +159,8 @@ export const PlanStepNoDeps = PlanStepDef.make({
   update: {
     Loaded: ($, { plan }) => $.evolve({ plan, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
+    // A retry reads the plan whatever it is showing: a failure that kept the plan is not a list to close.
+    Retried: $ => $.run(LoadPlan.make()),
     // Opening re-reads the plan, because the turn moves it; closing reloads nothing, so the chip is quiet on a close.
     Clicked: $ => ($.model.open ? $.evolve({ open: false }) : $.evolve({ open: true }).run(LoadPlan.make())),
   },
@@ -170,7 +174,7 @@ export const PlanStepNoDeps = PlanStepDef.make({
         .attr('data-agent-plan', 'pinned')
         .class(styles.wrap)
         .children(
-          Button(h, { onPress: PlanStepMessage.Clicked() })
+          Button(h, { onPress: PlanStepMessage.Retried() })
             .attr('data-agent-plan-action', 'retry')
             .attr('title', model.error)
             .class(styles.chip, styles.retry)
@@ -193,6 +197,14 @@ export const PlanStepNoDeps = PlanStepDef.make({
               ? []
               : h.span.class(styles.detail).children(` · ${step.content}${step.elapsedMs === null ? '' : ` · ${duration(step.elapsedMs)}`}`),
           ),
+        // The plan read once survives a failed refresh, and the retry beside it says why it may be out of date.
+        model.error === ''
+          ? []
+          : Button(h, { onPress: PlanStepMessage.Retried() })
+              .attr('data-agent-plan-action', 'retry')
+              .attr('title', model.error)
+              .class(styles.chip, styles.retry)
+              .children('Plan may be out of date — retry'),
         model.open
           ? h.ol
               .class(styles.list)
