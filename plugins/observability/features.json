@@ -278,6 +278,37 @@
           "recordings": ["plugins/observability/artifacts/analytics-operations.txt"]
         }
       }
+    },
+    {
+      "id": "skill-loads",
+      "title": "Which skill is loaded most, and by whom",
+      "summary": "analytics.skills totals the skills.get calls the local trace store kept, one row per skill, most loaded first: loads, how many of them an agent made rather than a person, failures and the last load, over an optional since window and cut to a limit (default 20). A load is a skills.get call and the span names only the skill it loaded, so no instructions, path or other input can reach the answer; a load that failed names no skill and is not a row.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["analytics.skills"],
+      "settings": ["tracing.enabled", "tracing.store"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/analytics-skills.test.ts",
+          "test": "totals skill loads from the stored spans, by skill, busiest first and never a payload"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/analytics-skills.test.ts",
+          "test": "keeps the most loaded first up to the limit and windows by since"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/observability/artifacts/analytics-skills.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/observability/artifacts/analytics-skills.txt"]
+        }
+      }
     }
   ]
 }

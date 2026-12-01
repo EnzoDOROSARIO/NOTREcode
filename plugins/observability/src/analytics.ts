@@ -129,3 +129,79 @@ export const operationAnalytics =
       return { operations: narrowed.slice(0, input.limit ?? 20) }
     })
   }
+
+/**
+ * One skill's row: how often it was loaded in the window, how many of those loads an agent made rather than a person,
+ * how many failed, and when it was last loaded. Counting loads means counting `skills.get` calls, so nothing but the
+ * skill's name is read: a span carries identities and counts, never instructions or a path.
+ */
+const SkillStats = Schema.Struct({
+  skill: Schema.String,
+  loads: Count,
+  /** Loads whose caller was not a person: `skills.get` from an agent turn, a tool or a peer. */
+  byAgents: Count,
+  failures: Count,
+  /** Epoch milliseconds of the last load. */
+  lastLoadedAt: Count,
+})
+
+const SkillsQuery = Schema.Struct({
+  /** Epoch milliseconds, inclusive: only loads that started since. */
+  since: Schema.optionalKey(Count),
+  /** How many of the totalled skills to answer. Default 20. */
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+})
+type SkillsQuery = typeof SkillsQuery.Type
+
+export const analyticsSkills = defineOperation({
+  id: 'analytics.skills',
+  kind: 'query',
+  description:
+    'Which skills were loaded (skills.get) in the calls the local trace store kept, most loaded first: loads, how many by an agent rather than a person, failures and the last load. Never reads a payload. Needs the tracing plugin with its store.',
+  input: SkillsQuery,
+  output: Schema.Struct({ skills: Schema.Array(SkillStats) }),
+  error: TraceStoreError,
+})
+
+const SkillRequest = Schema.Struct({ sinceUs: Schema.NullOr(Schema.Number), limit: Schema.Int })
+
+const SkillRow = Schema.Struct({
+  skill: Schema.String,
+  loads: Schema.Number,
+  byAgents: Schema.Number,
+  failures: Schema.Number,
+  lastUs: Schema.Number,
+})
+
+/**
+ * `analytics.skills`: the trace store read for the one identity a skill load names. `skills.get` puts the skill's name
+ * on its span (never its instructions), so one grouped query answers per skill; a load a person made is not counted as
+ * one by an agent. `sql` is the store's own client, captured by the plugin's setup.
+ */
+export const skillAnalytics =
+  (sql: SqlClient.SqlClient) =>
+  (input: SkillsQuery): Effect.Effect<{ readonly skills: ReadonlyArray<typeof SkillStats.Type> }, TraceStoreError> => {
+    const totals = SqlSchema.findAll({
+      Request: SkillRequest,
+      Result: SkillRow,
+      execute: query => sql`SELECT json_extract(attributes, '$."skill.name"') AS skill, COUNT(*) AS loads,
+          SUM(CASE WHEN json_extract(attributes, '$."participant.kind"') = 'human' THEN 0 ELSE 1 END) AS "byAgents",
+          SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS failures, MAX(start_us) AS "lastUs"
+        FROM trace_spans
+        WHERE operation_id = 'skills.get' AND json_extract(attributes, '$."skill.name"') IS NOT NULL
+          AND (${query.sinceUs} IS NULL OR start_us >= ${query.sinceUs})
+        GROUP BY skill ORDER BY loads DESC, skill ASC LIMIT ${query.limit}`,
+    })
+    return totals({ sinceUs: input.since === undefined ? null : input.since * 1_000, limit: input.limit ?? 20 }).pipe(
+      Effect.mapError(error => new TraceStoreError({ reason: `trace store query failed: ${error.message}` })),
+      Effect.map(rows => ({
+        skills: rows.map(row => ({
+          skill: row.skill,
+          loads: row.loads,
+          byAgents: row.byAgents,
+          failures: row.failures,
+          lastLoadedAt: Math.floor(row.lastUs / 1_000),
+        })),
+      })),
+    )
+  }
