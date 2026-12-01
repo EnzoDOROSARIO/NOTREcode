@@ -10,6 +10,7 @@
     "./worker-main": "./src/worker-main.ts",
     "./move-exposures": "./src/move-exposures.ts",
     "./cli/fleet": "./src/cli/fleet.ts",
+    "./cli/run": "./src/cli/run.ts",
     "./cli/tests": "./src/cli/tests.ts",
     "./cli/worker": "./src/cli/worker.ts",
     "./tui/fleet": "./src/tui/fleet.ts"
@@ -78,6 +79,26 @@
         ],
         "remote": {
           "url": "the connected workers are leases the running coordinator holds, so only the server that hosts it can list them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "run"
+        ],
+        "summary": "Run one shell command through the coordinator: on an eligible worker or here, whichever it places; the command's own output, then where and how it ended.",
+        "module": "./cli/run",
+        "export": "fleetRunCommand",
+        "operations": [
+          "fleet.run"
+        ],
+        "capabilities": [],
+        "json": "FleetRun",
+        "replaces": [
+          "fleet.run"
+        ],
+        "remote": {
+          "url": "the command runs on a worker the running coordinator leases, so the call belongs on the server that hosts it"
         }
       },
       {
