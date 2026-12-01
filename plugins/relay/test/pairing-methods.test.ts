@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, type KernelShape } from '@maocode/kernel'
+import { type KernelShape } from '@maocode/kernel'
 import {
   PairingCodes,
   pairingAccept,
@@ -52,7 +53,7 @@ const provided = <A, E, R extends Layer.Success<typeof environment> | Scope.Scop
 
 const installation = Effect.gen(function* () {
   const relay = yield* serveRelay({})
-  const kernel = yield* makeKernel([
+  const kernel = yield* makeKernelWithBus([
     threadsPlugin,
     pairingPlugin(),
     relayPlugin({

@@ -380,15 +380,4 @@ describe('events-bus', () => {
       assert.deepStrictEqual(values(deliveries), ['lagged 1..3', 4, 5])
     }).pipe(Effect.scoped),
   )
-
-  it.effect('without a provided bus, setups resolving with one key share one in-process bus', () =>
-    Effect.gen(function* () {
-      const key = {}
-      const [a, b, c] = yield* Effect.all([EventBuses.resolve(key), EventBuses.resolve(key), EventBuses.resolve()])
-      assert.strictEqual(a, b)
-      assert.notStrictEqual(a, c)
-      const provided = yield* EventBuses.inProcess()
-      assert.strictEqual(yield* EventBuses.resolve(key).pipe(Effect.provideService(EventBus, provided)), provided)
-    }),
-  )
 })

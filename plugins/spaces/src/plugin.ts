@@ -10,7 +10,7 @@ import {
   draftsUpdate,
 } from '@maocode/drafts'
 import { ArtifactNotFound, ArtifactRejected, ArtifactStorageFailure, artifactsPut, artifactsRelease } from '@maocode/artifacts/contracts'
-import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
 import { instructionsResolve } from '@maocode/instructions'
 import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
@@ -277,7 +277,7 @@ const busFor = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const existing = buses.get(sql)
     if (existing !== undefined) return existing
-    const bus = yield* EventBuses.resolve(sql)
+    const bus = yield* EventBus
     buses.set(sql, bus)
     return bus
   })

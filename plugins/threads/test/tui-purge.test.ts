@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect, Schema } from 'effect'
 import { threadsArchive, threadsPurge, threadsPurgeable } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -13,7 +14,7 @@ const PurgeInput = Schema.Struct({ threads: Schema.Array(Schema.String), confirm
 describe('the threads purge TUI screen', () => {
   it.effect('lists what threads.purgeable answers, and d purges the row it names', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel, { title: 'Old branch' })
       yield* send(kernel, thread.id, 'purge-me-marker')
       yield* kernel.invoke(threadsArchive, { thread: thread.id })

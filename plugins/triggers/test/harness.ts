@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
 import { mcpPlugin } from '@maocode/mcp/plugin'
 import { awaitEvent, runKind, runsPlugin, WaitOutcome } from '@maocode/runs'
 import { layerEnvSecrets } from '@maocode/runtime'
@@ -88,7 +89,7 @@ export const boot = (options: { readonly db: string; readonly calls: Ref.Ref<Rea
       ),
     ),
     services =>
-      makeKernel([
+      makeKernelWithBus([
         threadsPlugin,
         runsPlugin(),
         mcpPlugin({}),

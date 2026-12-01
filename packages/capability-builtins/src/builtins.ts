@@ -3,6 +3,7 @@ import { ThreadSettings } from '@maocode/agent-loop/thread-settings'
 import { AiAccountsOptions } from '@maocode/ai-accounts/options'
 import { CodeIntelSettings } from '@maocode/code-intel/contracts'
 import { CodemodeSettings, ToolMode } from '@maocode/codemode/contracts'
+import type { EventBus } from '@maocode/events-bus'
 import { definePlugin, type Plugin } from '@maocode/kernel'
 import type { ScriptedStep } from '@maocode/models'
 import { ModelsSettings } from '@maocode/models/settings'
@@ -345,7 +346,7 @@ const agentLoopEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       const agentLoop = agentLoopPlugin({ ...options.agentLoop, ...config, ...scriptedDefault })
       // Only a profile that renders the web shell (not the CLI) serves the timeline views from the plugin's `ui/` folder.
       if (options.webUi !== true) return [agentLoop]
-      return [withSetupServices<SqlClient.SqlClient, PlatformServices>(webUiPlugin(agentLoop, options.platform), options.platform)]
+      return [withSetupServices<SqlClient.SqlClient | EventBus, PlatformServices>(webUiPlugin(agentLoop, options.platform), options.platform)]
     },
   })
 
@@ -516,15 +517,15 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
       // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
       const auth = config.auth
       return [
-        withSetupServices<never, PlatformServices>(claudeCodeRuntime({ ...turnLimits, ...setup }), platform),
-        withSetupServices<never, PlatformServices>(codexRuntime({ ...turnLimits, ...setup }), platform),
-        withSetupServices<never, PlatformServices>(copilotRuntime({ ...turnLimits, ...setup }), platform),
+        withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...turnLimits, ...setup }), platform),
+        withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...turnLimits, ...setup }), platform),
+        withSetupServices<EventBus, PlatformServices>(copilotRuntime({ ...turnLimits, ...setup }), platform),
         // Command Code is keyed: it leases an `api/commandcode` account and never runs on an ambient key or `cmd login`,
         // so it takes neither the subscription `auth` mode nor a worker (`remoteSetup`): its key is set in the child here.
-        withSetupServices<never, PlatformServices>(commandcodeRuntime(turnLimits), platform),
-        withSetupServices<never, PlatformServices>(opencodeRuntime({ ...turnLimits, ...setup }), platform),
-        withSetupServices<never, PlatformServices>(piRuntime({ ...turnLimits, ...setup }), platform),
-        withSetupServices<never, PlatformServices>(vibeRuntime({ auth, ...turnLimits, ...setup }), platform),
+        withSetupServices<EventBus, PlatformServices>(commandcodeRuntime(turnLimits), platform),
+        withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...turnLimits, ...setup }), platform),
+        withSetupServices<EventBus, PlatformServices>(piRuntime({ ...turnLimits, ...setup }), platform),
+        withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...turnLimits, ...setup }), platform),
       ]
     },
   })

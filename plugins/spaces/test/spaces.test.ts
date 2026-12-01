@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import {
@@ -27,7 +28,7 @@ describe('spaces: the page tree', () => {
   it.effect('creates a space and a nested page, then reads the page by path', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
 
       const created = yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       assert.strictEqual(created.space.slug, 'launch', 'the slug comes from the title')
@@ -74,7 +75,7 @@ describe('spaces: the page tree', () => {
 
   it.effect('gives two pages with one title distinct slugs and paths', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       const first = yield* createPage(kernel, { space: 'launch', title: 'Plan' })
       const second = yield* createPage(kernel, { space: 'launch', title: 'Plan' })
@@ -85,7 +86,7 @@ describe('spaces: the page tree', () => {
 
   it.effect('refuses an unknown page and names the pages that do exist', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan' })
       const missing = yield* Effect.flip(readPage(kernel, { page: 'launch/plans' }))
@@ -98,7 +99,7 @@ describe('spaces: the page tree', () => {
 describe('spaces: server-side page edits', () => {
   it.effect('writes the whole body and fails PageChangedSinceRead when the page moved', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'one\n' })
 
@@ -124,7 +125,7 @@ describe('spaces: server-side page edits', () => {
 
   it.effect('appends and patches text, and refuses an ambiguous patch anchor without changing the page', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: '# Plan\n\n## Steps\n\n- one\n' })
 
@@ -158,7 +159,7 @@ describe('spaces: server-side page edits', () => {
 
   it.effect('renames a page without moving its path, and moves it under another page', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan' })
       const risks = yield* createPage(kernel, { space: 'launch', title: 'Risks' })
@@ -186,7 +187,7 @@ describe('spaces: history and restore', () => {
   it.effect('lists every revision newest first and restores an old text as a new revision', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'one\n' })
       yield* TestClock.setTime(2_000)
@@ -229,7 +230,7 @@ describe('spaces: history and restore', () => {
 
   it.effect('keeps only the newest revisions when maxRevisionsPerPage is reached', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins({ maxRevisionsPerPage: 3 }))
+      const kernel = yield* makeKernelWithBus(plugins({ maxRevisionsPerPage: 3 }))
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'v1' })
       yield* appendPage(kernel, { page: 'launch/plan', text: 'v2' })
@@ -252,7 +253,7 @@ describe('spaces: history and restore', () => {
 describe('spaces: destructive operations', () => {
   it.effect('refuses a page removal without confirm at the wire boundary, and leaves the page', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'keep me' })
 
@@ -266,7 +267,7 @@ describe('spaces: destructive operations', () => {
 
   it.effect('removes a page and the subtree under it, then the space', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       const plan = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'plan' })
       yield* createPage(kernel, { space: 'launch', parent: 'launch/plan', title: 'Risks', text: 'risks' })

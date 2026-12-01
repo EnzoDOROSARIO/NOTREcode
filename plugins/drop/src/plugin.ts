@@ -1,4 +1,4 @@
-import { EventBuses, type EventBusShape, EventTopic } from '@maocode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
 import { CallerGrant, CallerOwner, contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict } from '@maocode/kernel'
 import { Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
 import { Clock, Context, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
@@ -696,7 +696,7 @@ export const makeDropPlugin = (options: DropPluginOptions = {}) =>
       const settings = resolveDropOptions(yield* Schema.decodeUnknownEffect(DropOptions)(options))
       const sql = yield* SqlClient.SqlClient
       const store = yield* makeDropStore(sql)
-      const bus = yield* EventBuses.resolve(sql)
+      const bus = yield* EventBus
       const secrets = yield* Secrets
       const crypto = yield* Layer.build(DropCryptoLayer)
       const random = Context.get(crypto, SecureRandom.SecureRandom)

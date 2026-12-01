@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, PubSub, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
+import { Context, Effect, Layer, PubSub, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
 
 /** A named, typed feed. The schema encodes values for transports that cross a process boundary. */
 export interface EventTopic<A> {
@@ -348,28 +348,10 @@ const overTransport = (options: TransportOptions) =>
     return shape
   })
 
-/** Fallback buses for setups that run without an `EventBus` service, one per key, so a plugin reload keeps its feeds. */
-const fallbacks = new WeakMap<WeakKey, EventBusShape>()
-
+/** The two buses a runtime can hand its plugins; the runtime owns the instance, so every plugin in it shares one feed. */
 export const EventBuses = {
   inProcess,
   overTransport,
   layerInProcess: (options: InProcessOptions = {}) => Layer.effect(EventBus, inProcess(options)),
   layerTransport: (options: TransportOptions) => Layer.effect(EventBus, overTransport(options)),
-  /**
-   * The `EventBus` the entry point provides, else an in-process bus shared by everything resolving with the same key
-   * (a plugin passes its `SqlClient`, so the feeds outlive a reload of the plugin), else a fresh in-process bus.
-   */
-  resolve: (key?: WeakKey) =>
-    Effect.gen(function* () {
-      const provided = yield* Effect.serviceOption(EventBus)
-      if (Option.isSome(provided)) return provided.value
-      const existing = key === undefined ? undefined : fallbacks.get(key)
-      if (existing) return existing
-      const created = yield* inProcess()
-      if (key === undefined) return created
-      const bus = fallbacks.get(key) ?? created
-      fallbacks.set(key, bus)
-      return bus
-    }),
 }

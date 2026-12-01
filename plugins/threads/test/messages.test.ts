@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { type Invocation, withInvocation } from '@maocode/kernel'
 import { Effect, Fiber } from 'effect'
 import { type MessagesEvent, messagesList, messagesSend, presenceGet } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -8,7 +9,7 @@ import { agent, alice, bob, createThread, database, send, seqs, texts, twoConnec
 describe('messages', () => {
   it.live('provenance is stamped from the invocation; fields smuggled into the input are ignored', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       const spoofed = {
         thread: thread.id,
@@ -35,7 +36,7 @@ describe('messages', () => {
 
   it.live('parts carry agent turns: text, tool call, tool result, attachment and extension round-trip', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       const parts = [
         { _tag: 'Text', text: 'Reading the file' },
@@ -53,7 +54,7 @@ describe('messages', () => {
 
   it.live('cursor pagination, oldest or newest first, with a next cursor until the last page', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       yield* Effect.forEach(['a', 'b', 'c', 'd', 'e'], value => send(kernel, thread.id, value))
       const pages = (order: 'asc' | 'desc') =>
@@ -77,7 +78,7 @@ describe('messages', () => {
 
   it.live('watch: a snapshot, then one delta per message, each with its seq cursor', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       const other = yield* createThread(kernel, { title: 'Other' })
       yield* send(kernel, thread.id, 'one')
@@ -93,7 +94,7 @@ describe('messages', () => {
 
   it.live('resume: reconnecting with the last cursor delivers every message exactly once, even under concurrent sends', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       yield* send(kernel, thread.id, 'm1')
       const delivered: Array<number> = []
@@ -135,7 +136,7 @@ describe('messages', () => {
 
   it.live('presence: attended while a human watches; agents alone leave it unattended; closing a watch leaves', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       const presence = kernel.invoke(presenceGet, { thread: thread.id })
       assert.deepStrictEqual(yield* presence, { thread: thread.id, state: 'unattended', watchers: [] })
@@ -167,8 +168,8 @@ describe('messages', () => {
   it.live('a watch fills the gap left by a writer on another connection, so deltas stay contiguous', () =>
     Effect.gen(function* () {
       const [here, there] = yield* twoConnections
-      const local = yield* makeKernel([threadsPlugin]).pipe(Effect.provideContext(here))
-      const remote = yield* makeKernel([threadsPlugin]).pipe(Effect.provideContext(there))
+      const local = yield* makeKernelWithBus([threadsPlugin]).pipe(Effect.provideContext(here))
+      const remote = yield* makeKernelWithBus([threadsPlugin]).pipe(Effect.provideContext(there))
       const thread = yield* createThread(local)
       const watch = yield* watchMessages(local, { thread: thread.id })
       // The other connection's hub publishes nowhere this watch listens; the next local delta reveals the gap.
@@ -181,7 +182,7 @@ describe('messages', () => {
 
   it.live('a kernel reload restarts the watch from the last delivered seq, without replaying the snapshot', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       yield* send(kernel, thread.id, 'before')
       yield* send(kernel, thread.id, 'also before')
@@ -198,7 +199,7 @@ describe('messages', () => {
   )
   it.live('records the whole delegation chain above the author, nearest hop first', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       const worker: Invocation = {
         participant: {

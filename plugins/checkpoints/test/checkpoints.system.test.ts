@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { toolsCorePlugin } from '@maocode/tools-core'
@@ -27,7 +28,7 @@ const withRepo = <A, E>(options: CheckpointsOptions, use: (repo: Repo) => Effect
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         runsPlugin(),
         threadsPlugin,
         workspaceJjPlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: root } }),
@@ -233,7 +234,7 @@ describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', ()
       Effect.provide(NodeServices.layer),
       Effect.flatMap(({ root, project, fs, path }) =>
         Effect.gen(function* () {
-          const kernel = yield* makeKernel([
+          const kernel = yield* makeKernelWithBus([
             runsPlugin(),
             threadsPlugin,
             workspaceJjPlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: project } }),

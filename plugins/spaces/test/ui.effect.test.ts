@@ -1,9 +1,10 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect } from 'effect'
 import { PageChangedSinceRead, type PageRevision, type PageSummary, SpacesStorageFailure, type SpaceSummary } from '../src/contracts.ts'
 import { spacesList } from '../src/contracts.ts'
@@ -77,7 +78,7 @@ const launch = space()
 describe('Spaces panel', () => {
   it.effect('the spaces plugin contributes one panel kind, drawn by its own Effect UI island', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([...plugins(), layoutPlugin()])
+      const kernel = yield* makeKernelWithBus([...plugins(), layoutPlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
       const panels = entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.plugin === 'spaces' ? [entry] : []))
       assert.deepStrictEqual(
@@ -98,7 +99,7 @@ describe('Spaces panel', () => {
 
   it.effect('loads in a kernel without the layout plugin, so its panel stays an optional contribution', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       assert.deepStrictEqual(yield* kernel.invoke(spacesList, {}), { spaces: [] })
     }).pipe(Effect.provide(database)),
   )

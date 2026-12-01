@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { messagesList, messagesSend, messagesWatch } from '../src/contracts.ts'
 import { agentRedactionPlugin, threadsPlugin } from '../src/index.ts'
@@ -10,7 +11,7 @@ const secret = 'sk-live1234567890abcdef'
 describe('agent redaction (optional plugin)', () => {
   it.live('agents see a redacted snapshot, deltas and pages; humans and storage keep the original', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, agentRedactionPlugin()])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, agentRedactionPlugin()])
       const thread = yield* createThread(kernel)
       yield* send(kernel, thread.id, `key ${secret}`)
 
@@ -47,7 +48,7 @@ describe('agent redaction (optional plugin)', () => {
 
   it.live('explain shows the projection applied for an agent and skipped for a human', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, agentRedactionPlugin()])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, agentRedactionPlugin()])
       const forAgent = yield* kernel.explain(messagesWatch, agent)
       const forHuman = yield* kernel.explain(messagesWatch, alice)
       assert.include(

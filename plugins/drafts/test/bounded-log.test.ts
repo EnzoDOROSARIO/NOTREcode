@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { Result } from 'effect'
@@ -50,7 +51,7 @@ describe('the bounded update log', () => {
   it.effect('folds the log into a snapshot so it never grows past its bound, without losing an edit', () =>
     Effect.gen(function* () {
       const bound = 8
-      const kernel = yield* makeKernel([makeDraftsPlugin({ maxLogUpdates: bound })])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ maxLogUpdates: bound })])
       const created = yield* createDraft(kernel, { text: '' })
       const editor = clientFrom(created.state)
 
@@ -87,7 +88,7 @@ describe('the bounded update log', () => {
       Effect.gen(function* () {
         const written = yield* Effect.provide(
           Effect.gen(function* () {
-            const kernel = yield* makeKernel([makeDraftsPlugin({ maxLogUpdates: 3 })])
+            const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ maxLogUpdates: 3 })])
             const created = yield* createDraft(kernel, { text: 'kept across a restart' })
             const editor = clientFrom(created.state)
             for (let edit = 1; edit <= 10; edit += 1) {
@@ -102,7 +103,7 @@ describe('the bounded update log', () => {
         // A second process: a second connection, a new plugin instance with an empty document cache.
         const read = yield* Effect.provide(
           Effect.gen(function* () {
-            const kernel = yield* makeKernel([draftsPlugin])
+            const kernel = yield* makeKernelWithBus([draftsPlugin])
             const listed = yield* kernel.invoke(draftsList, {})
             assert.strictEqual(listed.drafts.length, 1)
             return yield* getDraft(kernel, listed.drafts[0]?.id ?? written)
@@ -117,7 +118,7 @@ describe('the bounded update log', () => {
 
   it.effect('drafts.snapshot folds the log now and returns a state the caller can keep', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'fold me' })
       const editor = clientFrom(created.state)
       editor.append(' now')
@@ -141,7 +142,7 @@ describe('the bounded update log', () => {
   it.effect('a watcher whose cursor fell into the folded range gets a fresh snapshot instead of a gap', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      const kernel = yield* makeKernel([makeDraftsPlugin({ maxLogUpdates: 8 })])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ maxLogUpdates: 8 })])
       const created = yield* createDraft(kernel, { text: 'v0' })
       const editor = clientFrom(created.state)
 
@@ -170,7 +171,7 @@ describe('the bounded update log', () => {
   it.effect('two editors sharing one draft and one bounded log converge on the merged text', () =>
     Effect.gen(function* () {
       const bound = 4
-      const kernel = yield* makeKernel([makeDraftsPlugin({ maxLogUpdates: bound })])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ maxLogUpdates: bound })])
       const created = yield* createDraft(kernel, { text: '' })
       const first = clientFrom(created.state)
       const second = clientFrom(yield* Effect.map(getDraft(kernel, created.draft.id), draft => draft.state))

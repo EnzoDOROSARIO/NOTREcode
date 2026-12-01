@@ -1,13 +1,14 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect, Queue, Stream } from 'effect'
 import { createPage, createSpace, database, plugins, renamePage, settle, watchSpace } from './harness.ts'
 
 describe('spaces: watch', () => {
   it.effect('a second kernel on the same database sees a change in the space it follows, and no other space', () =>
     Effect.gen(function* () {
-      const writer = yield* makeKernel(plugins())
-      const reader = yield* makeKernel(plugins())
+      const writer = yield* makeKernelWithBus(plugins())
+      const reader = yield* makeKernelWithBus(plugins())
       yield* createSpace(writer, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createPage(writer, { space: 'launch', title: 'Plan', text: 'Ship.\n' })
 
@@ -38,7 +39,7 @@ describe('spaces: watch', () => {
 
   it.effect('watching a space that does not exist fails with a hint, without a stream', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       const failed = yield* Effect.exit(Stream.runHead(watchSpace(kernel, 'nope')))
       assert.include(JSON.stringify(failed), 'SpaceNotFound')
     }).pipe(Effect.provide(database), Effect.scoped),

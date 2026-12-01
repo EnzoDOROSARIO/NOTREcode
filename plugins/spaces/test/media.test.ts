@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { artifactsGet, artifactsList } from '@maocode/artifacts/contracts'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect, Exit } from 'effect'
 import { createPage, createSpace, database, putMedia, readPage, removePage, removeSpace, plugins } from './harness.ts'
 
@@ -10,7 +11,7 @@ const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkY
 describe('spaces: media', () => {
   it.effect('stores an image as an artifact the page holds and appends the Markdown that points at it', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Ship the launch.\n' })
 
@@ -29,7 +30,7 @@ describe('spaces: media', () => {
 
   it.effect('insert: none stores the bytes and leaves the body alone', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Ship.\n' })
 
@@ -42,7 +43,7 @@ describe('spaces: media', () => {
 
   it.effect('removing a page releases its media, and removing a page without the artifacts plugin deletes nothing', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Ship.\n' })
       const stored = yield* putMedia(kernel, { page: 'launch/plan', base64: pngBase64, name: 'shot.png' })
@@ -52,7 +53,7 @@ describe('spaces: media', () => {
       assert.lengthOf((yield* kernel.invoke(artifactsList, {})).artifacts, 0)
 
       // Fail closed: without artifacts, a removal cannot release the media, so it removes nothing at all.
-      const closed = yield* makeKernel(plugins({}, false))
+      const closed = yield* makeKernelWithBus(plugins({}, false))
       yield* createSpace(closed, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createPage(closed, { space: 'launch', title: 'Plan', text: 'Ship.\n' })
       const refused = yield* Effect.exit(removeSpace(closed, 'launch'))

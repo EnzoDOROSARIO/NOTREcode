@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "@maocode/drop": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/secret-stores": "workspace:*",

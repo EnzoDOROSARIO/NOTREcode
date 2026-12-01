@@ -1,3 +1,4 @@
+import { EventBus, EventBuses } from '@maocode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { harnessVersionTargets } from '@maocode/agent-runtime-contracts'
@@ -236,7 +237,7 @@ describe('claude code arguments', () => {
 })
 
 /** Provides a plugin's services from the test entry point, as an entry point does at boot. */
-const withServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
+const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({
     id: plugin.id,
     version: plugin.version,
@@ -286,7 +287,7 @@ describe('the protocols a boot resolves', () => {
       assert.isTrue(targets.some(target => target.agent === 'claude-code'))
 
       const unknown = externalAgentPlugin({ id: 'nope-cli', description: 'Names a protocol no boot resolves.', protocol: 'nope' })
-      const failure = yield* Effect.flip(Effect.scoped(unknown.setup))
+      const failure = yield* Effect.flip(Effect.scoped(unknown.setup).pipe(Effect.provideServiceEffect(EventBus, EventBuses.inProcess())))
       assert.isTrue(isUnknownProtocol(failure), `expected an UnknownProtocol, got ${String(failure)}`)
       if (!isUnknownProtocol(failure)) return
       assert.strictEqual(failure.protocol, 'nope')

@@ -1,9 +1,10 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentStopCheck } from '@maocode/agent-loop/seams'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, type Plugin, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, type Plugin, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
@@ -156,7 +157,7 @@ const withChecks = <A, E, const P extends ReadonlyArray<Plugin<any>> = readonly 
     yield* fs.makeDirectory(path.join(root, 'pkg'))
     const revision = yield* Ref.make('r1')
     return yield* Effect.gen(function* () {
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin(), workspace(root, revision), projectChecksPlugin(options), ...extra])
+      const kernel = yield* makeKernelWithBus([exposureBase, layoutPlugin(), workspace(root, revision), projectChecksPlugin(options), ...extra])
       return yield* body({ kernel, root, revision })
     }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'checks.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

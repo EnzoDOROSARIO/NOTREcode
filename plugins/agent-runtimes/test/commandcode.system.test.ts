@@ -21,7 +21,7 @@ const agentLoop = builtin({
 })
 
 /** Provides a plugin's spawner and file system from the test entry point, as the real CLI does at boot. */
-const withServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
+const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({
     id: plugin.id,
     version: plugin.version,

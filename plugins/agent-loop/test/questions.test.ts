@@ -1,8 +1,9 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { agent, human } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { runsPlugin } from '@maocode/runs'
@@ -45,7 +46,7 @@ const agentIn = (thread: string, runId = 'run-1'): Invocation =>
 const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope | SqlClient.SqlClient>) =>
   Effect.gen(function* () {
     // `viewsPlugin` is the web shell's side of the loop: it serves the timeline card from the plugin's `ui/` folder.
-    const kernel = yield* makeKernel([
+    const kernel = yield* makeKernelWithBus([
       exposureBase,
       layoutPlugin(),
       threadsPlugin,

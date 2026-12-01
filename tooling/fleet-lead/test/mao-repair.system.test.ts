@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '../../../plugins/events-bus/src/testing.ts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, makeKernel, type KernelShape, withInvocation } from '../../../packages/kernel/src/index.ts'
+import { type Invocation, type KernelShape, withInvocation } from '../../../packages/kernel/src/index.ts'
 import { human } from '../../../packages/kernel/test/invocation.ts'
 import { projectChecksPlugin } from '../../../plugins/project-checks/src/index.ts'
 import { type CheckDefinition, checksGet } from '../../../plugins/project-checks/src/contracts.ts'
@@ -128,7 +129,7 @@ const boot = (input: { readonly filename: string; readonly calls: { count: numbe
     const git = yield* executable('git')
     const services = yield* Layer.build(SqlitePlatform.node({ filename: input.filename }))
     const tools = yield* Layer.build(Layer.merge(Workspace.layer(input.workspace), ShellJobs.layer))
-    const kernel = yield* makeKernel([
+    const kernel = yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
       workspaceJjPlugin({ command, git: { command: git }, environment: gitEnvironment }),

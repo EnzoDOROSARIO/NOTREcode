@@ -1,8 +1,9 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configPlugin, configGet } from '@maocode/config'
 import type { KernelShape } from '@maocode/kernel'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { mcpPlugin } from '@maocode/mcp'
 import { policiesPlugin } from '@maocode/policies'
@@ -325,7 +326,7 @@ const withKernel = <A, E>(
         Layer.succeed(TrustStore, trust),
       )
       return yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
           threadsPlugin,
           policiesPlugin(),
           ...(options.config === false ? [] : [configPlugin({ builtins: [] })]),

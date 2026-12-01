@@ -1,4 +1,5 @@
 import { agentExternalAccount, type ExternalAccountLease, type ExternalRuntimeOptions, ExternalAccountUnavailable } from '@maocode/agent-runtime-contracts'
+import type { EventBus } from '@maocode/events-bus'
 import { contribute, definePlugin, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -204,7 +205,9 @@ const compose = <R>(id: string, version: string, parts: ReadonlyArray<Plugin<R>>
  * `api/commandcode` account's key, resuming its own session per maocode thread. Off by default: a turn spends the
  * account's credits, and no CLI auth file is read.
  */
-export const commandcodeRuntime = (options: ExternalRuntimeOptions = {}): Plugin<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
+export const commandcodeRuntime = (
+  options: ExternalRuntimeOptions = {},
+): Plugin<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | EventBus> =>
   compose(`agent-runtimes-${commandcodeAgentId}`, '0.1.0', [
     externalAgentPlugin(
       {

@@ -1,5 +1,7 @@
+import type { EventBus } from '@maocode/events-bus'
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel, type Plugin } from '@maocode/kernel'
+import { type Plugin } from '@maocode/kernel'
 import { envSecrets, type Secrets } from '@maocode/models'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Tracer } from 'effect'
@@ -95,7 +97,7 @@ export const withEnv =
 export interface KernelOptions {
   readonly accounts?: AiAccountsOptions
   readonly httpClient?: HttpClient.HttpClient
-  readonly plugins?: ReadonlyArray<Plugin<NodeServices.NodeServices | SqlClient.SqlClient | Secrets | HttpClient.HttpClient>>
+  readonly plugins?: ReadonlyArray<Plugin<NodeServices.NodeServices | SqlClient.SqlClient | Secrets | HttpClient.HttpClient | EventBus>>
   /** The active user profile's declared accounts: what the runtime hands ai-accounts through `RuntimeProfile`. */
   readonly profile?: ReadonlyArray<DeclaredAccount>
 }
@@ -109,7 +111,7 @@ export const accountsKernel = (options: KernelOptions = {}) =>
     const where = yield* scratch
     // Built in the test scope: the SQLite connection must outlive makeKernel, for every later call.
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: where.database }), envSecrets))
-    const build = makeKernel([
+    const build = makeKernelWithBus([
       aiAccountsPlugin({ profilesRoot: where.profilesRoot, cli: missingCli, vibeAppServer: missingVibeAppServer, ...options.accounts }),
       ...(options.plugins ?? []),
     ])

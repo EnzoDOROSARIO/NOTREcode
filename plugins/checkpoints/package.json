@@ -30,6 +30,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@maocode/events-bus": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "happy-dom": "catalog:"
   },

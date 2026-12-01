@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { makeMembersPlugin } from '@maocode/members'
 import { orgsCreate, threadsShare, threadsUnshare } from '@maocode/members/contracts'
@@ -84,7 +85,7 @@ const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<vo
         yield* Effect.gen(function* () {
           const httpClient = yield* HttpClient.HttpClient
           const webSocket = yield* Socket.WebSocketConstructor
-          const kernel = yield* makeKernel([
+          const kernel = yield* makeKernelWithBus([
             threadsPlugin,
             makeMembersPlugin({ owners: [alice.participant.id] }),
             portalsPlugin({

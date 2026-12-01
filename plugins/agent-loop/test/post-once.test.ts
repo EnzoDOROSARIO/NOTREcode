@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, makeKernel, withInvocation } from '@maocode/kernel'
+import { Kernel, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { agent, human } from '@maocode/kernel-test/invocation'
 import { threadsPlugin } from '@maocode/threads'
@@ -17,7 +18,7 @@ const bodies = (messages: ReadonlyArray<Message>) => messages.flatMap(message =>
 describe('postOnce', () => {
   it.effect('finds the message it already posted behind 60 newer ones', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Long turn' }).pipe(withInvocation(alice))
       const step = postOnce({ threadId: thread.id, parts: [text('step')], key: 'run-1:step-1', as: claude }).pipe(Effect.provideService(Kernel, kernel))
       const first = yield* step

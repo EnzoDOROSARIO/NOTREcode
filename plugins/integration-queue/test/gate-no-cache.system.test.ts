@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, withInvocation } from '@maocode/kernel'
 import { projectChecksPlugin } from '@maocode/project-checks'
 import { type CheckDefinition, checksGet } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
@@ -72,7 +73,7 @@ const boot = (input: { readonly filename: string; readonly jj: string; readonly 
   Effect.gen(function* () {
     // Built for the whole trial, not around this effect: a layer provided here closes its connection when boot returns.
     const services = yield* Layer.build(SqlitePlatform.node({ filename: input.filename }))
-    return yield* makeKernel([
+    return yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
       workspaceJjPlugin({ command: input.jj, git: { command: 'git', environment }, environment }),

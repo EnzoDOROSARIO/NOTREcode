@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, Layer, Schema, type Scope } from 'effect'
@@ -52,7 +53,7 @@ const setup = (options: { readonly secret?: boolean; readonly categories?: Reado
         : ref === 'secret:VAPID'
           ? Effect.succeed(JSON.stringify(vapidJwk))
           : Effect.fail(new Error(`${ref} is not a secret this test knows`))
-    const kernel = yield* makeKernel([
+    const kernel = yield* makeKernelWithBus([
       threadsPlugin,
       runsPlugin(),
       options.categories === undefined ? inboxPlugin : makeInboxPlugin({ categories: options.categories }),

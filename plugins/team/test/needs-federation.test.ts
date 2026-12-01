@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities, LocalInstallation } from '@maocode/federation'
-import { makeKernel } from '@maocode/kernel'
+
 import { makeMembersPlugin } from '@maocode/members'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
@@ -16,7 +17,7 @@ import { initRepo, services } from './harness.ts'
 const makeKernelWithoutFederation = Effect.gen(function* () {
   const identities = yield* KeyIdentities
   const identity = yield* identities.generate
-  return yield* makeKernel([threadsPlugin, teamPlugin, makeMembersPlugin()]).pipe(
+  return yield* makeKernelWithBus([threadsPlugin, teamPlugin, makeMembersPlugin()]).pipe(
     Effect.provideService(LocalInstallation, { identity, url: 'http://127.0.0.1:9' }),
   )
 })

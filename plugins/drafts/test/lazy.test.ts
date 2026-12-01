@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { Effect, FileSystem, Path } from 'effect'
 import { draftsCreate, draftsList } from '../src/contracts.ts'
@@ -18,7 +19,7 @@ describe('the CRDT loads lazily', () => {
       // Test files share one module graph, so a file another worker already ran may have evaluated Yjs: forget it here, or
       // the assertion would depend on the worker's file order instead of on this boot.
       DraftDocuments.forgetLoaded()
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       assert.isFalse(DraftDocuments.loaded(), 'the plugin setup creates no CRDT document')
 
       // A metadata query reads rows only: the boot's drafts path must not pay for Yjs either.

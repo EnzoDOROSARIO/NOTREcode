@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin } from '@maocode/kernel'
 import { Duration, Effect, Option, Queue, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import { threadsArchive, threadsArchiveHolds, threadsHousekeeping } from '../src/contracts.ts'
@@ -49,7 +50,7 @@ describe('auto-archive housekeeping', () => {
     () =>
       Effect.gen(function* () {
         const archived = yield* Queue.unbounded<string>()
-        const kernel = yield* makeKernel([makeThreadsPlugin({ housekeeping: housekeepingOptions() }), observeArchives(archived)])
+        const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ housekeeping: housekeepingOptions() }), observeArchives(archived)])
         const idle = yield* createThread(kernel, { title: 'Idle branch' })
 
         // The first sweep runs a minute after boot: nothing has settled yet.
@@ -84,7 +85,7 @@ describe('auto-archive housekeeping', () => {
         const archived = yield* Queue.unbounded<string>()
         const keptId = yield* Ref.make('')
         // The sweeper's keep predicate reads the id after the thread exists: one kernel, one database.
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
           makeThreadsPlugin({ housekeeping: housekeepingOptions({ keep: thread => Effect.map(Ref.get(keptId), id => thread === id) }) }),
           observeArchives(archived),
         ])
@@ -109,7 +110,7 @@ describe('auto-archive housekeeping', () => {
 
   it.effect('threads.housekeeping lists a settled thread with its archive time and why it is kept', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeThreadsPlugin({ housekeeping: housekeepingOptions({ keep: () => Effect.succeed(true) }) })])
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ housekeeping: housekeepingOptions({ keep: () => Effect.succeed(true) }) })])
       const kept = yield* createThread(kernel, { title: 'Kept branch' })
       yield* TestClock.adjust('2 days')
 
@@ -129,7 +130,7 @@ describe('auto-archive housekeeping', () => {
       Effect.gen(function* () {
         const archived = yield* Queue.unbounded<string>()
         const heldId = yield* Ref.make('')
-        const kernel = yield* makeKernel([makeThreadsPlugin({ housekeeping: housekeepingOptions() }), holdThread(heldId), observeArchives(archived)])
+        const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ housekeeping: housekeepingOptions() }), holdThread(heldId), observeArchives(archived)])
         const held = yield* createThread(kernel, { title: 'Unfinished branch' })
         yield* Ref.set(heldId, held.id)
         const free = yield* createThread(kernel, { title: 'Finished branch' })
@@ -156,7 +157,7 @@ describe('auto-archive housekeeping', () => {
       Effect.gen(function* () {
         const archived = yield* Queue.unbounded<string>()
         const heldId = yield* Ref.make('')
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
           makeThreadsPlugin({ housekeeping: { ...housekeepingOptions(), respectHolds: false } }),
           holdThread(heldId),
           observeArchives(archived),
@@ -173,7 +174,7 @@ describe('auto-archive housekeeping', () => {
   it.effect('without housekeeping options there is no sweeper: a thread idle for a year is never archived', () =>
     Effect.gen(function* () {
       const archived = yield* Queue.unbounded<string>()
-      const kernel = yield* makeKernel([threadsPlugin, observeArchives(archived)])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, observeArchives(archived)])
       yield* createThread(kernel, { title: 'Idle branch' })
       yield* TestClock.adjust('400 days')
       assert.isTrue(Option.isNone(yield* Queue.poll(archived)))

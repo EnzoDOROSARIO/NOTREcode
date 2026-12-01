@@ -12,7 +12,7 @@ import {
   whenLoaded,
 } from '@maocode/kernel'
 import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
-import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage'
 import { Clock, Context, Effect, Option, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -131,7 +131,7 @@ const liveFor = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const existing = lives.get(sql)
     if (existing) return existing
-    const created: Live = { bus: yield* EventBuses.resolve(sql), writes: yield* Semaphore.make(1), presence: makePresence() }
+    const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1), presence: makePresence() }
     const live = lives.get(sql) ?? created
     lives.set(sql, live)
     return live

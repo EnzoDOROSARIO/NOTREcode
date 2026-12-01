@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { draftsCreate, draftsUpdate } from '@maocode/drafts'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { checkpointDue } from '../src/checkpoints.ts'
@@ -61,7 +62,7 @@ describe('spaces: human edit checkpoints', () => {
   it.effect('writes one revision when the author changes or the window passed, never one per keystroke', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'start\n' })
 
@@ -108,7 +109,7 @@ describe('spaces: human edit checkpoints', () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
       const capture = agentEditCapture()
-      const kernel = yield* makeKernel([...plugins(), capture.plugin])
+      const kernel = yield* makeKernelWithBus([...plugins(), capture.plugin])
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'start' })
 
@@ -128,7 +129,7 @@ describe('spaces: human edit checkpoints', () => {
   it.effect('keeps the agent’s own edit out of the human checkpoint, even from another author', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'start\n' })
       const revisions = Effect.flatMap(historyPage(kernel, { page: 'launch/plan' }), history => Effect.succeed(history.revisions))

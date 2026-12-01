@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/fleet": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/pools": "workspace:*",

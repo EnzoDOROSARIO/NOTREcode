@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
@@ -25,7 +26,7 @@ describe('live cursors on a shared draft', () => {
   it.effect("two participants see each other's cursor, and a session is never echoed to itself", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'write together' })
 
       yield* Effect.scoped(
@@ -61,7 +62,7 @@ describe('live cursors on a shared draft', () => {
   it.effect('keeps one draft and one session apart from the others', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const first = yield* createDraft(kernel, { text: 'first' })
       const second = yield* createDraft(kernel, { text: 'second' })
 
@@ -84,7 +85,7 @@ describe('live cursors on a shared draft', () => {
   it.effect('drops a repeated announcement for the same draft and session, and delivers the next one after the interval', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: '' })
 
       yield* Effect.scoped(
@@ -113,7 +114,7 @@ describe('live cursors on a shared draft', () => {
   it.effect('persists nothing: no log row, no position, no new table', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(2_000)
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'unchanged' })
       const before = yield* kernel.invoke(draftsGet, { draftId: created.draft.id })
       const beforeTables = (yield* tables()).map(row => row.name)
@@ -137,7 +138,7 @@ describe('live cursors on a shared draft', () => {
   it.effect("clears a departed participant's cursor for the others", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(3_000)
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: '' })
 
       yield* Effect.scoped(
@@ -170,7 +171,7 @@ describe('live cursors on a shared draft', () => {
 
   it.effect('refuses a caret position past its bound, and an announcement on a draft that does not exist', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: '' })
 
       const tooLong = yield* kernel

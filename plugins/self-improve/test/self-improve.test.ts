@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { memoryList, memoryPlugin } from '@maocode/memory'
 import { modelsPlugin, scriptedModels } from '@maocode/models'
 import { memoryUsageStore, usagePlugin, usageRecord, usageReport } from '@maocode/observability'
@@ -23,7 +24,7 @@ const failKey = 'failure:demo.flaky:DemoFailure'
 describe('collectors', () => {
   it.effect('records failed calls per operation and error tag, never successes or its own operations', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      const kernel = yield* makeKernelWithBus([demoPlugin, selfImprovePlugin])
       yield* kernel.invoke(demoFlaky, { fail: false })
       yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
       const result = yield* kernel.invoke(improveSignals, {})
@@ -45,7 +46,7 @@ describe('collectors', () => {
         Effect.forEach(['t1', 't2', 't3'], thread => Effect.ignore(kernel.invoke(demoLookup, { thread }).pipe(withInvocation(inThread(thread)))), {
           discard: true,
         })
-      const quiet = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      const quiet = yield* makeKernelWithBus([demoPlugin, selfImprovePlugin])
       yield* probe(quiet)
       yield* Effect.ignore(quiet.invoke(demoClaim, { thread: 'abc' }).pipe(withInvocation(inThread('abc'))))
       const recorded = yield* quiet.invoke(improveSignals, {})
@@ -56,7 +57,7 @@ describe('collectors', () => {
 
       assert.isTrue((yield* quiet.explain(demoLookup)).direct, 'an unwrapped query keeps the kernel fast path')
 
-      const counting = yield* makeKernel([demoPlugin, makeSelfImprovePlugin({ collectors: { queries: true } })])
+      const counting = yield* makeKernelWithBus([demoPlugin, makeSelfImprovePlugin({ collectors: { queries: true } })])
       yield* probe(counting)
       assert.include(
         (yield* counting.invoke(improveSignals, {})).signals.map(signal => signal.key),
@@ -67,7 +68,7 @@ describe('collectors', () => {
 
   it.effect('records calls slower than slowMs, measured on the kernel clock', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demoPlugin, makeSelfImprovePlugin({ slowMs: 1_000 })])
+      const kernel = yield* makeKernelWithBus([demoPlugin, makeSelfImprovePlugin({ slowMs: 1_000 })])
       const fast = yield* Effect.forkChild(kernel.invoke(demoFlaky, { fail: false, waitMs: 10 }))
       yield* TestClock.adjust(10)
       yield* Fiber.join(fast)
@@ -84,7 +85,7 @@ describe('collectors', () => {
 
   it.effect('records a human correction only right after an agent message', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, selfImprovePlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, selfImprovePlugin])
       const thread = yield* kernel.invoke(threadsCreate, { title: 'fix the build' })
       const say = (kind: 'human' | 'agent', text: string) =>
         kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(inThread(thread.id, kind)))
@@ -115,7 +116,7 @@ describe('collectors', () => {
           }),
         ),
       })
-      const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), gated, selfImprovePlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), gated, selfImprovePlugin])
       const run = yield* kernel.invoke(runsStart, { kind: 'fixture.deploy', input: {} })
       assert.strictEqual(run.state, 'waitingApproval')
       yield* kernel.invoke(runsReject, { runId: run.runId, reason: 'wrong environment' })
@@ -130,7 +131,7 @@ describe('collectors', () => {
 
   it.effect('keeps at most maxEvents events, dropping the oldest', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeSelfImprovePlugin({ maxEvents: 10 })])
+      const kernel = yield* makeKernelWithBus([makeSelfImprovePlugin({ maxEvents: 10 })])
       yield* Effect.forEach(
         Array.from({ length: 15 }, (_, index) => index),
         index =>
@@ -146,7 +147,7 @@ describe('collectors', () => {
 
   it.effect('redacts credential shapes and clips excerpts', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([selfImprovePlugin])
+      const kernel = yield* makeKernelWithBus([selfImprovePlugin])
       const event = yield* kernel.invoke(improveRecord, {
         kind: 'reported',
         key: 'reported:auth',
@@ -163,7 +164,7 @@ describe('review', () => {
   // Dogfooding F16: at 3 threads or 10 hits, one person's session never proposed anything.
   it.effect('proposes once the same failure comes back three times in one thread (defaults: 2 threads or 3 hits)', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      const kernel = yield* makeKernelWithBus([demoPlugin, selfImprovePlugin])
       yield* Effect.forEach([1, 2, 3], () => failIn(kernel, 'solo'), { discard: true })
       const reviewed = yield* kernel.invoke(improveReview, {})
       assert.deepStrictEqual(
@@ -175,7 +176,7 @@ describe('review', () => {
 
   it.effect('turns recurring signals into one rule proposal per key, re-proposing a dismissed key only on new evidence', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin, modelsPlugin({ usage: false }), scriptedModels({ turns: [] })])
+      const kernel = yield* makeKernelWithBus([demoPlugin, selfImprovePlugin, modelsPlugin({ usage: false }), scriptedModels({ turns: [] })])
       yield* failIn(kernel, 'once')
       const quiet = yield* kernel.invoke(improveReview, {})
       assert.deepStrictEqual(quiet.proposals, [], 'one failure in one thread is an incident, not a recurring signal')
@@ -234,7 +235,7 @@ describe('review', () => {
           { key: 'failure:made.up:Nope', target: 'test', title: 'Invented', rationale: 'Not a real key.', patch: null },
         ],
       })
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         demoPlugin,
         makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default' } }),
         modelsPlugin({ usage: false }),
@@ -254,7 +255,7 @@ describe('review', () => {
 
   it.effect('keeps rule proposals and warns when the model fails', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         demoPlugin,
         makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default' } }),
         modelsPlugin({ usage: false }),
@@ -287,7 +288,7 @@ describe('retro ceiling', () => {
   it.effect('charges the retro model call to its own participant, not to the agent or trigger that asked', () =>
     Effect.gen(function* () {
       const answer = JSON.stringify({ proposals: [{ key: failKey, target: 'agents-md', title: 'Check disk space', rationale: 'Disks fill.', patch: null }] })
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         demoPlugin,
         makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default', dailyCeilingMicros: 1_000_000 } }),
         modelsPlugin(),
@@ -314,7 +315,7 @@ describe('retro ceiling', () => {
 
   it.effect('skips the retro once the day is spent, recording why and when the ceiling resets', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         demoPlugin,
         makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default', dailyCeilingMicros: 1_000 } }),
         modelsPlugin(),
@@ -357,7 +358,7 @@ describe('retro ceiling', () => {
   it.effect('runs no automatic retro when no ceiling is set: only a person spends', () =>
     Effect.gen(function* () {
       const answer = JSON.stringify({ proposals: [{ key: failKey, target: 'agents-md', title: 'Check disk space', rationale: 'Disks fill.', patch: null }] })
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         demoPlugin,
         makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default' } }),
         modelsPlugin({ usage: false }),
@@ -394,7 +395,7 @@ describe('apply', () => {
       )
       const answer = JSON.stringify({ proposals: [{ key: failKey, target: 'agents-md', title: 'Check disk space first', rationale: 'Full disks.', patch }] })
       const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         demoPlugin,
         toolsCorePlugin(),
         makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default' } }),
@@ -420,7 +421,7 @@ describe('apply', () => {
 
   it.effect('marks a proposal without a patch accepted, and names unknown ids', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      const kernel = yield* makeKernelWithBus([demoPlugin, selfImprovePlugin])
       yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
       const [proposal] = (yield* kernel.invoke(improveReview, {})).proposals
       const accepted = yield* kernel.invoke(improveApply, { id: proposal?.id ?? '', confirm: true })
@@ -435,7 +436,7 @@ describe('apply', () => {
 describe('proof and verdict', () => {
   it.effect('fills the target’s proof and the evidence ids, and refuses to apply a proposal stored without one', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      const kernel = yield* makeKernelWithBus([demoPlugin, selfImprovePlugin])
       yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
       const [first] = (yield* kernel.invoke(improveReview, {})).proposals
       if (first === undefined) return assert.fail('expected one proposal')
@@ -467,7 +468,7 @@ describe('proof and verdict', () => {
 
   it.effect('records a verdict on a landed proposal and files the why as a feedback note', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin, memoryPlugin()])
+      const kernel = yield* makeKernelWithBus([demoPlugin, selfImprovePlugin, memoryPlugin()])
       yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
       const [first] = (yield* kernel.invoke(improveReview, {})).proposals
       if (first === undefined) return assert.fail('expected one proposal')
@@ -490,7 +491,7 @@ describe('proof and verdict', () => {
 
   it.effect('records a verdict without a memory note when the memory plugin is not loaded', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demoPlugin, selfImprovePlugin])
+      const kernel = yield* makeKernelWithBus([demoPlugin, selfImprovePlugin])
       yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
       const [first] = (yield* kernel.invoke(improveReview, {})).proposals
       if (first === undefined) return assert.fail('expected one proposal')
@@ -503,7 +504,7 @@ describe('proof and verdict', () => {
 
   it.effect('demotes a helped verdict to confounded when the key does not fall within review.watchDays', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demoPlugin, makeSelfImprovePlugin({ review: { enabled: false, watchDays: 1 } })])
+      const kernel = yield* makeKernelWithBus([demoPlugin, makeSelfImprovePlugin({ review: { enabled: false, watchDays: 1 } })])
       yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
       const [first] = (yield* kernel.invoke(improveReview, {})).proposals
       if (first === undefined) return assert.fail('expected one proposal')
@@ -524,7 +525,7 @@ describe('proof and verdict', () => {
 
   it.effect('bounds new proposals per review and says how many wait', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeSelfImprovePlugin({ review: { enabled: false, maxProposals: 1 } })])
+      const kernel = yield* makeKernelWithBus([makeSelfImprovePlugin({ review: { enabled: false, maxProposals: 1 } })])
       yield* Effect.forEach(
         ['a', 'b', 'c'],
         key =>
@@ -571,7 +572,7 @@ describe('proof and verdict', () => {
         '+1. Check free disk space before a long build, then retry once.',
         '*** End Patch',
       ].join('\n')
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         demoPlugin,
         makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default' } }),
         modelsPlugin({ usage: false }),

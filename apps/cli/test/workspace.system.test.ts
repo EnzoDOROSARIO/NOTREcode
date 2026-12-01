@@ -1,7 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun, agentsGet } from '@maocode/agent-loop'
-import { makeKernel } from '@maocode/kernel'
 import { ModelsConfig, modelsPlugin, scriptedModels } from '@maocode/models'
 import { runsPlugin } from '@maocode/runs'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -71,7 +71,7 @@ describe.concurrent('automatic thread workspaces', () => {
         const scenario = Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const kernel = yield* makeKernel([
+          const kernel = yield* makeKernelWithBus([
             runsPlugin(),
             threadsPlugin,
             workspaceJjPlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: dirs.project } }),

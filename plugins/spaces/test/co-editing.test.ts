@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { draftsUpdate } from '@maocode/drafts'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin } from '@maocode/kernel'
 import { Effect, Result } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SpaceDocuments } from '../src/index.ts'
@@ -31,7 +32,7 @@ describe('spaces: agent edits merge with a live human client', () => {
   it.effect('a client typing while append and patch run keeps all three edits and both sides converge', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Plan\n\n## Steps\n\n- one\n' })
 
@@ -68,7 +69,7 @@ describe('spaces: agent edits merge with a live human client', () => {
   it.effect('a restore reaches a live client as a forward edit, so the editor stays in sync', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'v1\n' })
 
@@ -99,7 +100,7 @@ describe('spaces: agent edits merge with a live human client', () => {
   it.effect('a page write while a person types keeps every untouched line of the page', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Intro\n\n## Steps\n\n- one\n' })
 
@@ -135,7 +136,7 @@ describe('spaces: agent edits merge with a live human client', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([...plugins(), capture])
+      const kernel = yield* makeKernelWithBus([...plugins(), capture])
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Plan\n' })
       yield* settle()

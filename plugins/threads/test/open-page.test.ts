@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect, Stream, Tracer } from 'effect'
 import { messagesList } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -28,7 +29,7 @@ const statements = (spans: ReadonlyArray<Tracer.NativeSpan>) =>
 /** `count` messages `m1…mN` in one thread, so every seq is its index. */
 const threadOf = (count: number) =>
   Effect.gen(function* () {
-    const kernel = yield* makeKernel([threadsPlugin])
+    const kernel = yield* makeKernelWithBus([threadsPlugin])
     const thread = yield* createThread(kernel)
     yield* Effect.forEach(
       Array.from({ length: count }, (_, index) => index + 1),
@@ -163,7 +164,7 @@ describe('messages.watch: the bounded first page', () => {
 
   it.live('an empty thread answers with an empty page and no cursor either way', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       const watch = yield* watchMessages(kernel, { thread: thread.id, tail: 10 })
       const first = watch.first
@@ -176,7 +177,7 @@ describe('messages.watch: the bounded first page', () => {
 
   it.live('a `tail` above the page ceiling is refused rather than silently clamped', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       const failure = yield* Effect.flip(Stream.runCollect(Stream.take(kernel.streamEncoded('messages.watch', { thread: thread.id, tail: 5001 }), 1)))
       assert.strictEqual(failure._tag, 'InvalidInput')

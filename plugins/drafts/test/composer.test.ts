@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { draftsGet, draftsList } from '../src/contracts.ts'
@@ -18,7 +19,7 @@ const composerRows = (thread: string) =>
 describe('the shared composer draft', () => {
   it.effect('opens one draft per thread, creating it on the first call and returning it on every later one', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const first = yield* openComposer(kernel, 'thread-1')
       const second = yield* openComposer(kernel, 'thread-1')
 
@@ -50,8 +51,8 @@ describe('the shared composer draft', () => {
       Effect.gen(function* () {
         const firstConnection = yield* Layer.build(databaseAt(filename))
         const secondConnection = yield* Layer.build(databaseAt(filename))
-        const firstKernel = yield* Effect.provideContext(makeKernel([draftsPlugin]), firstConnection)
-        const secondKernel = yield* Effect.provideContext(makeKernel([draftsPlugin]), secondConnection)
+        const firstKernel = yield* Effect.provideContext(makeKernelWithBus([draftsPlugin]), firstConnection)
+        const secondKernel = yield* Effect.provideContext(makeKernelWithBus([draftsPlugin]), secondConnection)
 
         const [opened, again] = yield* Effect.all([openComposer(firstKernel, 'thread-1'), openComposer(secondKernel, 'thread-1', human('bob'))], {
           concurrency: 2,
@@ -66,7 +67,7 @@ describe('the shared composer draft', () => {
 
   it.effect('refuses to open the composer when the configuration switches it off', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeDraftsPlugin({ composer: 'off' })])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ composer: 'off' })])
       const refused = yield* openComposer(kernel, 'thread-1').pipe(Effect.flip)
       assert.strictEqual(refused._tag, 'DraftComposerOff')
       if (refused._tag !== 'DraftComposerOff') return
@@ -77,7 +78,7 @@ describe('the shared composer draft', () => {
 
   it.effect('leaves a named draft of the same thread alone and keeps it listed', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const named = yield* createDraft(kernel, { text: 'a plan', thread: 'thread-1' }, alice)
       const composer = yield* openComposer(kernel, 'thread-1')
 

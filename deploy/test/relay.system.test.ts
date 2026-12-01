@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { relayCryptoLayer, relayPlugin } from '@maocode/relay'
 import { connect } from '@maocode/transport/client'
 import { pairDevice, PairingLinks, RelaySocket } from '@maocode/relay/client'
@@ -41,7 +42,7 @@ describe('Cloudflare relay: RelayRoom Durable Object in workerd', () => {
           const relay = (yield* Effect.promise(() => worker.url)).origin.replace(/^http/, 'ws')
 
           const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: path.join(persist, 'installation.sqlite') }))
-          const kernel = yield* makeKernel([
+          const kernel = yield* makeKernelWithBus([
             threadsPlugin,
             relayPlugin({
               url: relay,

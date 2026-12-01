@@ -1,3 +1,4 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import {
@@ -6,7 +7,6 @@ import {
   type InvokeError,
   type KernelShape,
   makeApprovalIssuer,
-  makeKernel,
   withApproval,
   withInvocation,
 } from '@maocode/kernel'
@@ -109,7 +109,7 @@ const scenario = (
         yield* fs.writeFileString(script, tunnelScript)
         yield* TestClock.setTime(1_000_000)
         yield* Effect.gen(function* () {
-          const kernel = yield* makeKernel(
+          const kernel = yield* makeKernelWithBus(
             [
               threadsPlugin,
               portalsPlugin(

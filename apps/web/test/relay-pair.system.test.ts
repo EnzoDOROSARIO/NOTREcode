@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { inboxPlugin } from '@maocode/inbox'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { relayPlugin } from '@maocode/relay'
 import { runsPlugin } from '@maocode/runs'
 import { devicesList, devicesPair, relayServe } from '@maocode/relay/contracts'
@@ -27,7 +28,7 @@ const installationBehindRelay = Effect.gen(function* () {
   const sqlite = yield* Layer.build(
     SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-relay-' }), 'installation.sqlite') }),
   )
-  const kernel = yield* makeKernel([
+  const kernel = yield* makeKernelWithBus([
     threadsPlugin,
     runsPlugin(),
     inboxPlugin,

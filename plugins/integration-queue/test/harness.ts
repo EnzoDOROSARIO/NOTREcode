@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeInboxPlugin } from '@maocode/inbox'
-import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { eventsPublish, eventsRecent, eventsWatch } from '@maocode/mcp/contracts'
 import { projectChecksPlugin } from '@maocode/project-checks'
@@ -92,7 +93,7 @@ export const boot = (
     const { filename, declared, checksCrash, messagesFail, inbox, events, ...options } = input
     // Built for the whole test, not around this effect: a layer provided to `boot` closes its connection when it returns.
     const services = yield* Layer.build(SqlitePlatform.node({ filename }))
-    return yield* makeKernel([
+    return yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
       workspaceJjPlugin({ command, git: { command: git }, environment: gitEnvironment }),

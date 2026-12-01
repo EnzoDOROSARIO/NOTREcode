@@ -1,3 +1,4 @@
+import { EventBus, EventBuses } from '@maocode/events-bus'
 import { type ParticipantKind, type Plugin, makeKernel } from '@maocode/kernel'
 import { migrate } from '@maocode/storage'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -55,6 +56,7 @@ export type InstallationServices =
   | FileSystem.FileSystem
   | Path.Path
   | ChildProcessSpawner.ChildProcessSpawner
+  | EventBus
 
 /**
  * One independent installation on Node: its own sqlite file, its own Ed25519 installation key, its own loopback port,
@@ -83,6 +85,8 @@ export const startInstallation = Effect.fn('federation installation')(function* 
       Effect.provideService(LocalInstallation, { identity: installation, url }),
       Effect.provideService(FederationEvents, events),
       Effect.provideService(HttpClient.HttpClient, peerClient),
+      // One bus per installation, as a runtime profile provides it: every plugin of this kernel shares its feeds.
+      Effect.provideServiceEffect(EventBus, EventBuses.inProcess()),
     )
     yield* server.serve({ kernel, identities, installation, events, requestWindowMs: options.requestWindowMs, protocol: options.protocol })
 

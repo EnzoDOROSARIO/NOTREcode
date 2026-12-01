@@ -1,3 +1,4 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import {
   CallerGrant,
@@ -7,7 +8,6 @@ import {
   defineOperation,
   definePlugin,
   type KernelShape,
-  makeKernel,
   Verdict,
   type WireError,
   withInvocation,
@@ -138,7 +138,7 @@ const scenario = (
         ]),
       })
       const plugins = [threadsPlugin, runsPlugin(), permission, ...(target ? [source] : [])]
-      const kernel = yield* makeKernel([...plugins, makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }] })])
+      const kernel = yield* makeKernelWithBus([...plugins, makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }] })])
       const publish = (patch: Partial<typeof notifyPublish.input.Type>) =>
         kernel.invoke(notifyPublish, { ...event, ...patch }).pipe(
           withInvocation(alice),

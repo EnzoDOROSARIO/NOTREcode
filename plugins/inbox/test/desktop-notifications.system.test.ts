@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@maocode/kernel'
+
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, FileSystem, Path } from 'effect'
@@ -75,11 +76,11 @@ describe('desktop notifications', () => {
 
   it.effect('is off by default and contributes a delivery tap only when enabled', () =>
     Effect.gen(function* () {
-      const off = yield* makeKernel([threadsPlugin, runsPlugin(), inboxPlugin, desktopNotificationsPlugin()])
+      const off = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), inboxPlugin, desktopNotificationsPlugin()])
       const offPlan = yield* off.explain(notificationsDeliver)
       assert.isFalse(offPlan.steps.some(step => step.contribution === 'desktop-notifications/desktop'))
 
-      const on = yield* makeKernel([threadsPlugin, runsPlugin(), inboxPlugin, desktopNotificationsPlugin({ enabled: true })])
+      const on = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), inboxPlugin, desktopNotificationsPlugin({ enabled: true })])
       const onPlan = yield* on.explain(notificationsDeliver)
       assert.isTrue(onPlan.steps.some(step => step.contribution === 'desktop-notifications/desktop'))
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),

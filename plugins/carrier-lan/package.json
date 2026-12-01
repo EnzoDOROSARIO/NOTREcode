@@ -17,6 +17,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@maocode/events-bus": "workspace:*",
     "@maocode/members": "workspace:*",
     "@maocode/pairing": "workspace:*",
     "@maocode/portals": "workspace:*",

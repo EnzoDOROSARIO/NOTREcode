@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { migrate } from '@maocode/storage'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -33,7 +34,7 @@ describe('threads migrations', () => {
   it.live('an existing 001 database is upgraded in place: fork columns, search backfill, pagination', () =>
     Effect.gen(function* () {
       yield* legacyDatabase
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const sql = yield* SqlClient.SqlClient
 
       const thread = yield* kernel.invoke(threadsGet, { thread: 'legacy' })
@@ -74,7 +75,7 @@ describe('threads migrations', () => {
 
   it.live('a second generation keeps the data and never duplicates search entries', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel, { title: 'Stable' })
       yield* send(kernel, thread.id, 'stable message')
       const before = (yield* kernel.invoke(threadsSearch, { query: 'stable' })).hits

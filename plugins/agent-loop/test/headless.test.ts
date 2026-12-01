@@ -1,8 +1,9 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { makeKernel } from '@maocode/kernel'
+
 import { modelsPlugin, scriptedModels } from '@maocode/models'
 import { runsPlugin } from '@maocode/runs'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -18,7 +19,7 @@ it.live(
   'runs a native turn with a question and summary without filesystem, path or docklayout',
   () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         threadsPlugin,
         runsPlugin(),
         modelsPlugin(),
@@ -74,7 +75,7 @@ it.live(
 
 it.live('with a web shell loaded, the same loop serves its timeline views from its ui/ folder', () =>
   Effect.gen(function* () {
-    const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), modelsPlugin(), layoutPlugin(), webUiPlugin(agentLoopPlugin({}), NodeServices.layer)])
+    const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), modelsPlugin(), layoutPlugin(), webUiPlugin(agentLoopPlugin({}), NodeServices.layer)])
     const generation = yield* kernel.generation
     assert.include(
       generation.plugins.map(plugin => plugin.id),

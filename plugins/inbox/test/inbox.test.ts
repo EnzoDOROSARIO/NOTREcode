@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, withInvocation } from '@maocode/kernel'
 import { runsCancel, runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, Queue } from 'effect'
@@ -74,7 +75,7 @@ const openedOf = (event: InboxEvent) => {
 describe('attention inbox', () => {
   it.live('a parked approval lands in the thread creator’s inbox and follows the run when approved', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       const thread = yield* createThread(kernel)
       const inbox = yield* watchInbox(kernel, {})
       assert.deepStrictEqual(snapshotOf(inbox.first), { _tag: 'Snapshot', items: [], cursor: 0 })
@@ -126,7 +127,7 @@ describe('attention inbox', () => {
 
   it.live('a failed run creates a needs-you row for the thread creator with the failure reason', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       const thread = yield* createThread(kernel)
       const inbox = yield* watchInbox(kernel, {})
       snapshotOf(inbox.first)
@@ -143,7 +144,7 @@ describe('attention inbox', () => {
 
   it.live('cancelling a parked run removes its row from the inbox', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       const thread = yield* createThread(kernel)
       const inbox = yield* watchInbox(kernel, {})
       snapshotOf(inbox.first)
@@ -162,7 +163,7 @@ describe('attention inbox', () => {
 
   it.live('a message mentioning @id or @name creates a mentioned row for that participant only', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         threadsPlugin,
         runsPlugin(),
         makeInboxPlugin({ directory: [{ id: 'claude', kind: 'agent', name: 'Claude' }] }),
@@ -192,7 +193,7 @@ describe('attention inbox', () => {
 
   it.live('markRead and markAllRead move rows to read; marking another participant’s row fails typed', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       const inbox = yield* watchInbox(kernel, {})
       snapshotOf(inbox.first)
 
@@ -231,7 +232,7 @@ describe('attention inbox', () => {
   it.effect('list orders needs-you rows first, then newest; counts reports every kind', () =>
     Effect.gen(function* () {
       const capture = yield* deliveryCapture
-      const kernel = yield* makeKernel([...plugins(), capture.plugin])
+      const kernel = yield* makeKernelWithBus([...plugins(), capture.plugin])
       const thread = yield* createThread(kernel)
       yield* notify(kernel, { participant: aliceRef, title: 'First', body: 'one' })
       yield* TestClock.adjust('1 second')
@@ -261,7 +262,7 @@ describe('attention inbox', () => {
 
   it.effect('rows written in the same millisecond keep insertion order, never their random ids', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       // No `TestClock.adjust`: every row carries the same `created_at`, so only the tiebreak orders them. A random id
       // would sort eight inserts into insertion order one time in 40320, and differently on every run.
       const titles = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
@@ -275,7 +276,7 @@ describe('attention inbox', () => {
 
   it.live('inbox.watch resumes from its cursor: the snapshot replaces state, then deltas never repeat', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       const first = yield* watchInbox(kernel, {})
       const base = snapshotOf(first.first)
       const one = yield* notify(kernel, { participant: aliceRef, title: 'Build done', body: 'passing' })
@@ -311,7 +312,7 @@ describe('attention inbox', () => {
   it.live('the delivery contribution point receives every row; presence keeps a finished popup quiet, not the row', () =>
     Effect.gen(function* () {
       const capture = yield* deliveryCapture
-      const kernel = yield* makeKernel([...plugins(), capture.plugin])
+      const kernel = yield* makeKernelWithBus([...plugins(), capture.plugin])
       const thread = yield* createThread(kernel)
 
       const sent = yield* notify(kernel, { participant: aliceRef, title: 'Heads up', body: 'Staged build is ready' })
@@ -336,7 +337,7 @@ describe('attention inbox', () => {
   it.live('a category with no inApp channel records the row read: history keeps it, the badge does not', () =>
     Effect.gen(function* () {
       const capture = yield* deliveryCapture
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         threadsPlugin,
         runsPlugin(),
         makeInboxPlugin({ categories: [{ id: 'muted', title: 'Muted', kinds: ['notification'], channels: [], sound: null }] }),
@@ -358,7 +359,7 @@ describe('attention inbox', () => {
 
   it.effect('notifications.categories and notifications.route answer the effective list and one route', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         threadsPlugin,
         runsPlugin(),
         makeInboxPlugin({

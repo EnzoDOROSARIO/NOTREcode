@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { CallerGrant, type Invocation, withInvocation } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { NotificationKinds, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
 import { threadsPlugin } from '@maocode/threads'
@@ -29,7 +30,7 @@ const event = {
   dedupeKey: 'ask',
 } satisfies typeof notifyPublish.input.Type
 
-const boot = () => makeKernel([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }] })])
+const boot = () => makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }] })])
 
 describe('notification center state', () => {
   it.effect('enforces kind ownership, payload validation, and installation-scoped recipient state', () =>
@@ -118,7 +119,7 @@ describe('notification center state', () => {
   it.effect('an Owner audience reaches only the configured human owner, never the publisher', () =>
     Effect.gen(function* () {
       const owned = (owner: Invocation['participant']) =>
-        makeKernel([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }], notificationOwner: owner })])
+        makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }], notificationOwner: owner })])
       const kernel = yield* owned(bob.participant)
       const toOwner = { ...event, audience: { _tag: 'Owner' } } as const
       assert.strictEqual((yield* kernel.invoke(notifyPublish, toOwner).pipe(withInvocation(alice)))._tag, 'Accepted')

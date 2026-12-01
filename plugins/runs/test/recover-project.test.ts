@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, type Plugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { Kernel, type KernelShape, type Plugin, withInvocation } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
@@ -19,7 +20,7 @@ const runtime = (options: { readonly db: string; readonly plugins?: ReadonlyArra
   Effect.gen(function* () {
     const context = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
     const plugins = [runsPlugin(), linesPlugin(), threadsPlugin, ...(options.plugins ?? [])]
-    return yield* makeKernel(plugins).pipe(Effect.provideContext(context))
+    return yield* makeKernelWithBus(plugins).pipe(Effect.provideContext(context))
   })
 
 /** A crash point that reports its pause once: interrupting the drive there leaves the run `running`. */

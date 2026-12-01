@@ -6,9 +6,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
+    "@maocode/kernel": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"

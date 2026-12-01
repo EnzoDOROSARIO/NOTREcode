@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "@maocode/workspace-jj": "workspace:*"
   }

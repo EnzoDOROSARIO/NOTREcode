@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { mcpPlugin } from '@maocode/mcp/plugin'
 import { runsPlugin } from '@maocode/runs'
 import { layerEnvSecrets } from '@maocode/runtime'
@@ -74,7 +75,7 @@ const boot = (db: string) =>
       ),
     ),
     services =>
-      makeKernel([
+      makeKernelWithBus([
         threadsPlugin,
         runsPlugin(),
         mcpPlugin({}),

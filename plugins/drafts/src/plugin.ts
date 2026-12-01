@@ -1,4 +1,4 @@
-import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
@@ -83,7 +83,7 @@ const busFor = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const existing = buses.get(sql)
     if (existing !== undefined) return existing
-    const created = yield* EventBuses.resolve(sql)
+    const created = yield* EventBus
     const bus = buses.get(sql) ?? created
     buses.set(sql, bus)
     return bus

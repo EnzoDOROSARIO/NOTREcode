@@ -1,8 +1,9 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 // The real drafts plugin, by path: a package dependency would link the draft CRDT into members for one test.
 import { draftsCreate, draftsCursor, draftsGet, draftsOpen, draftsWatch } from '../../drafts/src/contracts.ts'
 import { makeDraftsPlugin } from '../../drafts/src/plugin.ts'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesList, messagesWatch, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { Effect, Exit } from 'effect'
@@ -17,7 +18,7 @@ const guest = as('guest:inv_a:1')
 const anotherInvite = as('guest:inv_ab:1')
 
 /** Threads, shared drafts and membership: the three plugins a co-editing invitation actually loads. */
-const guestKernel = () => makeKernel([threadsPlugin, makeDraftsPlugin(), makeMembersPlugin({ owners: ['root'] })])
+const guestKernel = () => makeKernelWithBus([threadsPlugin, makeDraftsPlugin(), makeMembersPlugin({ owners: ['root'] })])
 
 /** `threads.share` of one thread with an invitation's guest pattern, as `invites.create` does it. */
 const share = (kernel: KernelShape, thread: string, rights: ReadonlyArray<Right>, with_ = 'guest:inv_a:*') =>

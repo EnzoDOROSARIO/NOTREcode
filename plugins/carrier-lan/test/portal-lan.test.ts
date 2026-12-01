@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities, type KeyIdentity } from '@maocode/federation'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { makeMembersPlugin } from '@maocode/members'
 import { orgsCreate, threadsShare } from '@maocode/members/contracts'
 import { portalsAttach, type PortalAttachEvent, portalsAudit, portalsClose, portalsLink, portalsOpen, portalsPlugin } from '@maocode/portals'
@@ -74,7 +75,7 @@ const ownerInstallation = (relay: { readonly wsUrl: string }) =>
   Effect.gen(function* () {
     const carriers = yield* makeRelayCarriers
     const registry = yield* makeRelayPortals
-    const kernel = yield* makeKernel([
+    const kernel = yield* makeKernelWithBus([
       threadsPlugin,
       relayPlugin({ url: relay.wsUrl }),
       makeMembersPlugin({ owners: [alice.participant.id] }),
@@ -110,7 +111,7 @@ const viewerInstallation = (identity: KeyIdentity) =>
   Effect.gen(function* () {
     const webSocket = yield* Socket.WebSocketConstructor
     const carriers = yield* makeRelayCarriers
-    return yield* makeKernel([
+    return yield* makeKernelWithBus([
       portalsPlugin({ owner: { id: 'viewer', kind: 'human' }, identity, gateway: false, socket: webSocket }),
       carrierLanPlugin({ bindAddr: '127.0.0.1:0' }),
     ]).pipe(Effect.provideService(RelayCarriers, carriers))

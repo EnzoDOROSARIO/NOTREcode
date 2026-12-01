@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect } from 'effect'
 import { draftsList } from '../src/contracts.ts'
 import { makeDraftsPlugin } from '../src/index.ts'
@@ -13,7 +14,7 @@ import { createDraft, database, getDraft } from './harness.ts'
 describe('owned drafts', () => {
   it.effect('leaves an owned draft out of the list and out of the draft count', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeDraftsPlugin({ maxDrafts: 1 })])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ maxDrafts: 1 })])
       const owned = yield* createDraft(kernel, { title: 'Space page', text: 'page body', owner: 'spaces', thread: 'thread-1' })
       assert.strictEqual(owned.draft.owner, 'spaces')
 
@@ -37,7 +38,7 @@ describe('owned drafts', () => {
 
   it.effect('keeps the project scope of an owned draft through a read by id', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeDraftsPlugin()])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin()])
       const created = yield* createDraft(kernel, { text: 'A page in a project space', owner: 'spaces', project: 'project-1' })
       assert.strictEqual(created.draft.project, 'project-1')
 
@@ -52,7 +53,7 @@ describe('owned drafts', () => {
 
   it.effect('holds several owned drafts of one thread, so a page tree is not one draft per thread', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeDraftsPlugin()])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin()])
       const first = yield* createDraft(kernel, { title: 'Index', text: 'first page', owner: 'spaces', thread: 'thread-1' })
       const second = yield* createDraft(kernel, { title: 'Risks', text: 'second page', owner: 'spaces', thread: 'thread-1' })
       assert.notStrictEqual(first.draft.id, second.draft.id, 'the thread and purpose unique index does not reach an owned draft')

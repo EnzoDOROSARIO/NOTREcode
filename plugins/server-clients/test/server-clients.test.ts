@@ -1,10 +1,11 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { inboxList } from '@maocode/inbox/contracts'
 import { makeInboxPlugin } from '@maocode/inbox'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
-import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
 import { makeServerClientsPlugin, serverActivity, serverClients, ServerConnections, serverHistory } from '@maocode/server-clients'
 import { serverClientNotificationKinds } from '@maocode/server-clients/notification'
 import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
@@ -128,7 +129,7 @@ const call = (pair: Pair, id: string, operation: string) =>
 describe('server clients', () => {
   it.effect('a process that runs no server answers serving: false with the command that reaches one, and creates no table', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeServerClientsPlugin()])
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()])
       const view = yield* kernel.invoke(serverClients, {})
       assert.isFalse(view.serving)
       assert.include(view.hint ?? '', 'mao serve')
@@ -140,7 +141,7 @@ describe('server clients', () => {
   it.effect('lists every tracked session, counts remote ones and running turns, and marks the caller', () =>
     Effect.gen(function* () {
       const registry = yield* makeConnectionRegistry()
-      const kernel = yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
       const loopback = registry.open({
         id: 'c1',
         transport: 'websocket',
@@ -187,7 +188,7 @@ describe('server clients', () => {
     () =>
       Effect.gen(function* () {
         const registry = yield* makeConnectionRegistry()
-        const kernel = yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+        const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
         type View = { readonly serving: boolean; readonly clients: ReadonlyArray<{ readonly id: string }>; readonly activeTurns: number }
         const snapshots = yield* Queue.unbounded<View>()
         const fiber = yield* kernel.stream(serverActivity, {}).pipe(
@@ -216,7 +217,7 @@ describe('server clients', () => {
     () =>
       Effect.gen(function* () {
         const registry = yield* makeConnectionRegistry()
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
           threadsPlugin,
           runsPlugin(),
           runtimeInfoFixture,
@@ -255,7 +256,7 @@ describe('server clients', () => {
       Effect.gen(function* () {
         publishes.count = 0
         const registry = yield* makeConnectionRegistry()
-        const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), runtimeInfoFixture, captureFixture, makeServerClientsPlugin()]).pipe(
+        const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), runtimeInfoFixture, captureFixture, makeServerClientsPlugin()]).pipe(
           Effect.provideService(ServerConnections, registry),
         )
         // An HTTP session's record is keyed by participant+address+client, so the idle window dropping it reopens the
@@ -287,7 +288,7 @@ describe('server clients', () => {
     () =>
       Effect.gen(function* () {
         const registry = yield* makeConnectionRegistry()
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
           threadsPlugin,
           runsPlugin(),
           runtimeInfoFixture,
@@ -307,7 +308,7 @@ describe('server clients', () => {
     () =>
       Effect.gen(function* () {
         const registry = yield* makeConnectionRegistry()
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
           threadsPlugin,
           runsPlugin(),
           runtimeInfoFixture,
@@ -326,7 +327,7 @@ describe('server clients', () => {
     () =>
       Effect.gen(function* () {
         const first = yield* makeConnectionRegistry()
-        yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, first))
+        yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, first))
         const sql = yield* SqlClient.SqlClient
         const now = yield* Clock.currentTimeMillis
         // A serving process that died without closing its session leaves exactly this row behind.
@@ -334,7 +335,7 @@ describe('server clients', () => {
           (id, transport, participant, participant_kind, installation, via, client_kind, client_name, client_version, host, os_user, remote_address, remote, opened_at, last_seen_at, closed_at, calls)
           VALUES ('crashed', 'websocket', 'alice', 'human', NULL, 'token', NULL, NULL, NULL, NULL, NULL, '203.0.113.7', 1, ${now - 10_000}, ${now - 9_000}, NULL, 2)`
         const second = yield* makeConnectionRegistry()
-        const restarted = yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, second))
+        const restarted = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, second))
         const history = yield* restarted.invoke(serverHistory, {})
         assert.strictEqual(history.sessions[0]?.id, 'crashed')
         assert.isNotNull(history.sessions[0]?.closedAt, 'the next serve closes what the crash left open')
@@ -347,7 +348,7 @@ describe('server clients', () => {
     () =>
       Effect.gen(function* () {
         const registry = yield* makeConnectionRegistry()
-        const kernel = yield* makeKernel([makeServerClientsPlugin({ historyDays: 1 })]).pipe(Effect.provideService(ServerConnections, registry))
+        const kernel = yield* makeKernelWithBus([makeServerClientsPlugin({ historyDays: 1 })]).pipe(Effect.provideService(ServerConnections, registry))
         yield* kernel.invoke(serverHistory, {})
         const now = yield* Clock.currentTimeMillis
         const sql = yield* SqlClient.SqlClient
@@ -369,7 +370,7 @@ describe('server clients', () => {
   it.effect('serveSocket refuses the server-clients family for a @default token and serves it to @admin', () =>
     Effect.gen(function* () {
       const registry = yield* makeConnectionRegistry()
-      const kernel = yield* makeKernel([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
 
       const refused = yield* servePair({ exposure: exposureOf(['@default', '@ui']), kernel })
       for (const [index, operation] of ['server.clients', 'server.history', 'server.activity'].entries()) {

@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { messagesList, threadsArchive, threadsExport, threadsFork, threadsGet, threadsImport, threadsList, threadsSearch } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -11,7 +12,7 @@ const seqsOf = (messages: ReadonlyArray<{ readonly seq: number }>): ReadonlyArra
 describe('threads.fork', () => {
   it.live('copies messages up to atSeq into a new thread and records forkedFrom', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const source = yield* createThread(kernel, { title: 'Fix login flow', project: 'web' })
       yield* Effect.forEach(['one', 'two', 'three'], value => send(kernel, source.id, value))
 
@@ -48,7 +49,7 @@ describe('threads.fork', () => {
 
   it.live('omitting atSeq copies every message; a past-the-end or zero atSeq is clamped', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const source = yield* createThread(kernel, { title: 'Whole' })
       yield* Effect.forEach(['a', 'b'], value => send(kernel, source.id, value))
 
@@ -68,7 +69,7 @@ describe('threads.fork', () => {
 
   it.live('an unknown source fails typed; a fork keeps its title within the contract', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsFork, { threadId: 'nope' })))._tag, 'ThreadNotFound')
       const long = yield* createThread(kernel, { title: 'x'.repeat(200) })
       const fork = yield* kernel.invoke(threadsFork, { threadId: long.id })
@@ -81,7 +82,7 @@ describe('threads.fork', () => {
 describe('threads.export and threads.import', () => {
   it.live('export writes a versioned document with the thread and every message in seq order', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel, { title: 'Export me', project: 'web' })
       yield* Effect.forEach(['first', 'second'], value => send(kernel, thread.id, value))
       const document = yield* kernel.invoke(threadsExport, { threadId: thread.id })
@@ -97,7 +98,7 @@ describe('threads.export and threads.import', () => {
 
   it.live('import requires the explicit asNew opt-in', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       const document = yield* kernel.invoke(threadsExport, { threadId: thread.id })
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.import', { document })))._tag, 'InvalidInput')
@@ -111,7 +112,7 @@ describe('threads.export and threads.import', () => {
 
   it.live('export then import round-trips a thread with new ids and the source ids as provenance', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const source = yield* createThread(kernel, { title: 'Round trip', project: 'web' })
       yield* send(kernel, source.id, 'first message')
       yield* send(kernel, source.id, 'second message')
@@ -157,7 +158,7 @@ describe('threads.export and threads.import', () => {
 
   it.live('import keeps fork lineage and archived state, so a fork survives a move', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const source = yield* createThread(kernel, { title: 'Source' })
       yield* send(kernel, source.id, 'kept')
       const fork = yield* kernel.invoke(threadsFork, { threadId: source.id })

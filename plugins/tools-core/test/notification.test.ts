@@ -1,8 +1,9 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeInboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
-import { contribute, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
 import { notificationRoutingPlugin } from '@maocode/notification-routing'
 import {
   notificationsMute,
@@ -45,7 +46,7 @@ const temporary = <A, E>(body: (kernel: KernelShape) => Effect.Effect<A, E>) =>
     const path = yield* Path.Path
     const filename = path.join(yield* fs.makeTempDirectoryScoped(), 'shell-notification.db')
     return yield* Effect.gen(function* () {
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         threadsPlugin,
         runsPlugin(),
         makeInboxPlugin({ notificationKinds: [...shellNotificationKinds] }),

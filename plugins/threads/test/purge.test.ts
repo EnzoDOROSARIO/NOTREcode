@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
@@ -10,7 +11,7 @@ import { createThread, database, send } from './harness.ts'
 describe('threads.purgeable and threads.purge', () => {
   it.effect('previews the archived threads past olderThanDays, then deletes only those still archived', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const old = yield* createThread(kernel, { title: 'Old branch' })
       yield* send(kernel, old.id, 'purge-me-marker')
       const live = yield* createThread(kernel, { title: 'Live branch' })
@@ -55,7 +56,7 @@ describe('threads.purgeable and threads.purge', () => {
 
   it.effect('a thread unarchived since the preview is skipped, and a purge without confirm never runs', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       yield* kernel.invoke(threadsArchive, { thread: thread.id })
       yield* TestClock.adjust('31 days')
@@ -77,7 +78,7 @@ describe('threads.purgeable and threads.purge', () => {
 
   it.effect('more says a page holds fewer purgeable threads than the limit allows', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const first = yield* createThread(kernel, { title: 'First' })
       yield* TestClock.adjust('1 millis')
       yield* kernel.invoke(threadsArchive, { thread: first.id })

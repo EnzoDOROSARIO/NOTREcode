@@ -1,3 +1,4 @@
+import type { EventBus } from '@maocode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type DropPluginOptions, makeDropPlugin } from '@maocode/drop'
@@ -24,7 +25,7 @@ const secretsLayer = layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(C
  * there leaves the operations needing nothing. The test boots real installations instead of a bare kernel because the
  * federation seam is a signed HTTP call, which only a served installation answers.
  */
-const dropWithSecrets = (options: DropPluginOptions = {}): Plugin<SqlClient.SqlClient> => {
+const dropWithSecrets = (options: DropPluginOptions = {}): Plugin<SqlClient.SqlClient | EventBus> => {
   const plugin = makeDropPlugin(options)
   return definePlugin({
     id: plugin.id,

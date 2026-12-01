@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, makeKernel } from '@maocode/kernel'
+import { definePlugin } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { reviewsAccept, reviewsPlugin } from '@maocode/reviews'
 import { awaitApproval, runKind, runsApprove, runsGet, runsPlugin, runsReject, runsStart } from '@maocode/runs'
@@ -80,7 +81,7 @@ const installation = Effect.gen(function* () {
   const approved = yield* Queue.unbounded<string>()
   const rejected = yield* Queue.unbounded<string>()
   const relay = yield* serveRelay()
-  const kernel = yield* makeKernel([
+  const kernel = yield* makeKernelWithBus([
     threadsPlugin,
     approvalRun(approved, rejected),
     runsPlugin(),

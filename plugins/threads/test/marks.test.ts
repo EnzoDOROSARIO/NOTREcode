@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { threadsFacts, threadsMark } from '../src/facts-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -10,7 +11,7 @@ import { agent, alice, bob, createThread, database, send } from './harness.ts'
 describe("a reader's marks on a thread", () => {
   it.effect('pins, marks done and snoozes for the caller only; done holds until someone else posts', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       yield* send(kernel, thread.id, 'hello')
       const asAlice = withInvocation(alice)

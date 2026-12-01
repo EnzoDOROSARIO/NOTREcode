@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { layerSqlite } from '@maocode/events-bus'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import type { EventBus } from '@maocode/events-bus'
 import { type Context, Effect, Exit, Layer, Scope } from 'effect'
 import type { SqlClient } from 'effect/sql'
@@ -12,7 +13,7 @@ import { alice, bob, clientFrom, createDraft, database, databaseAt, getDraft, pu
 describe('co-editing a shared draft', () => {
   it.effect('two clients editing at the same time converge to the same text', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'line one\n' })
       const first = clientFrom(created.state)
       const second = clientFrom(created.state)
@@ -48,7 +49,7 @@ describe('co-editing a shared draft', () => {
 
   it.effect('an offline client merges its edits on reconnect', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'plan\n' })
       const offline = clientFrom(created.state)
       const online = clientFrom(created.state)
@@ -83,7 +84,7 @@ describe('co-editing a shared draft', () => {
 
   it.effect('watch sends a snapshot then the deltas, and a reconnecting watcher resumes from its cursor', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'start' })
       const editor = clientFrom(created.state)
 
@@ -147,8 +148,8 @@ describe('co-editing a shared draft', () => {
         yield* Effect.addFinalizer(() => Scope.close(feeds, Exit.void))
         const runIn = <A, E>(context: Context.Context<ProcessServices>, effect: Effect.Effect<A, E, ProcessServices | Scope.Scope>) =>
           Effect.provideContext(Effect.provideService(effect, Scope.Scope, feeds), context)
-        const writerKernel = yield* runIn(writerContext, makeKernel([draftsPlugin]))
-        const readerKernel = yield* runIn(readerContext, makeKernel([draftsPlugin]))
+        const writerKernel = yield* runIn(writerContext, makeKernelWithBus([draftsPlugin]))
+        const readerKernel = yield* runIn(readerContext, makeKernelWithBus([draftsPlugin]))
         const inWriter = <A, E>(effect: Effect.Effect<A, E, ProcessServices | Scope.Scope>) => runIn(writerContext, effect)
         const inReader = <A, E>(effect: Effect.Effect<A, E, ProcessServices | Scope.Scope>) => runIn(readerContext, effect)
 
@@ -174,7 +175,7 @@ describe('co-editing a shared draft', () => {
 
   it.effect('an update that is not valid base64 is refused and changes nothing', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'safe' })
       const refused = yield* kernel.invoke(draftsUpdate, { draftId: created.draft.id, update: 'not base64 at all' }).pipe(withInvocation(alice), Effect.flip)
       assert.strictEqual(refused._tag, 'DraftInputInvalid')

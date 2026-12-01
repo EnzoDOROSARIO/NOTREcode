@@ -1,4 +1,5 @@
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { makeMembersPlugin } from '@maocode/members'
 import { makeParticipantsPlugin } from '@maocode/participants'
@@ -31,7 +32,7 @@ export const origin = 'https://mates.tail1234.ts.net:7340'
 
 /** The plugins an invitation needs: threads, the member rule, guest profiles and the browser link, then invites. */
 export const invitesKernel = (options: InvitesPluginOptions = {}) =>
-  makeKernel([
+  makeKernelWithBus([
     threadsPlugin,
     makeParticipantsPlugin(),
     makeMembersPlugin({ owners: ['root'] }),
@@ -41,10 +42,11 @@ export const invitesKernel = (options: InvitesPluginOptions = {}) =>
 
 /** The same installation without web-app: the row and the grant exist, minting and ending sessions cannot. */
 export const invitesKernelWithoutWebApp = () =>
-  makeKernel([threadsPlugin, makeParticipantsPlugin(), makeMembersPlugin({ owners: ['root'] }), makeInvitesPlugin({ ttlSeconds: 3_600 })])
+  makeKernelWithBus([threadsPlugin, makeParticipantsPlugin(), makeMembersPlugin({ owners: ['root'] }), makeInvitesPlugin({ ttlSeconds: 3_600 })])
 
 /** The same installation without members: nothing can grant or check an invitation. */
-export const invitesKernelWithoutMembers = () => makeKernel([threadsPlugin, makeParticipantsPlugin(), webAppPlugin(), makeInvitesPlugin({ ttlSeconds: 3_600 })])
+export const invitesKernelWithoutMembers = () =>
+  makeKernelWithBus([threadsPlugin, makeParticipantsPlugin(), webAppPlugin(), makeInvitesPlugin({ ttlSeconds: 3_600 })])
 
 export const createThread = (kernel: KernelShape, who: Invocation, title = 'Fix login') => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(who))
 

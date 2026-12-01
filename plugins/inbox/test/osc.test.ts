@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect } from 'effect'
@@ -119,7 +120,7 @@ describe('terminal notification escapes', () => {
 describe('notifications.terminal', () => {
   it.live('records each notification with its source and thread for the human behind the caller', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), makeInboxPlugin()])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin()])
       const thread = yield* createThread(kernel)
       const agentForAlice = { ...claude, participant: { ...claude.participant, onBehalfOf: alice.participant } }
       const recorded = yield* kernel
@@ -152,7 +153,7 @@ describe('notifications.terminal', () => {
 
   it.live('records nothing when terminalNotifications is off', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), makeInboxPlugin({ terminalNotifications: false })])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin({ terminalNotifications: false })])
       const recorded = yield* kernel
         .invoke(notificationsTerminal, { source: { kind: 'process', id: 'web' }, notifications: [{ title: 'Ready', body: 'listening' }] })
         .pipe(withInvocation(alice))

@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin } from '@maocode/kernel'
 import { healthPlugin, healthReport } from '@maocode/observability'
 import { healthNotificationKinds } from '@maocode/observability/notification'
 import { runKind, runsPlugin, runsStart } from '@maocode/runs'
@@ -33,7 +34,7 @@ describe('run storage warning in the inbox', () => {
   it.effect('the inbox of the local human gets the warning with the prune command, once per window', () =>
     Effect.gen(function* () {
       const reports = yield* Queue.unbounded<typeof healthReport.output.Type>()
-      const kernel = yield* makeKernel([
+      const kernel = yield* makeKernelWithBus([
         threadsPlugin,
         runsPlugin({ storageWarning: { maxRuns: 1 }, timerPollInterval: '1 day' }),
         healthPlugin({ participant: { id: 'alice', kind: 'human' } }),

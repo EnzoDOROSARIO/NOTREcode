@@ -19,6 +19,7 @@
     "@effect/platform-node": "catalog:",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",

@@ -1,4 +1,5 @@
-import { CurrentInvocation, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { threadsPlugin } from '@maocode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -19,7 +20,7 @@ export const dave = as('dave')
 
 export const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
 
-export const membersKernel = (options: MembersPluginOptions = {}) => makeKernel([threadsPlugin, makeMembersPlugin({ owners: ['root'], ...options })])
+export const membersKernel = (options: MembersPluginOptions = {}) => makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'], ...options })])
 
 export const createThread = (kernel: KernelShape, who: Invocation, title = 'Fix login') => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(who))
 

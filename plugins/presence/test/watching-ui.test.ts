@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type Invocation, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { makePresencePlugin, presenceList } from '@maocode/presence'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -99,7 +100,7 @@ describe('the watching chip on Effect UI', () => {
       const answered = yield* Queue.unbounded<string>()
       // The real plugin answers through its operations, as the page's calls do over the transport. Its own UI is off: the
       // chip is the module under test, served by the fixture.
-      const kernel = yield* makeKernel([exposureBase, makePresencePlugin({ panel: false })])
+      const kernel = yield* makeKernelWithBus([exposureBase, makePresencePlugin({ panel: false })])
       const chip = yield* chipOf((operation, input) =>
         kernel.invokeEncoded(operation, input).pipe(
           withInvocation(alice),

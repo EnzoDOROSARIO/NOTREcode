@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@maocode/conformance": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",

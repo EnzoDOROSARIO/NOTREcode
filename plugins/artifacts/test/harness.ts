@@ -1,6 +1,8 @@
+import type { EventBus } from '@maocode/events-bus'
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel, type Plugin } from '@maocode/kernel'
+import { type Plugin } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { modelsConfig, modelsPlugin, type ModelsSettings, envSecrets } from '@maocode/models'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
@@ -29,7 +31,7 @@ export type Scratch = Effect.Success<typeof scratch>
 const services = (database: string, settings: ModelsSettings) =>
   Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: database }), memoryUsageStore, modelsConfig(settings), envSecrets, FetchHttpClient.layer)
 
-type Services = Layer.Success<ReturnType<typeof services>>
+type Services = Layer.Success<ReturnType<typeof services>> | EventBus
 
 /** A kernel with threads, artifacts (filesystem store under `root` unless options say otherwise), models and `extra` providers. */
 export const artifactsKernel = (options: {
@@ -58,7 +60,7 @@ export const artifactsKernel = (options: {
             }),
           ]),
     ]
-    return yield* makeKernel(plugins).pipe(Effect.provideContext(context))
+    return yield* makeKernelWithBus(plugins).pipe(Effect.provideContext(context))
   })
 
 /** A real HTTP server on a loopback port; `respond` answers each request, `received` keeps the bodies. */

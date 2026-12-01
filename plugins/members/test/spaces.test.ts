@@ -1,10 +1,11 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 // The real drafts and spaces plugins, by path: a package dependency would link their code into members for one test.
 import { draftsUpdate } from '../../drafts/src/contracts.ts'
 import { makeDraftsPlugin } from '../../drafts/src/plugin.ts'
 import { makeSpacesPlugin } from '../../spaces/src/plugin.ts'
 import { spacesCreate, spacesGet, spacesList, spacesPageAppend, spacesPageCreate, spacesPageRead, spacesPin, spacesSearch } from '../../spaces/src/contracts.ts'
-import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { type Invocation, withInvocation } from '@maocode/kernel'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Exit } from 'effect'
@@ -24,7 +25,7 @@ const member = as('member')
  * Threads, the draft store, spaces and membership: the four plugins a spaces call actually loads. The spaces rights are
  * decided by members on the space's own scope, so every case here goes through the real guard chain.
  */
-const spacesKernel = () => makeKernel([threadsPlugin, makeDraftsPlugin(), makeSpacesPlugin(), makeMembersPlugin({ owners: ['root'] })])
+const spacesKernel = () => makeKernelWithBus([threadsPlugin, makeDraftsPlugin(), makeSpacesPlugin(), makeMembersPlugin({ owners: ['root'] })])
 
 /** The failure behind an `Exit`, for asserting the reason in its message. */
 const refused = <A, E>(exit: Exit.Exit<A, E>) => (Exit.isSuccess(exit) ? assert.fail('expected a refusal') : JSON.stringify(exit.cause))

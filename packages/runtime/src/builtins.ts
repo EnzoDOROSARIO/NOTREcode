@@ -1,4 +1,5 @@
 import { AlertRecipients, Budget } from '@maocode/budgets/contracts'
+import type { EventBus } from '@maocode/events-bus'
 import { definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
 // Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
 import { NotificationCategory, type NotificationChannel } from '@maocode/inbox/contracts'
@@ -99,6 +100,7 @@ export type RuntimeServices =
   | ServerConnections
   | WebAppMount
   | RelayPortals
+  | EventBus
 
 /** What a built-in says about itself beyond its id, description and config: requirements, capabilities, onboarding. */
 export type BuiltinManifest = Omit<PluginManifest, 'id' | 'entry' | 'config'>

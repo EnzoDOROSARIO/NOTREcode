@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { threadsDiff, threadsFork, threadsTree } from '../src/contracts.ts'
 import { LineageVisibility, threadsPlugin } from '../src/index.ts'
@@ -33,7 +34,7 @@ const textsOf = (messages: ReadonlyArray<{ readonly parts: ReadonlyArray<{ reado
 describe('threads lineage visibility', () => {
   it.live('a scoped graph never traverses or counts a denied branch', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const { root, focus, first, second, child } = yield* graph(kernel)
       const hidden = [first.id, second.id]
       const all = [root.id, focus.id, child.id, ...hidden]
@@ -95,7 +96,7 @@ describe('threads lineage visibility', () => {
 
   it.live('a scoped diff refuses both sides before reading either history', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const { root, focus, first, child } = yield* graph(kernel)
       const scope = denyAllBut([focus.id, child.id])
 

@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelHandleShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelHandleShape, withInvocation } from '@maocode/kernel'
 import { inboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
 import { human } from '@maocode/kernel-test/invocation'
@@ -21,7 +22,7 @@ describe('process terminal notifications', () => {
       const path = yield* Path.Path
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-attention-' })
       const attention = yield* makeAttention({ home })
-      const handle: KernelHandleShape = { current: Effect.succeed(yield* makeKernel([])), ready: Effect.succeed(yield* makeKernel([])) }
+      const handle: KernelHandleShape = { current: Effect.succeed(yield* makeKernelWithBus([])), ready: Effect.succeed(yield* makeKernelWithBus([])) }
       const kept = path.join(home, 'kept.log')
       const gone = path.join(home, 'gone.log')
       yield* fs.writeFileString(kept, '')
@@ -59,7 +60,7 @@ const body = (home: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), inboxPlugin])
+    const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), inboxPlugin])
     const person = human('alice', { correlationId: 'corr' })
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Dev server' }).pipe(withInvocation(person))
     const alice = { ...person, scope: { thread: thread.id } }

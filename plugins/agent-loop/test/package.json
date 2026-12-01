@@ -8,6 +8,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/config": "workspace:*",
     "@maocode/docklayout": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel-test": "workspace:*",

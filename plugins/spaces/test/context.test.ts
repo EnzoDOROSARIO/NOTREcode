@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { instructionsPlugin, instructionsResolve } from '@maocode/instructions'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { agent } from '@maocode/kernel-test/invocation'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -33,7 +34,8 @@ const resolveFor = (kernel: KernelShape, thread: string) =>
     Effect.map(resolved => resolved.documents.find(document => document.path === `maocode:spaces/${thread}`)),
   )
 
-const pinnedKernel = (options: Parameters<typeof plugins>[0] = {}) => makeKernel([instructionsPlugin({ home: '/tmp', globalRoots: [] }), ...plugins(options)])
+const pinnedKernel = (options: Parameters<typeof plugins>[0] = {}) =>
+  makeKernelWithBus([instructionsPlugin({ home: '/tmp', globalRoots: [] }), ...plugins(options)])
 
 /** The pins tests carry the instructions plugin, which reads through the `FileSystem` and `Path` its host provides. */
 const pinnedLayer = Layer.mergeAll(database, NodeServices.layer)
@@ -45,7 +47,7 @@ describe('spaces: search', () => {
 
   it.effect('ranks a title hit above body hits, keeps every term, and carries a snippet', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createPage(kernel, { space: 'launch', title: 'Risks', text: 'Unknowns.\n' })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'The risks are listed here, and the risks are ranked.\n' })
@@ -73,7 +75,7 @@ describe('spaces: search', () => {
 
   it.effect('narrows to one space, and reads a body it cached at the last revision', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createSpace(kernel, { title: 'Hiring', scope: { kind: 'team' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Risks first.\n' })
@@ -96,7 +98,7 @@ describe('spaces: search', () => {
 
   it.effect('an old page titled after the word outranks a hundred newer body hits', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       // The one page about the word, and the oldest: a prefilter that keeps the newest candidates and ranks later loses it.
       yield* createPage(kernel, { space: 'launch', title: 'Risks', text: 'Unknowns.\n' })
@@ -113,7 +115,7 @@ describe('spaces: search', () => {
 
   it.effect('reads a term literally: an underscore is a character, not a one-letter wildcard', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       // The page that carries the query's characters, and the oldest: a `_` read as a wildcard matches every code below,
       // and those lookalikes then fill the prefilter's candidates instead of it.
@@ -209,7 +211,7 @@ describe('spaces: pins and links', () => {
 
   it.effect('a link records which thread used a page, once per message, and the page read shows it', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Ship.\n' })
 

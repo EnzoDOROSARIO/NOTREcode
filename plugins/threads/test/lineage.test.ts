@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { threadsArchive, threadsDiff, threadsExport, threadsFork, threadsImport, threadsLink, threadsTree } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -11,7 +12,7 @@ const textsOf = (messages: ReadonlyArray<{ readonly parts: ReadonlyArray<{ reado
 describe('threads.tree', () => {
   it.live('draws forks, imports and linked threads as one pre-order tree from any node', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const root = yield* createThread(kernel, { title: 'Root' })
       yield* Effect.forEach(['one', 'two', 'three'], value => send(kernel, root.id, value))
       const fork = yield* kernel.invoke(threadsFork, { threadId: root.id, atSeq: 2 }).pipe(withInvocation(alice))
@@ -64,7 +65,7 @@ describe('threads.tree', () => {
 
   it.live('includes archived branches, stops at the limit and says so', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const root = yield* createThread(kernel, { title: 'Root' })
       const first = yield* kernel.invoke(threadsFork, { threadId: root.id })
       yield* kernel.invoke(threadsFork, { threadId: root.id })
@@ -80,7 +81,7 @@ describe('threads.tree', () => {
 
   it.live('threads.link replaces the recorded parent and refuses a cycle or an unknown thread', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const a = yield* createThread(kernel, { title: 'A' })
       const b = yield* createThread(kernel, { title: 'B' })
       const c = yield* createThread(kernel, { title: 'C' })
@@ -116,7 +117,7 @@ describe('threads.tree', () => {
 describe('threads.diff', () => {
   it.live('shows what each branch has after the fork point, with the relation', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const root = yield* createThread(kernel, { title: 'Root' })
       yield* Effect.forEach(['plan', 'try A'], value => send(kernel, root.id, value))
       const branch = yield* kernel.invoke(threadsFork, { threadId: root.id, atSeq: 1 })

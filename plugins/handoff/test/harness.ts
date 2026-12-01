@@ -25,7 +25,7 @@ export const lastUserText = (request: ModelRequest) => {
 }
 
 /** Provides a plugin's setup with services the runtime does not own (the CLI runtimes need a process spawner). */
-const withServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
+const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({
     id: plugin.id,
     version: plugin.version,

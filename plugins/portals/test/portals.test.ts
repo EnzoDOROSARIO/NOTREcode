@@ -1,3 +1,4 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import {
@@ -6,7 +7,6 @@ import {
   type InvokeError,
   type KernelShape,
   makeApprovalIssuer,
-  makeKernel,
   withApproval,
   withInvocation,
 } from '@maocode/kernel'
@@ -107,7 +107,7 @@ const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<vo
           options.members === true
             ? [threadsPlugin, makeMembersPlugin({ owners: [alice.participant.id] }), portalsPlugin({ owner: alice.participant, ...options.portals })]
             : [threadsPlugin, portalsPlugin({ owner: alice.participant, ...options.portals })]
-        const kernel = yield* makeKernel(plugins, options.issuer === undefined ? {} : { approvalIssuer: options.issuer })
+        const kernel = yield* makeKernelWithBus(plugins, options.issuer === undefined ? {} : { approvalIssuer: options.issuer })
         yield* body(kernel)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

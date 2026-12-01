@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { threadsPlugin } from '@maocode/threads'
 import { toolsCorePlugin } from '@maocode/tools-core'
 import { Effect, FileSystem, Path } from 'effect'
@@ -24,7 +25,7 @@ describe('checkpoint retention', () => {
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path
             const sql = yield* SqlClient.SqlClient
-            const kernel = yield* makeKernel([threadsPlugin, toolsCorePlugin(), checkpointsPlugin({ eachTurn: false, retention: { maxPerThread: 2 } })])
+            const kernel = yield* makeKernelWithBus([threadsPlugin, toolsCorePlugin(), checkpointsPlugin({ eachTurn: false, retention: { maxPerThread: 2 } })])
             const thread = yield* createThread(kernel, 'kept')
             yield* send(kernel, thread.id, 'hello')
             const created = yield* Effect.forEach(['v1', 'v2', 'v3', 'v4'], content =>

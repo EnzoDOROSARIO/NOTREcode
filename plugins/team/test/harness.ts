@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { KeyIdentities, LocalInstallation } from '@maocode/federation'
-import { type Invocation, makeKernel, type Plugin } from '@maocode/kernel'
+import { type Invocation, type Plugin } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
@@ -115,7 +116,7 @@ export const makeTeamKernel = (options: { readonly workspaces?: boolean; readonl
     const git = yield* executable('git')
     const workspaces =
       options.workspaces === true ? [workspaceJjPlugin({ command: jj, git: { command: git }, environment: gitEnvironment }), toolsCorePlugin()] : []
-    const kernel = yield* makeKernel([threadsPlugin, teamPlugin, ...workspaces, ...(options.extraPlugins ?? [])]).pipe(
+    const kernel = yield* makeKernelWithBus([threadsPlugin, teamPlugin, ...workspaces, ...(options.extraPlugins ?? [])]).pipe(
       Effect.provideService(LocalInstallation, { identity, url: 'http://127.0.0.1:9' }),
     )
     return { kernel, did: identity.did }

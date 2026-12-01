@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { messagesSend, threadsArchive, threadsRename, threadsSearch } from '../src/contracts.ts'
 import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
@@ -80,7 +81,7 @@ const assertSearch = (kernel: KernelShape) =>
 describe('threads.search', () => {
   it.live('finds titles and message text with snippets and match counts (FTS5)', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       yield* assertSearch(kernel)
       // Node's SQLite builds FTS5, so this run exercised the index rather than the fallback.
       const invalid = yield* Effect.flip(kernel.invokeEncoded('threads.search', { query: '   ' }))
@@ -92,14 +93,14 @@ describe('threads.search', () => {
 
   it.live('the LIKE fallback returns the same hits, snippets and counts', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeThreadsPlugin({ search: 'like' })])
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ search: 'like' })])
       yield* assertSearch(kernel)
     }).pipe(Effect.provide(database)),
   )
 
   it.live('a rename reindexes the title, and a message sent later becomes searchable', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel, { title: 'alpha' })
       assert.deepStrictEqual(
         (yield* kernel.invoke(threadsSearch, { query: 'alpha' })).hits.map(hit => hit.thread.id),
@@ -122,7 +123,7 @@ describe('threads.search', () => {
 
   it.live('a long message yields one clipped line around the first match', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel, { title: 'Long log' })
       yield* send(kernel, thread.id, `${'x'.repeat(400)} needle at the end ${'y'.repeat(400)}`)
       const [hit] = (yield* kernel.invoke(threadsSearch, { query: 'needle' })).hits

@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '../../../plugins/events-bus/src/testing.ts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel, type KernelShape, withInvocation } from '../../../packages/kernel/src/index.ts'
+import { contribute, definePlugin, type KernelShape, withInvocation } from '../../../packages/kernel/src/index.ts'
 import { human } from '../../../packages/kernel/test/invocation.ts'
 import { withDatabaseFile } from '../../../packages/kernel/test/database.ts'
 import { backlogCreate, backlogUpdate } from '../../../plugins/backlog/src/contracts.ts'
@@ -97,7 +98,7 @@ const boot = (input: { readonly filename: string; readonly orders: ReadonlyArray
   Effect.gen(function* () {
     const services = yield* Layer.build(SqlitePlatform.node({ filename: input.filename }))
     const tools = yield* Layer.build(Layer.merge(Workspace.layer(input.filename), ShellJobs.layer))
-    const kernel = yield* makeKernel([
+    const kernel = yield* makeKernelWithBus([
       runsPlugin({ timerPollInterval: '1 day' }),
       threadsPlugin,
       toolsCorePlugin(),

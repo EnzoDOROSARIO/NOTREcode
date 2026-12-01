@@ -1,8 +1,9 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
 import { makeInboxPlugin } from '@maocode/inbox'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { runsPlugin } from '@maocode/runs'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -47,7 +48,7 @@ const scenario = (
   title: string,
   fake: { readonly actions: boolean; readonly click: string; readonly exit?: number },
   body: (input: {
-    readonly kernel: Effect.Success<ReturnType<typeof makeKernel>>
+    readonly kernel: Effect.Success<ReturnType<typeof makeKernelWithBus>>
     readonly outcomes: Queue.Queue<OsNotificationOutcome>
     readonly calls: Effect.Effect<ReadonlyArray<string>>
   }) => Effect.Effect<void, unknown>,
@@ -69,7 +70,7 @@ const scenario = (
           env: Effect.succeed({ PATH: `${bin}:/usr/bin:/bin`, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' }),
         }
         yield* Effect.gen(function* () {
-          const kernel = yield* makeKernel([
+          const kernel = yield* makeKernelWithBus([
             threadsPlugin,
             runsPlugin(),
             makeInboxPlugin({

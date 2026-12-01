@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { NotificationAudienceUnsupported, NotificationKinds, notifyPublish, type RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { threadsPlugin } from '@maocode/threads'
@@ -52,7 +53,7 @@ const threadAudience: AudienceResolver = ({ request: asked }) =>
       )
 
 const boot = (resolveAudience: AudienceResolver) =>
-  makeKernel([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }], resolveAudience })])
+  makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }], resolveAudience })])
 
 describe('the center takes the routing contract’s audience resolver', () => {
   it.effect('a Thread audience reaches one row per named recipient, and the resolver never sees the body', () =>

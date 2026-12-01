@@ -1,3 +1,4 @@
+import type { EventBus } from '@maocode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { DropCryptoLayer, dropKeysRegister, makeDropPlugin } from '@maocode/drop'
@@ -150,7 +151,7 @@ const pairingRegistry = (machines: () => ReadonlyArray<{ readonly id: string; re
   })
 
 /** The drop plugin as an installation extra: its setup resolves `Secrets` once and captures it. */
-const dropWithSecrets = (): Plugin<SqlClient.SqlClient> => {
+const dropWithSecrets = (): Plugin<SqlClient.SqlClient | EventBus> => {
   const plugin = makeDropPlugin({})
   const secrets = layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))))
   return definePlugin({ id: plugin.id, version: plugin.version, operations: plugin.operations ?? [], setup: Effect.provide(plugin.setup, secrets) })

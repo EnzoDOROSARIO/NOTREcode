@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
@@ -34,7 +35,7 @@ const database = Layer.unwrap(
 const installation = Effect.gen(function* () {
   const frames: Array<{ readonly from: 'host' | 'client'; readonly text: string }> = []
   const relay = yield* serveRelay({ tap: frame => frames.push(frame) })
-  const kernel = yield* makeKernel([
+  const kernel = yield* makeKernelWithBus([
     threadsPlugin,
     relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure, revocationCheckSeconds: 1 }),
   ])
@@ -238,7 +239,7 @@ describe('relay end to end', () => {
         Effect.gen(function* () {
           const relayScope = yield* Scope.make()
           const first = yield* serveRelay({}).pipe(Scope.provide(relayScope))
-          const kernel = yield* makeKernel([threadsPlugin, relayPlugin({ url: first.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure })])
+          const kernel = yield* makeKernelWithBus([threadsPlugin, relayPlugin({ url: first.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure })])
           const events = yield* Queue.unbounded<RelayEvent>()
           yield* kernel.stream(relayServe, {}).pipe(
             Stream.runForEach(event => Queue.offer(events, event)),

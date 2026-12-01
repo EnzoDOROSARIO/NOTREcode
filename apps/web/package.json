@@ -93,6 +93,7 @@
   },
   "devDependencies": {
     "@effect/ui-devtools": "catalog:",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

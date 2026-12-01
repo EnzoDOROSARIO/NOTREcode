@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, type KernelShape } from '@maocode/kernel'
+import { type KernelShape } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { messagesSend, threadsGet } from '@maocode/threads/contracts'
@@ -55,7 +56,7 @@ interface Harness {
 
 /** The real `serveStdio` driven through an in-memory `Stdio`, over an in-memory kernel: no process, no model. */
 const harness = Effect.gen(function* () {
-  const kernel = yield* makeKernel([threadsPlugin, runsPlugin()])
+  const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin()])
   const input = yield* Queue.unbounded<Uint8Array, Cause.Done>()
   const output = yield* Queue.unbounded<string>()
   const stdio = Stdio.layerTest({

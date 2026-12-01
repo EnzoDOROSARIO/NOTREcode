@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
 import { projectChecksPlugin } from '@maocode/project-checks'
 import type { CheckDefinition } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
@@ -112,7 +113,7 @@ const boot = (
     const git = yield* binary('git')
     // Built for the whole test, not around this effect: a layer provided to the kernel closes its connection when it returns.
     const services = yield* Layer.build(SqlitePlatform.node({ filename }))
-    return yield* makeKernel([
+    return yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
       workspaceJjPlugin({ command, git: { command: git }, environment }),

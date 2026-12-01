@@ -22,7 +22,7 @@ import { threadsHandoff } from '../src/index.ts'
 import { messagesOf, settled, textsOf } from './harness.ts'
 
 /** Provides a plugin's setup with services the runtime does not own: the CLI runtime needs a process spawner. */
-const withServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
+const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({
     id: plugin.id,
     version: plugin.version,

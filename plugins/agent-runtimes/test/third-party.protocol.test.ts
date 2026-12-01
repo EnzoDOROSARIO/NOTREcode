@@ -1,3 +1,4 @@
+import { EventBus, EventBuses } from '@maocode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
@@ -9,7 +10,7 @@ import { builtinProtocols, externalAgentPlugin, withProtocols } from '../src/ind
 import { live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, type Scratch } from './harness.ts'
 
 /** Provides a plugin's spawner from the test entry point, as an entry point does at boot. */
-const withSpawner = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
+const withSpawner = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({
     id: plugin.id,
     version: plugin.version,
@@ -26,7 +27,7 @@ const versionTargetsPlugin = definePlugin({
 })
 
 /** One process lifetime whose only external runtime is the one `plugins` names, reporting what it loaded. */
-const versionTargets = (plugins: ReadonlyArray<Plugin<never>>) =>
+const versionTargets = (plugins: ReadonlyArray<Plugin<EventBus>>) =>
   Effect.flatMap(scratch, options =>
     session(
       {
@@ -118,7 +119,7 @@ describe('a protocol this repository does not ship', () => {
     Effect.gen(function* () {
       const refused = yield* Effect.flip(
         Effect.scoped(
-          Effect.flatMap(Layer.build(Layer.merge(NodeServices.layer, withProtocols([fakeProtocol]))), context =>
+          Effect.flatMap(Layer.build(Layer.mergeAll(NodeServices.layer, withProtocols([fakeProtocol]), EventBuses.layerInProcess())), context =>
             Effect.provide(externalAgentPlugin({ id: 'nope-cli', description: 'Names a protocol nothing registered.', protocol: 'nope' }).setup, context),
           ),
         ),

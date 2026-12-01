@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@maocode/config": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/policies": "workspace:*",

@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { DropCryptoLayer, dropKeysRegister, makeDropPlugin } from '@maocode/drop'
-import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { devicesList } from '@maocode/relay/contracts'
 import { backendSecretsLookup } from '@maocode/runtime-contracts/secret-backends'
 import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
@@ -124,7 +125,7 @@ const senderInstallation = (options: {
 }) =>
   Effect.gen(function* () {
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: options.database }), envSecrets(options.env)))
-    const build = makeKernel([
+    const build = makeKernelWithBus([
       aiAccountsPlugin({ profilesRoot: options.profilesRoot, cli: noClis }),
       makeDropPlugin({}),
       pairingRegistry(options.machines),
@@ -150,7 +151,7 @@ const receiverInstallation = (options: {
     const lookup = backendSecretsLookup({ kernel: Effect.map(Deferred.await(handle), Option.some) })
     const secrets = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(options.env))))
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: options.database }), secrets))
-    const kernel = yield* makeKernel([
+    const kernel = yield* makeKernelWithBus([
       aiAccountsPlugin({ profilesRoot: options.profilesRoot, cli: noClis }),
       secretStoresPlugin({ home: options.home, platform: 'darwin', backends: [yield* fileBackend({ home: options.home })] }),
     ]).pipe(Effect.provideContext(services))

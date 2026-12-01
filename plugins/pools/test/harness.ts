@@ -1,4 +1,5 @@
-import { contribute, definePlugin, type Invocation, type Kernel, makeKernel, type Participant, type Plugin, withInvocation } from '@maocode/kernel'
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { contribute, definePlugin, type Invocation, type Kernel, type Participant, type Plugin, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { envSecrets, modelsPlugin, type Secrets, scriptedModels } from '@maocode/models'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
@@ -60,7 +61,7 @@ export const localInstallation = (
         NodeCrypto.layerDigest,
       ),
     )
-    return yield* makeKernel([exposureBase, memoryUsage, modelsPlugin(), scripted('local'), poolsPlugin(), ...(input.plugins ?? [])]).pipe(
+    return yield* makeKernelWithBus([exposureBase, memoryUsage, modelsPlugin(), scripted('local'), poolsPlugin(), ...(input.plugins ?? [])]).pipe(
       Effect.provideContext(services),
     )
   })

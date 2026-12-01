@@ -27,6 +27,7 @@
     "wrangler": "catalog:"
   },
   "devDependencies": {
+    "@maocode/events-bus": "workspace:*",
     "@maocode/prompt-stash": "workspace:*"
   }
 }

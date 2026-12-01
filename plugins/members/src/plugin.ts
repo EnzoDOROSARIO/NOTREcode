@@ -1,7 +1,7 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { membersSettingsSection } from './ui-metadata.ts'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
-import { EventBuses } from '@maocode/events-bus'
+import { EventBus } from '@maocode/events-bus'
 import { Clock, Effect, Option, Ref, Schema, Scope, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type AccessState, type CachedSnapshot, makeAccess } from './access.ts'
@@ -68,7 +68,7 @@ const stateFor = (sql: SqlClient.SqlClient) =>
     const existing = states.get(sql)
     if (existing) return existing
     const created: AccessState = {
-      bus: yield* EventBuses.resolve(sql),
+      bus: yield* EventBus,
       cache: yield* Ref.make<CachedSnapshot | undefined>(undefined),
       threads: new Map(),
       runs: new Map(),

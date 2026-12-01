@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { budgetsPlugin, type BudgetsOptions } from '@maocode/budgets'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@maocode/models'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -124,7 +125,7 @@ const session = (
         const prompts: Array<Prompt.Prompt> = []
         const model = options.advisor === undefined ? 'scripted/advisor' : options.advisor.model
         const advisor: AdvisorOptions = model === undefined ? { autoConsult: options.autoConsult } : { autoConsult: options.autoConsult, model }
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
           collector,
           runsPeer({ runId: 'run-1', failures: options.failures }),
           threadsPlugin,

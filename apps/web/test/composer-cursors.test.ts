@@ -1,9 +1,10 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { UiSchema } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import { draftsPlugin } from '@maocode/drafts'
-import { CurrentInvocation, makeKernel, withInvocation, type Invocation, type KernelShape } from '@maocode/kernel'
+import { CurrentInvocation, withInvocation, type Invocation, type KernelShape } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { foldCursors, shouldShare, type SharedPresence } from '../src/web/views/composer-cursors.ts'
@@ -165,7 +166,7 @@ describe('the shared composer decides when to bind', () => {
       'two browsers type into one thread, converge, see each other’s caret, and Send clears both fields',
       () =>
         Effect.gen(function* () {
-          const kernel = yield* makeKernel([draftsPlugin])
+          const kernel = yield* makeKernelWithBus([draftsPlugin])
           const alice = composerDom()
           const bob = composerDom()
           const aliceClient = browserOf({ kernel, id: 'alice' })
@@ -257,7 +258,7 @@ describe('the shared composer decides when to bind', () => {
       'a page that draws the binder’s reports late never takes an older one for an edit',
       () =>
         Effect.gen(function* () {
-          const kernel = yield* makeKernel([draftsPlugin])
+          const kernel = yield* makeKernelWithBus([draftsPlugin])
           const alice = composerDom()
           const bob = composerDom()
           const twoPeople = presence([

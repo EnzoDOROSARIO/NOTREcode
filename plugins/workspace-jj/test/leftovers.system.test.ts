@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, withInvocation } from '@maocode/kernel'
 import { leftoversPlugin } from '@maocode/leftovers'
 import { leftoversList, leftoversRemove } from '@maocode/leftovers/contracts'
 import { threadsArchive, threadsCreate, threadsPurge } from '@maocode/threads/contracts'
@@ -31,7 +32,7 @@ const kernelWith = (options: { readonly jj?: string } = {}) =>
   Effect.gen(function* () {
     const jj = options.jj ?? (yield* executable('jj'))
     const git = yield* executable('git')
-    return yield* makeKernel([
+    return yield* makeKernelWithBus([
       threadsPlugin,
       workspaceJjPlugin({ command: jj, git: { command: git }, environment }),
       toolsCorePlugin(),

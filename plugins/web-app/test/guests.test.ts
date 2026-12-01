@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, makeKernel, OperationDenied, withInvocation } from '@maocode/kernel'
+import { Kernel, type KernelShape, OperationDenied, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Authenticate, type RunningServer, serve, Unauthenticated } from '@maocode/transport'
@@ -75,7 +76,7 @@ const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void,
       const filename = yield* databaseFile
       yield* TestClock.setTime(start)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([webAppPlugin()])
+        const kernel = yield* makeKernelWithBus([webAppPlugin()])
         const sql = yield* SqlClient.SqlClient
         const capped = yield* WebSessions.fromSql({
           sql,
@@ -305,7 +306,7 @@ const servedScenario = (title: string, body: (harness: ServedHarness) => Effect.
         const filename = yield* databaseFile
         yield* TestClock.setTime(start)
         yield* Effect.gen(function* () {
-          const kernel = yield* makeKernel([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), webAppPlugin()])
+          const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), webAppPlugin()])
           const sql = yield* SqlClient.SqlClient
           const sessions = yield* WebSessions.fromSql({
             sql,

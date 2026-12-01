@@ -1,6 +1,6 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Clock, Effect, Option, Path, Ref, Schema, Stream } from 'effect'
@@ -364,7 +364,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
       const settings = settingsOf(yield* Schema.decodeUnknownEffect(PresenceOptions)(options))
       const sql = yield* SqlClient.SqlClient
       const store = yield* makeLeaseStore(sql)
-      const bus = yield* EventBuses.resolve(sql)
+      const bus = yield* EventBus
       const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
 
       const ui = settings.panel

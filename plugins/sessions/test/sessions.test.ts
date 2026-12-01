@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
@@ -34,7 +35,7 @@ const archive = <A, E>(
     const home = path.join(root, 'home')
     const files = yield* writeFixtureHome(home)
     return yield* Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, sessionsPlugin({ home, batchSize: 2 })])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, sessionsPlugin({ home, batchSize: 2 })])
       return yield* use({ kernel, home, files }).pipe(withInvocation(alice))
     }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'mao.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

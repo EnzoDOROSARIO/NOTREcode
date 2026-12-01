@@ -23,6 +23,7 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@maocode/events-bus": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/members": "workspace:*",
     "@maocode/participants": "workspace:*",

@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsList } from '@maocode/threads/contracts'
@@ -32,7 +33,7 @@ const database = Layer.unwrap(
 /** A Node relay on loopback, an installation behind it, and every event `mao serve` would print. */
 const installation = Effect.gen(function* () {
   const relay = yield* serveRelay({})
-  const kernel = yield* makeKernel([
+  const kernel = yield* makeKernelWithBus([
     threadsPlugin,
     relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure, revocationCheckSeconds: 1 }),
   ])

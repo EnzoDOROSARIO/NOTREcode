@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { type Backlog, connect, type StreamLag } from '@maocode/transport/client'
@@ -104,7 +105,7 @@ const installation = Effect.gen(function* () {
       }),
     ]),
   })
-  const kernel = yield* makeKernel([threadsPlugin, sources, relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure })])
+  const kernel = yield* makeKernelWithBus([threadsPlugin, sources, relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure })])
   const connected = yield* Deferred.make<void>()
   yield* kernel.stream(relayServe, {}).pipe(
     Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),

@@ -7,6 +7,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",

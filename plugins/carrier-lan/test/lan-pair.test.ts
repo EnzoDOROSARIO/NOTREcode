@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities } from '@maocode/federation/identity'
-import { makeKernel } from '@maocode/kernel'
+
 import { pairingPlugin } from '@maocode/pairing'
 import { pairingAccept, pairingDecide, pairingOffer, pairingRequests } from '@maocode/pairing/contracts'
 import { PairingDoors, relayPlugin } from '@maocode/relay'
@@ -45,7 +46,7 @@ const installation = (options: { readonly relayUrl: string; readonly headStarts:
     const carriers = yield* makeRelayCarriers
     const registry = yield* makeRelayPortals
     const storage = yield* Layer.build(Layer.fresh(database))
-    const kernel = yield* makeKernel([
+    const kernel = yield* makeKernelWithBus([
       threadsPlugin,
       relayPlugin({
         url: options.relayUrl,

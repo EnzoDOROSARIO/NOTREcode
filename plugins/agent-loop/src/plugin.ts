@@ -14,7 +14,7 @@ import {
 import { runKind } from '@maocode/runs/authoring'
 import { runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs/contracts'
 import { messagesSend, type ThreadArchived, threadsArchiveHolds, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@maocode/threads/contracts'
-import { EventBuses, EventTopic } from '@maocode/events-bus'
+import { EventBus, EventTopic } from '@maocode/events-bus'
 import { Cause, Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsRecommend } from '@maocode/models/contracts'
@@ -130,7 +130,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         const named: Effect.Effect<string, AgentModelMissing> = settings.modelFor(agent, requested)
         return Effect.catchTag(named, 'AgentModelMissing', recommendedModel)
       }
-      const bus = yield* EventBuses.resolve()
+      const bus = yield* EventBus
       const forkScope = yield* Effect.scope
       const aborts = new Map<string, Deferred.Deferred<void>>()
       /** Turns this process started and whose follow-up check has not finished, by thread. */

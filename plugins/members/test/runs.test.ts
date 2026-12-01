@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { definePlugin, withInvocation } from '@maocode/kernel'
 import { awaitApproval, runKind, runsApprove, runsGet, runsList, runsPlugin, runsStart } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, Schema } from 'effect'
@@ -24,7 +25,7 @@ const approvalKind = definePlugin({
 describe('members on runs', () => {
   it.live('a viewer follows a run but cannot approve it; a non-member cannot see it', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), approvalKind, makeMembersPlugin({ owners: ['root'] })])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), approvalKind, makeMembersPlugin({ owners: ['root'] })])
       yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
       yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
       yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'viewer' }).pipe(withInvocation(root))

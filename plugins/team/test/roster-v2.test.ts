@@ -1,9 +1,10 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities, LocalInstallation } from '@maocode/federation'
 import { ResourceIds } from '@maocode/federation/contracts'
 import { startInstallation } from '@maocode/federation/node'
-import { type Participant, makeKernel, withInvocation } from '@maocode/kernel'
+import { type Participant, withInvocation } from '@maocode/kernel'
 import { makeMembersPlugin } from '@maocode/members'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, Exit, FileSystem, Path, Schema, Stream } from 'effect'
@@ -55,7 +56,7 @@ const repository = (options: { readonly directory: string; readonly name: string
 const installation = Effect.gen(function* () {
   const identities = yield* KeyIdentities
   const identity = yield* identities.generate
-  const kernel = yield* makeKernel([threadsPlugin, teamPlugin]).pipe(Effect.provideService(LocalInstallation, { identity, url: 'http://127.0.0.1:9' }))
+  const kernel = yield* makeKernelWithBus([threadsPlugin, teamPlugin]).pipe(Effect.provideService(LocalInstallation, { identity, url: 'http://127.0.0.1:9' }))
   const store = makeTeamStore({ sql: yield* SqlClient.SqlClient })
   return { identities, identity, kernel, store }
 })

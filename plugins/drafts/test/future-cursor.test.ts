@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { defaultMaxCachedDocuments, defaultMaxDrafts, makeDraftsPlugin, makeFollower, makeStore, maxDraftCharacters } from '../src/index.ts'
@@ -18,7 +19,7 @@ describe('the log position a follower resumes from', () => {
   it.effect('a cursor past the head still delivers the next edit once', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      const kernel = yield* makeKernel([makeDraftsPlugin({ maxLogUpdates: 64 })])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ maxLogUpdates: 64 })])
       const created = yield* createDraft(kernel, { text: 'v0' })
       const editor = clientFrom(created.state)
 
@@ -45,7 +46,7 @@ describe('the log position a follower resumes from', () => {
   it.effect('a cursor behind the snapshot re-emits no history', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      const kernel = yield* makeKernel([makeDraftsPlugin({ maxLogUpdates: 64 })])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ maxLogUpdates: 64 })])
       const created = yield* createDraft(kernel, { text: 'v0' })
       const editor = clientFrom(created.state)
 

@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { DraftDocuments } from '@maocode/drafts'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect, FileSystem, Path } from 'effect'
 import { SpaceDocuments } from '../src/index.ts'
 import { createPage, createSpace, database, getSpace, listSpaces, plugins, readPage, writePage } from './harness.ts'
@@ -16,7 +17,7 @@ describe('spaces: the CRDT loads lazily', () => {
     Effect.gen(function* () {
       // Test files share one module graph, so another file may already have evaluated Yjs: forget it here.
       DraftDocuments.forgetLoaded()
-      const kernel = yield* makeKernel(plugins())
+      const kernel = yield* makeKernelWithBus(plugins())
       assert.isFalse(SpaceDocuments.loaded(), 'the plugin setup creates no document')
 
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })

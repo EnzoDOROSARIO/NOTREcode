@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@maocode/kernel'
 import { leftoversPlugin } from '@maocode/leftovers'
 import { leftoversOwnerGone } from '@maocode/leftovers/contracts'
 import { Effect, FileSystem, Path } from 'effect'
@@ -13,7 +14,7 @@ import { alice, createThread, database, send, watchThreads } from './harness.ts'
 describe('threads', () => {
   it.effect('create, get, list and rename; the creator is the calling participant', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const login = yield* createThread(kernel, { title: 'Fix login', project: 'web' })
       yield* createThread(kernel, { title: 'Write docs', project: 'docs' })
       // The list sorts by updated time: move the clock so the rename is strictly newer than both creates.
@@ -39,7 +40,7 @@ describe('threads', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       // An editor hands over its own cwd, which `/tmp` (a symlink to `/private/tmp` on macOS) and `/var` start: the check
       // stats the real form, so the named path still exists while a raw comparison would refuse it.
       const real = yield* fs.makeTempDirectoryScoped()
@@ -57,7 +58,7 @@ describe('threads', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const project = path.join(yield* fs.makeTempDirectoryScoped(), 'not-a-host-checkout')
-      const kernel = yield* makeKernel([makePortableThreadsPlugin()])
+      const kernel = yield* makeKernelWithBus([makePortableThreadsPlugin()])
       const thread = yield* createThread(kernel, { title: 'Hosted project', project })
       assert.strictEqual(thread.project, project)
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
@@ -69,7 +70,7 @@ describe('threads', () => {
       const path = yield* Path.Path
       // A home of its own: this test never records a ledger row, but the plugin resolves its home when it loads.
       const home = path.join(yield* fs.makeTempDirectoryScoped(), 'home')
-      const kernel = yield* makeKernel([leftoversPlugin({ kinds: ['owned'], home }), makePortableThreadsPlugin()])
+      const kernel = yield* makeKernelWithBus([leftoversPlugin({ kinds: ['owned'], home }), makePortableThreadsPlugin()])
       const live = yield* createThread(kernel, { title: 'Still open' })
       const archived = yield* createThread(kernel, { title: 'Archived' })
       yield* kernel.invoke(threadsArchive, { thread: archived.id })
@@ -84,7 +85,7 @@ describe('threads', () => {
 
   it.live('invalid titles and unknown threads fail with typed errors that say how to recover', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.create', { title: '' })))._tag, 'InvalidInput')
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.create', { title: ' padded ' })))._tag, 'InvalidInput')
       const missing = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'nope' }))
@@ -96,7 +97,7 @@ describe('threads', () => {
 
   it.live('archive is reversible: hidden and read-only while archived, nothing lost after unarchive', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       yield* send(kernel, thread.id, 'before')
       const archived = yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
@@ -128,7 +129,7 @@ describe('threads', () => {
 
   it.live('threads.watch: a snapshot, then upserts and removals in order', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const first = yield* createThread(kernel, { title: 'First', project: 'web' })
       const watch = yield* watchThreads(kernel, { project: 'web' })
       assert.deepStrictEqual(watch.first, { _tag: 'Snapshot', threads: [first] })
@@ -149,13 +150,13 @@ describe('threads', () => {
     Effect.gen(function* () {
       const thread = yield* Effect.scoped(
         Effect.gen(function* () {
-          const kernel = yield* makeKernel([threadsPlugin])
+          const kernel = yield* makeKernelWithBus([threadsPlugin])
           const created = yield* createThread(kernel)
           yield* send(kernel, created.id, 'one')
           return created
         }),
       )
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       assert.strictEqual((yield* kernel.generation).diagnostics.length, 0)
       assert.strictEqual((yield* send(kernel, thread.id, 'two')).seq, 2)
     }).pipe(Effect.provide(database)),
@@ -165,7 +166,7 @@ describe('threads', () => {
 describe('a thread id read accepts the prefix a list prints', () => {
   it.live('threads.get finds the thread from the first 8 characters of its id', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel, { title: 'Prefix me' })
       const found = yield* kernel.invoke(threadsGet, { thread: thread.id.slice(0, 8) })
       assert.strictEqual(found.id, thread.id)
@@ -175,7 +176,7 @@ describe('a thread id read accepts the prefix a list prints', () => {
 
   it.live('threads.get on an unknown prefix names the id it was given and the command that lists every one', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const missing = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'deadbeef' }))
       assert.include(missing._tag === 'ThreadNotFound' ? missing.hint : '', 'mao threads list --all')
     }).pipe(Effect.provide(database)),
@@ -183,7 +184,7 @@ describe('a thread id read accepts the prefix a list prints', () => {
 
   it.live('a prefix shorter than the minimum says how many characters to pass', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       yield* createThread(kernel, { title: 'Prefix me' })
       const tooShort = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'abc' }))
       const hint = tooShort._tag === 'ThreadNotFound' ? tooShort.hint : ''

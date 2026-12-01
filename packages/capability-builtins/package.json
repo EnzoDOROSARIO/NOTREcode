@@ -15,6 +15,7 @@
     "@maocode/checkpoints": "workspace:*",
     "@maocode/code-intel": "workspace:*",
     "@maocode/codemode": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/instructions": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/memory": "workspace:*",

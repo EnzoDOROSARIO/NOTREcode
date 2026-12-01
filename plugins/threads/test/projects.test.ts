@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, makeKernel, withInvocation } from '@maocode/kernel'
+import { CallerGrant, withInvocation } from '@maocode/kernel'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import { threadsArchive } from '../src/contracts.ts'
 import { projectsAdd, projectsBrowse, projectsList, projectsRemove } from '../src/projects-contracts.ts'
@@ -27,7 +28,7 @@ describe('projects', () => {
   it.live('browse lists folders under a typed path, filters by the typed name and marks repositories', () =>
     Effect.gen(function* () {
       const { home, path } = yield* scratchHome
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const browse = (typed?: string) => kernel.invoke(projectsBrowse, typed === undefined ? {} : { path: typed }).pipe(Effect.provide(withHome(home)))
 
       const atHome = yield* browse()
@@ -64,7 +65,7 @@ describe('projects', () => {
   it.live('add, list and remove: a thread folder is known too, newest use first, and a removed one stays removed', () =>
     Effect.gen(function* () {
       const { home, path } = yield* scratchHome
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const maocode = path.join(home, 'dev', 'maocode')
       const notes = path.join(home, 'dev', 'notes')
       const list = kernel.invoke(projectsList, {}).pipe(Effect.map(result => result.projects.map(project => [project.name, project.threads])))
@@ -95,7 +96,7 @@ describe('projects', () => {
   it.live('a remote caller browses and adds only inside the known projects', () =>
     Effect.gen(function* () {
       const { home, path } = yield* scratchHome
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const remote = Effect.provideService(CallerGrant, new Set(['projects.browse', 'projects.add']))
       const asAlice = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(withInvocation(alice), remote)
       const refused = yield* Effect.flip(kernel.invoke(projectsBrowse, { path: '~/' }).pipe(Effect.provide(withHome(home)), asAlice))
@@ -117,7 +118,7 @@ describe('projects', () => {
 
   it.live('a portable runtime keeps paths as labels: nothing to browse, and it says what to do', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makePortableThreadsPlugin()])
+      const kernel = yield* makeKernelWithBus([makePortableThreadsPlugin()])
       const failure = yield* Effect.flip(kernel.invoke(projectsBrowse, {}))
       assert.strictEqual(failure._tag, 'ProjectUnavailable')
       assert.include(failure.hint, 'mao serve')

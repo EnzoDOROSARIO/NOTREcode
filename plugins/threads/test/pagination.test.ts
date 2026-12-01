@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { threadsArchive, threadsList, threadsRename } from '../src/contracts.ts'
@@ -27,7 +28,7 @@ const walk = (kernel: KernelShape, input: { readonly limit: number; readonly inc
 describe('threads.list pagination', () => {
   it.effect('keyset pages follow updated time desc with an id tie-break, without gaps or duplicates', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       // Same clock time for every create: only the id tie-break can order them.
       yield* Effect.forEach(['a', 'b', 'c', 'd', 'e'], title => createThread(kernel, { title }))
       const all = (yield* kernel.invoke(threadsList, { limit: 200 })).threads
@@ -55,7 +56,7 @@ describe('threads.list pagination', () => {
 
   it.effect('the default page is 50; an exactly full last page has a null next cursor', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       yield* Effect.forEach(
         Array.from({ length: 51 }, (_, index) => `thread ${index}`),
         title => createThread(kernel, { title }),
@@ -75,7 +76,7 @@ describe('threads.list pagination', () => {
 
   it.effect('a rename moves its thread to the front of the next page walk', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const [first, second, third] = yield* Effect.forEach(['one', 'two', 'three'], title => createThread(kernel, { title }))
       yield* TestClock.adjust('10 millis')
       yield* kernel.invoke(threadsRename, { thread: first?.id ?? '', title: 'one, renamed' })
@@ -87,7 +88,7 @@ describe('threads.list pagination', () => {
 
   it.effect('archive filtering applies to every page, and includeArchived brings the row back', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const [hidden, kept, later] = yield* Effect.forEach(['hidden', 'kept', 'later'], title => createThread(kernel, { title }))
       yield* kernel.invoke(threadsArchive, { thread: hidden?.id ?? '' })
       const visible = (yield* walk(kernel, { limit: 1 })).flat()
@@ -99,7 +100,7 @@ describe('threads.list pagination', () => {
 
   it.effect('invalid limits and cursors are typed errors that say how to recover', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       yield* createThread(kernel)
       for (const limit of [0, 201, 2.5]) {
         const invalid = yield* Effect.flip(kernel.invokeEncoded('threads.list', { limit }))

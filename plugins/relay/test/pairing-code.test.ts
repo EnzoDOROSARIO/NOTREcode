@@ -1,7 +1,8 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities } from '@maocode/federation/identity'
-import { makeKernel } from '@maocode/kernel'
+
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsList } from '@maocode/threads/contracts'
@@ -48,7 +49,7 @@ const provided = <A, E, R extends Layer.Success<typeof environment> | Scope.Scop
 /** The decision poll is a real interval; 20 ms keeps these tests inside the default budget. */
 const installation = Effect.gen(function* () {
   const relay = yield* serveRelay({})
-  const kernel = yield* makeKernel([
+  const kernel = yield* makeKernelWithBus([
     threadsPlugin,
     relayPlugin({
       url: relay.wsUrl,

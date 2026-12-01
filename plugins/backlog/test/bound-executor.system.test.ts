@@ -143,7 +143,7 @@ const ownerOnly = (granted: Participant) =>
   })
 
 /** Provides a plugin's setup services from the test entry point, as the real CLI does at boot. */
-const withSpawner = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
+const withSpawner = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({
     id: plugin.id,
     version: plugin.version,

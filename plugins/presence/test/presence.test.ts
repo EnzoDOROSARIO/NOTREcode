@@ -1,8 +1,9 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { makeMembersPlugin } from '@maocode/members'
@@ -86,7 +87,7 @@ describe('presence leases', () => {
   it.effect('a heartbeat lists its watcher, a second watcher sees two, two tabs of one person count once, leave removes it', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(10_000)
-      const kernel = yield* makeKernel([makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
       const first = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'tab-a', name: 'Alice' }).pipe(withInvocation(alice))
       assert.deepInclude(first, { thread: 't1', watching: 1, joined: true, heartbeatMillis: 10_000, ttlMillis: 30_000 })
       assert.deepStrictEqual(first.self, { participant: 'alice', session: 'tab-a' })
@@ -134,7 +135,7 @@ describe('presence leases', () => {
   it.effect('renews in the same millisecond and just before expiry, then joins again at expiry', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(10_000)
-      const kernel = yield* makeKernel([makePresencePlugin({ ttlMillis: 3_000 })])
+      const kernel = yield* makeKernelWithBus([makePresencePlugin({ ttlMillis: 3_000 })])
       const heartbeat = kernel.invoke(presenceWatch, { thread: 't1' }).pipe(withInvocation(alice))
 
       assert.isTrue((yield* heartbeat).joined)
@@ -155,7 +156,7 @@ describe('presence leases', () => {
   it.effect('a lease turns stale after a missed heartbeat, disappears on read once expired, and the read deletes it', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(0)
-      const kernel = yield* makeKernel([makePresencePlugin({ ttlMillis: 3_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
+      const kernel = yield* makeKernelWithBus([makePresencePlugin({ ttlMillis: 3_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
       yield* kernel.invoke(presenceWatch, { thread: 't1' }).pipe(withInvocation(alice))
       yield* TestClock.adjust(2_000)
       yield* kernel.invoke(presenceWatch, { thread: 't1' }).pipe(withInvocation(bob))
@@ -183,7 +184,7 @@ describe('presence leases', () => {
   it.effect('a heartbeat sweeps other threads at most once per sweep interval', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(0)
-      const kernel = yield* makeKernel([makePresencePlugin({ ttlMillis: 1_000, sweepEveryMillis: 5_000 })])
+      const kernel = yield* makeKernelWithBus([makePresencePlugin({ ttlMillis: 1_000, sweepEveryMillis: 5_000 })])
       yield* kernel.invoke(presenceWatch, { thread: 'abandoned' }).pipe(withInvocation(alice))
       yield* TestClock.adjust(2_000)
       yield* kernel.invoke(presenceWatch, { thread: 'busy' }).pipe(withInvocation(bob))
@@ -197,7 +198,7 @@ describe('presence leases', () => {
   it.effect('an active agent run is listed as an agent watcher with its run id, once even when the agent also heartbeats', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(5_000)
-      const kernel = yield* makeKernel([oneActiveRun, makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([oneActiveRun, makePresencePlugin()])
       const listed = yield* kernel.invoke(presenceList, { thread: 't1' })
       assert.deepStrictEqual(listed.watchers, [
         {
@@ -221,7 +222,7 @@ describe('presence leases', () => {
         [['agent:coder', 'agent', 'agent', 'r1', 'lease']],
       )
       assert.strictEqual(yield* leaseRows, 1, 'listing the run wrote nothing; only the agent’s own heartbeat did')
-      const without = yield* makeKernel([oneActiveRun, makePresencePlugin({ includeRuns: false })])
+      const without = yield* makeKernelWithBus([oneActiveRun, makePresencePlugin({ includeRuns: false })])
       assert.deepStrictEqual(
         (yield* without.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(alice))).watchers.map(watcher => watcher.source),
         ['lease'],
@@ -231,7 +232,7 @@ describe('presence leases', () => {
 
   it.effect('costs nothing while nobody watches: boot, thread work and agents write no presence row or table', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, oneActiveRun, makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, oneActiveRun, makePresencePlugin()])
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Quiet' })
       yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'hello' }] })
       const sql = yield* SqlClient.SqlClient
@@ -244,7 +245,7 @@ describe('presence leases', () => {
 
   it.effect('rejects a call without a thread outside a thread, with a recovery hint', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
       const error = yield* Effect.flip(kernel.invoke(presenceList, {}))
       assert.strictEqual(error._tag, 'PresenceInputInvalid')
       assert.include(error._tag === 'PresenceInputInvalid' ? error.hint : '', 'mao presence list')
@@ -267,7 +268,7 @@ const watchThread = (kernel: KernelShape, thread: string, who: Invocation) =>
 describe('presence.list folds the threads plugin’s live views', () => {
   it.live('merges open messages.watch subscribers by source, lists a subscriber that heartbeats once, and says attended or unattended', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makePresencePlugin()])
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Live' })
       const agent = agentCaller('claude', { correlationId: 'agent' })
       yield* Effect.scoped(
@@ -327,7 +328,7 @@ describe('presence.list folds the threads plugin’s live views', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([counting, makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([counting, makePresencePlugin()])
       const view = yield* kernel.invoke(presenceList, { thread: 't1' })
       assert.strictEqual(view.state, 'unattended')
       assert.strictEqual(asked, 0, 'no threads.get registered: no subscriber query')
@@ -338,7 +339,7 @@ describe('presence.list folds the threads plugin’s live views', () => {
 describe('presence on private threads (members loaded)', () => {
   it.effect('someone who cannot read a private thread neither sees nor joins its presence; a reader does', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), makePresencePlugin()])
       yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(root))
       yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
       yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'member' }).pipe(withInvocation(root))
@@ -369,7 +370,7 @@ describe('presence.changed', () => {
   it.effect('sends the view first, then a new view on join and leave, and nothing on a renewal', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(10_000)
-      const kernel = yield* makeKernel([makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
       const views = yield* Queue.unbounded<number>()
       yield* kernel.stream(presenceChanged, { thread: 't1' }).pipe(
         Stream.runForEach(view => Queue.offer(views, view.watching)),
@@ -392,7 +393,7 @@ describe('presence.changed', () => {
 describe('watching chip (Effect UI module in the thread header, drawn in watching-ui.test.ts)', () => {
   it.live('is contributed to thread.header.actions as an Effect UI module', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin(), makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([exposureBase, layoutPlugin(), makePresencePlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
       assert.deepNestedInclude(
         entries.find(entry => entry.id === 'presence.watching'),
@@ -415,7 +416,7 @@ describe('presence names', () => {
   it.effect('names a nameless watcher from its profile, and keeps the raw id without the participants plugin', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(10_000)
-      const kernel = yield* makeKernel([makeParticipantsPlugin(), makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([makeParticipantsPlugin(), makePresencePlugin()])
       // An invitation names its guest: the row the Invite sheet wrote, which is not a name the transport carries.
       yield* kernel.invoke(participantsSetFor, { participant: 'guest:inv_abc:1', name: 'Bea' }).pipe(withInvocation(root))
       const beat = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web' }).pipe(withInvocation(guest))
@@ -430,7 +431,7 @@ describe('presence names', () => {
           ['guest:inv_abc:1', 'Bea'],
         ],
       )
-      const bare = yield* makeKernel([makePresencePlugin()])
+      const bare = yield* makeKernelWithBus([makePresencePlugin()])
       const alone = yield* bare.invoke(presenceWatch, { thread: 't2', via: 'cli' }).pipe(withInvocation(bob))
       assert.isNull(alone.watchers[0]?.name ?? null, 'a server without participants keeps the raw id')
     }).pipe(Effect.provide(database)),

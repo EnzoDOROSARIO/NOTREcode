@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { makePresencePlugin, presenceList, presenceWatch } from '@maocode/presence'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
@@ -36,7 +37,7 @@ describe('presence.list with a stale lease and a live view', () => {
   it.effect('an open messages.watch keeps alice attended after her lease turns stale', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(0)
-      const kernel = yield* makeKernel([threadsPlugin, makePresencePlugin({ ttlMillis: 10_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makePresencePlugin({ ttlMillis: 10_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Live' })
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -58,7 +59,7 @@ describe('presence.list with a stale lease and a live view', () => {
   it.effect('a stale lease is unattended again once the view closes', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(0)
-      const kernel = yield* makeKernel([threadsPlugin, makePresencePlugin({ ttlMillis: 10_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makePresencePlugin({ ttlMillis: 10_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Closed' })
       yield* kernel.invoke(presenceWatch, { thread: thread.id, via: 'web' }).pipe(withInvocation(alice))
       yield* Effect.scoped(
@@ -81,7 +82,7 @@ describe('presence.list with a stale lease and a live view', () => {
   it.effect('a stale lease with a live view and a fresh lease both stay listed', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(0)
-      const kernel = yield* makeKernel([threadsPlugin, makePresencePlugin({ ttlMillis: 10_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makePresencePlugin({ ttlMillis: 10_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Apart' })
       yield* kernel.invoke(presenceWatch, { thread: thread.id, via: 'web' }).pipe(withInvocation(alice))
       yield* Effect.scoped(

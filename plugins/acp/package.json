@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*"
   },
   "maocode": {

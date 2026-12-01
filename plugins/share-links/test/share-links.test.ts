@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { type MessagePart, messagesSend, threadsArchive, threadsCreate, threadsPurge } from '@maocode/threads/contracts'
@@ -49,7 +50,7 @@ const scenario = (
       const filename = yield* databaseFile
       yield* TestClock.setTime(1_000_000)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([threadsPlugin, shareLinksPlugin(options)])
+        const kernel = yield* makeKernelWithBus([threadsPlugin, shareLinksPlugin(options)])
         yield* body(kernel)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

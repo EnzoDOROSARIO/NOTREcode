@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type Invocation, makeKernel } from '@maocode/kernel'
+import { type Invocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
@@ -62,7 +63,7 @@ export const workspaceKernel = (
   Effect.gen(function* () {
     const jj = yield* executable('jj')
     const git = yield* executable('git')
-    return yield* makeKernel([
+    return yield* makeKernelWithBus([
       workspaceJjPlugin({
         command: jj,
         git: { command: git },
@@ -78,7 +79,7 @@ export const workspaceKernel = (
 export const vcsGraphKernel = Effect.gen(function* () {
   const jj = yield* executable('jj')
   const git = yield* executable('git')
-  return yield* makeKernel([threadsPlugin, vcsGraphPlugin({ command: jj, git: { command: git }, environment: gitEnvironment })])
+  return yield* makeKernelWithBus([threadsPlugin, vcsGraphPlugin({ command: jj, git: { command: git }, environment: gitEnvironment })])
 })
 
 /** Threads and workspaces in one kernel, with auto-workspace on when `projectRoot` is given. */
@@ -86,7 +87,7 @@ export const autoWorkspaceKernel = (projectRoot?: string) =>
   Effect.gen(function* () {
     const jj = yield* executable('jj')
     const git = yield* executable('git')
-    return yield* makeKernel([
+    return yield* makeKernelWithBus([
       threadsPlugin,
       workspaceJjPlugin(
         projectRoot === undefined

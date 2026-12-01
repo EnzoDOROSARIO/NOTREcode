@@ -1,5 +1,6 @@
 import type { DurableObjectStorage } from '@cloudflare/workers-types'
 import type { Plugin } from '@maocode/kernel'
+import { EventBuses } from '@maocode/events-bus'
 import { hostedKernel } from '@maocode/runtime/hosted'
 import { durableObject } from '@maocode/storage-sqlite/durable-object'
 import { makePortableThreadsPlugin } from '@maocode/threads/portable'
@@ -58,7 +59,11 @@ export const makeWorkerApp = (options: WorkerAppOptions) => {
   const tokens = new Map<string, Authenticated>(
     token.length === 0 ? [] : [[token, { participant: participantOf(options.participantId ?? 'cloudflare-worker'), scope: {} }]],
   )
-  const kernel = hostedKernel({ plugins: [threadsPlugin, ...(options.additionalPlugins ?? [])], storage: durableObject(options.storage) })
+  const kernel = hostedKernel({
+    plugins: [threadsPlugin, ...(options.additionalPlugins ?? [])],
+    storage: durableObject(options.storage),
+    bus: EventBuses.layerInProcess(),
+  })
   // The transport app is built per request from the services in the route's context; building it costs two lookups.
   // `GET /health` is the transport's own (`health: true`), so the Worker and the VPS answer it identically.
   const transportRoute = HttpRouter.add('*', '/*', () => Effect.flatMap(makeTransportApp({ expose, health: true }), handler => handler))

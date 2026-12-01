@@ -1,9 +1,10 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { budgetsPlugin, type BudgetsOptions } from '@maocode/budgets'
 import { human } from '@maocode/kernel-test/invocation'
 import { makeMembersPlugin, membersAdd, orgsCreate } from '@maocode/members'
-import { contribute, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@maocode/models'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
@@ -57,7 +58,7 @@ const scenario = (
       const filename = yield* databaseFile
       yield* Effect.gen(function* () {
         const prompts: Array<Prompt.Prompt> = []
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
           mcpSeam,
           threadsPlugin,
           modelsPlugin(),
@@ -183,7 +184,7 @@ describe('advisor', () => {
       const filename = yield* databaseFile
       yield* Effect.gen(function* () {
         const prompts: Array<Prompt.Prompt> = []
-        const kernel = yield* makeKernel([
+        const kernel = yield* makeKernelWithBus([
           threadsPlugin,
           makeMembersPlugin({ owners: ['root'] }),
           modelsPlugin(),

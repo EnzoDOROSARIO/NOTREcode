@@ -30,6 +30,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@maocode/budgets": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/memory": "workspace:*",
     "@maocode/observability": "workspace:*"

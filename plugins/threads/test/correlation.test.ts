@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { type Message, messagesList, messagesSend } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -15,7 +16,7 @@ const bodies = (page: { readonly messages: ReadonlyArray<Message> }) =>
 describe('messages.list by correlation id', () => {
   it.effect('filters a page to the messages posted under one id, however many newer messages arrived', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       const first = yield* postUnder(kernel, thread.id, 'step:1', 'first')
       yield* Effect.forEach(

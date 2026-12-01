@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect } from 'effect'
 import { createPage, createSpace, database, getSpace, readPage, writePage } from './harness.ts'
 import { spacesPlugin } from '../src/index.ts'
@@ -11,7 +12,7 @@ import { spacesPlugin } from '../src/index.ts'
 describe('spaces: the drafts dependency', () => {
   it.effect('reads the tree without drafts and refuses a body operation with the enabling command', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([spacesPlugin])
+      const kernel = yield* makeKernelWithBus([spacesPlugin])
       // The tree lives in spaces' own tables, so it works without drafts.
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
       assert.strictEqual((yield* getSpace(kernel, 'launch')).pages.length, 0)

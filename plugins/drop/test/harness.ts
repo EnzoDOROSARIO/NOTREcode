@@ -1,9 +1,10 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { artifactsPlugin } from '@maocode/artifacts'
 import { makeDropPlugin, type DropPluginOptions } from '@maocode/drop'
 import { dropNotificationKinds } from '@maocode/drop/notification'
 import { makeInboxPlugin } from '@maocode/inbox'
-import { type Invocation, type KernelShape, makeKernel, type Plugin, withInvocation } from '@maocode/kernel'
+import { type Invocation, type KernelShape, type Plugin, withInvocation } from '@maocode/kernel'
 import { makeMembersPlugin } from '@maocode/members'
 import { membersAdd, orgsCreate, threadsShare } from '@maocode/members/contracts'
 import { makeParticipantsPlugin } from '@maocode/participants'
@@ -111,7 +112,7 @@ export const dropKernel = (options: DropKernelOptions = {}) =>
       makeDropPlugin(options.drop ?? {}),
       ...(options.extra ?? []),
     ]
-    const kernel = yield* makeKernel(plugins)
+    const kernel = yield* makeKernelWithBus(plugins)
     // Members and participants each migrate lazily on a first call, and on this base two such first calls racing inside
     // one members operation make the second transaction fail. Warm both stores in sequence, then the tests exercise
     // what they are about; the race itself is a repo-wide defect outside this plugin, reported with this chunk.

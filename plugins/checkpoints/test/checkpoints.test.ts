@@ -1,6 +1,7 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, withInvocation } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { toolsCorePlugin } from '@maocode/tools-core'
@@ -41,7 +42,7 @@ const withScratch = <A, E>(options: CheckpointsOptions, use: (scratch: Scratch) 
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const kernel = yield* makeKernel([runsPlugin(), threadsPlugin, toolsCorePlugin(), turnPlugin, checkpointsPlugin(options)])
+        const kernel = yield* makeKernelWithBus([runsPlugin(), threadsPlugin, toolsCorePlugin(), turnPlugin, checkpointsPlugin(options)])
         const scratch: Scratch = {
           root,
           fs,
@@ -178,7 +179,7 @@ describe.concurrent('per-turn checkpoints and rewind (blob fallback)', () => {
             Effect.gen(function* () {
               const fs = yield* FileSystem.FileSystem
               const path = yield* Path.Path
-              const kernel = yield* makeKernel([threadsPlugin, toolsCorePlugin(), checkpointsPlugin({ eachTurn: false })])
+              const kernel = yield* makeKernelWithBus([threadsPlugin, toolsCorePlugin(), checkpointsPlugin({ eachTurn: false })])
               const thread = yield* createThread(kernel, 'standalone')
               yield* send(kernel, thread.id, 'hello')
               yield* fs.writeFileString(path.join(root, 'a.txt'), 'x\n')

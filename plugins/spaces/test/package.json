@@ -12,6 +12,7 @@
     "@maocode/artifacts": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/instructions": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",

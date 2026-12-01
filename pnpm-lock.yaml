@@ -591,6 +591,9 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 2.12.0
         version: 2.12.0(@modelcontextprotocol/server@2.4.0)(zod@4.6.7)
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../plugins/events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -1092,6 +1095,9 @@ importers:
       '@effect/ui-devtools':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@4d6d7ec(@effect/platform-node@4.1.5(effect@4.1.5)(redis@6.3.1))(@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5))(effect@4.1.5))(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5))(effect@4.1.5)
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../plugins/events-bus
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -1168,6 +1174,9 @@ importers:
         specifier: 'catalog:'
         version: 4.167.0(@cloudflare/workers-types@5.20261123.1)(@types/node@24.19.2)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
     devDependencies:
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../plugins/events-bus
       '@maocode/prompt-stash':
         specifier: workspace:*
         version: link:../plugins/prompt-stash
@@ -1304,6 +1313,9 @@ importers:
       '@maocode/codemode':
         specifier: workspace:*
         version: link:../../plugins/codemode
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../plugins/events-bus
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../../plugins/instructions
@@ -2096,6 +2108,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -2172,6 +2187,9 @@ importers:
       '@maocode/budgets':
         specifier: workspace:*
         version: link:../budgets
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -2296,6 +2314,9 @@ importers:
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../../packages/docklayout
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../goals
@@ -2576,6 +2597,9 @@ importers:
       '@maocode/agent-runtimes':
         specifier: workspace:*
         version: link:..
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/fleet':
         specifier: workspace:*
         version: link:../../fleet
@@ -2791,6 +2815,9 @@ importers:
       '@maocode/drop':
         specifier: workspace:*
         version: link:../drop
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../inbox
@@ -2941,6 +2968,9 @@ importers:
       '@maocode/conformance':
         specifier: workspace:*
         version: link:../../../packages/conformance
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
@@ -3382,6 +3412,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/members':
         specifier: workspace:*
         version: link:../members
@@ -3449,6 +3482,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -4092,6 +4128,9 @@ importers:
       '@maocode/drop':
         specifier: workspace:*
         version: link:..
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -4188,6 +4227,9 @@ importers:
 
   plugins/events-bus:
     dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -4244,6 +4286,9 @@ importers:
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -4636,6 +4681,9 @@ importers:
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../../packages/docklayout
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -4712,6 +4760,9 @@ importers:
         specifier: 0.1.3
         version: 0.1.3
     devDependencies:
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -4970,6 +5021,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../federation
@@ -5086,6 +5140,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -5501,6 +5558,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/fleet':
         specifier: workspace:*
         version: link:../../fleet
@@ -5574,6 +5634,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -5658,6 +5721,9 @@ importers:
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../../packages/docklayout
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -5743,6 +5809,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -5798,6 +5867,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
@@ -5912,6 +5984,9 @@ importers:
         specifier: 0.1.3
         version: 0.1.3
     devDependencies:
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -6060,6 +6135,9 @@ importers:
         specifier: 'catalog:'
         version: 6.0.0-beta.5
     devDependencies:
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -6165,6 +6243,9 @@ importers:
       '@maocode/budgets':
         specifier: workspace:*
         version: link:../budgets
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -6213,6 +6294,9 @@ importers:
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../../packages/docklayout
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -6298,6 +6382,9 @@ importers:
       '@maocode/config':
         specifier: workspace:*
         version: link:../config
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -6341,6 +6428,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -6539,6 +6629,9 @@ importers:
       '@maocode/drafts':
         specifier: workspace:*
         version: link:../../drafts
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../../instructions
@@ -6731,6 +6824,9 @@ importers:
       '@maocode/config':
         specifier: workspace:*
         version: link:../../config
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../federation
@@ -6975,6 +7071,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -7059,6 +7158,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
@@ -7224,6 +7326,9 @@ importers:
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -7407,6 +7512,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test

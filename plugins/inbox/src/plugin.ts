@@ -26,7 +26,7 @@ import {
 } from '@maocode/runtime-contracts/notifications'
 import { runsApprove, runsCancel, runsPause, runsRecover, runsReject, runsResume, runsRetry, runsStart, type RunState, type RunSummary } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet } from '@maocode/threads/contracts'
-import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
 import { Clock, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { effectiveCategories, routeFor } from './categories.ts'
@@ -149,7 +149,7 @@ const liveFor = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const existing = lives.get(sql)
     if (existing) return existing
-    const created: Live = { bus: yield* EventBuses.resolve(sql), writes: yield* Semaphore.make(1) }
+    const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1) }
     const live = lives.get(sql) ?? created
     lives.set(sql, live)
     return live

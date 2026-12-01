@@ -1,5 +1,6 @@
+import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { draftsGet, draftsList, draftsRemove } from '../src/contracts.ts'
@@ -10,7 +11,7 @@ describe('shared drafts', () => {
   it.effect('creates a draft with a derived title, its references and its CRDT state', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(5_000)
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, {
         text: 'Review the diff.\nCheck the edges.',
         thread: 'thread-1',
@@ -43,7 +44,7 @@ describe('shared drafts', () => {
   it.effect('labels an empty draft and lists drafts newest first, by thread and by search', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000)
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const first = yield* createDraft(kernel, { text: 'Shared release plan', thread: 'thread-1' })
       yield* TestClock.setTime(2_000)
       const second = yield* createDraft(kernel, { title: 'Deploy checklist', text: 'Run the smoke tests.', thread: 'thread-2' })
@@ -77,7 +78,7 @@ describe('shared drafts', () => {
 
   it.effect('removes a draft, after which it is not found', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'Throwaway' })
       const removed = yield* removeDraft(kernel, created.draft.id)
       assert.strictEqual(removed.removed.id, created.draft.id)
@@ -94,7 +95,7 @@ describe('shared drafts', () => {
 
   it.effect('applies an edit and refuses one past the character bound', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeDraftsPlugin({ maxCharacters: 100 })])
+      const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ maxCharacters: 100 })])
       const created = yield* createDraft(kernel, { text: 'short' })
       const client = clientFrom(created.state)
       client.append(' and edited')
@@ -116,7 +117,7 @@ describe('shared drafts', () => {
 
   it.effect('renames through the CRDT, so a co-editor sees the new title', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([draftsPlugin])
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'Draft body' })
       const editor = clientFrom(created.state)
       editor.rename('Better title')
