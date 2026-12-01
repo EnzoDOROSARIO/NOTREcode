@@ -58,6 +58,7 @@ const paneScript = (options: {
     `stty -a > ${quote(options.before)}`,
     `${environment} ${quote(process.execPath)} ${quote(cli)} tui --color none`,
     `stty -a > ${quote(options.after)}`,
+    `stty size >> ${quote(options.after)}`,
     `printf 'mao tui exited\\n'`,
     `read line`,
   ].join('\n')
@@ -70,7 +71,6 @@ const tmuxClient = (mux: Multiplexer, args: ReadonlyArray<string>) =>
     const handle = yield* spawner.spawn(
       ChildProcess.make('tmux', ['-S', mux.socket, '-f', '/dev/null', ...args], {
         // `-f /dev/null`: the person's `~/.tmux.conf` (mouse, prefixes, sizes) never reaches this server.
-
         extendEnv: true,
         stdin: 'ignore',
       }),
@@ -179,7 +179,7 @@ const restored = (options: {
     for (const flag of ['-echo', '-icanon'])
       assert.isFalse(flags(after).has(flag), `${options.what}: ${flag} was left on after mao tui quit, so raw mode was left behind`)
     // The pty the TUI drew into was the multiplexer's own cell grid, not 80x24 scaled into it.
-    assert.include(after, `rows ${options.rows}; columns ${options.columns}`, `${options.what}: the pty the TUI had was not the pane's own size`)
+    assert.strictEqual(after.trimEnd().split('\n').at(-1)?.trim(), `${options.rows} ${options.columns}`, `${options.what}: the pty did not keep its size`)
     assert.strictEqual(yield* shown(options.mux, options.session, '#{alternate_on}'), '0', `${options.what}: the alternate screen was still on after quit`)
     assert.strictEqual(yield* shown(options.mux, options.session, '#{cursor_flag}'), '1', `${options.what}: the cursor was still hidden after quit`)
     // Behaviour, not only flags: with echo back, a typed line shows up in the pane before the shell reads it.
