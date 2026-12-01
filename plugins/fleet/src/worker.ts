@@ -1,7 +1,7 @@
 import { Host } from '@maocode/host'
 import type { SleepInhibitorShape } from '@maocode/keep-awake'
 import { WorkerHold } from '@maocode/keep-awake/worker-hold'
-import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Schedule, Schema, Scope, Stream } from 'effect'
+import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
@@ -17,6 +17,7 @@ import {
   type WorkerMessage,
   WorkerMessageJson,
 } from './protocol.ts'
+import { HostReadings, type HostReading } from './host-reading.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
@@ -63,6 +64,13 @@ export interface WorkerOptions {
   readonly keepAwake?: boolean | undefined
   /** The sleep inhibitor this daemon holds through. Default: this machine's own tool. */
   readonly inhibitor?: SleepInhibitorShape | undefined
+  /**
+   * What this worker reports about its machine (free disk and memory). Default: `HostReadings.live(homeDirectory)`, read
+   * at the join and every `probeEveryMs`. A test hands in a fixed reading, so placement is decided, never measured.
+   */
+  readonly probe?: Effect.Effect<Option.Option<HostReading>> | undefined
+  /** How often the reading is sampled again. Default 30 s: a `df` per second would cost more than the floor is worth. */
+  readonly probeEveryMs?: number | undefined
 }
 
 const encodeOutbound = Schema.encodeSync(WorkerMessageJson)
@@ -124,6 +132,19 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   )
   const send = (message: WorkerMessage) => writer.write(encodeOutbound(message)).pipe(Effect.mapError(toWorkerError))
 
+  /**
+   * The latest reading of this machine: sampled before the join, so the coordinator can refuse work from the first
+   * frame, then every `probeEveryMs` and carried on each heartbeat. A probe that answers nothing leaves `None`, which
+   * the coordinator admits: refusing a machine it cannot measure would take the fleet down with the measurement.
+   */
+  const reading = yield* Ref.make(Option.none<HostReading>())
+  const sample = (options.probe ?? HostReadings.live(options.homeDirectory)).pipe(
+    Effect.flatMap(next => Ref.set(reading, next)),
+    Effect.withSpan('fleet worker host reading'),
+  )
+  yield* sample
+  const reported = Effect.map(Ref.get(reading), Option.getOrUndefined)
+  const joined = yield* reported
   yield* send({
     _tag: 'Hello',
     token: options.token,
@@ -139,6 +160,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     },
     cachedBlobs: [...cached],
     wireVersions: [...fleetWireVersions],
+    ...(joined === undefined ? undefined : { reading: joined }),
   })
   const welcome = yield* Effect.raceFirst(
     Queue.take(inbox),
@@ -166,7 +188,14 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
    */
   const report = yield* WorkerHold.hold(keepAwake, WorkerHold.reapWork(options.workerId))(cleanup.reconcile()).pipe(Effect.mapError(toWorkerError))
   if (options.onReconcile !== undefined) yield* options.onReconcile(report)
-  yield* Effect.forkScoped(send({ _tag: 'Heartbeat' }).pipe(Effect.ignore, Effect.repeat(Schedule.spaced(welcome.heartbeatMs))))
+  yield* Effect.forkScoped(
+    Effect.flatMap(reported, current => send({ _tag: 'Heartbeat', ...(current === undefined ? undefined : { reading: current }) })).pipe(
+      Effect.ignore,
+      Effect.repeat(Schedule.spaced(welcome.heartbeatMs)),
+    ),
+  )
+  // The reading is re-sampled on its own slower clock: a `df` on every heartbeat is a probe per second for one number.
+  yield* Effect.forkScoped(sample.pipe(Effect.ignore, Effect.repeat(Schedule.spaced(options.probeEveryMs ?? 30_000))))
 
   const materialize = Effect.fn('worker materialize')(function* (snapshotId: string, manifest: ReadonlyArray<FileEntry>) {
     const root = path.join(runDirectory, snapshotId)

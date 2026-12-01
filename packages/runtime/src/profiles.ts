@@ -169,6 +169,7 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
         leaseTtlMs: settings.leaseTtlMs,
         heartbeatMs: settings.heartbeatMs,
         testCommand: settings.testCommand,
+        minFreeDiskMb: settings.minFreeDiskMb,
       }),
     )
     ids.push('fleet')

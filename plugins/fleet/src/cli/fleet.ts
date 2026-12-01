@@ -50,8 +50,17 @@ const terminalWidth = Effect.gen(function* () {
  * whole and only the prose (`linux arm64`, `3 blobs`) gives cells up on a narrow terminal.
  */
 const workerTable = (workers: ReadonlyArray<WorkerSummary>) => ({
-  columns: ['worker', 'slots', 'cpus', 'tools', 'platform', 'cached'],
-  rows: workers.map(worker => [worker.id, `${worker.slots}`, `${worker.cpus}`, worker.tools.join(','), worker.platform, `${worker.cachedBlobs} blobs`]),
+  columns: ['worker', 'slots', 'cpus', 'tools', 'platform', 'free disk', 'cached'],
+  rows: workers.map(worker => [
+    worker.id,
+    `${worker.slots}`,
+    `${worker.cpus}`,
+    worker.tools.join(','),
+    worker.platform,
+    // A reading nothing measured is a dash: `0 GB` would read as a full disk, which is a refusal it never reported.
+    worker.freeDiskBytes === null ? '-' : `${(worker.freeDiskBytes / 1024 ** 3).toFixed(1)} GB`,
+    `${worker.cachedBlobs} blobs`,
+  ]),
 })
 
 /** Issues an enrollment token on the running coordinator and prints the command for the other machine. */

@@ -1,5 +1,6 @@
-import { Duration, Effect, type Option, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, type Option, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { runProbe } from './host-reading.ts'
 
 /**
  * The host-pressure sample H2 places work on, measured on macOS. Placement asks two questions of the machine a workspace
@@ -130,7 +131,7 @@ interface DarwinVolumeReading {
 }
 
 /** A probe that did not answer, in the user's words and with the one step that would make it answer. */
-export interface DarwinProbeFailure {
+interface DarwinProbeFailure {
   readonly reason: string
   readonly hint: string
 }
@@ -323,50 +324,6 @@ const volumeOf = (text: string): DarwinVolumeReading | undefined => {
   return reading
 }
 
-/** A probe's output is a page or two of counters: anything longer is not an answer this build understands. */
-const probeOutputLimit = 64 * 1024
-const probeTimeout = Duration.seconds(5)
-
-/** One bounded probe command: no stdin, capped output, five seconds, and a non-zero exit is no answer at all. */
-const runProbe = (
-  spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
-  command: string,
-  args: ReadonlyArray<string>,
-): Effect.Effect<string, DarwinProbeFailure> =>
-  Effect.gen(function* () {
-    const collect = (stream: Stream.Stream<Uint8Array, unknown>) =>
-      stream.pipe(
-        Stream.decodeText(),
-        Stream.runFold(
-          () => '',
-          (text, chunk) => (text.length >= probeOutputLimit ? text : (text + chunk).slice(0, probeOutputLimit)),
-        ),
-      )
-    const handle = yield* spawner
-      .spawn(
-        ChildProcess.make(command, [...args], {
-          stdin: 'ignore',
-          stdout: 'pipe',
-          stderr: 'ignore',
-          forceKillAfter: '1 second',
-        }),
-      )
-      .pipe(Effect.mapError(() => ({ reason: `${command} could not be started`, hint: unmeasurableHint })))
-    const answered = yield* Effect.all([collect(handle.stdout), handle.exitCode], { concurrency: 'unbounded' }).pipe(
-      Effect.mapError(() => ({ reason: `${command} could not be read`, hint: unmeasurableHint })),
-      Effect.timeoutOption(probeTimeout),
-    )
-    if (answered._tag === 'None')
-      return yield* Effect.fail({
-        reason: `${command} did not answer in ${Duration.format(probeTimeout)}`,
-        hint: unmeasurableHint,
-      } satisfies DarwinProbeFailure)
-    const [stdout, exitCode] = answered.value
-    if (Number(exitCode) !== 0)
-      return yield* Effect.fail({ reason: `${command} ${args.join(' ')} exited ${Number(exitCode)}`, hint: unmeasurableHint } satisfies DarwinProbeFailure)
-    return stdout
-  }).pipe(Effect.scoped)
-
 /**
  * The real macOS probes: `sysctl` for the pressure level and installed memory, `vm_stat` for free pages, `df` for the
  * volume the scratch path lives on. Read-only, bounded, and never a privileged install or a permanent watcher.
@@ -384,9 +341,9 @@ export class DarwinProbes {
         Effect.gen(function* () {
           const [levelText, installedText, vmStatText] = yield* Effect.all(
             [
-              runProbe(spawner, 'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']),
-              runProbe(spawner, 'sysctl', ['-n', 'hw.memsize']),
-              runProbe(spawner, 'vm_stat', []),
+              runProbe(spawner, 'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], unmeasurableHint),
+              runProbe(spawner, 'sysctl', ['-n', 'hw.memsize'], unmeasurableHint),
+              runProbe(spawner, 'vm_stat', [], unmeasurableHint),
             ],
             { concurrency: 'unbounded' },
           )
@@ -408,7 +365,7 @@ export class DarwinProbes {
           return { level, availableBytes, installedBytes }
         }).pipe(Effect.withSpan('fleet host-pressure darwin memory')),
       readVolume: (path: string) =>
-        Effect.flatMap(runProbe(spawner, 'df', ['-k', '-P', '-i', path]), text => {
+        Effect.flatMap(runProbe(spawner, 'df', ['-k', '-P', '-i', path], unmeasurableHint), text => {
           const reading = volumeOf(text)
           return reading === undefined
             ? Effect.fail({ reason: `df did not report a volume for ${path}`, hint: unmeasurableHint } satisfies DarwinProbeFailure)

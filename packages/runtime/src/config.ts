@@ -119,6 +119,7 @@ export const FleetSettings = Schema.Struct({
   /** How often workers heartbeat. Default 1 s; keep it well under the lease. */
   heartbeatMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
   /**
+  /**
    * How `tests.run` starts each test file, here and on a worker: the program, then its arguments, where every element's
    * `{file}` becomes the test path relative to the workspace snapshot root. No shell. Unset runs `node <file>`.
    */
@@ -130,6 +131,13 @@ export const FleetSettings = Schema.Struct({
       ),
     ),
   ),
+  /**
+   * A worker reporting less free disk than this takes no new work. Default 8192 (8 GiB): the snapshot it would receive
+   * must fit on its volume, or the program fails somewhere inside itself instead of at admission. A worker that reports
+   * no reading (an older build, a platform this one cannot measure) is still admitted, and `mao fleet workers` shows a
+   * dash where its reading would be.
+   */
+  minFreeDiskMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   compute: Schema.optionalKey(ComputeSettings),
 })
 export type FleetSettings = typeof FleetSettings.Type
@@ -374,6 +382,8 @@ export const MaocodeConfig = Schema.Struct({
     heartbeatMs: Schema.Int,
     /** The installation's per-file test argv template; absent runs `node <file>`. */
     testCommand: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** Absent: the fleet coordinator's own default (8 GiB). */
+    minFreeDiskMb: Schema.optionalKey(Schema.Int),
     compute: Schema.optionalKey(ComputeSettings),
   }),
   federation: Schema.Struct({
@@ -466,7 +476,7 @@ export const mergeConfig = (options: {
   const builtin = perPlugin('builtin')
   const installationMode = installation.approvals?.mode ?? 'ask'
   const projectMode = project.approvals?.mode ?? installationMode
-  // The test command stays absent when no file set one: an absent key is the default, `undefined` is not a value.
+  // The test command and the disk floor stay absent when no file set one: an absent key is the default, `undefined` is not a value.
   const fleetBase = {
     enabled: installation.fleet?.enabled ?? false,
     listen: { host: installation.fleet?.listen?.host ?? '127.0.0.1', port: installation.fleet?.listen?.port ?? 0 },
@@ -475,7 +485,9 @@ export const mergeConfig = (options: {
     ...(installation.fleet?.compute === undefined ? {} : { compute: installation.fleet.compute }),
   }
   const testCommand = installation.fleet?.testCommand
-  const fleet = testCommand === undefined ? fleetBase : { ...fleetBase, testCommand }
+  const withTestCommand = testCommand === undefined ? fleetBase : { ...fleetBase, testCommand }
+  const minFreeDiskMb = installation.fleet?.minFreeDiskMb
+  const fleet = minFreeDiskMb === undefined ? withTestCommand : { ...withTestCommand, minFreeDiskMb }
   return {
     home: options.home,
     project: options.project,

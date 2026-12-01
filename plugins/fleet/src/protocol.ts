@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { CommandResult, TestResult } from './contracts.ts'
+import { HostReading } from './host-reading.ts'
 
 export const FileEntry = Schema.Struct({ path: Schema.String, hash: Schema.String, size: Schema.Number })
 export type FileEntry = typeof FileEntry.Type
@@ -94,8 +95,14 @@ export const WorkerMessage = Schema.Union([
      * `legacyFleetWireVersion` only: the coordinator answers the highest common one or refuses the enrollment.
      */
     wireVersions: Schema.optionalKey(Schema.Array(Schema.Int)),
+    /**
+     * Free disk and memory on this machine, sampled at the join. Absent on a worker from before this field, or on a
+     * platform it cannot measure: such a worker is admitted, and `fleet.workers` shows a dash for what nobody measured.
+     */
+    reading: Schema.optionalKey(HostReading),
   }),
-  Schema.TaggedStruct('Heartbeat', {}),
+  /** A heartbeat carries the latest reading, so the floor follows the disk without a probe per beat. */
+  Schema.TaggedStruct('Heartbeat', { reading: Schema.optionalKey(HostReading) }),
   Schema.TaggedStruct('Need', { requestId: Schema.String, missing: Schema.Array(Schema.String) }),
   Schema.TaggedStruct('Ready', { requestId: Schema.String }),
   Schema.TaggedStruct('ShardDone', { requestId: Schema.String, results: Schema.Array(TestResult) }),

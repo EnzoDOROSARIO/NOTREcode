@@ -10,6 +10,7 @@ import {
   type WorkerMessage,
   WorkerMessageJson,
 } from './protocol.ts'
+import type { HostReading } from './host-reading.ts'
 import type { Snapshot } from './snapshot.ts'
 import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
 
@@ -60,6 +61,23 @@ export interface WorkerInfo {
   /** Requests sent and not answered yet. */
   readonly outstanding: number
   readonly draining: boolean
+  /** The latest free disk and memory this worker reported; `undefined` when it reported none (an older build, a platform it cannot measure). */
+  readonly reading: HostReading | undefined
+}
+
+/** The free-disk floor placement applies to what a worker reported, and the default it applies when a home sets none. */
+export class DiskFloor {
+  /** Room for one workspace and its runs. */
+  static readonly defaultBytes = 8 * 1024 ** 3
+
+  /**
+   * Whether a worker's last reading leaves at least `floorBytes` free on its disk. A worker that reported no reading is
+   * admitted: an older build, a platform this one cannot measure and a failed probe are all "unknown", and refusing
+   * every machine the fleet cannot measure would take the fleet down with the measurement. `fleet.workers` shows a dash.
+   */
+  static clears(worker: { readonly reading: HostReading | undefined }, floorBytes: number): boolean {
+    return worker.reading === undefined || worker.reading.freeDiskBytes >= floorBytes
+  }
 }
 
 /** One accepted WebSocket: writes never fail the caller (a dead peer is detected by its lease, not by a write error). */
@@ -80,6 +98,8 @@ interface WorkerSession {
   /** In-flight `RunStream` requests, by request id: their frame queues until the program exits or the stream is cancelled. */
   readonly streams: Map<string, Queue.Queue<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>>
   lastHeardAt: number
+  /** What the worker last reported about its machine; `undefined` until it says, or forever on a platform it cannot read. */
+  reading: HostReading | undefined
   status: 'live' | 'lost'
   /** A draining worker finishes what it holds but is never picked for new work. */
   draining: boolean
@@ -115,6 +135,12 @@ export interface CoordinatorOptions {
   /** A worker silent this long loses every lease it holds; its work is rescheduled. */
   readonly leaseTtlMs: number
   readonly heartbeatMs: number
+  /**
+   * A worker reporting less free disk than this takes no new work: the snapshot it would receive does not fit, and it
+   * would fail inside the program instead of at admission. Default `DiskFloor.defaultBytes` (8 GiB). A worker that
+   * reported no reading is admitted, never refused silently.
+   */
+  readonly minFreeDiskBytes?: number | undefined
   /**
    * Builds this coordinator's own server, so several coordinators can run in one process and a non-Node platform can
    * supply its own. Defaults to `@effect/platform-node`'s WebSocket server.
@@ -168,6 +194,7 @@ const infoOf = (session: WorkerSession): WorkerInfo => ({
   cachedBlobs: session.cachedBlobs,
   outstanding: inFlight(session),
   draining: session.draining,
+  reading: session.reading,
 })
 
 const toHex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -218,6 +245,7 @@ const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
  */
 export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (options: CoordinatorOptions) {
   const random = yield* SecureRandom.SecureRandom
+  const minFreeDiskBytes = options.minFreeDiskBytes ?? DiskFloor.defaultBytes
   // Observers (logs, UI) keep the newest 1024 events when they lag; scheduling never reads this hub.
   const events = yield* PubSub.sliding<CoordinatorEvent>(1_024)
   const sessions = new Map<string, WorkerSession>()
@@ -266,6 +294,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         pending: new Map(),
         streams: new Map(),
         lastHeardAt: Date.now(),
+        reading: message.reading,
         status: 'live',
         draining: false,
       }
@@ -294,7 +323,11 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       }
       if (session.status === 'lost') return stop
       session.lastHeardAt = Date.now()
-      if (message._tag === 'Heartbeat' || message._tag === 'Hello') return Effect.succeed(session)
+      if (message._tag === 'Heartbeat' || message._tag === 'Hello') {
+        // A heartbeat repeats the last reading its own slower probe took; an absent one says nothing new, never zero.
+        if (message.reading !== undefined) session.reading = message.reading
+        return Effect.succeed(session)
+      }
       const stream = session.streams.get(message.requestId)
       if (stream !== undefined && (message._tag === 'Output' || message._tag === 'Changed' || message._tag === 'StreamDone' || message._tag === 'Failed')) {
         Queue.offerUnsafe(stream, message)
@@ -679,6 +712,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
 
   return {
     url: `ws://${options.host ?? '127.0.0.1'}:${portOf(address)}`,
+    /** The free-disk floor this coordinator applies to every placement; a caller names it in its refusal. */
+    minFreeDiskBytes,
     events,
     record: publish,
     /**
@@ -739,9 +774,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         return left
       }),
     /**
-     * The least loaded live worker advertising `tool` (and every label in `labels`) that still has a free slot: fewest
-     * requests in flight, then most slots, then lowest id. `slots` is a hard cap, so a worker already holding as many
-     * requests and streams as it advertised is never picked — a stream holds a slot until it ends.
+     * The least loaded live worker advertising `tool` (and every label in `labels`) that still has a free slot and room
+     * on its disk for the work: fewest requests in flight, then most slots, then lowest id. `slots` is a hard cap, so a
+     * worker already holding as many requests and streams as it advertised is never picked — a stream holds a slot until
+     * it ends — and a worker under the free-disk floor is not a choice at all.
      */
     pickWorker: (input: { readonly tool: string; readonly labels?: ReadonlyArray<string> | undefined }): Effect.Effect<Option.Option<WorkerInfo>> =>
       Effect.sync(() =>
@@ -752,7 +788,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
                 !session.draining &&
                 session.capabilities.tools.includes(input.tool) &&
                 inFlight(session) < session.capabilities.slots &&
-                hasLabels(session.capabilities.labels, input.labels ?? []),
+                hasLabels(session.capabilities.labels, input.labels ?? []) &&
+                DiskFloor.clears(session, minFreeDiskBytes),
             )
             .sort((left, right) => inFlight(left) - inFlight(right) || right.capabilities.slots - left.capabilities.slots || left.id.localeCompare(right.id))
             .map(infoOf)[0],

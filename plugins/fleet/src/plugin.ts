@@ -35,6 +35,7 @@ import { defaultCostModel, defaultDrainTimeoutMs } from './contracts.ts'
 import {
   type Coordinator,
   defaultBlobBatchBytes,
+  DiskFloor,
   hasLabels,
   type LeaseExpired,
   makeCoordinator,
@@ -90,6 +91,11 @@ export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
    * a lease check still run while it uploads. Default 8 MiB.
    */
   readonly blobBatchBytes?: number | undefined
+  /**
+   * A worker reporting less free disk than this takes no new work (`fleet.minFreeDiskMb`, default 8192). Converted to
+   * bytes for the coordinator, so one number describes the floor on every channel.
+   */
+  readonly minFreeDiskMb?: number | undefined
 }
 
 /** The run kind `tests.run` becomes when the runs plugin is loaded: plan and every shard are journaled activities. */
@@ -125,7 +131,24 @@ const summaryOf = (worker: WorkerInfo) => ({
   labels: worker.capabilities.labels ?? [],
   outstanding: worker.outstanding,
   draining: worker.draining,
+  // What the worker last reported, or null when it reported nothing: a dash in the table, never a zero it did not say.
+  freeDiskBytes: worker.reading?.freeDiskBytes ?? null,
+  freeMemoryBytes: worker.reading?.freeMemoryBytes ?? null,
 })
+
+/** A byte count as a placement refusal reads it: whole GB with one decimal, which is what a person compares to a floor. */
+const gigabytes = (bytes: number) => (bytes / 1024 ** 3).toFixed(1)
+
+/**
+ * A worker that reported less free disk than the floor takes no work: the snapshot would fill its volume and the program
+ * would fail somewhere inside itself. The refusal names that machine and the setting, because `fleet.enroll` would look
+ * like the answer.
+ */
+const diskFloorRefusal = (worker: WorkerInfo, floorBytes: number) =>
+  new PlacementFailed({
+    message: `${worker.id} has ${gigabytes(worker.reading?.freeDiskBytes ?? 0)} GB free disk, under the ${gigabytes(floorBytes)} GB floor (fleet.minFreeDiskMb)`,
+    hint: `Free space on ${worker.id} (mao leftovers list shows worker run directories), or lower fleet.minFreeDiskMb.`,
+  })
 
 /**
  * Every channel: agent tool, MCP tool, `mao` command and palette action, each with a text rendering. The await/drain/
@@ -237,7 +260,9 @@ export const fleetPlugin = (options: FleetOptions) =>
         input.workspace === undefined ? Effect.succeed(emptySnapshot) : snapshotOf(input.workspace)
       const eligibleWorkers = Effect.gen(function* () {
         const live = yield* coordinator.liveWorkers
-        return live.filter(worker => worker.capabilities.tools.includes(requiredTool) && worker.capabilities.slots > 0)
+        return live.filter(
+          worker => worker.capabilities.tools.includes(requiredTool) && worker.capabilities.slots > 0 && DiskFloor.clears(worker, coordinator.minFreeDiskBytes),
+        )
       })
 
       const plan = Effect.fn('fleet tests-plan')(function* (input: TestsInput) {
@@ -406,6 +431,15 @@ export const fleetPlugin = (options: FleetOptions) =>
           if (picked === undefined) {
             // Labels are a requirement, never satisfied by running here: ask the on-demand seam, then fail with its reason.
             if (mode === 'remote' || labels.length > 0) {
+              const short = live.find(
+                worker =>
+                  !worker.draining &&
+                  worker.capabilities.tools.includes(requiredTool) &&
+                  worker.capabilities.slots > 0 &&
+                  hasLabels(worker.capabilities.labels, labels) &&
+                  !DiskFloor.clears(worker, coordinator.minFreeDiskBytes),
+              )
+              if (short !== undefined) return yield* diskFloorRefusal(short, coordinator.minFreeDiskBytes)
               const acquired = yield* kernel.invoke(fleetAcquire, { labels, tool: requiredTool, reason: input.command })
               if (acquired.workerId !== null)
                 return {
@@ -653,6 +687,7 @@ export const hostedFleetPlugin = (options: HostedFleetOptions) => {
           heartbeatMs: options.heartbeatMs ?? 1_000,
           ...(options.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: options.maxPayloadBytes }),
           blobBatchBytes: options.blobBatchBytes ?? defaultBlobBatchBytes,
+          ...(options.minFreeDiskMb === undefined ? undefined : { minFreeDiskBytes: Math.round(options.minFreeDiskMb * 1024 * 1024) }),
         }),
         crypto,
       ).pipe(Scope.provide(scope))

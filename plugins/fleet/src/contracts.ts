@@ -138,6 +138,13 @@ export const WorkerSummary = Schema.Struct({
   outstanding: Schema.Number,
   /** A draining worker finishes what it holds and receives nothing new (a machine being released). */
   draining: Schema.Boolean,
+  /**
+   * Free bytes on the volume the worker's runs land on, as it last reported. Null when it reported no reading: an older
+   * worker, a platform it cannot measure, or a probe that did not answer. Such a worker is admitted, not refused.
+   */
+  freeDiskBytes: Schema.NullOr(Schema.Number),
+  /** Free memory the worker could hand out, as it last reported; null for the same reasons as `freeDiskBytes`. */
+  freeMemoryBytes: Schema.NullOr(Schema.Number),
 })
 export type WorkerSummary = typeof WorkerSummary.Type
 
@@ -145,7 +152,7 @@ export const fleetWorkers = defineOperation({
   id: 'fleet.workers',
   kind: 'query',
   description:
-    'Connected workers with the capabilities they advertise (cpus, slots, tools, platform, arch) and how many workspace blobs each has cached. Empty until a worker joins with a fleet.enroll token.',
+    'Connected workers with the capabilities they advertise (cpus, slots, tools, platform, arch), how much free disk and memory each last reported, and how many workspace blobs each has cached. A null reading means the worker measured nothing; a worker under the free-disk floor (fleet.minFreeDiskMb) still appears here and takes no new work. Empty until a worker joins with a fleet.enroll token.',
   input: Schema.Struct({}),
   output: Schema.Array(WorkerSummary),
 })
