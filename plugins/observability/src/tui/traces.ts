@@ -58,25 +58,6 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
 /** The one term `/` narrows by: a trace with a failed span. */
 const FILTER_TERM = 'errors'
 
-/**
- * The term the answer on screen was read for. `traces.list` answers traces, never the term they were narrowed by, so the
- * filter records here what it asked: one screen is open at a time, and every keystroke passes the line's query through
- * `filter.input` before its own answer can be drawn.
- */
-let narrowedBy = ''
-
-/**
- * What the filter line asks for. `errors` narrows in the store, before the limit, so a broken turn older than the fifty
- * rows the screen loads still comes back. Any other term, a keystroke still being typed included, asks for the operation
- * no trace names: the store comes back empty and the row below names the term that works, rather than listing every trace
- * as if the query had matched it.
- */
-const filterInput = (query: string): Schema.Json => {
-  const term = query.trim().toLowerCase()
-  narrowedBy = term
-  return term === FILTER_TERM ? { limit: 50, errors: true } : { limit: 50, operation: '' }
-}
-
 /** A term the screen does not know: the row names the one that works, so a typo never reads as "no failed trace". */
 const UNSUPPORTED_TERM: ScreenRow = {
   key: 'nothing-narrowed',
@@ -93,13 +74,6 @@ const NO_FAILURE: ScreenRow = {
   data: { traceId: null },
 }
 
-/** The rows a narrowed read draws: the same rows as the load, or the one row that says why there are none. */
-const narrowedRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
-  const narrowed = rows(output)
-  if (narrowed.length > 0) return narrowed
-  return [narrowedBy === FILTER_TERM ? NO_FAILURE : UNSUPPORTED_TERM]
-}
-
 /** The span tree: one line per span in depth-first order, its own duration and a mark on the failed ones. */
 const treeText = (output: Schema.Json): string => {
   const detail = ScreenSpecs.decode(Tree, output)
@@ -109,28 +83,57 @@ const treeText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
-/** The stored traces, newest first, and the span tree of the picked one on `s`. */
-const tracesScreen: ScreenSpec = {
-  id: 'traces',
-  title: 'Traces',
-  slash: 'traces',
-  load: { operation: tracesList.id, input: () => ({ limit: 50 }) },
-  filter: { operation: tracesList.id, input: filterInput, rows: narrowedRows },
-  // A local install runs the same plugins as `mao`, so the screen is offered and says what to turn on; a remote one
-  // shows it only while it exposes the read (stored spans are an admin read).
-  when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === tracesList.id),
-  rows,
-  actions: [
-    {
-      key: 's',
-      label: 'Spans',
-      operation: tracesGet.id,
-      input: row => ({ traceId: keyOf(row) }),
-      confirm: false,
-      after: 'result',
-      format: treeText,
-    },
-  ],
+/**
+ * The screen with its own state: the term the answer on screen was read for. `traces.list` answers traces, never the
+ * term they were narrowed by, so the filter records what it asked on the screen that asked it — two views narrowed by
+ * different terms therefore never read each other's. Every keystroke passes the line's query through `filter.input`
+ * before its own answer can be drawn.
+ */
+export const makeTracesScreen = (): ScreenSpec => {
+  let narrowedBy = ''
+
+  /**
+   * What the filter line asks for. `errors` narrows in the store, before the limit, so a broken turn older than the fifty
+   * rows the screen loads still comes back. Any other term, a keystroke still being typed included, asks for the operation
+   * no trace names: the store comes back empty and the row below names the term that works, rather than listing every
+   * trace as if the query had matched it.
+   */
+  const filterInput = (query: string): Schema.Json => {
+    const term = query.trim().toLowerCase()
+    narrowedBy = term
+    return term === FILTER_TERM ? { limit: 50, errors: true } : { limit: 50, operation: '' }
+  }
+
+  /** The rows a narrowed read draws: the same rows as the load, or the one row that says why there are none. */
+  const narrowedRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+    const narrowed = rows(output)
+    if (narrowed.length > 0) return narrowed
+    return [narrowedBy === FILTER_TERM ? NO_FAILURE : UNSUPPORTED_TERM]
+  }
+
+  /** The stored traces, newest first, and the span tree of the picked one on `s`. */
+  return {
+    id: 'traces',
+    title: 'Traces',
+    slash: 'traces',
+    load: { operation: tracesList.id, input: () => ({ limit: 50 }) },
+    filter: { operation: tracesList.id, input: filterInput, rows: narrowedRows },
+    // A local install runs the same plugins as `mao`, so the screen is offered and says what to turn on; a remote one
+    // shows it only while it exposes the read (stored spans are an admin read).
+    when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === tracesList.id),
+    rows,
+    actions: [
+      {
+        key: 's',
+        label: 'Spans',
+        operation: tracesGet.id,
+        input: row => ({ traceId: keyOf(row) }),
+        confirm: false,
+        after: 'result',
+        format: treeText,
+      },
+    ],
+  }
 }
 
-export default tracesScreen
+export default makeTracesScreen()

@@ -26,13 +26,6 @@ type Hold = Schema.Schema.Type<typeof Hold>
 /** The thread id the screen asks for while no thread is open: a uuid-shaped id cannot collide with it. */
 const noThread = 'no-thread'
 
-/**
- * The thread the answer on screen was read for. `threads.archiveHolds` answers holds, never the thread they belong to, so
- * the load records here what it was asked about: one screen is open at a time, and every open and reload passes the
- * current thread through `load.input`.
- */
-let readFor: string | null = null
-
 /** What a row's keys read: the thread this answer is about (`null` when none was open) and the plugin that holds it. */
 const RowKey = Schema.Struct({ thread: Schema.NullOr(Schema.String), by: Schema.String })
 
@@ -41,36 +34,6 @@ const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
 /** How one hold reads: the plugin first, then the reason and the step that releases it. */
 const detailOf = (hold: Hold) => `${hold.reason} → ${hold.hint}`
 
-const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
-  const { holds } = ScreenSpecs.decode(Holds, output)
-  // No thread open: one row names the command that opens one, instead of a list of holds about nothing.
-  if (readFor === null)
-    return [
-      {
-        key: noThread,
-        label: 'No thread open',
-        detail: 'open one with mao threads list, then /holds says what keeps it',
-        data: { thread: null, by: noThread },
-      },
-    ]
-  // No plugin holds it: one row reports exactly that checked fact, and names what the sweep weighs without asking.
-  if (holds.length === 0)
-    return [
-      {
-        key: 'nothing',
-        label: 'No plugin reports an archive hold',
-        detail: 'the sweep weighs queued messages, threads.autoArchive and live runs on its own',
-        data: { thread: readFor, by: 'nothing' },
-      },
-    ]
-  return holds.map((hold, index) => ({
-    key: `${hold.by}-${String(index + 1)}`,
-    label: `▮ ${hold.by}`,
-    detail: detailOf(hold),
-    data: { thread: readFor, by: hold.by },
-  }))
-}
-
 /** Every hold on the thread in full: the plugin, its reason, and the step that releases it, one block each. */
 const holdsText = (output: Schema.Json): string => {
   const { holds } = ScreenSpecs.decode(Holds, output)
@@ -78,35 +41,75 @@ const holdsText = (output: Schema.Json): string => {
   return holds.map(hold => `${hold.by}: ${hold.reason}\n→ ${hold.hint}`).join('\n\n')
 }
 
-/** Why the open thread must not be archived yet: Enter reads each hold in full, and no key changes the thread. */
-const holdsScreen: ScreenSpec = {
-  id: 'holds',
-  title: 'Holds',
-  slash: 'holds',
-  load: {
-    operation: 'threads.archiveHolds',
-    input: context => {
-      readFor = context.thread
-      return { thread: context.thread ?? noThread }
-    },
-  },
-  when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === 'threads.archiveHolds'),
-  rows,
-  actions: [
-    {
-      key: 'return',
-      label: 'Read',
+/**
+ * The screen with its own state: the thread the answer on screen was read for. `threads.archiveHolds` answers holds,
+ * never the thread they belong to, so the load records on the screen it was asked in which thread it was asked about —
+ * two views read for different threads therefore never stamp each other's rows. Every open and reload passes the
+ * current thread through `load.input`.
+ */
+const makeHoldsScreen = (): ScreenSpec => {
+  let readFor: string | null = null
+
+  const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+    const { holds } = ScreenSpecs.decode(Holds, output)
+    // No thread open: one row names the command that opens one, instead of a list of holds about nothing.
+    if (readFor === null)
+      return [
+        {
+          key: noThread,
+          label: 'No thread open',
+          detail: 'open one with mao threads list, then /holds says what keeps it',
+          data: { thread: null, by: noThread },
+        },
+      ]
+    // No plugin holds it: one row reports exactly that checked fact, and names what the sweep weighs without asking.
+    if (holds.length === 0)
+      return [
+        {
+          key: 'nothing',
+          label: 'No plugin reports an archive hold',
+          detail: 'the sweep weighs queued messages, threads.autoArchive and live runs on its own',
+          data: { thread: readFor, by: 'nothing' },
+        },
+      ]
+    return holds.map((hold, index) => ({
+      key: `${hold.by}-${String(index + 1)}`,
+      label: `▮ ${hold.by}`,
+      detail: detailOf(hold),
+      data: { thread: readFor, by: hold.by },
+    }))
+  }
+
+  /** Why the open thread must not be archived yet: Enter reads each hold in full, and no key changes the thread. */
+  return {
+    id: 'holds',
+    title: 'Holds',
+    slash: 'holds',
+    load: {
       operation: 'threads.archiveHolds',
-      input: row => {
-        const { thread } = keyOf(row)
-        if (thread === null) throw new Error('no thread is open: open one with `mao threads list`, then /holds says what keeps it')
-        return { thread }
+      input: context => {
+        readFor = context.thread
+        return { thread: context.thread ?? noThread }
       },
-      confirm: false,
-      after: 'result',
-      format: holdsText,
     },
-  ],
+    when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === 'threads.archiveHolds'),
+    rows,
+    actions: [
+      {
+        key: 'return',
+        label: 'Read',
+        operation: 'threads.archiveHolds',
+        input: row => {
+          const { thread } = keyOf(row)
+          if (thread === null) throw new Error('no thread is open: open one with `mao threads list`, then /holds says what keeps it')
+          return { thread }
+        },
+        confirm: false,
+        after: 'result',
+        format: holdsText,
+      },
+    ],
+  }
 }
 
-export default holdsScreen
+export default makeHoldsScreen()
