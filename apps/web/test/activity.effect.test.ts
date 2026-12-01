@@ -46,13 +46,17 @@ describe('Activity on Effect UI', () => {
         .expectExact(LoadActivity.make({ since: url.activitySince, level: url.activityLevel, kinds: [] }))
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
+        .resolve(LoadActivity, loaded([], [runReport]))
     }),
   )
 
   it.effect('scene: a failed kind offers Retry too', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ActivityNoDeps, {})
-      s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [{ kind: 'run', state: 'failed', count: 0, message: 'Reading run activity failed: database is locked' }]))
+      s.resolve(
+        LoadActivity,
+        loaded([run(1_700_000_200_000)], [{ kind: 'run', state: 'failed', count: 0, message: 'Reading run activity failed: database is locked' }]),
+      )
         .expect(Locator.attr('id', 'activity-retry'))
         .toHaveCount(1)
     }),

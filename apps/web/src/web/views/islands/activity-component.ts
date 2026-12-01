@@ -50,6 +50,7 @@ export const ActivityMessage = UiSchema.TaggedEnum({
   ClickedLevel: { level: Schema.String },
   ToggledKind: { kind: Schema.String },
   ClickedEntry: { id: Schema.String },
+  ClickedRetry: {},
   /** The address bar moved (Back or Forward): these filters and this open entry are the ones it names now. */
   FilteredByUrl: { since: Schema.String, level: Schema.String, kinds: Schema.Array(Schema.String), entry: Schema.String },
   Failed: { message: Schema.String },
@@ -308,6 +309,7 @@ export const ActivityNoDeps = ActivityDef.make({
       PageUrl.write({ activityEntry: id === '' ? null : id })
       return $.evolve({ expanded: id })
     },
+    ClickedRetry: $ => $.evolve({ error: '' }).run(load($.model)),
     FilteredByUrl: ($, { since, level, kinds, entry }) => {
       const kindsFilter = [...kinds]
       return $.evolve({ since, level, kindsFilter, expanded: entry, error: '' }).run(load({ ...$.model, since, level, kindsFilter }))
@@ -336,6 +338,12 @@ export const ActivityNoDeps = ActivityDef.make({
       .class(settingsPanel)
       .children(
         model.error === '' ? h.p.attr('id', 'activity-error') : h.p.attr('id', 'activity-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.error !== '' || model.kinds.some(kind => kind.state === 'failed')
+          ? Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedRetry() })
+              .attr('id', 'activity-retry')
+              .class(buttonClasses.secondarySm)
+              .children('Retry')
+          : [],
         filterBar(h, model),
         // A kind that is unavailable, failed or withheld says so in one line: a reader never mistakes it for "nothing happened".
         model.kinds.some(kind => kind.state !== 'ok')
