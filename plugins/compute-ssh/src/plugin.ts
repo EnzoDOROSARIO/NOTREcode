@@ -24,12 +24,29 @@ const describeInfo = (options: SshComputeOptions, configured: boolean, hint: str
   supports: ['cpu', 'region', 'labels', 'idleTtlMs'],
 })
 
-/** The remote script that (re)starts the worker. The token arrives on stdin and lives only in the worker's environment. */
-const start = (input: { readonly home: string; readonly command: ReadonlyArray<string>; readonly flags: ReadonlyArray<string> }) =>
+/** The stamp a completed install leaves in the machine directory, so a resumed provisioning does not install twice. */
+const installStamp = 'install.ok'
+
+/**
+ * The remote script that prepares the machine directory, installs once, then (re)starts the worker. The token arrives on
+ * stdin and lives only in the worker's environment; the install reads no stdin at all, so it cannot consume it, and its
+ * own output stays on ssh's stderr, where a failed provisioning's message shows it.
+ */
+const start = (input: {
+  readonly home: string
+  readonly command: ReadonlyArray<string>
+  readonly flags: ReadonlyArray<string>
+  /** A shell line run once per machine (installing `mao`, warming a cache), in the directory the worker runs in. */
+  readonly install?: string | undefined
+}) =>
   [
+    `/bin/mkdir -p ${Shell.quote(input.home)} || exit 1`,
     `cd ${Shell.quote(input.home)} || exit 1`,
     // A previous worker of this machine (a resumed provisioning) goes first; kill is a builtin.
     'if [ -f worker.pid ]; then read -r previous < worker.pid; kill "$previous" 2>/dev/null; fi',
+    ...(input.install === undefined
+      ? []
+      : [`if [ ! -f ${installStamp} ]; then`, `${input.install} </dev/null || exit 1`, `printf '%s\\n' installed > ${installStamp}`, 'fi']),
     'IFS= read -r MAOCODE_ENROLLMENT_TOKEN || exit 1',
     'export MAOCODE_ENROLLMENT_TOKEN',
     `( trap '' HUP; exec ${[...input.command, ...input.flags].map(Shell.quote).join(' ')} ) </dev/null >worker.log 2>&1 &`,
@@ -104,22 +121,22 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
                 message: `no ssh host in region ${input.spec.region ?? ''}`,
                 hint: `Configured regions: ${[...new Set(hosts.map(candidate => candidate.region ?? '(none)'))].join(', ')}. Pick one, or add a host with that region.`,
               })
-            const home = `${host.homeRoot ?? '.maocode-compute'}/${input.machineId}`
-            const install = host.installCommand === undefined ? [] : [`cd ${Shell.quote(home)} && ${host.installCommand}`]
-            yield* ssh(host, [`/bin/mkdir -p ${Shell.quote(home)}`, ...install].join(' && '), 'create the machine directory')
-            return encodeHandle({ host: host.name, home })
+            // The handle is the whole of `create`: the host is reached in `start`, so a failure there has a handle the
+            // provisioning saga can compensate by. `home` is derived from the machine id, so a replay decodes the same one.
+            return encodeHandle({ host: host.name, home: `${host.homeRoot ?? '.maocode-compute'}/${input.machineId}` })
           }),
         start: input =>
           Effect.gen(function* () {
             const handle = yield* handleOf(input.handle)
             const host = yield* hostOf(handle.host)
-            const script = SshScripts.start({
+            const prepared = {
               home: handle.home,
               command: Shell.withUrl(host.workerCommand ?? ['mao', 'worker', 'join', '{url}'], input.coordinatorUrl),
               // The worker runs inside the machine directory (the script cd's there), so its home is `.`: no path is resolved twice.
               flags: Shell.workerFlags({ machineId: input.machineId, home: '.', slots: input.spec.cpu ?? 1, tools, labels: input.spec.labels }),
-            })
-            yield* ssh(host, script, 'start the worker', input.token)
+            }
+            const script = SshScripts.start(host.installCommand === undefined ? prepared : { ...prepared, install: host.installCommand })
+            yield* ssh(host, script, 'prepare the machine directory and start the worker', input.token)
           }),
         destroy: input =>
           Effect.gen(function* () {
