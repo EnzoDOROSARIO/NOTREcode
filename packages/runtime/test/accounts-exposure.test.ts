@@ -2,11 +2,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { adminOperations, exposureOf, guestOperations, uiOperations } from '../src/index.ts'
 
 /**
- * Settings › Accounts reads the stored accounts and asks a CLI for its sign-in state; adding one creates a profile
- * directory on this machine, and signing one in prints the provider's command. The reads are what a full UI client
- * holds; the writes touch the owner's subscriptions and credentials, so they stay with an owner token (@admin).
+ * Settings › Accounts reads the stored accounts, asks a CLI for its sign-in state, and lists one enabled account's
+ * models in that account's own profile; adding one creates a profile directory on this machine, and signing one in
+ * prints the provider's command. The reads are what a full UI client holds; the writes touch the owner's subscriptions
+ * and credentials, so they stay with an owner token (@admin).
  */
-const reads = ['accounts.list', 'accounts.status', 'accounts.quota'] as const
+const reads = ['accounts.list', 'accounts.status', 'accounts.quota', 'accounts.models'] as const
 const writes = ['accounts.add', 'accounts.login'] as const
 
 describe('accounts exposure', () => {
