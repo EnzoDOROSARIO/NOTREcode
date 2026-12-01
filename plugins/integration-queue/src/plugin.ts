@@ -39,6 +39,7 @@ import {
 } from './contracts.ts'
 import { type TrustedPassKey, consultChecks, readTrustedPassKeys } from './cache-consult.ts'
 import { exposures } from './exposures.ts'
+import { failureLine } from './failure-line.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
@@ -370,14 +371,11 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       /** The required checks a receipt says failed, in declared order: the isolated rerun runs exactly these. */
       const failingChecks = (receipt: CheckRun) => receipt.results.filter(result => result.required && result.status !== 'passed').map(result => result.checkId)
 
-      /** The first line a failed required check printed: the verdict of a bisected culprit, in the check's own words. */
+      /** The line a failed required check printed that says what failed: the verdict of a bisected culprit, in its words. */
       const firstFailureLine = (receipt: CheckRun) => {
         for (const result of receipt.results.filter(each => each.required && each.status !== 'passed')) {
-          const line = result.output
-            .split('\n')
-            .map(text => text.trim())
-            .find(text => text.length > 0)
-          if (line !== undefined) return line
+          const line = failureLine(result.output)
+          if (line !== '') return line
         }
         return ''
       }
