@@ -17,6 +17,7 @@ import { runKind, runsCancel, runsGet, runsList, runsStart, type RunSummary, run
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { Effect, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
 import {
   type ExternalAgentDefinition,
@@ -28,9 +29,10 @@ import {
   harnessVersionTargets,
   protocolRegistry,
   UnknownProtocol,
+  vibeProtocolId,
 } from '@maocode/agent-runtime-contracts'
 import { ExternalThreadHistory } from './history.ts'
-import { Protocols } from './protocols.ts'
+import { cliModel, Protocols } from './protocols.ts'
 import { externalTurnBody } from './turn.ts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
@@ -67,6 +69,17 @@ const infoOf = (definition: ExternalAgentDefinition): AgentInfo => ({
   maxSteps: 50,
   isDefault: false,
 })
+
+/**
+ * The model choice a journaled turn carries: an absent `model`/`selectedModel` is a turn that selected none, which is not
+ * the same as one that selected a value, so each is left out rather than written as undefined.
+ */
+const choiceOf = (model: string | undefined, selectedModel: string | undefined): Pick<typeof ExternalTurnInput.Type, 'model' | 'selectedModel'> => {
+  if (model !== undefined && selectedModel !== undefined) return { model, selectedModel }
+  if (model !== undefined) return { model }
+  if (selectedModel !== undefined) return { selectedModel }
+  return {}
+}
 
 /** What `config.get` answers for the selected default agent: the first setting's value, by scope precedence. */
 const DefaultAgentView = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Unknown })) })
@@ -179,17 +192,29 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   thread: thread.id,
                   hint: 'Post a message with messages.send (or agent.steer), then call agent.run.',
                 })
-              const session = definition.resume === false || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
+              // The thread's own `agent-loop.defaultModel` selects the model when the caller names none, read here at the
+              // turn's boundary: this turn runs what the thread asked for, not what the next one sets.
+              const selected = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: thread.id, schema: Schema.String, threadOnly: true })
+              const selectedModel = Option.getOrUndefined(selected)
+              const stored = definition.resume === false || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
+              // A CLI that takes a model only when it opens a session (Vibe) keeps running the one that session started
+              // with: a different requested model starts a fresh session instead of running the previous model unasked.
+              const asked = input.model ?? selectedModel
+              const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(definition.id, asked))
+              const session = stored !== null && definition.protocol === vibeProtocolId && requested !== undefined && stored.model !== requested ? null : stored
               return {
                 _tag: 'Claimed' as const,
                 runId: input.runId ?? crypto.randomUUID(),
                 after,
                 through,
                 session,
+                selectedModel,
               }
             }),
           )
           if (claimed._tag === 'Joined') return { runId: claimed.run.runId, started: false, state: claimed.run.state }
+          /** The model choice the turn froze: it rides along only when one was made, so an unselected model stays unset. */
+          const choice = choiceOf(input.model, claimed.selectedModel)
           const plainTurn: typeof ExternalTurnInput.Type = {
             threadId: thread.id,
             agent: definition.id,
@@ -198,6 +223,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             through: claimed.through,
             sessionId: claimed.session?.sessionId ?? null,
             sessionAccount: claimed.session?.account ?? null,
+            ...choice,
           }
           // The thread's project rides along so the usage it records is grouped under it.
           const turn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
@@ -278,19 +304,24 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const turn = decodeTurnInput(detail.input)
               if (turn._tag === 'None') return yield* next(input)
               const threadId = turn.value.threadId
+              /** The turn that answers the steering message: it keeps the explicit model the journaled turn was asked for. */
+              const nextTurn = (thread: string, model: string | undefined): typeof agentRun.input.Type =>
+                model === undefined ? { threadId: thread, agent: definition.id } : { threadId: thread, agent: definition.id, model }
               const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
               const sent = { messageSeq: message.seq, messageId: message.id, mode }
               if (activeStates.some(state => state === detail.state)) {
                 const followUp = kernel.stream(runsWatch, { runId: input.runId }).pipe(
                   Stream.filter(entry => entry.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(entry.event.state)),
                   Stream.runHead,
-                  Effect.andThen(start({ threadId, agent: definition.id })),
+                  // The follow-up answers the same request: an explicit model is kept for it, and a thread with none
+                  // resolves the setting it has by then.
+                  Effect.andThen(start(nextTurn(threadId, turn.value.model))),
                   Effect.catchCause(cause => Effect.logWarning('the follow-up turn for a steering message did not start; call agent.run', { cause })),
                 )
                 yield* Effect.forkIn(followUp, forkScope)
                 return { runId: input.runId, ...sent, delivered: 'next-step' as const }
               }
-              const started = yield* start({ threadId, agent: definition.id })
+              const started = yield* start(nextTurn(threadId, turn.value.model))
               return { runId: started.runId, ...sent, delivered: 'new-run' as const }
             }),
         }),

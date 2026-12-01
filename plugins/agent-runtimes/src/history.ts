@@ -6,8 +6,16 @@ import { sessionMarkerKind } from '@maocode/agent-runtime-contracts'
 const Page = 500
 const participantIdOf = (agent: string) => `agent:${agent}`
 
-/** `account` is the ai-accounts account the session was created under; a session lives in that account's CLI profile. */
-const SessionData = Schema.Struct({ agent: Schema.String, sessionId: Schema.String, account: Schema.optionalKey(Schema.NullOr(Schema.String)) })
+/**
+ * `account` is the ai-accounts account the session was created under (a session lives in that account's CLI profile);
+ * `model` is the model the session was opened with, which a CLI that refuses `--model` on a resume keeps running.
+ */
+const SessionData = Schema.Struct({
+  agent: Schema.String,
+  sessionId: Schema.String,
+  account: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  model: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
 const decodeSession = Schema.decodeUnknownOption(SessionData)
 
 const promptLine = (message: Message) =>
@@ -43,15 +51,22 @@ export class ExternalThreadHistory {
       0,
     )
 
-  /** The CLI session stored by an earlier turn of the same agent (and the account it ran as), or null. */
-  static readonly session = (messages: ReadonlyArray<Message>, agent: string): { readonly sessionId: string; readonly account: string | null } | null => {
+  /**
+   * The CLI session stored by an earlier turn of the same agent: the account it ran as, and the model it was opened with
+   * (null when that turn selected none); or null.
+   */
+  static readonly session = (
+    messages: ReadonlyArray<Message>,
+    agent: string,
+  ): { readonly sessionId: string; readonly account: string | null; readonly model: string | null } | null => {
     for (let index = messages.length - 1; index >= 0; index--) {
       const message = messages[index]
       if (message === undefined || message.author.kind !== 'agent' || message.author.id !== participantIdOf(agent)) continue
       for (const part of message.parts) {
         if (part._tag !== 'Extension' || part.kind !== sessionMarkerKind) continue
         const decoded = decodeSession(part.data)
-        if (decoded._tag === 'Some' && decoded.value.agent === agent) return { sessionId: decoded.value.sessionId, account: decoded.value.account ?? null }
+        if (decoded._tag === 'Some' && decoded.value.agent === agent)
+          return { sessionId: decoded.value.sessionId, account: decoded.value.account ?? null, model: decoded.value.model ?? null }
       }
     }
     return null

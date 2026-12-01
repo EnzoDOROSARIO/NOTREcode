@@ -1,10 +1,16 @@
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import {
+  claudeCodeAgentId,
   claudeCodeProtocolId,
+  codexAgentId,
   codexProtocolId,
+  copilotAgentId,
   type ExternalEvent,
   type ExternalProtocol,
+  type ExternalProtocolArgs,
   type ExternalRateLimitWindow,
+  opencodeAgentId,
+  vibeAgentId,
 } from '@maocode/agent-runtime-contracts'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
@@ -277,19 +283,36 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
   return Option.some([])
 }
 
-const claudeArgs = (input: { readonly prompt: string; readonly sessionId: string | null }) => [
+/** The built-ins whose CLI takes one of its provider's own model ids, never a `provider/model` pair (OpenCode's does). */
+const nativeModelAgents: ReadonlySet<string> = new Set([claudeCodeAgentId, codexAgentId, copilotAgentId, vibeAgentId])
+
+/**
+ * The model id a runtime's CLI takes, from the id `agent.run` was asked for: a picker names a model by its runtime
+ * (`claude-code/claude-opus-4-1`), and only that runtime's own namespace is removed. OpenCode's CLI takes a
+ * `provider/model` pair whole, `#variant` included, so nothing is removed there; a runtime whose CLI takes one of its
+ * provider's own ids refuses another provider's model (`None`) instead of running a different one than the one asked for.
+ */
+export const cliModel = (agent: string, model: string): Option.Option<string> => {
+  if (agent === opencodeAgentId) return Option.some(model)
+  const own = `${agent}/`
+  const rest = model.startsWith(own) ? model.slice(own.length) : model
+  return nativeModelAgents.has(agent) && rest.includes('/') ? Option.none() : Option.some(rest)
+}
+
+const claudeArgs = (input: ExternalProtocolArgs) => [
   '-p',
   '--output-format',
   'stream-json',
   '--input-format',
   'stream-json',
   '--verbose',
+  ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
 ]
 
 const claudeStdin = (prompt: string) => `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: prompt }] } })}\n`
 
-/** `claude -p --output-format stream-json --input-format stream-json --verbose [--resume <session>]`, prompt on stdin. */
+/** `claude -p --output-format stream-json --input-format stream-json --verbose [--model <id>] [--resume <s>]`, prompt on stdin. */
 export const claudeCodeProtocol: ExternalProtocol = {
   id: claudeCodeProtocolId,
   binary: 'claude',
@@ -299,17 +322,19 @@ export const claudeCodeProtocol: ExternalProtocol = {
   parseLine: claudeEvents,
 }
 
-const codexArgs = (input: { readonly prompt: string; readonly sessionId: string | null }) => [
+const codexArgs = (input: ExternalProtocolArgs) => [
   'exec',
   '--json',
   '--skip-git-repo-check',
   '--sandbox',
   'workspace-write',
+  // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
+  ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['resume', input.sessionId]),
   input.prompt,
 ]
 
-/** `codex exec --json --skip-git-repo-check --sandbox workspace-write [resume <session>] <prompt>`, no stdin. */
+/** `codex exec --json --skip-git-repo-check --sandbox workspace-write [--model <id>] [resume <s>] <prompt>`, no stdin. */
 export const codexProtocol: ExternalProtocol = {
   id: codexProtocolId,
   binary: 'codex',

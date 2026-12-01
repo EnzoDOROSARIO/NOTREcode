@@ -25,6 +25,7 @@ import {
 import { ExternalThreadHistory } from './history.ts'
 import { publishAgentOsc } from './notification.ts'
 import { runExternalProcess } from './process.ts'
+import { cliModel } from './protocols.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 import { runRemoteExternalProcess } from './remote-process.ts'
@@ -104,6 +105,24 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       scope: { thread: input.threadId },
       correlationId: runId,
     }
+    /**
+     * The model this turn runs, frozen when it was claimed: the caller's explicit choice, else the thread's own setting,
+     * else the model this runtime's profile configures. A CLI takes one id of its own provider, so another provider's
+     * model is a refusal with the way out, never a silent fallback to something the thread did not ask for.
+     */
+    const asked = input.model ?? input.selectedModel
+    const cli = asked === undefined ? Option.none<string>() : cliModel(input.agent, asked)
+    if (asked !== undefined && Option.isNone(cli))
+      return yield* new ExternalAgentFailure({
+        message: `${input.agent} cannot run ${asked}: it is another provider's model id`,
+        hint: `Run the turn on the runtime that serves that provider (agent.run { agent: "<provider>", model: "${asked}" }), or pick a ${input.agent} model (mao models list shows the ones this installation can reach).`,
+      })
+    if (asked !== undefined && deps.protocol.takesModel === false)
+      return yield* new ExternalAgentFailure({
+        message: `${deps.protocol.id} has no way to take a model, so the turn cannot run ${asked}`,
+        hint: `Clear the model for this turn (agent.run without \`model\`), or run the model on a runtime whose CLI takes one (mao models list names them).`,
+      })
+    const runModel = (asked === undefined ? deps.model : Option.getOrUndefined(cli)) ?? null
     const prompt = yield* ExternalThreadHistory.prompt({ threadId: input.threadId, after: input.after, through: input.through, agent: input.agent })
     if (prompt.trim() === '')
       return yield* new ExternalAgentFailure({
@@ -122,6 +141,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         `External CLI runs in ${mode} mode and refuses every tool it would ask about; if you intend unrestricted access, opt in explicitly: use --permission-mode full-access for this run, or keep it for this thread with mao config set approvals.mode full-access --thread ${input.threadId}.`,
       )
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
+    /**
+     * What the session marker stores: the account the session was opened under, and the model it was opened with, which a
+     * CLI that refuses `--model` on a resume (Vibe) keeps running. A turn that selected no model leaves the key out, so
+     * the next turn reads "unknown" and the marker stays the shape a turn without a model always had.
+     */
+    const markerData = (session: string, account: string | null) =>
+      runModel === null ? { agent: input.agent, sessionId: session, account } : { agent: input.agent, sessionId: session, account, model: runModel }
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
     const toolCalls = yield* Ref.make(0)
@@ -145,8 +171,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const recorded = yield* Ref.make<ModelRef | null | undefined>(undefined)
     /** Which message of this turn the next one is, for the step stamp that names its model. */
     const step = yield* Ref.make(0)
-    /** What the CLI last reported on this turn's stream, else the model this runtime's profile configures. */
-    const reportedModel = () => Effect.map(Ref.get(model), reported => reported ?? deps.model ?? null)
+    /** What the CLI last reported on this turn's stream, else the model this turn asked for. */
+    const reportedModel = () => Effect.map(Ref.get(model), reported => reported ?? runModel)
     /** The model a message answers on: the reported or configured one, else the protocol's default. */
     const modelRefOf = (reported: string | null): ModelRef => ({ model: reported ?? deps.protocol.defaultModel, provider: input.agent, effort: null })
     /**
@@ -202,13 +228,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const previous = yield* Ref.get(sessionId)
             yield* Ref.set(sessionId, event.sessionId)
             if (event.sessionId !== previous)
-              yield* post([
-                {
-                  _tag: 'Extension',
-                  kind: sessionMarkerKind,
-                  data: { agent: input.agent, sessionId: event.sessionId, account: yield* Ref.get(currentAccount) },
-                },
-              ])
+              yield* post([{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, yield* Ref.get(currentAccount)) }])
             continue
           }
           if (event._tag === 'Model') {
@@ -235,7 +255,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             yield* kernel
               .invoke(usageRecord, {
                 provider: event.provider,
-                model: event.model ?? (yield* Ref.get(model)) ?? deps.model ?? deps.protocol.defaultModel,
+                model: event.model ?? (yield* Ref.get(model)) ?? runModel ?? deps.protocol.defaultModel,
                 thread: input.threadId,
                 ...attribution(account),
                 inputTokens: event.inputTokens,
@@ -397,7 +417,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               prompt,
               sessionId: resumable,
               fullAccess,
-              model: deps.model ?? null,
+              model: runModel,
               exportDir,
               register: (kill: Effect.Effect<void>) => deps.register(runId, kill),
               unregister: () => deps.unregister(runId),

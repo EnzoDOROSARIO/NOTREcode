@@ -5,6 +5,7 @@ import { fakeProtocol } from '@maocode/agent-runtime-contracts/testing'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, withProtocols } from '../src/index.ts'
+import { cliModel } from '../src/protocols.ts'
 import { scratch, session } from './harness.ts'
 
 const eventsOf = (protocol: typeof claudeCodeProtocol, line: typeof Schema.Json.Type) => {
@@ -172,11 +173,52 @@ describe('codex exec --json', () => {
       'hi',
     ])
     assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: 'thr-1', fullAccess: false }).slice(-3), ['resume', 'thr-1', 'hi'])
+    assert.notInclude(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--model')
+    // The model is an option of `codex exec`, so it comes before the `resume` subcommand and the prompt.
+    assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: 'thr-1', fullAccess: false, model: 'gpt-5-codex' }).slice(-5), [
+      '--model',
+      'gpt-5-codex',
+      'resume',
+      'thr-1',
+      'hi',
+    ])
     assert.isNull(codexProtocol.stdin('hi'))
   })
 })
 
+describe('the model ids a runtime hands its CLI', () => {
+  it('removes only the runtime’s own namespace, and takes a provider/model pair whole for OpenCode', () => {
+    assert.deepStrictEqual(cliModel('claude-code', 'claude-code/claude-opus-4-1'), Option.some('claude-opus-4-1'))
+    assert.deepStrictEqual(cliModel('codex', 'gpt-5-codex'), Option.some('gpt-5-codex'))
+    assert.deepStrictEqual(cliModel('vibe', 'vibe/deepseek-v4-1-flash-1017'), Option.some('deepseek-v4-1-flash-1017'))
+    // OpenCode's CLI is the one that wants `provider/model`: its prefix, the Go provider's, and the variant all stay.
+    assert.deepStrictEqual(cliModel('opencode', 'opencode-go/kimi-k2#fast'), Option.some('opencode-go/kimi-k2#fast'))
+    assert.deepStrictEqual(cliModel('opencode', 'opencode/gpt-5.1-codex'), Option.some('opencode/gpt-5.1-codex'))
+  })
+
+  it('refuses a built-in its provider cannot run instead of silently running another model', () => {
+    assert.isTrue(Option.isNone(cliModel('claude-code', 'opencode-go/kimi-k2#fast')))
+    assert.isTrue(Option.isNone(cliModel('codex', 'claude-code/claude-opus-4-1')))
+    assert.isTrue(Option.isNone(cliModel('vibe', 'copilot/gpt-5')))
+  })
+})
+
 describe('claude code arguments', () => {
+  it('names the model the thread selected, before the session it resumes', () => {
+    assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: 'claude-opus-4-1' }).slice(-2), [
+      '--model',
+      'claude-opus-4-1',
+    ])
+    // A resume keeps the model switch: Claude Code takes a new model on a resumed conversation.
+    assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1', fullAccess: false, model: 'claude-opus-4-1' }).slice(-4), [
+      '--model',
+      'claude-opus-4-1',
+      '--resume',
+      's1',
+    ])
+    assert.notInclude(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--model')
+  })
+
   it('uses stream-json on both sides and resumes when given a session', () => {
     assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), [
       '-p',

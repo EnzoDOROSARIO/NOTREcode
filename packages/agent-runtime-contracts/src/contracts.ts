@@ -162,6 +162,16 @@ export const ExternalTurnInput = Schema.Struct({
   sessionId: Schema.NullOr(Schema.String),
   /** The account that session was created under; a different account starts a fresh session (its profile lacks it). */
   sessionAccount: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /**
+   * The model `agent.run { model }` asked this turn to run, frozen when the turn was claimed: the CLI's own flag carries
+   * it, and a steering follow-up stays on the same model instead of resolving the thread again.
+   */
+  model: Schema.optionalKey(Schema.String),
+  /**
+   * The thread's own `agent-loop.defaultModel` as it read at the turn boundary, so the turn's model is the thread's and
+   * not the next turn's: it stands in when the caller selected none.
+   */
+  selectedModel: Schema.optionalKey(Schema.String),
 })
 export type ExternalTurnInput = typeof ExternalTurnInput.Type
 
@@ -234,6 +244,12 @@ export interface ExternalProtocol {
   readonly promptOnSession?: true
   /** A model label for usage when the CLI reports none. */
   readonly defaultModel: string
+  /**
+   * Whether this protocol's invocation has a place for `ExternalProtocolArgs.model`. Absent means it does (every built-in
+   * does); `false` names a CLI with no switch for one, so a turn that selects a model fails instead of silently running
+   * another.
+   */
+  readonly takesModel?: boolean
   /** Decodes one stdout line. None for non-JSON and shapes this protocol does not know. */
   readonly parseLine: (line: string) => Option.Option<ReadonlyArray<ExternalEvent>>
   /** A report the CLI writes to a directory, read after it exits; absent when every event fits on its stream. */

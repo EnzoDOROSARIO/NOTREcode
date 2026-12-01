@@ -58,6 +58,20 @@ describe('the codex protocol argv', () => {
     ])
   })
 
+  it('names the model the thread selected, before `resume` and the prompt', () => {
+    assert.deepStrictEqual(codexProtocol.args({ prompt: 'ping', sessionId: null, fullAccess: false, model: 'gpt-5-codex' }), [
+      'exec',
+      '--json',
+      '--skip-git-repo-check',
+      '--sandbox',
+      'workspace-write',
+      '--model',
+      'gpt-5-codex',
+      'ping',
+    ])
+    assert.notInclude(codexProtocol.args({ prompt: 'ping', sessionId: null, fullAccess: false }), '--model', 'no model selected adds no flag')
+  })
+
   it('resumes a stored thread between the flags and the prompt', () => {
     assert.deepStrictEqual(codexProtocol.args({ prompt: 'ping', sessionId: 'thr-1', fullAccess: false }), [
       'exec',
