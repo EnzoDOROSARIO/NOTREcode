@@ -52,8 +52,8 @@ const styles = {
     },
   }),
   // The dialog's content: a vertical section list beside the shown section on a wide screen, one full-screen list or
-  // section on a phone. Capped to the dialog's own height, so the section panel scrolls inside; a phone's sheet fills
-  // the screen.
+  // section on a phone. Capped to the dialog's own height, so the section panel scrolls inside; a phone's sheet fills the
+  // popup, which owns the screen.
   sheet: css.class({
     display: 'flex',
     flexDirection: 'column',
