@@ -317,9 +317,15 @@ const harnessAnswer = (item: RequirementItem): Effect.Effect<Option.Option<Harne
     const kernel = yield* Kernel
     const known = yield* kernel.operations
     if (!known.some(operation => operation.id === harnessInstallPlanId)) return Option.none<HarnessAnswer>()
-    const encoded = yield* kernel.invokeEncoded(harnessInstallPlanId, { runtime: item.name }).pipe(Effect.orElseSucceed(() => undefined))
-    if (encoded === undefined) return Option.none<HarnessAnswer>()
-    const plan = Schema.decodeUnknownOption(HarnessPlan)(encoded)
+    // The harness's own plan is a nicety: when it cannot answer, the generic install step below still runs, so log why.
+    const encoded = yield* kernel.invokeEncoded(harnessInstallPlanId, { runtime: item.name }).pipe(
+      Effect.map(Option.some),
+      Effect.catch(error =>
+        Effect.logWarning(`the harness install plan for ${item.name} is unavailable: ${error._tag}`, error).pipe(Effect.as(Option.none<Schema.Json>())),
+      ),
+    )
+    if (Option.isNone(encoded)) return Option.none<HarnessAnswer>()
+    const plan = Schema.decodeUnknownOption(HarnessPlan)(encoded.value)
     if (Option.isNone(plan)) return Option.none<HarnessAnswer>()
     const [target] = plan.value.targets
     if (target === undefined) return Option.none<HarnessAnswer>()

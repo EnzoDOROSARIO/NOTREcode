@@ -74,7 +74,7 @@ export interface TransportClient {
    * No client-side contract check or decoding: the server decodes the input, checks exposure and encodes the output,
    * as for every call.
    */
-  readonly invokeById: (operation: string, input: Schema.Json, options?: RequestOptions) => Effect.Effect<unknown, WireError | ClientError>
+  readonly invokeById: (operation: string, input: Schema.Json, options?: RequestOptions) => Effect.Effect<Schema.Json, WireError | ClientError>
   /**
    * Survives reconnects: the client resubscribes with the `cursor` of the last element it received, so an operation
    * that supports resume continues without gaps or duplicates. One that does not restarts from its input.
@@ -112,7 +112,7 @@ interface Connection {
   /** Sends an `Invoke` or `Stream`, refusing it here when it is larger than the server accepts (protocol 2 limits). */
   readonly request: (frame: RequestFrame) => Effect.Effect<void, Disconnected | InvalidInput>
   /** Unary calls sent on this connection; they fail when it drops. */
-  readonly pending: Map<string, Deferred.Deferred<unknown, WireError | Disconnected>>
+  readonly pending: Map<string, Deferred.Deferred<Schema.Json, WireError | Disconnected>>
   readonly version: number
   /** The server's contract fingerprints for what it exposes to this token (protocol 2); `undefined` skips the check. */
   contracts: ContractFingerprints | undefined
@@ -315,7 +315,9 @@ export const connect = Effect.fn('client connect')(function* (
       case 'Result':
         return Effect.sync(() => {
           const reply = connection.pending.get(frame.id)
-          if (reply) Deferred.doneUnsafe(reply, Effect.succeed(frame.output))
+          if (!reply) return
+          // SAFETY: the server encodes every unary result with the operation's JSON codec before it sends the frame.
+          Deferred.doneUnsafe(reply, Effect.succeed(frame.output as Schema.Json))
         })
       case 'Element':
         return Effect.suspend(() => {
@@ -461,7 +463,7 @@ export const connect = Effect.fn('client connect')(function* (
       const id = `r${++nextId}`
       const connection = yield* awaitConnection
       yield* checkContract(connection, operation)
-      const reply = Deferred.makeUnsafe<unknown, WireError | Disconnected>()
+      const reply = Deferred.makeUnsafe<Schema.Json, WireError | Disconnected>()
       connection.pending.set(id, reply)
       const output = yield* connection
         .request({ _tag: 'Invoke', id, operation: operation.id, input: encoded, correlationId: requestOptions?.correlationId, pin: requestOptions?.pin })
@@ -482,7 +484,7 @@ export const connect = Effect.fn('client connect')(function* (
     Effect.gen(function* () {
       const id = `r${++nextId}`
       const connection = yield* awaitConnection
-      const reply = Deferred.makeUnsafe<unknown, WireError | Disconnected>()
+      const reply = Deferred.makeUnsafe<Schema.Json, WireError | Disconnected>()
       connection.pending.set(id, reply)
       return yield* connection.request({ _tag: 'Invoke', id, operation, input, correlationId: requestOptions?.correlationId, pin: requestOptions?.pin }).pipe(
         Effect.andThen(Deferred.await(reply)),

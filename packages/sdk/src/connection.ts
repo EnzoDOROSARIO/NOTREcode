@@ -14,8 +14,8 @@ export interface Connection {
   readonly participant: Effect.Effect<Participant>
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, E | SdkError>
   readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, E | SdkError>
-  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, EncodedCallError>
-  readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, EncodedCallError>
+  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<Schema.Json, EncodedCallError>
+  readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<Schema.Json, EncodedCallError>
   /**
    * The plugin generations this channel can see, for a long-lived surface that re-reads its catalogs when plugins change
    * (and keeps its own state). Absent when the channel has no generation stream to follow.

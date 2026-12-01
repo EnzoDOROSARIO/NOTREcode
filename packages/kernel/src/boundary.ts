@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from 'effect'
 import { Codecs } from './codecs.ts'
-import { InvalidInput, type InvokeError, OperationFailed, type WireError } from './errors.ts'
+import { ApprovalRequired, InvalidInput, type InvokeError, OperationDenied, OperationFailed, PlanDrift, ResolutionError, type WireError } from './errors.ts'
 import { errorHints } from './hints.ts'
 import type { AnyOperation } from './operation.ts'
 
@@ -12,13 +12,26 @@ const decodeInput = (operation: AnyOperation, input: unknown) =>
   )
 
 /** The encoded form of an operation's output: canonical JSON, which is what every transport reads. */
-const encodeOutput = <O>(operation: { readonly output: Schema.Codec<O, unknown> }, output: O) =>
+const encodeOutput = <O>(operation: { readonly output: Schema.Codec<O, unknown> }, output: O): Effect.Effect<Schema.Json> =>
   Schema.encodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.orDie)
 
-const kernelErrorTags = new Set(['OperationDenied', 'ApprovalRequired', 'ResolutionError', 'InvalidInput', 'PlanDrift'])
+/** The kernel's own failures, as a Schema so one check recognizes them and every reader gets the class, not a look-alike. */
+const KernelErrors = Schema.Union([OperationDenied, ApprovalRequired, ResolutionError, InvalidInput, PlanDrift])
 
-const isKernelError = (error: unknown): error is InvokeError =>
-  typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' && kernelErrorTags.has(error._tag)
+const isKernelError = (error: unknown): error is InvokeError => Schema.is(KernelErrors)(error)
+
+/** What a tagged error says about itself, whichever Schema declared it: its tag and its message. */
+const TaggedDefect = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String) })
+
+/**
+ * An error an operation never declared: its tag and message cross as JSON, so a reader switches on `_tag` instead of
+ * receiving `String(error)`, which kept the tag and dropped the message's own fields.
+ */
+const undeclaredError = (error: unknown): Schema.Json =>
+  Option.match(Schema.decodeUnknownOption(TaggedDefect)(error), {
+    onNone: () => ({ message: String(error) }),
+    onSome: tagged => ({ _tag: tagged._tag, message: tagged.message ?? String(error) }),
+  })
 
 const ErrorHint = Schema.Struct({ hint: Schema.optionalKey(Schema.String) })
 
@@ -29,7 +42,10 @@ const hintOf = (encoded: Schema.Json): string | undefined => Option.getOrUndefin
 const toWire = (operation: AnyOperation, error: unknown): Effect.Effect<WireError> => {
   if (isKernelError(error)) return Effect.succeed(error)
   const schema = operation.error
-  if (!schema) return Effect.succeed(new OperationFailed({ operationId: operation.id, error: String(error), hint: errorHints.failed(operation.id) }))
+  if (!schema) {
+    const encoded = undeclaredError(error)
+    return Effect.succeed(new OperationFailed({ operationId: operation.id, error: encoded, hint: errorHints.failed(operation.id) }))
+  }
   return Schema.encodeUnknownEffect(Codecs.json(schema))(error).pipe(
     Effect.map(encoded => new OperationFailed({ operationId: operation.id, error: encoded, hint: hintOf(encoded) ?? errorHints.failed(operation.id) })),
     Effect.orDie,

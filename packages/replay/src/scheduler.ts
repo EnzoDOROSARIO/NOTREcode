@@ -100,8 +100,8 @@ export interface ReplayConnectionInterface {
   readonly participant: Effect.Effect<Participant>
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, 'query' | 'mutation'>, input: NoInfer<I>) => Effect.Effect<O, E | ReplayConnectionError>
   readonly stream: <I, O, E>(operation: OperationDef<I, O, E, 'stream' | 'subscription'>, input: NoInfer<I>) => Stream.Stream<O, E | ReplayConnectionError>
-  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, ReplayConnectionError>
-  readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, ReplayConnectionError>
+  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<Schema.Json, ReplayConnectionError>
+  readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<Schema.Json, ReplayConnectionError>
   readonly close: Effect.Effect<void>
 }
 
