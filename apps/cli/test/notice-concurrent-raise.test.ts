@@ -64,3 +64,52 @@ describe('a notice raised twice at once', () => {
     }),
   )
 })
+
+/** What a run of sequential raises leaves on stderr, with one fixed `notices.json` and the flags a person passed. */
+const stderrOf = (options: { readonly body?: string; readonly args?: ReadonlyArray<string>; readonly notices: ReadonlyArray<Notice> }) =>
+  Effect.gen(function* () {
+    const buffered = yield* bufferedOutput
+    const layer = Layer.mergeAll(buffered.layer, sinkLayer({ readFileString: () => Effect.succeed(options.body ?? ''), args: options.args }))
+    yield* Effect.gen(function* () {
+      const sink = yield* noticeSink
+      yield* Effect.forEach(options.notices, notice => sink.raise(notice), { discard: true })
+    }).pipe(Effect.provide(layer))
+    return yield* buffered.stderr
+  })
+
+describe('a notice the sink is asked to raise', () => {
+  it.effect('prints each id once and stays quiet for an id the installation already showed', () =>
+    Effect.gen(function* () {
+      // The claim replaced a separate `Ref.update`, so a second id must still get its own line, and so must a repeat
+      // of an id whose line was printed in this process.
+      assert.strictEqual(
+        yield* stderrOf({
+          notices: [
+            { id: 'n1', line: 'notice one' },
+            { id: 'n2', line: 'notice two' },
+            { id: 'n1', line: 'notice one' },
+          ],
+        }),
+        'notice one\nnotice two\n',
+        'a different id is a different line, a repeated one is not',
+      )
+
+      // The disk check still wins: an id `notices.json` already holds never reaches the status line.
+      assert.strictEqual(
+        yield* stderrOf({
+          body: JSON.stringify({ shown: { n1: '2026-11-30T00:00:00.000Z' } }),
+          notices: [notice],
+        }),
+        '',
+        'a persisted notice stays quiet',
+      )
+    }),
+  )
+
+  it.effect('prints nothing under --json or --quiet, whatever the id', () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* stderrOf({ args: ['--json'], notices: [notice] }), '', '--json keeps stderr for the envelope')
+      assert.strictEqual(yield* stderrOf({ args: ['--quiet'], notices: [notice] }), '', '--quiet says nothing a person did not ask for')
+    }),
+  )
+})
