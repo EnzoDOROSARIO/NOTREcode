@@ -97,7 +97,7 @@ export const applyEdits = Effect.fn('fleet apply-edits')(function* (input: {
         const localHash = local === undefined ? undefined : yield* hashOf(local)
         if (localHash !== baseHash) {
           // Changed here during the run: the same edit on both sides is not a conflict, a different one is left alone.
-          const sameAsRemote = file.content !== null && local !== undefined && localHash === (yield* hashOf(file.content))
+          const sameAsRemote = file.content === null ? local === undefined : local !== undefined && localHash === (yield* hashOf(file.content))
           return sameAsRemote ? kept : { written: 0, conflict: file.path }
         }
         // Untouched here: the run's content is the one to keep, a deletion included.
