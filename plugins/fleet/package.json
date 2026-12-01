@@ -27,6 +27,7 @@
     "@maocode/runs": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/tools-core": "workspace:*",
+    "@maocode/triggers": "workspace:*",
     "effect": "catalog:"
   },
   "maocode": {

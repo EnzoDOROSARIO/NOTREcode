@@ -50,6 +50,7 @@ import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
 import { emptySnapshot, type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
 import { workspaceMounts, WorkspacePlacements } from './workspace-operations.ts'
+import { fleetWorkerSource } from './worker-source.ts'
 
 type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
 
@@ -639,9 +640,11 @@ export const fleetPlugin = (options: FleetOptions) =>
         ...workspaceMounts(placements),
         // A run directory a worker kept idle is a leftover only where the leftovers plugin asks for that kind.
         ...workerRunLeftovers(coordinator),
-        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin.
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin;
+        // the worker source only when the triggers plugin registers its source operation.
         ...[
           exposeTools({ name: 'fleet', entries: fleetExposures }),
+          ...fleetWorkerSource,
           ...runKind({
             kind: testsRunKind,
             description: 'A tests.run whose plan and shards are journaled, so a coordinator restart resumes it without rerunning finished shards.',

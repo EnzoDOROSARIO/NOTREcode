@@ -3952,6 +3952,9 @@ importers:
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../triggers
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -3961,6 +3964,12 @@ importers:
       '@maocode/fleet':
         specifier: workspace:*
         version: link:..
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/leftovers':
         specifier: workspace:*
         version: link:../../leftovers
@@ -3970,6 +3979,12 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../../triggers
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/goals:
     dependencies:

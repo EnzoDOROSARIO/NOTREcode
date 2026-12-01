@@ -6,8 +6,12 @@
   "type": "module",
   "devDependencies": {
     "@maocode/fleet": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/leftovers": "workspace:*",
     "@maocode/runs": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*"
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/triggers": "workspace:*",
+    "effect": "catalog:"
   }
 }
