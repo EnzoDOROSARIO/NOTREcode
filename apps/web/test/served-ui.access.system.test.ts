@@ -159,10 +159,9 @@ describe('web: requesting access from the sign-in page', () => {
       Effect.runPromise(
         Effect.scoped(
           Effect.gen(function* () {
-            const fs = yield* FileSystem.FileSystem
-            const path = yield* Path.Path
-            const index = path.join(repoRoot, 'apps/web/dist/index.html')
-            if (yield* fs.exists(index)) return
+            // The page under test is this checkout's, built on every run. `apps/web/dist` is ignored, so a reused
+            // workspace keeps the page an earlier revision built: trusting it served another tree's sign-in screen and
+            // this file then waited 30 s for a node that tree never had.
             const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
             const child = yield* spawner.spawn(ChildProcess.make(globalThis.process.execPath, ['apps/web/src/build.ts'], { cwd: repoRoot, extendEnv: true }))
             const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], { concurrency: 'unbounded' })
