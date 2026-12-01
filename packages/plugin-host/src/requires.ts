@@ -77,10 +77,12 @@ export const unmetRequires = (options: RequiresOptions): Effect.Effect<ReadonlyA
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
     const existsOrFalse = (file: string) => ignoresErrors(fs.exists(file))
+    /** `stat` follows symlinks, so a link to a program counts as the program; a directory never does. */
+    const isFileOrFalse = (file: string) => ignoresErrors(Effect.map(fs.stat(file), info => info.type === 'File'))
     const onPath = (name: string) =>
       path.isAbsolute(name)
-        ? existsOrFalse(name)
-        : Effect.forEach(options.directories, directory => existsOrFalse(path.join(directory, name)), { concurrency: 4 }).pipe(
+        ? isFileOrFalse(name)
+        : Effect.forEach(options.directories, directory => isFileOrFalse(path.join(directory, name)), { concurrency: 4 }).pipe(
             Effect.map(found => found.some(Boolean)),
           )
     const providesPackage = (name: string) =>
