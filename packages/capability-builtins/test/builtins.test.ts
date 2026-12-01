@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { capabilityBuiltins } from '../src/builtins.ts'
 import { capabilities, type Capability } from '../src/capabilities.ts'
 
@@ -69,6 +69,21 @@ describe('the shared capability built-ins', () => {
       [],
       'an empty enabled set turns nothing on',
     )
+  })
+
+  /**
+   * A Vibe account signs in to its subscription and a turn has to bill the same allowance: with no `auth` in the config
+   * the runtime must force the OIDC login, and only an explicit `cli` keeps the CLI's own environment (an ambient API
+   * key then spends API credit).
+   */
+  it('defaults the Vibe runtime to the subscription OIDC login and keeps an explicit cli', () => {
+    const entry = entriesOf({ enabled: [] }).find(item => item.id === 'agent-runtimes')
+    assert.isDefined(entry)
+    if (entry?.configSchema === undefined) return
+    const decode = Schema.decodeUnknownSync(entry.configSchema)
+    assert.deepStrictEqual(decode({}), { auth: 'oidc' }, 'no auth setting bills the subscription')
+    assert.deepStrictEqual(decode({ auth: 'cli' }), { auth: 'cli' }, 'an explicit cli stays explicit')
+    assert.deepStrictEqual(decode({ auth: 'oidc' }), { auth: 'oidc' })
   })
 
   it.live('loads every supported external runtime when enabled', () =>

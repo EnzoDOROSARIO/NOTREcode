@@ -25,6 +25,15 @@ describe('profile environment', () => {
     assert.deepStrictEqual(profileEnvironment('vibe', '/p/e'), { VIBE_HOME: '/p/e' })
   })
 
+  it('logs a Vibe account in to its subscription: OIDC on, an inherited API key out, and the profile it names', () => {
+    // The sign-in is the one place maocode can decide the bucket: `vibe --setup` reads an ambient MISTRAL_API_KEY
+    // unless it is removed, and Vibe 3.1.5+ resolves its stored OIDC session ahead of the environment only with the flag.
+    assert.deepStrictEqual(drivers.vibe.loginEnvironment, { VIBE_CLI_OIDC_ENABLED: '1', MISTRAL_API_KEY: null })
+    // A turn keeps selecting the profile alone: `agent-runtimes.auth` decides whether that turn forces OIDC.
+    assert.deepStrictEqual(profileEnvironment('vibe', '/p/e'), { VIBE_HOME: '/p/e' })
+    assert.isUndefined(drivers.claude.loginEnvironment, 'only Vibe needs a sign-in flag of its own')
+  })
+
   it('renders one copyable shell line that unsets credentials and quotes paths', () => {
     assert.strictEqual(
       ShellCommands.line({ environment: profileEnvironment('claude', "/home/me/it's here"), command: ['claude', 'auth', 'login'] }),

@@ -593,6 +593,55 @@ describe('several accounts per provider', () => {
   )
 })
 
+describe('a Vibe account signs in to its subscription, not to an ambient API key', () => {
+  /** An ambient key in this process, restored after: the child inherits the process environment, so it must be removed. */
+  const withAmbientKey = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const previous = process.env.MISTRAL_API_KEY
+        process.env.MISTRAL_API_KEY = sentinel
+        return previous
+      }),
+      () => effect,
+      previous =>
+        Effect.sync(() => {
+          if (previous === undefined) delete process.env.MISTRAL_API_KEY
+          else process.env.MISTRAL_API_KEY = previous
+        }),
+    )
+
+  it.live(
+    'login turns the CLI OIDC session on and the API key off, in the profile the account names',
+    () =>
+      Effect.gen(function* () {
+        const where = yield* scratch
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: fakeCli(where.fakeCli, { 'vibe-work': { loggedIn: true }, 'vibe-personal': { loggedIn: true } }), probeOnSelect: false },
+        })
+        const work = yield* kernel.invoke(accountsAdd, { id: 'vibe-work', kind: 'vibe' })
+        const personal = yield* kernel.invoke(accountsAdd, { id: 'vibe-personal', kind: 'vibe' })
+        assert.notStrictEqual(work.profileDir, personal.profileDir, 'each subscription profile stays its own')
+        const instructions = yield* withAmbientKey(kernel.invoke(accountsLogin, { account: 'vibe-work' }))
+        // `env -u MISTRAL_API_KEY` with the flag set: an inherited key cannot win over the browser sign-in.
+        assert.match(instructions.shell, /^env -u MISTRAL_API_KEY /)
+        assert.match(instructions.shell, / VIBE_CLI_OIDC_ENABLED=1 /)
+        assert.include(instructions.shell, `VIBE_HOME=${work.profileDir ?? ''} `)
+        assert.notInclude(instructions.shell, sentinel, 'a key in the environment is never printed')
+        assert.deepInclude(instructions.environment, { VIBE_CLI_OIDC_ENABLED: '1', VIBE_HOME: work.profileDir ?? '' })
+        assert.notProperty(instructions.environment, 'MISTRAL_API_KEY')
+        assert.match(instructions.shell, /--setup/, 'the official setup interaction, never the OAuth files')
+        // The interactive sign-in spawns the same environment the instructions render.
+        const ran = yield* withAmbientKey(kernel.invoke(accountsLogin, { account: 'vibe-personal', mode: 'interactive' }))
+        assert.strictEqual(ran.shell, (yield* withAmbientKey(kernel.invoke(accountsLogin, { account: 'vibe-personal' }))).shell)
+        assert.match(ran.shell, /^env -u MISTRAL_API_KEY /)
+        assert.match(ran.shell, / VIBE_CLI_OIDC_ENABLED=1 /)
+        assert.include(ran.shell, `VIBE_HOME=${personal.profileDir ?? ''} `)
+        assert.notInclude(ran.shell, work.profileDir ?? '', 'the requested profile, never another account')
+      }),
+    spawns,
+  )
+})
+
 describe('sign-in state from the last recorded outcome', () => {
   it.live(
     'Copilot records its CLI login and a refused turn instead of a permanent unknown, each with its time',
