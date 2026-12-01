@@ -2,36 +2,43 @@ import { assert, describe, it } from '@effect/vitest'
 import { defineProvider, modelsInvoke, modelsList, modelsPlugin } from '@maocode/models'
 import { Effect, Redacted, Stream, Tracer } from 'effect'
 import { AiError, LanguageModel, type Response } from 'effect/ai'
-import { accountsAdd, accountsList } from '../src/contracts.ts'
+import { accountsAdd, accountsList, accountsMarkRefused } from '../src/contracts.ts'
 import { aiAccountsModelsPlugin } from '../src/models-routing.ts'
 import { accountsKernel, recordingTracer, sentinel, withEnv } from './harness.ts'
 
 const exhaustedKey = `${sentinel}-exhausted`
 
-/** A provider that refuses one key for quota and answers with the alias of every other one: who paid is visible. */
-const keyedProvider = defineProvider({
-  id: 'keyed',
-  version: '1.0.0',
-  needsAccount: true,
-  catalog: [{ name: 'm' }],
-  languageModel: call =>
-    LanguageModel.make({
-      generateText: () =>
-        Effect.fail(AiError.make({ module: 'Keyed', method: 'generateText', reason: new AiError.InvalidUserInputError({ description: 'stream only' }) })),
-      streamText: () => {
-        const key = call.apiKey === undefined ? '' : Redacted.value(call.apiKey)
-        if (key === exhaustedKey)
-          return Stream.fail(AiError.make({ module: 'Keyed', method: 'streamText', reason: new AiError.QuotaExhaustedError({ metadata: { key } }) }))
-        const parts: Array<Response.StreamPartEncoded> = [
-          { type: 'text-start', id: 't' },
-          { type: 'text-delta', id: 't', delta: `paid by ${call.account?.id ?? 'nobody'}` },
-          { type: 'text-end', id: 't' },
-          { type: 'finish', reason: 'stop', usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } },
-        ]
-        return Stream.fromIterable(parts)
-      },
-    }),
-})
+/**
+ * A provider that refuses one key for quota and answers with the alias of every other one: who paid is visible. Every
+ * call it starts is recorded in `hits`, so a test can prove a refused pin sends it nothing at all.
+ */
+const keyed = (hits: Array<string> = []) =>
+  defineProvider({
+    id: 'keyed',
+    version: '1.0.0',
+    needsAccount: true,
+    catalog: [{ name: 'm' }],
+    languageModel: call =>
+      LanguageModel.make({
+        generateText: () =>
+          Effect.fail(AiError.make({ module: 'Keyed', method: 'generateText', reason: new AiError.InvalidUserInputError({ description: 'stream only' }) })),
+        streamText: () => {
+          hits.push(call.account?.id ?? 'nobody')
+          const key = call.apiKey === undefined ? '' : Redacted.value(call.apiKey)
+          if (key === exhaustedKey)
+            return Stream.fail(AiError.make({ module: 'Keyed', method: 'streamText', reason: new AiError.QuotaExhaustedError({ metadata: { key } }) }))
+          const parts: Array<Response.StreamPartEncoded> = [
+            { type: 'text-start', id: 't' },
+            { type: 'text-delta', id: 't', delta: `paid by ${call.account?.id ?? 'nobody'}` },
+            { type: 'text-end', id: 't' },
+            { type: 'finish', reason: 'stop', usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } },
+          ]
+          return Stream.fromIterable(parts)
+        },
+      }),
+  })
+
+const keyedProvider = keyed()
 
 const env = { KEY_A: exhaustedKey, KEY_B: `${sentinel}-ok` }
 
@@ -104,6 +111,67 @@ describe('models.invoke through API-key accounts', () => {
         ),
       )
       assert.strictEqual(pinned.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join(''), 'paid by key-b')
+    }),
+  )
+
+  it.effect('a pinned exhausted account sends zero provider requests and names the quota, never a sibling', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyed(hits), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A', priority: 0 })
+      yield* kernel.invoke(accountsAdd, { id: 'key-b', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B', priority: 1 })
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-b', refusal: 'quota', message: 'spent for this request' })
+      const error = yield* Effect.flip(
+        Stream.runCollect(kernel.stream(modelsInvoke, { model: 'keyed/m', account: 'key-b', messages: [{ role: 'user', content: 'hi' }] })).pipe(withEnv(env)),
+      )
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'quota')
+      // The pin is a pin: not one provider request, and the healthy sibling was not contacted either.
+      assert.deepStrictEqual(hits, [])
+      assert.notInclude(error.message, 'key-a')
+      assert.notInclude(`${error.message} ${error.hint}`, sentinel)
+      assert.notInclude(`${error.message} ${error.hint}`, 'secret:KEY_B')
+      assert.match(error.hint, /pin another account/)
+    }),
+  )
+
+  it.effect('a pinned managed account is checked before its secret: provider, enabled and auth, then a healthy one pays', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyed(hits), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A' })
+      yield* kernel.invoke(accountsAdd, { id: 'key-other', kind: 'api', provider: 'other', secret: 'secret:KEY_B' })
+      yield* kernel.invoke(accountsAdd, { id: 'key-off', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B', enabled: false })
+      yield* kernel.invoke(accountsAdd, { id: 'key-out', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B' })
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-out', refusal: 'auth', message: 'the provider refused the key' })
+      yield* kernel.invoke(accountsAdd, { id: 'key-up', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B' })
+      const pinned = (account: string) =>
+        Stream.runCollect(kernel.stream(modelsInvoke, { model: 'keyed/m', account, messages: [{ role: 'user', content: 'hi' }] })).pipe(withEnv(env))
+      const refusal = (account: string) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(pinned(account))
+          assert(error._tag === 'ModelError')
+          assert.notInclude(`${error.message} ${error.hint}`, sentinel)
+          assert.notInclude(`${error.message} ${error.hint}`, 'secret:KEY_B')
+          return error
+        })
+      const wrongProvider = yield* refusal('key-other')
+      assert.strictEqual(wrongProvider.reason, 'missing-account')
+      assert.match(wrongProvider.message, /key-other/)
+      const disabled = yield* refusal('key-off')
+      assert.strictEqual(disabled.reason, 'missing-account')
+      assert.match(disabled.hint, /mao accounts enable key-off/)
+      const signedOut = yield* refusal('key-out')
+      assert.strictEqual(signedOut.reason, 'auth')
+      assert.match(signedOut.hint, /mao accounts login key-out/)
+      // An id ai-accounts does not manage keeps the settings behaviour: no managed refusal, the provider's own message.
+      const unmanaged = yield* refusal('settings-key')
+      assert.strictEqual(unmanaged.reason, 'missing-account')
+      assert.match(unmanaged.message, /no keyed account is configured/)
+      assert.deepStrictEqual(hits, [])
+      const healthy = Array.from(yield* pinned('key-up'))
+      assert.strictEqual(healthy.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join(''), 'paid by key-up')
+      assert.deepStrictEqual(hits, ['key-up'])
     }),
   )
 })
