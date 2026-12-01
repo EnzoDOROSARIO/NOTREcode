@@ -119,10 +119,16 @@ const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
   islands: { 'tui.composer': { caret: model.composer.caret, anchor: model.composer.anchor ?? null } },
 })
 
-/** A terminal action no command could honor: a name `actions.ts` no longer declares. */
-class TuiUiControlError extends Error {
-  override readonly name = 'TuiUiControlError'
-}
+/**
+ * The terminal's own declaration going wrong: an action with no command spec, a key that runs no command, two commands
+ * sharing one id, or a command that published a frame breaking its own contract. A person cannot cause any of them and a
+ * hint names the row to add, so they stay programmer invariants: the document fails at load, or dies where the terminal
+ * would otherwise publish a frame it cannot explain.
+ */
+class TuiUiControlError extends Schema.TaggedError<TuiUiControlError>()('TuiUiControlError', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 /** A refusal a binding states itself: its code, the sentence and the next step. A returned string is a `precondition`. */
 interface TuiRefusal {
@@ -163,7 +169,7 @@ const threads = `items.${TuiItems.threads}`
  * about the frame rather than the call. An action without a spec fails at load with the row to add, instead of shipping
  * a verb no driver can replay deterministically.
  */
-const specs = {
+const declaredSpecs = {
   'tui.screen.open': { affects: ['place', 'overlays'] },
   'tui.screen.close': { affects: ['place', 'overlays'], when: covered },
   // The screen's own rows narrow; the place and the overlays stay where they are.
@@ -180,22 +186,25 @@ const specs = {
   'tui.composer.history.search': { affects: ['composer.length'], when: opened },
   'tui.palette.run': { affects: ['place', 'overlays', threads] },
   'tui.panes.set': { affects: ['layout.panes'], when: opened },
-} satisfies { readonly [id: string]: TuiCommandSpec }
+} satisfies { readonly [name: string]: TuiCommandSpec }
+
+/** The same declarations, lookable-up by an action's name: `actions.ts` declares names as strings, so the map is what a
+ * lookup reads without narrowing a string to the keys of an object type. */
+const specs: ReadonlyMap<string, TuiCommandSpec> = new Map(Object.entries(declaredSpecs))
 
 /** The dispatch actions, narrowed: `actions.ts` also declares the read whose answer no command changes. */
 const dispatches = (action: TuiAction): action is TuiAction & { readonly kind: 'dispatch' } => action.kind === 'dispatch'
 
 /** An action `actions.ts` declares without a spec here: the command it would be has no declaration. */
 const missingSpec = (name: string): TuiUiControlError =>
-  new TuiUiControlError(
-    `the terminal action \`${name}\` has no command spec. Add it to \`specs\` in apps/tui/src/app/ui-control.ts with the state paths it changes.`,
-  )
+  new TuiUiControlError({
+    message: `the terminal action \`${name}\` has no command spec.`,
+    hint: 'Add it to `declaredSpecs` in apps/tui/src/app/ui-control.ts, with the state paths it changes.',
+  })
 
 /** One dispatch action as a command, and the Messages a key press would send: one declaration, two channels. */
 const fromAction = (action: TuiAction & { readonly kind: 'dispatch' }): TuiCommandBinding => {
-  // SAFETY: `specs` is `satisfies { readonly [id: string]: TuiCommandSpec }`, so any key it holds is a spec; an action it
-  // does not hold is the missing-spec error below, which names the row to add.
-  const spec: TuiCommandSpec | undefined = specs[action.name as keyof typeof specs]
+  const spec = specs.get(action.name)
   if (spec === undefined) throw missingSpec(action.name)
   const declaration = { id: action.name, label: action.title, input: commandInput(action.schema), authority: 'any' as const, affects: spec.affects }
   return {
@@ -312,9 +321,10 @@ const keyBindingsOf = (): ReadonlyArray<TuiKeyBinding> => {
     if (binding._tag === 'command') return { binding, command: keyCommandOf(binding) }
     const command = declared.get(binding.id)
     if (command === undefined)
-      throw new TuiUiControlError(
-        `the key \`${binding.help[0]?.spelling ?? binding.id}\` runs \`${binding.id}\`, which is no command on this terminal. Add the action to apps/tui/src/app/actions.ts, or declare the key as a command of its own in apps/tui/src/app/key-help.ts.`,
-      )
+      throw new TuiUiControlError({
+        message: `the key \`${binding.help[0]?.spelling ?? binding.id}\` runs \`${binding.id}\`, which is no command on this terminal.`,
+        hint: 'Add the action to apps/tui/src/app/actions.ts, or declare the key as a command of its own in apps/tui/src/app/key-help.ts.',
+      })
     return { binding, command }
   })
 }
@@ -455,7 +465,13 @@ const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiContro
       ...keyBindings.map(entry => entry.command).filter(command => !bindings.some(published => published.command.id === command.command.id)),
     ]
     const byId = new Map(every.map(binding => [binding.command.id, binding]))
-    if (byId.size !== every.length) return yield* Effect.die(new TuiUiControlError('two commands share one id; the terminal looks a command up by id alone.'))
+    if (byId.size !== every.length)
+      return yield* Effect.die(
+        new TuiUiControlError({
+          message: 'two commands share one id; the terminal looks a command up by id alone.',
+          hint: 'Give each command its own id in `commandsOf` or in `key-help.ts`.',
+        }),
+      )
     let frame = snapshotOf(options.model(), 0)
     const log: Array<UiCommandRecord> = []
     let pending = 0
@@ -520,7 +536,13 @@ const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiContro
         yield* options.dispatch(messages)
         const next = snapshotOf(options.model(), revisionBefore + 1)
         const findings = uiSnapshotFindings(next)
-        if (findings.length > 0) return yield* Effect.die(new TuiUiControlError(`\`${id}\` published an invalid frame: ${findings.join('; ')}.`))
+        if (findings.length > 0)
+          return yield* Effect.die(
+            new TuiUiControlError({
+              message: `\`${id}\` published an invalid frame: ${findings.join('; ')}.`,
+              hint: 'Fix the Message this command sends: `uiSnapshotFindings` names the field the frame breaks.',
+            }),
+          )
         const record: UiCommandRecord = { seq: log.length, id, caller, input: decoded, outcome: 'applied', revisionBefore, revisionAfter: next.revision }
         log.push(record)
         frame = next

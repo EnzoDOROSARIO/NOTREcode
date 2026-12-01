@@ -31,6 +31,16 @@ export const diverged = (fields: {
 }
 
 /**
+ * A recording session that never became quiescent within the wait it was given: a unary call still in flight, or records
+ * still arriving. Exporting from there would cut the archive between a message and the call it starts, so the recording
+ * refuses and says how to get a whole one.
+ */
+export class ReplayUnsettled extends Schema.TaggedError<ReplayUnsettled>()('ReplayUnsettled', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
  * A defect in the replay itself, not in the recording: a decoded archive without a manifest, or a fold that cannot
  * settle. It never reaches the user as a divergence; it carries a message that says what to do next.
  */

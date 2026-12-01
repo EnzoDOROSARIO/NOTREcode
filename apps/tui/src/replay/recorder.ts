@@ -16,7 +16,7 @@ import type { Model, Msg } from '../app/model.ts'
 import type { Frame } from '../app/view.ts'
 import { Canvas } from '../render/screen.ts'
 import { recordingConnection } from './connection.ts'
-import { ReplayDefect } from './divergence.ts'
+import { ReplayUnsettled } from './divergence.ts'
 import { maskLease, type TuiFrame } from './frames.ts'
 import { isInjected } from './messages.ts'
 import { makeRecordWriter } from './writer.ts'
@@ -62,10 +62,10 @@ export interface TuiRecording {
   readonly pending: Effect.Effect<ReadonlyArray<string>>
   /**
    * Waits until the loop is quiescent — no unary call in flight and nothing recorded for a moment — so an archive ends
-   * at a boundary rather than between a message and the call it starts. A wait that never settles fails saying what it
-   * waited for, never a silent pass.
+   * at a boundary rather than between a message and the call it starts. A wait that never settles fails with
+   * `ReplayUnsettled`, saying what it waited for, never a silent pass.
    */
-  readonly settled: (options?: { readonly timeoutMs?: number }) => Effect.Effect<void>
+  readonly settled: (options?: { readonly timeoutMs?: number }) => Effect.Effect<void, ReplayUnsettled>
 }
 
 /** A wait on the real clock, outside any Effect body: a harness builds its TestClock so nothing advances on its own. */
@@ -157,16 +157,12 @@ export const startTuiRecording = (options: TuiRecordingOptions): Effect.Effect<T
             } else quiet = 0
             beats = now
           }
-          return yield* SubscriptionRef.get(inflight).pipe(
-            Effect.flatMap(calls =>
-              Effect.die(
-                new ReplayDefect({
-                  message: `the session never settled after ${limit} ms: ${
-                    calls.length === 0 ? 'records kept arriving' : `still in flight: ${calls.join(', ')}`
-                  }; stop the session, then export it again`,
-                }),
-              ),
-            ),
+          const calls = yield* SubscriptionRef.get(inflight)
+          return yield* Effect.fail(
+            new ReplayUnsettled({
+              message: `the session never settled after ${limit} ms: ${calls.length === 0 ? 'records kept arriving' : `still in flight: ${calls.join(', ')}`}`,
+              hint: 'Stop the session, then export it again: an archive written between a message and the call it starts replays to a different last frame.',
+            }),
           )
         }),
     }

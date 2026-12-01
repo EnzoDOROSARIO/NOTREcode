@@ -1,10 +1,10 @@
-import type { ReplayMalformed, ReplayUnsupported } from '@maocode/replay'
+import { ReplayMalformed, type ReplayUnsupported } from '@maocode/replay'
 import { Effect, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { makeInputDecoder } from '../input/keys.ts'
 import { Paint } from '../render/paint.ts'
 import type { ColorDepth } from '../render/style.ts'
-import { ReplayDefect, type TuiReplayDivergence } from './divergence.ts'
+import type { TuiReplayDivergence } from './divergence.ts'
 import { tuiReplay, type TuiReplayRun } from './player.ts'
 import { tuiReplayOperations } from './scene.ts'
 
@@ -69,17 +69,29 @@ const titleOf = (options: { readonly name: string; readonly index: number; reado
  * Opens an archive in the TUI player and returns once the person quits. The first frame is drawn paused, so a short
  * recording is read at its own pace; `space` plays it at `frameMillis` per frame, the arrows step, `home`/`end` jump.
  */
-/** Why opening an archive can fail: a file that does not decode, a build that cannot read it, or a recording the fold
- * disagrees with. Every one of them is shown to the person; none is retried against a live kernel. */
+/** Why opening an archive can fail: a file that does not decode, a build that cannot read it, a recording the fold
+ * disagrees with, or an export that captured nothing. Every one of them is shown to the person; none is retried against
+ * a live kernel. */
 export type TuiReplayFailure = TuiReplayDivergence | ReplayMalformed | ReplayUnsupported
+
+/** An archive with no record after its manifest: the session was stopped before it drew anything, so there is no frame
+ * to play. It is the export going wrong, not a defect in this build, and the hint names the one thing to do about it. */
+const nothingToPlay = (name: string) =>
+  new ReplayMalformed({
+    line: 0,
+    reason: `${name} holds no record at all, so there is no frame to draw`,
+    hint: `Record the session again and let it draw a frame before stopping it, then export it: ${name} captures nothing to play.`,
+  })
 
 export const openTuiReplay = (options: TuiReplayViewerOptions): Effect.Effect<TuiReplayViewer, TuiReplayFailure, Terminal.Terminal> =>
   Effect.scoped(
     Effect.gen(function* () {
       const replay = yield* tuiReplay({ archive: options.archive, operations: tuiReplayOperations, color: options.color })
+      // A fold of any record draws at least one frame, so the empty case belongs to the archive: nothing to play is a
+      // malformed export, never a defect a caller cannot catch.
+      if (replay.records.length === 0) return yield* Effect.fail(nothingToPlay(options.name))
       const run = yield* replay.run()
       const frames = run.frames
-      if (frames.length === 0) return yield* Effect.die(new ReplayDefect({ message: `${options.name} holds no frame to draw` }))
       const terminal = yield* Terminal.Terminal
       const frameMillis = options.frameMillis ?? 500
       /** The frame the terminal shows now: -1 before the first paint, so the first one is always a full paint. */
