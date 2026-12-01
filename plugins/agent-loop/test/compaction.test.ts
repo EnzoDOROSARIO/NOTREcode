@@ -44,6 +44,10 @@ const say = (threadId: string, text: string) =>
 // 1000-token window, compaction above 500 estimated tokens (about 2000 characters), the last user turn kept verbatim.
 const compaction = { contextWindow: 1_000, threshold: 0.5, keepRecentTurns: 1, pruneMinChars: 200 }
 
+// Each summary request is bounded by the summarizer's own window (f238a4e0d) and a head past it is summarized in chunks,
+// which compaction-chunks.test.ts proves. A summarizer with room for the whole head keeps these tests on one request.
+const summarizer = { model: 'scripted/summarizer', contextWindows: { 'scripted/summarizer': 1_000_000 } }
+
 describe('context compaction', () => {
   live('summarizes older turns through a model call and keeps the recent turn verbatim', () =>
     Effect.gen(function* () {
@@ -55,7 +59,7 @@ describe('context compaction', () => {
         {
           home: dirs.home,
           workspace: dirs.workspace,
-          agentLoop: { agents: [{ id: 'default', model, tools: [] }], compaction },
+          agentLoop: { agents: [{ id: 'default', model, tools: [] }], compaction: { ...compaction, ...summarizer } },
           turns: [
             { text: ['answer one'] },
             request => {
@@ -206,7 +210,7 @@ describe('context compaction', () => {
         {
           home: dirs.home,
           workspace: dirs.workspace,
-          agentLoop: { agents: [{ id: 'default', model, tools: [] }], compaction: { keepRecentTurns: 1, threshold: 0.05 } },
+          agentLoop: { agents: [{ id: 'default', model, tools: [] }], compaction: { keepRecentTurns: 1, threshold: 0.05, ...summarizer } },
           turns: [
             { text: ['answer one'] },
             request => {
@@ -242,7 +246,10 @@ describe('context compaction', () => {
           home: dirs.home,
           workspace: dirs.workspace,
           // No `pruneMinChars`: the defaults decide, and a 2 KB floor would prune the 5 000-character result instead.
-          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.big'] }], compaction: { contextWindow: 1_000, threshold: 0.5, keepRecentTurns: 1 } },
+          agentLoop: {
+            agents: [{ id: 'default', model, tools: ['fixture.big'] }],
+            compaction: { contextWindow: 1_000, threshold: 0.5, keepRecentTurns: 1, ...summarizer },
+          },
           plugins: [fixtureTools(gates)],
           turns: [
             { toolCalls: [{ id: 'big-1', name: 'fixture_big', params: { size: 5_000 } }] },
@@ -387,7 +394,7 @@ describe('context compaction', () => {
           workspace: dirs.workspace,
           agentLoop: {
             agents: [{ id: 'default', model, tools: ['skills.get'] }],
-            compaction: { ...compaction, pruneMinChars: 100_000 },
+            compaction: { ...compaction, ...summarizer, pruneMinChars: 100_000 },
           },
           plugins: [fixtureSkills],
           // The runtime's own `skills` builtin defines skills.get; the fixture supplies it here.
