@@ -133,6 +133,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
         auth: definition.auth ?? 'cli',
+        // Only a remote turn runs it: a local CLI starts in the workspace it already installed its dependencies in.
+        remoteSetup: definition.remoteSetup,
         /** Four hours: a worker turn survives a long build, and a lost worker still leaves a limit that ends it. */
         remoteTurnTimeoutMs: definition.remoteTurnTimeoutMs ?? 14_400_000,
         publish: event => bus.publish(agentEventsTopic, event),

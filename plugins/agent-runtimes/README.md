@@ -140,6 +140,15 @@ independent of fleet, and `fleet.exec` is absent the run fails with a hint to lo
 `agent.interrupt` interrupts the stream, which sends `fleet.exec`'s cancel and kills the CLI's process group on the
 worker. The turn's output records where it ran (`ranOn`: `local`, or the worker id), and so does its `ExternalProcessResult`.
 
+**A worker starts with no dependencies, and its run directory is untrusted.** A snapshot carries no `node_modules` (and no
+`.git`), so a CLI that needs the project's dependencies finds none: an opt-in `remoteSetup` (for example
+`['pnpm', 'install', '--frozen-lockfile', '--prefer-offline']`) runs once in the snapshot before the CLI, under the same
+timeout, with its output arriving as the turn's stderr, and a non-zero exit fails the turn before the CLI starts. It is
+off by default: a turn must not spend minutes installing on the user's behalf unasked. The run directory is also a path
+on the worker that no trust list there can name, so a remote turn sets `ExternalProtocolArgs.trustWorkspace`; Vibe appends
+`--trust` for it (otherwise it ignores the project's `AGENTS.md` and `.agents/`), and a local turn keeps the user's own
+trust decision.
+
 **The edits come back.** When the CLI exits, the worker compares its snapshot with the manifest it was materialized from
 and sends the paths it changed (new content, or a deletion), and `fleet.exec` applies them into the workspace the run was
 snapshotted from as a three-way decision: a path this side did not touch takes the turn's content, a path that already
@@ -257,5 +266,9 @@ state and the thread's text.
     the same thread, and the per-thread lock is process-local.
 12. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;
     a CLI that reports no usage produces no `usage.record` and no estimate.
-13. **Account refusals are recognized by text.** A CLI wording a quota or sign-in refusal differently fails the turn
+13. **A remote run directory is trusted by flag, not by the CLI's own list.** `trustWorkspace` covers the protocols that
+    read project instructions only in a trusted folder (Vibe's `--trust`); a CLI that keeps its trust elsewhere still
+    ignores them on a worker, and `remoteSetup` installs only the command it is given — nothing is inferred from
+    `package.json`.
+14. **Account refusals are recognized by text.** A CLI wording a quota or sign-in refusal differently fails the turn
     instead of moving to the next account; a refusal after the CLI already posted output is never retried.

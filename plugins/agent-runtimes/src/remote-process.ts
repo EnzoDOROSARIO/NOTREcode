@@ -33,6 +33,11 @@ export interface RemoteProcessRequest<E> extends ProcessRequest<E> {
   readonly workerId: string
   /** The workspace root to snapshot and run the CLI in, on the worker. */
   readonly workspace: string
+  /**
+   * A program run once in that snapshot before the CLI (`ExternalRuntimeOptions.remoteSetup`): the turn's dependencies.
+   * Absent by default.
+   */
+  readonly setup?: ReadonlyArray<string> | undefined
   /** Kill the turn's process group on the worker after this long; the outcome then names the limit it hit. */
   readonly timeoutMs: number
 }
@@ -99,6 +104,9 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>): E
           fullAccess: request.fullAccess,
           model: request.model,
           exportDir: null,
+          // The run directory on the worker is a folder no trust list here knows, so a CLI that reads project
+          // instructions only in trusted folders reads this project's AGENTS.md anyway.
+          trustWorkspace: true,
         }),
       ]
       const scanner = makeOscScanner()
@@ -181,8 +189,10 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>): E
         // The worker kills the CLI's process group at this limit and ends the stream with `Exited { timedOut: true }`.
         timeoutMs: request.timeoutMs,
       }
+      // Absent, not null: a turn with no `remoteSetup` sends no setup at all, and a worker from before it ignores the key.
+      const withSetup = request.setup === undefined ? exec : { ...exec, setup: [...request.setup] }
       // Absent, not null: no stdin at all, as for a local spawn with stdin: 'ignore'.
-      const collect = kernel.streamEncoded('fleet.exec', stdin === null ? exec : { ...exec, stdin }).pipe(
+      const collect = kernel.streamEncoded('fleet.exec', stdin === null ? withSetup : { ...withSetup, stdin }).pipe(
         Stream.mapError(failureOf),
         Stream.mapEffect(frame => decodeEvent(frame).pipe(Effect.mapError(() => frameUnderstood))),
         Stream.runForEach(handle),

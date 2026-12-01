@@ -81,6 +81,8 @@ export interface TurnDeps {
   /** Accounts tried per turn when the account plugin reports a refused one (quota, sign-in). */
   readonly accountAttempts: number
   readonly auth: 'cli' | 'oidc'
+  /** A program run once on the worker, in the run directory, before a remote turn's CLI (`remoteSetup`); absent by default. */
+  readonly remoteSetup: ReadonlyArray<string> | undefined
   /** How long a turn on a fleet worker may run before the worker kills its process group. */
   readonly remoteTurnTimeoutMs: number
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
@@ -413,7 +415,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const run = deps.protocol.promptOnSession === true ? runCodexAppServerTurn : runExternalProcess
             const outcome = yield* local
               ? Effect.map(run(deps.spawner, request), ran => ({ ...ran, ranOn: 'local' }))
-              : runRemoteExternalProcess({ ...request, workerId: host, workspace: root.root, timeoutMs: deps.remoteTurnTimeoutMs })
+              : runRemoteExternalProcess({
+                  ...request,
+                  workerId: host,
+                  workspace: root.root,
+                  setup: deps.remoteSetup,
+                  timeoutMs: deps.remoteTurnTimeoutMs,
+                })
             // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
             if (report !== undefined && exportDir !== null && (host === undefined || host === 'local'))
               yield* readReport(exportDir, report, outcome.signal !== null)

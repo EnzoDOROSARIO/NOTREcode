@@ -55,6 +55,10 @@ export const ExternalRuntimeOptions = Schema.Struct({
   auth: Schema.optionalKey(Schema.Literals(['cli', 'oidc'])).annotate({
     description: 'Vibe authentication: cli (default) uses the CLI login; oidc bills the subscription OIDC login.',
   }),
+  remoteSetup: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      'A program and its arguments run once on the worker, in the run directory, before a turn whose account lives there: a snapshot carries no node_modules, so a dependency install belongs here (pnpm install --frozen-lockfile --prefer-offline). Off by default. Its output arrives as the turn stderr, and a non-zero exit fails the turn before the CLI starts.',
+  }),
   /**
    * How long a turn on a fleet worker may run before its process group is killed. Default 4 h. A local turn has no
    * limit of its own: this is the remote one, where a lost worker leaves nothing to interrupt.
@@ -191,6 +195,11 @@ export interface ExternalProtocolArgs {
   readonly model?: string | null
   /** Where the CLI must write `ExternalProtocol.report.file`; null or absent when it reports nothing or cannot (a remote worker). */
   readonly exportDir?: string | null
+  /**
+   * The CLI runs in a directory its own trust list cannot know (a worker run directory); a CLI that ignores project
+   * instructions in an untrusted folder trusts it for this run.
+   */
+  readonly trustWorkspace?: boolean
 }
 
 /**
