@@ -138,9 +138,23 @@ const accessRequestAnnouncer = (options: { readonly out: OutputShape; readonly m
   })
 
 /**
+ * The way out of a refused bind, in the order a person runs it: loopback and `mao setup` first (they need no decision),
+ * then the explicit credential path for someone who does mean to serve the LAN address — a `secret:` reference, so the
+ * token never lands in config — and last the less privileged route, where a fleet worker is enrolled by the coordinator
+ * and this machine keeps binding loopback. The README heading holds the same commands with the caveat a hint line is too
+ * short for: a bearer token over `http://` on an untrusted network is readable there.
+ */
+const refusedPublicBind = (host: string) =>
+  'Run `mao serve --host 127.0.0.1` to mint an owner token and serve this machine only, or `mao setup` for the guided setup. ' +
+  `To bind ${host} on purpose: \`mao secrets set LAN_SERVE_TOKEN\`, then \`mao config set server.tokens\` with one entry naming ` +
+  '`secret:LAN_SERVE_TOKEN` (an empty list only), then `mao serve --host <LAN-address>`. ' +
+  'Enrolling a fleet worker needs none of that: keep `mao serve --host 127.0.0.1`, point `fleet.listen` at this address, then `mao fleet enroll`. ' +
+  'The same steps, and what the token then travels over: apps/cli/README.md#serving-on-a-lan-or-a-tailnet.'
+
+/**
  * Before any runtime boots: `mao serve` on loopback or the tailnet with no `server.tokens` mints the owner token itself
  * (stored as a secret in the home, never printed), so the command works from instinct. A public bind with no tokens still
- * refuses, and names the one-line fix instead of asking anyone to hand-edit JSON. Returns the address to bind.
+ * refuses, and names the copyable credential path instead of asking anyone to hand-edit JSON. Returns the address to bind.
  */
 export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly host: string; readonly home: string }, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
@@ -154,7 +168,7 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
     if (!OwnerTokens.isConnectableHost(host))
       return yield* cliErrors.failure(
         `server.tokens is empty and ${host} is neither loopback nor a tailnet address, so nobody could connect`,
-        'Run `mao serve --host 127.0.0.1` to mint an owner token and serve this machine only, or `mao setup` for the guided setup.',
+        refusedPublicBind(host),
         'config_invalid',
       )
     const out = yield* Output

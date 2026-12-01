@@ -147,6 +147,34 @@ desktop monitor shows.
 
 **Plugins.** `mao plugins …`, `mao packs …` and `mao setup` boot every capability with plugin files loaded once, so the list shows what a working session serves and an enable, disable or configure is applied (and checked) as one generation before the command returns; each prints the files it wrote and the generation's `+added -removed ~changed` plugins. `remove` and `packs install` ask first (`--yes` answers; a pipe or `--json` fails with that hint). `mao setup` is the first run: it adopts the CLI logins already on the machine (`ai-accounts`), picks the cheapest available model (else the `offline/default` fallback, which answers how to add an account), records the approval mode, checks project trust and the network sandbox, offers the session archive and a first thread. On a terminal it is the guided wizard (each pending step: run it, skip it, or later; it resumes where it stopped); `--yes` runs every pending step whose `unattended` is `run` with its defaults and lists the ones left for the user; `--skip`/`--unskip <plugin>/<id>` record a choice; otherwise it prints the steps with their command and operation (`--json`: `onboarding.status`, or `{ outcomes, report }` with `--yes`). It boots the `sessions` and `ai-accounts` capabilities on top of the full profile. Recorded output: `artifacts/setup-first-run.txt`, `artifacts/setup-yes.txt` (`test/setup.test.ts`, a temp `HOME` with fake CLI profiles). `mao setup --web [--port <n>] [--page builder|app]` serves the setup page on 127.0.0.1 with a one-time bootstrap token in the URL fragment, traded once for an `HttpOnly` session cookie plus a CSRF token, and applies the reviewed choice through `config.import` / `profiles.import` (Check → Preset → Review → Apply → Done; a plan that drifted since its review is refused). Without `--page` it serves the setup app (`apps/setup/dist`, embedded in a release binary) when one exists and the docs site's profile builder otherwise; `--page` names one, and answers with its build command when that page is not built, so a script or a test never silently gets the other page: [docs/README.md](../../docs/README.md#setting-maocode-up-from-outside-it), `artifacts/setup-web.txt`, `docs/test/setup-web.system.test.ts`. Recorded output: `artifacts/plugins-*.txt`, `artifacts/packs-*.txt`, `artifacts/setup.txt` (refreshed by `test/plugins.test.ts` with `MAOCODE_SCREENSHOTS=1`). Details: [plugins/plugin-manager](../../plugins/plugin-manager/README.md).
 
+## Serving on a LAN or a tailnet
+
+`mao serve` binds loopback (`127.0.0.1`) and mints its own owner token there, never printed, so the command works from
+instinct; a tailnet address (100.64.0.0/10 or a `*.ts.net` name) is treated the same way. Any other address is reachable
+from a network this installation did not name, so an empty `server.tokens` is refused there: `config_invalid`, exit 1,
+nothing minted, nothing written, nothing bound (`artifacts/serve-public-refusal.txt`, `test/serve-token.test.ts`). The
+refusal names the same steps as here.
+
+**A person who needs the page on that address.** One token entry, whose value stays out of `config.json` as a `secret:`
+reference:
+
+1. `mao secrets set LAN_SERVE_TOKEN` — type the token at the hidden prompt, or pipe it
+   (`printf %s "$LAN_SERVE_TOKEN" | mao secrets set LAN_SERVE_TOKEN`). It is stored in `<home>/secrets` (mode 0600) and
+   printed back as `secret:LAN_SERVE_TOKEN`, never as the value.
+2. On an **empty** `server.tokens` only — a list with entries is left alone (`mao config unset server.tokens` first if
+   you mean to replace them) — one entry naming that reference and the participant it authenticates:
+   `mao config set server.tokens '[{"token":"secret:LAN_SERVE_TOKEN","participant":{"id":"lan-operator","kind":"human"}}]'`
+3. `mao serve --host <LAN-address>` — the endpoints it bound, then the way in.
+
+**Someone only enrolling a fleet worker.** A worker is enrolled by the coordinator, so it needs no token on this address:
+keep `mao serve --host 127.0.0.1`, point `fleet.listen` at the address the workers reach
+(`mao config set fleet.listen.host <LAN-address>`, and `fleet.listen.port` if they cannot use the default), then
+`mao fleet enroll` from the coordinator ([plugins/fleet](../../plugins/fleet/README.md)).
+
+**Cleartext.** A `server.tokens` token is a bearer credential, and over `http://` on a LAN anyone who can watch that
+network can replay it. Put a LAN bind behind a tailnet or a TLS-terminating proxy, or use the fleet-worker route above
+instead of advertising a token across a network you do not trust.
+
 ## The command table
 
 `src/command-table.ts` is plain data: one entry per command with its path, summary, target (`operations: [...]`, a
