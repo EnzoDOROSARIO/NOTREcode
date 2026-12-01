@@ -123,6 +123,9 @@ export const openTuiReplay = (options: TuiReplayViewerOptions): Effect.Effect<Tu
             { discard: true },
           ),
         ),
+        // The input can end — a script piped its keys in, or the terminal closed. `signals` is FIFO, so a step queued
+        // before the end still paints its frame, and the `quit` after it leaves the loop and restores the screen.
+        Effect.andThen(Queue.offer(signals, 'quit')),
         Effect.forkScoped,
       )
 
