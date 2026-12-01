@@ -322,9 +322,10 @@ describe('a plugin frame on the Effect UI registry', () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
-  // plans/17 WB8: a frame cannot read the page's stylesheet, so the page tells it the scheme it painted. The page
-  // repaints by setting `data-scheme` on `<html>`; a frame left on its first answer draws light while the page is dark.
-  it.effect('repaints a frame when the page switches its scheme, which the frame cannot read itself', () =>
+  // plans/17 WB8: a frame cannot read the page's stylesheet, so the page tells it the scheme and the named theme it
+  // painted. The page repaints by setting `data-scheme` or `data-theme` on `<html>`; a frame left on its first answer
+  // draws light, or the previous theme, while the page is dark or elsewhere.
+  it.effect('repaints a frame when the page switches its scheme or its named theme, which the frame cannot read itself', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -373,11 +374,21 @@ describe('a plugin frame on the Effect UI registry', () => {
       expect(yield* asked).toMatchObject({ type: 'mao.init', theme: { scheme: 'light', name: 'default' } })
 
       // The shell repaints by setting the attribute; the page keeps the page's own `<html>` clean for the next case.
-      yield* Effect.addFinalizer(() => Effect.sync(() => delete document.documentElement.dataset['scheme']))
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          delete document.documentElement.dataset['scheme']
+          delete document.documentElement.dataset['theme']
+        }),
+      )
       const repainted = hear('mao.theme', () => {
         document.documentElement.dataset['scheme'] = 'dark'
       })
       expect(yield* repainted).toMatchObject({ type: 'mao.theme', theme: { scheme: 'dark' } })
+
+      const themed = hear('mao.theme', () => {
+        document.documentElement.dataset['theme'] = 'nord'
+      })
+      expect(yield* themed).toMatchObject({ type: 'mao.theme', theme: { scheme: 'dark', name: 'nord' } })
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 })
