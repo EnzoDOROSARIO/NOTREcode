@@ -221,7 +221,10 @@ export const panelOpenAction = action({
     const kind = call.input.kind
     if (registry.kind(kind) === undefined) return 'This panel is no longer available. Reopen the palette to choose an installed view.'
     const island = islands.find(entry => entry.id === kind && entry.place === 'panel')
-    return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params: island === undefined ? {} : islandParams(island, call.model) }) })]
+    if (island === undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params: {} }) })]
+    // An island's palette row runs this command (`ui-control/commands.ts`), so it opens where the island belongs.
+    const opened = { kind, params: islandParams(island, call.model) }
+    return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(island.to === undefined ? opened : { ...opened, to: island.to }) })]
   },
   palette: () => {
     const superseded = supersededKinds()
