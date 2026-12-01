@@ -76,20 +76,8 @@ $ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE
 }
 
 $ MAOCODE_HOME=<scratch> mao accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex
-{
-  "id": "alex",
-  "kind": "api",
-  "displayName": "API key 1",
-  "host": "local",
-  "profileDir": null,
-  "secret": "secret:OPENCODE_GO_KEY",
-  "provider": "opencode-go",
-  "enabled": true,
-  "priority": 0,
-  "labels": [],
-  "allowExtraUsage": false,
-  "createdAt": <ms>
-}
+added alex	api	local
+next: mao accounts login alex
 
 $ MAOCODE_HOME=<scratch> mao accounts list
 ACCOUNT  KIND  HOST   ON  AUTH       LEFT

@@ -892,7 +892,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       after: [{ status: '[[{@count|unless:0} account(s); `mao accounts status <id>` checks a login, `mao models list` shows which models they serve]]' }],
     },
   },
-  { _tag: 'Tool', operation: 'accounts.add' },
+  {
+    _tag: 'Tool',
+    operation: 'accounts.add',
+    // It stores an account and never signs in, so the human answer is the row it added and the command that logs it in.
+    render: { _tag: 'Text', lines: ['added {id}\t{kind}\t{host}', 'next: mao accounts login {id}'] },
+  },
   { _tag: 'Tool', operation: 'accounts.login' },
   { _tag: 'Tool', operation: 'accounts.status' },
   { _tag: 'Tool', operation: 'accounts.quota' },
