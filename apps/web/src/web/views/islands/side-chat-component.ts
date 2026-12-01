@@ -285,7 +285,9 @@ export const SideChatNoDeps = Definition.make({
               .class(styles.input)
               .value(model.text)
               .on('input', ({ value }) => SideChatMessage.Typed({ value }))
-              .on('keydown', ({ key, shift }) => (key === 'Enter' && !shift ? SideChatMessage.Submitted() : undefined), { preventDefault: true }),
+              .on('keydown', ({ key, shift, alt, composing }) => (composing || key !== 'Enter' || shift || alt ? undefined : SideChatMessage.Submitted()), {
+                preventDefault: true,
+              }),
             h.div.class(styles.actions).children(
               Button(h, { props: { type: 'submit', disabled: model.busy || model.text.trim() === '' }, onPress: SideChatMessage.Submitted() })
                 .attr('id', 'side-chat-ask')
