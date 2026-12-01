@@ -315,7 +315,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
           fleet: { enabled: true, listen: { host: '0.0.0.0', port: 0 }, leaseTtlMs: 4_000, heartbeatMs: 250 },
         })
         const served = yield* serve(cli, home)
-        const enrolled = yield* maoOk(cli, home, ['fleet', 'enroll', '--url', served.url], secret)
+        const enrolled = yield* maoOk(cli, home, ['fleet', 'enroll', '--remote-url', served.url], secret)
         const join = joinCommandOf(enrolled.stdout)
         // A worker dials out, so the join line names the address the coordinator bound: a wildcard here is the one to replace.
         const joinUrl = settings.callbackHost === '' ? join.url : join.url.replace(/0\.0\.0\.0|127\.0\.0\.1/u, settings.callbackHost)
@@ -349,7 +349,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         )
         yield* remote.waitFor(/^joined /)
 
-        const listed = yield* maoOk(cli, home, ['fleet', 'workers', '--url', served.url], secret)
+        const listed = yield* maoOk(cli, home, ['fleet', 'workers', '--remote-url', served.url], secret)
         assert.include(listed.stdout, sourceId)
         assert.include(listed.stdout, targetId)
         assert.isTrue(yield* fs.exists(path.join(home.home, 'data', 'maocode.sqlite')), 'the home holds the store')

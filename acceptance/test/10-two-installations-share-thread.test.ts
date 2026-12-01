@@ -170,7 +170,7 @@ describe('criterion 10: two installations share one thread, one agent and one wo
         assert.deepStrictEqual(yield* messageRowsIn(databaseOf(b.home)), [])
 
         // One agent and one worker: A shares its default agent and a fleet worker with bob; bob discovers both by url.
-        const enrolled = yield* maoOk(cli, a, ['fleet', 'enroll', '--url', urlA], secretA)
+        const enrolled = yield* maoOk(cli, a, ['fleet', 'enroll', '--remote-url', urlA], secretA)
         const join = joinOf(enrolled.stdout)
         const worker = yield* spawnLongRunning(
           'node',

@@ -53,7 +53,7 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         const url = yield* served.waitFor(/^http:\/\//)
 
         // What a person runs to hand the other machine a short-lived token.
-        const enrolled = yield* maoOk(cli, where, ['fleet', 'enroll', '--url', url], secret)
+        const enrolled = yield* maoOk(cli, where, ['fleet', 'enroll', '--remote-url', url], secret)
         const join = joinCommandOf(enrolled.stdout)
 
         const joinWorker = (workerId: string) =>
@@ -67,12 +67,12 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         yield* worker1.waitFor(/^joined /)
         yield* worker2.waitFor(/^joined /)
 
-        const listed = yield* maoOk(cli, where, ['fleet', 'workers', '--url', url], secret)
+        const listed = yield* maoOk(cli, where, ['fleet', 'workers', '--remote-url', url], secret)
         assert.include(listed.stdout, 'worker-1')
         assert.include(listed.stdout, 'worker-2')
 
         // A tool on the second machine: `--remote` forces worker placement, so the snapshot ships and the files run there.
-        const runArgs = ['tests', 'run', ...testFiles.map(file => file.path), '--remote', '--workspace', workspace, '--url', url]
+        const runArgs = ['tests', 'run', ...testFiles.map(file => file.path), '--remote', '--workspace', workspace, '--remote-url', url]
         const first = yield* maoOk(cli, where, runArgs, secret)
         const firstRun = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunOutput))(first.stdout.trim())
         assert.strictEqual(firstRun.placement.chosen, 'remote')
@@ -103,7 +103,7 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         assert.deepStrictEqual([...new Set(secondRun.results.map(result => result.ranOn))], ['worker-2'], 'the surviving worker ran every file once')
 
         // The coordinator saw worker-1 leave and lists only the live worker.
-        const stillLive = yield* maoOk(cli, where, ['fleet', 'workers', '--url', url], secret)
+        const stillLive = yield* maoOk(cli, where, ['fleet', 'workers', '--remote-url', url], secret)
         assert.include(stillLive.stdout, 'worker-2')
         assert.notInclude(stillLive.stdout, 'worker-1')
       }).pipe(Effect.scoped, Effect.provide(platform)),
