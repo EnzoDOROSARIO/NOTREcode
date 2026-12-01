@@ -505,8 +505,14 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       return { cursor: null, rect }
     }
     case 'Help': {
-      // The page fits the terminal: at 60×20 it scrolls instead of losing its last rows.
-      const rect = overlayRect(model, { width: 76, height: model.height - 3 })
+      // The rectangle is as tall as the page it holds, and never taller than the terminal: four rows of keys under a
+      // full-height box hide the screen they describe, while a page longer than a short terminal still fills it and
+      // scrolls (60×20 keeps its last rows instead of losing them).
+      const most = model.height - 3
+      // A page counted at the tallest height it could take, so the rectangle can shrink to it: the second read gets the
+      // height the rectangle settled on, and the rows it slices are the ones drawn.
+      const counted = KeyHelp.page(model, overlay.page, Math.max(1, most - 2), overlay.scroll)
+      const rect = overlayRect(model, { width: 96, height: counted.rows.length + 2 })
       overlayBox(screen, rect, theme, hits)
       const rows = rect.height - 2
       const help = KeyHelp.page(model, overlay.page, rows, overlay.scroll)

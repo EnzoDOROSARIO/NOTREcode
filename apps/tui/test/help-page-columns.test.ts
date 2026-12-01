@@ -54,4 +54,8 @@ describe('the keys page', () => {
       expect(cut).toEqual([])
     })
   }
+
+  it('uses the width of a 120-column terminal instead of a fixed 76', () => {
+    expect(area(model(120, 40)).width).toBeGreaterThanOrEqual(90)
+  })
 })
