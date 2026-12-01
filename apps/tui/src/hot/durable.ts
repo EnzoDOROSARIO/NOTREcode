@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { DraftHistory } from '../app/draft-history.ts'
 import { type Model, TuiModel } from '../app/model.ts'
 
 /**
@@ -10,6 +11,20 @@ const Durable = Schema.Struct({
   /** The composer draft and its caret; a text selection is transient and not carried. */
   composer: Schema.Struct({ text: Schema.String, caret: Schema.Number }),
   pastes: Schema.Array(Schema.Struct({ marker: Schema.String, text: Schema.String, expanded: Schema.Boolean })),
+  /**
+   * The drafts left in other threads (`draft-history.ts`), bounded by the store the composer restores from. A history
+   * walk, a reverse search and a send on its way to the kernel are not carried: only the text is the person's.
+   */
+  drafts: Schema.Array(
+    Schema.Struct({
+      thread: Schema.NullOr(Schema.String),
+      draft: Schema.Struct({
+        text: Schema.String,
+        caret: Schema.Number,
+        pastes: Schema.Array(Schema.Struct({ marker: Schema.String, text: Schema.String, expanded: Schema.Boolean })),
+      }),
+    }),
+  ),
   /** The open thread; null is a new-thread draft. */
   selected: Schema.NullOr(Schema.String),
   focus: Schema.Literals(['sidebar', 'timeline', 'composer', 'card']),
@@ -31,6 +46,14 @@ const durableSlice = (model: Model): DurableSlice =>
   Schema.decodeUnknownSync(Durable)({
     composer: { text: model.composer.text, caret: model.composer.caret },
     pastes: model.pastes.map(block => ({ marker: block.marker, text: block.text, expanded: block.expanded })),
+    drafts: model.drafts.slots.slice(0, DraftHistory.limit).map(slot => ({
+      thread: slot.thread,
+      draft: {
+        text: slot.draft.text,
+        caret: slot.draft.caret,
+        pastes: slot.draft.pastes.map(block => ({ marker: block.marker, text: block.text, expanded: block.expanded })),
+      },
+    })),
     selected: model.selected,
     focus: model.focus,
     panes: { intent: model.panes.intent },
@@ -45,6 +68,7 @@ export const carriedModel = (model: Model): Model => {
     ...initial,
     composer: { ...initial.composer, text: slice.composer.text, caret: slice.composer.caret },
     pastes: slice.pastes,
+    drafts: { slots: slice.drafts },
     selected: slice.selected,
     focus: slice.focus,
     panes: slice.panes,
