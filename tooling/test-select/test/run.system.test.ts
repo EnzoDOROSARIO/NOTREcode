@@ -1,0 +1,282 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { afterAll, beforeAll, describe, it } from '@effect/vitest'
+import { Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { expect } from 'vitest'
+import { Selection } from '../../../plugins/project-checks/src/contracts.ts'
+
+/**
+ * `tooling/test-select/main.ts` — the entry `node --run test:select` runs — in a Git checkout that is not this one.
+ *
+ * Two things only the entry can prove: a change that selects no file starts no Vitest at all (an empty file list used to
+ * become "run everything", which is the one answer a changed-check command must never give by accident), and a name with
+ * a space in it is a whole path, not two fields of one status line. The fixture is a real Git checkout, a real `unit`
+ * project with a real record from a real Vitest run, and a test file whose body writes a marker: whether a test ran is
+ * read from the marker, never from timing.
+ *
+ * The entry is copied into the fixture, because it resolves the root from `import.meta.dirname`: a symlink would resolve
+ * back to this checkout, and the answer would be about the wrong change.
+ */
+
+const repo = new URL('../../../', import.meta.url).pathname
+
+interface CommandResult {
+  readonly code: number
+  readonly stdout: string
+  readonly stderr: string
+  readonly timedOut: boolean
+}
+
+/** One child process, bounded by a timeout; a timeout kills it and reports `timedOut`, never a code of 0. */
+const run = (input: {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+  readonly cwd: string
+  readonly env?: Record<string, string | undefined> | undefined
+  readonly timeout: Duration.Input
+}) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true }))
+      const finished = yield* Effect.all(
+        [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
+        { concurrency: 'unbounded' },
+      ).pipe(Effect.timeoutOption(input.timeout))
+      return yield* Option.match(finished, {
+        onNone: (): Effect.Effect<CommandResult> => Effect.succeed({ code: -1, stdout: '', stderr: '', timedOut: true }),
+        onSome: ([code, stdout, stderr]) => Effect.succeed({ code: Number(code), stdout, stderr, timedOut: false }),
+      })
+    }),
+  )
+
+const manifest = `${JSON.stringify({ name: 'test-select-run-fixture', private: true, type: 'module' }, undefined, 2)}\n`
+
+/** One `unit` project whose record lands inside the fixture: the same switch `vitest.config.ts` of this checkout sets. */
+const config = `import { defineConfig } from 'vitest/config'\n\nexport default defineConfig({\n  cacheDir: 'node_modules/.vitest',\n  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', include: ['*.test.ts'] } }] },\n})\n`
+
+const moduleFile = (name: string, value: number) => `export const ${name} = (): number => ${value}\n`
+
+/**
+ * The one unit test file, and the module `imports` names: its body writes a marker file, so a case can tell whether the
+ * run started it without reading a duration. The read goes through the Effect filesystem — no `node:` import, in a
+ * string fixture or anywhere else.
+ */
+const markedTest = (imports: ReadonlyArray<string>) =>
+  [
+    `import * as NodeServices from '@effect/platform-node/NodeServices'`,
+    `import { Effect, FileSystem } from 'effect'`,
+    `import { expect, it } from 'vitest'`,
+    `import { a } from './a.ts'`,
+    ...imports.map(name => `import { ${name} } from './${name}.ts'`),
+    '',
+    `it('a', async () => {`,
+    `  await Effect.runPromise(`,
+    `    Effect.gen(function* () {`,
+    `      const fs = yield* FileSystem.FileSystem`,
+    `      yield* fs.writeFileString(new URL('./executed.marker', import.meta.url).pathname, 'ran\\n')`,
+    `    }).pipe(Effect.provide(NodeServices.layer)),`,
+    `  )`,
+    `  expect(a()).toBeGreaterThan(0)`,
+    ...imports.map(name => `  expect(${name}()).toBeGreaterThan(0)`),
+    `})`,
+    '',
+  ].join('\n')
+
+const build = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectory({ prefix: 'test-select-run-' })
+  const write = (relative: string, contents: string) =>
+    Effect.gen(function* () {
+      const target = path.join(root, relative)
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+      yield* fs.writeFileString(target, contents)
+    })
+  const copy = (relative: string) =>
+    Effect.gen(function* () {
+      const target = path.join(root, relative)
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+      yield* fs.copyFile(path.join(repo, relative), target)
+    })
+  // The entry and the two modules it imports, copied so that its own path resolves to this fixture's root.
+  yield* copy('tooling/test-select/main.ts')
+  yield* copy('plugins/project-checks/src/test-select.ts')
+  yield* copy('plugins/project-checks/src/contracts.ts')
+  yield* write('.gitignore', 'node_modules/\nexecuted.marker\n')
+  yield* write('package.json', manifest)
+  yield* write('vitest.config.ts', config)
+  yield* write('a.ts', moduleFile('a', 3))
+  // Committed, and imported by nothing until a case edits the test file to import it: a module only a new run traverses.
+  yield* write('g.ts', moduleFile('g', 7))
+  yield* write('a.test.ts', markedTest([]))
+  // The workspace's installed links: the fixture resolves vitest and every package the entry imports through this
+  // checkout's `node_modules`, so the copy behaves like an installation and not like a mock.
+  yield* fs.makeDirectory(path.join(root, 'node_modules'), { recursive: true })
+  for (const name of ['vitest', 'effect', '@effect', '@maocode']) {
+    yield* fs.symlink(path.join(repo, 'node_modules', name), path.join(root, 'node_modules', name))
+  }
+  const identity = ['-c', 'user.name=Test Select', '-c', 'user.email=test-select@example.invalid']
+  const git = (args: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const result = yield* run({ command: 'git', args, cwd: root, timeout: '60 seconds' })
+      expect(result.code, `git ${args.join(' ')}: ${result.stdout}${result.stderr}`).toBe(0)
+    })
+  yield* git(['init'])
+  yield* git([...identity, 'add', '-A'])
+  yield* git([...identity, 'commit', '-m', 'base'])
+  const marker = path.join(root, 'executed.marker')
+  // The `unit` project, all of it: the recording run that writes the map the entry reads back.
+  const record = Effect.gen(function* () {
+    const result = yield* run({
+      command: 'node',
+      args: [path.join(repo, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit'],
+      cwd: root,
+      env: { CI: '1', NO_COLOR: '1' },
+      timeout: '120 seconds',
+    })
+    expect(result.code, `the recording run: ${result.stdout}${result.stderr}`).toBe(0)
+    // The recording run executes the test file, so the marker is the case's own evidence, not the record's.
+    yield* Effect.ignore(fs.remove(marker))
+  })
+  /** The entry itself, spawned the way `node --run test:select` spawns it, and answering with its exit code. */
+  const entry = (args: ReadonlyArray<string> = []) =>
+    run({
+      command: 'node',
+      args: [path.join(root, 'tooling/test-select/main.ts'), ...args],
+      cwd: root,
+      env: { CI: '1', NO_COLOR: '1' },
+      timeout: '120 seconds',
+    })
+  return { root, write, record, entry, marker }
+})
+
+/** The scratch Git checkout this file shares: `write` one fixture file, `record` the runtime map, `entry` the command. */
+type Fixture = Effect.Success<typeof build>
+
+let fixture: Fixture
+
+beforeAll(
+  () =>
+    Effect.runPromise(build.pipe(Effect.provide(NodeServices.layer))).then(built => {
+      fixture = built
+    }),
+  60_000,
+)
+
+afterAll(() =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      yield* Effect.ignore(fs.remove(fixture.root, { recursive: true, force: true }))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+)
+
+/** The entry's `--json` answer, decoded by the contract it prints: the `Selection`, and nothing around it. */
+const selected = Effect.gen(function* () {
+  const answer = yield* fixture.entry(['--json'])
+  expect(answer.code, `the entry: ${answer.stdout}${answer.stderr}`).toBe(0)
+  const decoded = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Selection))(answer.stdout.trim()))
+  expect(Option.isSome(decoded), `the entry printed: ${answer.stdout}`).toBe(true)
+  return Option.getOrThrow(decoded)
+})
+
+/** The record file itself, as `test-select.ts` reads it: one project's modules and what each test file loaded. */
+const Recorded = Schema.Struct({
+  projects: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      modules: Schema.optionalKey(Schema.Array(Schema.String)),
+      files: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ deps: Schema.Array(Schema.Number) }))),
+    }),
+  ),
+})
+
+/** Every module any record in the fixture says `file` loaded, merged across the record file of every run. */
+const loadedBy = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = path.join(fixture.root, 'node_modules/.vitest/vitest')
+    const entries = Option.getOrElse(yield* Effect.option(fs.readDirectory(directory)), () => [])
+    const loaded = new Set<string>()
+    for (const entry of entries) {
+      const text = yield* Effect.option(fs.readFileString(path.join(directory, entry, 'dependencies.json')))
+      if (Option.isNone(text)) continue
+      const decoded = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Recorded))(text.value))
+      if (Option.isNone(decoded)) continue
+      const project = decoded.value.projects.unit
+      if (project === undefined) continue
+      const modules = project.modules ?? []
+      for (const index of project.files?.[file]?.deps ?? []) {
+        const module = modules[index]
+        if (module !== undefined) loaded.add(module)
+      }
+    }
+    return loaded
+  })
+
+describe('node --run test:select', () => {
+  it.live(
+    'names an untracked file whose name contains a space as an addition, then answers the clean tree with nothing',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.record
+        yield* fixture.write('notes and data.md', 'one\n')
+        // A name with a space is one path: read as fields of a status line it would be dropped, and the change would read
+        // as "nothing to run".
+        expect(yield* selected).toStrictEqual({ _tag: 'Full', reason: 'added', paths: ['notes and data.md'] })
+        yield* fs.remove(path.join(fixture.root, 'notes and data.md'))
+        expect(yield* selected, 'the tree the base commits').toStrictEqual({ _tag: 'Selected', files: [], recorded: 0, unrecorded: [] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    180_000,
+  )
+
+  it.live(
+    'starts no Vitest when the change selects no file, and says so',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const answer = yield* fixture.entry(['--run'])
+        expect(answer.code, `the run: ${answer.stdout}${answer.stderr}`).toBe(0)
+        // The one unit test file writes this marker; an empty selection that spawned `vitest run` would have run it.
+        expect(yield* fs.exists(fixture.marker), `the run printed: ${answer.stdout}`).toBe(false)
+        expect(answer.stdout).toContain('nothing to run')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    120_000,
+  )
+
+  it.live(
+    'refreshes the record with the import only the new run traverses, and still names the test for the same change',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        // `g.ts` is committed and imported by nothing: the recorded map has no edge to it yet.
+        expect([...(yield* loadedBy('a.test.ts'))], 'the record before the run').not.toContain('g.ts')
+        yield* fixture.write('a.test.ts', markedTest(['g']))
+        expect(yield* selected).toStrictEqual({ _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [] })
+        const answer = yield* fixture.entry(['--run'])
+        expect(answer.code, `the selected run: ${answer.stdout}${answer.stderr}`).toBe(0)
+        expect(yield* fs.exists(fixture.marker), 'the selected file ran').toBe(true)
+        // The run recorded the edge, and the change did not move: recording never changes the revision the change is read
+        // against, so the same diff still names the same file.
+        expect([...(yield* loadedBy('a.test.ts'))], 'the record after the run').toContain('g.ts')
+        expect(yield* selected).toStrictEqual({ _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    180_000,
+  )
+
+  it.live(
+    'reports a bad flag as an error, never as an empty success',
+    () =>
+      Effect.gen(function* () {
+        const answer = yield* fixture.entry(['--since-last-run'])
+        expect(answer.code, `the entry: ${answer.stdout}${answer.stderr}`).toBe(2)
+        expect(answer.stderr).toContain('unknown argument')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+})

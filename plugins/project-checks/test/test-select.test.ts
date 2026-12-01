@@ -87,6 +87,12 @@ const moduleFile = (name: string, value: number) => `export const ${name} = (): 
 const testFile = (name: string) =>
   `import { expect, it } from 'vitest'\nimport { ${name} } from './${name}.ts'\n\nit('${name}', () => {\n  expect(${name}()).toBeGreaterThan(0)\n})\n`
 
+/**
+ * A unit test that reads a data file at run time, through the Effect filesystem, and imports it from nowhere: the record
+ * lists what a test file imported, and a read is not an import, so no record can name this file as its input.
+ */
+const dataTestFile = `import * as NodeServices from '@effect/platform-node/NodeServices'\nimport { Effect, FileSystem } from 'effect'\nimport { expect, it } from 'vitest'\n\nit('reads the fixture data', async () => {\n  const contents = await Effect.runPromise(\n    Effect.gen(function* () {\n      const fs = yield* FileSystem.FileSystem\n      return yield* fs.readFileString(new URL('./data.txt', import.meta.url).pathname)\n    }).pipe(Effect.provide(NodeServices.layer)),\n  )\n  expect(contents.length).toBeGreaterThan(0)\n})\n`
+
 const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -113,11 +119,19 @@ const build = Effect.gen(function* () {
   yield* write('setup-helper.ts', setupHelperFile)
   yield* write('a.ts', moduleFile('a', 1))
   yield* write('b.ts', moduleFile('b', 2))
+  yield* write('g.ts', moduleFile('g', 5))
   yield* write('a.test.ts', testFile('a'))
   yield* write('b.test.ts', testFile('b'))
+  // A data file one test file reads at run time, and the test that reads it: both are tracked, and no record names the
+  // data file, because a read leaves no module edge behind.
+  yield* write('data.txt', 'one\n')
+  yield* write('data.test.ts', dataTestFile)
   // The fixture resolves `vitest` through its own `node_modules`, so the records it writes stay inside the fixture.
   yield* fs.makeDirectory(path.join(root, 'node_modules'), { recursive: true })
   yield* fs.symlink(path.join(repo, 'node_modules/vitest'), path.join(root, 'node_modules/vitest'))
+  // The data test reads through the Effect filesystem, so the fixture resolves what it imports from this checkout too.
+  yield* fs.symlink(path.join(repo, 'node_modules/effect'), path.join(root, 'node_modules/effect'))
+  yield* fs.symlink(path.join(repo, 'node_modules/@effect'), path.join(root, 'node_modules/@effect'))
   yield* jj(['git', 'init'])
   yield* jj(['describe', '-m', 'base'])
   // The base change holds the whole fixture; every case opens a new change on top of it, so `@-` is the base.
@@ -291,6 +305,24 @@ describe('test selection', () => {
   )
 
   it.live(
+    'refuses the record when the change modifies a file no record names, even one a test file reads at run time',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.next
+        yield* fixture.record
+        yield* fixture.next
+        // Only the data file moves: it is tracked, it is not a unit test file, and no record lists it as a module,
+        // because the test file that reads it imports nothing from it. A runtime read is not an import, so an empty
+        // selection here would be a missed test.
+        yield* fs.writeFileString(path.join(fixture.root, 'data.txt'), 'two\n')
+        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'unrecorded-input', paths: ['data.txt'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
     'refuses the record when the change deletes a file',
     () =>
       Effect.gen(function* () {
@@ -301,6 +333,25 @@ describe('test selection', () => {
         expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'deleted', paths: ['a.ts'] })
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
+  )
+
+  it.live(
+    'refuses the record when the change renames a file: the rename target is in no record',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // The case above deleted `a.ts`; commit that, then give the rename a source in a commit of its own.
+        yield* fixture.next
+        yield* fixture.write('a.ts', moduleFile('a', 1))
+        yield* fixture.next
+        yield* fs.remove(path.join(fixture.root, 'a.ts'))
+        yield* fixture.write('renamed.ts', moduleFile('a', 1))
+        // jj names a rename by its target: a path that is new to the tree, which no record can answer for. A deletion
+        // is not the answer, because it names the source, and the source is not what a record has to answer for.
+        expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'added', paths: ['renamed.ts'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
   )
 })
 
