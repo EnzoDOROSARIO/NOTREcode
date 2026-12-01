@@ -1,0 +1,2 @@
+{"at":"2026-12-01T02:11:10.883Z","entry":"local plugin HMR (file save → new generation serves)","reloads":10,"medianMs":48,"minMs":37,"maxMs":72,"samplesMs":[37,48,72,39,48,47,48,51,52,46]}
+{"at":"2026-12-01T02:11:10.883Z","entry":"local plugin reload without the watcher (host.reload)","reloads":10,"medianMs":3,"minMs":3,"maxMs":27,"samplesMs":[3,3,5,3,3,3,3,27,6,3]}
