@@ -123,7 +123,9 @@ describe('mao setup on a terminal', () => {
         const bin = yield* fixtureClis({
           root: dirs.root,
           home: dirs.home,
-          profiles: { claude: { loggedIn: false }, codex: { loggedIn: false }, opencode: { loggedIn: true } },
+          // None signed in: a signed-in subscription reopens the agent-runtimes step after adoption, and the walk below
+          // would then depend on whether the host's OpenCode driver finds the fixture login (it does on Linux).
+          profiles: { claude: { loggedIn: false }, codex: { loggedIn: false }, opencode: { loggedIn: false } },
         })
         // python3 and the shell stay reachable: only the CLIs a step probes by name are the fixtures (they come first).
         const environment = {
