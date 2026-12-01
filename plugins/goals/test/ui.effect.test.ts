@@ -8,7 +8,7 @@ import type { ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { Effect, FileSystem } from 'effect'
 import type { Goal, GoalEvent } from '../src/contracts.ts'
-import { GoalsMessage, GoalsNoDeps, LoadGoals, OpenGoal } from '../src/ui/goals.ts'
+import { CreateGoal, GoalsMessage, GoalsNoDeps, LoadGoals, LoadThreads, OpenGoal } from '../src/ui/goals.ts'
 import { session } from './harness.ts'
 
 /**
@@ -70,6 +70,9 @@ const inGoal = (id: string, locator: Parameters<typeof Locator.inside>[1]) => Lo
 const loaded = (rows: ReadonlyArray<Goal>) => GoalsMessage.Loaded({ rows: [...rows] })
 
 const running = goal('g-0001', 't1', { objective: 'Port the billing exporter to the new client' })
+/** The goal the empty state's form starts: the objective as typed, on the thread the form picked. */
+const created = goal('g-0003', 't1', { objective: 'Port the billing exporter', rounds: 0 })
+const refusal = 'Could not create the goal: thread t2 already has an open goal — pause or complete it first.'
 const stalled = goal('g-0002', 't2', {
   objective: 'Collect the whole 4.1 migration checklist',
   phase: 'paused',
@@ -132,6 +135,63 @@ describe('Goals on Effect UI', () => {
         .toExist()
         .expect(Locator.text('Collect the whole 4.1 migration checklist'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an empty panel offers New goal, and a typed objective runs goals.create', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(GoalsNoDeps, {})
+      s.resolve(LoadGoals, loaded([]))
+        // An empty panel is a sentence and an action: it holds no command line to copy, and no literal backticks.
+        .expect(Locator.attr('id', 'goals-empty'))
+        .toExist()
+        .expect(Locator.text('No goal yet.'))
+        .toExist()
+        .expect(Locator.text('`'))
+        .toBeAbsent()
+        // The CLI stays a `<code>` line under the action, for the person who lives in a terminal.
+        .expect(Locator.inside(Locator.attr('id', 'goals-empty'), Locator.tag('code')))
+        .toHaveText('mao goals create <thread> --objective "…"')
+        .click(Locator.attr('data-action', 'new-goal'))
+        // Starting a goal needs a thread: the form reads the recent ones, newest first, and starts with the first.
+        .resolve(LoadThreads, GoalsMessage.ThreadsLoaded({ threads: [{ id: running.threadId, title: 'Billing exporter' }] }))
+        .expect(Locator.attr('aria-label', 'Objective'))
+        .toExist()
+        .fire(Locator.attr('aria-label', 'Objective'), 'input', { value: 'Port the billing exporter' })
+        // The form's one action is the operation itself, not a second copy of the CLI: pressing it runs goals.create.
+        .expect(Locator.inside(Locator.attr('id', 'goals-empty'), Locator.attr('data-command', 'goals.create')))
+        .toHaveText('Create goal')
+        .click(Locator.attr('data-command', 'goals.create'))
+        .expectExact(CreateGoal.make({ objective: 'Port the billing exporter', threadId: running.threadId }))
+        .resolve(CreateGoal, GoalsMessage.Created({ goal: created }))
+        // The goal it started is in the list, and the empty state is gone.
+        .expect(inGoal(created.id, Locator.text('Port the billing exporter')))
+        .toExist()
+        .expect(Locator.attr('id', 'goals-empty'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a refused goals.create keeps the objective and the picked thread, and says what to do next', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(GoalsNoDeps, {})
+      s.resolve(LoadGoals, loaded([]))
+        .expect(Locator.attr('data-action', 'new-goal')).toExist()
+        .click(Locator.attr('data-action', 'new-goal'))
+        .expect(Locator.attr('data-command', 'goals.create')).toBeDisabled()
+        .resolve(LoadThreads, GoalsMessage.ThreadsLoaded({ threads: [{ id: 't1', title: 'Billing exporter' }, { id: 't2', title: 'Release notes' }] }))
+        .change(Locator.attr('aria-label', 'Thread'), 't2')
+        .type(Locator.attr('aria-label', 'Objective'), 'Ship the release notes')
+        .click(Locator.attr('data-command', 'goals.create'))
+        .expectExact(CreateGoal.make({ objective: 'Ship the release notes', threadId: 't2' }))
+        .resolve(CreateGoal, GoalsMessage.CreateRefused({ message: refusal }))
+        .expect(Locator.attr('id', 'goals-form-error')).toHaveText(refusal)
+        .expect(Locator.attr('aria-label', 'Objective')).toHaveValue('Ship the release notes')
+        .expect(Locator.attr('aria-label', 'Thread')).toHaveValue('t2')
+        .expect(Locator.attr('data-command', 'goals.create')).toHaveText('Create goal')
+        .click(Locator.attr('data-action', 'cancel-goal'))
+        .expect(Locator.attr('aria-label', 'Objective')).toBeAbsent()
+        .expect(Locator.attr('data-action', 'new-goal')).toExist()
     }),
   )
 
