@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { localConnection } from '@maocode/sdk'
-import { Effect, Fiber, type Scope } from 'effect'
+import { Effect, Fiber, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
@@ -32,10 +32,8 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const config = { plugins: { builtin: { inbox: { enabled: false } } } }
 
-/** What `triggers.create` answers: the test only reads the id its keys then act through. */
-interface Created {
-  readonly id: string
-}
+/** What `triggers.create` answers, as far as the test reads it: the id its keys then act through. */
+const Created = Schema.Struct({ id: Schema.String })
 
 /** A timer trigger whose action invokes a read: firing it spends nothing and runs no agent. */
 const timerTrigger = (name: string, config: { readonly every?: string; readonly after?: string }, enabled: boolean) => ({
@@ -61,8 +59,8 @@ describe('the triggers screen', () => {
 
         // Two real triggers: a repeating timer that is on and a one-shot that is off, so the screen has both sections.
         yield* connection.invokeEncoded('triggers.create', timerTrigger('digest', { after: '1h' }, false))
-        // SAFETY: `triggers.create` answers a Trigger; this test reads the one id its keys act on.
-        const tick = (yield* connection.invokeEncoded('triggers.create', timerTrigger('tick', { every: '30m' }, true))) as Created
+        // The encoded answer is JSON; the test decodes the one id its keys act on.
+        const tick = Schema.decodeUnknownSync(Created)(yield* connection.invokeEncoded('triggers.create', timerTrigger('tick', { every: '30m' }, true)))
         // One real fire before the screen opens: the row's fire count and the history are what the store recorded.
         yield* connection.invokeEncoded('triggers.fire', { id: tick.id })
 

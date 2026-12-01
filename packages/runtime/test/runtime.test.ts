@@ -369,8 +369,15 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
               [...ids].sort((left, right) => left.localeCompare(right)),
             )
             const encoded = yield* kernel.invokeEncoded('operations.contracts', { ids: ['fixture.step'] })
+            // What an encoded client decodes, through the operation's own declared output.
+            const manifest = Schema.decodeUnknownSync(operationsContracts.output)(encoded)
             const step = all.operations.find(contract => contract.id === 'fixture.step')
-            assert.deepStrictEqual(encoded, { manifestVersion: 1, encoding: 'effect-canonical-json', operations: [step] })
+            assert.deepStrictEqual(
+              manifest.operations,
+              all.operations.filter(contract => contract.id === 'fixture.step'),
+              'the encoded client sees the typed manifest, filtered to the ids it asked for',
+            )
+            assert.deepStrictEqual([manifest.manifestVersion, manifest.encoding], [1, 'effect-canonical-json'])
             assert.match(step?.fingerprint ?? '', /^[0-9a-f]{16}$/u)
             assert.strictEqual(step?.input.$schema, 'https://json-schema.org/draft/2020-12/schema')
             const unknown = yield* Effect.flip(kernel.invokeEncoded('operations.contracts', { ids: ['nope.nothing'] }))

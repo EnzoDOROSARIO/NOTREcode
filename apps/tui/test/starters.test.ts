@@ -34,7 +34,7 @@ const draft = (width: number, height: number, change: Partial<Model> = {}): Mode
 const screen = (model: Model): ReadonlyArray<string> => Canvas.toPlainText(view(model, darkTheme).screen).split('\n')
 
 /** A connection that only answers `starters.list`: the TUI's boot read, decoded at its own boundary. */
-const fakeConnection = (answer: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, unknown>): Connection => ({
+const fakeConnection = (answer: (operationId: string, input: Schema.Json) => Effect.Effect<Schema.Json, unknown>): Connection => ({
   channel: 'local',
   participant: Effect.succeed({ id: 'local', kind: 'human' }),
   invoke: () => Effect.die(new Error('the starters test only calls operations by id')),

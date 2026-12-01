@@ -17,9 +17,12 @@ const SceneState = Schema.Literals(['empty', 'loading', 'error', 'populated', 'p
 type SceneViewport = typeof SceneViewport.Type
 type SceneState = typeof SceneState.Type
 
-/** What a fake answer is: the operation's decoded output, or its error tag so the UI shows the failure path. */
+/**
+ * What a fake answer is: the operation's decoded output, or its error tag so the UI shows the failure path. The output
+ * is JSON, like the answer a live kernel encodes before it sends it, so a scene stands in for the transport as it is.
+ */
 export const SceneReply = Schema.Union([
-  Schema.Struct({ ok: Schema.Literal(true), output: Schema.Unknown }),
+  Schema.Struct({ ok: Schema.Literal(true), output: Schema.Json }),
   Schema.Struct({ ok: Schema.Literal(false), error: Schema.String }),
 ])
 export type SceneReply = typeof SceneReply.Type
