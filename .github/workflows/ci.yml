@@ -417,14 +417,18 @@ jobs:
   # `plugins/tools-core/test/sandbox.system.test.ts` skip there and the suite stays green, which made "proven against real
   # bubblewrap" a laptop claim (plans/17 P6). This job builds the environment, then reads the report and fails when any
   # case skipped: the exit code alone cannot tell "the sandbox held" from "there was no sandbox to run".
+  # The same missing namespaces left two language-host proofs a laptop claim (plans/17 LH1, LH2): the stdio plugin's
+  # private network namespace returns early off Linux, and the Go example needs a `go` binary. This host has both, so the
+  # job also installs Go and Python and runs those two files under the same no-skip gate.
   sandbox:
     name: sandbox (bubblewrap, user namespaces)
     needs: changes
     if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true'))
     runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
-    # One package install plus seven cases, each spawning one or two shells: ten minutes ends a hung case instead of
-    # holding a runner for the system job's 35.
-    timeout-minutes: 10
+    # One package install plus seven sandbox cases, each spawning one or two shells, plus one cold `go build` (about a
+    # minute) and two Python plugin starts: fifteen minutes ends a hung case instead of holding a runner for the system
+    # job's 35.
+    timeout-minutes: 15
     steps:
       - name: Check out the commit
         uses: actions/checkout@v5
@@ -437,7 +441,7 @@ jobs:
       # Ubuntu 24.04 confines unprivileged user namespaces to installed AppArmor profiles, which `bwrap` never is, so a
       # stock runner refuses every case with `Operation not permitted`. The switch is a kernel setting inside this job's
       # own VM, so it never leaves it. A self-hosted runner brings its own mechanism and the gate below states the verdict.
-      - name: Provide bubblewrap and unprivileged user namespaces
+      - name: Provide bubblewrap, unprivileged user namespaces, Go and Python
         env:
           CI_RUNNER: ${{ vars.CI_RUNNER }}
         run: |
@@ -445,7 +449,9 @@ jobs:
             echo "a self-hosted runner provides the sandbox itself; the next step decides"
           else
             sudo apt-get update
-            sudo apt-get install -y bubblewrap
+            # `golang-go` puts `go` at /usr/bin/go, which is the GO_BINARY the language-host run below passes;
+            # `python3` is what both Python fixtures start, at /usr/bin/python3.
+            sudo apt-get install -y bubblewrap python3 golang-go
             if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
@@ -453,31 +459,39 @@ jobs:
 
       # The mechanism the cases need, proved before the suite is allowed to speak: the binary, `prlimit` (one case caps
       # a file at 1 MiB), a user namespace, a read-only bind of `/` and a private network namespace. A host that cannot
-      # fails here with what it lacks, instead of reporting a green suite in which every real case skipped.
+      # fails here with what it lacks, instead of reporting a green suite in which every real case skipped. Go and
+      # Python are named here too: the language-host proofs die rather than skip without them.
       - name: Prove this host can sandbox before the suite may run
         run: |
           bwrap --version
           prlimit --version
           bwrap --ro-bind / / --unshare-user --unshare-pid --unshare-net --die-with-parent /bin/sh -c 'printf "the sandbox works\n"'
+          unshare --user --map-root-user --net /bin/true
+          go version
+          python3 --version
 
-      - name: Run the sandbox system test
+      - name: Run the sandbox and language-host system tests
+        env:
+          GO_BINARY: /usr/bin/go
         run: |
           set -o pipefail
           mkdir -p test-reports
-          node --run test:system -- --reporter=default --reporter=json --outputFile.json=test-reports/sandbox.json plugins/tools-core/test/sandbox.system.test.ts 2>&1 | tee test-reports/sandbox.log
+          node --run test:system -- --reporter=default --reporter=json --outputFile.json=test-reports/sandbox.json plugins/tools-core/test/sandbox.system.test.ts packages/language-host/test/stdio-linux.system.test.ts packages/language-host/test/stdio.system.test.ts 2>&1 | tee test-reports/sandbox.log
 
-      # Five cases need bubblewrap; the two that must hold everywhere (a missing binary refuses, `mode: off` runs
-      # unsandboxed) never skip. The counts come from the report, so this job cannot pass without the real sandbox.
-      - name: Refuse a run in which any sandbox case skipped
+      # Five sandbox cases need bubblewrap; the two that must hold everywhere (a missing binary refuses, `mode: off`
+      # runs unsandboxed) never skip. The language-host cases are the same bargain: the Linux network namespace proof
+      # and the Go example both skip where the mechanism is missing. The counts come from the report, so this job
+      # cannot pass without the real sandbox.
+      - name: Refuse a run in which any sandbox or language-host case skipped
         run: |
           skipped=$(jq '.numPendingTests' test-reports/sandbox.json)
           ran=$(jq '.numPassedTests' test-reports/sandbox.json)
           total=$(jq '.numTotalTests' test-reports/sandbox.json)
           if [ "$skipped" -ne 0 ]; then
-            echo "::error title=the OS sandbox was not proved::$skipped of $total cases skipped: this host has no bubblewrap, no prlimit or no unprivileged user namespaces, so the plan's 'proven against real bubblewrap' would be false."
+            echo "::error title=the OS confinement was not proved::$skipped of $total cases skipped: this host has no bubblewrap, no prlimit, no Go, no Python or no unprivileged user namespaces."
             exit 1
           fi
-          echo "$ran of $total sandbox cases ran against real bubblewrap, none skipped"
+          echo "$ran of $total sandbox and language-host cases ran against the real mechanisms, none skipped"
 
   system:
     name: system (${{ matrix.shard }}/3)
