@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, withInvocation } from '@maocode/kernel'
 import { Effect, Ref, Schema } from 'effect'
 import { approvalsGetMode, fsWrite, shellRun } from '../src/contracts.ts'
-import { agentIn, workspace } from './harness.ts'
+import { agentIn, alice, workspace } from './harness.ts'
 
 /**
  * A rules judge standing in for `decide.ask`: no model, one deterministic answer per test. It is a real implementation
@@ -131,6 +131,80 @@ describe('approvals risk advice', () => {
       })
       assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'a.txt', content: 'a' }).pipe(withInvocation(agentIn('t1')))).created)
       assert.lengthOf(yield* Ref.get(asked), 0)
+    }),
+  )
+
+  it.live('gate parks a call full-access would let run when the judge finds it risky', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+      const { kernel } = yield* workspace({
+        approvals: { riskAdvice: 'gate', defaultMode: 'full-access' },
+        plugins: [rulesJudge({ asked, verdict: 'fail', reason: 'it pipes a checkout into a network tool' })],
+      })
+      const reason = parkedReason(yield* Effect.flip(kernel.invoke(shellRun, { command: 'printf gate' }).pipe(withInvocation(agentIn('t1')))))
+      assert.isDefined(reason, 'a risky verdict adds a park the mode did not ask for')
+      assert.include(reason ?? '', 'shell.run runs: printf gate', 'the sentence still names the call')
+      assert.include(reason ?? '', 'approval mode full-access', 'the reason names the mode that would have let it run')
+      assert.include(reason ?? '', 'advisor: risky, it pipes a checkout into a network tool')
+      assert.lengthOf(yield* Ref.get(asked), 1, 'one judge call for the one guarded call')
+    }),
+  )
+
+  it.live('gate lets the call run as the mode said when the judge finds it routine', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+      const { kernel } = yield* workspace({
+        approvals: { riskAdvice: 'gate', defaultMode: 'full-access' },
+        plugins: [rulesJudge({ asked, verdict: 'pass', reason: 'a printf inside the workspace, easy to undo' })],
+      })
+      const ran = yield* kernel.invoke(shellRun, { command: 'printf gate-ran' }).pipe(withInvocation(agentIn('t1')))
+      assert.deepInclude(ran, { stdout: 'gate-ran', exitCode: 0 }, 'a routine verdict never parks a call the mode allows')
+      assert.lengthOf(yield* Ref.get(asked), 1, 'the gate asked once')
+    }),
+  )
+
+  it.live('gate lets the call run when the judge abstains, and when there is no judge at all', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+      const abstaining = yield* workspace({
+        approvals: { riskAdvice: 'gate', defaultMode: 'full-access' },
+        plugins: [rulesJudge({ asked, verdict: 'abstain', reason: 'not sure, ask me again later' })],
+      })
+      const ran = yield* abstaining.kernel.invoke(shellRun, { command: 'printf gate-ran' }).pipe(withInvocation(agentIn('t1')))
+      assert.deepInclude(ran, { stdout: 'gate-ran', exitCode: 0 }, 'an unreadable answer leaves the allow as it was')
+      assert.lengthOf(yield* Ref.get(asked), 1, 'the judge was asked and abstained')
+
+      const empty = yield* workspace({ approvals: { riskAdvice: 'gate', defaultMode: 'full-access' } })
+      const alone = yield* empty.kernel.invoke(fsWrite, { path: 'b.txt', content: 'b' }).pipe(withInvocation(agentIn('t1')))
+      assert.isTrue(alone.created, 'a missing judge cannot park a call the mode allows')
+    }),
+  )
+
+  it.live('gate in auto-edit judges the edit it lets run and still appends advice to the command it parks', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+      const { kernel } = yield* workspace({
+        approvals: { riskAdvice: 'gate', defaultMode: 'auto-edit' },
+        plugins: [rulesJudge({ asked, verdict: 'pass', reason: 'a one-line file inside the workspace' })],
+      })
+      const agent = agentIn('t1')
+      assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'a.txt', content: 'a' }).pipe(withInvocation(agent))).created, 'the edit the mode allows runs')
+      const reason = parkedReason(yield* Effect.flip(kernel.invoke(shellRun, { command: 'printf parked' }).pipe(withInvocation(agent))))
+      assert.isDefined(reason, 'auto-edit still parks commands')
+      assert.include(reason ?? '', 'advisor: looks routine', 'a parked call keeps the advice it had under decide')
+      assert.lengthOf(yield* Ref.get(asked), 2, 'the allowed edit and the parked command are each asked about once')
+    }),
+  )
+
+  it.live('gate never judges a human caller: a person at the terminal is the approver', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+      const { kernel } = yield* workspace({
+        approvals: { riskAdvice: 'gate', defaultMode: 'full-access' },
+        plugins: [rulesJudge({ asked, verdict: 'fail', reason: 'this would park an agent call' })],
+      })
+      assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'a.txt', content: 'a' }).pipe(withInvocation(alice))).created)
+      assert.lengthOf(yield* Ref.get(asked), 0, 'an exempt caller spends no judge call')
     }),
   )
 
