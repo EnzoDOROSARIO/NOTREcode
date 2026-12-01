@@ -160,7 +160,16 @@ export const makeStore = Effect.gen(function* () {
 
   /** Re-reads the row after a write and publishes it, so watchers see the committed state. */
   const publish = (id: string) =>
-    Effect.flatMap(get(id), mail => (Option.isSome(mail) ? Effect.as(PubSub.publish(changes, mail.value), mail.value) : Effect.die(`mail ${id} vanished`)))
+    Effect.flatMap(get(id), mail =>
+      Option.isSome(mail)
+        ? Effect.as(PubSub.publish(changes, mail.value), mail.value)
+        : Effect.fail(
+            new MailFailure({
+              message: `mail ${id} vanished between the write and the re-read`,
+              hint: 'Another process removed the row: list the mailbox again (`agents.mail`), and retry the send if it is missing.',
+            }),
+          ),
+    )
 
   const insert = (mail: NewMail) =>
     sql`INSERT INTO agent_mail (id, from_id, from_kind, from_thread, to_address, to_kind, agent, body, reply_to, depth, state, reason, created_at, reply_thread, reply_mail)

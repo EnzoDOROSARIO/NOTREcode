@@ -98,7 +98,17 @@ const readProfileLayer = (options: {
       ),
     )
     if (resolved === null || resolved.active.source === 'missing') return { resolved, layer: null }
-    const document = yield* Effect.orDie(Schema.decodeUnknownEffect(JsonRecord)(resolved.config))
+    const document = yield* Schema.decodeUnknownEffect(JsonRecord)(resolved.config).pipe(
+      // A profile file a person edited by hand: a bad document is their value, not a broken process.
+      Effect.mapError(
+        error =>
+          new ConfigValueInvalid({
+            key: 'profile.default',
+            message: `the ${resolved.active.file ?? `builtin:${resolved.active.name}`} profile is not a settings document: ${error.message}`,
+            hint: 'Fix the profile file this name points at (`mao profiles show` names it), or select another with `mao profiles use`.',
+          }),
+      ),
+    )
     const chain = resolved.active.chain.length === 0 ? '' : ` (extends ${resolved.active.chain.join(' → ')})`
     const layer: ProfileLayer = {
       document,

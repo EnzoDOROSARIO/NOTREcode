@@ -184,10 +184,14 @@ export class OwnWork {
 
 const agentParticipant = (agent: string, onBehalfOf: Participant): Participant => ({ id: `agent:${agent}`, kind: 'agent', onBehalfOf })
 
-const safeRelative = (file: string) => !file.startsWith('/') && !file.split(/[\\/]/).includes('..') && !file.includes('\0')
-
 const skippedDirectories = new Set(['node_modules', '.git', '.jj', 'dist', '.turbo'])
 const maxShippedBytes = 8 * 1024 * 1024
+
+/**
+ * A share audit row is a security record, but a storage failure must not change the answer the checks already reached:
+ * the gap is logged as a warning (one line in `mao traces`), never dropped and never turned into a defect.
+ */
+const auditFailure = Effect.ignore({ log: 'Warn', message: 'federation audit write failed' })
 
 export interface SharingOptions {
   readonly self: KeyIdentity
@@ -393,10 +397,6 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
         Effect.gen(function* () {
           const kernel = yield* Kernel
           yield* localWorker(worker)
-          const unsafe = input.files.find(file => !safeRelative(file.path))
-          if (unsafe !== undefined) {
-            return yield* new InvalidRecord({ reason: `shipped file ${unsafe.path} escapes the workspace`, hint: 'ship workspace-relative paths without ..' })
-          }
           const bytes = input.files.reduce((total, file) => total + file.text.length, 0)
           if (bytes > maxShippedBytes) {
             return yield* new InvalidRecord({
@@ -404,7 +404,16 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               hint: 'ship fewer files (sources and tests only)',
             })
           }
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-shared-worker-' }).pipe(Effect.orDie)
+          // The paths are workspace-relative by contract (`ShippedFile`), so a write can only land under this temp root.
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-shared-worker-' }).pipe(
+            Effect.mapError(
+              error =>
+                new InvalidRecord({
+                  reason: `the temp directory for the shipped workspace could not be made: ${error.message}`,
+                  hint: 'Check the owner installation home (free space, permissions: `mao doctor`), then retry the call.',
+                }),
+            ),
+          )
           yield* Effect.forEach(
             input.files,
             file =>
@@ -412,7 +421,15 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
                 const target = path.join(root, file.path)
                 yield* fs.makeDirectory(path.dirname(target), { recursive: true })
                 yield* fs.writeFileString(target, file.text)
-              }).pipe(Effect.orDie),
+              }).pipe(
+                Effect.mapError(
+                  error =>
+                    new InvalidRecord({
+                      reason: `shipped file ${file.path} could not be written: ${error.message}`,
+                      hint: 'Check free space and permissions on the owner installation home (`mao doctor`), then retry the call.',
+                    }),
+                ),
+              ),
             { discard: true, concurrency: 8 },
           )
           const raw = yield* kernel
@@ -486,7 +503,6 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             input.edits,
             edit =>
               Effect.gen(function* () {
-                if (!safeRelative(edit.path)) return yield* Effect.fail(`edit ${edit.path} escapes the workspace`)
                 const target = path.join(input.workspace, edit.path)
                 yield* fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(Effect.mapError(error => error.message))
                 yield* fs.writeFileString(target, edit.text).pipe(Effect.mapError(error => error.message))
@@ -541,7 +557,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
           const at = yield* now
           const deny = (resource: string, reason: string) =>
             Effect.as(
-              store.audit({ at, resource, participant: input.participant, operation: input.operation, outcome: 'denied', detail: reason }).pipe(Effect.ignore),
+              store.audit({ at, resource, participant: input.participant, operation: input.operation, outcome: 'denied', detail: reason }).pipe(auditFailure),
               { _tag: 'Denied' as const, reason },
             )
           const allowed = yield* kernel.invoke(peersOperations, {})
@@ -577,13 +593,19 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
           if (matched.entry.resourceField === undefined || matched.resource === undefined) {
             yield* store
               .audit({ at, resource: '-', participant: input.participant, operation: input.operation, outcome: 'allowed', detail: 'resource-free' })
-              .pipe(Effect.ignore)
+              .pipe(auditFailure)
             return { _tag: 'Allowed' as const, resource: null }
           }
           const resource = matched.resource
           const entry = matched.entry
           // A moved resource is answered with the owner-signed redirect; its new host checks the capability.
-          const host = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+          const host = yield* store
+            .hostRecord(resource)
+            .pipe(
+              Effect.catchTag('FederationStorageFailure', error =>
+                Effect.as(Effect.logWarning('federation host record unreadable; the capability is checked here instead', { resource, error }), undefined),
+              ),
+            )
           if (host !== undefined && host.record.installation !== self.did) return { _tag: 'Allowed' as const, resource }
           const signed = Option.flatMap(Option.fromNullishOr(input.capability), value => decodeSigned(value))
           if (Option.isNone(signed)) {
@@ -602,7 +624,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
           if (revoked) return yield* deny(resource, 'capability was revoked by the owner; ask the owner for a new invitation')
           yield* store
             .audit({ at, resource, participant: input.participant, operation: input.operation, outcome: 'allowed', detail: signed.value.capability.id })
-            .pipe(Effect.ignore)
+            .pipe(auditFailure)
           return { _tag: 'Allowed' as const, resource }
         }),
     }),
@@ -658,7 +680,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
                   outcome: 'revoked',
                   detail: event.input.capabilityId,
                 })
-                .pipe(Effect.ignore),
+                .pipe(auditFailure),
             )
           : Effect.void,
     }),
@@ -885,12 +907,24 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
         Effect.gen(function* () {
           const invocation: Invocation = yield* callerOf
           const at = yield* now
-          const records = yield* store.issued({ grantee: invocation.participant.id }).pipe(Effect.orElseSucceed(() => []))
+          const records = yield* store.issued({ grantee: invocation.participant.id }).pipe(
+            // An unreadable grant table must not read as "this participant holds no grants": say so, then answer as if it
+            // were empty, because the peer's offers are only a preview of what it may call.
+            Effect.catchTag('FederationStorageFailure', error =>
+              Effect.as(Effect.logWarning('federation issued grants unreadable; offering none', { error }), []),
+            ),
+          )
           const live = records.filter(record => !record.revoked && record.signed.capability.expiresAt > at)
           return yield* Effect.forEach(live, record =>
             Effect.gen(function* () {
               const resource = record.signed.capability.resource
-              const host = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+              const host = yield* store
+                .hostRecord(resource)
+                .pipe(
+                  Effect.catchTag('FederationStorageFailure', error =>
+                    Effect.as(Effect.logWarning('federation host record unreadable; leaving this grant out of the offers', { resource, error }), undefined),
+                  ),
+                )
               const parsed = ResourceIds.parseAny(resource)
               if (host === undefined || parsed === undefined) return []
               return [

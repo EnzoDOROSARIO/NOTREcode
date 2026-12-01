@@ -116,6 +116,17 @@ const decodeFederationError = Schema.decodeUnknownOption(
 
 const asThreadsFailure = (error: FederationStorageFailure) => new ThreadsStorageFailure({ message: error.message, hint: error.hint })
 
+/**
+ * Federation routes every thread and message call, so the local half of a route needs `@maocode/threads` in the same
+ * kernel. A missing plugin is a configuration an operator can fix, never a defect: a defect would trip plugin probation
+ * and hide the recovery path.
+ */
+const requiresThreads = () =>
+  new ThreadsStorageFailure({
+    message: '@maocode/federation needs @maocode/threads in the same kernel to answer a local thread or message call',
+    hint: 'Load the threads plugin in this installation (`mao plugins enable threads`) and retry; nothing was changed.',
+  })
+
 /** The title of a cached row a feed listed: the feed stores a title, and a `threads.get` answer carries one too. */
 const decodeCachedTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
 
@@ -1006,7 +1017,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               const route = yield* routeOf(input.thread)
               const local = (thread: string) =>
                 Option.match(previous, {
-                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onNone: () => Effect.fail(requiresThreads()),
                   onSome: next => next({ thread }),
                 })
               if (route === 'peer-only' && (yield* peerRoute(input.thread)) === 'refused') {
@@ -1117,14 +1128,14 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   })
                 }
                 const message = yield* Option.match(previous, {
-                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onNone: () => Effect.fail(requiresThreads()),
                   onSome: next => next({ ...input, thread: localThread(input.thread) }),
                 })
                 return resourceMessage(input.thread, message)
               }
               if (route === 'local') {
                 const message = yield* Option.match(previous, {
-                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onNone: () => Effect.fail(requiresThreads()),
                   onSome: next => next(parsed === undefined ? input : { ...input, thread: localThread(input.thread) }),
                 })
                 return parsed === undefined ? message : resourceMessage(input.thread, message)
@@ -1150,14 +1161,14 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   })
                 }
                 const page = yield* Option.match(previous, {
-                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onNone: () => Effect.fail(requiresThreads()),
                   onSome: next => next({ ...input, thread: localThread(input.thread) }),
                 })
                 return resourcePage(input.thread, page)
               }
               if (route === 'local') {
                 const page = yield* Option.match(previous, {
-                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onNone: () => Effect.fail(requiresThreads()),
                   onSome: next => next(parsed === undefined ? input : { ...input, thread: localThread(input.thread) }),
                 })
                 return parsed === undefined ? page : resourcePage(input.thread, page)
@@ -1173,7 +1184,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           run: (input, previous) => {
             const localWatch = (thread: string): Stream.Stream<MessagesEvent, ThreadNotFound | ThreadsStorageFailure | InvokeError, Kernel> =>
               Option.match(previous, {
-                onNone: () => Stream.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                onNone: () => Stream.fail(requiresThreads()),
                 onSome: next => next({ ...input, thread }),
               })
             return Stream.unwrap(

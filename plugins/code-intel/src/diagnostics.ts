@@ -1,3 +1,4 @@
+import type { InvokeError } from '@maocode/kernel'
 import { Diagnostic } from '@maocode/tools-core/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CodeSymbol, type CodeIntelSettings, defaults, symbolKinds, type Unchecked } from './contracts.ts'
@@ -90,6 +91,13 @@ const pathFromUri = (uri: string): string | undefined => {
 const kindOf = (kind: number): CodeSymbol['kind'] => symbolKinds[kind - 1] ?? 'variable'
 
 const timeoutOf = (deps: CodeOperationDeps, requested: number | undefined) => requested ?? deps.settings.diagnostics?.timeoutMs ?? defaults.diagnosticsTimeoutMs
+
+/**
+ * Why nothing could be looked up. The one failure these reports can meet is `workspace.root` not answering (no tools-core
+ * workspace in this kernel), and both operations report instead of failing, so the answer says that instead of dying.
+ */
+const rootUnavailable = (error: InvokeError) =>
+  `the workspace root is unavailable (${error._tag}), so nothing was checked: load the workspace plugin (mao plugins list) and retry`
 
 /** Language-server queries over the shared pool: diagnostics after a change, and workspace symbol search. */
 export class Diagnostics {
@@ -187,7 +195,16 @@ export class Diagnostics {
         unchecked,
         truncated: diagnosis.truncated,
       }
-    }).pipe(Effect.orDie)
+    }).pipe(
+      Effect.catch(error =>
+        Effect.succeed({
+          diagnostics: [],
+          checked: [],
+          unchecked: input.paths.map(file => ({ file, reason: rootUnavailable(error) })),
+          truncated: false,
+        }),
+      ),
+    )
   }
 
   /** `code.symbols`: ask the configured symbols language server for a workspace symbol search. */
@@ -205,6 +222,6 @@ export class Diagnostics {
       if (outcome._tag === 'Failed') return { symbols: [], servers: [language], truncated: false, note: outcome.reason }
       const mapped = Diagnostics.toSymbols({ root, path: deps.path, symbols: outcome.symbols, limit })
       return { symbols: mapped.symbols, servers: [language], truncated: mapped.truncated, note: null }
-    }).pipe(Effect.orDie)
+    }).pipe(Effect.catch(error => Effect.succeed({ symbols: [], servers: [], truncated: false, note: rootUnavailable(error) })))
   }
 }

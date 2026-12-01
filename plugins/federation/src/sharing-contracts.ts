@@ -195,7 +195,21 @@ export const workersRemoteDescribe = defineOperation({
   error: SharingError,
 })
 
-export const ShippedFile = Schema.Struct({ path: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(500)), text: Schema.String })
+/**
+ * A peer-shipped path is workspace-relative: no absolute path, no `..` segment and no NUL, so every consumer that
+ * resolves it against a root (a shared worker's temp directory, a spread's workspace) writes inside that root. It is a
+ * check on the schema, not a test each consumer has to remember.
+ */
+const workspaceRelative = (file: string) => !file.startsWith('/') && !file.split(/[\\/]/).includes('..') && !file.includes('\0')
+
+export const ShippedFile = Schema.Struct({
+  path: Schema.String.check(
+    Schema.isNonEmpty(),
+    Schema.isMaxLength(500),
+    Schema.makeFilter(workspaceRelative, { message: 'a shipped path stays inside the workspace: no leading /, no .. segment, no NUL' }),
+  ),
+  text: Schema.String,
+})
 export type ShippedFile = typeof ShippedFile.Type
 
 export const RemoteCommandResult = Schema.Struct({

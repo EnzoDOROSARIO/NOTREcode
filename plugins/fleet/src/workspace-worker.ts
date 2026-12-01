@@ -41,8 +41,8 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const digest = yield* Digest.Digest
+  // Nothing creates it up front: the first staged file makes its own parents, under a workspace id this worker accepted.
   const workspaces = path.join(options.homeDirectory, 'workspaces')
-  yield* fs.makeDirectory(workspaces, { recursive: true }).pipe(Effect.orDie)
 
   const staged = new Map<string, Staged>()
   const active = new Map<string, Active>()
@@ -59,6 +59,18 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
       reason: 'stale-epoch',
       message: `${input.workspaceId} is held at epoch ${input.held}, not ${input.epoch}`,
       hint: 'A newer epoch owns this workspace: send the frame under the active epoch, or re-stage it. Nothing was changed.',
+    })
+
+  /**
+   * A disk failure while staging or releasing. A full volume, a read-only home or a permission is an operator's problem,
+   * so the coordinator gets a refusal with what to do about it rather than a defect that leaves the frame unanswered.
+   */
+  const diskFailure = (input: { readonly workspaceId: string; readonly what: string; readonly error: { readonly message: string } }) =>
+    WorkspaceTransfer.refusal({
+      workspaceId: input.workspaceId,
+      reason: 'staging-incomplete',
+      message: `${input.what}: ${input.error.message}`,
+      hint: 'The worker could not write its workspace home: free space or fix permissions there, then resume the upload from the chunk this answered.',
     })
 
   const resolveInside = (root: string, relative: string) => {
@@ -111,7 +123,9 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
     if (current !== undefined && current.epoch < input.epoch) yield* release(input.workspaceId)
     const chunks = WorkspaceTransfer.chunkPlan(input.manifest)
     const root = path.join(directory, 'root')
-    yield* fs.makeDirectory(root, { recursive: true }).pipe(Effect.orDie)
+    yield* fs
+      .makeDirectory(root, { recursive: true })
+      .pipe(Effect.mapError(error => diskFailure({ workspaceId: input.workspaceId, what: `staging root ${root}`, error })))
     const next = staged.get(input.workspaceId)
     const present = next === undefined ? new Set<string>() : yield* verified(root, input.manifest)
     staged.set(input.workspaceId, { ...input, root, chunks, committed: next?.committed === true })
@@ -163,8 +177,20 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
       input.files,
       file => {
         const target = resolveInside(entry.root, file.path)
-        if (target === undefined) return Effect.die(new Error(`manifest path ${file.path} escapes the staged root`))
-        return fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(Effect.andThen(fs.writeFile(target, file.content)), Effect.orDie)
+        // A path the coordinator planned but that resolves outside the staged root is a corrupt manifest, not a defect.
+        if (target === undefined)
+          return Effect.fail(
+            WorkspaceTransfer.refusal({
+              workspaceId: input.workspaceId,
+              reason: 'corrupt-chunk',
+              message: `manifest path ${file.path} escapes the staged root`,
+              hint: `Re-send the manifest (\`StageWorkspace\`) with workspace-relative paths: no leading /, no .. segment. Nothing of chunk ${input.index} was written past the root.`,
+            }),
+          )
+        return fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(
+          Effect.andThen(fs.writeFile(target, file.content)),
+          Effect.mapError(error => diskFailure({ workspaceId: input.workspaceId, what: `writing ${file.path}`, error })),
+        )
       },
       { concurrency: 8, discard: true },
     )
@@ -288,7 +314,9 @@ export const makeWorkspaceWorker = Effect.fn('workspace worker start')(function*
       active.delete(workspaceId)
     }
     staged.delete(workspaceId)
-    yield* fs.remove(path.join(workspaces, workspaceId), { recursive: true, force: true }).pipe(Effect.orDie)
+    yield* fs
+      .remove(path.join(workspaces, workspaceId), { recursive: true, force: true })
+      .pipe(Effect.mapError(error => diskFailure({ workspaceId, what: `removing ${path.join(workspaces, workspaceId)}`, error })))
   })
 
   return {
