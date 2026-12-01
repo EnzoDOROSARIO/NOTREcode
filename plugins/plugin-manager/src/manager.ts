@@ -872,7 +872,9 @@ export const makeManager = (options: ManagerOptions) =>
         const clash = collected.known.find(each => each.id === id && each.kind === 'hot')
         if (clash !== undefined) return yield* Store.failed(`a plugin file already defines ${id}`, 'Remove that *.plugin.ts file first, or rename the plugin.')
         const enable = input.enable ?? true
-        const granted = Grants.merge(input.grant)
+        // A reinstall brings the grant it already had, so `mao plugins install <dir>` never silently drops `trusted`.
+        const previous = collected.known.find(each => each.id === id && each.kind === 'installed')?.lock
+        const granted = Grants.merge(previous?.grant, input.grant)
         if (enable) yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `mao plugins install ${input.source}` })
         const entry: LockEntry = { ...staged.entry, grant: granted }
         if (enable) {
@@ -897,11 +899,16 @@ export const makeManager = (options: ManagerOptions) =>
         const result = yield* transact({ edits: installEdits([{ id }], enable), extra })
         const after = yield* collect
         const onboarding = enable ? yield* evaluate(after, id, staged.manifest.onboarding ?? []) : []
+        // A reinstall whose grant moved says so: the receipt otherwise reads the same as a first install.
+        const regrant =
+          previous !== undefined && !sameTokens(previous.grant, granted)
+            ? [Store.describeChange(lockFile, `${id}: grant ${Grants.merge(previous.grant).join(', ') || '(none)'} → ${granted.join(', ') || '(none)'}`)]
+            : []
         return {
           id,
           version: entry.version,
           lock: entry,
-          files: [Store.describeChange(lockFile, `${id}: ${entry.integrity}`), Store.describeChange(shimFile(id), 'written'), ...result.files],
+          files: [Store.describeChange(lockFile, `${id}: ${entry.integrity}`), ...regrant, Store.describeChange(shimFile(id), 'written'), ...result.files],
           generation: changeOf(result.info),
           onboarding,
         }
