@@ -61,6 +61,19 @@ export class Picker {
       model: agent.model ?? '',
       available: true,
     }))
+    // An external agent's own catalog: each id is a pair with the runtime that serves it, so the row keeps that agent
+    // (`choiceOfRow`) instead of landing a CLI's model on whatever agent the thread happens to run.
+    const choices = input.agents.flatMap(agent =>
+      (agent.modelChoices ?? []).map((choice): PickerRow => ({
+        key: `choice:${agent.id}:${choice.id}`,
+        kind: 'model',
+        label: choice.id,
+        description: `${agent.id} · ${choice.source === 'discovered' ? 'from the CLI' : 'configured'}${choice.available ? '' : ' · no account'}`,
+        agentId: agent.id,
+        model: choice.id,
+        available: choice.available,
+      })),
+    )
     const models = input.models.map((model): PickerRow => ({
       key: `model:${model.id}`,
       kind: 'model',
@@ -70,7 +83,7 @@ export class Picker {
       model: model.id,
       available: model.available,
     }))
-    return [...agents.filter(matches), ...models.filter(matches)]
+    return [...agents.filter(matches), ...choices.filter(matches), ...models.filter(matches)]
   }
 
   /** The key the next arrow press lands on, wrapping through the available rows. */
@@ -82,8 +95,13 @@ export class Picker {
     return available[index]?.key ?? ''
   }
 
-  /** The choice a picked row means; a model row keeps the agent the thread already runs with. */
+  /**
+   * The choice a picked row means. An agent row is that agent and its own model; a row from an agent's catalog is that
+   * agent AND that model, because only the CLI that listed the id can run it; a native model row keeps the agent the
+   * thread already runs with.
+   */
   static choiceOfRow(row: PickerRow, currentAgent: string): PickedChoice {
-    return row.kind === 'agent' ? { agentId: row.agentId, model: row.model } : { agentId: currentAgent, model: row.model }
+    if (row.kind === 'agent') return { agentId: row.agentId, model: row.model }
+    return row.agentId === '' ? { agentId: currentAgent, model: row.model } : { agentId: row.agentId, model: row.model }
   }
 }

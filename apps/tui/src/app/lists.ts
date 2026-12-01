@@ -130,9 +130,16 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
   )
 }
 
-export type PickerAction = { readonly _tag: 'Agent'; readonly id: string } | { readonly _tag: 'Model'; readonly id: string } | { readonly _tag: 'Defaults' }
+export type PickerAction =
+  | { readonly _tag: 'Agent'; readonly id: string }
+  /** `agent` is set for a CLI's own model id: only that runtime can run it, so the pick keeps both halves. */
+  | { readonly _tag: 'Model'; readonly id: string; readonly agent?: string }
+  | { readonly _tag: 'Defaults' }
 
-/** The picker: the configured agents, then the models (callable ones first), then a row that clears both choices. */
+/**
+ * The picker: the configured agents, then each CLI agent's own model catalog (a pair of runtime and exact id), then the
+ * native models (callable ones first, which never move the thread to a CLI), then a row that clears both choices.
+ */
 const pickerRows = (model: Model, query: string): ReadonlyArray<Row<PickerAction>> => {
   const agents: ReadonlyArray<Row<PickerAction>> = model.agents.map(agent => ({
     key: `agent:${agent.id}`,
@@ -140,6 +147,18 @@ const pickerRows = (model: Model, query: string): ReadonlyArray<Row<PickerAction
     detail: `${agent.isDefault ? 'default · ' : ''}${agent.model ?? 'default model'}`,
     action: { _tag: 'Agent', id: agent.id },
   }))
+  // Only the ids an enabled account can serve: a row nobody can run is not a choice, and picking it would leave the
+  // thread on a pair the CLI refuses. A configured id shows as configured, never as verified.
+  const choices: ReadonlyArray<Row<PickerAction>> = model.agents.flatMap(agent =>
+    (agent.modelChoices ?? [])
+      .filter(choice => choice.available)
+      .map(choice => ({
+        key: `choice:${agent.id}:${choice.id}`,
+        label: `model ${choice.id}`,
+        detail: `${agent.id} · ${choice.source === 'discovered' ? 'from the CLI' : 'configured'}`,
+        action: { _tag: 'Model', id: choice.id, agent: agent.id } as const,
+      })),
+  )
   const models: ReadonlyArray<Row<PickerAction>> = [...model.models]
     .sort((left, right) => Number(right.available) - Number(left.available))
     .map(info => ({
@@ -149,7 +168,7 @@ const pickerRows = (model: Model, query: string): ReadonlyArray<Row<PickerAction
       action: { _tag: 'Model', id: info.id },
     }))
   const reset: Row<PickerAction> = { key: 'defaults', label: 'Use the defaults', detail: 'configured agent and model', action: { _tag: 'Defaults' } }
-  return fuzzyRank([...agents, ...models, reset], query, row => `${row.label} ${row.detail}`)
+  return fuzzyRank([...agents, ...choices, ...models, reset], query, row => `${row.label} ${row.detail}`)
 }
 
 /**

@@ -46,6 +46,14 @@ const agent = (id: string, isDefault: boolean): AgentInfo => ({
 
 const modelInfo = (id: string): ModelInfo => ({ id, provider: 'scripted', available: true, price: null })
 
+/** An agent a CLI runs, with the exact ids its own catalog offers and one it can no longer serve. */
+const cliAgent = (id: string, choices: ReadonlyArray<[string, 'discovered' | 'configured', boolean]>): AgentInfo => ({
+  ...agent(id, false),
+  external: true,
+  modelChoices: choices.map(([model, source, available]) => ({ id: model, source, accounts: ['claude-1'], available })),
+  modelCatalog: { state: 'discovered', detail: `${choices.length} model(s) from the CLI's own catalog` },
+})
+
 /** Two threads, two agents and two models, on a phone-width terminal so the transcript is 80 columns. */
 const base = (change: Partial<Model> = {}): Model => ({
   ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
@@ -148,6 +156,48 @@ describe('the agent and model a thread was given', () => {
     assert.deepEqual(sentOn(tui.press('return')), { _tag: 'SendAndRun', thread: 't2', text: 'who answers?', agent: null, model: null })
     tui.send({ _tag: 'ThreadSelect', id: 't1' })
     assert.deepEqual(tui.model.choice, { agent: 'reviewer', model: null })
+  })
+
+  it('sends a CLI model with the runtime that listed it, and a native model back to the native agent', () => {
+    const tui = drive(
+      base({
+        agents: [
+          agent('default', true),
+          agent('reviewer', false),
+          cliAgent('claude-code', [
+            ['claude-opus-4-1', 'discovered', true],
+            ['claude-sonnet-4-5', 'configured', false],
+          ]),
+        ],
+      }),
+    )
+    // A CLI row is the pair: the model and the agent that can run it, picked in one go.
+    tui.pick('claude-opus-4-1')
+    assert.deepEqual(tui.model.choice, { agent: 'claude-code', model: 'claude-opus-4-1' })
+    tui.type('who answers?')
+    assert.deepEqual(sentOn(tui.press('return')), { _tag: 'SendAndRun', thread: 't1', text: 'who answers?', agent: 'claude-code', model: 'claude-opus-4-1' })
+
+    // A model no enabled account can serve is not a row at all, so no pick can land on it.
+    tui.press('ctrl+o')
+    assert.notInclude(tui.screen, 'claude-sonnet-4-5', 'a model nobody can run is not offered')
+    assert.include(tui.screen, 'claude-opus-4-1')
+    tui.press('escape')
+
+    // A native model row moves the thread off the CLI in the same pick: no (CLI, native id) pair is ever sent.
+    tui.pick('model scripted-b')
+    assert.deepEqual(tui.model.choice, { agent: 'default', model: 'scripted-b' })
+    tui.type('and now?')
+    assert.deepEqual(sentOn(tui.press('return')), { _tag: 'SendAndRun', thread: 't1', text: 'and now?', agent: 'default', model: 'scripted-b' })
+
+    // A→B→A: each thread keeps its own pair, and neither thread's runtime leaks into the other.
+    tui.send({ _tag: 'ThreadSelect', id: 't2' })
+    assert.deepEqual(tui.model.choice, { agent: null, model: null })
+    tui.pick('claude-opus-4-1')
+    assert.deepEqual(tui.model.choice, { agent: 'claude-code', model: 'claude-opus-4-1' })
+    tui.send({ _tag: 'ThreadSelect', id: 't1' })
+    assert.deepEqual(tui.model.choice, { agent: 'default', model: 'scripted-b' })
+    tui.send({ _tag: 'ThreadSelect', id: 't2' })
+    assert.deepEqual(tui.model.choice, { agent: 'claude-code', model: 'claude-opus-4-1' })
   })
 
   it('clears only the thread the defaults row was picked on', () => {

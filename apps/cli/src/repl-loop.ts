@@ -1,4 +1,4 @@
-import { agentInterrupt, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
+import { type AgentInfo, agentInterrupt, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
 import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { inboxList } from '@maocode/inbox/contracts'
@@ -55,6 +55,70 @@ interface Session {
   readonly model: string | undefined
   /** The last turn's run: `/approve`, `/reject` and `/interrupt` act on it. */
   readonly runId: string | null
+  /**
+   * The agent and model each thread was given this session, keyed by thread id (the draft lives under `''`): switching
+   * back restores that thread's own, and one this session never chose for runs on the configured defaults.
+   */
+  readonly choices: Readonly<Record<string, { readonly agent?: string | undefined; readonly model?: string | undefined }>>
+}
+
+/** The choice a thread was given, or the defaults when it never had one. */
+const choiceOfThread = (state: Session, threadId: string | null) => state.choices[threadId ?? ''] ?? { agent: undefined, model: undefined }
+
+/**
+ * Records a choice for the thread it was made on — the open thread, or the draft until the first message creates one.
+ * `agent`/`model` stay the effective values a turn reads; the map is what a `/switch` restores.
+ */
+const withChoice = (state: Session, choice: { readonly agent?: string | undefined; readonly model?: string | undefined }): Session => {
+  const key = state.threadId ?? ''
+  const merged = { ...choiceOfThread(state, state.threadId), ...choice }
+  return { ...state, ...merged, choices: { ...state.choices, [key]: merged } }
+}
+
+/** Lands on a thread: the choice that thread was given, or the defaults when it never had one. */
+const landingOn = (state: Session, threadId: string | null): Session => ({
+  ...state,
+  threadId,
+  runId: null,
+  ...choiceOfThread(state, threadId),
+})
+
+/** The draft became a thread: the choice typed on the draft is that thread's own from then on. */
+const claimingDraft = (state: Session, threadId: string): Session => ({
+  ...state,
+  threadId,
+  runId: null,
+  choices: { ...state.choices, [threadId]: choiceOfThread(state, null) },
+})
+
+/** A thread that inherits this one (a fork, a rewind's conversation, a handoff) keeps the choice it was running. */
+const carryingTo = (state: Session, threadId: string, agent?: string): Session => {
+  const inherited = choiceOfThread(state, state.threadId)
+  const carried = agent === undefined ? inherited : { ...inherited, agent }
+  return { ...state, threadId, runId: null, ...carried, choices: { ...state.choices, [threadId]: carried } }
+}
+
+/**
+ * Which agent a `/model <id>` runs on. An id exactly one CLI's catalog lists is that CLI's own: the pair is set together,
+ * so a CLI id never lands on another runtime. A native id takes a thread that runs a CLI back to the default native agent.
+ * An id two CLIs advertise is refused unless the thread already runs one of them, and an id nobody advertises keeps the
+ * current agent: the CLI itself then refuses it, which is better than a pair this side invented.
+ */
+const routeOfModel = (
+  agents: ReadonlyArray<AgentInfo>,
+  model: string,
+  current: string | undefined,
+): { readonly agent?: string | undefined; readonly model: string } | { readonly refusal: string } => {
+  const served = agents.filter(agent => (agent.modelChoices ?? []).some(choice => choice.id === model))
+  const picked = served.find(agent => agent.id === current)
+  if (picked !== undefined) return { agent: picked.id, model }
+  const only = served[0]
+  if (served.length === 1 && only !== undefined) return { agent: only.id, model }
+  if (served.length > 1) return { refusal: `[${model} is offered by ${served.map(agent => agent.id).join(', ')}: run /agent <id> first, then /model ${model}]` }
+  const currentRunsCli = agents.find(agent => agent.id === current)?.external === true
+  if (!currentRunsCli) return { model }
+  const native = agents.find(agent => agent.external !== true && agent.isDefault)?.id
+  return native === undefined ? { model } : { agent: native, model }
 }
 
 export interface ReplLoopOptions {
@@ -179,6 +243,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         agent: options.options.agent,
         model: options.options.model,
         runId: null,
+        choices: {},
       })
       /** Whether a turn is being driven here: a follower never reprints a result this terminal already renders. */
       const turnActive = yield* Ref.make(false)
@@ -565,7 +630,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               Effect.map(thread => thread.id),
             ))
           if (current.threadId === null) {
-            yield* Ref.update(session, state => ({ ...state, threadId }))
+            yield* Ref.update(session, state => claimingDraft(state, threadId))
             yield* out.status(`[thread ${threadId}]`)
             yield* opened({ id: threadId, project })
           }
@@ -638,13 +703,13 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             }
             case 'new':
               if (argument.length === 0) {
-                yield* Ref.update(session, state => ({ ...state, threadId: null, runId: null }))
+                yield* Ref.update(session, state => landingOn(state, null))
                 yield* out.status('[new thread: it starts with your next message]')
                 return false
               }
               {
                 const thread = yield* calls.invoke(threadsCreate, { title: argument, project: current.project }).pipe(Effect.mapError(cliErrors.renderError))
-                yield* Ref.update(session, state => ({ ...state, threadId: thread.id, runId: null }))
+                yield* Ref.update(session, state => claimingDraft(state, thread.id))
                 yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
                 yield* opened(thread)
               }
@@ -696,26 +761,44 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 yield* Ref.update(session, state => ({ ...state, project: thread.project ?? current.project }))
                 yield* out.status(`[project ${thread.project}]`)
               }
-              yield* Ref.update(session, state => ({ ...state, threadId: thread.id, runId: null }))
+              yield* Ref.update(session, state => landingOn(state, thread.id))
               yield* showHistory(thread)
               yield* opened(thread)
               return false
             }
             case 'model':
               if (argument.length > 0) {
-                yield* Ref.update(session, state => ({ ...state, model: argument }))
-                yield* out.status(`[model ${argument} for the next turns]`)
+                // Read with the CLIs' catalogs so a CLI's own id takes its runtime with it, and a native id leaves one.
+                const known = yield* calls.invoke(agentsList, { includeModels: true }).pipe(Effect.orElseSucceed((): ReadonlyArray<AgentInfo> => []))
+                const route = routeOfModel(known, argument, current.agent)
+                if ('refusal' in route) {
+                  yield* out.status(route.refusal)
+                  return false
+                }
+                yield* Ref.update(session, state => withChoice(state, route))
+                yield* out.status(`[model ${argument}${route.agent === undefined ? '' : ` on ${route.agent}`} for the next turns]`)
                 return false
               }
-              yield* pickFrom(
-                'models',
-                yield* calls.invoke(modelsList, {}).pipe(Effect.mapError(cliErrors.renderError)),
-                model => `${model.id === current.model ? '*' : ' '} ${model.id}${model.available ? '' : '\t(no account configured)'}`,
-              )
+              {
+                const known = yield* calls.invoke(agentsList, { includeModels: true }).pipe(Effect.orElseSucceed((): ReadonlyArray<AgentInfo> => []))
+                yield* pickFrom(
+                  'CLI model choices',
+                  known.flatMap(agent => (agent.modelChoices ?? []).map(choice => ({ agent: agent.id, ...choice }))),
+                  choice =>
+                    `${choice.id === current.model && choice.agent === current.agent ? '*' : ' '} ${choice.id}\t${choice.agent} · ${
+                      choice.source === 'discovered' ? 'from the CLI' : 'configured'
+                    }${choice.available ? '' : ' · no account'}`,
+                )
+                yield* pickFrom(
+                  'models',
+                  yield* calls.invoke(modelsList, {}).pipe(Effect.mapError(cliErrors.renderError)),
+                  model => `${model.id === current.model ? '*' : ' '} ${model.id}${model.available ? '' : '\t(no account configured)'}`,
+                )
+              }
               return false
             case 'agent':
               if (argument.length > 0) {
-                yield* Ref.update(session, state => ({ ...state, agent: argument }))
+                yield* Ref.update(session, state => withChoice(state, { agent: argument }))
                 yield* out.status(`[agent ${argument} for the next turns]`)
                 return false
               }
@@ -778,7 +861,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               for (const line of rewindLines(result)) yield* out.status(`[${line}]`)
               const forked = result.conversation
               if (forked !== null) {
-                yield* Ref.update(session, state => ({ ...state, threadId: forked.threadId, runId: null }))
+                yield* Ref.update(session, state => carryingTo(state, forked.threadId))
                 yield* opened({ id: forked.threadId, project: current.project })
               }
               return false
@@ -796,7 +879,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               const forked = yield* calls
                 .invoke(threadsFork, atSeq === undefined ? { threadId: current.threadId } : { threadId: current.threadId, atSeq })
                 .pipe(Effect.mapError(cliErrors.renderError))
-              yield* Ref.update(session, state => ({ ...state, threadId: forked.id, runId: null }))
+              yield* Ref.update(session, state => carryingTo(state, forked.id))
               yield* out.status(
                 `[forked at seq ${forked.forkedFrom?.seq ?? 0}: now in ${forked.id} · /tree shows the branches · /switch ${current.threadId} goes back]`,
               )
@@ -831,7 +914,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                   ...(note.length === 0 ? {} : { note }),
                 })
                 .pipe(Effect.mapError(cliErrors.renderError))
-              yield* Ref.update(session, state => ({ ...state, threadId: handed.handoff.threadId, runId: null, agent }))
+              yield* Ref.update(session, state => carryingTo(state, handed.handoff.threadId, agent))
               yield* out.status(
                 mode === 'summarize'
                   ? `[handoff: ${agent} continues in ${handed.handoff.threadId} from a brief of ${handed.handoff.throughSeq} message(s) · /switch ${current.threadId} goes back]`
@@ -881,7 +964,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                   Effect.map(thread => thread.id),
                 ))
               if (current.threadId === null) {
-                yield* Ref.update(session, state => ({ ...state, threadId }))
+                yield* Ref.update(session, state => claimingDraft(state, threadId))
                 yield* opened({ id: threadId, project: current.project })
               }
               const switched = yield* calls

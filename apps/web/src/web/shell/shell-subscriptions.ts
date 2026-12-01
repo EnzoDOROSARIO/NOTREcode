@@ -252,13 +252,17 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('page-run', JSON.stringify(model.pageRun), () =>
         model.pageRun === null ? Stream.empty : Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions()))),
       ),
-      // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload.
+      // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload. The agents
+      // come with their CLIs' own model ids (`includeModels`), which costs one bounded read per stale CLI profile and no
+      // tokens: a picker offers the pair a CLI can really run.
       Subscription.make('picker-catalog', model.picker.open, open =>
         open
           ? Stream.fromEffect(
               Effect.gen(function* () {
                 const client = yield* KernelClient
-                const [agents, models] = yield* Effect.all([client.invoke(agentsList, {}), client.invoke(modelsList, {})], { concurrency: 'unbounded' })
+                const [agents, models] = yield* Effect.all([client.invoke(agentsList, { includeModels: true }), client.invoke(modelsList, {})], {
+                  concurrency: 'unbounded',
+                })
                 return ShellMessage.PickerCatalog({ agents, models })
               }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PickerFailed({ message: describeError(error) })))),
             )

@@ -765,13 +765,30 @@ const runThreadOperation = (model: Model, operation: string, thread: string, res
 const rowThreadOf = (model: Model, thread: string): Thread | null =>
   model.threads.find(row => row.id === thread) ?? model.archivedThreads.find(row => row.id === thread) ?? null
 
+/**
+ * The agent a native model row runs on: the one the thread already has, unless that is a CLI (whose own ids are the only
+ * ones it takes), in which case the default native agent — so switching back from a CLI model is one pick, not a silent
+ * pair of a CLI runtime and a model it refuses.
+ */
+const nativeAgentFor = (model: Model, agent: string | null): string | null => {
+  const current = model.agents.find(each => each.id === agent)
+  if (current === undefined || current.external !== true) return agent
+  return model.agents.find(each => each.external !== true && each.isDefault)?.id ?? null
+}
+
 const runPicker = (model: Model, action: PickerAction): Next => {
   const closed: Model = { ...model, overlay: { _tag: 'None' } }
   switch (action._tag) {
     case 'Agent':
       return stay({ ...chose(closed, { ...closed.choice, agent: action.id }), notice: `agent ${action.id} for the next turns` })
-    case 'Model':
-      return stay({ ...chose(closed, { ...closed.choice, model: action.id }), notice: `model ${action.id} for the next turns` })
+    case 'Model': {
+      // A CLI's own id runs on the CLI that listed it: the pick is the pair, never the id alone on another runtime.
+      const agent = action.agent ?? nativeAgentFor(closed, closed.choice.agent)
+      return stay({
+        ...chose(closed, { ...closed.choice, agent, model: action.id }),
+        notice: `model ${action.id}${agent === null ? '' : ` on ${agent}`} for the next turns`,
+      })
+    }
     case 'Defaults':
       return stay({ ...chose(closed, noChoice), notice: 'default agent and model' })
   }
