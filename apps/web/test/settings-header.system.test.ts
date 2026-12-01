@@ -51,6 +51,10 @@ const closeBox = (page: Page) =>
     }),
   )
 
+/** Waits for the section list's first row to be drawn: the list is a lazy child, so a shot taken on attach is blank. */
+const seeSectionRow = (page: Page) =>
+  Effect.promise(() => page.locator('#settings-sections-island [role="tab"]').first().waitFor({ state: 'visible', timeout: 30_000 }))
+
 const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 
 /**
@@ -95,10 +99,12 @@ describe('Settings’ header', () => {
         `keeps Expand, Open as tab and Close apart at ${viewport.width}px, and reaches the one aimed at`,
         () =>
           Effect.gen(function* () {
-            const { open, pageErrors } = yield* openSession('[]')
+            const { open, pageErrors, paths } = yield* openSession('[]')
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)
             yield* seeAttached(page, '#settings-as-tab')
+            yield* seeSectionRow(page)
+            yield* paths.shoot(page, `settings-${viewport.name}-01-dialog.png`)
 
             const expand = yield* header(page, '#settings-expand')
             const tab = yield* header(page, '#settings-as-tab')
