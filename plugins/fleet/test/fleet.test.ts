@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@maocode/host'
 import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Path, PubSub, Stream } from 'effect'
 import type { CoordinatorEvent } from '../src/coordinator.ts'
@@ -49,6 +50,8 @@ describe.concurrent('fleet', () => {
           assert.deepStrictEqual(workers.map(worker => worker.id).sort(), ['worker-1', 'worker-2'])
           assert.isTrue(workers.every(worker => worker.cpus > 0 && worker.slots === 1 && worker.tools.includes('node') && worker.cachedBlobs === 0))
           assert.isTrue(workers.every(worker => worker.platform.length > 0))
+          const host = yield* Host
+          assert.isTrue(workers.every(worker => worker.arch === host.arch))
 
           const events = yield* PubSub.subscribe(cluster.coordinator.events)
           const refused = yield* Effect.flip(Effect.scoped(runWorker({ ...cluster.join('intruder'), token: 'forged', slots: 1 })))
