@@ -78,6 +78,20 @@ describe('decide', () => {
     })
   })
 
+  it.effect('refuses a verdict wrapped in a Markdown fence', () => {
+    const prompts: Array<Prompt.Prompt> = []
+    return withJudge({
+      turns: [failing('```json\n{"verdict":"pass"}\n```')],
+      prompts,
+      use: kernel =>
+        Effect.gen(function* () {
+          const failure = yield* Effect.flip(kernel.invoke(decideAsk, { question: 'ok?', criteria: 'it builds' }).pipe(withInvocation(alice)))
+          assert.strictEqual(failure._tag, 'DecideRefused')
+          assert.strictEqual(failure._tag === 'DecideRefused' ? failure.reason : '', 'unreadable')
+        }),
+    })
+  })
+
   it.effect('refuses a verdict outside pass/fail', () => {
     const prompts: Array<Prompt.Prompt> = []
     return withJudge({
