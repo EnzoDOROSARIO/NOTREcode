@@ -37,14 +37,18 @@ export type BuiltFile = BuiltAsset | BuiltChunk
  * 3 235 106 B in one extra chunk, because xstate picks its `development` build and `@effect/ui-devtools` stays in the
  * graph — which `test/bundle-budget.test.ts` fails on. The script, the budget test and the CLI's embedded assets now
  * measure the same artifact, whichever process runs the build.
+ *
+ * `outDir` writes somewhere other than `apps/web/dist`, which is what `tooling/cache/build-bundle.ts` restores into: a
+ * staging directory nobody else reads, so a cached build and the shared `dist/` never race. The path is resolved by Vite
+ * against the app's root, like `dist` is.
  */
-export const buildWeb = Effect.fn('web build')(function* (options: { readonly write: boolean }) {
+export const buildWeb = Effect.fn('web build')(function* (options: { readonly write: boolean; readonly outDir?: string | undefined }) {
   const config = webViteConfig({ root: packageDirectory })
   const result = yield* Effect.promise(async () => {
     const previous = globalThis.process.env['NODE_ENV']
     globalThis.process.env['NODE_ENV'] = 'production'
     try {
-      return await build({ ...config, build: { ...config.build, outDir: 'dist', emptyOutDir: true, write: options.write } })
+      return await build({ ...config, build: { ...config.build, outDir: options.outDir ?? 'dist', emptyOutDir: true, write: options.write } })
     } finally {
       if (previous === undefined) delete globalThis.process.env['NODE_ENV']
       else globalThis.process.env['NODE_ENV'] = previous
@@ -68,9 +72,22 @@ export const buildWeb = Effect.fn('web build')(function* (options: { readonly wr
   )
 })
 
+/** `--out-dir <directory>`, or `dist/` under the app: a flag without a value refuses instead of building elsewhere. */
+const outDirFlag = () => {
+  const args = globalThis.process.argv
+  const at = args.indexOf('--out-dir')
+  return { present: at !== -1, value: at === -1 ? undefined : args[at + 1] }
+}
+
 if (import.meta.main) {
-  buildWeb({ write: true }).pipe(
-    Effect.flatMap(files => Console.log(files.map(file => `dist/${file.fileName} ${file.text.length} B`).join('\n'))),
-    NodeRuntime.runMain,
-  )
+  const flag = outDirFlag()
+  if (flag.present && (flag.value === undefined || flag.value === '')) {
+    globalThis.process.exitCode = 1
+    Console.error('hint: --out-dir needs a directory to build into, e.g. node apps/web/src/build.ts --out-dir /tmp/web-build').pipe(NodeRuntime.runMain)
+  } else {
+    buildWeb(flag.value === undefined ? { write: true } : { write: true, outDir: flag.value }).pipe(
+      Effect.flatMap(files => Console.log(files.map(file => `${flag.value ?? 'dist'}/${file.fileName} ${file.text.length} B`).join('\n'))),
+      NodeRuntime.runMain,
+    )
+  }
 }
