@@ -1,6 +1,6 @@
 import { Host } from '@maocode/host'
 import * as Digest from 'effect/crypto/Digest'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 /**
  * Work avoidance for the repository's gates: a gate declares the globs its answer depends on, and a run whose inputs
@@ -254,8 +254,19 @@ export class GateCache {
         if (Option.isSome(stored) && stored.value.key === current.key) return stored.value.value
       }
       const value = yield* options.compute
-      const encoded = yield* Schema.encodeUnknownEffect(options.schema)(value).pipe(Effect.orDie)
-      yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: options.scope.gate, key: current.key, value: encoded })}\n`)
+      // A value its own schema cannot encode can never be read back, so it is not cached: one line says why, and the
+      // gate still answers. Caching is an optimisation here, the same way a cache that cannot be written is.
+      const encoded = yield* Schema.encodeUnknownEffect(options.schema)(value).pipe(
+        Effect.map(Option.some),
+        Effect.catch(error =>
+          Effect.as(
+            Console.error(`gate cache: ${options.scope.gate} answered a value its schema cannot encode, so this run is not cached: ${error.message}`),
+            Option.none<unknown>(),
+          ),
+        ),
+      )
+      if (Option.isNone(encoded)) return value
+      yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: options.scope.gate, key: current.key, value: encoded.value })}\n`)
       return value
     })
 }

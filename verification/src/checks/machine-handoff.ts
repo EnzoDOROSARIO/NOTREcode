@@ -2,8 +2,6 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { type Check, CheckFailure, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
 
-type Json = (typeof Schema.Json)['Type']
-
 /**
  * HH14: the cross-machine journeys, both directions. `acceptance/test/machine-handoff.system.test.ts` holds the journey:
  * it moves a dirty JJ workspace, a parked approval and a restartable server off one machine and back, and it refuses a
@@ -19,45 +17,72 @@ type Json = (typeof Schema.Json)['Type']
 
 const sshOptions = ['-4', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8']
 
-const isRecord = (value: Json): value is Readonly<Record<string, Json>> => typeof value === 'object' && value !== null && !globalThis.Array.isArray(value)
+/**
+ * One direction of the move, as `acceptance/test/machine-handoff.system.test.ts` records it: where it went, what it
+ * moved and how long it took. The four numbers are the sample the report keeps, so a row that lost one does not decode.
+ */
+const HandoffDirection = Schema.Struct({
+  direction: Schema.String,
+  from: Schema.String,
+  to: Schema.String,
+  verdict: Schema.String,
+  bytes: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  files: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  tookMs: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  checkpointAgeMs: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** Why a move that did not commit did not: carried into the failure, never read as a verdict of its own. */
+  reasons: Schema.optionalKey(Schema.Array(Schema.String)),
+})
 
-const recordOf = (value: Json, what: string): Readonly<Record<string, Json>> => {
-  if (!isRecord(value)) throw new Error(`${what} is not one JSON object`)
-  return value
-}
+/** The evidence file the journey wrote, decoded once, here: both directions, and the gates that held. */
+const HandoffEvidence = Schema.Struct({
+  directions: Schema.Array(HandoffDirection),
+  gates: Schema.Record(Schema.String, Schema.Json),
+})
 
-/** The evidence file the journey wrote, read back: both directions moved, every gate true, every number present. */
-const readEvidence = (text: string): ReadonlyArray<Readonly<Record<string, Json>>> => {
-  const payload: Json = JSON.parse(text)
-  const evidence = recordOf(payload, 'the evidence')
-  const directions = evidence['directions']
-  if (!globalThis.Array.isArray(directions) || directions.length !== 2)
-    throw new Error(`the evidence names ${globalThis.Array.isArray(directions) ? directions.length : 'no'} direction(s), not both`)
-  const rows = directions.map(direction => recordOf(direction, 'a direction'))
-  for (const name of ['forward', 'reverse']) {
-    const row = rows.find(candidate => candidate['direction'] === name)
-    if (row === undefined) throw new Error(`the evidence has no ${name} direction`)
-    if (row['verdict'] !== 'moved') throw new Error(`the ${name} move ended ${String(row['verdict'])}: ${JSON.stringify(row['reasons'] ?? [])}`)
-    for (const measured of ['bytes', 'files', 'tookMs', 'checkpointAgeMs']) {
-      const value = row[measured]
-      if (typeof value !== 'number' || value < 0) throw new Error(`the ${name} row has no ${measured}`)
+type HandoffDirection = typeof HandoffDirection.Type
+
+/** What the file proves but does not say: the journey's own verdict, as the check reports it and the reader fixes it. */
+const unproven = (message: string) =>
+  new CheckFailure({
+    message,
+    hint: 'Read the evidence file the run wrote: the journey names what it could not do, and the run log above says what the machines did.',
+  })
+
+/**
+ * The evidence file, read back and decoded: both directions moved, every gate true, every number present. A file that
+ * does not decode is a `CheckFailure` naming the file and the field, never a defect: this check exists to explain a real
+ * run, so an evidence record that drifted from the journey must say which field drifted.
+ */
+export const readEvidence = (options: { readonly text: string; readonly where: string }): Effect.Effect<ReadonlyArray<HandoffDirection>, CheckFailure> =>
+  Effect.gen(function* () {
+    const evidence = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(HandoffEvidence))(options.text).pipe(
+      Effect.mapError(
+        error =>
+          new CheckFailure({
+            message: `the evidence in ${options.where} does not decode: ${error.message}`,
+            hint: 'That file is what the journey wrote: a field it does not match is a drift in acceptance/test/machine-handoff.system.test.ts, not in the move.',
+            evidence: Checks.tail(options.text, '', 20),
+          }),
+      ),
+    )
+    if (evidence.directions.length !== 2) return yield* unproven(`the evidence names ${evidence.directions.length} direction(s), not both`)
+    for (const name of ['forward', 'reverse'] as const) {
+      const row = evidence.directions.find(candidate => candidate.direction === name)
+      if (row === undefined) return yield* unproven(`the evidence has no ${name} direction`)
+      if (row.verdict !== 'moved') return yield* unproven(`the ${name} move ended ${row.verdict}: ${JSON.stringify(row.reasons ?? [])}`)
     }
-  }
-  const gates = recordOf(evidence['gates'] ?? null, 'the gates')
-  const failed = Object.entries(gates)
-    .filter(([, value]) => value !== true)
-    .map(([name]) => name)
-  if (failed.length > 0) throw new Error(`these gates did not hold: ${failed.join(', ')}`)
-  return rows
-}
+    const failed = Object.entries(evidence.gates)
+      .filter(([, value]) => value !== true)
+      .map(([name]) => name)
+    if (failed.length > 0) return yield* unproven(`these gates did not hold: ${failed.join(', ')}`)
+    return evidence.directions
+  })
 
 /** One line per direction: where it went, what it moved and how long the move took, so the report carries the sample. */
-const summaryOf = (rows: ReadonlyArray<Readonly<Record<string, Json>>>) =>
+const summaryOf = (rows: ReadonlyArray<HandoffDirection>) =>
   rows
-    .map(
-      row =>
-        `${String(row['direction'])}: ${String(row['from'])} → ${String(row['to'])}, ${String(row['files'])} files / ${String(row['bytes'])} B in ${String(row['tookMs'])} ms, checkpoint ${String(row['checkpointAgeMs'])} ms old`,
-    )
+    .map(row => `${row.direction}: ${row.from} → ${row.to}, ${row.files} files / ${row.bytes} B in ${row.tookMs} ms, checkpoint ${row.checkpointAgeMs} ms old`)
     .join('\n')
 
 export const machineHandoff: Check = {
@@ -139,15 +164,7 @@ export const machineHandoff: Check = {
             }),
         ),
       )
-      const rows = yield* Effect.try({
-        try: () => readEvidence(written),
-        catch: error =>
-          new CheckFailure({
-            message: `the evidence from ${path.relative(context.repoRoot, evidence)} does not prove the journey: ${error instanceof Error ? error.message : String(error)}`,
-            hint: 'Read the file; the journey names the field it could not read, and the run above says what the machines did.',
-            evidence: Checks.tail(written, '', 20),
-          }),
-      })
+      const rows = yield* readEvidence({ text: written, where: path.relative(context.repoRoot, evidence) })
       return Checks.passed(
         `both directions moved on ${here} ↔ ${platform}, no budget gated: ${rows.length} directions, evidence in ${path.relative(context.repoRoot, evidence)}`,
         summaryOf(rows),

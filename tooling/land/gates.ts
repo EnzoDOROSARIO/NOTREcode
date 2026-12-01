@@ -545,21 +545,42 @@ const affectedPlan = (input: { readonly selection: Selection; readonly alreadyRu
 /** `MAOCODE_LAND_SELECT_UNIT=0`: the diagnostic opt-out, for comparing this gate with the `vitest related` one. */
 const selectionOptedOut = (env: Record<string, string | undefined> | undefined) => env?.['MAOCODE_LAND_SELECT_UNIT'] === '0'
 
+/** The one field `hasSelector` reads, decoded: every other key of a manifest is none of the land's business. */
+const SelectorManifest = Schema.Struct({ scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })
+
+/** A manifest the land could not read as one: the gate fails naming the file, never a quiet `vitest related`. */
+const unreadableManifest = (file: string, reason: string) =>
+  new GatesFailed({
+    message: `Could not read ${file}: ${reason}`,
+    hint: `Fix ${file} so it is one JSON object: the land reads \`scripts.test:select\` from it to decide which tests to run.`,
+    failures: [file],
+    code: exitCodes.gates,
+  })
+
 /**
  * Whether this checkout has a selector at all: the `test:select` script is what makes a checkout a maocode one, so a
  * fixture, a bench repository or any other checkout keeps `vitest related` instead of failing on a tool it does not have.
+ * A manifest this checkout does have and cannot read is a gate failure naming it: reading that as "no selector" would
+ * change which tests a land runs, and say only `vitest related`.
  */
-const hasSelector = (cwd: string) =>
+const hasSelector = (cwd: string): Effect.Effect<boolean, GatesFailed, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const file = path.join(cwd, 'package.json')
-    if (!(yield* fs.exists(file))) return false
-    const manifest = yield* Schema.decodeUnknownEffect(
-      Schema.fromJsonString(Schema.Struct({ scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })),
-    )(yield* fs.readFileString(file))
+    const text = yield* fs
+      .readFileString(file)
+      .pipe(
+        Effect.catchTag('PlatformError', error =>
+          error.reason._tag === 'NotFound' ? Effect.succeed(undefined) : Effect.fail(unreadableManifest(path.relative(cwd, file), error.message)),
+        ),
+      )
+    if (text === undefined) return false
+    const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SelectorManifest))(text).pipe(
+      Effect.mapError(error => unreadableManifest(path.relative(cwd, file), error.message)),
+    )
     return manifest.scripts?.['test:select'] !== undefined
-  }).pipe(Effect.orElseSucceed(() => false))
+  })
 
 /**
  * The affected gate's plan. Three rules, in the order a lead needs them: a base that moved under the gates invalidates
@@ -568,7 +589,7 @@ const hasSelector = (cwd: string) =>
  * record can carry — a toolchain file, an added, deleted or renamed path, no record at all, a selector that cannot read
  * the checkout — runs every `unit` file and says why.
  */
-const planFor = (input: TestsInput): Effect.Effect<AffectedPlan, never, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
+const planFor = (input: TestsInput): Effect.Effect<AffectedPlan, GatesFailed, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     if (input.recheck === true) return { kind: 'full', why: '— every unit file, because the base moved under the recorded map' } satisfies AffectedPlan
     if (selectionOptedOut(input.env) || !(yield* hasSelector(input.cwd)))
@@ -789,6 +810,7 @@ export const Gates = {
   selectGates,
   reusable,
   runCommand,
+  hasSelector,
   failingFilesOf,
   describeReport,
   runVitest,

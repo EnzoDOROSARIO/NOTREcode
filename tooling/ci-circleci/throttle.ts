@@ -1,7 +1,7 @@
 /* oxlint-disable antislop/no-export-bag -- one throttle seam: the pure policy, the state helpers and the flag parser are what the CLI and the test share, and folding them into a class would hide that decide() reads no environment. */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Config, Console, Effect, FileSystem, Layer, Path, Schema, Stdio, Stream } from 'effect'
+import { Config, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpIncomingMessage } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -416,17 +416,16 @@ export const startPipeline = (input: { readonly token: string; readonly sha: str
     return started.number === undefined ? (started.id ?? 'unnamed') : `#${started.number}`
   })
 
+/** The one key a CircleCI refusal body carries the message under; anything else in the body is none of the page's business. */
+const refusalBody = Schema.Struct({ message: Schema.String })
+
 /** The one line CircleCI sends in a refusal body (`{"message": …}`), else the body itself: a refusal never renders empty. */
 export const circleCiMessageOf = (body: string) => {
   const trimmed = body.trim()
   if (trimmed === '') return ''
-  try {
-    const parsed: unknown = JSON.parse(trimmed)
-    if (typeof parsed === 'object' && parsed !== null && 'message' in parsed && typeof parsed.message === 'string' && parsed.message.trim() !== '')
-      return parsed.message.trim().slice(0, 300)
-  } catch {
-    // Not JSON: the body itself is the only message there is.
-  }
+  // Not JSON, or JSON without a `message` string: the body itself is the only message there is.
+  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(refusalBody))(trimmed)
+  if (Option.isSome(decoded) && decoded.value.message.trim() !== '') return decoded.value.message.trim().slice(0, 300)
   return trimmed.slice(0, 300)
 }
 

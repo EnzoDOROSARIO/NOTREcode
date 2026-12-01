@@ -1,6 +1,6 @@
 import { Host } from '@maocode/host'
 import { chromium, type Locator, type Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Effect, Exit, FileSystem, Option, Path, Result, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
 import { PageMeta, type PageConnection } from './page-meta.ts'
@@ -188,11 +188,110 @@ const onlyVisible = async (locator: Locator): Promise<Locator> => {
   return match
 }
 
-/** An ARIA role Playwright accepts; the flag is a string, and an unknown role fails at the call naming the step. */
+/**
+ * The ARIA roles Playwright's `getByRole` accepts (`node_modules/playwright-core/types/types.d.ts`): the flag is user
+ * input, so it is decoded against this list rather than cast, and an unknown role names the value the user passed.
+ */
+const ariaRoles = [
+  'alert',
+  'alertdialog',
+  'application',
+  'article',
+  'banner',
+  'blockquote',
+  'button',
+  'caption',
+  'cell',
+  'checkbox',
+  'code',
+  'columnheader',
+  'combobox',
+  'complementary',
+  'contentinfo',
+  'definition',
+  'deletion',
+  'dialog',
+  'directory',
+  'document',
+  'emphasis',
+  'feed',
+  'figure',
+  'form',
+  'generic',
+  'grid',
+  'gridcell',
+  'group',
+  'heading',
+  'img',
+  'insertion',
+  'link',
+  'list',
+  'listbox',
+  'listitem',
+  'log',
+  'main',
+  'marquee',
+  'math',
+  'meter',
+  'menu',
+  'menubar',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'navigation',
+  'none',
+  'note',
+  'option',
+  'paragraph',
+  'presentation',
+  'progressbar',
+  'radio',
+  'radiogroup',
+  'region',
+  'row',
+  'rowgroup',
+  'rowheader',
+  'scrollbar',
+  'search',
+  'searchbox',
+  'separator',
+  'slider',
+  'spinbutton',
+  'status',
+  'strong',
+  'subscript',
+  'superscript',
+  'switch',
+  'tab',
+  'table',
+  'tablist',
+  'tabpanel',
+  'term',
+  'textbox',
+  'time',
+  'timer',
+  'toolbar',
+  'tooltip',
+  'tree',
+  'treegrid',
+  'treeitem',
+] as const
+
+const AriaRole = Schema.Literals(ariaRoles)
+
+/** An ARIA role Playwright accepts: the decoded literals are exactly the values `getByRole` takes. */
 type Role = Parameters<Page['getByRole']>[0]
-// SAFETY: the flag is user input and Playwright is the check: getByRole rejects an unknown role, and the step's catch
-// reports it naming the --role value.
-const roleOf = (role: string): Role => role as Role
+
+/** The role a `--role` step names, or the failure that names the value and points at the list of roles. */
+const roleOf = (role: string): Role => {
+  const decoded = Schema.decodeUnknownOption(AriaRole)(role)
+  if (Option.isNone(decoded))
+    throw new ScratchFailure({
+      message: `--role '${role}' is not an ARIA role Playwright accepts`,
+      hint: 'Pass one of the roles `getByRole` documents (https://playwright.dev/docs/locators#locate-by-role): `button`, `link`, `tab`, `heading`, …',
+    })
+  return decoded.value
+}
 
 /** Runs the ordered steps on one viewport's page; a dialog opened by an earlier step scopes the later ones. */
 const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<void> => {
@@ -213,18 +312,19 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
         case 'select':
           await (await onlyVisible(dialog === undefined ? page.locator(step.selector) : dialog.locator(step.selector))).click()
           break
-        case 'role':
+        case 'role': {
+          const role = roleOf(step.role)
           await (
             await onlyVisible(
-              dialog === undefined
-                ? page.getByRole(roleOf(step.role), { name: step.name, exact: true })
-                : dialog.getByRole(roleOf(step.role), { name: step.name, exact: true }),
+              dialog === undefined ? page.getByRole(role, { name: step.name, exact: true }) : dialog.getByRole(role, { name: step.name, exact: true }),
             )
           ).click()
           break
+        }
       }
     } catch (error) {
-      throw new Error(`${label}: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
+      // A refusal this module raised already names what the user passed: never rewrapped, never renamed.
+      throw error instanceof ScratchFailure ? error : new Error(`${label}: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
     }
   }
 }
@@ -281,65 +381,80 @@ export const shoot = Effect.fn('scratch shot')(function* (
       options.log === undefined
         ? `Look at ${failed}; the remote server’s log is not on this machine.`
         : `Look at ${failed}; read ${options.log} for server errors.`
-    const bytes = yield* Effect.tryPromise({
-      try: async () => {
-        const page = await browser.newPage({
-          viewport: { width: viewport.width, height: viewport.height },
-          reducedMotion: 'reduce',
-          hasTouch: viewport.touch,
-          isMobile: viewport.touch,
-        })
+    /** One Playwright call as an effect: a refusal this module raised keeps its own words, any other names the viewport. */
+    const attempt = <A>(call: () => Promise<A>) =>
+      Effect.tryPromise({
+        try: call,
+        catch: error =>
+          error instanceof ScratchFailure
+            ? error
+            : new ScratchFailure({
+                message: `${name} screenshot of ${options.at} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
+                hint: failureHint,
+              }),
+      })
+    const bytes = yield* Effect.scoped(
+      Effect.gen(function* () {
+        // The page is the scope's resource, not a `finally`: an interrupted capture closes it at once instead of at the
+        // timeout, which is what a Ctrl-C mid-wait asks for.
+        const page = yield* Effect.acquireRelease(
+          attempt(() =>
+            browser.newPage({
+              viewport: { width: viewport.width, height: viewport.height },
+              reducedMotion: 'reduce',
+              hasTouch: viewport.touch,
+              isMobile: viewport.touch,
+            }),
+          ),
+          opened => Effect.promise(() => opened.close()),
+        )
         const refused: Array<string> = []
         page.on('response', response => {
           if (response.status() >= 500) refused.push(`http ${response.status()} to ${new URL(response.url()).pathname.slice(-50)}`)
         })
-        try {
+        const capture = Effect.gen(function* () {
           const connection = options.connection
           if (connection !== undefined)
-            await page.route('**/*', async route => {
-              if (!route.request().isNavigationRequest()) return route.continue()
-              const response = await route.fetch()
-              const body = await response.text()
-              const type = response.headers()['content-type'] ?? ''
-              return route.fulfill({ response, body: type.includes('text/html') ? PageMeta.injectConnectionMeta(body, connection) : body })
-            })
-          await page.goto(`${options.url}${options.at}`)
-          const unconnected = await Effect.runPromise(Effect.result(waitConnected({ page, file, log: options.log, refused })))
-          if (unconnected._tag === 'Failure') throw unconnected.failure
-          if (options.phoneTap !== undefined && viewport.touch) await page.getByText(options.phoneTap, { exact: true }).first().click()
-          await runSteps(page, options.steps)
-          if (options.expect !== undefined) {
-            const expected = options.expect
+            yield* attempt(() =>
+              page.route('**/*', async route => {
+                if (!route.request().isNavigationRequest()) return route.continue()
+                const response = await route.fetch()
+                const body = await response.text()
+                const type = response.headers()['content-type'] ?? ''
+                return route.fulfill({ response, body: type.includes('text/html') ? PageMeta.injectConnectionMeta(body, connection) : body })
+              }),
+            )
+          yield* attempt(() => page.goto(`${options.url}${options.at}`))
+          // The wait is an effect of this fiber, not a second runtime inside a promise: its timeout, its refusal and an
+          // interrupt all reach this capture, and the page it names is closed by the scope.
+          yield* waitConnected({ page, file, log: options.log, refused })
+          const phoneTap = options.phoneTap
+          if (phoneTap !== undefined && viewport.touch) yield* attempt(() => page.getByText(phoneTap, { exact: true }).first().click())
+          yield* attempt(() => runSteps(page, options.steps))
+          const expected = options.expect
+          if (expected !== undefined) {
             const timeout = 30_000
-            try {
-              await page.getByText(expected).first().waitFor({ state: 'visible', timeout })
-            } catch {
+            const shown = yield* Effect.result(attempt(() => page.getByText(expected).first().waitFor({ state: 'visible', timeout })))
+            if (Result.isFailure(shown)) {
               // Playwright's own timeout names its API, not what was asked of this page: name the viewport, the route
               // and the quoted text instead, and say what the page showed, so a connected page with the wrong view is
               // not read as a server connection failure.
-              throw new ScratchFailure({
-                message: `${name} screenshot of ${options.at} never showed '${expected}': waited ${timeout} ms; ${await pageState(page)}`,
+              return yield* new ScratchFailure({
+                message: `${name} screenshot of ${options.at} never showed '${expected}': waited ${timeout} ms; ${yield* attempt(() => pageState(page))}`,
                 hint: failureHint,
               })
             }
           }
-          return await page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' })
-        } catch (error) {
-          // What the page showed when the wait gave up: the first thing to look at.
-          await page.screenshot({ path: failed, fullPage: true }).catch(() => undefined)
-          throw error
-        } finally {
-          await page.close()
-        }
-      },
-      catch: error =>
-        error instanceof ScratchFailure
-          ? error
-          : new ScratchFailure({
-              message: `${name} screenshot of ${options.at} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
-              hint: failureHint,
-            }),
-    })
+          return yield* attempt(() => page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }))
+        })
+        return yield* capture.pipe(
+          // What the page showed when the capture gave up, failure or interrupt: the first thing to look at.
+          Effect.onExit(exit =>
+            Exit.isFailure(exit) ? Effect.promise(() => page.screenshot({ path: failed, fullPage: true }).catch(() => undefined)) : Effect.void,
+          ),
+        )
+      }),
+    )
     yield* writeScreenshotReported({ file, bytes })
     files.push(file)
   }
