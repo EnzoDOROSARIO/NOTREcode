@@ -72,10 +72,12 @@ have no record. `Full.paths` are the changed paths that decided the reason; `no-
    it reads a single record. `select` therefore lists the change itself (`jj diff --summary --from <base>`, `git
    diff --name-status` plus `git ls-files --others` when the checkout has no `.jj`) and keeps jj's status letter, which
    the added/deleted rules need.
-2. **Vitest is asked with `--sinceLastRun`, not `--changed`.** Only the jj/git filesystem side of `--changed` is broken,
-   but it is enough to fail the call; `--sinceLastRun` compares the record against the files of the checkout that wrote
-   it, needs no VCS, and answers from the same map. The record lives in that checkout's own `node_modules/.vitest`, so
-   the comparison is inside one checkout by construction.
+2. **The change is compared to the record here, not by Vitest's last-run timestamps.** `vitest list --sinceLastRun`
+   compares the record's `at` stamps against the checkout's files, so any run — including the one `test:select --run`
+   hands over — refreshes the record and a second selection of the same unlanded change answers nothing. The record is a
+   list of modules per test file (`dependencies.json`), so `select` reads it and matches the changed `M`/`R` paths against
+   those lists: Vitest's `--changed <base>` rule, with the change named by `base` instead of by whatever ran last. A test
+   file the change touched that the record does not know still runs, and is reported in `unrecorded`.
 
 Both are what the bench measured on a git worktree, restated for a jj workspace; the base still decides every refusal.
 
@@ -91,6 +93,6 @@ Both are what the bench measured on a git worktree, restated for a jj workspace;
 ## Tests
 
 `test/select.test.ts` builds one scratch jj repository with its own two-file `unit` project and its own
-`node_modules/.vitest`, records it with a real Vitest run, and asks the tool for its answer five times: no record, a
-recorded edit (one file), a toolchain edit, an added file and a deleted file. Real processes, no mocks, because the
-contract is three of them: `jj`, `vitest list` and the record file in the middle.
+`node_modules/.vitest`, records it with a real Vitest run, and asks the tool for its answer six times: no record, a
+recorded edit (one file), the same edit selected twice with a run in between, a toolchain edit, an added file and a
+deleted file. Real processes, no mocks, because the contract is two of them: `jj` and the record file in the middle.
