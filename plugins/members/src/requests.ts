@@ -643,7 +643,7 @@ export const requestsExposures = exposeTools({
         lines: [
           {
             each: '',
-            lines: ['{id}\\t{kind}\\t{participant}\\t{state}\\t{createdAt|time}[[ — {note}]]'],
+            lines: ['{id}\t{kind}\t{participant}\t{state}\t{createdAt|time}[[ — {note}]]'],
             empty: 'no request waits: a person asks with `mao members request <org>`.',
           },
         ],
