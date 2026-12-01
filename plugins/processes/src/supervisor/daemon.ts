@@ -268,7 +268,15 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         const at = yield* Clock.currentTimeMillis
         const existing = yield* registry.find(request.name)
         if (existing !== undefined && (existing.status === 'running' || existing.status === 'orphaned')) return existing
-        const spec = { name: request.name, command: request.command, cwd: request.cwd, env: request.env, ports: request.ports, restart: request.restart }
+        const spec = {
+          name: request.name,
+          command: request.command,
+          cwd: request.cwd,
+          thread: request.thread,
+          env: request.env,
+          ports: request.ports,
+          restart: request.restart,
+        }
         const logFile = existing?.log ?? path.join(paths.logs, `${crypto.randomUUID()}.log`)
         const stored = existing === undefined ? yield* registry.insert(crypto.randomUUID(), spec, logFile, at) : yield* registry.reuse(spec, logFile, at)
         const record = stored ?? (yield* registry.find(request.name))
@@ -364,6 +372,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
                     name: stopped.name,
                     command: stopped.command,
                     cwd: stopped.cwd,
+                    thread: stopped.thread,
                     env: stopped.env,
                     ports: stopped.ports,
                     restart: stopped.restart,

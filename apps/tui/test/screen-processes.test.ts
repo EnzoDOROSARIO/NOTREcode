@@ -23,6 +23,7 @@ interface Call {
 
 const process = (change: Pick<Process, 'name' | 'command' | 'status'> & Partial<Process>): Process => ({
   cwd: '/p/maocode',
+  thread: null,
   env: {},
   ports: {},
   restart: { policy: 'never', maxRestarts: 3 },

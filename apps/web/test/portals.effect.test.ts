@@ -47,6 +47,7 @@ const process = (name: string, over: Partial<Process> = {}): Process => ({
   name,
   command: 'pnpm run dev',
   cwd: '/p/maocode',
+  thread: null,
   env: {},
   ports: { web: 5173 },
   restart: { policy: 'never', maxRestarts: 3 },

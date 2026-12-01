@@ -31,6 +31,10 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-processes-thread',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE processes ADD COLUMN thread TEXT`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -38,6 +42,7 @@ const Row = Schema.Struct({
   name: Schema.String,
   command: Schema.String,
   cwd: Schema.String,
+  thread: Schema.NullOr(Schema.String),
   env: Schema.String,
   ports: Schema.String,
   restart_policy: Schema.String,
@@ -83,6 +88,7 @@ const toProcess = (row: ProcessRow): Effect.Effect<Process, ProcessStorageFailur
       name: row.name,
       command: row.command,
       cwd: row.cwd,
+      thread: row.thread,
       env: yield* parseJson(Env, row.env),
       ports: yield* parseJson(Ports, row.ports),
       restart: { policy, maxRestarts: Math.trunc(row.max_restarts) },
@@ -97,13 +103,15 @@ const toProcess = (row: ProcessRow): Effect.Effect<Process, ProcessStorageFailur
     }
   })
 
-const columns = 'id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note'
+const columns =
+  'id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note, thread'
 const literal = (sql: SqlClient.SqlClient) => sql.literal(columns)
 
 export interface StoredSpec {
   readonly name: string
   readonly command: string
   readonly cwd: string
+  readonly thread: string | null
   readonly env: Readonly<Record<string, string>>
   readonly ports: Readonly<Record<string, number>>
   readonly restart: RestartPolicy
@@ -129,16 +137,16 @@ export const makeRegistry = (sql: SqlClient.SqlClient) => {
 
   /** Inserts a first record for `name`; `undefined` when another one already holds the name. */
   const insert = (id: string, spec: StoredSpec, log: string, at: number) =>
-    one(sql`INSERT INTO processes (id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note)
+    one(sql`INSERT INTO processes (id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note, thread)
       VALUES (${id}, ${spec.name}, ${spec.command}, ${spec.cwd}, ${JSON.stringify(spec.env)}, ${JSON.stringify(spec.ports)},
-        ${spec.restart.policy}, ${spec.restart.maxRestarts}, 'running', NULL, NULL, 0, ${at}, ${at}, ${log}, NULL)
+        ${spec.restart.policy}, ${spec.restart.maxRestarts}, 'running', NULL, NULL, 0, ${at}, ${at}, ${log}, NULL, ${spec.thread})
       ON CONFLICT (name) DO NOTHING
       RETURNING ${literal(sql)}`)
 
   /** Reuses a dead record for a new run with the spec the caller just gave. */
   const reuse = (spec: StoredSpec, log: string, at: number) =>
     one(sql`UPDATE processes
-      SET command = ${spec.command}, cwd = ${spec.cwd}, env = ${JSON.stringify(spec.env)}, ports = ${JSON.stringify(spec.ports)},
+      SET command = ${spec.command}, cwd = ${spec.cwd}, thread = ${spec.thread}, env = ${JSON.stringify(spec.env)}, ports = ${JSON.stringify(spec.ports)},
         restart_policy = ${spec.restart.policy}, max_restarts = ${spec.restart.maxRestarts},
         status = 'running', pid = NULL, exit_code = NULL, restarts = 0, started_at = ${at}, updated_at = ${at}, log_path = ${log}, note = NULL
       WHERE name = ${spec.name}

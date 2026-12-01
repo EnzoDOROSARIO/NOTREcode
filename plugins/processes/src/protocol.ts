@@ -37,6 +37,7 @@ export const startRequest = Schema.Struct({
   name: ProcessName,
   command: Schema.String,
   cwd: Schema.String,
+  thread: Schema.NullOr(Schema.String),
   env: Schema.Record(Schema.String, Schema.String),
   ports: Ports,
   restart: RestartPolicy,

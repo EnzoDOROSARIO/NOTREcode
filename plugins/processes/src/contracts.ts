@@ -28,6 +28,8 @@ export const Process = Schema.Struct({
   name: Schema.String,
   command: Schema.String,
   cwd: Schema.String,
+  /** The thread whose call started it (the caller's scope); null when a person's CLI or an installation-wide caller started it. */
+  thread: Schema.NullOr(Schema.String),
   /** Environment the caller set. The supervisor's own environment is inherited underneath. */
   env: Schema.Record(Schema.String, Schema.String),
   ports: Ports,
@@ -176,8 +178,10 @@ export const processesStart = defineOperation({
 export const processesList = defineOperation({
   id: 'processes.list',
   kind: 'query',
-  description: 'Every process this installation has started, running ones first, then by name. Read-only.',
-  input: Schema.Struct({}),
+  description: 'Every process this installation has started, running ones first, then by name; `thread` keeps only the ones that thread started. Read-only.',
+  input: Schema.Struct({
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'Only the processes this thread started.' }),
+  }),
   output: Schema.Array(Process),
   error: ProcessesError,
 })

@@ -1,6 +1,6 @@
 import { contribute, type Contribution, CurrentInvocation, invoke } from '@maocode/kernel'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Cause, Clock, Duration, Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import {
   Process,
   processesFollow,
@@ -139,6 +139,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
       readonly name: string
       readonly command: string
       readonly cwd: string
+      readonly thread: string | null
       readonly env: Readonly<Record<string, string>>
       readonly ports: Readonly<Record<string, number>>
       readonly restart?: RestartPolicy | undefined
@@ -148,7 +149,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
         const env = { ...request.env, ...portEnvironment(request.ports) }
         const started = yield* client.call({
           op: 'start',
-          input: { name: request.name, command: request.command, cwd: request.cwd, env, ports: request.ports, restart },
+          input: { name: request.name, command: request.command, cwd: request.cwd, thread: request.thread, env, ports: request.ports, restart },
           output: Process,
           timeoutMs: startTimeoutMs,
         })
@@ -192,20 +193,31 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
             const cwd = yield* resolveCwd(input)
             const ports = input.ports ?? {}
             const restart: RestartPolicy = { policy: input.restart?.policy ?? 'never', maxRestarts: input.restart?.maxRestarts ?? 3 }
-            return yield* startProcess({ name: input.name, command: input.command, cwd, env: input.env ?? {}, ports, restart })
+            // The supervisor records who started it, so a thread's processes list under that thread later.
+            const invocation = yield* CurrentInvocation
+            return yield* startProcess({
+              name: input.name,
+              command: input.command,
+              cwd,
+              thread: invocation.scope.thread ?? null,
+              env: input.env ?? {},
+              ports,
+              restart,
+            })
           }),
       }),
 
       contribute(processesList).impl({
         name: 'supervisor',
         strength: 'default',
-        run: () =>
+        run: input =>
           Effect.gen(function* () {
             // A build that cannot start the supervisor (a compiled `mao` has no `daemon.ts` beside its bundle) owns no
             // processes: the read answers the empty table instead of failing. A supervisor another process started for
             // this home (a source checkout, `plugins/processes` README Open 1) is still read.
             if (!client.spawnable && !(yield* client.attach)) return []
-            return yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
+            const all = yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
+            return input.thread === undefined ? all : all.filter(each => each.thread === input.thread)
           }),
       }),
 
@@ -262,13 +274,22 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
       runtime: {
         record: get,
         stop: (name: string) => stopProcess(name),
+        // A restore starts the process the record names, so it keeps the thread that started it; a record this
+        // installation never held carries none.
         start: (request: {
           readonly name: string
           readonly command: string
           readonly cwd: string
           readonly env: Readonly<Record<string, string>>
           readonly ports: Readonly<Record<string, number>>
-        }) => startProcess({ ...request, restart: { policy: 'never', maxRestarts: 0 } }),
+        }) =>
+          Effect.flatMap(Effect.option(get(request.name)), record =>
+            startProcess({
+              ...request,
+              thread: Option.isSome(record) ? record.value.thread : null,
+              restart: { policy: 'never', maxRestarts: 0 },
+            }),
+          ),
         directory: scratchDirectory,
       },
       fs,

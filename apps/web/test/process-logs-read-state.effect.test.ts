@@ -18,6 +18,7 @@ const process = (name: string, over: Partial<Process> = {}): Process => ({
   name,
   command: `vite --port 5173`,
   cwd: '/p/maocode',
+  thread: null,
   env: {},
   ports: {},
   restart: { policy: 'never', maxRestarts: 3 },

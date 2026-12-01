@@ -58,6 +58,7 @@ const process = (name: string): Process => ({
   name,
   command: 'pnpm dev',
   cwd: '/p/maocode',
+  thread: null,
   env: {},
   ports: {},
   restart: { policy: 'never', maxRestarts: 3 },
