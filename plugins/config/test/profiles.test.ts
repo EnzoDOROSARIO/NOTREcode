@@ -257,6 +257,23 @@ describe('user profiles: decisions', () => {
     }),
   )
 
+  live('a committed profile carrying a secret reference is refused; the same-named home profile carries it', () =>
+    Effect.gen(function* () {
+      const withSecret = { plugins: { builtin: { models: { config: { accounts: [{ id: 'work', key: 'secret:WORK_KEY' }] } } } } }
+      const committed = yield* setup({ projectProfiles: [profile('alex', { config: withSecret })] })
+      const refused = yield* Effect.flip(committed.boot({ MAOCODE_PROFILE: 'alex' }))
+      assert.include(refused.message, 'carries a secret reference at config.plugins.builtin.models.config.accounts.0.key')
+      assert.include(hintOf(refused), '<home>/profiles/alex.json')
+      assert.include(hintOf(refused), 'layers over this one')
+
+      // The same setting in a person's own profile is where a secret reference belongs: it boots and keeps the reference.
+      const home = yield* setup({ homeProfiles: [profile('alex', { config: withSecret })] })
+      const booted = (yield* home.boot({ MAOCODE_PROFILE: 'alex' })).config
+      assert.strictEqual(booted.profile?.source, 'home')
+      assert.deepStrictEqual(booted.plugins.builtin['models']?.config, { accounts: [{ id: 'work', key: 'secret:WORK_KEY' }] })
+    }),
+  )
+
   it('full leaves out the plugins that act on remote services on their own', () => {
     const full = UserProfiles.builtin.find(profile => profile.name === 'full') ?? assert.fail('no full profile')
     const enabled = full.config?.plugins?.builtin ?? {}
