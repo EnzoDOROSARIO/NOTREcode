@@ -208,6 +208,32 @@ export class CheckWorkspaceUnavailable extends Schema.TaggedError<CheckWorkspace
 
 const ChecksError = Schema.Union([NoChecksDeclared, CheckRunNotFound, CheckRunIdInvalid, ChecksStorageFailure, CheckWorkspaceUnavailable])
 
+/**
+ * Which unit test files a change has to run, or why the records cannot answer it.
+ *
+ * `Selected.files` are the files to run; `recorded` counts the ones the record knows, and `unrecorded` names the ones
+ * that run only because no record exists for them (Vitest's own rule: a test file without a record always runs).
+ * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
+ */
+export const Selection = Schema.Union([
+  Schema.TaggedStruct('Selected', {
+    files: Schema.Array(Schema.String),
+    recorded: Schema.Number,
+    unrecorded: Schema.Array(Schema.String),
+  }),
+  Schema.TaggedStruct('Full', {
+    reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record']),
+    paths: Schema.Array(Schema.String),
+  }),
+])
+export type Selection = typeof Selection.Type
+
+/** The selector could not read the change, the record or Vitest's answer: the caller must run the whole project. */
+export class TestSelectFailed extends Schema.TaggedError<TestSelectFailed>()('TestSelectFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const ThreadId = Schema.optionalKey(
   Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
     description: 'Thread whose workspace the checks run in; defaults to the calling thread.',

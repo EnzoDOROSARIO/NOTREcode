@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@maocode/host'
 import { Config, Console, Effect, FileSystem, Layer, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type Selection, select, TestSelectFailed } from './select.ts'
+import { type Selection, select, TestSelectFailed } from '../../plugins/project-checks/src/test-select.ts'
 
 /**
  * `node --run test:select [--base <rev>] [--json] [--run]`: the `unit` test files a change has to run, answered from

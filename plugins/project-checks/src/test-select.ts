@@ -1,5 +1,8 @@
 import { Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { type Selection, TestSelectFailed } from './contracts.ts'
+
+export { type Selection, TestSelectFailed }
 
 /**
  * Which `unit` test files a change has to run, answered from Vitest's own record of the modules every test file loaded
@@ -35,23 +38,22 @@ const vitestBin = 'node_modules/vitest/vitest.mjs'
 const projectName = 'unit'
 
 /**
- * The record's shape, as much as this tool reads: per project, the modules its last run loaded (`modules`, as paths
- * relative to the checkout), the indices of the ones that decide which files run or what they load (`config`,
- * `globalSetup`), and, per test file, the indices into that list it loaded (`files.<test>.deps`).
+ * One project's record, as much as this tool reads: the modules its last run loaded (`modules`, as paths relative to the
+ * checkout), the indices of the ones that decide which files run or what they load (`config`, `globalSetup`), and, per
+ * test file, the indices into that list it loaded (`files.<test>.deps`).
  */
-const Records = Schema.Struct({
-  projects: Schema.Record(
-    Schema.String,
-    Schema.Struct({
-      modules: Schema.optionalKey(Schema.Array(Schema.String)),
-      /** The config files the project read (`vitest.config.ts` and every module it imports), by module index. */
-      config: Schema.optionalKey(Schema.Struct({ deps: Schema.Array(Schema.Number) })),
-      /** The global setup files (`tooling/test-leaks/global.ts` and every module it imports), by module index. */
-      globalSetup: Schema.optionalKey(Schema.Struct({ deps: Schema.Array(Schema.Number) })),
-      files: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ deps: Schema.Array(Schema.Number) }))),
-    }),
-  ),
+const ProjectRecord = Schema.Struct({
+  modules: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The config files the project read (`vitest.config.ts` and every module it imports), by module index. */
+  config: Schema.optionalKey(Schema.Struct({ deps: Schema.Array(Schema.Number) })),
+  /** The global setup files (`tooling/test-leaks/global.ts` and every module it imports), by module index. */
+  globalSetup: Schema.optionalKey(Schema.Struct({ deps: Schema.Array(Schema.Number) })),
+  files: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ deps: Schema.Array(Schema.Number) }))),
 })
+type ProjectRecord = typeof ProjectRecord.Type
+
+/** The record file itself: every project its last run recorded, keyed by project name. */
+const Records = Schema.Struct({ projects: Schema.Record(Schema.String, ProjectRecord) })
 
 /** What the record knows about the `unit` project: per test file, the absolute paths of every module its last run loaded. */
 type Recorded = ReadonlyMap<string, ReadonlySet<string>>
@@ -71,32 +73,6 @@ interface Change {
   readonly path: string
   readonly status: string
 }
-
-/**
- * Which test files a change has to run, or why the records cannot answer it.
- *
- * `Selected.files` are the files to run; `recorded` counts the ones the record knows, and `unrecorded` names the ones
- * that run only because no record exists for them (Vitest's own rule: a test file without a record always runs).
- * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
- */
-export const Selection = Schema.Union([
-  Schema.TaggedStruct('Selected', {
-    files: Schema.Array(Schema.String),
-    recorded: Schema.Number,
-    unrecorded: Schema.Array(Schema.String),
-  }),
-  Schema.TaggedStruct('Full', {
-    reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record']),
-    paths: Schema.Array(Schema.String),
-  }),
-])
-export type Selection = typeof Selection.Type
-
-/** The selector could not read the change, the record or Vitest's answer: the caller must run the whole project. */
-export class TestSelectFailed extends Schema.TaggedError<TestSelectFailed>()('TestSelectFailed', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
 
 interface CommandResult {
   readonly code: number
@@ -178,18 +154,21 @@ const changed = (input: { readonly cwd: string; readonly base: string }) =>
           // A file the change created is in no commit yet: `git diff` cannot see it, and it forces a full run.
           ['git', 'ls-files', '--others', '--exclude-standard'],
         ]
-    const changes: Array<Change> = []
-    for (const [command = '', ...args] of commands) {
-      const result = yield* runCommand({ command, args, cwd: input.cwd, timeout: '60 seconds' })
-      const spelled = [command, ...args].join(' ')
-      if (result.code !== 0 || result.timedOut)
-        return yield* new TestSelectFailed({
-          message: `\`${spelled}\` could not name the change: ${result.stderr.trim() || `exit ${result.code}`}`,
-          hint: `Run \`${spelled}\` in this checkout; \`--base\` must name a revision the VCS knows (for example \`@-\`, \`origin/main\` or \`HEAD\`).`,
-        })
-      changes.push(...parse(result.stdout))
-    }
-    return changes
+    // In order, and the first one that cannot name the change is the answer: a later command would only name a
+    // different failure. `Effect.forEach` runs these sequentially and stops at the first error.
+    const outputs = yield* Effect.forEach(commands, ([command = '', ...args]) =>
+      Effect.gen(function* () {
+        const result = yield* runCommand({ command, args, cwd: input.cwd, timeout: '60 seconds' })
+        const spelled = [command, ...args].join(' ')
+        if (result.code !== 0 || result.timedOut)
+          return yield* new TestSelectFailed({
+            message: `\`${spelled}\` could not name the change: ${result.stderr.trim() || `exit ${result.code}`}`,
+            hint: `Run \`${spelled}\` in this checkout; \`--base\` must name a revision the VCS knows (for example \`@-\`, \`origin/main\` or \`HEAD\`).`,
+          })
+        return result.stdout
+      }),
+    )
+    return outputs.flatMap(parse)
   })
 
 /**
@@ -221,21 +200,26 @@ const recordedFiles = (cwd: string) =>
     const directory = path.join(cwd, cacheDir, 'vitest')
     const entries = yield* Effect.option(fs.readDirectory(directory))
     if (Option.isNone(entries)) return Option.none<RecordedFiles>()
+    // One record file per run this cache directory has seen: read and decode them all, then fold the decoded ones.
+    const records = yield* Effect.forEach(entries.value, entry =>
+      Effect.gen(function* () {
+        const text = yield* Effect.option(fs.readFileString(path.join(directory, entry, recordFile)))
+        if (Option.isNone(text)) return Option.none<ProjectRecord>()
+        const decoded = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Records))(text.value))
+        if (Option.isNone(decoded)) return Option.none<ProjectRecord>()
+        return Option.fromUndefinedOr(decoded.value.projects[projectName])
+      }),
+    )
     const recorded = new Map<string, Set<string>>()
     const inputs = new Set<string>()
-    for (const entry of entries.value) {
-      const text = yield* Effect.option(fs.readFileString(path.join(directory, entry, recordFile)))
-      if (Option.isNone(text)) continue
-      const record = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Records))(text.value))
-      if (Option.isNone(record)) continue
-      const facts = record.value.projects[projectName]
-      if (facts === undefined) continue
-      const modules = (facts.modules ?? []).map(file => absolute(cwd, file))
-      for (const index of [...(facts.config?.deps ?? []), ...(facts.globalSetup?.deps ?? [])]) {
+    for (const facts of records) {
+      if (Option.isNone(facts)) continue
+      const modules = (facts.value.modules ?? []).map(file => absolute(cwd, file))
+      for (const index of [...(facts.value.config?.deps ?? []), ...(facts.value.globalSetup?.deps ?? [])]) {
         const module = modules[index]
         if (module !== undefined) inputs.add(module)
       }
-      for (const [file, entryRecord] of Object.entries(facts.files ?? {})) {
+      for (const [file, entryRecord] of Object.entries(facts.value.files ?? {})) {
         const loaded = recorded.get(file) ?? new Set<string>()
         for (const index of entryRecord.deps) {
           const module = modules[index]

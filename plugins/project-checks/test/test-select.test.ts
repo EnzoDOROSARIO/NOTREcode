@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { afterAll, beforeAll, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { expect } from 'vitest'
-import { Gates } from '../../land/gates.ts'
-import { select } from '../select.ts'
+import { select } from '../src/test-select.ts'
 
 /**
- * `select.ts` answers "which test files must run" from Vitest's own record of what each file loaded
+ * `test-select.ts` answers "which test files must run" from Vitest's own record of what each file loaded
  * (`experimental.recordDependencies`), and refuses that answer when the record cannot carry it: a toolchain file, a file
  * added or deleted, or no record at all.
  *
@@ -17,6 +17,39 @@ import { select } from '../select.ts'
  */
 
 const repo = new URL('../../../', import.meta.url).pathname
+
+interface CommandResult {
+  readonly code: number
+  readonly stdout: string
+  readonly stderr: string
+  readonly timedOut: boolean
+}
+
+/**
+ * One child process, bounded by a timeout; a timeout kills it and reports `timedOut`, never a code of 0. The same shape
+ * `test-select.ts` runs its own commands with, written here because a plugin's test may not import `tooling/land`.
+ */
+const run = (input: {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+  readonly cwd: string
+  readonly env?: Record<string, string | undefined> | undefined
+  readonly timeout: Duration.Input
+}) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true }))
+      const finished = yield* Effect.all(
+        [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
+        { concurrency: 'unbounded' },
+      ).pipe(Effect.timeoutOption(input.timeout))
+      return yield* Option.match(finished, {
+        onNone: (): Effect.Effect<CommandResult> => Effect.succeed({ code: -1, stdout: '', stderr: '', timedOut: true }),
+        onSome: ([code, stdout, stderr]) => Effect.succeed({ code: Number(code), stdout, stderr, timedOut: false }),
+      })
+    }),
+  )
 
 /** The fixture's manifest, and the toolchain edit a later case makes to it. */
 const manifest = `${JSON.stringify({ name: 'test-select-fixture', private: true, type: 'module' }, undefined, 2)}\n`
@@ -63,7 +96,7 @@ const build = Effect.gen(function* () {
   const env = { JJ_CONFIG: path.join(root, 'jj-config.toml') }
   const jj = (args: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      const result = yield* Gates.runCommand({ command: 'jj', args, cwd: root, env, timeout: '30 seconds' })
+      const result = yield* run({ command: 'jj', args, cwd: root, env, timeout: '30 seconds' })
       expect(result.code, `jj ${args.join(' ')}: ${result.stdout}${result.stderr}`).toBe(0)
     })
   yield* write('.gitignore', 'node_modules/\njj-config.toml\n')
@@ -86,9 +119,9 @@ const build = Effect.gen(function* () {
   const next = jj(['new'])
   // The `unit` project, all of it or only the files named: any run refreshes the record, and one file's run is what a
   // reader does between two selections of the same change.
-  const run = (files: ReadonlyArray<string> = []) =>
+  const runUnit = (files: ReadonlyArray<string> = []) =>
     Effect.gen(function* () {
-      const result = yield* Gates.runCommand({
+      const result = yield* run({
         command: 'node',
         args: [path.join(repo, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit', ...files],
         cwd: root,
@@ -97,7 +130,7 @@ const build = Effect.gen(function* () {
       })
       expect(result.code, `the recording run: ${result.stdout}${result.stderr}`).toBe(0)
     })
-  return { root, write, next, run, record: run() }
+  return { root, write, next, run: runUnit, record: runUnit() }
 })
 
 /** The scratch repository this file shares: `write` one fixture file, `next` a jj change, `record` the runtime map. */
