@@ -156,6 +156,11 @@ export const CoordinatorMessage = Schema.Union([
     heartbeatMs: Schema.Number,
     /** The wire version this session speaks; absent on a coordinator from before the handshake, which means `1`. */
     wireVersion: Schema.optionalKey(Schema.Int),
+    /**
+     * Bound to this worker id, valid for 24 h, spent by the next join: what a worker presents when its connection ends.
+     * Absent on a coordinator from before reconnection, which then leaves the worker ending with its session.
+     */
+    rejoinToken: Schema.optionalKey(Schema.String),
   }),
   Schema.TaggedStruct('Denied', { reason: Schema.String }),
   Schema.TaggedStruct('Prepare', { requestId: Schema.String, snapshotId: Schema.String, manifest: Schema.Array(FileEntry) }),

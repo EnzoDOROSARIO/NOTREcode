@@ -231,6 +231,12 @@ export const streamsUnsupported = (workerId: string, capabilities: WorkerCapabil
  */
 const noCommonWireVersion = 'No common fleet protocol version; upgrade maocode on the worker or coordinator, then run mao worker join again.'
 
+/**
+ * How long the rejoin token in each `Welcome` stays valid: a day, so a worker whose coordinator restarted, whose lease
+ * expired or whose generation was swapped comes back by itself instead of waiting for a person to issue a token.
+ */
+const rejoinTokenTtlMs = 24 * 60 * 60 * 1000
+
 const nodeListen = (input: ListenInput) => NodeSocketServer.makeWebSocket({ port: input.port, host: input.host, maxPayload: input.maxPayloadBytes })
 
 /** Why an enrollment is refused, if it is: an unknown or expired token, a token bound to another worker, a live worker id. */
@@ -313,11 +319,25 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         draining: false,
       }
       sessions.set(session.id, session)
+      /**
+       * The token this worker comes back with: bound to its id and spent by that rejoin, which hands out the next one.
+       * A day is long enough for a machine that was rebooting, and a worker id that is already connected cannot use it
+       * (`enrollmentRefusal` refuses a live id), so the window is not a way in.
+       */
+      const rejoinToken = Effect.map(random.randomBytes(24), bytes => {
+        const now = Date.now()
+        for (const [token, issuedToken] of tokens) if (issuedToken.expiresAt < now) tokens.delete(token)
+        const token = toHex(bytes)
+        tokens.set(token, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
+        return token
+      })
       // Welcome before WorkerJoined: a caller that syncs on the join event must never send a frame before the handshake.
       return Effect.as(
-        Effect.andThen(
-          connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs, wireVersion }),
-          Effect.sync(() => publish({ _tag: 'WorkerJoined', workerId: session.id })),
+        Effect.flatMap(rejoinToken, current =>
+          Effect.andThen(
+            connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs, wireVersion, rejoinToken: current }),
+            Effect.sync(() => publish({ _tag: 'WorkerJoined', workerId: session.id })),
+          ),
         ),
         session,
       )
