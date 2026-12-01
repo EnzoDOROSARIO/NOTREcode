@@ -72,7 +72,7 @@
           "threads",
           "tail"
         ],
-        "summary": "Follow a thread: the messages after --cursor, then each new one as it is posted, until Ctrl-C.",
+        "summary": "Follow a thread: the messages after --cursor, then each new one as it is posted, until Ctrl-C; --once prints what is there and returns.",
         "module": "./cli/messages",
         "export": "tailThread",
         "operations": [

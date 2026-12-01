@@ -99,8 +99,10 @@ const send = (options: { readonly thread: string; readonly text: string }) =>
  * `messages.watch` delivers what this process posts at once; another process (a `mao serve`, a second shell) writes
  * the same database without reaching this process's subscription, so a `messages.list` poll every `pollMs` covers it.
  * Both feed one ordered sink that prints a seq once.
+ * `once` is the stop a script or a pipe has, which cannot send Ctrl-C: page `messages.list` until it has no next page,
+ * print the backlog and return, naming the cursor the following `--once` resumes from.
  */
-const tail = (options: { readonly thread: string; readonly cursor: number | undefined; readonly pollMs: number }) =>
+const tail = (options: { readonly thread: string; readonly cursor: number | undefined; readonly pollMs: number; readonly once: boolean }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
@@ -124,13 +126,28 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
     const print = (message: Message) =>
       Effect.gen(function* () {
         const last = yield* Ref.get(seen)
-        if (last !== undefined && message.seq <= last) return
+        if (last !== undefined && message.seq <= last) return false
         yield* Ref.set(seen, message.seq)
         yield* renderElement(
           message,
           Effect.flatMap(named(message), resolved => out.line(messageText.timedLine(message, resolved))),
         )
+        return true
       })
+    if (options.once) {
+      // The same pages the poll reads, walked to the end instead of on a timer: what follows is over before the call
+      // returns, so a caller gets a result, an exit code and a line on stderr rather than a stream to kill.
+      let cursor = options.cursor
+      let printed = 0
+      for (;;) {
+        const page = yield* caller.invoke(messagesList, listInput({ thread, limit: 500, cursor, order: undefined }))
+        for (const message of page.messages) if (yield* print(message)) printed += 1
+        if (page.next === null) break
+        cursor = page.next
+      }
+      const last = yield* Ref.get(seen)
+      return yield* out.status(printed === 0 || last === undefined ? 'nothing after the cursor.' : `next: mao threads tail ${thread} --cursor ${last}`)
+    }
     const watched = caller
       .stream(messagesWatch, watchInput(thread, options.cursor))
       .pipe(Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])))
@@ -179,7 +196,8 @@ export const tailThread = defineCliCommand({
   flags: Schema.Struct({
     cursor: Schema.optionalKey(Schema.Int.annotate({ description: 'Start after this message seq (the last one you saw); default: the whole thread.' })),
     pollMs: Schema.optionalKey(Schema.Int.annotate({ description: 'How often to read messages other processes posted, in milliseconds (default 1000).' })),
+    once: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Print the messages after --cursor and exit, instead of following the thread.' })),
   }),
   env: { thread: 'MAO_THREAD_ID' },
-  run: ({ args, flags }) => tail({ thread: args.thread, cursor: flags.cursor, pollMs: flags.pollMs ?? 1000 }),
+  run: ({ args, flags }) => tail({ thread: args.thread, cursor: flags.cursor, pollMs: flags.pollMs ?? 1000, once: flags.once ?? false }),
 })
