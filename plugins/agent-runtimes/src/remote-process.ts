@@ -33,6 +33,8 @@ export interface RemoteProcessRequest<E> extends ProcessRequest<E> {
   readonly workerId: string
   /** The workspace root to snapshot and run the CLI in, on the worker. */
   readonly workspace: string
+  /** Kill the turn's process group on the worker after this long; the outcome then names the limit it hit. */
+  readonly timeoutMs: number
 }
 
 const tail = (lines: ReadonlyArray<string>) => lines.slice(-stderrLines).join('\n')
@@ -104,7 +106,7 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>): E
       const stderrPending = yield* Ref.make('')
       const unhandled = yield* Ref.make(0)
       const seen = yield* Ref.make(0)
-      const stopped = yield* Ref.make<{ readonly exitCode: number | null; readonly signal: string | null } | null>(null)
+      const stopped = yield* Ref.make<{ readonly exitCode: number | null; readonly signal: string | null; readonly timedOut: boolean } | null>(null)
       const applied = yield* Ref.make<{ readonly changed: number; readonly conflicts: ReadonlyArray<string>; readonly truncated: boolean } | null>(null)
       const remainder = yield* Ref.make('')
 
@@ -144,7 +146,7 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>): E
       const handle = (frame: FleetExecEvent): Effect.Effect<void, E> =>
         Effect.gen(function* () {
           if (frame._tag === 'Exited') {
-            yield* Ref.set(stopped, { exitCode: frame.exitCode, signal: frame.signal })
+            yield* Ref.set(stopped, { exitCode: frame.exitCode, signal: frame.signal, timedOut: frame.timedOut })
             return
           }
           if (frame._tag === 'Applied') {
@@ -176,6 +178,8 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>): E
         args,
         env: request.environment,
         workspace: request.workspace,
+        // The worker kills the CLI's process group at this limit and ends the stream with `Exited { timedOut: true }`.
+        timeoutMs: request.timeoutMs,
       }
       // Absent, not null: no stdin at all, as for a local spawn with stdin: 'ignore'.
       const collect = kernel.streamEncoded('fleet.exec', stdin === null ? exec : { ...exec, stdin }).pipe(
@@ -208,6 +212,8 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>): E
         if (Cause.hasInterrupts(exit.cause)) return { exitCode: null, signal: 'interrupted', ...withEdits }
         return yield* Effect.failCause(exit.cause)
       }
-      return { exitCode: outcome?.exitCode ?? null, signal: outcome?.signal ?? null, ...withEdits }
+      const ended = { exitCode: outcome?.exitCode ?? null, signal: outcome?.signal ?? null, ...withEdits }
+      // A timed-out turn is an outcome the run reports as such: it names the limit its process group hit.
+      return outcome?.timedOut === true ? { ...ended, timedOutAfterMs: request.timeoutMs } : ended
     }),
   ).pipe(Effect.withSpan('agent remote turn', { attributes: { binary: request.binary, worker: request.workerId } }))

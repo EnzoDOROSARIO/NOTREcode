@@ -133,6 +133,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
         auth: definition.auth ?? 'cli',
+        /** Four hours: a worker turn survives a long build, and a lost worker still leaves a limit that ends it. */
+        remoteTurnTimeoutMs: definition.remoteTurnTimeoutMs ?? 14_400_000,
         publish: event => bus.publish(agentEventsTopic, event),
         spawner,
         fileSystem,

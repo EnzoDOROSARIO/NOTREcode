@@ -465,6 +465,9 @@ const AgentRuntimesConfig = Schema.Struct({
   auth: Schema.optionalKey(Schema.Literals(['cli', 'oidc'])).annotate({
     description: 'Vibe authentication: cli (default) uses the CLI login; oidc bills the subscription OIDC login.',
   }),
+  remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'How long a turn on a fleet worker may run before its process group is killed. Default 4 h.',
+  }),
 })
 
 const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
@@ -480,13 +483,15 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
       // The protocols these six runtimes resolve, declared once here: a distribution that ships another CLI swaps this
       // layer for `withProtocols([itsProtocol])`, which keeps the six and adds its own.
       const platform = Layer.merge(options.platform, protocolsLayer)
+      // Every one of the six runs a remote turn under the same limit; unset leaves each runtime's own default.
+      const turnLimits = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
       return [
-        withSetupServices<never, PlatformServices>(claudeCodeRuntime(), platform),
-        withSetupServices<never, PlatformServices>(codexRuntime(), platform),
-        withSetupServices<never, PlatformServices>(copilotRuntime(), platform),
-        withSetupServices<never, PlatformServices>(opencodeRuntime(), platform),
-        withSetupServices<never, PlatformServices>(piRuntime(), platform),
-        withSetupServices<never, PlatformServices>(vibeRuntime({ auth: config.auth ?? 'cli' }), platform),
+        withSetupServices<never, PlatformServices>(claudeCodeRuntime(turnLimits), platform),
+        withSetupServices<never, PlatformServices>(codexRuntime(turnLimits), platform),
+        withSetupServices<never, PlatformServices>(copilotRuntime(turnLimits), platform),
+        withSetupServices<never, PlatformServices>(opencodeRuntime(turnLimits), platform),
+        withSetupServices<never, PlatformServices>(piRuntime(turnLimits), platform),
+        withSetupServices<never, PlatformServices>(vibeRuntime({ ...turnLimits, auth: config.auth ?? 'cli' }), platform),
       ]
     },
   })

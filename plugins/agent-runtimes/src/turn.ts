@@ -7,7 +7,7 @@ import { activity, RunScope } from '@maocode/runs'
 import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsModel } from '@maocode/threads/contracts'
 import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -81,6 +81,8 @@ export interface TurnDeps {
   /** Accounts tried per turn when the account plugin reports a refused one (quota, sign-in). */
   readonly accountAttempts: number
   readonly auth: 'cli' | 'oidc'
+  /** How long a turn on a fleet worker may run before the worker kills its process group. */
+  readonly remoteTurnTimeoutMs: number
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
   readonly register: (runId: string, kill: Effect.Effect<void>) => void
   readonly unregister: (runId: string) => void
@@ -411,7 +413,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const run = deps.protocol.promptOnSession === true ? runCodexAppServerTurn : runExternalProcess
             const outcome = yield* local
               ? Effect.map(run(deps.spawner, request), ran => ({ ...ran, ranOn: 'local' }))
-              : runRemoteExternalProcess({ ...request, workerId: host, workspace: root.root })
+              : runRemoteExternalProcess({ ...request, workerId: host, workspace: root.root, timeoutMs: deps.remoteTurnTimeoutMs })
             // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
             if (report !== undefined && exportDir !== null && (host === undefined || host === 'local'))
               yield* readReport(exportDir, report, outcome.signal !== null)
@@ -448,6 +450,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint: failureHint(deps.binary, fullAccess, deps.protocol.failureHint),
+      })
+    // The worker killed the turn at its limit: that is a timeout, not a crash, and the recovery path raises the limit.
+    if (outcome.timedOutAfterMs !== undefined)
+      return yield* new ExternalAgentFailure({
+        message: `the external agent on ${outcome.ranOn ?? 'the worker'} timed out after ${Duration.format(Duration.millis(outcome.timedOutAfterMs))}; the worker killed it and its edits there were not applied`,
+        hint: 'Raise the limit with `mao config set plugins.builtin.agent-runtimes.config.remoteTurnTimeoutMs <ms>`, then call agent.run again.',
       })
     if (outcome.exitCode !== 0)
       return yield* new ExternalAgentFailure({

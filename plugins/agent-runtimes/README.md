@@ -148,6 +148,14 @@ never overwritten. The apply runs before the exit reaches this package, so a com
 workspace; the conflict list, with the count applied, is in the run's `ExternalProcessResult.edits`. A cancelled turn
 returns nothing: its snapshot is deleted with the run.
 
+**A remote turn has a limit; a local one does not.** Nobody is sitting at the worker to interrupt a turn that wedged, so
+the runtime passes `timeoutMs` to `fleet.exec` and the worker kills the CLI's process group at `agent-runtimes.remoteTurnTimeoutMs`
+(default 4 h; per runtime, `remoteTurnTimeoutMs` on the definition) instead of leaving it running until the coordinator's
+own `fleet.commandTimeoutMs` (default 2 min) takes the whole command. The run then fails as a timeout, not as a crash:
+its reason reads `the external agent on <worker> timed out after <duration>`, its hint names the setting that raises the
+limit, and `ExternalProcessResult.timedOutAfterMs` carries the limit that killed it. A timed-out turn applies no edits —
+the worker cannot report changes it never got to make — so those edits stay on the worker and are lost.
+
 ## Design decisions
 
 1. **One run kind, one activity.** A CLI turn cannot be resumed mid-process, so journaling each message would not make a

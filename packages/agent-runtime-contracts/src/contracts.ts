@@ -55,6 +55,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
   auth: Schema.optionalKey(Schema.Literals(['cli', 'oidc'])).annotate({
     description: 'Vibe authentication: cli (default) uses the CLI login; oidc bills the subscription OIDC login.',
   }),
+  /**
+   * How long a turn on a fleet worker may run before its process group is killed. Default 4 h. A local turn has no
+   * limit of its own: this is the remote one, where a lost worker leaves nothing to interrupt.
+   */
+  remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 })
 export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
 
@@ -120,6 +125,8 @@ export const ExternalProcessResult = Schema.Struct({
   failedAccounts: Schema.optionalKey(Schema.Array(Schema.String)),
   /** `local`, or the worker the CLI ran on when the lease named one (`ExternalAccountLease.host`). */
   ranOn: Schema.optionalKey(Schema.String),
+  /** Set when a remote turn hit its limit and the worker killed it: the limit that killed it, in milliseconds. */
+  timedOutAfterMs: Schema.optionalKey(Count),
   /**
    * What a remote turn changed here: the files it wrote back into the workspace, and the paths it left untouched because
    * this side changed them while it ran. Absent for a local turn, an older worker, or a turn that changed nothing.
