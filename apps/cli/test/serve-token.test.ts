@@ -53,6 +53,64 @@ describe('mao serve with an empty server.tokens', () => {
   )
 
   live(
+    'an unauthenticated LAN bind points at explicit token setup',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const configFile = path.join(dirs.home, 'config.json')
+        const before = yield* fs.readFileString(configFile).pipe(Effect.orElseSucceed(() => ''))
+        const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['serve', '--host', '192.0.2.1'] })
+        assert.strictEqual(result.exitCode, 1, 'a LAN address with no token still refuses')
+        assert.include(result.stderr, 'neither loopback nor a tailnet address')
+        // The copyable credential path, and the README heading that holds it in full.
+        assert.include(result.stderr, 'apps/cli/README.md#serving-on-a-lan-or-a-tailnet', 'the hint names the heading')
+        assert.include(result.stderr, 'mao secrets set LAN_SERVE_TOKEN')
+        assert.include(result.stderr, 'mao config set server.tokens')
+        // The less privileged route, for someone only enrolling a fleet worker: loopback here, the LAN address in fleet.listen.
+        assert.include(result.stderr, 'mao serve --host 127.0.0.1')
+        assert.include(result.stderr, 'fleet.listen')
+        assert.include(result.stderr, 'mao fleet enroll')
+        assert.include(result.stderr, 'mao setup')
+        // A refusal, not a repair: nothing was minted, written or bound.
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'secrets')), 'no token was minted')
+        assert.strictEqual(yield* fs.readFileString(configFile).pipe(Effect.orElseSucceed(() => '')), before, 'no config was written')
+      }),
+    15_000,
+  )
+
+  live(
+    'the token setup it names works on an empty server.tokens, and the value is never printed',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const placeholder = 'placeholder-lan-bind-token'
+        const stored = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['secrets', 'set', 'LAN_SERVE_TOKEN'], stdin: placeholder })
+        assert.isTrue(stored.success, stored.output)
+        assert.include(stored.stdout, 'secret:LAN_SERVE_TOKEN')
+        assert.notInclude(stored.output, placeholder, 'a stored value is never printed back')
+        const entry = [{ token: 'secret:LAN_SERVE_TOKEN', participant: { id: 'lan-operator', kind: 'human' } }]
+        const written = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', 'server.tokens', JSON.stringify(entry)] })
+        assert.isTrue(written.success, written.output)
+        const read = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'get', 'server.tokens'] })
+        assert.isTrue(read.success, read.output)
+        assert.include(read.stdout, 'secret:LAN_SERVE_TOKEN', 'config holds the reference, never the value')
+        assert.notInclude(read.output, placeholder)
+        // The heading the refusal points at carries the same commands, so the hint and the README cannot drift apart.
+        const readme = yield* fs.readFileString(path.join(import.meta.dirname, '..', 'README.md'))
+        assert.include(readme, '## Serving on a LAN or a tailnet')
+        assert.include(readme, 'mao secrets set LAN_SERVE_TOKEN')
+        assert.include(readme, JSON.stringify(entry), 'the entry is copyable as it is, for an empty token list')
+        assert.include(readme, 'mao config set server.tokens')
+        assert.include(readme, 'fleet.listen')
+      }),
+    30_000,
+  )
+
+  live(
     'mints the owner token on loopback, prints a login link, and the redeemed session calls threads.list',
     () =>
       Effect.gen(function* () {
