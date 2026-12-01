@@ -6,9 +6,9 @@
  * The budget is plans/03-harness.md "Performance budgets": local plugin HMR < 500 ms. This measures the real path the
  * runtime uses (`makePluginHost` with `fs.watch`, 30 ms debounce, make-before-break import + kernel swap), from
  * `writeFileString` to the `Reloaded` outcome. It also reports the floor (`host.reload` called directly, no watcher), so
- * a slow edit pass can be told apart from a slow watch. The plugin file lives in this bench's gitignored `dist/work/`
- * and imports kernel and Effect by absolute file URL, so it resolves like an installed plugin without writing into the
- * repo. Appends JSON lines to `results/hmr.jsonl`.
+ * a slow edit pass can be told apart from a slow watch. The plugin file lives under a scratch directory in /tmp, so
+ * nothing touches a real installation, and it imports kernel and Effect by absolute file URL, so it resolves like an
+ * installed plugin without writing into the repo. Appends JSON lines to `results/hmr.jsonl`.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Layer, Option, Path, PubSub } from 'effect'
@@ -30,8 +30,16 @@ const stats = (values: ReadonlyArray<number>) => ({
   samplesMs: values.map(value => round(value)),
 })
 
-const pluginSource = (kernelUrl: string, version: string) => `import { definePlugin } from '${kernelUrl}'
-import { Effect } from 'effect'
+const pluginSource = ({
+  kernelUrl,
+  effectUrl,
+  version,
+}: {
+  kernelUrl: string
+  effectUrl: string
+  version: string
+}) => `import { definePlugin } from '${kernelUrl}'
+import { Effect } from '${effectUrl}'
 
 export default definePlugin({ id: 'bench', version: '${version}', setup: Effect.succeed([]) })
 `
@@ -50,6 +58,7 @@ const program = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   const file = path.join(plugins, 'bench.plugin.ts')
   const kernelUrl = import.meta.resolve('../../packages/kernel/src/index.ts')
+  const effectUrl = import.meta.resolve('effect')
 
   const base = definePlugin({ id: 'base', version: '1.0.0', setup: Effect.succeed([]) })
   const kernel = yield* makeKernel([base])
@@ -62,7 +71,7 @@ const program = Effect.gen(function* () {
   })
   // Subscribe before acting: the outcomes of the reloads below arrive on this subscription.
   const outcomes = yield* host.subscribe
-  const write = (version: string) => fs.writeFileString(file, pluginSource(kernelUrl, version))
+  const write = (version: string) => fs.writeFileString(file, pluginSource({ kernelUrl, effectUrl, version }))
   const expectReloaded = (effect: Effect.Effect<Awaited<ReturnType<typeof host.reload>>, never, never>) =>
     effect.pipe(
       Effect.flatMap(outcome =>
