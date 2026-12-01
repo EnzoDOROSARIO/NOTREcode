@@ -46,6 +46,11 @@ export interface TransportOptions {
   readonly expose: Exposure
   /** How long a new WebSocket may stay silent before its `Hello`. Default 10 seconds. */
   readonly helloTimeout?: Duration.Input | undefined
+  /**
+   * How often an open stream re-runs its credential's `recheck`; a revoked or expired credential ends the stream with the
+   * next call's refusal. Default 15 seconds.
+   */
+  readonly credentialRecheck?: Duration.Input | undefined
   /** Answer `GET /health` with `{ status: 'ok' }` (no auth, no data). Off by default; the runtime's server profile turns it on. */
   readonly health?: boolean | undefined
   /** Protocol versions this server speaks. Default: every version this package implements (`supportedProtocol`). */
@@ -164,6 +169,17 @@ const stillAuthenticated = (dispatch: Dispatch, operationId: string): Effect.Eff
           ),
         ),
       )
+
+/** A stream held only while its credential holds: the recheck runs again every `every`, and its refusal ends the stream. */
+const whileCredentialHolds = <A, E, R>(
+  dispatch: Dispatch,
+  operationId: string,
+  every: Duration.Input,
+  stream: Stream.Stream<A, E, R>,
+): Stream.Stream<A, E | OperationDenied, R> =>
+  dispatch.authenticated.recheck === undefined
+    ? stream
+    : stream.pipe(Stream.interruptWhen(Effect.forever(Effect.andThen(Effect.sleep(every), stillAuthenticated(dispatch, operationId)))))
 
 /**
  * What the caller may use, as the kernel's `CallerGrant`: its grant, narrowed by its own ceiling when it has one, so a
@@ -318,11 +334,15 @@ const sourceOf = (options: {
   readonly hub: StreamHubShape
   /** Where this connection records the cursor its socket received, so the hub can resume the consumer from it. */
   readonly delivered: Ref.Ref<string | undefined>
+  /** How often the credential is rechecked while this subscriber is open; its refusal ends the subscriber alone. */
+  readonly credentialRecheck: Duration.Input
 }) =>
   Stream.unwrap(
     Effect.gen(function* () {
       const prepared = yield* prepare(options.dispatch, options.request, options.cursor)
-      if (prepared.operation.fanout !== true || options.request.pin !== undefined) return elementsOf(options.dispatch, options.request, prepared)
+      const held = <A, E, R>(source: Stream.Stream<A, E, R>) =>
+        whileCredentialHolds(options.dispatch, options.request.operation, options.credentialRecheck, source)
+      if (prepared.operation.fanout !== true || options.request.pin !== undefined) return held(elementsOf(options.dispatch, options.request, prepared))
       const { participant, scope, owner } = options.dispatch.authenticated
       const key = streamKey({
         operation: options.request.operation,
@@ -332,12 +352,15 @@ const sourceOf = (options: {
         owner: owner === true,
         grant: callerGrantOf(options.dispatch.authenticated),
       })
-      return options.hub.subscribe({
-        key,
-        operationId: options.request.operation,
-        source: elementsOf(options.dispatch, options.request, prepared),
-        delivered: options.delivered,
-      })
+      // Wrapped per subscriber, after `subscribe`: a revoked subscriber is cut alone and the shared run keeps serving the rest.
+      return held(
+        options.hub.subscribe({
+          key,
+          operationId: options.request.operation,
+          source: elementsOf(options.dispatch, options.request, prepared),
+          delivered: options.delivered,
+        }),
+      )
     }),
   )
 
@@ -495,6 +518,7 @@ const serveConnection = (options: {
   readonly authenticate: Authenticate['Service']
   readonly exposure: Exposure
   readonly helloTimeout: Duration.Input
+  readonly credentialRecheck: Duration.Input
   readonly protocol: ProtocolRange
   readonly streamBuffer: number
   readonly limits: ConnectionLimits
@@ -628,7 +652,7 @@ const serveConnection = (options: {
             Stream.runForEach(element(frame.id, delivered)),
             Effect.as<ServerFrame>({ _tag: 'Complete', id: frame.id }),
           )
-        const source = sourceOf({ dispatch, request, cursor: frame.cursor, hub: options.hub, delivered })
+        const source = sourceOf({ dispatch, request, cursor: frame.cursor, hub: options.hub, delivered, credentialRecheck: options.credentialRecheck })
         const ended = flowControlled({ source, gate, buffer: options.streamBuffer, element: element(frame.id, delivered) }).pipe(
           Effect.map((result): ServerFrame =>
             result._tag === 'Lagged' ? { _tag: 'Lagged', id: frame.id, cursor: result.cursor } : { _tag: 'Complete', id: frame.id },
@@ -706,6 +730,7 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
   readonly connectionId: string
   readonly expose: Exposure
   readonly helloTimeout?: Duration.Input | undefined
+  readonly credentialRecheck?: Duration.Input | undefined
   readonly protocol?: ProtocolRange | undefined
   readonly streamBuffer?: number | undefined
   readonly maxFrameBytes?: number | undefined
@@ -727,6 +752,7 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
     authenticate,
     exposure: options.expose,
     helloTimeout: options.helloTimeout ?? Duration.seconds(10),
+    credentialRecheck: options.credentialRecheck ?? Duration.seconds(15),
     protocol: options.protocol ?? supportedProtocol,
     streamBuffer,
     limits: limitsOf(options),
@@ -827,6 +853,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
   const kernel = yield* Kernel
   const authenticate = yield* Authenticate
   const helloTimeout = options.helloTimeout ?? Duration.seconds(10)
+  const credentialRecheck = options.credentialRecheck ?? Duration.seconds(15)
   const streamBuffer = options.streamBuffer ?? defaultStreamBuffer
   // Every connection of this server shares one hub, so N watchers of one stream read it once.
   const hub = yield* makeStreamHub({ buffer: streamBuffer })
@@ -854,6 +881,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       authenticate,
       exposure: options.expose,
       helloTimeout,
+      credentialRecheck,
       protocol: options.protocol ?? supportedProtocol,
       streamBuffer,
       limits: limitsOf(options),
