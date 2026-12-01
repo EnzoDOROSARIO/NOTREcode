@@ -218,6 +218,47 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               ),
             )
 
+      /** A reporting line joins two organization-wide members of one organization and never closes a loop. */
+      const requireReportingLine = (line: {
+        readonly snapshot: Snapshot
+        readonly org: string
+        readonly participant: string
+        readonly project: string | null
+        readonly reportsTo: string
+      }) => {
+        if (line.project !== null)
+          return Effect.fail(
+            failure(
+              'invalid',
+              `a reporting line belongs to the organization-wide membership, not to project ${line.project}`,
+              `Drop --project: mao members update ${line.org} ${line.participant} --role <role> --reports-to ${line.reportsTo}.`,
+            ),
+          )
+        if (line.reportsTo === line.participant)
+          return Effect.fail(
+            failure('invalid', `${line.participant} cannot report to themself`, `Name another member of ${line.org}; mao members list ${line.org} lists them.`),
+          )
+        const manager = line.snapshot.memberships.find(row => row.org === line.org && row.participant === line.reportsTo && row.project === null)
+        if (manager === undefined)
+          return Effect.fail(
+            failure(
+              'not-found',
+              `${line.reportsTo} is not a member of ${line.org}`,
+              `Add them first: mao members add ${line.org} ${line.reportsTo} --role member.`,
+            ),
+          )
+        const chain = Policy.reportingChain({ snapshot: line.snapshot, org: line.org, from: line.reportsTo })
+        const loop = chain.indexOf(line.participant)
+        if (loop === -1) return Effect.void
+        return Effect.fail(
+          failure(
+            'invalid',
+            `${line.participant} → ${line.reportsTo} would close a reporting cycle: ${[line.participant, ...chain.slice(0, loop + 1)].join(' → ')}`,
+            `Point ${line.reportsTo}'s line elsewhere first: mao members update ${line.org} ${line.reportsTo} --role ${manager.role} --reports-to <participant>.`,
+          ),
+        )
+      }
+
       /** Granting or taking `owner` is an owner's call. That the last owner stays one is decided by the write itself (store). */
       const guardOwnerChange = (options_: {
         readonly snapshot: Snapshot
@@ -491,6 +532,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   source: sourceOf(who.subject, candidates),
                   role: 'owner',
                   project: null,
+                  reportsTo: null,
                   addedBy: subject,
                   addedAt: at,
                 })
@@ -696,6 +738,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   source: input.source ?? sourceOf({ id: input.participant, kind: 'human' }, candidates),
                   role: input.role,
                   project,
+                  reportsTo: existing !== undefined && existing.project === project ? existing.reportsTo : null,
                   addedBy: who.subject.id,
                   addedAt: yield* now,
                 }
@@ -735,7 +778,9 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   from: existing.role,
                   to: input.role,
                 })
-                const updated: Membership = { ...existing, role: input.role }
+                if (input.reportsTo !== undefined && input.reportsTo !== null)
+                  yield* requireReportingLine({ snapshot, org: org.id, participant: input.participant, project, reportsTo: input.reportsTo })
+                const updated: Membership = { ...existing, role: input.role, reportsTo: input.reportsTo === undefined ? existing.reportsTo : input.reportsTo }
                 yield* storeMembership(updated)
                 return updated
               }),
@@ -867,6 +912,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   source: sourceOf(who.subject, yield* knownCandidates),
                   role: invitation.role,
                   project: invitation.project,
+                  reportsTo: null,
                   addedBy: invitation.createdBy,
                   addedAt: at,
                 }

@@ -283,6 +283,7 @@ export const requestsContributions = (options: RequestsOptions) =>
       source: sourceOf(request),
       role: 'member',
       project: null,
+      reportsTo: null,
       addedBy,
       addedAt: at,
     })

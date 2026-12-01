@@ -285,11 +285,24 @@ const threadRights = (options: Omit<DecideOptions, 'operation' | 'right' | 'proj
 const roleIn = (options: { readonly snapshot: Snapshot; readonly org: string; readonly subject: string }) =>
   membershipOf(options.snapshot, { org: options.org, subject: options.subject, project: null })?.role
 
+/** Who `from` reports to, then who that one reports to, up the organization-wide lines; stops at a repeat so a bad row cannot loop. */
+const reportingChain = (options: {
+  readonly snapshot: Snapshot
+  readonly org: string
+  readonly from: string
+  readonly seen?: ReadonlyArray<string>
+}): ReadonlyArray<string> => {
+  const seen = [...(options.seen ?? []), options.from]
+  const next = options.snapshot.memberships.find(row => row.org === options.org && row.participant === options.from && row.project === null)?.reportsTo ?? null
+  return next === null || seen.includes(next) ? seen : reportingChain({ snapshot: options.snapshot, org: options.org, from: next, seen })
+}
+
 export const Policy = {
   subjectOf,
   enforced,
   orgOf,
   membershipOf,
+  reportingChain,
   patternsOf,
   isAdminRole,
   isBuiltinRole,

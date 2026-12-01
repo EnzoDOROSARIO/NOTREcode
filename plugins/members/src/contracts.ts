@@ -46,6 +46,8 @@ export const Membership = Schema.Struct({
   role: RoleName,
   /** `null`: the whole organization; a project id: this role applies in that project and overrides the organization role there. */
   project: Schema.NullOr(Schema.String),
+  /** Who this member reports to in the organization (organization-wide rows only); `null`: nobody. */
+  reportsTo: Schema.NullOr(Schema.String),
   addedBy: Schema.String,
   addedAt: Millis,
 })
@@ -260,8 +262,16 @@ export const membersUpdate = defineOperation({
   id: 'members.update',
   kind: 'mutation',
   description:
-    "Changes a member's role. The last owner cannot be demoted; only an owner grants or takes `owner`. Live subscriptions the new role no longer allows end at once. Owners and admins only. Runs only when the user asked.",
-  input: Schema.Struct({ org, participant, role: RoleName, project: Schema.optionalKey(Schema.String) }),
+    "Changes a member's role. `reportsTo` sets who the member reports to (an organization-wide member of the same organization; a line that would close a cycle is refused). The last owner cannot be demoted; only an owner grants or takes `owner`. Live subscriptions the new role no longer allows end at once. Owners and admins only. Runs only when the user asked.",
+  input: Schema.Struct({
+    org,
+    participant,
+    role: RoleName,
+    project: Schema.optionalKey(Schema.String),
+    reportsTo: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)).annotate({
+      description: 'Who the member reports to: another organization-wide member of the same organization. `null` clears the line; absent keeps it.',
+    }),
+  }),
   output: Membership,
   error: MembersFailure,
 })

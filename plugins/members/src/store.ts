@@ -25,6 +25,10 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '004-members-reports-to',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE members_memberships ADD COLUMN reports_to TEXT`.pipe(Effect.asVoid)),
+  },
 ]
 
 const OrgRow = Schema.Struct({ id: Schema.String, name: Schema.String, is_default: Schema.Number, created_by: Schema.String, created_at: Schema.Number })
@@ -37,6 +41,7 @@ const MembershipRow = Schema.Struct({
   role: Schema.String,
   added_by: Schema.String,
   added_at: Schema.Number,
+  reports_to: Schema.NullOr(Schema.String),
 })
 const RoleRow = Schema.Struct({ org: Schema.String, name: Schema.String, operations: Schema.fromJsonString(Schema.Array(Schema.String)) })
 const ProjectRow = Schema.Struct({ project: Schema.String, org: Schema.String })
@@ -85,6 +90,7 @@ const toMembership = (row: typeof MembershipRow.Type): Membership => ({
   source: row.source,
   role: row.role,
   project: row.project === '' ? null : row.project,
+  reportsTo: row.reports_to,
   addedBy: row.added_by,
   addedAt: row.added_at,
 })
@@ -126,7 +132,7 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
       Effect.gen(function* () {
         const [orgs, memberships, roles, projects, threads, grants] = yield* Effect.all([
           sql`SELECT id, name, is_default, created_by, created_at FROM members_orgs ORDER BY created_at, id`.pipe(Effect.flatMap(rowsOf(OrgRow))),
-          sql`SELECT org, participant, project, name, source, role, added_by, added_at FROM members_memberships ORDER BY added_at, participant`.pipe(
+          sql`SELECT org, participant, project, name, source, role, added_by, added_at, reports_to FROM members_memberships ORDER BY added_at, participant`.pipe(
             Effect.flatMap(rowsOf(MembershipRow)),
           ),
           sql`SELECT org, name, operations FROM members_roles ORDER BY org, name`.pipe(Effect.flatMap(rowsOf(RoleRow))),
@@ -155,9 +161,9 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
      * instant cannot both pass, whatever each read before. No row back means the demotion was refused.
      */
     const putMembership = (membership: Membership) =>
-      sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at)
-        VALUES (${membership.org}, ${membership.participant}, ${membership.project ?? ''}, ${membership.name}, ${membership.source}, ${membership.role}, ${membership.addedBy}, ${membership.addedAt})
-        ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = COALESCE(excluded.name, members_memberships.name)
+      sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at, reports_to)
+        VALUES (${membership.org}, ${membership.participant}, ${membership.project ?? ''}, ${membership.name}, ${membership.source}, ${membership.role}, ${membership.addedBy}, ${membership.addedAt}, ${membership.reportsTo})
+        ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = COALESCE(excluded.name, members_memberships.name), reports_to = excluded.reports_to
         WHERE NOT (members_memberships.role = 'owner' AND excluded.role != 'owner' AND members_memberships.project = ''
           AND (SELECT COUNT(*) FROM members_memberships AS owners WHERE owners.org = excluded.org AND owners.role = 'owner' AND owners.project = '') <= 1)
         RETURNING participant`.pipe(Effect.map((rows): 'stored' | 'last-owner' => (rows.length > 0 ? 'stored' : 'last-owner')))
@@ -206,7 +212,11 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
               AND NOT (role = 'owner' AND project = ''
                 AND (SELECT COUNT(*) FROM members_memberships AS owners WHERE owners.org = ${options.org} AND owners.role = 'owner' AND owners.project = '') <= 1)
               RETURNING participant`
-            if (deleted.length > 0) return 'removed' as const
+            if (deleted.length > 0) {
+              if (project === '')
+                yield* sql`UPDATE members_memberships SET reports_to = NULL WHERE org = ${options.org} AND reports_to = ${options.participant}`
+              return 'removed' as const
+            }
             const left =
               yield* sql`SELECT participant FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}`
             return left.length > 0 ? ('last-owner' as const) : ('missing' as const)

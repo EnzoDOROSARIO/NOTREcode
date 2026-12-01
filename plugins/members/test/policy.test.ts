@@ -9,6 +9,7 @@ const member = (participant: string, role: string, options: { readonly org?: str
   source: 'token',
   role,
   project: options.project ?? null,
+  reportsTo: null,
   addedBy: 'root',
   addedAt: 0,
 })

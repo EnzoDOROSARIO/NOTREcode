@@ -30,11 +30,11 @@ describe('members notification audience', () => {
         { id: 'beta', name: 'Beta', isDefault: false, createdBy: 'carol', createdAt: 2 },
       ],
       memberships: [
-        { org: 'acme', participant: 'carol', name: null, source: 'token', role: 'owner', project: null, addedBy: 'root', addedAt: 1 },
-        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, addedBy: 'root', addedAt: 1 },
-        { org: 'beta', participant: 'dave', name: null, source: 'token', role: 'owner', project: null, addedBy: 'carol', addedAt: 2 },
+        { org: 'acme', participant: 'carol', name: null, source: 'token', role: 'owner', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
+        { org: 'beta', participant: 'dave', name: null, source: 'token', role: 'owner', project: null, reportsTo: null, addedBy: 'carol', addedAt: 2 },
         // Owner of one project only: a role in that project, not an owner of the installation.
-        { org: 'beta', participant: 'bob', name: null, source: 'token', role: 'owner', project: 'p1', addedBy: 'carol', addedAt: 2 },
+        { org: 'beta', participant: 'bob', name: null, source: 'token', role: 'owner', project: 'p1', reportsTo: null, addedBy: 'carol', addedAt: 2 },
       ],
     }
     assert.deepStrictEqual(MembershipAudience.owners({ snapshot, installationOwners: new Set(['root']) }), ['carol', 'dave', 'root'])
@@ -49,11 +49,11 @@ describe('members notification audience', () => {
       ...empty,
       orgs: [{ id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }],
       memberships: [
-        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, addedBy: 'root', addedAt: 1 },
-        { org: 'acme', participant: 'bob', name: null, source: 'token', role: 'viewer', project: null, addedBy: 'root', addedAt: 1 },
-        { org: 'acme', participant: 'carol', name: null, source: 'token', role: 'admin', project: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'bob', name: null, source: 'token', role: 'viewer', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'carol', name: null, source: 'token', role: 'admin', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
         // `dave` was never a member: only his grant on the thread lets him read it.
-        { org: 'acme', participant: 'dave', name: null, source: 'token', role: 'viewer', project: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'dave', name: null, source: 'token', role: 'viewer', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
       ],
       threads: new Map([
         [
@@ -97,8 +97,8 @@ describe('members notification audience', () => {
       ...empty,
       orgs: [{ id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }],
       memberships: [
-        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, addedBy: 'root', addedAt: 1 },
-        { org: 'acme', participant: 'bob', name: null, source: 'token', role: 'viewer', project: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'bob', name: null, source: 'token', role: 'viewer', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
       ],
     }
     const options = { snapshot, installationOwners: new Set<string>(), defaultVisibility: 'shared' as const, thread, except: undefined }
