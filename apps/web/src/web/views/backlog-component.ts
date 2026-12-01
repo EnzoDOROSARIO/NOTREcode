@@ -80,8 +80,7 @@ const isOff = (error: unknown) => {
   return explained.tag === 'ResolutionError' || (explained.tag === 'OperationDenied' && explained.text.includes('backlog.list'))
 }
 
-export const boardFailure = (error: unknown): BacklogReply =>
-  isOff(error) ? BacklogMessage.Off() : BacklogMessage.Failed({ message: describeError(error) })
+export const boardFailure = (error: unknown): BacklogReply => (isOff(error) ? BacklogMessage.Off() : BacklogMessage.Failed({ message: describeError(error) }))
 
 /** The board read, as one Message: the columns and items, the plugin's off state, or why the read failed. */
 const readBoard = (client: Context.Service.Shape<typeof KernelClient>) =>
@@ -345,7 +344,7 @@ const styles = {
 
 const BacklogModel = Schema.Struct({
   /** `off`: the backlog plugin is not loaded; the board offers to turn it on. */
-  available: Schema.Literals(['loading', 'off', 'on']),
+  available: Schema.Literals(['loading', 'off', 'on', 'failed']),
   columns: Schema.Array(Column),
   items: Schema.Array(Item),
   /** Which cards are drawn: every one, or only the ones a person has to answer. The URL is its home (`boardFilter`). */
@@ -697,35 +696,42 @@ const board = (context: Board) =>
         context.model.error === ''
           ? context.h.p.attr('id', 'backlog-error').attr('hidden', '')
           : context.h.p.attr('id', 'backlog-error').class(inlineError).attr('role', 'alert').children(context.model.error),
-        context.model.available === 'off'
+        context.model.available === 'failed'
           ? context.h.div.class(styles.columns).children(
-              context.h.p.class(settingsNote).children('The backlog plugin is off.'),
-              Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Enabled() })
-                .attr('id', 'backlog-enable')
-                .class(buttonClasses.primarySm)
-                .children('Turn on'),
+              Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Refresh() })
+                .attr('id', 'backlog-retry')
+                .class(buttonClasses.secondarySm)
+                .children('Retry'),
             )
-          : context.h.div.class(styles.body).children(
-              context.h.div.class(styles.columns).children(
-                // No item yet: one line and the action that adds the first one.
-                ...(context.model.items.length === 0
-                  ? [
-                      context.h.div
-                        .attr('id', 'backlog-empty')
-                        .class(styles.emptyBoard)
-                        .children(
-                          context.h.p.class(settingsNote).children('No item yet.'),
-                          Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.AddAsked() })
-                            .attr('id', 'backlog-add-empty')
-                            .attr('class', classes(buttonClasses.primarySm, phoneTargets))
-                            .children('Add an item'),
-                        ),
-                    ]
-                  : []),
-                ...context.model.columns.map(shown => column(context, shown)),
+          : context.model.available === 'off'
+            ? context.h.div.class(styles.columns).children(
+                context.h.p.class(settingsNote).children('The backlog plugin is off.'),
+                Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Enabled() })
+                  .attr('id', 'backlog-enable')
+                  .class(buttonClasses.primarySm)
+                  .children('Turn on'),
+              )
+            : context.h.div.class(styles.body).children(
+                context.h.div.class(styles.columns).children(
+                  // No item yet: one line and the action that adds the first one.
+                  ...(context.model.items.length === 0
+                    ? [
+                        context.h.div
+                          .attr('id', 'backlog-empty')
+                          .class(styles.emptyBoard)
+                          .children(
+                            context.h.p.class(settingsNote).children('No item yet.'),
+                            Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.AddAsked() })
+                              .attr('id', 'backlog-add-empty')
+                              .attr('class', classes(buttonClasses.primarySm, phoneTargets))
+                              .children('Add an item'),
+                          ),
+                      ]
+                    : []),
+                  ...context.model.columns.map(shown => column(context, shown)),
+                ),
+                sheet(context),
               ),
-              sheet(context),
-            ),
       ),
     )
 
@@ -761,7 +767,7 @@ export const BacklogNoDeps = BacklogDef.make({
       return $.model.selected === '' ? $.evolve(loaded) : $.evolve(loaded).run(LoadItem.make({ id: $.model.selected }))
     },
     Off: $ => $.evolve({ available: 'off', busy: false }),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message, available: $.model.available === 'loading' ? 'failed' : $.model.available }),
     Enabled: $ => ($.model.busy ? $ : $.evolve({ busy: true }).run(EnableBacklog.make())),
     Selected: ($, { id }) => $.evolve({ selected: id, detail: null, comment: '' }).run(LoadItem.make({ id })),
     Filtered: ($, { filter }) => {

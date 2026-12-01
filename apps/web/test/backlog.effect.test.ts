@@ -6,7 +6,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { Column, Item, type ItemDetail } from '@maocode/backlog/contracts'
 import { Effect, Schema } from 'effect'
 import scenes from '../../../plugins/backlog/ui/scenes.ts'
-import { BacklogEvents, BacklogMessage, BacklogNoDeps, boardFailure, CreateItem, EnableBacklog, LoadBoard, LoadItem, MoveItem } from '../src/web/views/backlog-component.ts'
+import {
+  BacklogEvents,
+  BacklogMessage,
+  BacklogNoDeps,
+  boardFailure,
+  CreateItem,
+  EnableBacklog,
+  LoadBoard,
+  LoadItem,
+  MoveItem,
+} from '../src/web/views/backlog-component.ts'
 import { BacklogMessage as ShellMessage } from '../src/web/shell/chrome-parts.ts'
 
 /**
@@ -108,6 +118,9 @@ describe('the backlog board on Effect UI', () => {
         .toExist()
         .click(Locator.attr('id', 'backlog-retry'))
         .expectExact(LoadBoard.make())
+        .resolve(LoadBoard, loadedOf('backlog-empty'))
+        .expect(Locator.attr('id', 'backlog-column-todo'))
+        .toExist()
     }),
   )
 
