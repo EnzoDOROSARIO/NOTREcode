@@ -2,7 +2,7 @@ import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { titleProcess } from '@maocode/host'
 import { loadInstallation, localInvocation, runtimePaths, Secrets } from '@maocode/runtime'
 import { sameAddress } from '@maocode/runtime-contracts/servers'
-import { hotSource, kernelConnection, mouseEnabled, parseArguments, processInput, runTui, usage, type HotCandidate } from '@maocode/tui'
+import { hotSource, kernelConnection, mouseEnabled, parseArguments, processEditor, processInput, runTui, usage, type HotCandidate } from '@maocode/tui'
 import type { Connection } from '@maocode/sdk/client'
 import { Config, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -28,10 +28,10 @@ const terminalLayer = Layer.effect(
   NodeTerminal.make(() => false),
 )
 
-/** The environment the TUI's argument parser reads: the token variable `--token-env` names and the color hints. */
+/** The environment the TUI reads: the token variable `--token-env` names, the color hints, and the editor `ctrl+g` opens. */
 const environment = (tokenEnv: string) =>
   Effect.gen(function* () {
-    const names = [tokenEnv, 'NO_COLOR', 'COLORTERM', 'TERM']
+    const names = [tokenEnv, 'NO_COLOR', 'COLORTERM', 'TERM', 'VISUAL', 'EDITOR']
     const values = yield* Effect.forEach(names, name => Effect.map(Config.option(Config.String(name)), value => [name, Option.getOrUndefined(value)] as const))
     return Object.fromEntries(values)
   }).pipe(Effect.orElseSucceed((): Readonly<Record<string, string | undefined>> => ({})))
@@ -159,7 +159,7 @@ export const tui = (options: TuiOptions) =>
         try: () => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'mao tui' } }),
         catch: connectFailure(url),
       })
-      return yield* runTui({ connection: client.effect, color: settings.color, mouse, input: processInput }).pipe(
+      return yield* runTui({ connection: client.effect, color: settings.color, mouse, input: processInput, editor: processEditor(env) }).pipe(
         Effect.ensuring(client.effect.close),
         Effect.provide(terminalLayer),
       )
@@ -167,7 +167,7 @@ export const tui = (options: TuiOptions) =>
     return yield* withCliRuntime(({ kernel, runtime, project }) => {
       const participant = runtime.config.participant
       const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
-      const base = { connection, color: settings.color, mouse, input: processInput }
+      const base = { connection, color: settings.color, mouse, input: processInput, editor: processEditor(env) }
       const run = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot }).pipe(Effect.provide(terminalLayer))
       // The Vite server and its watcher live as long as the TUI: `hotSource` is scoped, so the swap loop wraps it.
       if (settings.hot !== true) return run(undefined)

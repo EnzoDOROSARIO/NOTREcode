@@ -12,6 +12,7 @@ import { mouseEnabled, parseArguments, type TuiArguments, usage } from './argume
 import { FirstFrame } from './app/first-frame.ts'
 import type { Model } from './app/model.ts'
 import type { Frame } from './app/view.ts'
+import { processEditor } from './editor.ts'
 import { processInput } from './input/stdin.ts'
 import { lazyConnection } from './lazy-connection.ts'
 import { readMouseSetting } from './mouse-setting.ts'
@@ -70,6 +71,7 @@ const run = (options: TuiArguments, env: Readonly<Record<string, string | undefi
       color: options.color,
       mouse,
       input: processInput,
+      editor: processEditor(env),
       onFrame: (frame: Frame, model: Model) =>
         Effect.gen(function* () {
           timings['firstFrameMs'] ??= performance.now()

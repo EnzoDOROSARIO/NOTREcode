@@ -152,6 +152,9 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
   switch (command._tag) {
     case 'Connect':
       return Effect.flatMap(connection.participant, participant => emit({ _tag: 'Connected', me: participant.id }))
+    // The editor owns the terminal while it runs, so the loop opens it inline instead of forking a command here.
+    case 'EditDraft':
+      return Effect.void
     case 'SearchThreads':
       return Effect.flatMap(connection.invoke(threadsSearch, { query: command.query, limit: 20 }), result =>
         emit({ _tag: 'SearchHits', query: command.query, hits: result.hits }),

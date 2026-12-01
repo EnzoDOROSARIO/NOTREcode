@@ -411,6 +411,8 @@ export type Msg =
   | { readonly _tag: 'ThreadSelect'; readonly id: string | null }
   /** A paired agent typed into the composer, appended at the caret; never sent. */
   | { readonly _tag: 'ComposerType'; readonly text: string }
+  /** The editor `ctrl+g` opened answered: its saved file is the whole draft now, paste markers and all. */
+  | { readonly _tag: 'DraftEdited'; readonly text: string }
   | { readonly _tag: 'ComposerEdit'; readonly edit: FieldEdit }
   /** A paired agent ran one palette row by its key, the same as choosing it. */
   | { readonly _tag: 'PaletteRun'; readonly key: string }
@@ -498,6 +500,11 @@ export type Command =
   /** Opens the pairing this terminal offers: a random lease, five minutes, revocable from the status line. */
   | { readonly _tag: 'PairOpen' }
   | { readonly _tag: 'PairClose'; readonly pairing: string }
+  /**
+   * The draft in `$VISUAL`/`$EDITOR`: the runtime opens it inline, since the editor owns the terminal while it runs, and
+   * answers with `DraftEdited`. A person's key only — a paired agent never opens someone's editor.
+   */
+  | { readonly _tag: 'EditDraft'; readonly text: string }
 
 /** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */
 export type Subscription =

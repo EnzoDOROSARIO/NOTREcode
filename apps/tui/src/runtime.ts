@@ -5,13 +5,14 @@ import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
 import { Layout } from './app/layout.ts'
 import { step } from './app/loop.ts'
-import { type Model, type Msg, TuiModel } from './app/model.ts'
+import { type Command, type Model, type Msg, TuiModel } from './app/model.ts'
 import { MODEL_VERSION } from './app/model-version.ts'
 import { type Copy, Selection } from './app/selection.ts'
 import { type TuiAction, TuiActions } from './app/actions.ts'
 import { monoTheme, themeFor, type Theme } from './app/theme.ts'
 import { TuiControl } from './app/ui-control.ts'
 import type { Next } from './app/update.ts'
+import type { EditorOutcome } from './editor.ts'
 import { type ActionOutcome, pairingLoop } from './pairing.ts'
 import { type Frame, type Hit, view } from './app/view.ts'
 import { Canvas } from './render/screen.ts'
@@ -69,6 +70,11 @@ export interface TuiOptions {
    * or a recording reads the same commands, frame and log a paired agent reaches.
    */
   readonly onControl?: (control: UiController) => Effect.Effect<void>
+  /**
+   * `ctrl+g`: the person's own editor, opened on the draft (`processEditor` binds it to this process's terminal). Left
+   * out, the key says the session has no editor; a test or an embedder passes its own.
+   */
+  readonly editor?: (text: string) => Effect.Effect<EditorOutcome>
 }
 
 /** One request the pairing channel wakes the loop with, answered once the loop applied it and drew the frame. */
@@ -265,11 +271,40 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
             const next = serving.step(model, message, hits)
             model = next.model
             if (next.copy !== undefined) pendingCopy = next.copy
-            for (const command of next.commands) yield* Effect.forkScoped(runCommand(connection, command, emit))
+            yield* runNext(next.commands)
           }
           served = []
           yield* emit({ _tag: 'Failed', message: `reverted ${label}: ${reasonOf(failure)}` })
         })
+
+      /**
+       * The draft in the person's editor, run inline: the loop leaves the alternate screen, the editor owns the terminal,
+       * and the loop takes it back and repaints whole. Nothing is drawn in between, since a frame painted under vi
+       * corrupts both screens.
+       */
+      const editDraft = (text: string) =>
+        Effect.gen(function* () {
+          const editor = options.editor
+          if (editor === undefined) return yield* emit({ _tag: 'Notice', text: 'ctrl+g needs a terminal: this session has no editor to open' })
+          yield* terminal.display(Paint.exit({ mouse })).pipe(Effect.ignore)
+          const outcome = yield* editor(text)
+          yield* terminal.display(Paint.enter({ mouse })).pipe(Effect.ignore)
+          lastScreen = undefined
+          yield* outcome._tag === 'Edited'
+            ? emit({ _tag: 'DraftEdited', text: outcome.text })
+            : emit({ _tag: 'Notice', text: `${outcome.message} ${outcome.hint}` })
+        })
+
+      /**
+       * Runs the commands one update asked for. An editor runs inline: it owns the terminal until it exits, so no frame
+       * may be painted while it is up. Everything else forks, as it always has.
+       */
+      const runNext = (commands: ReadonlyArray<Command>) =>
+        Effect.forEach(
+          commands,
+          command => (command._tag === 'EditDraft' ? editDraft(command.text) : Effect.forkScoped(runCommand(connection, command, emit))),
+          { discard: true },
+        )
 
       /** One message through the code serving the loop, then the probation it counts towards. */
       const applyMessage = (msg: Msg) =>
@@ -287,7 +322,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           }
           model = next.model
           if (next.copy !== undefined) pendingCopy = next.copy
-          for (const command of next.commands) yield* Effect.forkScoped(runCommand(connection, command, emit))
+          yield* runNext(next.commands)
           if (onProbation === false) return
           probationLeft -= 1
           // Served its probation: the swap is permanent, and nothing is left to replay it from.

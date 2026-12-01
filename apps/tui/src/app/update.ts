@@ -1249,6 +1249,9 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     // Ctrl+R searches the prompts this thread sent, and only where a composer is typed into: the panels keep their keys.
     case 'ctrl+r':
       return model.focus === 'composer' ? stay(PromptHistory.open(model)) : undefined
+    // Ctrl+G hands the draft to the person's own editor; what it saved comes back as `DraftEdited`.
+    case 'ctrl+g':
+      return model.focus === 'composer' ? run(model, { _tag: 'EditDraft', text: Pastes.expand(model.composer.text, model.pastes) }) : undefined
     case 'ctrl+t':
       return model.unavailable.includes('inbox') ? undefined : openInbox(model)
     case 'f1':
@@ -1567,6 +1570,9 @@ const update = (model: Model, msg: Msg): Next => {
       return setPanes(model, msg.mode)
     case 'ComposerType':
       return editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, msg.text))
+    // The editor wrote the whole draft: no marker survives, so the paste blocks go with it.
+    case 'DraftEdited':
+      return stay({ ...model, focus: 'composer', composer: { text: msg.text, caret: msg.text.length }, pastes: [], notice: '' })
     case 'ComposerEdit':
       return editComposer({ ...model, notice: '' }, FieldEditor.apply(model.composer, msg.edit))
     case 'PaletteRun': {
