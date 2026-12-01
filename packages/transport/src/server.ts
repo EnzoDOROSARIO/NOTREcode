@@ -15,7 +15,7 @@ import {
   type PinRef,
   WireError,
 } from '@maocode/kernel'
-import { Cause, Deferred, Duration, Effect, FiberMap, Latch, Option, Queue, Ref, Schema, Stream } from 'effect'
+import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Option, Queue, Ref, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated } from './authenticate.ts'
@@ -173,7 +173,11 @@ const stillAuthenticated = (dispatch: Dispatch, operationId: string): Effect.Eff
         ),
       )
 
-/** A stream held only while its credential holds: the recheck runs again every `every`, and its refusal ends the stream. */
+/**
+ * A stream held only while its credential holds: the recheck runs again every `every`, and its refusal ends the stream,
+ * also while a pull waits. Each pull races the recheck instead of `Stream.interruptWhen`, whose merge pulls the source
+ * one element ahead of its consumer and so past the credit flow control grants (`deploy/test/relay-flow.system.test.ts`).
+ */
 const whileCredentialHolds = <A, E, R>(
   dispatch: Dispatch,
   operationId: string,
@@ -182,7 +186,11 @@ const whileCredentialHolds = <A, E, R>(
 ): Stream.Stream<A, E | OperationDenied, R> =>
   dispatch.authenticated.recheck === undefined
     ? stream
-    : stream.pipe(Stream.interruptWhen(Effect.forever(Effect.andThen(Effect.sleep(every), stillAuthenticated(dispatch, operationId)))))
+    : Stream.transformPull(stream, (pull, scope) =>
+        Effect.map(Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(every), stillAuthenticated(dispatch, operationId))), scope), refused =>
+          Effect.raceFirst(pull, Fiber.join(refused)),
+        ),
+      )
 
 /**
  * What the caller may use, as the kernel's `CallerGrant`: its grant, narrowed by its own ceiling when it has one, so a
