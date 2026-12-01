@@ -38,6 +38,7 @@ export const MembersMessage = UiSchema.TaggedEnum({
   UpdateRole: { org: Schema.String, participant: Schema.String, role: Schema.String },
   Invited: { code: Schema.String },
   Changed: {},
+  ClickedCheckAgain: {},
   Failed: { message: Schema.String },
 })
 
@@ -209,6 +210,8 @@ const MembersModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** Whether a roster read has ever answered: until it has, an empty `orgs` says nothing about membership. */
+  loaded: Schema.Boolean,
 })
 
 type MembersModel = typeof MembersModel.Type
@@ -243,6 +246,14 @@ const emptyView = MembersDef.fragment((h, model: MembersModel) =>
           .children('Create organization'),
       ),
     ),
+)
+
+/** A read that never answered: nothing here can say whether membership is on, so the one action asks it again. */
+const checkAgain = MembersDef.fragment(h =>
+  Button(h, { props: { type: 'button' }, onPress: MembersMessage.ClickedCheckAgain() })
+    .attr('data-members-action', 'check-again')
+    .class(buttonClasses.secondarySm)
+    .children('Check again'),
 )
 
 /** One member: their name and id, their role as a select, where they came from, and Remove (already confirmed). */
@@ -378,6 +389,7 @@ export const MembersNoDeps = MembersDef.make({
       notice: '',
       error: '',
       busy: true,
+      loaded: false,
     }).run(LoadMembers.make({ org: '' })),
   update: {
     Loaded: ($, { enforced, orgs, org, members, roles }) =>
@@ -391,6 +403,7 @@ export const MembersNoDeps = MembersDef.make({
         inviteRole: chosenRole(roles, $.model.inviteRole),
         busy: false,
         error: '',
+        loaded: true,
       }),
     SelectedOrg: ($, { org }) => $.evolve({ org, members: [], busy: true, code: '', error: '' }).run(LoadMembers.make({ org })),
     TypedParticipant: ($, { value }) => $.evolve({ participant: value }),
@@ -410,6 +423,7 @@ export const MembersNoDeps = MembersDef.make({
     ClickedRemove: ($, { participant }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveMember.make({ org: $.model.org, participant })),
     Invited: ($, { code }) => $.evolve({ busy: false, code, notice: 'Invitation created: share the code once.', error: '' }),
     Changed: $ => $.evolve({ busy: true, notice: '', error: '', code: '', participant: '' }).run(LoadMembers.make({ org: $.model.org })),
+    ClickedCheckAgain: $ => $.evolve({ busy: true, error: '' }).run(LoadMembers.make({ org: '' })),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) =>
@@ -421,7 +435,7 @@ export const MembersNoDeps = MembersDef.make({
         model.error === '' ? h.p.attr('id', 'members-error') : h.p.attr('id', 'members-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'members-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         model.busy && model.orgs.length === 0 ? h.p.class(settingsNote).children('Loading…') : [],
-        model.orgs.length === 0 ? (model.busy ? [] : emptyView(h, model)) : orgView(h, model),
+        model.orgs.length === 0 ? (model.busy ? [] : model.loaded ? emptyView(h, model) : checkAgain(h)) : orgView(h, model),
       ),
 })
 

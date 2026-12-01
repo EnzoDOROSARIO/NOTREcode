@@ -29,10 +29,14 @@ describe('Settings › Members: a refused read is not an empty installation', ()
       s.expect(createOrganization).toBeAbsent()
       s.expect(HtmlLocator.role('alert')).toHaveText(message)
 
-      // The one next step is to ask the same read again.
+      // The one next step is to ask the same read again; a second refusal changes neither fact.
       s.expect(checkAgain).toExist()
       s.click(checkAgain)
       s.expectExact(LoadMembers.make({ org: '' }))
+      s.resolve(LoadMembers, refused(message))
+      s.expect(Locator.attr('data-members-empty', '')).toBeAbsent()
+      s.expect(createOrganization).toBeAbsent()
+      s.expect(checkAgain).toExist()
     }),
   )
 
