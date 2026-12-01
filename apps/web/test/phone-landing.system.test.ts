@@ -10,6 +10,9 @@ import { openSession, platform, type Viewport } from './dev-session.ts'
  *
  * Red-first: before the change the phone's new-thread page drew only the composer (and the setup card), so
  * `[data-landing-threads]` and its thread row never appeared.
+ *
+ * The landing is the threads to resume, not the sidebar: its sort and filter controls belong to the dock, so the compact
+ * list leaves them out and keeps the search, the rows and the choice the URL carries (VISION §10.44).
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
 const phone: Viewport = { name: 'phone-light', width: 390, height: 844, colorScheme: 'light', touch: true }
@@ -35,6 +38,9 @@ describe('the phone landing', () => {
           })
           const wideLanding = yield* Effect.promise(() => wide.locator('[data-landing-threads]').count())
           assert.strictEqual(wideLanding, 0, 'a wide new-thread page draws no list of its own: the dock holds it')
+          // The dock's own list keeps both controls: the compact landing is the only list without them.
+          assert.strictEqual(yield* Effect.promise(() => wide.locator('#thread-sort').count()), 1, 'the wide sidebar keeps its sort')
+          assert.strictEqual(yield* Effect.promise(() => wide.locator('#thread-filter').count()), 1, 'the wide sidebar keeps its filter')
           yield* paths.shoot(wide, 'phone-landing-00-desktop.png')
           yield* Effect.promise(() => wide.close())
 
@@ -46,6 +52,10 @@ describe('the phone landing', () => {
           const row = landing.locator('[data-thread]', { hasText: title }).first()
           yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 10_000 }))
           yield* Effect.promise(() => page.locator('#message-draft').waitFor({ state: 'visible' }))
+          // The compact list keeps the search and the rows, and leaves the sidebar's sort and filter to the sidebar.
+          assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-search').count()), 1, 'the landing keeps its search')
+          assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-sort').count()), 0, 'the landing draws no sort control')
+          assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-filter').count()), 0, 'the landing draws no filter control')
           const target = yield* Effect.promise(() => row.boundingBox())
           assert.isAtLeast(Math.round(target?.height ?? 0), 44, 'a thread row is a 44 px target')
           const sideways = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
