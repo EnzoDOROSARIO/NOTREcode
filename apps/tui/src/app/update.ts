@@ -24,6 +24,7 @@ import {
   type Selection,
   type SteerMode,
   type Target,
+  type ThreadChoice,
   TuiModel,
 } from './model.ts'
 import { type PasteBlock, Pastes } from './pastes.ts'
@@ -127,6 +128,22 @@ const applyAgentEvent = (model: Model, event: AgentEvent): Model => {
   }
 }
 
+/** The defaults: no agent and no model named, so the thread runs on what the installation configured. */
+const noChoice: ThreadChoice = { agent: null, model: null }
+
+/** The choice a thread was given this session; a thread never chosen for, and the draft, run on the defaults. */
+const choiceOf = (model: Model, id: string | null): ThreadChoice => (id === null ? noChoice : (model.choices[id] ?? noChoice))
+
+/**
+ * A choice just made belongs to the thread it was made in: the open thread keeps it in `choices`, and a draft holds it in
+ * `choice` until the creating command carries it to the thread it returns. Every other thread keeps what it was given.
+ */
+const chose = (model: Model, choice: ThreadChoice): Model => ({
+  ...model,
+  choice,
+  choices: model.selected === null ? model.choices : { ...model.choices, [model.selected]: choice },
+})
+
 /** Opens a thread: its messages, events and run arrive through the subscriptions and `FindRun`. */
 const openThread = (model: Model, id: string | null, focus: Focus = 'composer'): Next => {
   // The draft belongs to the thread it was typed in: leave it there, and pick up whatever that thread still holds.
@@ -135,6 +152,8 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
   const base: Model = {
     ...model,
     drafts,
+    // The agent and model belong to the thread too: only its own choice comes back, or the defaults when it has none.
+    choice: choiceOf(model, id),
     composer: arriving === undefined ? emptyField : { text: arriving.text, caret: Math.min(arriving.caret, arriving.text.length) },
     pastes: arriving === undefined ? [] : arriving.pastes,
     selected: id,
@@ -593,7 +612,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
         const query = `${action.name} `
         return run({ ...opened.model, overlay: { _tag: 'Picker', query: { text: query, caret: query.length }, index: 0 } }, ...opened.commands)
       }
-      return stay({ ...model, choice: { ...model.choice, [action.name]: argument }, notice: `${action.name} ${argument} for the next turns` })
+      return stay({ ...chose(model, { ...model.choice, [action.name]: argument }), notice: `${action.name} ${argument} for the next turns` })
     }
     case 'approve':
       return approve(model)
@@ -750,11 +769,11 @@ const runPicker = (model: Model, action: PickerAction): Next => {
   const closed: Model = { ...model, overlay: { _tag: 'None' } }
   switch (action._tag) {
     case 'Agent':
-      return stay({ ...closed, choice: { ...closed.choice, agent: action.id }, notice: `agent ${action.id} for the next turns` })
+      return stay({ ...chose(closed, { ...closed.choice, agent: action.id }), notice: `agent ${action.id} for the next turns` })
     case 'Model':
-      return stay({ ...closed, choice: { ...closed.choice, model: action.id }, notice: `model ${action.id} for the next turns` })
+      return stay({ ...chose(closed, { ...closed.choice, model: action.id }), notice: `model ${action.id} for the next turns` })
     case 'Defaults':
-      return stay({ ...closed, choice: { agent: null, model: null }, notice: 'default agent and model' })
+      return stay({ ...chose(closed, noChoice), notice: 'default agent and model' })
   }
 }
 
@@ -1721,8 +1740,10 @@ const update = (model: Model, msg: Msg): Next => {
     case 'ThreadCreated': {
       const threads = model.threads.some(thread => thread.id === msg.thread.id) ? model.threads : [msg.thread, ...model.threads]
       // The new thread takes over the slot the prompt was typed in, so a send it still owes the person goes back to the
-      // thread the open composer belongs to (`draft-history.ts`).
-      return openThread({ ...model, notice: '', threads, drafts: DraftHistory.retarget(model.drafts, msg.thread.id) }, msg.thread.id)
+      // thread the open composer belongs to (`draft-history.ts`). The choice goes to the id the command returned, from the
+      // command itself: a pick made while the answer was on its way belongs to the thread it was made in.
+      const choices = { ...model.choices, [msg.thread.id]: { agent: msg.agent, model: msg.model } }
+      return openThread({ ...model, notice: '', threads, choices, drafts: DraftHistory.retarget(model.drafts, msg.thread.id) }, msg.thread.id)
     }
     case 'Steered':
       return msg.delivered === 'new-run' && model.run?.runId !== msg.runId

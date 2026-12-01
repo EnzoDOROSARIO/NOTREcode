@@ -164,6 +164,12 @@ export interface StarterTask {
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
 export type Feature = 'inbox' | 'budgets' | 'goals' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
 
+/** The agent and model a thread’s turns run on; `null` on either is the configured default for it. */
+export interface ThreadChoice {
+  readonly agent: string | null
+  readonly model: string | null
+}
+
 export interface Model {
   readonly width: number
   readonly height: number
@@ -252,7 +258,12 @@ export interface Model {
   readonly pastes: ReadonlyArray<PasteBlock>
   readonly agents: ReadonlyArray<AgentInfo>
   readonly models: ReadonlyArray<ModelInfo>
-  readonly choice: { readonly agent: string | null; readonly model: string | null }
+  readonly choice: ThreadChoice
+  /**
+   * The choice each thread was given in this session, keyed by thread id: opening a thread restores its own, and one it
+   * was never chosen for goes back to the defaults. `choice` is the open thread’s (or the draft’s, until it is created).
+   */
+  readonly choices: Readonly<Record<string, ThreadChoice>>
   readonly tools: ReadonlyArray<ToolDescriptor> | null
   /** The current project's starter tasks, shown only on the new-thread draft (`starters.list`). */
   readonly starters: ReadonlyArray<StarterTask>
@@ -314,6 +325,7 @@ const initialModel = (options: {
   agents: [],
   models: [],
   choice: { agent: null, model: null },
+  choices: {},
   tools: null,
   starters: [],
   inbox: null,
@@ -352,7 +364,11 @@ export type Msg =
   | { readonly _tag: 'RunStarted'; readonly thread: string; readonly runId: string }
   | { readonly _tag: 'RunState'; readonly runId: string; readonly state: RunState; readonly reason: string | null }
   | { readonly _tag: 'RunRead'; readonly run: RunSummary }
-  | { readonly _tag: 'ThreadCreated'; readonly thread: Thread }
+  /**
+   * `threads.create` answered: the new thread, and the choice the creating command was built with, so the thread it
+   * returned runs on what the person picked in the draft — whatever they picked elsewhere since.
+   */
+  | { readonly _tag: 'ThreadCreated'; readonly thread: Thread; readonly agent: string | null; readonly model: string | null }
   | { readonly _tag: 'Steered'; readonly mode: SteerMode; readonly runId: string; readonly delivered: 'next-step' | 'new-run' }
   | { readonly _tag: 'Failed'; readonly message: string }
   /** The send itself was refused (`commands.ts`): the only failure that gives the composer back the draft it cleared. */

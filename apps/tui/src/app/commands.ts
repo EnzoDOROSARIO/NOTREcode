@@ -164,7 +164,8 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         emit,
         Effect.gen(function* () {
           const thread = yield* connection.invoke(threadsCreate, { title: command.title })
-          yield* emit({ _tag: 'ThreadCreated', thread })
+          // The choice travels back with the id it belongs to: the person may pick another one before this answer lands.
+          yield* emit({ _tag: 'ThreadCreated', thread, agent: command.agent, model: command.model })
           yield* sendAndRun(connection, emit, { thread: thread.id, text: command.text, agent: command.agent, model: command.model })
         }),
       )
