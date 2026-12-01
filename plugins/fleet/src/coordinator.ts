@@ -11,6 +11,7 @@ import {
   type WorkerMessage,
   WorkerMessageJson,
   workerDrainedCloseCode,
+  noCommonWireVersionPrefix,
 } from './protocol.ts'
 import type { HostReading } from './host-reading.ts'
 import { HostRoster } from './host-roster.ts'
@@ -323,7 +324,7 @@ export const streamsUnsupported = (workerId: string, capabilities: WorkerCapabil
  * What a worker whose wire versions do not overlap this coordinator's reads: the enrollment is refused before any session
  * exists, and the next step is an upgrade on one side, not a second attempt with the same pair.
  */
-const noCommonWireVersion = 'No common fleet protocol version; upgrade maocode on the worker or coordinator, then run mao worker join again.'
+const noCommonWireVersion = `${noCommonWireVersionPrefix}; upgrade maocode on the worker or coordinator, then run mao worker join again.`
 
 /**
  * How long the rejoin token in each `Welcome` stays valid: a day, so a worker whose coordinator restarted, whose lease
