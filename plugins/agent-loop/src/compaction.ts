@@ -5,7 +5,7 @@ import { Effect } from 'effect'
 import { assemblePrompt, threadMessages } from './context.ts'
 import type { AgentMode, CompactResult } from './contracts.ts'
 import { callModel, postOnce } from './engine.ts'
-import { type CompactionMarker, Conversation, partKinds } from './history.ts'
+import { type CompactionMarker, Conversation, partKinds, type PruneKeep, type ThreadHistory } from './history.ts'
 import type { FrozenPrefixes } from './prompt-prefix.ts'
 import type { ResolvedAgent, ResolvedCompaction, ResolvedMemory } from './settings.ts'
 
@@ -32,6 +32,80 @@ export interface CompactInput {
 const refusalOf = (input: { readonly keptTokens: number; readonly limit: number; readonly model: string }) =>
   `The system prompt, tool specs and recent turns a summary keeps already take about ${input.keptTokens} tokens, over the ${input.limit}-token compaction threshold of ${input.model}, so a summary cannot bring the prompt under it. Next: give the agent fewer tools, shorten its system prompt or AGENTS.md, lower the compaction setting keepRecentTurns, or switch to a model with a larger context window.`
 
+type HistoryEntry = ThreadHistory['entries'][number]
+
+/** What one summarizer request may carry, in characters: 4 per token, less the system prompt and a little headroom. */
+const charsFor = (tokens: number) => Math.max(2_000, tokens * 4 - summarizerSystem.length - 200)
+
+/**
+ * A piece of transcript that has to fit `budget` characters: text that does not fit keeps its start and its end around a
+ * count of what was cut, so the model still sees how the piece opened and how it ended.
+ */
+const clipped = (text: string, budget: number) => {
+  if (text.length <= budget) return text
+  const keep = Math.floor(budget / 2)
+  return `${text.slice(0, keep)}\n[… ${text.length - keep * 2} characters cut …]\n${text.slice(text.length - keep)}`
+}
+
+/**
+ * The head transcript cut into the requests that summarize it, greedily in seq order: whole head entries per chunk, each
+ * transcript within `budgetChars`, and an entry that alone overflows clipped to its start and end. A head that already
+ * fits is one chunk, the transcript today's single request sends.
+ */
+export const summaryChunks = (input: {
+  readonly entries: ReadonlyArray<HistoryEntry>
+  readonly first: { readonly summary: ThreadHistory['summary'] }
+  readonly pruned: ReadonlyMap<string, PruneKeep>
+  readonly budgetChars: number
+}): ReadonlyArray<string> => {
+  const chunks: Array<string> = []
+  // The summary replaces the messages before the head, so it belongs to the first request only.
+  const transcriptOf = (entries: ReadonlyArray<HistoryEntry>) =>
+    Conversation.transcript(Conversation.toModelMessages({ entries, summary: chunks.length === 0 ? input.first.summary : undefined, pruned: input.pruned }))
+  let current: ReadonlyArray<HistoryEntry> = []
+  for (const entry of input.entries) {
+    const candidate = [...current, entry]
+    if (current.length === 0 || transcriptOf(candidate).length <= input.budgetChars) {
+      current = candidate
+      continue
+    }
+    chunks.push(clipped(transcriptOf(current), input.budgetChars))
+    current = [entry]
+  }
+  if (current.length > 0) chunks.push(clipped(transcriptOf(current), input.budgetChars))
+  return chunks
+}
+
+/** The prompt a later chunk sends: what the earlier chunks answered, then the next part to fold into it. */
+const continuation = (previous: string, transcript: string) =>
+  `Summary so far:\n\n${previous}\n\nContinue it with this later part of the conversation:\n\n${transcript}`
+
+/**
+ * Answers the summary of a head that may be larger than the summarizer's window: one model call per chunk, each request
+ * bounded, the later ones carrying the answer so far. The last answer is the summary the marker keeps.
+ */
+const summarize = Effect.fn('context compact summarize')(function* (input: {
+  readonly chunks: ReadonlyArray<string>
+  readonly budgetChars: number
+  readonly model: string
+  readonly as: Invocation
+}) {
+  yield* Effect.annotateCurrentSpan({ chunks: input.chunks.length })
+  let previous: string | undefined
+  for (const chunk of input.chunks) {
+    const content =
+      previous === undefined
+        ? `Summarize this conversation:\n\n${chunk}`
+        : continuation(previous, clipped(chunk, Math.max(1_000, input.budgetChars - previous.length)))
+    const answer = yield* callModel({
+      request: { model: input.model, system: summarizerSystem, messages: [{ role: 'user', content }] },
+      as: input.as,
+    })
+    previous = answer.text
+  }
+  return previous ?? ''
+})
+
 /** The invocation the marker and the summary call run as: the agent, for whoever asked. */
 const asAgent = (agent: ResolvedAgent, caller: Invocation, threadId: string, correlationId: string): Invocation => ({
   participant:
@@ -44,8 +118,8 @@ const asAgent = (agent: ResolvedAgent, caller: Invocation, threadId: string, cor
 
 /**
  * The default `context.compact`: prune large tool results older than the kept turns; if the prompt still passes the
- * threshold (or `force`), summarize everything before the kept turns with one model call. The result is a marker
- * message the prompt builder applies; stored messages never change.
+ * threshold (or `force`), summarize everything before the kept turns with model calls, in as many bounded chunks as the
+ * summarizer's window needs. The result is a marker message the prompt builder applies; stored messages never change.
  */
 export const compactThread = (input: CompactInput) =>
   Effect.gen(function* () {
@@ -123,25 +197,24 @@ export const compactThread = (input: CompactInput) =>
       return { ...prunedOnly, ...refused }
     }
 
-    const transcript = Conversation.transcript(Conversation.toModelMessages({ entries: head, summary: history.summary, pruned }))
     const skills = input.settings.keepLoadedSkills ? [...new Set([...(history.summary?.skills ?? []), ...Conversation.loadedSkills(head)])] : []
-    const answer = yield* callModel({
-      request: {
-        model: input.settings.model ?? input.model,
-        system: summarizerSystem,
-        messages: [{ role: 'user', content: `Summarize this conversation:\n\n${transcript}` }],
-      },
-      as,
-    })
+    const summaryModel = input.settings.model ?? input.model
+    // The summarizer's own window bounds each request: a head larger than it is summarized in chunks, not in one failure.
+    const budgetTokens = Math.floor(
+      input.settings.windowOf(summaryModel, (yield* invoke(modelsLimits, { model: summaryModel }))?.contextWindow ?? null) * input.settings.threshold,
+    )
+    const budgetChars = charsFor(budgetTokens)
+    const chunks = summaryChunks({ entries: head, first: { summary: history.summary }, pruned, budgetChars })
+    const answer = yield* summarize({ chunks, budgetChars, model: summaryModel, as })
     const throughSeq = head.reduce((max, entry) => Math.max(max, entry.seq), 0)
     const summarized = {
       ...history,
       entries: history.entries.filter(entry => entry.seq > throughSeq),
-      summary: { text: answer.text, throughSeq, skills },
+      summary: { text: answer, throughSeq, skills },
       pruned,
     }
     const marker: CompactionMarker = {
-      summary: answer.text,
+      summary: answer,
       throughSeq,
       pruned: newlyPruned,
       kept: keep,
