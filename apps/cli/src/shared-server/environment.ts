@@ -26,13 +26,14 @@ const encoder = new TextEncoder()
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 
-/** What the key signs: the `MAOCODE_*` set, sorted, one `name=value` line each, so order and `PATH` never split a slot. */
+/** What the key signs: the `MAOCODE_*` set as a sorted JSON list of `[name, value]` pairs, so order and `PATH` never split a slot and no value can forge another entry. */
 const secretSet = (env: Readonly<Record<string, string | undefined>>) =>
-  Object.keys(env)
-    .filter(name => name.startsWith('MAOCODE_') && !isOwnVariable(name) && env[name] !== undefined)
-    .sort()
-    .map(name => `${name}=${env[name] ?? ''}\n`)
-    .join('')
+  JSON.stringify(
+    Object.keys(env)
+      .filter(name => name.startsWith('MAOCODE_') && !isOwnVariable(name) && env[name] !== undefined)
+      .sort()
+      .map(name => [name, env[name] ?? '']),
+  )
 
 /**
  * The 16 hex characters that split slots by secret set: an HMAC of the sorted `MAOCODE_*` variables keyed by
