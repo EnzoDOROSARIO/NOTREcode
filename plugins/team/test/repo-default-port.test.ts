@@ -8,4 +8,10 @@ describe('repoKey and explicit default ports', () => {
     assert.strictEqual(repoKey('git@github.com:acme/repo.git'), 'github.com/acme/repo')
     assert.strictEqual(repoKey('http://github.com:80/Acme/Repo'), 'github.com/acme/repo')
   })
+
+  it('a custom port and a self-hosted path keep their spelling', () => {
+    assert.strictEqual(repoKey('ssh://git@example.test:2222/A/Repo.git'), 'example.test:2222/A/Repo')
+    assert.strictEqual(repoKey('https://gitea.local:8443/A/B'), 'gitea.local:8443/A/B')
+    assert.strictEqual(repoKey('https://gitea.local:443/A/B'), 'gitea.local/A/B')
+  })
 })
