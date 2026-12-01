@@ -4,16 +4,20 @@ import { type Migration, migrate, transaction } from '@maocode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
+  type HiringPolicy,
   type JoinPolicy,
   type Membership,
   type MembershipRequest,
   MembersFailure,
   type MemberSource,
   membersDecide,
+  membersHire,
   membersRequest,
   membersRequests,
   membersWithdraw,
   type Org,
+  orgsHiringGet,
+  orgsHiringSet,
   orgsJoinPolicyGet,
   orgsJoinPolicySet,
 } from './contracts.ts'
@@ -47,6 +51,16 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The role a hire grants and who asked for it; a join leaves both NULL.
+    id: '006-members-hire-requests',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all(
+        [sql`ALTER TABLE members_requests ADD COLUMN role TEXT`, sql`ALTER TABLE members_requests ADD COLUMN requested_by TEXT`],
+        { discard: true },
+      ),
+    ),
+  },
 ]
 
 const RequestRow = Schema.Struct({
@@ -54,17 +68,19 @@ const RequestRow = Schema.Struct({
   org: Schema.String,
   participant: Schema.String,
   installation: Schema.NullOr(Schema.String),
-  kind: Schema.Literals(['join']),
+  kind: Schema.Literals(['join', 'hire']),
   note: Schema.NullOr(Schema.String),
   state: Schema.String,
   created_at: Schema.Number,
   decided_by: Schema.NullOr(Schema.String),
   decided_at: Schema.NullOr(Schema.Number),
+  role: Schema.NullOr(Schema.String),
+  requested_by: Schema.NullOr(Schema.String),
 })
 
 const PolicyRow = Schema.Struct({ org: Schema.String, policy: Schema.Literals(['invite', 'request', 'open']) })
 
-const columns = 'id, org, participant, installation, kind, note, state, created_at, decided_by, decided_at'
+const columns = 'id, org, participant, installation, kind, note, state, created_at, decided_by, decided_at, role, requested_by'
 const ordered = `${columns} FROM members_requests`
 const oldest = 'ORDER BY created_at DESC, id'
 
@@ -97,6 +113,8 @@ const toRequest = (row: typeof RequestRow.Type): MembershipRequest => ({
   installation: row.installation,
   kind: row.kind,
   note: row.note,
+  role: row.role,
+  requestedBy: row.requested_by,
   state: stateOf(row.state),
   createdAt: row.created_at,
   decidedBy: row.decided_by,
@@ -132,7 +150,7 @@ const made = (sql: SqlClient.SqlClient) =>
           state, created_at FROM team_requests`,
       )
       for (const row of rows) {
-        yield* sql.unsafe(`INSERT INTO members_requests (${columns}) VALUES (?, ?, ?, ?, 'join', ?, ?, ?, NULL, NULL) ON CONFLICT DO NOTHING`, [
+        yield* sql.unsafe(`INSERT INTO members_requests (${columns}) VALUES (?, ?, ?, ?, 'join', ?, ?, ?, NULL, NULL, NULL, NULL) ON CONFLICT DO NOTHING`, [
           row.id,
           row.org,
           row.participant,
@@ -177,10 +195,10 @@ export const requestsContributions = (options: RequestsOptions) =>
           Effect.map(rows => rows.map(toRequest).at(0)),
         ),
       )
-    const pending = (ask: { readonly org: string; readonly participant: string }) =>
+    const pending = (ask: { readonly org: string; readonly participant: string; readonly kind: 'join' | 'hire' }) =>
       read(
         'read the pending request',
-        sql.unsafe(`SELECT ${ordered} WHERE org = ? AND participant = ? AND state = 'pending'`, [ask.org, ask.participant]).pipe(
+        sql.unsafe(`SELECT ${ordered} WHERE org = ? AND participant = ? AND kind = ? AND state = 'pending'`, [ask.org, ask.participant, ask.kind]).pipe(
           Effect.flatMap(rowsOf(RequestRow)),
           Effect.map(rows => rows.map(toRequest).at(0)),
         ),
@@ -196,7 +214,7 @@ export const requestsContributions = (options: RequestsOptions) =>
     const insert = (request: MembershipRequest) =>
       run(
         'store the request',
-        sql.unsafe(`INSERT INTO members_requests (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, [
+        sql.unsafe(`INSERT INTO members_requests (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, [
           request.id,
           request.org,
           request.participant,
@@ -207,6 +225,8 @@ export const requestsContributions = (options: RequestsOptions) =>
           request.createdAt,
           request.decidedBy,
           request.decidedAt,
+          request.role,
+          request.requestedBy,
         ]),
       )
     /** Answers one pending request unless something else answered it first: no row back means it was not pending. */
@@ -255,6 +275,8 @@ export const requestsContributions = (options: RequestsOptions) =>
     }
     const isAdmin = (known: Snapshot, org: string, subject: string) =>
       options.installationOwners.has(subject) || Policy.isAdminRole(Policy.roleIn({ snapshot: known, org, subject }))
+    const isOwner = (known: Snapshot, org: string, subject: string) =>
+      options.installationOwners.has(subject) || Policy.roleIn({ snapshot: known, org, subject }) === 'owner'
     const requireAdmin = (known: Snapshot, org: string, subject: string, fromPeer: boolean) =>
       isAdmin(known, org, subject)
         ? Effect.void
@@ -282,6 +304,17 @@ export const requestsContributions = (options: RequestsOptions) =>
       name: null,
       source: sourceOf(request),
       role: 'member',
+      project: null,
+      reportsTo: null,
+      addedBy,
+      addedAt: at,
+    })
+    const hireMembership = (request: MembershipRequest, addedBy: string, at: number): Membership => ({
+      org: request.org,
+      participant: request.participant,
+      name: null,
+      source: 'agent',
+      role: request.role ?? 'member',
       project: null,
       reportsTo: null,
       addedBy,
@@ -347,7 +380,7 @@ export const requestsContributions = (options: RequestsOptions) =>
                   `${org.id} admits members by invitation code only`,
                   `Ask an owner or admin of ${org.id} for an invitation (mao members invite ${org.id}), then accept it with \`mao members accept <code>\`.`,
                 )
-              const waiting = yield* pending({ org: org.id, participant: subject })
+              const waiting = yield* pending({ org: org.id, participant: subject, kind: 'join' })
               // Asking twice is one request: the second ask answers the one already waiting.
               if (waiting !== undefined) return waiting
               const at = yield* Clock.currentTimeMillis
@@ -358,13 +391,15 @@ export const requestsContributions = (options: RequestsOptions) =>
                 installation: who.participant.installation ?? null,
                 kind: input.kind ?? 'join',
                 note: input.note ?? null,
+                role: null,
+                requestedBy: null,
                 state: policy === 'open' ? 'allowed' : 'pending',
                 createdAt: at,
                 decidedBy: policy === 'open' ? 'policy' : null,
                 decidedAt: policy === 'open' ? at : null,
               }
               yield* insert(request)
-              const stored = (yield* pending({ org: org.id, participant: subject })) ?? request
+              const stored = (yield* pending({ org: org.id, participant: subject, kind: 'join' })) ?? request
               if (policy !== 'open') return stored
               yield* admit(joinMembership(request, 'policy', at))
               return stored
@@ -381,9 +416,11 @@ export const requestsContributions = (options: RequestsOptions) =>
             if (input.org !== undefined) {
               const org = yield* orgOf(known, input.org)
               const admin = isAdmin(known, org.id, who.subject.id)
-              return (yield* listOf(org.id)).filter(row => admin || row.participant === who.subject.id)
+              return (yield* listOf(org.id)).filter(row => admin || row.participant === who.subject.id || row.requestedBy === who.subject.id)
             }
-            return (yield* listOf(undefined)).filter(row => row.participant === who.subject.id || isAdmin(known, row.org, who.subject.id))
+            return (yield* listOf(undefined)).filter(
+              row => row.participant === who.subject.id || row.requestedBy === who.subject.id || isAdmin(known, row.org, who.subject.id),
+            )
           }),
       }),
       contribute(membersDecide).impl({
@@ -408,6 +445,12 @@ export const requestsContributions = (options: RequestsOptions) =>
                 hint: `Ask the person to run \`mao members decide ${request.id} --allow --yes\` themselves (drop --allow to refuse it).`,
               })
               yield* requireAdmin(known, org.id, who.subject.id, who.participant.installation !== undefined)
+              if (request.kind === 'hire' && !isOwner(known, org.id, who.subject.id))
+                return yield* failure(
+                  'forbidden',
+                  `only an owner of ${org.id} approves hiring an agent; ${who.subject.id} is not one`,
+                  `Ask an owner of ${org.id} to run \`mao members decide ${request.id} --allow --yes\`.`,
+                )
               const at = yield* Clock.currentTimeMillis
               const answered = yield* answer({ id: request.id, state: input.allow ? 'allowed' : 'refused', by: who.subject.id, at })
               if (answered === undefined)
@@ -417,7 +460,10 @@ export const requestsContributions = (options: RequestsOptions) =>
                   `List what still waits with \`mao members requests ${org.id}\`; asking again files a new request.`,
                 )
               if (!input.allow) return { request: answered, membership: null }
-              return { request: answered, membership: yield* admit(joinMembership(answered, who.subject.id, at)) }
+              return {
+                request: answered,
+                membership: yield* admit(answered.kind === 'hire' ? hireMembership(answered, who.subject.id, at) : joinMembership(answered, who.subject.id, at)),
+              }
             }),
           ),
       }),
@@ -450,6 +496,103 @@ export const requestsContributions = (options: RequestsOptions) =>
                   'List your requests with `mao members requests`; a decided request stands, and asking again files a new one.',
                 )
               return answered
+            }),
+          ),
+      }),
+      contribute(orgsHiringGet).impl({
+        name: 'sqlite',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const who = yield* caller
+            const known = yield* snapshot
+            const org = yield* orgOf(known, input.org)
+            yield* requireMember(known, org.id, who.subject.id)
+            return { org: org.id, policy: (yield* options.store.hiringOf(org.id)) ?? 'open' }
+          }),
+      }),
+      contribute(orgsHiringSet).impl({
+        name: 'sqlite',
+        strength: 'default',
+        run: input =>
+          options.write(
+            Effect.gen(function* () {
+              const who = yield* caller
+              yield* options.requireHuman({
+                participant: who.participant,
+                action: `set who hires agents into ${input.org}`,
+                hint: `Ask the person to run \`mao orgs hiring set ${input.org} ${input.policy}\` themselves.`,
+              })
+              const known = yield* snapshot
+              const org = yield* orgOf(known, input.org)
+              if (!isOwner(known, org.id, who.subject.id))
+                return yield* failure(
+                  'forbidden',
+                  `only an owner of ${org.id} sets who hires agents; ${who.subject.id} is not one`,
+                  `Ask an owner of ${org.id} to run \`mao orgs hiring set ${org.id} ${input.policy}\`.`,
+                )
+              yield* options.store.setHiring({ org: org.id, policy: input.policy })
+              return { org: org.id, policy: input.policy }
+            }),
+          ),
+      }),
+      contribute(membersHire).impl({
+        name: 'sqlite',
+        strength: 'default',
+        run: input =>
+          options.write(
+            Effect.gen(function* () {
+              const who = yield* caller
+              yield* options.requireHuman({
+                participant: who.participant,
+                action: `hire ${input.participant} into ${input.org}`,
+                hint: `Ask the person to run \`mao members hire ${input.org} ${input.participant} --role ${input.role}\` themselves.`,
+              })
+              const known = yield* snapshot
+              const org = yield* orgOf(known, input.org)
+              yield* requireAdmin(known, org.id, who.subject.id, who.participant.installation !== undefined)
+              if (input.role === 'owner')
+                return yield* failure(
+                  'invalid',
+                  'an agent is hired as admin, member, viewer or a custom role, never owner',
+                  `Hire it as admin (mao members hire ${org.id} ${input.participant} --role admin); an owner may promote it later with mao members update.`,
+                )
+              if (!Policy.isBuiltinRole(input.role) && !known.roles.some(role => role.org === org.id && role.name === input.role))
+                return yield* failure(
+                  'invalid',
+                  `${org.id} has no role ${input.role}`,
+                  `Use admin, member or viewer, or define it first: mao orgs roles set ${org.id} ${input.role} --operations 'messages.*'.`,
+                )
+              const member = known.memberships.find(row => row.org === org.id && row.participant === input.participant && row.project === null)
+              if (member !== undefined)
+                return yield* failure(
+                  'conflict',
+                  `${input.participant} is already ${member.role} in ${org.id}`,
+                  `Change its role instead: mao members update ${org.id} ${input.participant} --role ${input.role}.`,
+                )
+              const waiting = yield* pending({ org: org.id, participant: input.participant, kind: 'hire' })
+              if (waiting !== undefined) return waiting
+              const hiring: HiringPolicy = (yield* options.store.hiringOf(org.id)) ?? 'open'
+              const direct = hiring === 'open' || isOwner(known, org.id, who.subject.id)
+              const at = yield* Clock.currentTimeMillis
+              const request: MembershipRequest = {
+                id: crypto.randomUUID(),
+                org: org.id,
+                participant: input.participant,
+                installation: null,
+                kind: 'hire',
+                note: input.note ?? null,
+                role: input.role,
+                requestedBy: who.subject.id,
+                state: direct ? 'allowed' : 'pending',
+                createdAt: at,
+                decidedBy: direct ? (hiring === 'open' ? 'policy' : who.subject.id) : null,
+                decidedAt: direct ? at : null,
+              }
+              yield* insert(request)
+              if (!direct) return (yield* pending({ org: org.id, participant: input.participant, kind: 'hire' })) ?? request
+              yield* admit(hireMembership(request, who.subject.id, at))
+              return request
             }),
           ),
       }),

@@ -721,6 +721,12 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
                 yield* requireRole(snapshot, org.id, input.role)
+                if (input.source === 'agent' && !isOwner(snapshot, org.id, who.subject.id) && (yield* store.hiringOf(org.id)) === 'approval')
+                  return yield* failure(
+                    'forbidden',
+                    `${org.id} hires agents with an owner's approval`,
+                    `File the request with \`mao members hire ${org.id} ${input.participant} --role ${input.role}\`; an owner answers it with \`mao members decide <request> --allow --yes\`.`,
+                  )
                 const project = input.project ?? null
                 const existing = Policy.membershipOf(snapshot, { org: org.id, subject: input.participant, project })
                 yield* guardOwnerChange({

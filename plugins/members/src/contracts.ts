@@ -474,7 +474,14 @@ export const membersHire = defineOperation({
   kind: 'mutation',
   description:
     'Hires an agent participant into an organization with a role: an owner, or any admin while hiring is `open`, adds it at once; under `approval` an admin’s hire is a pending request an owner answers with members.decide. Hiring the same agent twice answers the same pending request. Owners and admins only. Runs only when the user asked.',
-  input: Schema.Struct({ org, participant, role: RoleName, note: Schema.optionalKey(requestNote) }),
+  input: Schema.Struct({
+    org,
+    participant,
+    role: RoleName.annotate({
+      description: 'The role the hired agent holds: an existing role of the organization, as `mao orgs get <org>` lists them; only an owner grants `owner`.',
+    }),
+    note: Schema.optionalKey(requestNote),
+  }),
   output: MembershipRequest,
   error: MembersFailure,
 })

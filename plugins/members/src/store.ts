@@ -1,7 +1,7 @@
 import { type Migration, migrate, transaction } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { Invitation, Membership, MembersFailure, type Org, type OrgProject, Right, type ThreadGrant, Visibility } from './contracts.ts'
+import { HiringPolicy, Invitation, Membership, MembersFailure, type Org, type OrgProject, Right, type ThreadGrant, Visibility } from './contracts.ts'
 import type { CustomRole, Snapshot, ThreadSetting } from './policy.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -28,6 +28,13 @@ const migrations: ReadonlyArray<Migration> = [
   {
     id: '004-members-reports-to',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE members_memberships ADD COLUMN reports_to TEXT`.pipe(Effect.asVoid)),
+  },
+  {
+    // One row per organization that set a hiring policy; no row means `open`, so an installation that never asked keeps no row.
+    id: '005-members-hiring',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE members_hiring (org TEXT PRIMARY KEY, policy TEXT NOT NULL) WITHOUT ROWID`.pipe(Effect.asVoid),
+    ),
   },
 ]
 
@@ -57,6 +64,7 @@ const InvitationRow = Schema.Struct({
   accepted_at: Schema.NullOr(Schema.Number),
   revoked_at: Schema.NullOr(Schema.Number),
 })
+const HiringRow = Schema.Struct({ org: Schema.String, policy: HiringPolicy })
 const ThreadRow = Schema.Struct({ thread: Schema.String, visibility: Visibility })
 const GrantRow = Schema.Struct({
   thread: Schema.String,
@@ -191,6 +199,7 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
                 sql`DELETE FROM members_roles WHERE org = ${org}`,
                 sql`DELETE FROM members_projects WHERE org = ${org}`,
                 sql`DELETE FROM members_invitations WHERE org = ${org}`,
+                sql`DELETE FROM members_hiring WHERE org = ${org}`,
                 sql`DELETE FROM members_orgs WHERE id = ${org}`,
               ],
               { discard: true },
@@ -221,6 +230,19 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
               yield* sql`SELECT participant FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}`
             return left.length > 0 ? ('last-owner' as const) : ('missing' as const)
           }),
+        ),
+      hiringOf: (org: string) =>
+        run(
+          'read the hiring policy',
+          sql`SELECT org, policy FROM members_hiring WHERE org = ${org}`.pipe(
+            Effect.flatMap(rowsOf(HiringRow)),
+            Effect.map(rows => rows.at(0)?.policy),
+          ),
+        ),
+      setHiring: (change: { readonly org: string; readonly policy: HiringPolicy }) =>
+        run(
+          'store the hiring policy',
+          sql`INSERT INTO members_hiring (org, policy) VALUES (${change.org}, ${change.policy}) ON CONFLICT (org) DO UPDATE SET policy = excluded.policy`,
         ),
       putRole: (role: CustomRole) =>
         run(
