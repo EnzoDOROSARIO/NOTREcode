@@ -30,23 +30,15 @@ export type VerdictRead =
   | { readonly _tag: 'Unreadable'; readonly answer: string }
   | { readonly _tag: 'Unknown'; readonly answer: string; readonly verdict: string }
 
-/** The one JSON object a judge answered, when the answer holds exactly that. */
-const objectIn = (text: string): Option.Option<string> => {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  return start === -1 || end <= start ? Option.none() : Option.some(text.slice(start, end + 1))
-}
-
 /**
  * Reads a judge's answer: `pass` / `fail` as the words say, anything else is `Unknown` (a verdict nobody can act on),
- * and prose without a JSON object is `Unreadable`. An empty answer is `Empty`, which the caller reports as a refusal.
+ * and anything that is not exactly one JSON object (after trimming whitespace) is `Unreadable`. An empty answer is
+ * `Empty`, which the caller reports as a refusal.
  */
 export const readVerdict = (answer: string): VerdictRead => {
   const trimmed = answer.trim()
   if (trimmed === '') return { _tag: 'Empty' }
-  const object = objectIn(trimmed)
-  if (Option.isNone(object)) return { _tag: 'Unreadable', answer: trimmed.slice(0, 500) }
-  const decoded = decodeAnswer(object.value)
+  const decoded = decodeAnswer(trimmed)
   if (Option.isNone(decoded)) return { _tag: 'Unreadable', answer: trimmed.slice(0, 500) }
   const verdict = decoded.value.verdict.trim().toLowerCase()
   const reason = decoded.value.reason?.trim() ?? ''
