@@ -6,9 +6,9 @@ import { fill, openSession, platform, press, seeText, seeVisible } from './dev-s
 /**
  * Hot reload with state kept (plans/17 W1, `apps/web/README.md` Open 1): with `MAOCODE_EFFECT_UI_DEVTOOLS=1` the dev
  * server's Effect UI devtools plugin adds HMR handlers for component exports, so editing a component redraws the mounted
- * instance in place. The page keeps the thread it selected, the draft in the composer, a value on the window and the
- * island's own model; nothing navigates. The default dev server has no such plugin, which is why this test passes the
- * env: without it Vite full-reloads the page and every one of those is gone.
+ * instance in place, edit after edit. The page keeps the thread it selected, the draft in the composer, a value on the
+ * window and the island's own model; nothing navigates. The default dev server has no such plugin, which is why this
+ * test passes the env: without it Vite full-reloads the page and every one of those is gone.
  */
 declare global {
   interface Window {
@@ -22,6 +22,10 @@ const fixture = `${import.meta.dirname}/fixtures/hmr-island.ts`
 /** The line the test appends to the island's source, and the text the page must then draw. */
 const appended = "\n// The HMR edit: this island draws one more line without the page reloading.\nlines.push('edited without a reload')\n"
 const edited = 'edited without a reload'
+/** The second edit, appended after the first: a swap that keeps state must keep it for the second edit too. */
+const appendedAgain =
+  "\n// The second HMR edit: the swap happened once already, and this island still keeps its instance.\nlines.push('edited twice without a reload')\n"
+const editedAgain = 'edited twice without a reload'
 
 /** The island's tap count, as it draws it: the model the swap keeps. */
 const taps = (page: Page) => Effect.promise(() => page.locator('#hmr-island [data-hmr-island]').getAttribute('data-hmr-island'))
@@ -59,6 +63,9 @@ describe('hot reload keeps the page’s state', () => {
             if (frame === page.mainFrame()) navigations.push(frame.url())
           })
           yield* fill(page, '#message-draft', 'keep this draft')
+          // Where the page is: a reload lands on the same place with fresh state, so the URL alone proves nothing; the
+          // marker, the draft and the taps do. It still must not change.
+          const url = page.url()
 
           // The island, mounted as the shell mounts one. The page's own imports are bare specifiers Vite rewrites, so
           // the start call goes through a module the dev server serves.
@@ -87,6 +94,24 @@ describe('hot reload keeps the page’s state', () => {
           )
           assert.deepStrictEqual(navigations, [], 'nothing navigated: the update was a hot swap')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#thread-view').count()), 1, 'the thread stayed open')
+
+          // The second edit, on the instance the first swap kept: a swap that dropped the mounted island would draw the
+          // new line on a fresh one, with its taps back at 0.
+          yield* Effect.promise(() => page.getByRole('button', { name: 'tap', exact: true }).click())
+          yield* seeVisible(page, '[data-hmr-island="3"]')
+          yield* fs.writeFileString(fixture, source + appended + appendedAgain)
+          yield* seeDrawn(page, editedAgain)
+
+          assert.strictEqual(
+            yield* Effect.promise(() => page.locator('[data-hmr-lines]').getAttribute('data-hmr-lines')),
+            '3',
+            'the page ran the twice-edited source: three lines',
+          )
+          assert.strictEqual(yield* taps(page), '3', 'the island kept the tap the first swap’s model allowed')
+          assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => window.__hmrMarker)), 1, 'the window kept its marker')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), 'keep this draft', 'the composer kept its draft')
+          assert.strictEqual(yield* Effect.sync(() => page.url()), url, 'the page kept its URL')
+          assert.deepStrictEqual(navigations, [], 'neither edit navigated: both were hot swaps')
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }).pipe(Effect.scoped),
       // The dev server boots, a scripted turn answers, and the edit round-trips through Vite's watcher: three real
