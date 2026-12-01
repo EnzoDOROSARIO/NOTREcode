@@ -8,7 +8,7 @@ import * as Terminal from 'effect/Terminal'
 // The store and the SQLite driver the runtime opens: this app depends on neither package, and seeding writes through the
 // real store the plugin reads, never through a fixture that answers in its place.
 import { migrate } from '../../../packages/storage/src/index.ts'
-import { node } from '../../../plugins/storage-sqlite/src/node.ts'
+import { SqlitePlatform } from '../../../plugins/storage-sqlite/src/index.ts'
 import type { Commit } from '../../../plugins/watchtower/src/contracts.ts'
 import { type Snapshot, makeStore, migrations } from '../../../plugins/watchtower/src/store.ts'
 import { runTui } from '../src/runtime.ts'
@@ -104,7 +104,7 @@ const seed = (home: string, at: number) =>
     const path = yield* Path.Path
     const file = path.join(home, 'data', 'maocode.sqlite')
     yield* fs.makeDirectory(path.join(home, 'data'), { recursive: true })
-    const sqlite = yield* Layer.build(node({ filename: file }))
+    const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: file }))
     yield* Effect.gen(function* () {
       yield* migrate({ plugin: 'watchtower', migrations })
       const store = makeStore(yield* SqlClient.SqlClient)

@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { IslandEvents } from '@maocode/web-plugin'
 import { explainError } from '@maocode/web-plugin/errors'
 import { Effect, FileSystem, Layer, Path } from 'effect'
@@ -21,7 +21,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'runs-ui.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'runs-ui.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
 

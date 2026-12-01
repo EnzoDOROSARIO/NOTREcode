@@ -4,7 +4,7 @@ import { withInvocation } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Exit, FileSystem } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { TestClock } from 'effect/testing'
 import { HttpServerResponse } from 'effect/http'
 import { artifactsGet, artifactsList, artifactsOpen, artifactsPrune, artifactsPut, artifactsRelease, artifactsRemove } from '../src/contracts.ts'
@@ -70,7 +70,7 @@ describe('artifacts store', () => {
           for (const id of [firstId, secondId])
             yield* sql`INSERT INTO artifacts (id, media_type, size, name, created_at, created_by, thread, pinned, expires_at)
                 VALUES (${id}, 'text/plain', 4, NULL, ${at}, ${JSON.stringify({ id: 'alice', kind: 'human' })}, NULL, 0, NULL)`
-        }).pipe(Effect.provide(node({ filename: dir.database }))),
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: dir.database }))),
       )
 
       const short = yield* Effect.flip(kernel.invoke(artifactsGet, { id: 'sha256' }))

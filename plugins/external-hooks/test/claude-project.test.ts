@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ToolFeedback, type ToolFeedbackNote } from '@maocode/agent-loop/seams'
 import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { externalHooksPlugin, hooksApprove, hooksHistory, hooksList } from '../src/index.ts'
@@ -48,7 +48,7 @@ const tools = definePlugin({
 const agent = agentCaller('coder', { scope: { thread: 't-1' }, correlationId: 'call-1' })
 const asAgent = withInvocation(agent)
 
-const services = Layer.mergeAll(NodeServices.layer, node({ filename: ':memory:' }))
+const services = Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' }))
 
 /** Runs one process and fails the test when it exits non-zero, so a setup failure names the command. */
 const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>

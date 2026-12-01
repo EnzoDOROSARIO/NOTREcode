@@ -3,7 +3,7 @@ import { contribute, CurrentInvocation, defineOperation, definePlugin, type Kern
 import { mcpPlugin } from '@maocode/mcp/plugin'
 import { awaitEvent, runKind, runsPlugin, WaitOutcome } from '@maocode/runs'
 import { layerEnvSecrets } from '@maocode/runtime'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { human } from '@maocode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Queue, Ref, Schema, Stream } from 'effect'
@@ -82,7 +82,7 @@ export const boot = (options: { readonly db: string; readonly calls: Ref.Ref<Rea
   Effect.flatMap(
     Layer.build(
       Layer.mergeAll(
-        node({ filename: options.db }),
+        SqlitePlatform.node({ filename: options.db }),
         NodeServices.layer,
         layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
       ),

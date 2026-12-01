@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { type MessagePart, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Logger, Path, Ref } from 'effect'
@@ -36,7 +36,7 @@ const archive = <A, E>(
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernel([threadsPlugin, sessionsPlugin({ home, batchSize: 2 })])
       return yield* use({ kernel, home, files }).pipe(withInvocation(alice))
-    }).pipe(Effect.provide(node({ filename: path.join(root, 'mao.db') })))
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'mao.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const enableAll = (kernel: KernelShape) =>

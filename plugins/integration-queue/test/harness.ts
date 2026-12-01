@@ -6,7 +6,7 @@ import { projectChecksPlugin } from '@maocode/project-checks'
 import { type CheckDefinition, checksRun } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
 import { runsWatch } from '@maocode/runs/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesSend, ThreadsStorageFailure, threadsCreate } from '@maocode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
@@ -86,7 +86,7 @@ export const boot = (
     const git = yield* executable('git')
     const { filename, declared, checksCrash, messagesFail, inbox, ...options } = input
     // Built for the whole test, not around this effect: a layer provided to `boot` closes its connection when it returns.
-    const services = yield* Layer.build(node({ filename }))
+    const services = yield* Layer.build(SqlitePlatform.node({ filename }))
     return yield* makeKernel([
       runsPlugin(),
       threadsPlugin,
@@ -185,7 +185,7 @@ export const seedEntries = (filename: string, entries: ReadonlyArray<Integration
     Effect.gen(function* () {
       const store = makeEntryStore(yield* SqlClient.SqlClient)
       yield* Effect.forEach(entries, entry => store.insert(entry), { discard: true })
-    }).pipe(Effect.provide(node({ filename }))),
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename }))),
   )
 
 /** Waits until the integration run `runId` is final: the recovery is logged inside the run, before it ends. */

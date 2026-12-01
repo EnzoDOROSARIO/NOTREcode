@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { node as nodeSqlite } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -183,7 +183,7 @@ describe('mao lkg (built bundle, real processes)', () => {
           yield* Effect.flatMap(
             Effect.service(SqlClient.SqlClient),
             sql => sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES ('threads', '9999-from-a-newer-build', 0)`,
-          ).pipe(Effect.provide(nodeSqlite({ filename: database })))
+          ).pipe(Effect.provide(SqlitePlatform.node({ filename: database })))
           const warned = yield* shim('--version')
           assert.strictEqual(warned.exitCode, 0)
           assert.include(warned.stderr, "is older than this installation's data")

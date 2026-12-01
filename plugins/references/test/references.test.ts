@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { instructionsPlugin, instructionsResolve } from '@maocode/instructions'
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { agent } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -96,7 +96,7 @@ describe('references: operations', () => {
         // Attaching twice keeps one row.
         yield* kernel.invoke(referencesAttach, { name: 'docs', threadId: 't1' })
         assert.deepStrictEqual((yield* kernel.invoke(referencesList, {}).pipe(withInvocation(inThread('t1')))).attached, ['docs'])
-      }).pipe(Effect.provide(node({ filename: paths.database })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: paths.database })))
 
       // A new kernel on the same file: the thread's instructions carry the reference, another thread's do not.
       yield* Effect.gen(function* () {
@@ -113,7 +113,7 @@ describe('references: operations', () => {
         assert.deepStrictEqual((yield* kernel.invoke(referencesList, { threadId: 't3' })).attached, [], 'removing detaches everywhere')
         const fs = yield* FileSystem.FileSystem
         assert.isTrue(yield* fs.exists(paths.docs), 'a directory reference is never deleted')
-      }).pipe(Effect.provide(node({ filename: paths.database })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: paths.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -135,7 +135,7 @@ describe('references: operations', () => {
         assert.strictEqual(noThread._tag, 'NoThread')
         for (const error of [relative, refOnDirectory, missing, unknown, noThread])
           assert.isAbove('hint' in error && typeof error.hint === 'string' ? error.hint.length : 0, 10, error._tag)
-      }).pipe(Effect.provide(node({ filename: paths.database })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: paths.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -156,7 +156,7 @@ describe('references: operations', () => {
           assert.strictEqual(failed._tag, 'CloneFailed')
           assert.deepStrictEqual(yield* kernel.invoke(referencesRemove, { name: 'upstream', confirm: true }), { removed: true })
           assert.isFalse(yield* fs.exists(`${paths.clones}/upstream`))
-        }).pipe(Effect.provide(node({ filename: paths.database })))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: paths.database })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,
   )
@@ -205,7 +205,7 @@ describe('references: operations', () => {
           assert.strictEqual(yield* fs.readFileString(path.join(clone, 'README.md')), '# docs v2\n', 'the replacement is in place')
           assert.deepStrictEqual(yield* fs.readDirectory(paths.clones), ['upstream'], 'no staging directory survives a success')
           assert.deepStrictEqual((yield* kernel.invoke(referencesList, { threadId: 't1' })).attached, ['upstream'])
-        }).pipe(Effect.provide(node({ filename: paths.database })))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: paths.database })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
   )

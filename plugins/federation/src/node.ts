@@ -1,6 +1,6 @@
 import { type ParticipantKind, type Plugin, makeKernel } from '@maocode/kernel'
 import { migrate } from '@maocode/storage'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Effect, type FileSystem, Layer, type Path, PubSub, type Scope } from 'effect'
@@ -64,7 +64,7 @@ export type InstallationServices =
  * load the installation identity, then create the kernel with `LocalInstallation` and `FederationEvents`).
  */
 export const startInstallation = Effect.fn('federation installation')(function* (options: InstallationOptions) {
-  const context = yield* Layer.build(node({ filename: options.databasePath }))
+  const context = yield* Layer.build(SqlitePlatform.node({ filename: options.databasePath }))
   const sql = Context.get(context, SqlClient.SqlClient)
 
   const program = Effect.gen(function* () {

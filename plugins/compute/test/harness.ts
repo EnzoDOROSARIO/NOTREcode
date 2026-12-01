@@ -6,7 +6,7 @@ import { type Coordinator, fleetPlugin, makeCoordinator } from '@maocode/fleet'
 import { type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -45,7 +45,9 @@ export const boot = Effect.fn('compute test boot')(function* (input: {
   /** The provider plugins; default the in-process local adapter. */
   readonly adapters?: ReadonlyArray<Plugin<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>>
 }) {
-  const services = yield* Layer.build(Layer.mergeAll(node({ filename: input.dir.db }), Workspace.layer(input.dir.workspace), ShellJobs.layer, memoryUsageStore))
+  const services = yield* Layer.build(
+    Layer.mergeAll(SqlitePlatform.node({ filename: input.dir.db }), Workspace.layer(input.dir.workspace), ShellJobs.layer, memoryUsageStore),
+  )
   const kernel: KernelShape = yield* makeKernel([
     toolsCorePlugin(),
     fleetPlugin({ coordinator: input.coordinator }),

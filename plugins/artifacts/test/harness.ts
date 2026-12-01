@@ -4,7 +4,7 @@ import { makeKernel, type Plugin } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { modelsConfig, modelsPlugin, type ModelsSettings, envSecrets } from '@maocode/models'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, FileSystem, Layer, Path, Result } from 'effect'
 import { Base64 } from 'effect/encoding'
@@ -27,7 +27,7 @@ export const scratch = Effect.gen(function* () {
 export type Scratch = Effect.Success<typeof scratch>
 
 const services = (database: string, settings: ModelsSettings) =>
-  Layer.mergeAll(NodeServices.layer, node({ filename: database }), memoryUsageStore, modelsConfig(settings), envSecrets, FetchHttpClient.layer)
+  Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: database }), memoryUsageStore, modelsConfig(settings), envSecrets, FetchHttpClient.layer)
 
 type Services = Layer.Success<ReturnType<typeof services>>
 

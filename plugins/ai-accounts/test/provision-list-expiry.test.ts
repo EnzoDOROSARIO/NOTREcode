@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { ProvisionReceipt } from '../src/provision-contracts.ts'
@@ -41,7 +41,7 @@ const provisionStore = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-provision-list-' })
-  const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'db.sqlite') })))
+  const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'db.sqlite') })))
   for (const migration of provisionMigrations) yield* migration.run.pipe(Effect.provideContext(services))
   return makeProvisionStore(Context.get(services, SqlClient.SqlClient))
 }).pipe(Effect.provide(NodeServices.layer))

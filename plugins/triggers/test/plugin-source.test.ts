@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, type KernelShape } from '@maocode/kernel'
 import { temporaryDatabase, withDatabaseFile } from '@maocode/kernel-test/database'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Layer, PubSub, Ref, Schema, Stream } from 'effect'
 import { triggersCheck, triggersCreate, triggersFire, triggersPlugin, triggersSource, triggersSources } from '../src/index.ts'
 import { as } from './harness.ts'
@@ -110,7 +110,7 @@ const plugins = (host: Host) => [triggersPlugin({ reconcileInterval: '1 day', re
 
 /** One process lifetime on `filename`, with the fixture host's outcomes. A second call is a restart. */
 const overStore = (filename: string, host: Host) =>
-  Effect.flatMap(Layer.build(Layer.mergeAll(node({ filename }), NodeServices.layer)), services =>
+  Effect.flatMap(Layer.build(Layer.mergeAll(SqlitePlatform.node({ filename }), NodeServices.layer)), services =>
     makeKernel(plugins(host)).pipe(Effect.provideContext(services)),
   )
 

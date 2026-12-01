@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Layer, Queue } from 'effect'
 import type { AssistDelivery } from '../src/contracts.ts'
 import { assistDeliver } from '../src/contracts.ts'
@@ -37,7 +37,9 @@ const exposureBase = definePlugin({
 })
 
 const kernelWith = (deliveries: Queue.Queue<AssistDelivery>) =>
-  makeKernel([exposureBase, assistInvitePlugin({ deliveries })]).pipe(Effect.provide(Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)))
+  makeKernel([exposureBase, assistInvitePlugin({ deliveries })]).pipe(
+    Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)),
+  )
 
 describe('assist.deliver: who may hand a host’s pairing to the helper', () => {
   it.effect('refuses a local caller, accepts the paired host once, and refuses a second delivery for the same invite', () =>

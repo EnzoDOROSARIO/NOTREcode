@@ -6,7 +6,7 @@ import { makeKernel } from '@maocode/kernel'
 import { mcpPlugin } from '@maocode/mcp/plugin'
 import { serveRelay } from '@maocode/relay/node'
 import { layerEnvSecrets } from '@maocode/runtime'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -375,7 +375,7 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         Effect.scoped,
         Effect.provide(
           Layer.mergeAll(
-            node({ filename: ':memory:' }),
+            SqlitePlatform.node({ filename: ':memory:' }),
             NodeServices.layer,
             layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
           ),

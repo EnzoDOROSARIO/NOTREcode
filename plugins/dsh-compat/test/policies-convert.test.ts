@@ -4,7 +4,7 @@ import { layerNode } from '@maocode/host'
 import { makeKernel } from '@maocode/kernel'
 import { policiesCheck, policiesPlugin } from '@maocode/policies'
 import { PolicyRule } from '@maocode/policies/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { dshPolicies, PolicyConversion } from '../src/contracts.ts'
 import { dshCompatPlugin } from '../src/plugin.ts'
@@ -112,7 +112,7 @@ describe('DSH policies → native policies on a real profile layer', () => {
         assert.isFalse((yield* check('shell.run', { command: 'git push origin main' })).denied)
         assert.strictEqual((yield* check('shell.run', { command: 'psql staging -c "select 1"' })).denied, false)
         assert.strictEqual((yield* check('shell.run', { command: 'psql prod -c "select 1"' })).rule, 'no prod migrations')
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

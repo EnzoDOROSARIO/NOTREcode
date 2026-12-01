@@ -7,7 +7,7 @@ import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import type { IntegrationEntry } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -122,7 +122,7 @@ describe('Landing queue panel', () => {
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-integration-queue-ui-' })
       // The real layout plugin answers `ui.contributions`: what lists the entry is the queue's own contribution.
       const kernel = yield* makeKernel([layoutPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true })]).pipe(
-        Effect.provide(node({ filename: path.join(directory, 'queue.db') })),
+        Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'queue.db') })),
       )
       const entries = yield* kernel.invoke(uiContributions, {}).pipe(withInvocation(alice))
       const panels = entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.plugin === 'integration-queue' ? [entry] : []))

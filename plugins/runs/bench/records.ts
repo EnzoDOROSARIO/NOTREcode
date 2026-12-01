@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { definePlugin, makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Console, Effect, FileSystem, Layer, Path, Schema, Stdio } from 'effect'
 import { activity, runKind, runsPlugin, runsStart, StepRecords } from '../src/index.ts'
 
@@ -58,7 +58,7 @@ const benchPlugin = definePlugin({
 
 const measure = (options: { readonly records: boolean; readonly steps: number; readonly db: string; readonly runs: number }) =>
   Effect.gen(function* () {
-    const services = yield* Layer.build(node({ filename: options.db }))
+    const services = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
     const kernel = yield* makeKernel([runsPlugin({ records: options.records }), benchPlugin]).pipe(Effect.provideContext(services))
     yield* kernel.invoke(runsStart, { kind: 'bench.steps', input: { steps: 20 } })
     const start = performance.now()

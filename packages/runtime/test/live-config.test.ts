@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin, Kernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Context, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Stream } from 'effect'
 import { ConfigStore, configResolve, LiveConfig, local, Runtime, RuntimeConfig, runtimeInfo, runtimeSettings, sqliteConfigStore } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -141,7 +141,7 @@ describe('live configuration', () => {
       const path = yield* Path.Path
       const database = path.join(dirs.home, 'config-store.sqlite')
       yield* fs.makeDirectory(dirs.home, { recursive: true })
-      const configStore = sqliteConfigStore.pipe(Layer.provide(node({ filename: database })))
+      const configStore = sqliteConfigStore.pipe(Layer.provide(SqlitePlatform.node({ filename: database })))
       // Seed through a store of its own, then boot from the same database.
       yield* Effect.scoped(
         Effect.flatMap(Layer.build(configStore), context =>

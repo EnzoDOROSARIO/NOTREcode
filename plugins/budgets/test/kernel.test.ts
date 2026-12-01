@@ -5,7 +5,7 @@ import { contribute, defineOperation, definePlugin, makeApprovalIssuer, makeKern
 import { agent } from '@maocode/kernel-test/invocation'
 import { envSecrets } from '@maocode/models'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Budget, budgetsList, budgetsPlugin, budgetsRemove, budgetsSet, budgetsStatus } from '../src/index.ts'
 import { BudgetWindows } from '../src/windows.ts'
@@ -39,7 +39,9 @@ const kernelWith = (budgets: ReadonlyArray<Budget>, options: { readonly approval
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-unit-' })
-    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'budgets.db') }), envSecrets, memoryUsageStore))
+    const services = yield* Layer.build(
+      Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'budgets.db') }), envSecrets, memoryUsageStore),
+    )
     return yield* makeKernel(
       [
         aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles'), cli: missingCli }),

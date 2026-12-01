@@ -5,7 +5,7 @@ import { contribute, defineOperation, definePlugin, makeKernel, withInvocation }
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { operations as policiesOperations, policiesCheck, policiesPlugin } from '@maocode/policies'
 import { operations as referencesOperations, referencesPlugin } from '@maocode/references'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { DshNaming } from '../src/naming.ts'
 
@@ -84,7 +84,7 @@ describe('native DSH ports beside their dsh-compat imports', () => {
         const denied = yield* Effect.flip(kernel.invoke(compatList, {}).pipe(withInvocation(agent)))
         assert.strictEqual(denied._tag, 'OperationDenied')
         assert.deepInclude(yield* kernel.invoke(policiesCheck, { tool: 'dsh-policies_policiesList' }), { denied: true, rule: 'no imported policy tools' })
-      }).pipe(Effect.provide(node({ filename: path.join(root, 'ports.db') })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'ports.db') })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

@@ -2,7 +2,7 @@ import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
 import { healthList, healthPlugin, memoryUsageStore, usagePlugin } from '../src/index.ts'
@@ -56,13 +56,13 @@ describe('a dead OTLP collector', () => {
             { discard: true },
           )
         }),
-      ).pipe(Effect.provide(Layer.mergeAll(node({ filename }), memoryUsageStore)))
+      ).pipe(Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename }), memoryUsageStore)))
 
       // The next boot on the same home: the failed final flush is a row, not a log line.
       const listed = yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([healthPlugin({})])
         return yield* kernel.invoke(healthList, {})
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       const otlp = listed.entries.find(entry => entry.source === 'tracing.otlp')
       assert.isDefined(otlp, 'the next boot reads the export failure the closed one recorded')
       assert.include(otlp?.problem ?? '', 'spans could not be posted to the OpenTelemetry collector')

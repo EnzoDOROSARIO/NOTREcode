@@ -13,7 +13,7 @@ import { PairingLinks, pairDevice } from '@maocode/relay/client'
 import { makeRelayPortals, RelayPortals } from '@maocode/relay/config'
 import { devicesPair, relayServe } from '@maocode/relay/contracts'
 import { serveRelay } from '@maocode/relay/node'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { makeNodeHttpServer } from '@maocode/transport'
@@ -36,7 +36,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'portal-lan.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'portal-lan.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
 

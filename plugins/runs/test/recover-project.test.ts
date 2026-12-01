@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, type KernelShape, type Plugin, makeKernel, withInvocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { human } from '@maocode/kernel-test/invocation'
@@ -17,7 +17,7 @@ const inProject = (project: string) => withInvocation(human('local', { scope: { 
 /** One runtime lifetime: its own kernel and SQLite connection on the shared journal, like a project runtime in the daemon. */
 const runtime = (options: { readonly db: string; readonly plugins?: ReadonlyArray<Plugin<Services>> }) =>
   Effect.gen(function* () {
-    const context = yield* Layer.build(node({ filename: options.db }))
+    const context = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
     const plugins = [runsPlugin(), linesPlugin(), threadsPlugin, ...(options.plugins ?? [])]
     return yield* makeKernel(plugins).pipe(Effect.provideContext(context))
   })

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { layerFederatedInstallation } from '@maocode/federation/node'
 import { type Exposure, toolsExposed } from '@maocode/mcp/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { teamPlugin } from '@maocode/team'
 import { Effect, FileSystem, Layer, type Scope } from 'effect'
 import { adminOperations } from '../src/index.ts'
@@ -28,7 +28,7 @@ const teamIngredients = Effect.gen(function* () {
   const contributions = yield* Effect.gen(function* () {
     const services = yield* Layer.build(layerFederatedInstallation({ url: 'http://127.0.0.1:1' }))
     return yield* Effect.provideContext(teamPlugin.setup, services)
-  }).pipe(Effect.provide(node({ filename: `${directory}/team.sqlite` })))
+  }).pipe(Effect.provide(SqlitePlatform.node({ filename: `${directory}/team.sqlite` })))
   // `whenLoaded` expands one contribution into an each-contribution for the operation it names; both shapes carry a spec.
   const specs = contributions.flatMap(entry => {
     const spec =

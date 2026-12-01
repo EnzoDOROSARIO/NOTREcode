@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { computePlugin, computeProviders, computeProvision } from '@maocode/compute'
 import { makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { microvmComputePlugin, type MicrovmComputeOptions, type MicrovmHost, MicrovmScripts, microvmProbe } from '../src/index.ts'
 
@@ -351,7 +351,7 @@ describe('microvm unconfigured', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-compute-microvm-' })
-      const services = yield* Layer.build(node({ filename: path.join(dir, 'db.sqlite') }))
+      const services = yield* Layer.build(SqlitePlatform.node({ filename: path.join(dir, 'db.sqlite') }))
       const kernel = yield* makeKernel([computePlugin(), microvmComputePlugin({ hosts: [{ name: 'box', target: 'me@box' }] })]).pipe(
         Effect.provideContext(services),
       )

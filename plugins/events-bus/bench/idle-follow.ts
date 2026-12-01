@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { SqlClient, Statement } from 'effect/sql'
 import { type BusTransport, type EventBusShape, EventBuses, EventTopic, sqliteTransport } from '../src/index.ts'
@@ -174,7 +174,7 @@ export class BusWatch {
    */
   static open = (filename: string, options: SqliteTransportOptions = {}, counters: SqlCounters = BusWatch.emptyCounters()) =>
     Effect.gen(function* () {
-      const context = yield* Layer.build(node({ filename }))
+      const context = yield* Layer.build(SqlitePlatform.node({ filename }))
       const sql = yield* Effect.service(SqlClient.SqlClient).pipe(Effect.provideContext(context))
       const transport = yield* sqliteTransport(options).pipe(Effect.provideContext(context))
       const watch = BusWatch.of(transport, counters)

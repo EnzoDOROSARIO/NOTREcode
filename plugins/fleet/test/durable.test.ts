@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
 import { runsGet, runsList, runsRecover } from '@maocode/runs/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, Fiber, FileSystem, Layer, Path, Schedule, Schema } from 'effect'
 import { TestsRunOutput, testsRun } from '../src/contracts.ts'
@@ -22,7 +22,7 @@ const lifetime = Effect.fn('fleet durable lifetime')(function* (input: {
   readonly prefix: string
 }) {
   const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
-  const services = yield* Layer.build(Layer.mergeAll(node({ filename: input.db }), Workspace.layer(input.root), ShellJobs.layer))
+  const services = yield* Layer.build(Layer.mergeAll(SqlitePlatform.node({ filename: input.db }), Workspace.layer(input.root), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator }), runsPlugin({ lease: 2_000, heartbeat: 500 })]).pipe(
     Effect.provideContext(services),
   )

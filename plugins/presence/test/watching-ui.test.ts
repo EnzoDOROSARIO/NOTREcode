@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { makePresencePlugin, presenceList } from '@maocode/presence'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Queue, type Schema } from 'effect'
 import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
 import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
@@ -21,7 +21,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence-ui.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence-ui.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
 

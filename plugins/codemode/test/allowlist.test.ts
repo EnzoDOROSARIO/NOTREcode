@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentsGet, agentTools } from '@maocode/agent-loop/contracts'
 import { contribute, definePlugin, Kernel, layer, withInvocation } from '@maocode/kernel'
 import { agent } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Layer } from 'effect'
 import { codeApi } from '../src/contracts.ts'
 import { approvals, codemode, fixtures, makeLedger } from './harness.ts'
@@ -40,7 +40,7 @@ describe('code mode allowlist for an agent that defers tools', () => {
     Effect.gen(function* () {
       const ledger = yield* makeLedger
       const kernelLayer = layer([codemode(), fixtures(ledger), agentToolset], { approvalIssuer: approvals, approvalIssuers: ['codemode'] }).pipe(
-        Layer.provide(Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)),
+        Layer.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)),
         Layer.orDie,
       )
       const [declared, requested] = yield* Effect.flatMap(Effect.service(Kernel), kernel =>

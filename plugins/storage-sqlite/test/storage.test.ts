@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { migrate, transaction } from '@maocode/storage'
-import { node } from '../src/node.ts'
+import { SqlitePlatform } from '../src/index.ts'
 import type { SqliteSynchronous } from '@maocode/storage/settings'
 
 /** A fresh database file per test. */
@@ -13,7 +13,7 @@ const databaseWith = (synchronous?: SqliteSynchronous) =>
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const directory = yield* fs.makeTempDirectoryScoped()
-      return node({ filename: path.join(directory, 'test.db'), synchronous })
+      return SqlitePlatform.node({ filename: path.join(directory, 'test.db'), synchronous })
     }),
   ).pipe(Layer.provide(NodeServices.layer))
 

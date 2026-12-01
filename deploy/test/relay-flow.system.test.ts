@@ -4,7 +4,7 @@ import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/
 import { RelayCloseCodes, relayCryptoLayer, relayPlugin } from '@maocode/relay'
 import { pairDevice, PairingLinks, RelaySocket } from '@maocode/relay/client'
 import { devicesPair, relayServe } from '@maocode/relay/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { connect, type StreamLag } from '@maocode/transport/client'
 import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
@@ -82,7 +82,7 @@ describe('Cloudflare relay flow control: a slow consumer through the Durable Obj
         Effect.gen(function* () {
           const { relay, persist, path } = yield* bootRelay
           const flow = yield* makeFlow
-          const sqlite = yield* Layer.build(node({ filename: path.join(persist, 'installation.sqlite') }))
+          const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: path.join(persist, 'installation.sqlite') }))
           const kernel = yield* makeKernel([
             flow.plugin,
             relayPlugin({
@@ -153,7 +153,7 @@ describe('Cloudflare relay flow control: a slow consumer through the Durable Obj
       () =>
         Effect.gen(function* () {
           const { relay, persist, path } = yield* bootRelay
-          const sqlite = yield* Layer.build(node({ filename: path.join(persist, 'installation.sqlite') }))
+          const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: path.join(persist, 'installation.sqlite') }))
           // No `relay.serve`: the installation is away, so what a device sends waits in the relay's per-client backlog.
           const kernel = yield* makeKernel([relayPlugin({ url: relay, appUrl: 'https://app.maocode.test/' })]).pipe(Effect.provide(sqlite))
           const paired = yield* kernel.invoke(devicesPair, {})

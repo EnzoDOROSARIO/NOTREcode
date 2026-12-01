@@ -11,7 +11,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { makeNodeHttpServer } from '@maocode/transport'
@@ -121,7 +121,7 @@ const scenario = (
             { approvalIssuer },
           )
           yield* body(kernel, script)
-        }).pipe(Effect.provide(node({ filename: path.join(directory, 'publish.db') })))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'publish.db') })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000, // a real child process is spawned and the operating system is asked about it
   )

@@ -4,7 +4,7 @@ import { UiSchema } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import { draftsPlugin } from '@maocode/drafts'
 import { CurrentInvocation, makeKernel, withInvocation, type Invocation, type KernelShape } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { foldCursors, shouldShare, type SharedPresence } from '../src/web/views/composer-cursors.ts'
 import { createCursorOverlay } from '../src/web/views/cursor-overlay.ts'
@@ -22,7 +22,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'composer.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'composer.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
 

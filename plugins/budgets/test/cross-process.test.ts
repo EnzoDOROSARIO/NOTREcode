@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin, usageRecord } from '@maocode/observability'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { type Budget, budgetsPlugin, budgetsStatus } from '../src/index.ts'
 
@@ -30,7 +30,7 @@ const oneCall = { provider: 'scripted', model: 'scripted/default', inputTokens: 
  */
 const kernelOn = (filename: string, budgets: ReadonlyArray<Budget>) =>
   Effect.gen(function* () {
-    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename }), memoryUsageStore))
+    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename }), memoryUsageStore))
     return yield* makeKernel([usagePlugin, echoPlugin, budgetsPlugin({ operations: ['echo.run'], budgets })]).pipe(Effect.provideContext(services))
   }).pipe(Effect.provide(NodeServices.layer))
 

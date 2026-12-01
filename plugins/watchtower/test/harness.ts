@@ -1,4 +1,4 @@
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -9,7 +9,7 @@ export const temporaryDirectory = Effect.gen(function* () {
 })
 
 /** A fresh SQLite file for the whole test: kernels built in the test share it, and it closes with the test. */
-export const database = Layer.unwrap(Effect.map(temporaryDirectory, directory => node({ filename: `${directory}/watchtower.db` })))
+export const database = Layer.unwrap(Effect.map(temporaryDirectory, directory => SqlitePlatform.node({ filename: `${directory}/watchtower.db` })))
 
 /** Copies a fixture project into `target`, so a test can edit it between scans. */
 export const copyFixture = (name: string, target: string) =>

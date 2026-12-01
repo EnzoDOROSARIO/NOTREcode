@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { awaitApproval, runKind, runsPlugin, runsStart } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { human } from '@maocode/kernel-test/invocation'
 import { Effect, Layer, Schema } from 'effect'
 import { blockingReason } from '../src/shared-server/projects.ts'
@@ -32,7 +32,7 @@ describe('shared server idle unload', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const context = yield* Layer.build(node({ filename: dirs.file('runs.sqlite') }))
+        const context = yield* Layer.build(SqlitePlatform.node({ filename: dirs.file('runs.sqlite') }))
         // One project runtime's kernel, reading the home journal every project runtime shares.
         const kernel = yield* makeKernel([runsPlugin(), approvalKind]).pipe(Effect.provideContext(context))
         const parked = yield* kernel.invoke(runsStart, { kind: 'test.approval', input: {} }).pipe(inProject('/pb'))

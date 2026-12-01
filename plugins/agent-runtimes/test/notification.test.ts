@@ -13,7 +13,7 @@ import {
   type RouteRequest,
 } from '@maocode/notification-routing/contracts'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
@@ -36,7 +36,7 @@ const temporary = <A, E>(body: (kernel: KernelShape) => Effect.Effect<A, E>) =>
         notificationRoutingPlugin({ channels: ['in-app', 'desktop'] }),
       ])
       return yield* body(kernel)
-    }).pipe(Effect.provide(node({ filename })))
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const rowsFor = (kernel: KernelShape, who: Invocation) => kernel.invoke(inboxList, { status: 'all' }).pipe(withInvocation(who))

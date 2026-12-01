@@ -18,7 +18,7 @@ import { definePlugin, makeKernel } from '../../packages/kernel/src/index.ts'
 import { makePluginHost } from '../../packages/plugin-host/src/index.ts'
 import { layerEnvSecrets } from '../../packages/runtime-contracts/src/secrets.ts'
 import { localConnection } from '../../packages/sdk/src/index.ts'
-import { node } from '../../plugins/storage-sqlite/src/node.ts'
+import { SqlitePlatform } from '../../plugins/storage-sqlite/src/index.ts'
 import { mcpPlugin, mcpRegistrations } from '../../plugins/mcp/src/index.ts'
 import { Clock, ConfigProvider, Console, Effect, FileSystem, Layer, Option, Path, PubSub, Queue } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -81,7 +81,7 @@ export default definePlugin({
 
 /** What the MCP plugin's own setup needs: in-memory SQLite, the Node process spawner, and env secrets. */
 const mcpServices = Layer.mergeAll(
-  node({ filename: ':memory:' }),
+  SqlitePlatform.node({ filename: ':memory:' }),
   NodeServices.layer,
   layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
 )

@@ -5,7 +5,7 @@ import { relayCryptoLayer, relayPlugin } from '@maocode/relay'
 import { connect } from '@maocode/transport/client'
 import { pairDevice, PairingLinks, RelaySocket } from '@maocode/relay/client'
 import { devicesPair, relayServe } from '@maocode/relay/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
@@ -40,7 +40,7 @@ describe('Cloudflare relay: RelayRoom Durable Object in workerd', () => {
           )
           const relay = (yield* Effect.promise(() => worker.url)).origin.replace(/^http/, 'ws')
 
-          const sqlite = yield* Layer.build(node({ filename: path.join(persist, 'installation.sqlite') }))
+          const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: path.join(persist, 'installation.sqlite') }))
           const kernel = yield* makeKernel([
             threadsPlugin,
             relayPlugin({

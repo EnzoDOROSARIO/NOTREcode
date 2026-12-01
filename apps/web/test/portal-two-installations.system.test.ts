@@ -9,7 +9,7 @@ import { relayPlugin } from '@maocode/relay'
 import { makeRelayPortals, RelayPortals, type RelayPortalsShape } from '@maocode/relay/config'
 import { devicesPair, relayPair, relayServe, relayStatus } from '@maocode/relay/contracts'
 import { serveRelay } from '@maocode/relay/node'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { makeNodeHttpServer } from '@maocode/transport'
@@ -111,7 +111,7 @@ const install = (options: {
   readonly registry?: RelayPortalsShape | undefined
 }) =>
   Effect.gen(function* () {
-    const database = yield* Layer.build(node({ filename: options.filename }))
+    const database = yield* Layer.build(SqlitePlatform.node({ filename: options.filename }))
     const context = options.registry === undefined ? database : Context.add(database, RelayPortals, options.registry)
     const kernel = yield* makeKernel(options.plugins).pipe(Effect.provide(context))
     return { kernel, context } satisfies Installation

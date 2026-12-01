@@ -18,7 +18,7 @@ import { fleetPlugin, fleetRun, fleetWorkers, makeCoordinator, runWorker } from 
 import { makeKernel } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin, usageReport } from '@maocode/observability'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Path, Redacted, type Scope } from 'effect'
 import { hetznerComputePlugin, type HetznerPluginOptions } from '../src/index.ts'
@@ -75,7 +75,7 @@ const setup = Effect.fn('hetzner test setup')(function* (options: Omit<HetznerPl
     })
   const stub = yield* hetznerStub({ bootPolls: options.bootPolls ?? 2, onCreate: boot })
   const services = yield* Layer.build(
-    Layer.mergeAll(node({ filename: path.join(root, 'compute.sqlite') }), Workspace.layer(workspace), ShellJobs.layer, memoryUsageStore),
+    Layer.mergeAll(SqlitePlatform.node({ filename: path.join(root, 'compute.sqlite') }), Workspace.layer(workspace), ShellJobs.layer, memoryUsageStore),
   )
   const kernel = yield* makeKernel([
     toolsCorePlugin(),

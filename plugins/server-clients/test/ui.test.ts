@@ -4,7 +4,7 @@ import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { makeKernel } from '@maocode/kernel'
 import { makeServerClientsPlugin } from '@maocode/server-clients'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Layer } from 'effect'
 
 /**
@@ -12,7 +12,7 @@ import { Effect, Layer } from 'effect'
  * panel, both Effect UI modules (drawn against the real plugin in `clients-ui.test.ts`).
  */
 
-const database = Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)
+const database = Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)
 
 describe('server clients web surface', () => {
   it.live('contributes the chip to statusbar.items and a Clients panel kind that can repeat', () =>

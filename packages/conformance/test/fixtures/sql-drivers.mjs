@@ -5,7 +5,7 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { AdapterReport, sqlStorageConformance } from '@maocode/conformance/adapters'
-import { bun } from '@maocode/storage-sqlite/bun'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Console, Context, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
@@ -16,7 +16,7 @@ import { SqlClient } from 'effect/sql'
 const freshDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const client = bun({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'conformance-bun-' }), 'db.sqlite') })
+  const client = SqlitePlatform.bun({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'conformance-bun-' }), 'db.sqlite') })
   return yield* Effect.map(Layer.build(client), context => Context.get(context, SqlClient.SqlClient))
 })
 

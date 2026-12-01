@@ -14,7 +14,7 @@
  * - `formatFailure({ schedule, outcome, violations })` is the message every assertion uses.
  */
 import { definePlugin, Kernel, type KernelShape, makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule as EffectSchedule, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
@@ -229,7 +229,7 @@ interface Reader {
 }
 
 const makeReader = (db: string): Effect.Effect<Reader, never, Scope.Scope> =>
-  Effect.map(Effect.orDie(Layer.build(node({ filename: db }))), (services: Context.Context<SqlClient.SqlClient>) => ({
+  Effect.map(Effect.orDie(Layer.build(SqlitePlatform.node({ filename: db }))), (services: Context.Context<SqlClient.SqlClient>) => ({
     run: Effect.provideContext(
       query(sql => Effect.map(selectRun(sql), rows => Option.fromUndefinedOr(rows[0]))),
       services,
@@ -336,7 +336,7 @@ const invokeStep = (kernel: KernelShape, step: DriveStep): Effect.Effect<unknown
 const steal = (session: Session) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const services = yield* Layer.build(node({ filename: session.run.db }))
+      const services = yield* Layer.build(SqlitePlatform.node({ filename: session.run.db }))
       const second = yield* makeKernel([runsOptions(), harnessPlugin(session.run.ledger)]).pipe(Effect.provideContext(services))
       recordExit(yield* Effect.exit(second.invoke(runsResume, { runId: RUN_ID })), session.run.errors)
       yield* settle
@@ -471,7 +471,7 @@ const lifetime = (run: FaultRun, index: number, startAt: number) =>
       // it; `armed` stays false until the boot is over (migrations write `_migrations`, trap 1).
       withSqlFaults(faults)(
         Effect.gen(function* () {
-          const services = yield* Layer.build(node({ filename: run.db }))
+          const services = yield* Layer.build(SqlitePlatform.node({ filename: run.db }))
           const kernel = yield* makeKernel([runsOptions(), harnessPlugin(run.ledger)]).pipe(Effect.provideContext(services))
           const session: Session = { run, kernel, faults, reader: yield* makeReader(run.db), lifetime: index }
           faults.armed = true
@@ -488,7 +488,7 @@ const lifetime = (run: FaultRun, index: number, startAt: number) =>
 const readOutcome = (run: FaultRun) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const services = yield* Layer.build(node({ filename: run.db }))
+      const services = yield* Layer.build(SqlitePlatform.node({ filename: run.db }))
       const read = <A, E>(effect: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>) => Effect.provideContext(query(effect), services)
       const [row, waits, wake, unconsumed, committed] = yield* Effect.all(
         [

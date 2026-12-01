@@ -3,7 +3,7 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, type KernelShape, makeKernel, OperationDenied, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Authenticate, type RunningServer, serve, Unauthenticated } from '@maocode/transport'
 import { connect } from '@maocode/transport/client'
 import { Deferred, Effect, Exit, FileSystem, Layer, Option, Path, Scope, Stream } from 'effect'
@@ -84,7 +84,7 @@ const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void,
         const unknownCeiling = yield* WebSessions.fromSql({ sql, ceilingOf: () => undefined })
         const plain = yield* WebSessions.fromSql({ sql })
         yield* body({ kernel, sql, capped, unknownCeiling, plain })
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -328,7 +328,7 @@ const servedScenario = (title: string, body: (harness: ServedHarness) => Effect.
             Effect.provide(authenticate),
           )
           yield* body({ kernel, server })
-        }).pipe(Effect.provide(node({ filename })))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer))),
     // A real loopback server, three plugin migrations and a WebSocket client.
     10_000,

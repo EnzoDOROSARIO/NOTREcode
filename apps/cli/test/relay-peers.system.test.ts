@@ -4,7 +4,7 @@ import { makeKernel } from '@maocode/kernel'
 import { relayPlugin } from '@maocode/relay'
 import { relayServe } from '@maocode/relay/contracts'
 import { serveRelay } from '@maocode/relay/node'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
 
@@ -32,7 +32,7 @@ describe('mao devices pair --peer, mao relay pair', () => {
         assert.isTrue((yield* mao('B', ['config', 'set', 'relay.url', relay.wsUrl])).success)
 
         // What `mao serve` does on B: hold the relay connection on B's database.
-        const sqlite = yield* Layer.build(node({ filename: path.join(b.home, 'data', 'maocode.sqlite') }))
+        const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: path.join(b.home, 'data', 'maocode.sqlite') }))
         const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl })]).pipe(Effect.provide(sqlite))
         const connected = yield* Deferred.make<void>()
         yield* kernel.stream(relayServe, {}).pipe(

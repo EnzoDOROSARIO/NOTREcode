@@ -2,7 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { claimProcessName, Host, titleProcess } from '@maocode/host'
 import { migrate } from '@maocode/storage'
-import { platformSqlite } from '@maocode/storage-sqlite/platform'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -505,7 +505,7 @@ const program = Effect.gen(function* () {
   const ownership = yield* claimLock(fs, paths, control)
   if (ownership === 'busy') return
   yield* Effect.addFinalizer(() => releaseLock(fs, paths, control))
-  const sqlite = yield* Layer.build(platformSqlite({ filename: paths.database }))
+  const sqlite = yield* Layer.build(SqlitePlatform.open({ filename: paths.database }))
   const registry = makeRegistry(Context.get(sqlite, SqlClient.SqlClient))
   return yield* supervisorProgram(paths, registry, control).pipe(Effect.provide(base), Effect.provide(sqlite))
 })

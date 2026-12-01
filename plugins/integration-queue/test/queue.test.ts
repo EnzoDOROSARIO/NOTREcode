@@ -4,7 +4,7 @@ import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import { integrationsCancel, integrationsEnqueue, integrationsList, integrationsWatch } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -27,7 +27,7 @@ const withQueue = <A, E>(body: (context: { readonly kernel: KernelShape }) => Ef
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-integration-queue-' })
     const kernel = yield* makeKernel([exposureBase, layoutPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true })]).pipe(
-      Effect.provide(node({ filename: path.join(directory, 'integrations.db') })),
+      Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })),
     )
     return yield* body({ kernel })
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

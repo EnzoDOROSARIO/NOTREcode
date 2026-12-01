@@ -16,7 +16,7 @@ import {
   processesStart,
 } from '@maocode/processes/contracts'
 import { processesPlugin } from '@maocode/processes'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { makeNodeHttpServer } from '@maocode/transport'
@@ -226,7 +226,7 @@ const scenario = (
           ])
           yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(alice))
           yield* Effect.ensuring(body({ kernel, home, command: app.command }), kernel.invoke(processesShutdown, { confirm: true }).pipe(Effect.ignore))
-        }).pipe(Effect.provide(node({ filename })))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici, Socket.layerWebSocketConstructorGlobal))),
     60_000, // a real supervisor, two real child servers, two real listeners and real fetch calls on a loaded machine
   )

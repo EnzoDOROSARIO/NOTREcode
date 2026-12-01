@@ -3,7 +3,7 @@ import { agentLoopPlugin, type AgentLoopSettings } from '@maocode/agent-loop'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, layer, makeApprovalIssuer, type Plugin, Verdict } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { builtin, builtinPlugins, local, type Runtime } from '@maocode/runtime'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import type { Kernel } from '@maocode/kernel'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
@@ -122,7 +122,7 @@ export const approvals = makeApprovalIssuer()
 
 export const kernelLayer = (options: { readonly ledger: Ledger; readonly settings?: CodemodeSettings }) =>
   layer([codemode(options.settings), fixtures(options.ledger)], { approvalIssuer: approvals, approvalIssuers: ['codemode'] }).pipe(
-    Layer.provide(Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)),
+    Layer.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)),
     Layer.orDie,
   )
 

@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 // The Schema JIT the shipped CLI enables first thing (`apps/cli/src/start.ts`), so the encode and decode layers measured
 // here are the ones `mao` and `mao serve` pay. Without it the same decode costs 21 µs more per event on this machine.
 import 'effect/schema/SchemaJITCompiler/enable'
@@ -99,7 +99,7 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-events-bus-breakdown-' })
-  yield* run.pipe(Effect.provide(node({ filename: path.join(directory, 'bus.db') })))
+  yield* run.pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'bus.db') })))
 })
 
 await Effect.runPromise(Effect.scoped(program).pipe(Effect.provide(NodeServices.layer)))

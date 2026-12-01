@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { makeServerClientsPlugin, ServerConnections } from '@maocode/server-clients'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { makeConnectionRegistry } from '@maocode/transport'
 import { Deferred, Duration, Effect, Layer, Option, Schedule, Schema } from 'effect'
 import { appeared } from '../../../apps/web/test/fixtures/appeared.ts'
@@ -18,7 +18,7 @@ import { pluginSlots } from '../../../apps/web/test/fixtures/plugin-slots.ts'
 
 const alice = human('alice')
 
-const database = Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)
+const database = Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)
 
 type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
 type Kernel = Effect.Success<ReturnType<typeof makeKernel>>

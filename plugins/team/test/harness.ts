@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { KeyIdentities, LocalInstallation } from '@maocode/federation'
 import { type Invocation, makeKernel, type Plugin } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
@@ -37,7 +37,13 @@ const temporaryDirectory = Effect.gen(function* () {
 /** Everything the kernel and the plugins need, provided once per test. */
 export const services = Layer.unwrap(
   Effect.map(temporaryDirectory, directory =>
-    Layer.mergeAll(NodeServices.layer, node({ filename: `${directory}/team.sqlite` }), Workspace.layer(installationRoot), ShellJobs.layer, cryptoLayer),
+    Layer.mergeAll(
+      NodeServices.layer,
+      SqlitePlatform.node({ filename: `${directory}/team.sqlite` }),
+      Workspace.layer(installationRoot),
+      ShellJobs.layer,
+      cryptoLayer,
+    ),
   ),
 )
 

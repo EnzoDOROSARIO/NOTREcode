@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { type EventBusShape, EventBuses, EventTopic, sqliteTransport } from '../src/index.ts'
 
@@ -40,7 +40,7 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-events-bus-bench-' }), 'bus.db')
   const sqliteBus = Effect.gen(function* () {
-    const transport = yield* sqliteTransport({ pollIntervalMs: 5 }).pipe(Effect.provide(yield* Layer.build(node({ filename }))))
+    const transport = yield* sqliteTransport({ pollIntervalMs: 5 }).pipe(Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename }))))
     return yield* EventBuses.overTransport({ transport })
   })
   const inProcess = yield* EventBuses.inProcess()

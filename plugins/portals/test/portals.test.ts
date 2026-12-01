@@ -13,7 +13,7 @@ import {
 import { human } from '@maocode/kernel-test/invocation'
 import { makeMembersPlugin } from '@maocode/members'
 import { orgsCreate, threadsShare } from '@maocode/members/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { makeNodeHttpServer } from '@maocode/transport'
@@ -109,7 +109,7 @@ const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<vo
             : [threadsPlugin, portalsPlugin({ owner: alice.participant, ...options.portals })]
         const kernel = yield* makeKernel(plugins, options.issuer === undefined ? {} : { approvalIssuer: options.issuer })
         yield* body(kernel)
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

@@ -7,7 +7,7 @@ import { human } from '@maocode/kernel-test/invocation'
 import { mcpPlugin } from '@maocode/mcp'
 import { policiesPlugin } from '@maocode/policies'
 import { loadConfig, makeProjectTrust, RuntimeConfig, TrustStore, layerEnvSecrets } from '@maocode/runtime'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -318,7 +318,7 @@ const withKernel = <A, E>(
       const config = yield* loadConfig({ project: null })
       const trust = yield* makeProjectTrust({ home, policy: { default: 'ask', reaskOnChange: true } }).pipe(Effect.provide(Digest.layerWebCrypto))
       const services = Layer.mergeAll(
-        node({ filename: path.join(root, 'mao.db') }),
+        SqlitePlatform.node({ filename: path.join(root, 'mao.db') }),
         NodeServices.layer,
         layerEnvSecrets(),
         Layer.succeed(RuntimeConfig, config),

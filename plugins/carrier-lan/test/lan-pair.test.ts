@@ -11,7 +11,7 @@ import { openChannel, type HeadStarts } from '@maocode/relay/client'
 import { makeRelayPortals, RelayPortals } from '@maocode/relay/config'
 import { relayServe, relayStatus } from '@maocode/relay/contracts'
 import { serveRelay } from '@maocode/relay/node'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Stream } from 'effect'
 import { Socket } from 'effect/socket'
@@ -33,7 +33,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'lan.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'lan.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
 

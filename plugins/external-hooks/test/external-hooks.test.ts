@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { compositionsPlugin, operationsConfigure } from '@maocode/compositions'
 import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { agentStopCheck, ToolFeedback, type ToolFeedbackNote } from '@maocode/agent-loop/seams'
 import { Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import { commandHookBlock, externalHooksPlugin, type ExternalHooksSettings, hooksApprove, hooksHistory, hooksList } from '../src/index.ts'
@@ -93,7 +93,7 @@ const setup = (
 
 const sh = (project: string, script: string) => `/bin/sh ${project}/${script}`
 
-const services = Layer.mergeAll(NodeServices.layer, node({ filename: ':memory:' }))
+const services = Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' }))
 
 // Each test spawns a few real /bin/sh hook processes (tens of milliseconds each on a loaded machine).
 const spawning = 15_000

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { devicesList, devicesPair, devicesSelf, relayServe } from '@maocode/relay/contracts'
 import { migrate } from '@maocode/storage'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { connect } from '@maocode/transport/client'
 import { human } from '@maocode/kernel-test/invocation'
 import { Clock, Deferred, Duration, Effect, Layer, Option, Stream } from 'effect'
@@ -17,7 +17,7 @@ import { PairOptions } from '../src/pair-options.ts'
 import { relayPlugin } from '../src/plugin.ts'
 import { deviceRefusal, makeDeviceStore, migrations } from '../src/store.ts'
 
-const database = node({ filename: ':memory:' })
+const database = SqlitePlatform.node({ filename: ':memory:' })
 
 const deviceDid = 'did:key:z6MkdeviceForExpiryTests'
 

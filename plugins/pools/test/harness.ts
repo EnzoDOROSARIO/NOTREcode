@@ -2,7 +2,7 @@ import { contribute, definePlugin, type Invocation, type Kernel, makeKernel, typ
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { envSecrets, modelsPlugin, type Secrets, scriptedModels } from '@maocode/models'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import type * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { ShellJobs, Workspace } from '@maocode/tools-core'
@@ -52,7 +52,13 @@ export const localInstallation = (
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-pools-' })
     const services = yield* Layer.build(
-      Layer.mergeAll(node({ filename: path.join(directory, 'pools.sqlite') }), envSecrets, Workspace.layer(directory), ShellJobs.layer, NodeCrypto.layerDigest),
+      Layer.mergeAll(
+        SqlitePlatform.node({ filename: path.join(directory, 'pools.sqlite') }),
+        envSecrets,
+        Workspace.layer(directory),
+        ShellJobs.layer,
+        NodeCrypto.layerDigest,
+      ),
     )
     return yield* makeKernel([exposureBase, memoryUsage, modelsPlugin(), scripted('local'), poolsPlugin(), ...(input.plugins ?? [])]).pipe(
       Effect.provideContext(services),

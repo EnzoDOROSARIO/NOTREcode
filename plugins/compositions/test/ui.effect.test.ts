@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, defineOperation, definePlugin, makeKernel, Verdict } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Schema } from 'effect'
 import type { Proposal } from '../src/contracts.ts'
 import { compositionsPlugin } from '../src/index.ts'
@@ -36,7 +36,7 @@ const greeter = definePlugin({
   ]),
 })
 
-const services = Layer.mergeAll(NodeServices.layer, node({ filename: ':memory:' }))
+const services = Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' }))
 
 const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

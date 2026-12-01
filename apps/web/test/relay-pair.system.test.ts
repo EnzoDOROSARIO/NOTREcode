@@ -7,7 +7,7 @@ import { runsPlugin } from '@maocode/runs'
 import { devicesList, devicesPair, relayServe } from '@maocode/relay/contracts'
 import { serveRelay } from '@maocode/relay/node'
 import { exposureOf } from '@maocode/runtime'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { human } from '@maocode/kernel-test/invocation'
@@ -24,7 +24,9 @@ const installationBehindRelay = Effect.gen(function* () {
   const relay = yield* serveRelay({})
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const sqlite = yield* Layer.build(node({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-relay-' }), 'installation.sqlite') }))
+  const sqlite = yield* Layer.build(
+    SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-relay-' }), 'installation.sqlite') }),
+  )
   const kernel = yield* makeKernel([
     threadsPlugin,
     runsPlugin(),

@@ -5,7 +5,7 @@ import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
@@ -158,7 +158,7 @@ const withChecks = <A, E, const P extends ReadonlyArray<Plugin<any>> = readonly 
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernel([exposureBase, layoutPlugin(), workspace(root, revision), projectChecksPlugin(options), ...extra])
       return yield* body({ kernel, root, revision })
-    }).pipe(Effect.provide(node({ filename: path.join(root, 'checks.db') })))
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'checks.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('test report (adapted from @dshfiles/test-runs)', () => {

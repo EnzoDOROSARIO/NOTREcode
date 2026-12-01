@@ -5,7 +5,7 @@ import { type DeviceCredentials, PairingLinks, pairDevice, RelaySocket, relayCry
 import { devicesConfirm, devicesList, devicesPair, relayServe } from '@maocode/relay/contracts'
 import { serveRelay } from '@maocode/relay/node'
 import { relayPlugin } from '@maocode/relay'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { fsRead, shellRun } from '@maocode/tools-core/contracts'
 import { connect } from '@maocode/transport/client'
@@ -50,7 +50,7 @@ const hostileSession = Effect.gen(function* () {
   const relay = yield* serveRelay({})
   // An hour between the session's own re-reads: only the per-call credential check can refuse a replay in time.
   const settings = { url: relay.wsUrl, appUrl: 'https://app.maocode.test/', revocationCheckSeconds: 3_600 }
-  const services = Layer.mergeAll(Workspace.layer(project), ShellJobs.layer, node({ filename: path.join(home, 'relay.db') }))
+  const services = Layer.mergeAll(Workspace.layer(project), ShellJobs.layer, SqlitePlatform.node({ filename: path.join(home, 'relay.db') }))
   const session = yield* makeAssistSession({ scope: 'files', auditPath }).pipe(Effect.provide(NodeServices.layer))
   const host = yield* makeKernel([toolsCorePlugin(), relayPlugin(settings), assistPlugin({ session })]).pipe(Effect.provide(yield* Layer.build(services)))
   const connected = yield* Deferred.make<void>()

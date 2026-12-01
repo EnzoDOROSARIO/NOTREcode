@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { assert, describe, it } from '@effect/vitest'
 import { activityPlugin } from '@maocode/activity'
 import { activityList } from '@maocode/activity/contracts'
@@ -46,7 +46,7 @@ describe('server-clients activity kind', () => {
           ['session:s-old', 1_000, 'info', 'alice connected via websocket', 'via token · mao · 192.168.1.20 · 3 calls', 'mao server history'],
         ],
       )
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer))),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer))),
   )
 
   it.effect('withholds sessions from a caller whose grant lacks server.history, and never scans the kind', () =>
@@ -58,6 +58,6 @@ describe('server-clients activity kind', () => {
       const [session] = refused.kinds
       assert.deepStrictEqual([session?.kind, session?.state, session?.count], ['session', 'withheld', 0])
       assert.match(session?.message ?? '', /server\.history/)
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer))),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer))),
   )
 })

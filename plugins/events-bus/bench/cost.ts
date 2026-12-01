@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type BusTransport, EventBuses, EventTopic, type SqliteTransportOptions, sqliteTransport } from '../src/index.ts'
@@ -69,7 +69,7 @@ const temporaryBusFile = Effect.gen(function* () {
 /** One connection to `filename`, its counted transport, and a bus whose follower waits on it. */
 const open = (filename: string, options: SqliteTransportOptions = {}) =>
   Effect.gen(function* () {
-    const context = yield* Layer.build(node({ filename }))
+    const context = yield* Layer.build(SqlitePlatform.node({ filename }))
     const seen = zero()
     const transport = counted(yield* sqliteTransport(options).pipe(Effect.provideContext(context)), seen)
     const bus = yield* EventBuses.overTransport({ transport })

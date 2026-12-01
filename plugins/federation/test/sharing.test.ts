@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { hostedFleetPlugin, joinWorker, workerPlatformLayer } from '@maocode/fleet'
 import { runsGet, runsPlugin } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ConfigProvider, Deferred, Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -278,7 +278,7 @@ describe('federation sharing: agents and workers across installations, discovery
               VALUES (${firstId}, ${resource}, ${owner.did}, ${JSON.stringify(['workers.remote.run'])}, ${at}, ${at + 60_000}, ${signed(firstId)})`
             yield* sql`INSERT INTO issued_capabilities (id, resource, grantee, operations, granted_at, expires_at, signed)
               VALUES (${secondId}, ${resource}, ${owner.did}, ${JSON.stringify(['workers.remote.run'])}, ${at}, ${at + 60_000}, ${signed(secondId)})`
-          }).pipe(Effect.provide(node({ filename: owner.databasePath }))),
+          }).pipe(Effect.provide(SqlitePlatform.node({ filename: owner.databasePath }))),
         )
 
         const short = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaa' }))

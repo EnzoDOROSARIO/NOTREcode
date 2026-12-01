@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { migrate } from '@maocode/storage'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Clock, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeUpdatePlans, updatePlanMigrations } from '../src/update-plans.ts'
@@ -37,7 +37,7 @@ const plan = (planId: string, createdAt: number, expiresAt: number, targets: Rea
 /** One connection to the installation database, migrated: a second one proves a plan survives the process that made it. */
 const connection = (file: string) =>
   Effect.gen(function* () {
-    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: file })))
+    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: file })))
     const sql = yield* SqlClient.SqlClient.pipe(Effect.provideContext(services))
     yield* migrate({ plugin: 'ai-accounts', migrations: updatePlanMigrations }).pipe(Effect.provideContext(services))
     return makeUpdatePlans(sql)

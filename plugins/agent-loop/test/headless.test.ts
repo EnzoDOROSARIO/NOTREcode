@@ -5,7 +5,7 @@ import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { makeKernel } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels } from '@maocode/models'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Fiber } from 'effect'
@@ -67,7 +67,7 @@ it.live(
       assert.lengthOf(summary.turns, 1)
       assert.strictEqual(summary.turns[0]?.source, 'model')
       assert.match(summary.turns[0]?.line ?? '', /^Chose SQLite after asking the user · \d+s$/)
-    }).pipe(Effect.scoped, Effect.provide(node({ filename: ':memory:' }))),
+    }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
   // Builds five plugins (two SQLite migrations) and runs three scripted model calls.
   10_000,
 )
@@ -88,5 +88,5 @@ it.live('with a web shell loaded, the same loop serves its timeline views from i
     )
     const served = yield* kernel.invoke(uiModule, { plugin: 'agent-loop', path: 'ui/question-card.js' })
     assert.include(served.source, 'question')
-  }).pipe(Effect.scoped, Effect.provide(node({ filename: ':memory:' })), Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' })), Effect.provide(NodeServices.layer)),
 )

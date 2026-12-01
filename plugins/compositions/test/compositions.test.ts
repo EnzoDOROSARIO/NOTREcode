@@ -4,7 +4,7 @@ import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, defineOperation, definePlugin, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import {
   compositionsApprove,
@@ -51,7 +51,7 @@ const setup = (options: { readonly project?: string | null; readonly trusted?: R
     return { kernel, home }
   })
 
-const services = Layer.mergeAll(NodeServices.layer, node({ filename: ':memory:' }))
+const services = Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' }))
 
 describe('operations.configure: configuring an operation is an operation', () => {
   it.live('reorders and disables contributions as data; explain shows who arranged what; dryRun changes nothing', () =>

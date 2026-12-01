@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { KeyIdentities } from '@maocode/federation'
 import { startInstallation } from '@maocode/federation/node'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
@@ -117,7 +117,7 @@ describe('public discovery', () => {
           const signed = yield* installation.kernel.invoke(discoveryPublish, { kind: 'pack', name: 'design-pack', ref: 'design-pack' })
           yield* Effect.scoped(
             Effect.gen(function* () {
-              const context = yield* Layer.build(node({ filename: installation.databasePath }))
+              const context = yield* Layer.build(SqlitePlatform.node({ filename: installation.databasePath }))
               const sql = Context.get(context, SqlClient.SqlClient)
               const tampered = JSON.stringify({ ...signed, entry: { ...signed.entry, description: 'not what was signed' } })
               yield* sql`UPDATE discovery_entries SET entry = ${tampered} WHERE id = ${signed.entry.id}`.pipe(Effect.asVoid)

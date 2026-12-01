@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
@@ -65,7 +65,7 @@ const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void,
         const sql = yield* SqlClient.SqlClient
         const credentials = yield* WebSessions.fromSql({ sql })
         yield* body({ kernel, credentials, sql })
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

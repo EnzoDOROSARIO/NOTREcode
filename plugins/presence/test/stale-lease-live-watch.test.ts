@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { CurrentInvocation, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { makePresencePlugin, presenceList, presenceWatch } from '@maocode/presence'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Layer, Path, Queue, Stream } from 'effect'
@@ -16,7 +16,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
 

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, layer } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
 import { budgetsPlugin } from '../../budgets/src/index.ts'
 import { codeRun } from '../src/contracts.ts'
@@ -22,7 +22,7 @@ const kernelWith = (options: { readonly ledger: Ledger; readonly wrapper: string
   layer([codemode({ wrapper: [options.wrapper] }), fixtures(options.ledger), budgetsPlugin({ budgets: [spentBudget] })], {
     approvalIssuer: approvals,
     approvalIssuers: ['codemode'],
-  }).pipe(Layer.provide(Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)), Layer.orDie)
+  }).pipe(Layer.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)), Layer.orDie)
 
 /** Nothing was ever spent, and the limit is zero: the budget is spent before the first program runs. */
 const spentBudget = { id: 'spent-budget', scope: 'installation' as const, metric: 'calls' as const, window: 'day' as const, limit: 0 }

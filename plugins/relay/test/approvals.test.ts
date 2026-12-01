@@ -4,7 +4,7 @@ import { definePlugin, makeKernel } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { reviewsAccept, reviewsPlugin } from '@maocode/reviews'
 import { awaitApproval, runKind, runsApprove, runsGet, runsPlugin, runsReject, runsStart } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsList } from '@maocode/threads/contracts'
 import { connect, type TransportClient } from '@maocode/transport/client'
@@ -37,7 +37,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
 

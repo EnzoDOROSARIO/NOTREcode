@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, type KernelShape } from '@maocode/kernel'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { messagesSend, threadsGet } from '@maocode/threads/contracts'
 import { threadsPlugin } from '@maocode/threads'
 import { Cause, Effect, Queue, Schema, Sink, Stdio, Stream } from 'effect'
@@ -90,7 +90,7 @@ const withHarness = <A, E>(body: (harness: Harness) => Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const built = yield* harness
     return yield* body(built)
-  }).pipe(Effect.provide(node({ filename: ':memory:' })), Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide(SqlitePlatform.node({ filename: ':memory:' })), Effect.provide(NodeServices.layer), Effect.scoped)
 
 const replyOf = <S extends Schema.Constraint>(schema: S, frame: Frame) => Schema.decodeUnknownEffect(schema)(frame.result)
 

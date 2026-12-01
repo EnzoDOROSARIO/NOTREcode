@@ -4,7 +4,7 @@ import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel
 import { projectChecksPlugin } from '@maocode/project-checks'
 import type { CheckDefinition } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { toolsCorePlugin } from '@maocode/tools-core'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
@@ -111,7 +111,7 @@ const boot = (
     const command = yield* binary('jj')
     const git = yield* binary('git')
     // Built for the whole test, not around this effect: a layer provided to the kernel closes its connection when it returns.
-    const services = yield* Layer.build(node({ filename }))
+    const services = yield* Layer.build(SqlitePlatform.node({ filename }))
     return yield* makeKernel([
       runsPlugin(),
       threadsPlugin,

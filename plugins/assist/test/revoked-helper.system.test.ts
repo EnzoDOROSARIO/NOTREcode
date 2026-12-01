@@ -5,7 +5,7 @@ import { type DeviceCredentials, PairingLinks, pairDevice, RelaySocket, relayCry
 import { devicesList, devicesPair, devicesRevoke, relayServe } from '@maocode/relay/contracts'
 import { serveRelay } from '@maocode/relay/node'
 import { relayPlugin } from '@maocode/relay'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { fsRead } from '@maocode/tools-core/contracts'
 import { connect } from '@maocode/transport/client'
@@ -35,7 +35,7 @@ describe('a helper device granted fs.read by literal id', () => {
         const relay = yield* serveRelay({})
         // An hour between the session's own re-reads: only a per-call check can refuse the next call in time.
         const settings = { url: relay.wsUrl, appUrl: 'https://app.maocode.test/', revocationCheckSeconds: 3_600 }
-        const services = yield* Layer.build(Layer.mergeAll(Workspace.layer(root), ShellJobs.layer, node({ filename: database })))
+        const services = yield* Layer.build(Layer.mergeAll(Workspace.layer(root), ShellJobs.layer, SqlitePlatform.node({ filename: database })))
         const host = yield* makeKernel([toolsCorePlugin(), relayPlugin(settings)]).pipe(Effect.provide(services))
         const connected = yield* Deferred.make<void>()
         yield* host.stream(relayServe, {}).pipe(
@@ -51,7 +51,7 @@ describe('a helper device granted fs.read by literal id', () => {
         assert.include(JSON.stringify(read), 'hello world')
 
         // The second kernel opens its own connection to the same database: its revocation reaches the host only there.
-        const other = yield* makeKernel([relayPlugin(settings)]).pipe(Effect.provide(yield* Layer.build(node({ filename: database }))))
+        const other = yield* makeKernel([relayPlugin(settings)]).pipe(Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename: database }))))
         const device = (yield* other.invoke(devicesList, {})).devices[0]
         if (device === undefined) return yield* Effect.die('the paired device is missing from the other kernel’s list')
         yield* other.invoke(devicesRevoke, { id: device.id, confirm: true })

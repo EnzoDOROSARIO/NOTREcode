@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel, type Plugin } from '@maocode/kernel'
 import { envSecrets, type Secrets } from '@maocode/models'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Tracer } from 'effect'
 import { HttpClient } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
@@ -103,7 +103,7 @@ export const accountsKernel = (options: KernelOptions = {}) =>
   Effect.gen(function* () {
     const where = yield* scratch
     // Built in the test scope: the SQLite connection must outlive makeKernel, for every later call.
-    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: where.database }), envSecrets))
+    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: where.database }), envSecrets))
     const build = makeKernel([aiAccountsPlugin({ profilesRoot: where.profilesRoot, cli: missingCli, ...options.accounts }), ...(options.plugins ?? [])])
     const resolved = options.profile === undefined ? build : build.pipe(Effect.provideService(RuntimeProfile, { accounts: options.profile }))
     const setup = options.httpClient === undefined ? resolved : resolved.pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient))

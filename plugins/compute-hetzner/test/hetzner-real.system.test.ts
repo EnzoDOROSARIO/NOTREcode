@@ -7,7 +7,7 @@ import { fleetPlugin, fleetRun, makeCoordinator } from '@maocode/fleet'
 import { makeKernel } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Config, Effect, FileSystem, Layer, Path, Redacted } from 'effect'
@@ -65,7 +65,7 @@ describe('compute-hetzner on the real API', () => {
         const fleet = yield* makeCoordinator({ host: '0.0.0.0', leaseTtlMs: 30_000, heartbeatMs: 2_000 })
         const coordinator = { ...fleet, url: fleet.url.replace('0.0.0.0', env.publicHost) }
         const services = yield* Layer.build(
-          Layer.mergeAll(node({ filename: path.join(root, 'compute.sqlite') }), Workspace.layer(workspace), ShellJobs.layer, memoryUsageStore),
+          Layer.mergeAll(SqlitePlatform.node({ filename: path.join(root, 'compute.sqlite') }), Workspace.layer(workspace), ShellJobs.layer, memoryUsageStore),
         )
         const kernel = yield* makeKernel([
           toolsCorePlugin(),

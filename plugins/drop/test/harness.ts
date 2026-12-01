@@ -9,7 +9,7 @@ import { membersAdd, orgsCreate, threadsShare } from '@maocode/members/contracts
 import { makeParticipantsPlugin } from '@maocode/participants'
 import { runsPlugin } from '@maocode/runs'
 import { layerEnvSecrets } from '@maocode/runtime-contracts/secrets'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { ConfigProvider, Context, Effect, FileSystem, Layer, Path } from 'effect'
@@ -84,7 +84,12 @@ export const dropServices = (options: DropKernelOptions = {}) =>
         const secrets = layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: options.env ?? {} }))))
         const artifactsDir = path.join(dir, 'artifacts')
         return {
-          layers: Layer.mergeAll(NodeServices.layer, node({ filename: database }), secrets, Layer.succeed(DropFixture, { dir, database, artifactsDir })),
+          layers: Layer.mergeAll(
+            NodeServices.layer,
+            SqlitePlatform.node({ filename: database }),
+            secrets,
+            Layer.succeed(DropFixture, { dir, database, artifactsDir }),
+          ),
         }
       }),
       made => made.layers,

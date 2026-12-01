@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ListedRule } from '../src/contracts.ts'
 import { policiesList, policiesPlugin } from '../src/index.ts'
@@ -23,7 +23,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'policies-ui.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'policies-ui.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
 

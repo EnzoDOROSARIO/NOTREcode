@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
 import { recoverRuns, runsPlugin, runsStart, runsWatch } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type Fire, triggersList, triggersPlugin, triggersRun } from '../../triggers/src/index.ts'
@@ -90,7 +90,7 @@ const process = (input: {
   readonly reached?: Deferred.Deferred<void>
 }) =>
   Effect.gen(function* () {
-    const services = yield* Layer.build(node({ filename: input.db }))
+    const services = yield* Layer.build(SqlitePlatform.node({ filename: input.db }))
     return yield* makeKernel([
       runsPlugin({ timerPollInterval: '8 days' }),
       triggersPlugin({ reconcileInterval: '7 days', restartDelay: '7 days' }),

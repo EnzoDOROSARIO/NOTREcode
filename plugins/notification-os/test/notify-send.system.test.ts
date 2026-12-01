@@ -5,7 +5,7 @@ import { makeInboxPlugin } from '@maocode/inbox'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { webAccessRequests, webAppPlugin, webRequestAccess, webRequestStatus } from '@maocode/web-app'
 import { webAccessProducer, webAccessRequestKind } from '@maocode/web-app/notification'
@@ -80,7 +80,7 @@ const scenario = (
             osNotificationsPlugin({ recipient: owner.participant, onOutcome: outcome => Queue.offer(outcomes, outcome).pipe(Effect.asVoid) }),
           ])
           yield* body({ kernel, outcomes, calls })
-        }).pipe(Effect.provideService(Host, linux), Effect.provide(node({ filename })))
+        }).pipe(Effect.provideService(Host, linux), Effect.provide(SqlitePlatform.node({ filename })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Each case spawns the fake notifier two or three times; a loaded machine needs more than the 2 s default.
     10_000,

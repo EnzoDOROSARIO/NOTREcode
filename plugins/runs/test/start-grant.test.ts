@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, contribute, definePlugin, type KernelShape, Verdict } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -372,7 +372,7 @@ describe('runs.start checks a kind against the caller’s grant', () => {
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient
           yield* sql`ALTER TABLE runs RENAME TO runs_unreadable`
-        }).pipe(Effect.provide(node({ filename: dirs.db })))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: dirs.db })))
         const refused = yield* Effect.flip(
           kernel.invoke(runsResume, { runId: 'journal-unreadable' }).pipe(Effect.provideService(CallerGrant, new Set(['runs.resume']))),
         )

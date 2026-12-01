@@ -5,7 +5,7 @@ import { inboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
 import { human } from '@maocode/kernel-test/invocation'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
@@ -50,7 +50,7 @@ describe('process terminal notifications', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-attention-' })
-      yield* Effect.provide(body(home), node({ filename: path.join(home, 'mao.db') }))
+      yield* Effect.provide(body(home), SqlitePlatform.node({ filename: path.join(home, 'mao.db') }))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

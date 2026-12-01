@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { definePlugin, defineOperation, contribute, type Invocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Schema } from 'effect'
 
 /** A fresh SQLite file for the whole test; kernels built in the test share it. */
 export const database = Layer.unwrap(
   Effect.map(
     Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped({ prefix: 'self-improve-' })),
-    directory => node({ filename: `${directory}/self-improve.db` }),
+    directory => SqlitePlatform.node({ filename: `${directory}/self-improve.db` }),
   ),
 ).pipe(Layer.provide(NodeServices.layer))
 

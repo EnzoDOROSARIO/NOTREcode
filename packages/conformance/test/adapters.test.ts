@@ -4,7 +4,7 @@ import { ArtifactStore, filesystemArtifactStore, sqliteArtifactStore } from '@ma
 import { memoryTransport, sqliteTransport } from '@maocode/events-bus'
 import { ConfigStore, ConfigStores, sqliteConfigStore } from '@maocode/runtime'
 import { migrate } from '@maocode/storage'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -19,10 +19,10 @@ import {
 
 const tempDirectory = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'conformance-adapter-' }))
 const serviceOf = <I, S, E, R>(layer: Layer.Layer<I, E, R>, tag: Context.Key<I, S>) => Effect.map(Layer.build(layer), context => Context.get(context, tag))
-const memorySql = serviceOf(node({ filename: ':memory:' }), SqlClient.SqlClient)
+const memorySql = serviceOf(SqlitePlatform.node({ filename: ':memory:' }), SqlClient.SqlClient)
 const fileSql = Effect.gen(function* () {
   const path = yield* Path.Path
-  return yield* serviceOf(node({ filename: path.join(yield* tempDirectory, 'db.sqlite') }), SqlClient.SqlClient)
+  return yield* serviceOf(SqlitePlatform.node({ filename: path.join(yield* tempDirectory, 'db.sqlite') }), SqlClient.SqlClient)
 })
 
 const blobTable = (sql: SqlClient.SqlClient) => Effect.asVoid(sql`CREATE TABLE artifact_blobs (key TEXT PRIMARY KEY, bytes BLOB NOT NULL)`)

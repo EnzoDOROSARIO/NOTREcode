@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { Clock, Config, Console, Effect, FileSystem, Option, Path } from 'effect'
 import { type IndexReport, sessionsEnable, sessionsImportRecent, sessionsIndex } from '../src/contracts.ts'
@@ -43,7 +43,7 @@ const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'sessions-bench-' })
-  yield* bench(home).pipe(Effect.provide(node({ filename: path.join(root, 'bench.sqlite') })))
+  yield* bench(home).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'bench.sqlite') })))
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie)
 
 await Effect.runPromise(main)

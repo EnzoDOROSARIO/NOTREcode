@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, type PlatformError, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -17,7 +17,7 @@ export const temporaryDatabaseFile = (name: string): Effect.Effect<string, Platf
 
 /** A layer over a fresh SQLite file, for the test that provides it. */
 export const temporaryDatabase = (name: string): Layer.Layer<SqlClient.SqlClient, PlatformError.PlatformError | SqlError> =>
-  Layer.unwrap(Effect.map(temporaryDatabaseFile(name), filename => node({ filename })))
+  Layer.unwrap(Effect.map(temporaryDatabaseFile(name), filename => SqlitePlatform.node({ filename })))
 
 /** Runs `use` on a fresh database file that stays on disk for the whole effect, including any kernel restarted on it. */
 export const withDatabaseFile = <A, E>(

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
 import { makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { Bytes, ChannelMessages, ClientAuth, HostAuth, relayCryptoLayer } from '../src/channel.ts'
@@ -45,7 +45,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
 

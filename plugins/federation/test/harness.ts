@@ -1,5 +1,5 @@
 import { CurrentInvocation, type Invocation, withInvocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { messagesWatch, type MessagesEvent, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { type InvokeError } from '@maocode/kernel'
 import { Context, Effect, FileSystem, Layer, Path, Queue, Schema, type Cause, type Scope, Stream } from 'effect'
@@ -122,7 +122,7 @@ export const overTheWire = <A, I>(schema: Schema.Codec<A, I>, value: A): A => Sc
 /** Reads the messages table of one installation's file through a second connection, proving the files never merge. */
 export const messageRows = (filename: string) =>
   Effect.gen(function* () {
-    const context = yield* Layer.build(node({ filename }))
+    const context = yield* Layer.build(SqlitePlatform.node({ filename }))
     const sql = Context.get(context, SqlClient.SqlClient)
     return yield* sql`SELECT thread_id, seq FROM messages ORDER BY thread_id, seq`
   }).pipe(Effect.scoped)

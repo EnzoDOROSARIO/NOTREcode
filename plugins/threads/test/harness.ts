@@ -1,7 +1,7 @@
 import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase, temporaryDatabaseFile } from '@maocode/kernel-test/database'
 import { human } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Layer, Queue, Stream } from 'effect'
 import { type MessagePart, type MessagesEvent, messagesSend, messagesWatch, type ThreadsEvent, threadsCreate, threadsWatch } from '../src/contracts.ts'
 
@@ -11,7 +11,7 @@ export const database = temporaryDatabase('threads.db')
 /** Two independent connections to one fresh file, as two processes sharing a database would have. */
 export const twoConnections = Effect.gen(function* () {
   const filename = yield* temporaryDatabaseFile('threads.db')
-  return [yield* Layer.build(node({ filename })), yield* Layer.build(node({ filename }))] as const
+  return [yield* Layer.build(SqlitePlatform.node({ filename })), yield* Layer.build(SqlitePlatform.node({ filename }))] as const
 })
 
 export const alice = human('alice')

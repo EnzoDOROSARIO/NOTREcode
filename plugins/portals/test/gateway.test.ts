@@ -5,7 +5,7 @@ import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@
 import { human } from '@maocode/kernel-test/invocation'
 import { makeMembersPlugin } from '@maocode/members'
 import { orgsCreate, threadsShare, threadsUnshare } from '@maocode/members/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { makeNodeHttpServer } from '@maocode/transport'
@@ -97,7 +97,7 @@ const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<vo
           ])
           yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(alice))
           yield* body(kernel)
-        }).pipe(Effect.provide(node({ filename })))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici, Socket.layerWebSocketConstructorGlobal))),
     15_000, // real HTTP servers, real listeners and real fetch calls; this machine runs under load 20-45
   )

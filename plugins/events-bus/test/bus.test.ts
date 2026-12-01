@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Context, Deferred, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SqlClient } from 'effect/sql'
@@ -35,7 +35,9 @@ const temporaryFile = Effect.gen(function* () {
  */
 const sqliteBus = (options: { readonly filename: string; readonly follow: boolean }) =>
   Effect.gen(function* () {
-    const transport = yield* sqliteTransport({ pollIntervalMs: 5 }).pipe(Effect.provide(yield* Layer.build(node({ filename: options.filename }))))
+    const transport = yield* sqliteTransport({ pollIntervalMs: 5 }).pipe(
+      Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename: options.filename }))),
+    )
     const parked = yield* Deferred.make<void>()
     const parking: BusTransport = { ...transport, wait: Effect.andThen(Deferred.succeed(parked, undefined), Effect.never) }
     const bus = yield* EventBuses.overTransport({ transport: options.follow ? transport : parking })
@@ -136,8 +138,8 @@ describe('events-bus', () => {
       const filename = yield* temporaryFile
       const busOn = (context: Context.Context<SqlClient.SqlClient>) =>
         Effect.map(Layer.build(Layer.provide(layerSqlite({ pollIntervalMs: 5 }), Layer.succeedContext(context))), built => Context.get(built, EventBus))
-      const first = yield* busOn(yield* Layer.build(node({ filename })))
-      const second = yield* busOn(yield* Layer.build(node({ filename })))
+      const first = yield* busOn(yield* Layer.build(SqlitePlatform.node({ filename })))
+      const second = yield* busOn(yield* Layer.build(SqlitePlatform.node({ filename })))
       assert.strictEqual(first.backend, 'sqlite')
       const onSecond = yield* second.subscribe(ticks)
       yield* first.publish(ticks, { n: 1 })
@@ -220,14 +222,14 @@ describe('events-bus', () => {
       yield* transport.append({ topic: 'test.ticks', payload: JSON.stringify({ n: 21 }) })
       assert.strictEqual(yield* transport.prune, 5)
       assert.deepStrictEqual(yield* transport.readAfter(0, 100), [{ offset: 21, topic: 'test.ticks', payload: '{"n":21}' }])
-    }).pipe(Effect.provide(Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename }))))),
+    }).pipe(Effect.provide(Layer.unwrap(Effect.map(temporaryFile, filename => SqlitePlatform.node({ filename }))))),
   )
 
   it.effect('sqlite: an idle follower asks for the newest offset instead of reading the table every 100 ms', () =>
     Effect.gen(function* () {
       const filename = yield* temporaryFile
       const reads: Array<number> = []
-      const transport = yield* sqliteTransport().pipe(Effect.provide(yield* Layer.build(node({ filename }))))
+      const transport = yield* sqliteTransport().pipe(Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename }))))
       const counted: BusTransport = {
         ...transport,
         readAfter: (offset, limit) =>
@@ -250,7 +252,9 @@ describe('events-bus', () => {
     Effect.gen(function* () {
       const filename = yield* temporaryFile
       const reads: Array<number> = []
-      const transport = yield* sqliteTransport({ notification: 'poll', pollIntervalMs: 100 }).pipe(Effect.provide(yield* Layer.build(node({ filename }))))
+      const transport = yield* sqliteTransport({ notification: 'poll', pollIntervalMs: 100 }).pipe(
+        Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename }))),
+      )
       const counted: BusTransport = {
         ...transport,
         readAfter: (offset, limit) =>
@@ -296,7 +300,7 @@ describe('events-bus', () => {
       const filename = yield* temporaryFile
       const writer = yield* sqliteBus({ filename, follow: false })
       const limits: Array<number> = []
-      const transport = yield* sqliteTransport().pipe(Effect.provide(yield* Layer.build(node({ filename }))))
+      const transport = yield* sqliteTransport().pipe(Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename }))))
       const counted: BusTransport = {
         ...transport,
         readAfter: (offset, limit) =>
@@ -368,7 +372,7 @@ describe('events-bus', () => {
       const writer = yield* sqliteBus({ filename, follow: false })
       yield* Effect.forEach([1, 2, 3, 4, 5], n => writer.publish(ticks, { n }), { discard: true })
       // Retention keeps the last two rows, so offsets 1..3 are gone for anyone resuming from 0.
-      const transport = yield* sqliteTransport({ retention: { maxRows: 2 } }).pipe(Effect.provide(yield* Layer.build(node({ filename }))))
+      const transport = yield* sqliteTransport({ retention: { maxRows: 2 } }).pipe(Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename }))))
       assert.strictEqual(yield* transport.prune, 3)
       const reader = yield* sqliteBus({ filename, follow: true })
       const resumed = yield* reader.subscribe(ticks, { after: 0 })

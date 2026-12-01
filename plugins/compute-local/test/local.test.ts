@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { computeAdapterCreate, computeAdapterDestroy, computePlugin, computeProviders, computeProvision } from '@maocode/compute'
 import { makeKernel, type Plugin } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { localComputePlugin } from '../src/index.ts'
@@ -13,7 +13,7 @@ const kernelWith = (adapter: (homeRoot: string) => Plugin<FileSystem.FileSystem 
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-compute-local-' })
     const homeRoot = path.join(root, 'machines')
-    const services = yield* Layer.build(node({ filename: path.join(root, 'db.sqlite') }))
+    const services = yield* Layer.build(SqlitePlatform.node({ filename: path.join(root, 'db.sqlite') }))
     const kernel = yield* makeKernel([computePlugin(), adapter(homeRoot)]).pipe(Effect.provideContext(services))
     return { kernel, homeRoot, fs, path }
   })

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
 import { externalHooksPlugin, hooksList } from '../src/index.ts'
 
@@ -87,7 +87,7 @@ const eventually = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => b
     Effect.flatMap(result => (Option.isSome(result) ? Effect.succeed(result.value) : Effect.sync(() => assert.fail(claim)))),
   )
 
-const services = Layer.mergeAll(NodeServices.layer, node({ filename: ':memory:' }))
+const services = Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' }))
 
 // Each call spawns a real /bin/sh hook process (tens of milliseconds each on a loaded machine).
 const spawning = 15_000

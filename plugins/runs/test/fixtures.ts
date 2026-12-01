@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { contribute, defineOperation, definePlugin, invoke, type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Clock, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { activity, type ApprovalDecision, awaitApproval, runKind, runsPlugin } from '../src/index.ts'
@@ -153,7 +153,7 @@ export const bootKernel = (options: {
   readonly runs?: Parameters<typeof runsPlugin>[0]
   readonly plugins?: ReadonlyArray<Plugin<Services>>
 }) =>
-  Effect.flatMap(Layer.build(node({ filename: options.db })), services =>
+  Effect.flatMap(Layer.build(SqlitePlatform.node({ filename: options.db })), services =>
     makeKernel([runsPlugin(options.runs), linesPlugin(options.version === undefined ? {} : { version: options.version }), ...(options.plugins ?? [])]).pipe(
       Effect.provideContext(services),
     ),

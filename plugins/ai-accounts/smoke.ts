@@ -17,7 +17,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@maocode/kernel'
 import { envSecrets } from '@maocode/models'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Config, Console, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { accountsAdd, accountsAdopt, accountsQuota, accountsStatus, type AccountKind } from './src/contracts.ts'
 import { aiAccountsPlugin } from './src/plugin.ts'
@@ -44,7 +44,7 @@ const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-smoke-accounts-' })
-  const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'accounts.db') }), envSecrets))
+  const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'accounts.db') }), envSecrets))
   const kernel = yield* makeKernel([aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles') })]).pipe(Effect.provideContext(services))
   const report: Array<ReportLine> = []
   for (const kind of kinds) {

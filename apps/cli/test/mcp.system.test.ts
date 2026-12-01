@@ -4,7 +4,7 @@ import { makeKernel } from '@maocode/kernel'
 import { mcpPlugin } from '@maocode/mcp/plugin'
 import { mcpServersAdd } from '@maocode/mcp/contracts'
 import { layerEnvSecrets } from '@maocode/runtime'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { scratch } from './harness.ts'
 
@@ -43,7 +43,7 @@ describe('mao mcp serve', () => {
         Effect.scoped,
         Effect.provide(
           Layer.mergeAll(
-            node({ filename: ':memory:' }),
+            SqlitePlatform.node({ filename: ':memory:' }),
             NodeServices.layer,
             layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
           ),

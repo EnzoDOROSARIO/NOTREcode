@@ -4,7 +4,7 @@ import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import type { PlanItem } from '../src/contracts.ts'
@@ -96,7 +96,7 @@ describe('todos operations', () => {
         assert.deepInclude(yield* kernel.invoke(todosGet, { threadId: 't2' }), { writes: 0, label: 'No plan', steps: [] })
         const noThread = yield* Effect.flip(kernel.invoke(todosGet, {}))
         assert.strictEqual(noThread._tag, 'NoThread')
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
 
       yield* TestClock.setTime(40_000)
       yield* Effect.gen(function* () {
@@ -109,7 +109,7 @@ describe('todos operations', () => {
           (yield* untimed.invoke(todosGet, { threadId: 't1' })).steps.map(step => step.elapsedMs),
           [null, null],
         )
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -122,7 +122,7 @@ describe('todos operations', () => {
         assert.strictEqual(empty._tag, 'InvalidInput')
         const tooMany = Array.from({ length: 51 }, (_, index) => ({ content: `step ${String(index)}`, status: 'pending' }))
         assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded(todosWrite.id, { threadId: 't1', todos: tooMany })))._tag, 'InvalidInput')
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -141,7 +141,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
       const entries = yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin()])
         return yield* kernel.invoke(uiContributions, {})
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       // The chip's code loads from the plugin's own `./ui/plan` export when the header first draws it, never with the
       // page: a `Module` here would be the v1 folder this replaced (plans/17 DC5).
       assert.deepNestedInclude(
@@ -156,7 +156,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
       const off = yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([exposureBase, layoutPlugin(), agentPlanPlugin({ pinnedStep: false })])
         return yield* kernel.invoke(uiContributions, {})
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepStrictEqual(
         off.filter(entry => entry.plugin === 'agent-plan'),
         [],

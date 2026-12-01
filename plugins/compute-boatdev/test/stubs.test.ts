@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { computePlugin, computeProviders, computeProvision } from '@maocode/compute'
 import { sshComputePlugin } from '@maocode/compute-ssh'
 import { makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { boatdevComputePlugin } from '../src/index.ts'
 
@@ -11,7 +11,7 @@ const kernelWithStubs = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-compute-stubs-' })
-  const services = yield* Layer.build(node({ filename: path.join(dir, 'db.sqlite') }))
+  const services = yield* Layer.build(SqlitePlatform.node({ filename: path.join(dir, 'db.sqlite') }))
   return yield* makeKernel([computePlugin(), boatdevComputePlugin(), sshComputePlugin({ sshPath: 'ssh' })]).pipe(Effect.provideContext(services))
 })
 

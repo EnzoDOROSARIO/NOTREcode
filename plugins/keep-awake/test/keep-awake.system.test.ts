@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { runKind, runsPlugin, runsStart } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { keepAwakeStatus, systemKeepAwakePlugin } from '../src/index.ts'
@@ -80,7 +80,7 @@ describe.skipIf(process.platform !== 'darwin')('keep-awake on this Mac', () => {
         const started = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
         // The journal's tables come from the plugin's own migrations, so the connection is built once and shared.
-        const sql = yield* Layer.build(node({ filename: path.join(home, 'runs.sqlite') }))
+        const sql = yield* Layer.build(SqlitePlatform.node({ filename: path.join(home, 'runs.sqlite') }))
         const kernel = yield* makeKernel([runsPlugin(), gateKind({ started, release }), systemKeepAwakePlugin()], {}).pipe(Effect.provideContext(sql))
 
         // No assertion of ours before the work starts.

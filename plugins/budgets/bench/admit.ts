@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, invoke, makeKernel, Verdict } from '@maocode/kernel'
 import { sqlUsageStore, usagePlugin, usageRecord, usageReport } from '@maocode/observability'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { budgetsPlugin } from '../src/index.ts'
 
@@ -55,7 +55,9 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-bench-' })
-  const services = yield* Layer.build(Layer.provideMerge(sqlUsageStore, Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'bench.db') }))))
+  const services = yield* Layer.build(
+    Layer.provideMerge(sqlUsageStore, Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'bench.db') }))),
+  )
   const budgets = yield* makeKernel([
     usagePlugin,
     echoPlugin,

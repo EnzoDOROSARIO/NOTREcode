@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Exit, Layer, Schema } from 'effect'
 import { artifactsPlugin } from '../src/plugin.ts'
 
@@ -26,7 +26,7 @@ const hintOf = (kind: 's3' | 'r2') =>
     const failure = failureOf(yield* Effect.exit(Effect.scoped(artifactsPlugin({ root: '/tmp/artifacts-hint-test', store: kind }).setup)))
     assert.strictEqual(failure._tag, 'ArtifactStorageFailure')
     return failure.hint
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename: ':memory:' }))))
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' }))))
 
 const spansOf = (hint: string) => [...hint.matchAll(/`([^`]+)`/gu)].map(match => match[1] ?? '')
 

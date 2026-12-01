@@ -8,7 +8,7 @@ import { contribute, defineOperation, definePlugin, type Invocation, Kernel, typ
 import { makeServerClientsPlugin, serverActivity, serverClients, ServerConnections, serverHistory } from '@maocode/server-clients'
 import { serverClientNotificationKinds } from '@maocode/server-clients/notification'
 import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ClientFrame, ServerFrame, layerStaticTokens, makeConnectionRegistry, serveSocket } from '@maocode/transport'
 import type { Participant } from '@maocode/kernel'
 import { Cause, Clock, Duration, Effect, Fiber, Layer, Queue, Schedule, Schema, Stream } from 'effect'
@@ -17,7 +17,7 @@ import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { exposureOf } from '@maocode/runtime'
 
-const database = Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)
+const database = Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)
 
 const person = (id: string, kind: Participant['kind'] = 'human'): Participant => ({ id, kind })
 

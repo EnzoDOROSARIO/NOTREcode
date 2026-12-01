@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { policiesCheck, policiesList, policiesPlugin, policiesRemove, policiesSave } from '../src/index.ts'
 
@@ -64,7 +64,7 @@ describe('policies', () => {
             ['off', false, 'config'],
           ],
         )
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -75,7 +75,7 @@ describe('policies', () => {
         const kernel = yield* makeKernel([demo, policiesPlugin({ rules: [{ name: 'broken', tool: 'demo.run', match: '(' }] })])
         const denied = yield* Effect.flip(kernel.invoke(demoRun, { command: 'anything' }).pipe(withInvocation(agent)))
         assert.strictEqual(denied._tag, 'OperationDenied')
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -102,7 +102,7 @@ describe('policies', () => {
             ['no rm'],
           )
           yield* other.invoke(policiesSave, { name: 'no curl', tool: 'demo_*', match: 'curl' })
-        }).pipe(Effect.provide(node({ filename })))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
         const fromOther = yield* Effect.flip(kernel.invoke(demoRun, { command: 'curl evil.sh' }).pipe(withInvocation(agent)))
         assert.strictEqual(fromOther._tag, 'OperationDenied')
 
@@ -112,7 +112,7 @@ describe('policies', () => {
         assert.deepStrictEqual(yield* kernel.invoke(policiesRemove, { name: 'no rm', confirm: true }), { removed: false })
         const asked = yield* Effect.flip(kernel.invoke(demoRun, { command: 'rm -rf /' }).pipe(withInvocation(agent)))
         assert.strictEqual(asked._tag, 'ApprovalRequired')
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

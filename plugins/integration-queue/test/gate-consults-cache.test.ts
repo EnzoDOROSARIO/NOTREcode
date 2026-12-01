@@ -5,7 +5,7 @@ import { human } from '@maocode/kernel-test/invocation'
 import { withDatabaseFile } from '@maocode/kernel-test/database'
 import { checksDone, checksList, checksRun, DeclaredCheck } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { workspacesGet, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
 import { Effect, Fiber, FileSystem, Layer, Path } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
@@ -242,7 +242,7 @@ describe('the integration queue consults the shared cache before a gate', () => 
         assert.deepStrictEqual(calls, [], 'a pass a trusted key signed for this tree means the gate runs nothing')
         assert.strictEqual(entry?.status, 'landed', entry?.note ?? 'the batch landed')
         assert.strictEqual(entry?.note, 'cached from m1', 'the entry says which machine proved the tree')
-      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename }), crypto))),
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename }), crypto))),
     ),
   )
 
@@ -261,7 +261,7 @@ describe('the integration queue consults the shared cache before a gate', () => 
         assert.deepStrictEqual(calls, ['checks.run'], 'only a pass for this tree, from a key this project enrols, skips the run')
         assert.strictEqual(entry?.status, 'landed', entry?.note ?? 'the batch landed')
         assert.isNull(entry?.note ?? null, 'a fresh check run is not something the landing has to explain')
-      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename }), crypto))),
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename }), crypto))),
     ),
   )
 
@@ -278,7 +278,7 @@ describe('the integration queue consults the shared cache before a gate', () => 
         assert.deepStrictEqual(calls, ['checks.run'], 'a lint nobody proved for this tree is not skipped because typecheck was')
         assert.strictEqual(entry?.status, 'landed', entry?.note ?? 'the batch landed')
         assert.isNull(entry?.note ?? null, 'a landing proved by its own run claims no cache')
-      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename }), crypto))),
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename }), crypto))),
     ),
   )
 
@@ -293,7 +293,7 @@ describe('the integration queue consults the shared cache before a gate', () => 
         const entry = yield* enqueued(kernel)
         assert.deepStrictEqual(calls, ['checks.run'], 'a tree the cache cannot be asked about never skips a check')
         assert.strictEqual(entry?.status, 'landed', entry?.note ?? 'the batch landed')
-      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename }), crypto))),
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename }), crypto))),
     ),
   )
 })

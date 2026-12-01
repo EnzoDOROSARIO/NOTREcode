@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Context, Effect, Layer, Option, Redacted } from 'effect'
 import { Base64 } from 'effect/encoding'
@@ -11,7 +11,7 @@ import { artifactsPlugin } from '../src/plugin.ts'
 import { s3Server, testCredentials, testCrypto } from './s3-server.ts'
 
 /** SQLite and nothing else: no `FileSystem`, no `Path`, as on a Durable Object or a Worker. */
-const sqlOnly = (database: string) => node({ filename: database })
+const sqlOnly = (database: string) => SqlitePlatform.node({ filename: database })
 
 const inline = new TextEncoder().encode('headless bytes')
 

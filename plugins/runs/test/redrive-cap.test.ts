@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer } from 'effect'
 import { crashPoints, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 import { recoverRuns, runsGet, runsPlugin, runsStart } from '../src/index.ts'
@@ -16,7 +16,7 @@ const lifetime = (options: { readonly db: string; readonly maxRedrives?: number 
       emit: event => (event.type === 'paused' ? Effect.asVoid(Deferred.succeed(paused, undefined)) : Effect.void),
       pauseBefore: 'B',
     })
-    const context = yield* Layer.build(node({ filename: options.db }))
+    const context = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
     const runs = options.maxRedrives === undefined ? runsPlugin() : runsPlugin({ maxRedrives: options.maxRedrives })
     const plugins: ReadonlyArray<Plugin<Services>> = [runs, linesPlugin(), crash]
     const kernel = yield* makeKernel(plugins).pipe(Effect.provideContext(context))

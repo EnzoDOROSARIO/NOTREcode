@@ -6,7 +6,7 @@ import { CurrentInvocation, Kernel, makeKernel, withInvocation } from '@maocode/
 import { agent } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@maocode/models'
 import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -31,7 +31,7 @@ const kernelWith = (budgets: ReadonlyArray<Budget>, turns: ReadonlyArray<{ reado
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-override-' })
-    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'budgets.db') })))
+    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'budgets.db') })))
     return yield* makeKernel([
       aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles'), cli: missingCli }),
       modelsPlugin({ usage: false }),

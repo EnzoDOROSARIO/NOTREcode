@@ -6,7 +6,7 @@ import { makeMembersPlugin, membersAdd, orgsCreate } from '@maocode/members'
 import { contribute, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@maocode/models'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
@@ -72,7 +72,7 @@ const scenario = (
           ...(options.budgets === undefined ? [] : [budgetsPlugin(options.budgets)]),
         ])
         yield* body(kernel, prompts)
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -207,7 +207,7 @@ describe('advisor', () => {
 
         const stranger = yield* Effect.flip(kernel.invoke(advisorAsk, { threadId: thread.id, question: 'is this safe?' }).pipe(withInvocation(carol)))
         assert.strictEqual(stranger._tag, 'OperationDenied', 'a non-member is refused too')
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

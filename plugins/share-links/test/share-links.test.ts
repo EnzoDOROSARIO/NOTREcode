@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { type MessagePart, messagesSend, threadsArchive, threadsCreate, threadsPurge } from '@maocode/threads/contracts'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, FileSystem, Path } from 'effect'
@@ -51,7 +51,7 @@ const scenario = (
       yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([threadsPlugin, shareLinksPlugin(options)])
         yield* body(kernel)
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

@@ -6,7 +6,7 @@ import { devicesList } from '@maocode/relay/contracts'
 import { backendSecretsLookup } from '@maocode/runtime-contracts/secret-backends'
 import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
 import { fileBackend, secretStoresPlugin } from '@maocode/secret-stores'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Redacted, Schema, Tracer } from 'effect'
 import { KeyAgreement } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -123,7 +123,7 @@ const senderInstallation = (options: {
   readonly transport?: ProvisionTransportShape
 }) =>
   Effect.gen(function* () {
-    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: options.database }), envSecrets(options.env)))
+    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: options.database }), envSecrets(options.env)))
     const build = makeKernel([
       aiAccountsPlugin({ profilesRoot: options.profilesRoot, cli: noClis }),
       makeDropPlugin({}),
@@ -149,7 +149,7 @@ const receiverInstallation = (options: {
     const handle = yield* Deferred.make<KernelShape>()
     const lookup = backendSecretsLookup({ kernel: Effect.map(Deferred.await(handle), Option.some) })
     const secrets = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(options.env))))
-    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: options.database }), secrets))
+    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: options.database }), secrets))
     const kernel = yield* makeKernel([
       aiAccountsPlugin({ profilesRoot: options.profilesRoot, cli: noClis }),
       secretStoresPlugin({ home: options.home, platform: 'darwin', backends: [yield* fileBackend({ home: options.home })] }),

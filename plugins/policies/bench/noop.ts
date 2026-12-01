@@ -20,7 +20,7 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { policiesPlugin } from '../src/index.ts'
@@ -141,7 +141,7 @@ const program = Effect.gen(function* () {
       yield* measure('policies enabled, agent caller, five rules', iterations, runs, call(withRules)),
       yield* measure('PRAGMA data_version on its own', iterations, runs, dataVersion),
     ]
-  }).pipe(Effect.provide(node({ filename })))
+  }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
 
   console.log(`load average ${yield* loadAverage}, ${iterations} iterations, ${runs} runs, median ns per call`)
   console.table(results)

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { leftoversPlugin } from '@maocode/leftovers'
 import { leftoversList, leftoversRemove } from '@maocode/leftovers/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { artifactsGet, artifactsList, artifactsPut } from '../src/contracts.ts'
@@ -17,7 +17,7 @@ const database = Layer.unwrap(
       const path = yield* Path.Path
       return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-leftovers-artifacts-' }), 'artifacts.db')
     }).pipe(Effect.provide(NodeServices.layer)),
-    filename => node({ filename }),
+    filename => SqlitePlatform.node({ filename }),
   ),
 )
 

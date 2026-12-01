@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape, makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { Effect, FileSystem, Path } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -63,7 +63,7 @@ const scenario = (title: string, options: Options, body: (harness: Harness) => E
             }),
           ])
           yield* body({ kernel, peer })
-        }).pipe(Effect.provide(node({ filename })))
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     10_000,
   )

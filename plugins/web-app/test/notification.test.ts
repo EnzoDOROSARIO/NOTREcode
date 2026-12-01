@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, CurrentInvocation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { type NotificationEvent, notifyPublish, notifyResolve, type ResolveEvent } from '@maocode/runtime-contracts/notifications'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type WebAppPluginOptions, webAccessRequests, webAppPlugin, webApproveAccess, webDenyAccess, webRequestAccess, webRequestStatus } from '../src/index.ts'
@@ -53,7 +53,7 @@ const scenario = (title: string, body: (kernel: KernelShape, received: Received)
       yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([recordingReceiver(received), webAppPlugin({ ownerParticipant: owner.participant, ...options })])
         yield* body(kernel, received)
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

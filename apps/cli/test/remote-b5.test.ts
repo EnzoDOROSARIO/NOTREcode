@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { PairingLinks, type PairingLink } from '@maocode/relay/client'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { scratch, type Scratch } from './harness.ts'
@@ -44,7 +44,7 @@ const devices: ReadonlyArray<string> = [
 const seedDevices = (dirs: Scratch) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const sqlite = yield* Layer.build(node({ filename: path.join(dirs.home, 'data', 'maocode.sqlite') }))
+    const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: path.join(dirs.home, 'data', 'maocode.sqlite') }))
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       for (const row of devices)
@@ -58,7 +58,7 @@ const seedDevices = (dirs: Scratch) =>
 const reseedWaiting = (dirs: Scratch) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const sqlite = yield* Layer.build(node({ filename: path.join(dirs.home, 'data', 'maocode.sqlite') }))
+    const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: path.join(dirs.home, 'data', 'maocode.sqlite') }))
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* sql.unsafe(`UPDATE relay_devices SET confirmed_at = NULL, sas = 'ABCD-EFGH' WHERE id = 'dev_waiting'`)

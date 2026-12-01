@@ -4,7 +4,7 @@ import { agentLoopPlugin, agentRun, agentsGet } from '@maocode/agent-loop'
 import { makeKernel } from '@maocode/kernel'
 import { ModelsConfig, modelsPlugin, scriptedModels } from '@maocode/models'
 import { runsPlugin } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
@@ -63,7 +63,7 @@ describe.concurrent('automatic thread workspaces', () => {
         // One layer for the whole test: a layer scoped to `makeKernel` would close the SQLite connection when it returns.
         const services = Layer.mergeAll(
           NodeServices.layer,
-          node({ filename: `${dirs.root}/kernel.db` }),
+          SqlitePlatform.node({ filename: `${dirs.root}/kernel.db` }),
           Workspace.layer(dirs.project),
           ShellJobs.layer,
           Layer.succeed(ModelsConfig, {}),

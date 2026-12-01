@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -18,7 +18,7 @@ const fixture = new URL('./fixtures/sql-drivers.mjs', import.meta.url)
 const freshNodeDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const client = node({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'conformance-node-' }), 'db.sqlite') })
+  const client = SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'conformance-node-' }), 'db.sqlite') })
   return yield* Effect.map(Layer.build(client), context => Context.get(context, SqlClient.SqlClient))
 })
 

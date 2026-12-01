@@ -4,7 +4,7 @@ import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/
 import { mcpPlugin } from '@maocode/mcp/plugin'
 import { runsPlugin } from '@maocode/runs'
 import { layerEnvSecrets } from '@maocode/runtime'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { ConfigProvider, Effect, Layer, Ref, Schema } from 'effect'
 import type { StepsAction } from '../src/contracts.ts'
@@ -68,7 +68,7 @@ const boot = (db: string) =>
   Effect.flatMap(
     Layer.build(
       Layer.mergeAll(
-        node({ filename: db }),
+        SqlitePlatform.node({ filename: db }),
         NodeServices.layer,
         layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
       ),

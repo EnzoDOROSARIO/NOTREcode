@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import type { AnyOperation, KernelShape, Participant } from '@maocode/kernel'
 import { layerEnvSecrets } from '@maocode/runtime-contracts/secrets'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { ConfigProvider, Effect, Layer, Option, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer, McpTest } from 'effect/ai'
 import { mcpRegistrations } from '../src/index.ts'
@@ -9,7 +9,7 @@ import { mcpRegistrations } from '../src/index.ts'
 /** The services the MCP plugin's setup needs: in-memory SQLite, the Node process spawner, and env secrets from `env`. */
 export const services = (env: Record<string, string> = {}) =>
   Layer.mergeAll(
-    node({ filename: ':memory:' }),
+    SqlitePlatform.node({ filename: ':memory:' }),
     NodeServices.layer,
     layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))),
   )

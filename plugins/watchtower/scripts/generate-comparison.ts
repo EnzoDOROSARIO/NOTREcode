@@ -8,7 +8,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { watchtowerOperations, watchtowerReport, watchtowerScan } from '../src/contracts.ts'
@@ -75,7 +75,7 @@ const program = Effect.gen(function* () {
     )
     const report = yield* kernel.invoke(watchtowerReport, { writeTo: path.join(repo, 'COMPARISON.md') })
     yield* Effect.log(`wrote ${report.written} (${operations.length} maocode operations)`)
-  }).pipe(Effect.provide(node({ filename: path.join(home, 'watchtower.db') })))
+  }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(home, 'watchtower.db') })))
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 NodeRuntime.runMain(program)

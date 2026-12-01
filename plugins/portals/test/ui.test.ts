@@ -5,7 +5,7 @@ import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { portalsPlugin } from '@maocode/portals'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 
 /**
@@ -19,7 +19,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'portals-ui.db') })
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'portals-ui.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
 

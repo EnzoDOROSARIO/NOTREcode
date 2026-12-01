@@ -1,7 +1,7 @@
 import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase, withDatabaseFile as withFreshDatabase } from '@maocode/kernel-test/database'
 import { human } from '@maocode/kernel-test/invocation'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Queue, Result, type Scope, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -23,7 +23,7 @@ import {
 export const database = temporaryDatabase('drafts.db')
 
 /** A connection to a file the test chose, so a second kernel can reopen the same drafts. */
-export const databaseAt = (filename: string): Layer.Layer<SqlClient.SqlClient, SqlError> => node({ filename })
+export const databaseAt = (filename: string): Layer.Layer<SqlClient.SqlClient, SqlError> => SqlitePlatform.node({ filename })
 
 /** Runs `use` on a fresh database file that stays on disk for the whole effect, including any kernel restarted on it. */
 export const withDatabaseFile = <A, E>(use: (filename: string) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>

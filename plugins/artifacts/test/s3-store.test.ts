@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { adapterFailures, artifactStoreConformance } from '@maocode/conformance/adapters'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Context, Effect, Exit, Layer, Redacted, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { ArtifactStore } from '../src/blob-store.ts'
@@ -175,7 +175,7 @@ describe('S3 configuration', () => {
       )
       assert.strictEqual(noEndpoint._tag, 'ArtifactStorageFailure')
       assert.include(noEndpoint.message, 's3.endpoint')
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename: ':memory:' })))),
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' })))),
   )
 
   it.live('resolves both credentials as secret: references, and the schema refuses a raw credential', () =>
@@ -201,7 +201,7 @@ describe('S3 configuration', () => {
 
       const raw = yield* Effect.exit(Schema.decodeUnknownEffect(ArtifactsOptions)({ store: 's3', s3: { ...s3Config, accessKeyId: 'the-key-itself' } }))
       assert.isTrue(Exit.isFailure(raw), 'a raw access key id is refused: config only takes secret: references')
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename: ':memory:' })))),
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' })))),
   )
 
   it.live('a store of s3 with both references resolved builds the store, never touching the network at setup', () =>
@@ -222,7 +222,7 @@ describe('S3 configuration', () => {
       )
       assert.deepStrictEqual(refs, ['secret:S3_ACCESS_KEY_ID', 'secret:S3_SECRET_ACCESS_KEY'])
       assert.isTrue(Exit.isSuccess(exit), 'the pair resolved, so the S3 layer builds without a request')
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, node({ filename: ':memory:' })))),
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' })))),
   )
 
   it.live('an R2 config still decodes, and it is the S3 preset: region auto and the account endpoint', () =>

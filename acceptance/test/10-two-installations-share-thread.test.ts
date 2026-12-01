@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Config, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { spawnLongRunning } from './support/processes.ts'
@@ -20,7 +20,7 @@ const Created = Schema.Struct({ did: Schema.String })
 /** Message rows in one installation's own database file, read through a separate connection. */
 const messageRowsIn = (databasePath: string) =>
   Effect.gen(function* () {
-    const context = yield* Layer.build(node({ filename: databasePath }))
+    const context = yield* Layer.build(SqlitePlatform.node({ filename: databasePath }))
     const sql = Context.get(context, SqlClient.SqlClient)
     return yield* sql<{ readonly seq: number }>`SELECT seq FROM messages ORDER BY seq`
   }).pipe(Effect.scoped, Effect.orDie)

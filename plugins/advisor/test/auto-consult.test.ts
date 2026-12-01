@@ -4,7 +4,7 @@ import { budgetsPlugin, type BudgetsOptions } from '@maocode/budgets'
 import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@maocode/models'
-import { node } from '@maocode/storage-sqlite/node'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
@@ -143,7 +143,7 @@ const session = (
         const thread = yield* kernel.invoke(threadsCreate, { title: 'advisor auto-consult' }).pipe(withInvocation(alice))
         yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'make the tests pass' }] }).pipe(withInvocation(alice))
         yield* body(kernel, thread.id, prompts)
-      }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
