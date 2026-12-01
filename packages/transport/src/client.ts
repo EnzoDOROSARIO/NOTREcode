@@ -428,10 +428,12 @@ export const connect = Effect.fn('client connect')(function* (
   const end = (error: Disconnected | Unauthenticated | ProtocolError) =>
     Effect.gen(function* () {
       terminal = error
+      // Every subscription still open ends on the same terminal reason, as a call does: a refused handshake or a version
+      // the server cannot speak is not a dropped connection, and its hint is the one the caller needs.
       for (const subscription of subscriptions.values()) {
-        const reason = error._tag === 'Unauthenticated' ? error : dropped(`${error._tag}: ${error.message}; connect again`)
+        if (subscription.done) continue
         subscription.done = true
-        Queue.failCauseUnsafe(subscription.queue, Cause.fail(reason))
+        Queue.failCauseUnsafe(subscription.queue, Cause.fail(error))
       }
       yield* Deferred.fail(welcomed, error)
       yield* SubscriptionRef.set(status, 'closed')
