@@ -45,7 +45,20 @@ const renderText = (template: string, context: Json): string => {
   return typeof rendered === 'string' ? rendered : asText(rendered)
 }
 
-const sameJson = (left: Json | undefined, right: Json | undefined) => JSON.stringify(left) === JSON.stringify(right)
+/**
+ * Structural equality, so key insertion order never decides: `undefined` equals only `undefined` (a missing path is not
+ * `null`), arrays match index by index, objects need the same own keys with equal values, primitives use `===`.
+ */
+const sameJson = (left: Json | undefined, right: Json | undefined): boolean => {
+  if (left === undefined || right === undefined) return left === right
+  if (Array.isArray(left) || Array.isArray(right))
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => sameJson(item, right[index]))
+  if (isJsonObject(left) && isJsonObject(right)) {
+    const keys = Object.keys(left)
+    return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && sameJson(left[key], right[key]))
+  }
+  return left === right
+}
 
 /** The tests of one condition, as text for a `not (…) failed` reason. */
 const conditionText = (condition: Condition): string => {
