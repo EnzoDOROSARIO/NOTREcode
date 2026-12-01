@@ -11,15 +11,24 @@ import { usageRecord as reexported } from '../src/index.ts'
  * be able to record usage, which means the contract cannot live in the plugin whose default recorder it also is.
  *
  * Three claims: the contract is importable from `@maocode/runtime-contracts` as the very object observability
- * re-exports (no second operation id, no second Schema); the producers name that path instead of reaching the
- * observability package; and one recorder contribution is enough — a producer records a receipt with the default
- * `usagePlugin` absent, so budgets and pools keep reading the same entries a hosted profile writes.
+ * re-exports (no second operation id, no second Schema); the producers and the two guards that read a receipt name that
+ * path instead of reaching the observability package; and one recorder contribution is enough — a producer records a
+ * receipt with the default `usagePlugin` absent, so budgets and pools keep reading the same entries a hosted profile
+ * writes.
  */
 
 /** Every module specifier a TypeScript source declares, as written. */
 const specifiersOf = (text: string): ReadonlyArray<string> => [...text.matchAll(/(?:from|import)\s+'([^']+)'/gu)].map(match => match[1] ?? '')
 
-const producers = ['plugins/models/src/models-plugin.ts', 'plugins/agent-runtimes/src/turn.ts'] as const
+const producers = [
+  'plugins/models/src/models-plugin.ts',
+  'plugins/agent-runtimes/src/turn.ts',
+  'plugins/budgets/src/plugin.ts',
+  'plugins/pools/src/plugin.ts',
+] as const
+
+/** The guards read a receipt's fields; the type is the contract's too, so the engine imports it from the same home. */
+const typeConsumers = ['plugins/budgets/src/engine.ts'] as const
 
 /**
  * The usage contract, as a hosted profile imports it: no observability plugin in the graph. The specifier is a value so
@@ -56,16 +65,30 @@ describe('the usage contract’s home', () => {
     }),
   )
 
-  it.effect('the model plugin and the agent runtime reach usage through the contract, not observability', () =>
+  it.effect('the producers and both usage guards reach usage through the contract, not observability', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const repository = yield* repositoryOf
       for (const producer of producers) {
         const specifiers = specifiersOf(yield* fs.readFileString(path.join(repository, producer)))
-        assert.include(specifiers, '@maocode/runtime-contracts/usage', `${producer} records usage through the contract`)
+        assert.include(specifiers, contractPath, `${producer} records usage through the contract`)
         for (const rejected of ['@maocode/observability', '@maocode/observability/contracts'])
           assert.notInclude(specifiers, rejected, `${producer} must not reach the usage contract through ${rejected}`)
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('the budgets engine takes the receipt type from the contract, not observability', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repository = yield* repositoryOf
+      for (const consumer of typeConsumers) {
+        const specifiers = specifiersOf(yield* fs.readFileString(path.join(repository, consumer)))
+        assert.include(specifiers, contractPath, `${consumer} reads the receipt type from the contract`)
+        for (const rejected of ['@maocode/observability', '@maocode/observability/contracts'])
+          assert.notInclude(specifiers, rejected, `${consumer} must not reach the receipt type through ${rejected}`)
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   )
