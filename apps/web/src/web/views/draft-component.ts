@@ -31,6 +31,7 @@ export const DraftMessage = UiSchema.TaggedEnum({
   Created: { draftId: Schema.String, title: Schema.String },
   Picked: { draftId: Schema.String, title: Schema.String },
   NewDraft: {},
+  RetriedList: {},
   Synced: { title: Schema.String, characters: Schema.Number },
   Saving: { saving: Schema.Boolean },
   Removed: {},
@@ -218,6 +219,7 @@ const DraftDef = Html.component({
     status: Status,
     error: Schema.String,
     drafts: Schema.Array(DraftRow),
+    list: Schema.Literals(['reading', 'known', 'failed']),
   }),
   message: DraftMessage,
   events: DraftEvents,
@@ -225,18 +227,28 @@ const DraftDef = Html.component({
 
 export const DraftNoDeps = DraftDef.make({
   init: $ => {
-    const opened = $.set({ draftId: $.props.draftId, title: $.props.title, characters: 0, status: 'connecting', error: '', drafts: [] })
+    const opened = $.set({
+      draftId: $.props.draftId,
+      title: $.props.title,
+      characters: 0,
+      status: 'connecting',
+      error: '',
+      drafts: [],
+      list: $.props.draftId === '' ? 'reading' : 'known',
+    })
     return $.props.draftId === '' ? opened.run(ListDrafts.make({})) : opened
   },
   update: {
-    Listed: ($, { drafts }) => $.evolve({ drafts, error: '' }),
+    Listed: ($, { drafts }) => $.evolve({ drafts, list: 'known', error: '' }),
     Created: ($, { draftId, title }) => $.emit(DraftEvents.Chose({ draftId, title })),
     Picked: ($, { draftId, title }) => $.emit(DraftEvents.Chose({ draftId, title })),
     NewDraft: $ => $.evolve({ error: '' }).run(CreateDraft.make({})),
+    RetriedList: $ => $.evolve({ list: 'reading', error: '' }).run(ListDrafts.make({})),
     Synced: ($, { title, characters }) => $.evolve({ title, characters, status: $.model.status === 'saving' ? 'saving' : 'live', error: '' }),
     Saving: ($, { saving }) => $.evolve({ status: $.model.status === 'removed' ? 'removed' : saving ? 'saving' : 'live' }),
     Removed: $ => $.evolve({ status: 'removed' }),
-    Failed: ($, { message }) => $.evolve({ error: message }),
+    Failed: ($, { message }) =>
+      $.model.draftId === '' && $.model.list === 'reading' ? $.evolve({ list: 'failed', error: message }) : $.evolve({ error: message }),
   },
   view: (h, model) => {
     const error = model.error === '' ? false : h.p.class(inlineError).attr('role', 'alert').children(model.error)
@@ -245,6 +257,33 @@ export const DraftNoDeps = DraftDef.make({
         .attr('id', 'draft-new')
         .class(classes(buttonClasses.primarySm, extra))
         .children('New draft')
+    const pickerBody = () => {
+      if (model.list === 'reading') return h.p.attr('id', 'drafts-reading').attr('role', 'status').class(styles.empty).children('Reading shared drafts…')
+      if (model.list === 'failed')
+        return h.div
+          .attr('id', 'drafts-failed')
+          .class(styles.emptyBox)
+          .children(
+            Button(h, { props: { type: 'button' }, onPress: DraftMessage.RetriedList() })
+              .attr('id', 'drafts-retry')
+              .class(buttonClasses.secondarySm)
+              .children('Retry'),
+          )
+      if (model.drafts.length === 0)
+        return h.div.attr('id', 'drafts-empty').class(styles.emptyBox).children(h.p.class(styles.empty).children('No shared drafts yet.'), newDraft(''))
+      return h.ul.class(styles.list).children(
+        ...model.drafts.map(draft =>
+          h.li.key(draft.id).children(
+            h.button
+              .attr('type', 'button')
+              .class(styles.row)
+              .attr('data-draft-pick', draft.id)
+              .on('click', () => DraftMessage.Picked({ draftId: draft.id, title: draft.title }))
+              .children(h.span.class(truncate).children(draft.title), h.span.class(styles.meta).children(`${draft.characters} chars`)),
+          ),
+        ),
+      )
+    }
     if (model.draftId === '')
       return h.div
         .class(classes(styles.panel, phoneTargets))
@@ -255,20 +294,7 @@ export const DraftNoDeps = DraftDef.make({
             // No draft yet: the empty state below carries the one action, so it is not drawn twice.
             model.drafts.length === 0 ? false : newDraft(styles.newDraft),
           ),
-          model.drafts.length === 0
-            ? h.div.attr('id', 'drafts-empty').class(styles.emptyBox).children(h.p.class(styles.empty).children('No shared drafts yet.'), newDraft(''))
-            : h.ul.class(styles.list).children(
-                ...model.drafts.map(draft =>
-                  h.li.key(draft.id).children(
-                    h.button
-                      .attr('type', 'button')
-                      .class(styles.row)
-                      .attr('data-draft-pick', draft.id)
-                      .on('click', () => DraftMessage.Picked({ draftId: draft.id, title: draft.title }))
-                      .children(h.span.class(truncate).children(draft.title), h.span.class(styles.meta).children(`${draft.characters} chars`)),
-                  ),
-                ),
-              ),
+          pickerBody(),
           error,
         )
     // The title and the text are uncontrolled fields the Mount keeps in step with the draft.

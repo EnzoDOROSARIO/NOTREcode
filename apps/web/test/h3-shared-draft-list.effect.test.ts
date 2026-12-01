@@ -11,6 +11,7 @@ describe('web: shared draft list states', () => {
       const s = yield* HtmlScene.make(DraftNoDeps, { draftId: '', title: '' })
       s.expect(Locator.attr('id', 'drafts-empty')).toBeAbsent()
       s.expect(Locator.attr('id', 'drafts-reading')).toHaveText('Reading shared drafts…')
+      s.resolve(ListDrafts, DraftMessage.Listed({ drafts: [] }))
     }),
   )
 
