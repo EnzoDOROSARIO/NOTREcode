@@ -1,0 +1,484 @@
+import { CallerGrant, CurrentInvocation, Kernel } from '@maocode/kernel'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { type AccountsImportResult, type AccountsImportRow, DshCompatError, type DshAccountRow } from './contracts.ts'
+
+/**
+ * DSH's account metadata lives in one file, `<DSH_HOME>/plugins/ai-accounts/accounts.json`: identity and layout per row
+ * (`instanceId`, `kind`, `homePath`, `shadowHomePath`, `apiKeyEnv`), never a token. DSH keeps each CLI's login in that
+ * CLI's own home and points the CLI at it; maocode does the same (`accounts.add` with `profileDir`), so the homes DSH
+ * already has can be attached here instead of signing in twice.
+ *
+ * Adapted from dshfiles `4ffaf167750e` `plugins/@dshfiles/ai-accounts/src/{account-home-policy,account-store,account-config}.ts`:
+ * the stored row fields, and the rules for a Codex row's effective home (a DSH-managed private home used directly, the
+ * shared home used directly, or a per-account shadow that holds its own `auth.json`). Its credential materializer and
+ * runtime account API are rejected: nothing here seeds, copies or reads a credential, spawns a CLI or writes the store.
+ */
+
+/** The store is metadata; a quarter of a megabyte of it is not metadata. Bounded before it is parsed. */
+const storeLimitBytes = 256 * 1024
+
+/** DSH caps its own store at 64 rows. */
+const maxRows = 64
+
+const Account = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  profileDir: Schema.NullOr(Schema.String),
+  secret: Schema.NullOr(Schema.String),
+  enabled: Schema.Boolean,
+})
+type Account = typeof Account.Type
+
+const AccountsListed = Schema.Array(Schema.Struct({ account: Account }))
+
+const SecretEntry = Schema.Struct({ alias: Schema.String, state: Schema.Literals(['set', 'missing']) })
+
+/** A row as DSH writes it: the fields this run reads, and nothing else. */
+const StoredRow = Schema.Struct({
+  instanceId: Schema.String,
+  kind: Schema.String,
+  displayName: Schema.optionalKey(Schema.String),
+  enabled: Schema.optionalKey(Schema.Boolean),
+  homePath: Schema.optionalKey(Schema.String),
+  shadowHomePath: Schema.optionalKey(Schema.String),
+  apiKeyEnv: Schema.optionalKey(Schema.String),
+  useExtraUsage: Schema.optionalKey(Schema.Boolean),
+})
+type StoredRow = typeof StoredRow.Type
+
+const StoredFile = Schema.Struct({
+  accounts: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  shadowRoot: Schema.optionalKey(Schema.String),
+})
+
+const failed = (message: string, hint: string) => new DshCompatError({ message, hint })
+
+/** A maocode account kind a home can be attached as. */
+type HomeKind = 'claude' | 'codex' | 'opencode' | 'copilot' | 'vibe'
+
+/** Where a row goes: a home to attach, a secret to bind, or the reason it stays behind. */
+type Placement =
+  | { readonly _tag: 'home'; readonly kind: HomeKind; readonly profileDir: string; readonly privateHome?: true }
+  | { readonly _tag: 'secret'; readonly secret: string; readonly provider: string }
+  | { readonly _tag: 'stayed'; readonly reason: string; readonly hint: string; readonly conflict?: true }
+
+/** A row, the account id it becomes, and where it goes. */
+interface Planned {
+  readonly row: DshAccountRow
+  readonly account: string
+  readonly placement: Placement
+}
+
+const stayed = (reason: string, hint: string): Placement => ({ _tag: 'stayed', reason, hint })
+const conflicted = (reason: string, hint: string): Placement => ({ _tag: 'stayed', reason, hint, conflict: true })
+
+/** The one file read, under the DSH home a run was pointed at. */
+const storePath = (path: Path.Path, dshHome: string) => path.join(dshHome, 'plugins', 'ai-accounts', 'accounts.json')
+
+/** The account id a DSH slug becomes: derived, so it never moves between runs, and valid as a maocode account id. */
+const accountIdOf = (row: { readonly instanceId: string; readonly kind: string }): string => {
+  const slug = row.instanceId
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/gu, '-')
+    .replace(/-{2,}/gu, '-')
+    .replace(/^-+|-+$/gu, '')
+    .slice(0, 63)
+  if (/^[a-z0-9][a-z0-9-]{0,62}$/u.test(slug)) return slug
+  return `${row.kind === 'github-copilot' ? 'copilot' : row.kind.replace(/[^a-z0-9-]+/gu, '-')}-dsh`
+}
+
+/** A row's home as DSH resolves it: `~/` is DSH's to expand at boot, and a relative path is nobody's CLI home. */
+const usableHome = (value: string | null): string | null => (value === null || !value.startsWith('/') ? null : value)
+
+const providerOf = (dshKind: string) => (dshKind === 'commandcode' ? 'commandcode' : 'mistral')
+
+/** The alias a keyed row's key would live under in maocode's own secret store, from the variable DSH named. */
+const aliasOf = (row: DshAccountRow) => (row.keyVariable ?? `${row.kind}_API_KEY`).replace(/[^A-Za-z0-9_]/gu, '_').toUpperCase()
+
+const loginSteps = (account: string, kind: string) => `mao accounts add --id ${account} --kind ${kind}, then mao accounts login ${account}`
+
+/** Where a row with no explicit mapping goes: the home DSH itself points its CLI at. */
+const placementFor = (row: DshAccountRow, account: string): Placement => {
+  const home = usableHome(row.home)
+  const shadow = usableHome(row.shadowHome)
+  switch (row.kind) {
+    case 'codex': {
+      // DSH's own layout: a shadow that differs from the shared home is a private `auth.json`; equal paths are DSH's refusal.
+      if (home !== null && shadow !== null && shadow === home) return { _tag: 'home', kind: 'codex', profileDir: home }
+      if (home !== null && shadow !== null && shadow !== home) return { _tag: 'home', kind: 'codex', profileDir: shadow, privateHome: true }
+      if (home !== null) return { _tag: 'home', kind: 'codex', profileDir: home }
+      if (shadow !== null) return { _tag: 'home', kind: 'codex', profileDir: shadow, privateHome: true }
+      return stayed(
+        'the row uses the default Codex home, which DSH resolves at boot and maocode never guesses',
+        `Sign in once in a profile of its own: ${loginSteps(account, 'codex')}.`,
+      )
+    }
+    case 'claude':
+      return home === null
+        ? stayed(
+            'the row uses the default CLAUDE_CONFIG_DIR, which DSH resolves at boot and maocode never guesses',
+            `Sign in once in a profile of its own: ${loginSteps(account, 'claude')}.`,
+          )
+        : { _tag: 'home', kind: 'claude', profileDir: home }
+    case 'vibe':
+      return home === null
+        ? stayed(
+            'the row uses the default VIBE_HOME, which DSH resolves at boot and maocode never guesses',
+            `Sign in once in a profile of its own: ${loginSteps(account, 'vibe')}.`,
+          )
+        : { _tag: 'home', kind: 'vibe', profileDir: home }
+    case 'opencode-go':
+      return stayed(
+        `DSH keys this OpenCode Go account with ${
+          row.keyVariable === null ? 'a key of its own' : `$${row.keyVariable}`
+        }, and a Go subscription is not a direct API key maocode may store: its opencode kind signs in through the official CLI`,
+        `mao accounts login runs the official CLI in the account's own XDG home: mao accounts add --id ${account} --kind opencode, then mao accounts login ${account}. If the row already has an official OpenCode home, attach it: --homes '{"${row.instanceId}":"/absolute/home"}'.`,
+      )
+    case 'github-copilot':
+      return stayed(
+        'DSH signs this Copilot account in through its own plugin OAuth, which is not a Copilot CLI home to adopt',
+        `mao accounts add --id ${account} --kind copilot, then mao accounts login ${account} signs it in through the official CLI; or attach an existing COPILOT_HOME: --homes '{"${row.instanceId}":"/absolute/home"}'.`,
+      )
+    case 'mistral':
+    case 'commandcode':
+      return stayed(
+        `DSH holds this key in ${row.keyVariable === null ? 'its own key store' : `$${row.keyVariable}`}, which maocode neither reads nor copies`,
+        `Store the key in maocode's own secret store and bind it: mao secrets set ${aliasOf(row)}, then re-run with --secrets '{"${row.instanceId}":"secret:${aliasOf(row)}"}'; or add it directly: mao accounts add --id ${account} --kind api --provider ${providerOf(row.kind)} --secret secret:${aliasOf(row)}.`,
+      )
+    default:
+      return stayed(
+        `DSH account kind "${row.kind}" has no maocode equivalent`,
+        'Leave the row in DSH, or open a plan row for the provider it names; nothing here is half imported.',
+      )
+  }
+}
+
+/** What the owner mapped explicitly for a row, if anything: an existing official CLI home, or an existing secret alias. */
+const explicitFor = (options: {
+  readonly row: DshAccountRow
+  readonly account: string
+  readonly homes: Readonly<Record<string, string>>
+  readonly secrets: Readonly<Record<string, string>>
+  readonly knownSecrets: ReadonlySet<string>
+}): Placement | undefined => {
+  const mapped = options.homes[options.row.instanceId]
+  if (mapped !== undefined) {
+    if (!mapped.startsWith('/'))
+      return stayed(
+        `the home mapped for this row is not an absolute path (${mapped})`,
+        `Pass the official CLI home's absolute path: --homes '{"${options.row.instanceId}":"/home/me/.local/share/opencode"}'.`,
+      )
+    const kind = options.row.kind === 'opencode-go' ? 'opencode' : options.row.kind === 'github-copilot' ? 'copilot' : options.row.kind
+    if (kind !== 'codex' && kind !== 'claude' && kind !== 'vibe' && kind !== 'opencode' && kind !== 'copilot')
+      return stayed(`DSH account kind "${options.row.kind}" has no maocode account to attach a home to`, 'Leave the row in DSH; nothing here is half imported.')
+    return { _tag: 'home', kind, profileDir: mapped }
+  }
+  const bound = options.secrets[options.row.instanceId]
+  if (bound === undefined) return undefined
+  if (options.row.kind !== 'mistral' && options.row.kind !== 'commandcode')
+    return stayed(
+      `DSH account kind "${options.row.kind}" is a CLI sign-in, so a secret cannot stand for it`,
+      `${loginSteps(options.account, options.row.kind)} uses its official CLI.`,
+    )
+  const alias = bound.slice('secret:'.length)
+  if (!options.knownSecrets.has(alias))
+    return stayed(`the secret alias ${alias} is not set on this installation`, `mao secrets set ${alias}, then re-run. maocode never reads the key DSH holds.`)
+  return { _tag: 'secret', secret: bound, provider: providerOf(options.row.kind) }
+}
+
+/** What this run sends to `accounts.add`: the derived id, the row's layout, and nothing else. */
+interface AddInput {
+  id: string
+  kind: string
+  enabled: boolean
+  allowExtraUsage: boolean
+  displayName?: string
+  profileDir?: string
+  provider?: string
+  secret?: string
+}
+
+/** A stored row as this run talks about it. */
+const projected = (row: StoredRow): DshAccountRow => ({
+  instanceId: row.instanceId,
+  kind: row.kind,
+  displayName: row.displayName === undefined || row.displayName.trim() === '' ? null : row.displayName.trim(),
+  enabled: row.enabled ?? true,
+  home: row.homePath === undefined || row.homePath.trim() === '' ? null : row.homePath.trim(),
+  shadowHome: row.shadowHomePath === undefined || row.shadowHomePath.trim() === '' ? null : row.shadowHomePath.trim(),
+  keyVariable: row.apiKeyEnv === undefined || row.apiKeyEnv.trim() === '' ? null : row.apiKeyEnv.trim(),
+  extraUsage: row.useExtraUsage === true,
+})
+
+const emptyRow: DshAccountRow = {
+  instanceId: '?',
+  kind: '?',
+  displayName: null,
+  enabled: true,
+  home: null,
+  shadowHome: null,
+  keyVariable: null,
+  extraUsage: false,
+}
+
+/** What a run needs to know about the installation it imports onto. */
+export interface ImportAccountsOptions {
+  /** DSH's home; `<dshHome>/plugins/ai-accounts/accounts.json` is the only file read. */
+  readonly dshHome: string
+  readonly apply: boolean
+  readonly homes: Readonly<Record<string, string>>
+  readonly secrets: Readonly<Record<string, string>>
+}
+
+/** Reads the store (bounded), maps every row onto an existing home or secret, and with `apply` creates the accounts. */
+export const importAccounts = Effect.fn('dsh accounts import')(function* (options: ImportAccountsOptions) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = storePath(path, options.dshHome)
+  const missing = failed(
+    `${file} was not found`,
+    'Pass --dsh-home <dir> naming the DSH home whose accounts you mean: it holds plugins/ai-accounts/accounts.json.',
+  )
+
+  const info = yield* fs.stat(file).pipe(Effect.mapError(() => missing))
+  if (info.type !== 'File') return yield* failed(`${file} is not a file`, 'Pass --dsh-home <dir> naming the DSH home whose accounts you mean.')
+  if (Number(info.size) > storeLimitBytes)
+    return yield* failed(
+      `${file} is ${Number(info.size)} bytes, above the ${storeLimitBytes}-byte bound`,
+      'Point --dsh-home at the DSH home whose accounts you mean. Only account metadata is read, never a credential.',
+    )
+  const text = yield* fs.readFileString(file).pipe(Effect.mapError(() => failed(`${file} could not be read`, 'Check the path and its permissions.')))
+  const store = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(StoredFile))(text).pipe(
+    Effect.mapError(() => failed(`${file} is not DSH account metadata`, 'DSH writes {"accounts": [...]} with one row per account; check the file.')),
+  )
+
+  const kernel = yield* Kernel
+  const existing = yield* kernel.invokeEncoded('accounts.list', {}).pipe(
+    Effect.flatMap(output => Schema.decodeUnknownEffect(AccountsListed)(output)),
+    Effect.mapError(() =>
+      failed(
+        'the accounts this installation holds could not be read',
+        'Enable the ai-accounts built-in (mao plugins enable ai-accounts), then re-run: it reserves the ids and homes an import must not overwrite.',
+      ),
+    ),
+  )
+  // Never a value: `secrets.list` answers aliases, whether each resolves, and where it lives.
+  const knownSecrets = yield* kernel.invokeEncoded('secrets.list', {}).pipe(
+    Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Struct({ secrets: Schema.Array(SecretEntry) }))(output)),
+    Effect.map(report => new Set(report.secrets.filter(entry => entry.state === 'set').map(entry => entry.alias))),
+    Effect.orElseSucceed(() => new Set<string>()),
+  )
+
+  const takenIds = new Map(existing.map(each => [each.account.id, each.account]))
+  const takenHomes = new Map(existing.flatMap(each => (each.account.profileDir === null ? [] : [[each.account.profileDir, each.account.id] as const])))
+  const usedIds = new Map<string, string>()
+  const usedHomes = new Map<string, string>()
+  const seen = new Set<string>()
+
+  // Store order matters: the first row to claim an id or a home keeps it, and the next one is told so.
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one row at a time, so the reservations above are exact
+  const planned = yield* Effect.forEach((store.accounts ?? []).slice(0, maxRows), (raw): Effect.Effect<Planned> => {
+    const decoded = Schema.decodeUnknownOption(StoredRow)(raw)
+    if (Option.isNone(decoded))
+      return Effect.succeed({
+        row: emptyRow,
+        account: '-',
+        placement: stayed(
+          `a row is not DSH account metadata: ${JSON.stringify(raw).slice(0, 120)}`,
+          'Fix that row in DSH, or remove it; nothing here is imported half way.',
+        ),
+      })
+    return place({ fs, row: projected(decoded.value), options, knownSecrets, takenIds, takenHomes, usedIds, usedHomes, seen })
+  })
+
+  const created = new Map<string, string>()
+  if (options.apply) {
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one account per row, in store order, stopping at the first refusal
+    for (const each of planned) {
+      const placement = each.placement
+      if (placement._tag === 'stayed') continue
+      const input: AddInput = {
+        id: each.account,
+        kind: placement._tag === 'home' ? placement.kind : 'api',
+        enabled: each.row.enabled,
+        allowExtraUsage: each.row.extraUsage,
+      }
+      if (each.row.displayName !== null) input.displayName = each.row.displayName
+      if (placement._tag === 'home') input.profileDir = placement.profileDir
+      else {
+        input.provider = placement.provider
+        input.secret = placement.secret
+      }
+      const added = yield* kernel
+        .invokeEncoded('accounts.add', input)
+        .pipe(
+          Effect.mapError(error =>
+            failed(
+              `accounts.add refused the row ${each.row.instanceId}: ${error.message}`,
+              'Read the message, fix that row (or the id it derives from), then re-run; the accounts this run already created stay.',
+            ),
+          ),
+        )
+      const account = yield* Schema.decodeUnknownEffect(Account)(added).pipe(
+        Effect.mapError(() => failed('accounts.add answered in an unknown shape', 'Update maocode: dsh-compat and ai-accounts disagree.')),
+      )
+      created.set(each.row.instanceId, account.id)
+    }
+  }
+
+  const rows: ReadonlyArray<AccountsImportRow> = planned.map(each => {
+    const common = {
+      instanceId: each.row.instanceId,
+      dshKind: each.row.kind,
+      displayName: each.row.displayName,
+      enabled: each.row.enabled,
+      home: each.row.home,
+      shadowHome: each.row.shadowHome,
+      keyVariable: each.row.keyVariable,
+      extraUsage: each.row.extraUsage,
+      account: each.account,
+    }
+    const placement = each.placement
+    if (placement._tag === 'stayed')
+      return {
+        ...common,
+        action: placement.conflict === true ? ('conflict' as const) : ('skipped' as const),
+        kind: null,
+        target: null,
+        imported: false,
+        reason: placement.reason,
+        hint: placement.hint,
+      }
+    const imported = created.has(each.row.instanceId)
+    if (placement._tag === 'secret')
+      return { ...common, action: 'secret' as const, kind: 'api' as const, target: placement.secret, imported, reason: null, hint: null }
+    return { ...common, action: 'home' as const, kind: placement.kind, target: placement.profileDir, imported, reason: null, hint: null }
+  })
+
+  const counts = {
+    rows: rows.length,
+    home: rows.filter(each => each.action === 'home').length,
+    secret: rows.filter(each => each.action === 'secret').length,
+    skipped: rows.filter(each => each.action === 'skipped').length,
+    conflict: rows.filter(each => each.action === 'conflict').length,
+    imported: created.size,
+  }
+  yield* Effect.annotateCurrentSpan({ rows: counts.rows, home: counts.home, secret: counts.secret, skipped: counts.skipped })
+  const attachable = counts.home + counts.secret
+  return {
+    source: file,
+    applied: options.apply,
+    rows: [...rows],
+    counts,
+    hint:
+      attachable === 0
+        ? 'No DSH row names a home or an existing secret maocode can attach. Each row above says what it needs and what to run; nothing was written.'
+        : options.apply
+          ? `${counts.imported} account(s) imported from ${counts.rows} DSH row(s): \`mao accounts list\` shows them, \`mao accounts login <id>\` signs one in through its official CLI.`
+          : `${attachable} DSH row(s) can be attached (${counts.home} home(s), ${counts.secret} secret(s)); nothing was written. Re-run with \`mao dsh accounts-import --apply\` to create them.`,
+  } satisfies AccountsImportResult
+})
+
+/** One row: reserve its id and home, take the owner's mapping, then DSH's own rule, then check the home is there. */
+const place = (input: {
+  readonly fs: FileSystem.FileSystem
+  readonly row: DshAccountRow
+  readonly options: ImportAccountsOptions
+  readonly knownSecrets: ReadonlySet<string>
+  readonly takenIds: ReadonlyMap<string, Account>
+  readonly takenHomes: ReadonlyMap<string, string>
+  readonly usedIds: Map<string, string>
+  readonly usedHomes: Map<string, string>
+  readonly seen: Set<string>
+}): Effect.Effect<Planned> =>
+  Effect.gen(function* () {
+    const { row, account } = { row: input.row, account: accountIdOf(input.row) }
+    const done = (placement: Placement) => Effect.succeed({ row, account, placement })
+    if (input.seen.has(row.instanceId))
+      return yield* done(conflicted('this DSH row is listed twice in the store', 'Remove the duplicate row in DSH, then re-run.'))
+    input.seen.add(row.instanceId)
+    const sameId = input.usedIds.get(account)
+    if (sameId !== undefined)
+      return yield* done(
+        conflicted(
+          `its account id ${account} is already taken by the DSH row ${sameId}`,
+          'Rename one of the two DSH rows (their ids come from the DSH slug), or attach the home you mean with --homes.',
+        ),
+      )
+    input.usedIds.set(account, row.instanceId)
+    const held = input.takenIds.get(account)
+    if (held !== undefined)
+      return yield* done(
+        conflicted(
+          `an account named ${account} already exists here (a ${held.kind} account)`,
+          `Keep it, or \`mao accounts remove ${account} --confirm\` first: an import never overwrites an account.`,
+        ),
+      )
+    const chosen =
+      explicitFor({ row, account, homes: input.options.homes, secrets: input.options.secrets, knownSecrets: input.knownSecrets }) ?? placementFor(row, account)
+    if (chosen._tag !== 'home') return yield* done(chosen)
+    const attachedAs = input.takenHomes.get(chosen.profileDir)
+    if (attachedAs !== undefined)
+      return yield* done(
+        conflicted(
+          `the home ${chosen.profileDir} is already attached as ${attachedAs}`,
+          'Attach this row to an official CLI home of its own with --homes, or remove the account that holds this one.',
+        ),
+      )
+    const claimedBy = input.usedHomes.get(chosen.profileDir)
+    if (claimedBy !== undefined)
+      return yield* done(
+        conflicted(
+          `the home ${chosen.profileDir} is already attached by the DSH row ${claimedBy}`,
+          'Give one of the two rows its own home (both DSH rows name the same directory), then re-run.',
+        ),
+      )
+    input.usedHomes.set(chosen.profileDir, row.instanceId)
+    const there = yield* input.fs.stat(chosen.profileDir).pipe(
+      Effect.map(info => info.type === 'Directory'),
+      Effect.orElseSucceed(() => false),
+    )
+    if (there) return yield* done(chosen)
+    if (chosen.privateHome === true)
+      return yield* done(
+        stayed(
+          `the private Codex home (DSH's shadow home) ${chosen.profileDir} does not exist yet`,
+          `Sign that account in with \`CODEX_HOME=${chosen.profileDir} codex login\`, or attach the home you mean with --homes; maocode never seeds a credential.`,
+        ),
+      )
+    return yield* done(
+      stayed(
+        `the home ${chosen.profileDir} this row names does not exist`,
+        `Sign the account in once in a profile of its own (${loginSteps(account, chosen.kind)}), or attach the home you mean with --homes.`,
+      ),
+    )
+  })
+
+/**
+ * The store names accounts and homes on this machine, so only the person at its keyboard reads it: an agent, a remote
+ * caller, a guest, a project config or a shared profile is refused before a file is looked at or an account changes.
+ */
+export const personOnly = Effect.gen(function* () {
+  const invocation = yield* CurrentInvocation
+  const grant = yield* CallerGrant
+  if (invocation.participant.kind === 'human' && invocation.participant.id === 'local' && grant === undefined) return
+  return yield* failed(
+    `only a person at this installation may import DSH accounts (${invocation.participant.kind} ${invocation.participant.id} asked)`,
+    'Run `mao dsh accounts-import` yourself (add --apply to create the accounts); an agent, a remote caller or a project config cannot read the DSH store or attach a CLI home.',
+  )
+})
+
+/** One environment variable, as the process the runtime booted in sees it; absent is absent, never a failure. */
+const variable = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
+
+/** The DSH home a run reads: the flag, then `$DSH_HOME`, then DSH's own `~/.dsh`. */
+export const dshHomeOf = Effect.fn('dsh accounts home')(function* (given: string | undefined) {
+  const path = yield* Path.Path
+  const root = (value: Option.Option<string>) => Option.filter(value, each => each.trim() !== '')
+  if (given !== undefined) return given
+  const configured = root(yield* variable('DSH_HOME'))
+  if (Option.isSome(configured)) return configured.value.trim()
+  const home = root(yield* variable('HOME'))
+  if (Option.isSome(home)) return path.join(home.value.trim(), '.dsh')
+  return yield* failed('the DSH home could not be worked out', 'Pass --dsh-home <dir> (or set DSH_HOME) to name the DSH home whose accounts you mean.')
+})
