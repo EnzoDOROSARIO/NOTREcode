@@ -29,8 +29,6 @@ const reply = Array.from({ length: replyLines }, (_, index) => `line ${String(in
 /** One tmux server of this test's own: a socket name under the run's scratch directory, so no other server is touched. */
 interface Multiplexer {
   readonly socket: string
-  /** `TMUX_TMPDIR`: the directory this server's socket lives in, never the person's. */
-  readonly directory: string
 }
 
 const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
@@ -70,9 +68,9 @@ const tmuxClient = (mux: Multiplexer, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const handle = yield* spawner.spawn(
-      ChildProcess.make('tmux', ['-L', mux.socket, '-f', '/dev/null', ...args], {
+      ChildProcess.make('tmux', ['-S', mux.socket, '-f', '/dev/null', ...args], {
         // `-f /dev/null`: the person's `~/.tmux.conf` (mouse, prefixes, sizes) never reaches this server.
-        env: { TMUX_TMPDIR: mux.directory },
+
         extendEnv: true,
         stdin: 'ignore',
       }),
@@ -224,9 +222,8 @@ describe('maotui in tmux', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-tmux-' }))
-        const mux: Multiplexer = { socket: path.basename(root), directory: path.join(root, 'sockets') }
-        yield* fs.makeDirectory(mux.directory, { recursive: true })
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tmux-' }))
+        const mux: Multiplexer = { socket: path.join(root, 'mux') }
         yield* server(mux)
         const tui = yield* installation(root, 'narrow')
         yield* tmux(mux, ['new-session', '-d', '-s', 'tui', '-x', '80', '-y', '24', '-c', tui.project, '/bin/sh', '-c', paneScript(tui)], 'new-session 80x24')
@@ -246,8 +243,26 @@ describe('maotui in tmux', () => {
         yield* cleared(mux, 'tui', 'keys · composer', 'the keys overlay after Esc')
         yield* drawn(mux, 'tui', 'threads 0', 'the frame after Esc closed the overlay')
 
+        yield* send(mux, 'tui', 'alpha beta gamma', { literal: true })
+        yield* drawn(mux, 'tui', 'alpha beta gamma', 'the original draft')
+        yield* send(mux, 'tui', '\u001b[1;3D\u001b[1;6Dword ', { literal: true })
+        const edited = yield* drawn(mux, 'tui', 'alpha word gamma', 'the draft edited by word jump and word selection')
+        const rows = edited.split('\n')
+        const y = rows.findIndex(row => row.includes('alpha word gamma'))
+        const x = (rows[y] ?? '').indexOf('alpha word gamma')
+        yield* send(mux, 'tui', mouseReport(0, x + 7, y + 1) + mouseReport(32, x + 12, y + 1) + mouseReport(0, x + 12, y + 1, 'm'), { literal: true })
+        yield* send(mux, 'tui', 'mouse ', { literal: true })
+        const selected = yield* drawn(mux, 'tui', 'alpha mouse gamma', 'the draft edited by a mouse drag')
+        yield* record({
+          name: 'tmux-80x24-draft-selection',
+          note: '$ mao tui, tmux 80x24, replaced a word first by keyboard and then by mouse drag',
+          text: selected,
+        })
+
         // One turn: the scripted reply is 120 numbered rows, so the transcript is taller than the pane and scrolls.
+        yield* send(mux, 'tui', 'C-a')
         yield* send(mux, 'tui', 'hello from tmux', { literal: true })
+        yield* drawn(mux, 'tui', '● idle', 'the ready connection before submitting the draft')
         yield* send(mux, 'tui', 'Enter')
         const answered = yield* drawn(mux, 'tui', lastLine, 'the scripted reply')
         const beforeWheel = topRow(answered)
@@ -296,9 +311,8 @@ describe('maotui in tmux', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-tmux-wide-' }))
-        const mux: Multiplexer = { socket: path.basename(root), directory: path.join(root, 'sockets') }
-        yield* fs.makeDirectory(mux.directory, { recursive: true })
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tmux-wide-' }))
+        const mux: Multiplexer = { socket: path.join(root, 'mux') }
         yield* server(mux)
         const tui = yield* installation(root, 'wide')
         yield* tmux(mux, ['new-session', '-d', '-s', 'tui', '-x', '200', '-y', '50', '-c', tui.project, '/bin/sh', '-c', paneScript(tui)], 'new-session 200x50')

@@ -15,7 +15,7 @@ import {
 import { Deferred, Effect, Option, Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
 import { composerEdit, type TuiAction, TuiActions } from './actions.ts'
-import { fieldShortcut } from './field.ts'
+import { FieldEditor } from './field.ts'
 import { KeyHelp, type KeyBinding } from './key-help.ts'
 import { Lists } from './lists.ts'
 import type { Model, Msg } from './model.ts'
@@ -68,7 +68,7 @@ const screenRows = (screen: Extract<Model['overlay'], { readonly _tag: 'Screen' 
 
 /**
  * The terminal as a frame: where it is, the overlay it shows, what holds the keys, the rows an agent may address and how
- * much the composer holds. The composer is a length, never its text -- a snapshot travels to a paired agent and into a
+ * much the composer holds. The draft exposes its length and offsets, never its text -- a snapshot travels to a paired agent and into a
  * log, and what a person typed stays in their terminal.
  */
 const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
@@ -536,7 +536,7 @@ export class TuiControl {
    * refuses the action's own precondition -- then the update's key layer answers it, exactly as before.
    */
   static readonly keyPress = (model: Model, key: KeyPress): TuiKeyPress | undefined => {
-    const edit = fieldShortcut(key)
+    const edit = FieldEditor.shortcut(key)
     if (edit !== undefined) {
       const messages = composerEdit.messages(edit, model)
       if (typeof messages !== 'string') return { id: composerEdit.name, input: edit, messages }

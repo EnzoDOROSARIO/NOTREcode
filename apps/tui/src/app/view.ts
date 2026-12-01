@@ -215,14 +215,23 @@ const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   const visible = rect.height - 2
   const caret = view.caret
   const start = Math.max(0, Math.min(rows.length - visible, caret.row - visible + 1))
-  rows.slice(start, start + visible).forEach((row, offset) => {
+  for (let offset = 0; offset < visible; offset++) {
     const index = start + offset
+    const x = rect.x + padding
+    const y = rect.y + 1 + offset
+    const rowRect = { x, y, width, height: 1 }
+    hits.push({ rect: rowRect, target: { _tag: 'ComposerLine', x, offsets: view.offsets(index) } })
+    const row = rows[index]
+    if (row === undefined) continue
     const block = view.blocks.find(entry => index >= entry.row && index <= entry.endRow)
     const style = block === undefined ? theme.text : index === block.row ? theme.accent : theme.codeBlock
-    Canvas.put(screen, rect.x + padding, rect.y + 1 + offset, row, style, rect.x + rect.width - padding)
+    Canvas.put(screen, x, y, row, style, rect.x + rect.width - padding)
     if (block !== undefined && index === block.row)
-      hits.push({ rect: { x: rect.x + padding, y: rect.y + 1 + offset, width, height: 1 }, target: { _tag: 'Paste', index: block.index } })
-  })
+      hits.push({
+        rect: { x: x + block.column, y, width: Math.min(block.width, width - block.column), height: 1 },
+        target: { _tag: 'Paste', index: block.index },
+      })
+  }
   const anchor = model.composer.anchor
   const selected =
     anchor === undefined || anchor === model.composer.caret

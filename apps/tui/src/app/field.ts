@@ -46,7 +46,7 @@ const wordEnd = (text: string, caret: number) => {
 }
 
 /** The selected range of a field, or null when the anchor is unset or sits on the caret. */
-export const selectionOf = (field: Field): { readonly from: number; readonly to: number } | null => {
+const selectionOf = (field: Field): { readonly from: number; readonly to: number } | null => {
   if (field.anchor === undefined || field.anchor === field.caret) return null
   return { from: Math.min(field.anchor, field.caret), to: Math.max(field.anchor, field.caret) }
 }
@@ -63,13 +63,12 @@ const at = (text: string, caret: number, anchor?: number): Field => {
 }
 
 /** Inserts text at the caret, replacing the selection; a typed character replaces a shift selection. */
-export const insert = (field: Field, text: string): Field => {
+const insert = (field: Field, text: string): Field => {
   const base = withoutSelection(field)
   return at(base.text.slice(0, base.caret) + text + base.text.slice(base.caret), base.caret + text.length)
 }
 
-export const moveTo = (field: Field, caret: number, extend: boolean): Field =>
-  extend ? at(field.text, caret, field.anchor ?? field.caret) : at(field.text, caret)
+const moveTo = (field: Field, caret: number, extend: boolean): Field => (extend ? at(field.text, caret, field.anchor ?? field.caret) : at(field.text, caret))
 
 const modifierParts = (key: KeyPress) => {
   const parts = key.id.split('+')
@@ -88,7 +87,7 @@ const deleteRange = (field: Field, from: number, to: number): Field => at(field.
  * Applies an editing key to a field. Returns `undefined` for keys that are not editing keys, so the caller can give them
  * another meaning (Enter submits, arrows move a list). `multiline` lets Ctrl+J insert a newline.
  */
-export const editField = (field: Field, key: KeyPress, options: { readonly multiline: boolean }): Field | undefined => {
+const editField = (field: Field, key: KeyPress, options: { readonly multiline: boolean }): Field | undefined => {
   const edit = fieldShortcut(key)
   if (edit !== undefined) return applyFieldEdit(field, edit)
   switch (key.id) {
@@ -135,7 +134,7 @@ const editOffset = (text: string, caret: number, to: typeof movement.Type): numb
   }
 }
 
-export const applyFieldEdit = (field: Field, edit: FieldEdit): Field => {
+const applyFieldEdit = (field: Field, edit: FieldEdit): Field => {
   const { text, caret } = field
   switch (edit._tag) {
     case 'Move':
@@ -157,7 +156,7 @@ export const applyFieldEdit = (field: Field, edit: FieldEdit): Field => {
   }
 }
 
-export const fieldShortcut = (key: KeyPress): FieldEdit | undefined => {
+const fieldShortcut = (key: KeyPress): FieldEdit | undefined => {
   const parts = modifierParts(key)
   const word = parts.ctrl || parts.alt
   const move = (to: typeof movement.Type): FieldEdit => ({ _tag: 'Move', to, extend: parts.shift })
@@ -197,4 +196,13 @@ export const fieldShortcut = (key: KeyPress): FieldEdit | undefined => {
     default:
       return undefined
   }
+}
+
+export class FieldEditor {
+  static readonly apply = applyFieldEdit
+  static readonly key = editField
+  static readonly insert = insert
+  static readonly move = moveTo
+  static readonly selection = selectionOf
+  static readonly shortcut = fieldShortcut
 }

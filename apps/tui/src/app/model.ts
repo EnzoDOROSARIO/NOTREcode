@@ -131,6 +131,7 @@ export type Target =
   | { readonly _tag: 'Overlay' }
   /** The header row of a composer paste block: a click expands or collapses it. */
   | { readonly _tag: 'Paste'; readonly index: number }
+  | { readonly _tag: 'ComposerLine'; readonly x: number; readonly offsets: ReadonlyArray<number> }
   /** One of the draft's starter rows: a click puts that task's prompt in the composer. */
   | { readonly _tag: 'Starter'; readonly index: number }
   /** A status-line chip or a panel header: a click opens what the label names (`view` draws it, `update` runs it). */
@@ -244,6 +245,7 @@ export interface Model {
   readonly drafts: Drafts
   /** The transcript text selection (a mouse drag), or null. */
   readonly selection: Selection | null
+  readonly pointerDrag: 'composer' | 'transcript' | null
   /** Long bracketed pastes, kept as a marker in the composer until expanded or sent. */
   readonly pastes: ReadonlyArray<PasteBlock>
   readonly agents: ReadonlyArray<AgentInfo>
@@ -305,6 +307,7 @@ const initialModel = (options: {
   find: { searching: false, query: emptyField, index: -1, restore: null },
   drafts: { slots: [] },
   selection: null,
+  pointerDrag: null,
   pastes: [],
   agents: [],
   models: [],

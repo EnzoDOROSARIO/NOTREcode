@@ -5,7 +5,7 @@ import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fiel
 import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
-import { applyFieldEdit, editField, insert } from './field.ts'
+import { FieldEditor } from './field.ts'
 import { type GoalAction, GoalActions, minEvidenceLength } from './goals.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
@@ -152,6 +152,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
     find: { searching: false, query: emptyField, index: -1, restore: null },
     selection: null,
+    pointerDrag: null,
     overlay: { _tag: 'None' },
     focus,
     budget: null,
@@ -455,7 +456,7 @@ const updateFind = (model: Model, key: KeyPress): Next => {
   if (key.id === 'escape') return closeFind(model)
   if (key.id === 'return' || key.id === 'down') return stay(revealFind(model, TranscriptFind.advance(findMatches(model), model.find.index, 1)))
   if (key.id === 'up') return stay(revealFind(model, TranscriptFind.advance(findMatches(model), model.find.index, -1)))
-  const query = editField(model.find.query, key, { multiline: false })
+  const query = FieldEditor.key(model.find.query, key, { multiline: false })
   if (query === undefined) return stay(model)
   // Each character re-reads the drawn rows: the reader lands on the first match of what they have typed so far.
   return stay(revealFind({ ...model, find: { ...model.find, query, index: -1 } }, 0))
@@ -650,6 +651,7 @@ const editComposer = (model: Model, composer: Field): Next => {
   const next: Model = PromptHistory.cleared({
     ...model,
     composer,
+    pointerDrag: null,
     pastes: Pastes.keep(composer.text, model.pastes),
     slash: { index: 0, dismissed: model.slash.dismissed && composer.text.startsWith('/') },
     mentions: { ...model.mentions, index: 0, dismissed: model.mentions.dismissed && MentionsMenu.queryOf(composer.text) !== null },
@@ -793,7 +795,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         const row = rows[overlay.index]
         return row === undefined ? stay(model) : runPalette(model, row.action)
       }
-      const query = editField(overlay.query, key, { multiline: false })
+      const query = FieldEditor.key(overlay.query, key, { multiline: false })
       return query === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, query, index: 0 } })
     }
     case 'Picker': {
@@ -804,7 +806,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         const row = rows[overlay.index]
         return row === undefined ? stay(model) : runPicker(model, row.action)
       }
-      const query = editField(overlay.query, key, { multiline: false })
+      const query = FieldEditor.key(overlay.query, key, { multiline: false })
       return query === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, query, index: 0 } })
     }
     case 'Inbox': {
@@ -848,7 +850,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
           },
         )
       }
-      const input = editField(overlay.input, key, { multiline: false })
+      const input = FieldEditor.key(overlay.input, key, { multiline: false })
       return input === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, input, confirming: false, error: '' } })
     }
     case 'OpResult': {
@@ -892,7 +894,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         if (overlay.filtering) {
           // Enter keeps the rows the query narrowed and leaves the line, so the screen's own keys act on them again.
           if (key.id === 'return') return stay({ ...model, overlay: { ...overlay, filtering: false } })
-          const query = editField(overlay.query, key, { multiline: false })
+          const query = FieldEditor.key(overlay.query, key, { multiline: false })
           return query === undefined ? stay(model) : narrowScreen(model, overlay, query, true)
         }
         if (key.id === 'char' && key.text === '/') return stay({ ...model, overlay: { ...overlay, filtering: true, index: 0, confirming: null } })
@@ -1007,7 +1009,7 @@ const updateSidebar = (model: Model, key: KeyPress): Next => {
   }
   if (sidebar.searching) {
     if (key.id === 'escape') return stay({ ...model, sidebar: { ...sidebar, searching: false, query: emptyField, hits: [], index: 0 } })
-    const query = editField(sidebar.query, key, { multiline: false })
+    const query = FieldEditor.key(sidebar.query, key, { multiline: false })
     if (query === undefined) return stay(model)
     const next: Model = { ...model, sidebar: { ...sidebar, query, index: 0 } }
     return query.text.trim().length >= 2 && !model.unavailable.includes('search') ? run(next, { _tag: 'SearchThreads', query: query.text.trim() }) : stay(next)
@@ -1150,24 +1152,33 @@ const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'up' || key.id === 'down') {
     const walked = key.id === 'up' ? PromptHistory.previous(model) : PromptHistory.next(model)
     if (walked !== undefined) return stay(walked)
-    const moved = applyFieldEdit(model.composer, { _tag: 'Move', to: key.id, extend: false })
+    const moved = FieldEditor.apply(model.composer, { _tag: 'Move', to: key.id, extend: false })
     return stay({ ...model, composer: moved })
   }
-  const composer = editField(model.composer, key, { multiline: true })
+  const composer = FieldEditor.key(model.composer, key, { multiline: true })
   return composer === undefined ? stay(model) : editComposer(model, composer)
+}
+
+const copyComposer = (model: Model): Next | undefined => {
+  const selected = FieldEditor.selection(model.composer)
+  if (selected === null) return undefined
+  const text = model.composer.text.slice(selected.from, selected.to)
+  return { model, commands: [], copy: { _tag: 'Text', text } }
 }
 
 const globalKey = (model: Model, key: KeyPress): Next | undefined => {
   switch (key.id) {
     case 'ctrl+q':
       return stay({ ...model, quit: true })
-    case 'ctrl+c':
-      if (model.selection !== null) return { model, commands: [], copy: { _tag: 'Selection', selection: model.selection } }
+    case 'ctrl+c': {
+      const copied = copySelection(model)
+      if (copied !== undefined) return copied
       if (model.run !== null) return interrupt(model)
       if (model.composer.text !== '') return stay({ ...model, composer: emptyField })
       return stay({ ...model, quit: true })
+    }
     case 'super+c':
-      return model.selection === null ? undefined : { model, commands: [], copy: { _tag: 'Selection', selection: model.selection } }
+      return copySelection(model)
     case 'ctrl+d':
       return model.composer.text === '' ? stay({ ...model, quit: true }) : undefined
     // Ctrl+K edits the composer (delete to the line end, as in readline); the palette keeps Ctrl+P there.
@@ -1206,7 +1217,7 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
 }
 
 const updateKey = (model: Model, key: KeyPress): Next => {
-  const cleared = model.notice === '' ? model : { ...model, notice: '' }
+  const cleared = model.notice === '' && model.pointerDrag === null ? model : { ...model, notice: '', pointerDrag: null }
   if (cleared.overlay._tag !== 'None') return updateOverlay(cleared, cleared.overlay, key)
   // Esc dismisses a transcript selection before it reaches the focused panel.
   if (key.id === 'escape' && cleared.selection !== null) return stay({ ...cleared, selection: null })
@@ -1236,12 +1247,12 @@ const updateInput = (model: Model, event: InputEvent): Next => {
       return updateKey(model, event.key)
     case 'Paste': {
       if (model.overlay._tag === 'Palette')
-        return stay({ ...model, overlay: { ...model.overlay, query: insert(model.overlay.query, event.text.replace(/\n/gu, ' ')) } })
+        return stay({ ...model, overlay: { ...model.overlay, query: FieldEditor.insert(model.overlay.query, event.text.replace(/\n/gu, ' ')) } })
       if (model.overlay._tag === 'OpForm')
-        return stay({ ...model, overlay: { ...model.overlay, input: insert(model.overlay.input, event.text.replace(/\n/gu, ' ')) } })
-      if (!Pastes.collapses(event.text)) return editComposer({ ...model, focus: 'composer' }, insert(model.composer, event.text))
+        return stay({ ...model, overlay: { ...model.overlay, input: FieldEditor.insert(model.overlay.input, event.text.replace(/\n/gu, ' ')) } })
+      if (!Pastes.collapses(event.text)) return editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, event.text))
       const block: PasteBlock = { marker: Pastes.markerFor(event.text), text: event.text, expanded: false }
-      return editComposer({ ...model, focus: 'composer', pastes: [...model.pastes, block] }, insert(model.composer, block.marker))
+      return editComposer({ ...model, focus: 'composer', pastes: [...model.pastes, block] }, FieldEditor.insert(model.composer, block.marker))
     }
     case 'Mouse':
       // The runtime resolves mouse events against the last frame (`Pointer`); a bare one has nothing to land on.
@@ -1333,6 +1344,31 @@ const clampCell = (model: Model, x: number, y: number) => {
 
 const moves = (selection: Selection) => selection.anchor.x !== selection.head.x || selection.anchor.y !== selection.head.y
 
+const copySelection = (model: Model): Next | undefined => {
+  if (model.selection !== null && moves(model.selection)) return { model, commands: [], copy: { _tag: 'Selection', selection: model.selection } }
+  return Layout.of(model).focus === 'composer' ? copyComposer(model) : undefined
+}
+
+const composerAt = (model: Model, target: Target | null, x: number, extend: boolean): Field => {
+  if (target?._tag !== 'ComposerLine') return model.composer
+  const offset = target.offsets[Math.min(Math.max(0, x - target.x), target.offsets.length - 1)] ?? model.composer.caret
+  return FieldEditor.move(model.composer, Math.min(offset, model.composer.text.length), extend)
+}
+
+const dragSelection = (model: Model, action: 'drag' | 'release', target: Target | null, x: number, y: number): Next => {
+  if (model.pointerDrag === 'composer') {
+    const composer = composerAt(model, target, x, true)
+    if (action === 'drag') return stay({ ...model, composer })
+    const landed = { ...model, pointerDrag: null, composer }
+    return copyComposer(landed) ?? stay({ ...landed, composer: FieldEditor.move(composer, composer.caret, false) })
+  }
+  if (model.pointerDrag !== 'transcript' || model.selection === null) return stay(model)
+  const selection = { ...model.selection, head: clampCell(model, x, y) }
+  if (action === 'drag') return stay({ ...model, selection })
+  const landed: Model = { ...model, pointerDrag: null, selection: moves(selection) ? selection : null }
+  return landed.selection === null ? stay(landed) : { model: landed, commands: [], copy: { _tag: 'Selection', selection } }
+}
+
 /** A mouse event on what the last frame drew there: the wheel scrolls or moves a list, a press focuses, selects or runs. */
 const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['action'], target: Target | null, x: number, y: number): Next => {
   const wheel = action === 'wheel-up' ? -1 : action === 'wheel-down' ? 1 : 0
@@ -1371,14 +1407,7 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
       return row === undefined ? stay(model) : pickSlash({ ...model, slash: { ...model.slash, index: target.index } }, row)
     }
   }
-  if (action === 'drag') {
-    if (model.selection === null) return stay(model)
-    return stay({ ...model, selection: { ...model.selection, head: clampCell(model, x, y) } })
-  }
-  if (action === 'release') {
-    if (model.selection === null || !moves(model.selection)) return stay(model)
-    return { model, commands: [], copy: { _tag: 'Selection', selection: model.selection } }
-  }
+  if (action === 'drag' || action === 'release') return dragSelection(model, action, target, x, y)
   if (wheel !== 0) {
     if (inTimeline(target)) return scrolled(model, -wheel * 3)
     if (inSidebar(target)) {
@@ -1389,14 +1418,16 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
   }
   if (action !== 'press') return stay(model)
   // A chip or a header opens what it names, and a hint group presses the key it spells, from the cell the frame drew.
-  if (target?._tag === 'Affordance') return runAffordance({ ...model, selection: null }, target.action)
+  const cleared: Model = { ...model, selection: null, pointerDrag: null }
+  if (target?._tag === 'Affordance') return runAffordance(cleared, target.action)
   if (target?._tag === 'Hint') {
     const key = KeyHelp.press(target.keys)
-    return key === null ? stay(model) : updateKey({ ...model, selection: null }, key)
+    return key === null ? stay(cleared) : updateKey(cleared, key)
   }
-  if (target === null) return stay({ ...model, selection: null })
+  if (target === null) return stay(cleared)
   const selectsText = target._tag === 'Item' || (target._tag === 'Region' && target.focus === 'timeline')
-  const pressed: Model = selectsText ? { ...model, selection: { anchor: clampCell(model, x, y), head: clampCell(model, x, y) } } : { ...model, selection: null }
+  const cell = selectsText ? clampCell(model, x, y) : null
+  const pressed: Model = cell === null ? cleared : { ...cleared, pointerDrag: 'transcript', selection: { anchor: cell, head: cell } }
   switch (target._tag) {
     case 'Thread':
       return openThread(pressed, target.id, 'sidebar')
@@ -1414,6 +1445,8 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
         focus: 'composer',
         pastes: pressed.pastes.map((block, index) => (index === target.index ? { ...block, expanded: !block.expanded } : block)),
       })
+    case 'ComposerLine':
+      return stay({ ...pressed, focus: 'composer', pointerDrag: 'composer', composer: composerAt(pressed, target, x, false) })
     case 'Starter':
       return pickStarter({ ...pressed, focus: 'composer' }, target.index)
     case 'Region':
@@ -1443,7 +1476,7 @@ const update = (model: Model, msg: Msg): Next => {
     case 'Pointer':
       return updatePointer(model.notice === '' ? model : { ...model, notice: '' }, msg.action, msg.target, msg.x, msg.y)
     case 'Resized': {
-      const sized: Model = { ...model, width: msg.width, height: msg.height }
+      const sized: Model = { ...model, width: msg.width, height: msg.height, pointerDrag: null, selection: null }
       const frame = Layout.of(sized)
       const next: Model = { ...sized, focus: frame.focus }
       const transcript = Timeline.of(next, Math.max(1, frame.timeline.width - 2), darkTheme)
@@ -1482,9 +1515,9 @@ const update = (model: Model, msg: Msg): Next => {
     case 'PanesSet':
       return setPanes(model, msg.mode)
     case 'ComposerType':
-      return editComposer({ ...model, focus: 'composer' }, insert(model.composer, msg.text))
+      return editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, msg.text))
     case 'ComposerEdit':
-      return editComposer({ ...model, notice: '' }, applyFieldEdit(model.composer, msg.edit))
+      return editComposer({ ...model, notice: '' }, FieldEditor.apply(model.composer, msg.edit))
     case 'PaletteRun': {
       const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
       return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)

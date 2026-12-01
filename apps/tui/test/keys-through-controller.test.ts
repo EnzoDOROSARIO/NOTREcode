@@ -104,7 +104,7 @@ describe('the terminal keys are commands', () => {
       assert.equal(routed?.id, 'tui.composer.edit')
       assert.deepEqual(routed?.input, { _tag: 'Move', to: 'word-left', extend: true })
       const pressed = step(start, keyOf(key), []).model
-      let model = start
+      let model: Model = start
       const terminal = yield* TuiControl.make({
         model: () => model,
         commands: TuiControl.commands,

@@ -25,10 +25,13 @@ const fold = (model: Model, messages: ReadonlyArray<Msg>): Next =>
 export const step = (model: Model, msg: Msg, hits: ReadonlyArray<Hit>): Next => {
   const routed = msg._tag === 'Input' && msg.event._tag === 'Key' ? TuiControl.keyPress(model, msg.event.key) : undefined
   if (routed !== undefined) return fold(model, routed.messages)
-  return Update.apply(
-    model,
-    msg._tag === 'Input' && msg.event._tag === 'Mouse'
-      ? { _tag: 'Pointer', action: msg.event.action, target: hitTest(hits, msg.event.x, msg.event.y), x: msg.event.x, y: msg.event.y }
-      : msg,
-  )
+  if (msg._tag !== 'Input' || msg.event._tag !== 'Mouse') return Update.apply(model, msg)
+  const { action, x, y } = msg.event
+  if (model.pointerDrag === 'composer' && (action === 'drag' || action === 'release')) {
+    // Keep a drag in the draft even when the pointer leaves it or crosses a clickable chip.
+    const lines = hits.filter(hit => hit.target._tag === 'ComposerLine')
+    const line = lines.findLast(hit => hit.rect.y <= y) ?? lines[0]
+    return Update.apply(model, { _tag: 'Pointer', action, target: line?.target ?? null, x, y })
+  }
+  return Update.apply(model, { _tag: 'Pointer', action, target: hitTest(hits, x, y), x, y })
 }

@@ -18,15 +18,17 @@ interface ComposerBlock {
   /** The block's header row in the composer, and the last row it occupies. */
   readonly row: number
   readonly endRow: number
+  readonly column: number
+  readonly width: number
 }
 
 interface ComposerView {
   readonly rows: ReadonlyArray<string>
   readonly caret: { readonly row: number; readonly column: number }
   readonly blocks: ReadonlyArray<ComposerBlock>
-  /** Maps a field offset to the offset in the displayed text (collapsed blocks are shorter). */
-  readonly at: (offset: number) => number
-  /** The row and column of a displayed offset, after wrapping. */
+  /** The draft caret at each cell in a drawn row, including its trailing boundary. */
+  readonly offsets: (row: number) => ReadonlyArray<number>
+  /** The row and column of a draft offset, after wrapping. */
   readonly position: (offset: number) => { readonly row: number; readonly column: number }
 }
 
@@ -95,6 +97,26 @@ const expandPastes = (text: string, pastes: ReadonlyArray<PasteBlock>): string =
 const keepPastes = (text: string, pastes: ReadonlyArray<PasteBlock>): ReadonlyArray<PasteBlock> =>
   occurrencesOf(text, pastes).map(occurrence => occurrence.block)
 
+interface WrappedRow {
+  readonly text: string
+  readonly start: number
+}
+
+/** A wrap only drops whitespace. Locate each row in its own logical line, without matching text on a later line. */
+const wrappedRows = (display: string, width: number): ReadonlyArray<WrappedRow> => {
+  let start = 0
+  return display.split('\n').flatMap(line => {
+    let next = 0
+    const rows = Text.wrap(line, width).map(text => {
+      const at = line.indexOf(text, next)
+      next = at + text.length
+      return { text, start: start + at }
+    })
+    start += line.length + 1
+    return rows
+  })
+}
+
 /** The collapsed header (`▸ [pasted 42 lines]`) or expanded header plus the full text, and where each row sits. */
 const composerView = (field: Field, pastes: ReadonlyArray<PasteBlock>, width: number): ComposerView => {
   const occurrences = occurrencesOf(field.text, pastes)
@@ -105,8 +127,9 @@ const composerView = (field: Field, pastes: ReadonlyArray<PasteBlock>, width: nu
     readonly displayFrom: number
     readonly displayTo: number
     readonly caretTo: number
+    readonly chip: boolean
   }> = []
-  const blockSpans: Array<{ readonly index: number; readonly displayFrom: number; readonly displayTo: number }> = []
+  const blockSpans: Array<{ readonly index: number; readonly displayFrom: number; readonly displayTo: number; readonly width: number }> = []
   let fieldCursor = 0
   let displayCursor = 0
   for (const occurrence of occurrences) {
@@ -119,6 +142,7 @@ const composerView = (field: Field, pastes: ReadonlyArray<PasteBlock>, width: nu
         displayFrom: displayCursor,
         displayTo: displayCursor + before.length,
         caretTo: displayCursor + before.length,
+        chip: false,
       })
       displayCursor += before.length
     }
@@ -134,8 +158,9 @@ const composerView = (field: Field, pastes: ReadonlyArray<PasteBlock>, width: nu
       // An expanded block keeps the caret on its header: the body can be taller than the composer, and the header is
       // where the user clicks to collapse it again.
       caretTo: displayCursor + header.length,
+      chip: true,
     })
-    blockSpans.push({ index: occurrence.index, displayFrom: displayCursor, displayTo: displayCursor + token.length })
+    blockSpans.push({ index: occurrence.index, displayFrom: displayCursor, displayTo: displayCursor + token.length, width: Text.width(header) })
     displayCursor += token.length
     fieldCursor = occurrence.end
   }
@@ -148,6 +173,7 @@ const composerView = (field: Field, pastes: ReadonlyArray<PasteBlock>, width: nu
       displayFrom: displayCursor,
       displayTo: displayCursor + tail.length,
       caretTo: displayCursor + tail.length,
+      chip: false,
     })
   }
   const display = parts.join('')
@@ -156,31 +182,54 @@ const composerView = (field: Field, pastes: ReadonlyArray<PasteBlock>, width: nu
     for (const span of spans) {
       if (offset < span.fieldFrom) return span.displayFrom
       if (offset <= span.fieldTo) {
-        if (offset === span.fieldTo && span.caretTo !== span.displayTo) return span.caretTo
-        return span.displayFrom + Math.min(offset - span.fieldFrom, span.caretTo - span.displayFrom)
+        if (offset === span.fieldTo) return span.caretTo
+        return span.displayFrom + offset - span.fieldFrom
       }
       previous = span.displayTo
     }
     return Math.max(previous, Math.min(offset, display.length))
   }
-  const rows = Text.wrap(display, width)
-  const position = (offset: number) => positionOf(display, at(offset), width)
-  const caretPosition = position(field.caret)
-  const blocks = blockSpans.map(span => {
-    const row = rowAt(display, span.displayFrom, width)
-    const endRow = rowAt(display, Math.max(span.displayFrom, span.displayTo - 1), width)
-    return { index: span.index, row, endRow }
-  })
-  return { rows, caret: caretPosition, blocks, at, position }
+  const tabs = Array.from(display.matchAll(/\t/gu), match => match.index)
+  const widened = (offset: number): number => offset + tabs.filter(tab => tab < offset).length
+  const layout = wrappedRows(display.replace(/\t/gu, '  '), width)
+  const laidOutAt = (offset: number) => {
+    const index = widened(offset)
+    const row = Math.max(
+      0,
+      layout.findLastIndex(line => line.start <= index),
+    )
+    const line = layout[row]
+    return { row, column: line === undefined ? 0 : Text.width(line.text.slice(0, index - line.start)) }
+  }
+  const fieldAt = (index: number): number => {
+    const offset = index - tabs.filter((tab, added) => tab + added < index).length
+    const span = spans.find(entry => offset <= entry.displayTo)
+    if (span === undefined) return field.text.length
+    if (!span.chip) return span.fieldFrom + offset - span.displayFrom
+    return offset * 2 < span.displayFrom + span.caretTo ? span.fieldFrom : span.fieldTo
+  }
+  const offsets = (row: number): ReadonlyArray<number> => {
+    const line = layout[row]
+    if (line === undefined) return [field.text.length]
+    const cells: Array<number> = []
+    let index = line.start
+    for (const grapheme of Text.graphemes(line.text)) {
+      const offset = fieldAt(index)
+      const width = Text.width(grapheme)
+      for (let column = 0; column < width; column++) cells.push(offset)
+      index += grapheme.length
+    }
+    return [...cells, fieldAt(index)]
+  }
+  const position = (offset: number) => laidOutAt(at(offset))
+  const blocks = blockSpans.map(span => ({
+    index: span.index,
+    ...laidOutAt(span.displayFrom),
+    endRow: laidOutAt(Math.max(span.displayFrom, span.displayTo - 1)).row,
+    width: span.width,
+  }))
+  return { rows: layout.map(line => line.text), caret: position(field.caret), blocks, offsets, position }
 }
-
-const positionOf = (text: string, offset: number, width: number) => {
-  const rows = Text.wrap(text.slice(0, offset), width)
-  const last = rows.at(-1) ?? ''
-  return { row: rows.length - 1, column: Text.width(last) }
-}
-
-const rowAt = (text: string, offset: number, width: number): number => positionOf(text, offset, width).row
 
 /** The paste-block helpers the composer, the layout and the update share. */
 export class Pastes {

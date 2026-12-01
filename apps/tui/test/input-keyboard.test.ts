@@ -166,6 +166,46 @@ describe('raw terminal input', () => {
     assert.strictEqual(tui.model.composer.text, 'alpha betax')
   })
 
+  it('decodes a split SGR drag and selects editable composer text from the clicked caret', () => {
+    const tui = makeRawDriver(withComposer('alpha 界beta'))
+    const line = tui.find('alpha 界beta')
+    const x = line.x + 1
+    const y = line.y + 1
+    tui.bytes(`\u001b[<0;${x + 6};${y}M`)
+    assert.strictEqual(tui.model.composer.caret, 6)
+    tui.bytes('\u001b[<32;')
+    tui.bytes(`${x + 10};${y}M`)
+    assert.strictEqual(tui.model.composer.anchor, 6)
+    assert.strictEqual(tui.model.composer.caret, 9)
+    tui.bytes(`\u001b[<0;${x + 12};${y}m`)
+    assert.deepStrictEqual(tui.copies, ['界beta'])
+    tui.bytes('x')
+    assert.strictEqual(tui.model.composer.text, 'alpha x')
+  })
+
+  it('maps a reverse drag from the wrapped row back to the draft without inserting a newline', () => {
+    const text = `${'a'.repeat(46)}   repeated word`
+    const tui = makeRawDriver(withComposer(text))
+    const first = tui.find('aaaaaaaa')
+    const last = tui.find('repeated word')
+    assert.isAbove(last.y, first.y)
+    tui.bytes(`\u001b[<0;${last.x + 9};${last.y + 1}M`)
+    tui.bytes(`\u001b[<0;${first.x + 44};${first.y + 1}m`)
+    assert.deepStrictEqual(tui.copies, [text.slice(43, 57)])
+  })
+
+  it('copies through the transcript release cell even when no motion arrived, but ignores orphan and right-button reports', () => {
+    const tui = makeRawDriver(base({ messages: [message(1, 'Alpha beta gamma delta')] }))
+    const { x, y } = tui.find('Alpha beta gamma delta')
+    tui.bytes(`\u001b[<2;${x + 1};${y + 1}M\u001b[<34;${x + 5};${y + 1}M\u001b[<2;${x + 5};${y + 1}m`)
+    assert.strictEqual(tui.model.selection, null)
+    tui.bytes(`\u001b[<0;${x + 1};${y + 1}M\u001b[<0;${x + 5};${y + 1}m`)
+    assert.deepStrictEqual(tui.copies, ['Alpha'])
+    tui.bytes(`\u001b[<32;${x + 10};${y + 1}M\u001b[<0;${x + 10};${y + 1}m`)
+    assert.deepStrictEqual(tui.copies, ['Alpha'])
+    assert.strictEqual(tui.model.selection?.head.x, x + 4)
+  })
+
   it('a drag selects transcript text and copies it on release; a click copies nothing', () => {
     const tui = makeRawDriver(base({ messages: [message(1, 'Alpha beta gamma delta')] }))
     const line = tui.find('Alpha beta gamma delta')
@@ -253,6 +293,14 @@ describe('the raw stdin path', () => {
           yield* term.bytes(`\u001b[<0;${x + 10};${y + 1}m`)
           assert.strictEqual(yield* Deferred.await(copied), 'Alpha beta')
           assert.include(term.output.join(''), `\u001b]52;c;${btoa('Alpha beta')}\u0007`, 'the release copies with OSC 52')
+          yield* term.bytes('\tDRAFT beta')
+          const draft = yield* frames.until(seen => seen.model.composer.text === 'DRAFT beta')
+          const draftRows = draft.text.split('\n')
+          const draftY = draftRows.findIndex(row => row.includes('DRAFT beta'))
+          const draftX = (draftRows[draftY] ?? '').indexOf('DRAFT beta')
+          yield* term.bytes(`\u001b[<0;${draftX + 1};${draftY + 1}M\u001b[<0;${draftX + 6};${draftY + 1}m`)
+          yield* frames.until(seen => seen.model.composer.anchor === 0 && seen.model.composer.caret === 5 && seen.model.pointerDrag === null)
+          assert.include(term.output.join(''), `\u001b]52;c;${btoa('DRAFT')}\u0007`, 'draft selection also reaches the OSC 52 writer')
           yield* term.bytes('\u0011')
           yield* Fiber.join(tui)
         }).pipe(Effect.scoped),

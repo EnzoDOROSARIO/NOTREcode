@@ -1,5 +1,6 @@
 import { Option } from 'effect'
 import type { UserInput } from 'effect/Terminal'
+import { decodeMouseReport } from './mouse.ts'
 
 /**
  * A key press with a stable id: `ctrl+k`, `meta+return`, `shift+tab`, `up`, or `char` for printable text (in `text`).
@@ -27,16 +28,6 @@ const keyIdOf = (input: UserInput): KeyPress => {
   const name = key.name === '' || key.name === 'undefined' ? text : key.name
   const id = `${key.ctrl ? 'ctrl+' : ''}${key.meta ? 'meta+' : ''}${key.shift && !printable ? 'shift+' : ''}${name}`
   return { id, text: '' }
-}
-
-/** `b;x;y` of an SGR mouse report (`ESC [ < b ; x ; y M|m`) as an event with 0-based cells. */
-const mouseEvent = (body: string, final: string): InputEvent | undefined => {
-  const [b, x, y] = body.split(';').map(part => Number.parseInt(part, 10))
-  if (b === undefined || x === undefined || y === undefined || [b, x, y].some(Number.isNaN)) return undefined
-  const position = { x: x - 1, y: y - 1 }
-  if ((b & 64) !== 0) return { _tag: 'Mouse', action: (b & 1) === 0 ? 'wheel-up' : 'wheel-down', ...position }
-  if ((b & 32) !== 0) return { _tag: 'Mouse', action: 'drag', ...position }
-  return { _tag: 'Mouse', action: final === 'M' ? 'press' : 'release', ...position }
 }
 
 /**
@@ -69,7 +60,7 @@ export const makeInputDecoder = () => {
         // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: the buffer is reset before parsing
         const body = mouse
         mouse = null
-        const event = mouseEvent(body, text)
+        const event = decodeMouseReport(body, text)
         return event === undefined ? [] : [event]
       }
       if (/^[0-9;]$/u.test(text)) {
