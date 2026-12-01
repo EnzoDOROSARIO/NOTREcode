@@ -33,6 +33,11 @@ export const Note = Schema.Struct({
    * stay too, and a person removes one with `memory.forget`. Absent when nothing was suggested.
    */
   supersedes: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Id of the newer note saved with `replaces` naming this one. It stays listed and the search returns it only with
+   * `includeSuperseded`, because the newer note holds the corrected fact. Absent when nothing replaced it.
+   */
+  supersededBy: Schema.optionalKey(Schema.String),
   createdAt: Millis,
 })
 export type Note = typeof Note.Type
@@ -72,15 +77,18 @@ export const memoryNote = defineOperation({
   id: 'memory.note',
   kind: 'mutation',
   description:
-    'Save a durable note a future thread could not cheaply rediscover (a correction, a project decision, who the user is, an external reference). Text is redacted before storage. Runs only when the user asked to remember it.',
+    'Save a durable note a future thread could not cheaply rediscover (a correction, a project decision, who the user is, an external reference). Text is redacted before storage. Runs only when the user asked to remember it. Pass replaces with the ids of notes this one corrects.',
   input: Schema.Struct({
     scope: NoteScope,
     kind: NoteKind,
     text: NoteText,
     tags: Schema.optionalKey(Schema.Array(Tag).check(Schema.isMaxLength(16))),
+    replaces: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(8))).annotate({
+      description: 'Ids of older notes this note corrects; they stay listed with supersededBy and leave memory.digest and memory.search.',
+    }),
   }),
   output: Note,
-  error: MemoryStorageFailure,
+  error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
 })
 
 export const memorySearch = defineOperation({
@@ -92,6 +100,9 @@ export const memorySearch = defineOperation({
     query: NonEmptyText(500),
     scope: Schema.optionalKey(NoteScope),
     limit: Limit(50),
+    includeSuperseded: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Also return notes a newer note corrected, each with supersededBy set. Off by default.',
+    }),
   }),
   output: Schema.Array(SearchHit),
   error: MemoryStorageFailure,

@@ -37,9 +37,19 @@ export const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE memory_notes ADD COLUMN supersedes TEXT NOT NULL DEFAULT '[]'`
     }),
   },
+  {
+    // A note a newer one corrects keeps its row and records the newer note's id here; null means nothing replaced it.
+    id: '003-memory-superseded-by',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(memory_notes)`
+      if (columns.some(column => column.name === 'superseded_by')) return
+      yield* sql`ALTER TABLE memory_notes ADD COLUMN superseded_by TEXT`
+    }),
+  },
 ]
 
-const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, created_at'
+const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, superseded_by, created_at'
 
 const TagsJson = Schema.fromJsonString(Schema.Array(Schema.String))
 const SupersedesJson = Schema.fromJsonString(Schema.Array(Schema.String))
@@ -54,6 +64,7 @@ const NoteFields = {
   thread: Schema.NullOr(Schema.String),
   redactions: Schema.Number,
   supersedes: SupersedesJson,
+  superseded_by: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
 }
 
@@ -85,7 +96,8 @@ const toNote = (row: typeof NoteRow.Type): Note => {
     redactions: row.redactions,
     createdAt: row.created_at,
   }
-  return row.supersedes.length === 0 ? note : { ...note, supersedes: row.supersedes }
+  const withSupersedes = row.supersedes.length === 0 ? note : { ...note, supersedes: row.supersedes }
+  return row.superseded_by === null ? withSupersedes : { ...withSupersedes, supersededBy: row.superseded_by }
 }
 
 export interface NewNote {
@@ -109,6 +121,8 @@ export interface SearchCandidate {
 export interface SearchOptions {
   readonly scope?: Note['scope'] | undefined
   readonly limit: number
+  /** Default false: a note a newer one corrected is left out unless the caller asks for history. */
+  readonly includeSuperseded?: boolean | undefined
 }
 
 const escapeLike = (term: string): string => term.replace(/[\\%_]/g, match => `\\${match}`)
@@ -138,6 +152,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       .join(', '),
   )
   const scoped = (scope: Note['scope'] | undefined) => sql.and(scope === undefined ? [] : [sql`n.scope = ${scope}`])
+  /** A note a newer one corrected is history: the search hides it (and so does the digest) unless the caller asks. */
+  const current = (includeSuperseded: boolean | undefined) => (includeSuperseded === true ? [] : [sql`n.superseded_by IS NULL`])
 
   const notes = (query: Effect.Effect<ReadonlyArray<unknown>, SqlError>) =>
     query.pipe(
@@ -152,12 +168,25 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   return {
     fullTextSearch: options.fullTextSearch,
 
-    insertNote: (note: NewNote) =>
+    insertNote: (note: NewNote, replaces: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const tags = yield* encodeTags(note.tags).pipe(Effect.mapError(storageFailure))
+        if (replaces.length > 0) {
+          const found = yield* sql<{ readonly id: string }>`SELECT id FROM memory_notes WHERE ${sql.in('id', replaces)}`
+          const missing = replaces.find(id => !found.some(row => row.id === id))
+          if (missing !== undefined)
+            return yield* Effect.fail(
+              new MemoryNoteNotFound({
+                id: missing,
+                hint: 'check the id; memory.list and memory.search list existing notes',
+              }),
+            )
+        }
         yield* sql`INSERT INTO memory_notes (id, scope, kind, text, tags, project, thread, redactions, created_at)
           VALUES (${note.id}, ${note.scope}, ${note.kind}, ${note.text}, ${tags}, ${note.project}, ${note.thread}, ${note.redactions}, ${note.createdAt})`
         yield* writeIndex(note, tags)
+        // The correction lands with the correcting note: an id that turns out to be missing fails the whole transaction.
+        if (replaces.length > 0) yield* sql`UPDATE memory_notes SET superseded_by = ${note.id} WHERE ${sql.in('id', replaces)}`
         return toNote({
           id: note.id,
           scope: note.scope,
@@ -168,6 +197,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           thread: note.thread,
           redactions: note.redactions,
           supersedes: [],
+          superseded_by: null,
           created_at: note.createdAt,
         })
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
@@ -209,7 +239,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       sql`SELECT ${rankedFields}, bm25(memory_notes_fts) AS bm25
           FROM memory_notes_fts
           JOIN memory_notes n ON n.id = memory_notes_fts.note_id
-          WHERE memory_notes_fts MATCH ${input.match} AND ${scoped(input.scope)}
+          WHERE memory_notes_fts MATCH ${input.match} AND ${scoped(input.scope)} AND ${sql.and(current(input.includeSuperseded))}
           ORDER BY bm25(memory_notes_fts)
           LIMIT ${input.limit}`.pipe(
         Effect.flatMap(decodeRankedNotes),
@@ -227,16 +257,23 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             }),
           ),
           ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
+          ...current(input.includeSuperseded),
         ])} ORDER BY n.created_at DESC, n.id DESC LIMIT ${input.limit}`,
       ),
 
-    /** Personal and team notes always qualify; project and thread notes only when the digest names them. */
+    /**
+     * Personal and team notes always qualify; project and thread notes only when the digest names them. A note a newer
+     * one corrected never qualifies: the digest carries the current fact, never both sides of it.
+     */
     digestNotes: (input: { readonly project?: string | undefined; readonly thread?: string | undefined; readonly limit: number }) =>
       notes(
-        sql`SELECT ${noteFields} FROM memory_notes n WHERE ${sql.or([
-          sql`n.scope IN ('personal', 'team')`,
-          ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
-          ...(input.thread === undefined ? [] : [sql`n.thread = ${input.thread}`]),
+        sql`SELECT ${noteFields} FROM memory_notes n WHERE ${sql.and([
+          sql.or([
+            sql`n.scope IN ('personal', 'team')`,
+            ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
+            ...(input.thread === undefined ? [] : [sql`n.thread = ${input.thread}`]),
+          ]),
+          sql`n.superseded_by IS NULL`,
         ])} ORDER BY n.created_at DESC, n.id DESC LIMIT ${input.limit}`,
       ),
   }

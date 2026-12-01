@@ -105,11 +105,11 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
       const redactLiterals = options.redactLiterals ?? []
 
       /** Full-text retrieval order: BM25's ranked candidates, scored and cut to the caller's page. */
-      const searchFullText = (scope: NoteScope | undefined, terms: ReadonlyArray<string>, now: number, limit: number) =>
+      const searchFullText = (scope: NoteScope | undefined, terms: ReadonlyArray<string>, now: number, limit: number, includeSuperseded = false) =>
         Effect.gen(function* () {
           const match = MemoryScoring.ftsMatchExpression(terms)
           if (match === undefined) return []
-          const candidates = yield* store.searchFullText({ match, scope, limit: candidateLimit(limit) })
+          const candidates = yield* store.searchFullText({ match, scope, limit: candidateLimit(limit), includeSuperseded })
           return candidates
             .map(({ note, rank }) => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.reciprocalRank(rank) }) }))
             .sort(MemoryScoring.compareRanked)
@@ -117,9 +117,9 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
         })
 
       /** Fallback retrieval order for SQLite builds without FTS5: coverage × frequency, zero-scoring rows dropped. */
-      const searchLike = (scope: NoteScope | undefined, terms: ReadonlyArray<string>, now: number, limit: number) =>
+      const searchLike = (scope: NoteScope | undefined, terms: ReadonlyArray<string>, now: number, limit: number, includeSuperseded = false) =>
         Effect.gen(function* () {
-          const found = yield* store.searchLike({ terms, scope, limit: candidateLimit(limit) })
+          const found = yield* store.searchLike({ terms, scope, limit: candidateLimit(limit), includeSuperseded })
           return found
             .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.likeMatchScore(note, terms) }) }))
             .filter(hit => hit.score > 0)
@@ -180,17 +180,20 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 redactions: redacted.count + tags.count,
                 createdAt,
               }
-              const stored = yield* store.insertNote({
-                id: note.id,
-                scope: note.scope,
-                kind: note.kind,
-                text: note.text,
-                tags: note.tags,
-                project: note.project,
-                thread: note.thread,
-                redactions: note.redactions,
-                createdAt: note.createdAt,
-              })
+              const stored = yield* store.insertNote(
+                {
+                  id: note.id,
+                  scope: note.scope,
+                  kind: note.kind,
+                  text: note.text,
+                  tags: note.tags,
+                  project: note.project,
+                  thread: note.thread,
+                  redactions: note.redactions,
+                  createdAt: note.createdAt,
+                },
+                input.replaces ?? [],
+              )
               if ((options.supersedeAdvice ?? 'off') === 'off') return stored
               const kernel = yield* Kernel
               if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return stored
@@ -208,7 +211,10 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const terms = MemoryScoring.queryTerms(input.query)
               if (terms.length === 0) return []
               const now = yield* Clock.currentTimeMillis
-              const ranked = store.fullTextSearch ? yield* searchFullText(input.scope, terms, now, limit) : yield* searchLike(input.scope, terms, now, limit)
+              const includeSuperseded = input.includeSuperseded ?? false
+              const ranked = store.fullTextSearch
+                ? yield* searchFullText(input.scope, terms, now, limit, includeSuperseded)
+                : yield* searchLike(input.scope, terms, now, limit, includeSuperseded)
               if ((options.rerank ?? 'off') === 'off' || ranked.length < 2) return ranked
               const kernel = yield* Kernel
               if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return ranked
