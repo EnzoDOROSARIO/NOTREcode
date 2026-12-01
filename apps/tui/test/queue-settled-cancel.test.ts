@@ -96,10 +96,10 @@ const cancelledOf = (id: string): Entry => ({
 })
 
 /**
- * The real contracts over the two entries above, every call recorded: what the test asserts is the calls the screen made,
- * so the fixture answers a cancel as the store does rather than standing in for the screen's own guard.
+ * The real contracts over the entries a store holds, every call recorded, so the test reads the calls the screen made and
+ * a row can settle between the screen's two presses: the store is the queue, not the snapshot the screen loaded.
  */
-const queueFixture = (calls: Ref.Ref<ReadonlyArray<Call>>) => {
+const queueFixture = (calls: Ref.Ref<ReadonlyArray<Call>>, store: Ref.Ref<ReadonlyArray<Entry>>) => {
   const record = (operation: string, input: Schema.Json) => Ref.update(calls, all => [...all, { operation, input }])
   return definePlugin({
     id: 'queue-fixture',
@@ -108,7 +108,7 @@ const queueFixture = (calls: Ref.Ref<ReadonlyArray<Call>>) => {
     setup: Effect.succeed([
       contribute(integrationsList).impl({
         name: 'queue-fixture',
-        run: input => Effect.andThen(record('integrations.list', input), Effect.succeed([...entries])),
+        run: input => Effect.andThen(record('integrations.list', input), Ref.get(store)),
       }),
       contribute(integrationsCancel).impl({
         name: 'queue-fixture',
@@ -184,13 +184,14 @@ describe('the landing queue screen’s cancel key', () => {
     () =>
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
+        const store = yield* Ref.make<ReadonlyArray<Entry>>(entries)
         const home = yield* scratchHome(config)
         const connection = localConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['noted'] }],
-          plugins: [queueFixture(calls)],
+          plugins: [queueFixture(calls, store)],
         })
         yield* Effect.addFinalizer(() => connection.close)
 
@@ -267,6 +268,63 @@ describe('the landing queue screen’s cancel key', () => {
         yield* Fiber.join(tui)
       }),
     // Boots a runtime with SQLite and drives the TUI's real loop: a few seconds here, more when the machine is loaded.
+    60_000,
+  )
+
+  live(
+    'a row that settles between the two presses gets the store’s refusal',
+    () =>
+      Effect.gen(function* () {
+        const calls = yield* Ref.make<ReadonlyArray<Call>>([])
+        const store = yield* Ref.make<ReadonlyArray<Entry>>(entries)
+        const home = yield* scratchHome(config)
+        const connection = localConnection({
+          home,
+          project: null,
+          capabilities: ['models', 'agent-loop'],
+          scripted: [{ text: ['noted'] }],
+          plugins: [queueFixture(calls, store)],
+        })
+        yield* Effect.addFinalizer(() => connection.close)
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+        yield* frameMatching(frames, settled, 'the ready connection')
+
+        yield* term.type('/queue')
+        yield* frameMatching(frames, seen => seen.model.focus === 'composer', 'the slash row')
+        yield* term.press('return')
+        yield* frameMatching(frames, inScreen, 'the landing queue')
+        yield* term.press('down')
+        yield* frameMatching(frames, onRow(1), 'the queued row')
+        yield* term.type('t')
+        yield* frameMatching(frames, armedOn(waiting.id), 'the cancel confirmation on the queued row')
+        assert.deepStrictEqual(cancels(yield* Ref.get(calls)), [], 'the first press on a queued entry cancels nothing')
+
+        // The row settles while the confirmation is open: the screen's rows are the list it loaded, and the store has
+        // moved on since. The second press asks anyway, and the operation's own guard is the answer a person gets.
+        yield* Ref.set(store, all => all.map(entry => (entry.id === waiting.id ? { ...entry, status: 'landed', settledAt: queuedAt + 1_800_000 } : entry)))
+        yield* term.type('t')
+        const refused = yield* frameMatching(
+          frames,
+          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('is already landed'),
+          'the store’s refusal of the cancel',
+        )
+        assert.include(
+          refused.text,
+          `integration ${waiting.id} is already landed`,
+          'the answer is the operation’s own: the entry settled, so there was nothing to call off',
+        )
+        assert.include(refused.text, 'enqueue the thread again', 'and it names the way back into the line')
+        assert.strictEqual(cancels(yield* Ref.get(calls)).length, 1, 'the second press sent exactly one cancel, and the store turned it down')
+
+        yield* term.press('ctrl+q')
+        yield* Fiber.join(tui)
+      }),
     60_000,
   )
 })

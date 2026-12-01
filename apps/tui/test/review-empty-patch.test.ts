@@ -153,7 +153,7 @@ describe('an empty Review screen', () => {
     const omitted = answer({ truncated: true })
     assert.deepStrictEqual(labels(omitted), ['○ patch omitted'], 'a truncated empty change set is its own row')
     assert.include(rowText(omitted), 'omitted', 'the row says the patch was omitted, not that nothing changed')
-    assert.include(rowText(omitted), 'mao threads changes <thread> --max-bytes', 'and names how to read the change set')
+    assert.include(rowText(omitted), 'mao threads changes t-1 --max-bytes', 'and names how to read this thread’s change set')
     assert.notInclude(rowText(omitted), 'no changed files', 'a truncated change set never reads as a clean tree')
 
     const none = answer({ source: 'none', note: 'This thread has no workspace yet: create one with `mao workspaces create`.' })
@@ -171,7 +171,7 @@ describe('an empty Review screen', () => {
 
     const omitted = diffAction(answer({ truncated: true }))
     assert.include(omitted, 'omitted', 'the read says the patch was omitted')
-    assert.include(omitted, 'mao threads changes <thread> --max-bytes', 'and names the inspection path')
+    assert.include(omitted, 'mao threads changes t-1 --max-bytes', 'and names the inspection path, with this thread in it')
     assert.notInclude(omitted, '+++ b/', 'with no partial patch')
 
     const none = diffAction(answer({ source: 'none', note: 'This thread has no workspace yet.' }))
@@ -208,7 +208,7 @@ describe('the Review screen on a real workspace', () => {
         assert.deepStrictEqual(bounded.files, [], 'not one whole file fits the bound')
         assert.strictEqual(bounded.truncated, true, 'and the read says the patch was cut')
         assert.deepStrictEqual(labels(bounded), ['○ patch omitted'], 'the screen says the patch was omitted, not that nothing changed')
-        assert.include(detailOf(bounded), 'mao threads changes <thread> --max-bytes', 'and names the way to read it whole')
+        assert.include(detailOf(bounded), 'mao threads changes t-1 --max-bytes', 'and names the way to read it whole')
         assert.strictEqual(reviewScreen.load.operation, 'reviews.threadDiff', 'both rows come from the one read the screen loads')
       }),
     60_000,
@@ -260,7 +260,7 @@ describe('the Review screen on a real workspace', () => {
         // `d` reads the same fact again: a pager wraps, so there the command is readable in full.
         yield* term.type('d')
         const read = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('omitted'), 'the d read')
-        assert.include(oneLine(read.text), 'mao threads changes <thread> --max-bytes <bytes>', 'the read names the inspection path')
+        assert.include(oneLine(read.text), 'mao threads changes t-1 --max-bytes <bytes>', 'the read names the inspection path')
         assert.notInclude(read.text, '+++', 'and prints no patch it does not have')
         yield* record('review-omitted-read', read)
         yield* snapshot('review-empty-omitted-read', read)
@@ -274,7 +274,7 @@ describe('the Review screen on a real workspace', () => {
         yield* term.type('/review')
         yield* term.press('return')
         const wide = yield* frameMatching(frames, seen => seen.model.width === 120 && seen.text.includes('○ patch omitted'), 'the wide omitted row')
-        assert.include(wide.text, 'mao threads changes <thread> --max-bytes <bytes>', 'at 120 columns the row names the inspection path on one line')
+        assert.include(wide.text, 'mao threads changes t-1 --max-bytes <bytes>', 'at 120 columns the row names the inspection path on one line')
         yield* record('review-omitted', wide)
         yield* snapshot('review-empty-omitted', wide)
 
