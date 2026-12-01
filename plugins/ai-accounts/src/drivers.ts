@@ -55,6 +55,12 @@ export interface Driver {
   readonly statusFromRecorded?: true
   readonly login: ReadonlyArray<string>
   readonly loginNote: string
+  /**
+   * What the sign-in needs beyond the profile, merged into `environment` for `login` alone: Vibe bills the subscription
+   * only with its OIDC flag set, and an inherited API key would win over the browser sign-in. A turn never gets these;
+   * `agent-runtimes.auth` decides that.
+   */
+  readonly loginEnvironment?: ProfileEnvironment
   readonly quota: QuotaProbe | null
   readonly quotaUnknown: string
   /** Windows the CLI reports on its own turn stream, by the id it uses there. Unlisted ids count as `other`. */
@@ -495,6 +501,9 @@ const vibeDriver: Driver = {
   statusUnknown: 'Mistral Vibe has no non-interactive status command; run accounts.login (vibe --setup) once, then /whoami in vibe shows the account.',
   login: ['--setup'],
   loginNote: 'Requires Vibe 3.1.5 or newer. Choose browser sign-in to use Vibe & Studio; register API keys separately as API-key accounts.',
+  // The same two variables a subscription turn sets (`agent-runtimes`' `vibeSubscriptionEnvironment`): `vibe --setup`
+  // otherwise resolves an ambient MISTRAL_API_KEY from the environment, `.env` or the keyring and signs in to API credit.
+  loginEnvironment: { VIBE_CLI_OIDC_ENABLED: '1', MISTRAL_API_KEY: null },
   quota: null,
   quotaUnknown:
     'maocode cannot read Vibe & Studio or API credit from this CLI login. Check the interactive footer for Vibe usage or console.mistral.ai for both buckets.',

@@ -462,9 +462,12 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
  * plugin file. Setup turns it on once a signed-in subscription needs it (ai-accounts' `agent-runtimes` step).
  */
 const AgentRuntimesConfig = Schema.Struct({
-  auth: Schema.optionalKey(Schema.Literals(['cli', 'oidc'])).annotate({
-    description: 'Vibe authentication: cli (default) uses the CLI login; oidc bills the subscription OIDC login.',
-  }),
+  auth: Schema.Literals(['cli', 'oidc'])
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed<'cli' | 'oidc'>('oidc')))
+    .annotate({
+      description:
+        'Vibe authentication: oidc (default) bills the subscription OIDC login; cli keeps the CLI environment as it is, where an ambient API key spends API credit.',
+    }),
   remoteSetup: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description:
       'Install a project\'s dependencies on a worker before a turn whose account lives there: e.g. ["pnpm","install","--frozen-lockfile","--prefer-offline"]. A snapshot carries no node_modules, so without it a remote turn starts with none. Off by default.',
@@ -491,13 +494,15 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
       const setup = config.remoteSetup === undefined ? {} : { remoteSetup: [...config.remoteSetup] }
       // Every one of the six runs a remote turn under the same limit; unset leaves each runtime's own default.
       const turnLimits = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
+      // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
+      const auth = config.auth
       return [
         withSetupServices<never, PlatformServices>(claudeCodeRuntime({ ...turnLimits, ...setup }), platform),
         withSetupServices<never, PlatformServices>(codexRuntime({ ...turnLimits, ...setup }), platform),
         withSetupServices<never, PlatformServices>(copilotRuntime({ ...turnLimits, ...setup }), platform),
         withSetupServices<never, PlatformServices>(opencodeRuntime({ ...turnLimits, ...setup }), platform),
         withSetupServices<never, PlatformServices>(piRuntime({ ...turnLimits, ...setup }), platform),
-        withSetupServices<never, PlatformServices>(vibeRuntime({ auth: config.auth ?? 'cli', ...turnLimits, ...setup }), platform),
+        withSetupServices<never, PlatformServices>(vibeRuntime({ auth, ...turnLimits, ...setup }), platform),
       ]
     },
   })

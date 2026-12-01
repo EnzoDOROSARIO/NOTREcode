@@ -605,7 +605,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
     }
     yield* ensureProfileDirectory(stored)
     const { binary, prefix } = binaryOf(driver)
-    const environment = environmentOf(account)
+    // A driver's sign-in environment rides along here, never in `environmentOf`: a turn selects the profile only, and
+    // `agent-runtimes.auth` decides whether that turn forces the subscription.
+    const environment: ProfileEnvironment = { ...environmentOf(account), ...driver.loginEnvironment }
     const command = [binary, ...prefix, ...driver.login]
     const shown = Object.fromEntries(Object.entries(environment).flatMap(([name, value]) => (value === null ? [] : [[name, value]])))
     const where = account.host === localHost ? 'on this machine' : `on worker ${account.host}`
