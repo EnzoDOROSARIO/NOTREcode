@@ -75,6 +75,22 @@ describe('runs.inspect', () => {
     }).pipe(Effect.provide(Layer.mergeAll(memoryUsageStore, decisionRing(), SqliteClient.layer({ filename: ':memory:' })))),
   )
 
+  it.effect('an unavailable peer reads as the plugin to turn on', () =>
+    Effect.gen(function* () {
+      const runId = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel(plugins)
+          const run = yield* kernel.invoke(runsStart, { kind: 'inspect.chat', input: { prompt: 'hello' }, threadId: 'th-1' }).pipe(asBuilder)
+          return run.runId
+        }),
+      )
+      const kernel = yield* makeKernel([makeTracingPlugin({ store: {} }), runsPlugin(), usagePlugin, chatPlugin, chatRun])
+      const inspection = yield* kernel.invoke(runsInspect, { runId }).pipe(asBuilder)
+      assert.include(inspection.missing, 'decisions is off: mao plugins enable decisions')
+      assert.isFalse(inspection.missing.some(entry => entry.includes('ResolutionError')))
+    }).pipe(Effect.provide(Layer.mergeAll(memoryUsageStore, decisionRing(), SqliteClient.layer({ filename: ':memory:' })))),
+  )
+
   it.effect('a run nobody traced still answers, saying what is missing', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeTracingPlugin({ store: {} })])
