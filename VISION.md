@@ -356,7 +356,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 1. ✓ One-command local start with an embedded database and zero services.
 2. ◐ Portable profiles use one SQL API on Node, Bun and Workers; plugins that need native process or filesystem services carry their own platform layers. missing: Workers implementations for host-only capabilities such as the child-process code-mode sandbox.
-3. ◐ Deploy to Cloudflare Workers and Durable Objects (ready, never deployed for real).
+3. ✓ Deploy to Cloudflare Workers and Durable Objects: the proof profile runs on a real account, its Durable Object writes are authenticated and isolated per installation, and a periodic check reads it back (deploy/artifacts/cloudflare-proof.txt).
 4. ✓ `mao serve install --now` installs and starts a systemd user service on Linux or a launchd agent on macOS, without root. Starting and using the service over a tailnet is proven on a Linux host. missing: Linux reboot/boot-start proof, a live launchd run, the privileged VPS deployment path and a re-recording of the retired trial screenshots with placeholder hosts.
 5. ✗ AWS (deferred until Cloudflare and VPS run).
 6. ○ Postgres and other hosted storage, chosen by the guarantees they advertise.
