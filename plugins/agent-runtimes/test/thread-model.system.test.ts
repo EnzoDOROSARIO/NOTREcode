@@ -1,0 +1,261 @@
+import type * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop'
+import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import type { RuntimeServices } from '@maocode/runtime'
+import { configResolve } from '@maocode/runtime-contracts/config-resolve'
+import { type Message, ModelRef, messagesSend } from '@maocode/threads/contracts'
+import { Effect, Option, Schema } from 'effect'
+import { claudeCodeAgentId, claudeCodeProtocol, codexProtocol } from '../src/index.ts'
+import { detailOf, live, messagesOf, type Scratch, scratch, session, spawns, textOf, threadWith, withSession } from './harness.ts'
+
+/**
+ * A thread's model reaches the CLI a turn runs. `agent.run { model }` and the thread's own `agent-loop.defaultModel`
+ * pick it, the runtime journals the request and forwards it as the CLI's own model flag, and the CLI's report still
+ * names the model on the messages it answers with. Two threads of the same runtime never share one thread's choice.
+ */
+
+/** The metadata a runtime writes on a message to name the model that answered it (the agent loop's step stamp). */
+const StepStamp = Schema.Struct({
+  runId: Schema.String,
+  step: Schema.Number,
+  promptThrough: Schema.Number,
+  model: ModelRef,
+})
+const decodeStamp = Schema.decodeUnknownOption(StepStamp)
+
+const stampOf = (message: Message) => {
+  for (const part of message.parts) if (part._tag === 'Extension' && part.kind === 'agent.step') return Option.getOrUndefined(decodeStamp(part.data))
+  return undefined
+}
+
+/** The messages one agent answers with: everything but its metadata-only markers (a session marker, a model change). */
+const answersOf = (messages: ReadonlyArray<Message>, agent: string) =>
+  messages.filter(message => message.author.id === `agent:${agent}` && message.parts.some(part => part._tag !== 'Extension'))
+
+const modelsOf = (messages: ReadonlyArray<Message>, agent: string) => answersOf(messages, agent).map(message => stampOf(message)?.model ?? null)
+
+const TurnInput = Schema.Struct({ model: Schema.optionalKey(Schema.String), selectedModel: Schema.optionalKey(Schema.String) })
+type TurnInput = typeof TurnInput.Type
+
+/** The turn a run journaled: what it was asked to run, so a resumed turn and a steering follow-up ask for it again. */
+const turnInputOf = (runId: string) =>
+  Effect.flatMap(detailOf(runId), detail => {
+    const decoded = Schema.decodeUnknownOption(TurnInput)(detail.input)
+    assert.isTrue(Option.isSome(decoded), `the run journaled no turn input: ${JSON.stringify(detail.input)}`)
+    return Effect.succeed(Option.getOrElse(decoded, (): TurnInput => ({})))
+  })
+
+/**
+ * The thread layer `mao config set agent-loop.defaultModel <model> --thread <id>` writes, for `values`: it overrides the
+ * runtime's live resolver for that one key and hands every other key to it, so `resolveSetting` runs its real precedence
+ * (a thread value only for the thread that set one) without a settings store.
+ */
+const threadModelSetting = (values: ReadonlyMap<string, string>) =>
+  definePlugin({
+    id: 'thread-model-setting',
+    version: '0.0.0',
+    operations: [configResolve],
+    setup: Effect.succeed([
+      contribute(configResolve).impl({
+        name: 'thread-setting',
+        overrides: ['runtime/live'],
+        run: (input, previous) => {
+          const value = input.key === 'agent-loop.defaultModel' && input.threadId !== undefined ? values.get(input.threadId) : undefined
+          if (value !== undefined) return Effect.succeed({ key: input.key, value, source: 'thread' as const, apply: 'reconnect' as const, threadScoped: true })
+          return Option.match(previous, {
+            onNone: () => Effect.succeed({ key: input.key, value: null, source: 'default' as const, apply: 'reconnect' as const, threadScoped: false }),
+            onSome: next => next(input),
+          })
+        },
+      }),
+    ]),
+  })
+
+/**
+ * One boot of the claude-code runtime as a distribution ships it, on the fake CLI plus that CLI's own `--fake-echo-argv`
+ * so the answer carries the argv the protocol built; `plugins` ride beside it (the thread's settings).
+ */
+const withClaude = (
+  use: (dirs: Scratch) => Effect.Effect<void, unknown, Kernel | NodeServices.NodeServices>,
+  plugins: ReadonlyArray<Plugin<RuntimeServices>> = [],
+) =>
+  Effect.flatMap(scratch, (dirs: Scratch) =>
+    session(
+      {
+        ...dirs,
+        mode: 'protocols',
+        providers: [
+          {
+            definition: {
+              id: claudeCodeAgentId,
+              description: 'Claude Code through `claude -p --output-format stream-json`, echoing the argv it received.',
+              protocol: 'claude-code',
+              binary: process.execPath,
+              args: [dirs.fakeCli, '--fake-echo-argv'],
+            },
+            protocols: [claudeCodeProtocol],
+          },
+          {
+            definition: {
+              id: 'codex',
+              description: 'OpenAI Codex through `codex exec --json`, echoing the argv it received.',
+              protocol: 'codex',
+              binary: process.execPath,
+              args: [dirs.fakeCli, '--fake-codex', '--fake-echo-argv'],
+            },
+            protocols: [codexProtocol],
+          },
+        ],
+        plugins,
+      },
+      use(dirs),
+    ),
+  )
+
+/** What the fake CLI echoed as the argv the protocol built, cut out of its answer. */
+const argvOf = (text: string) => {
+  const start = text.indexOf('argv:[')
+  assert.isAbove(start, -1, `the fake CLI echoed no argv: ${text}`)
+  const end = text.indexOf(']', start)
+  return text.slice(start + 'argv:['.length, end)
+}
+
+describe.concurrent('the model a thread asks an external CLI to run', () => {
+  live(
+    "forwards each thread's own model, journals the request, and keeps the CLI's reported model on the answer",
+    () =>
+      withClaude(() =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const opus = yield* threadWith('first')
+          const haiku = yield* threadWith('second')
+          const first = yield* kernel.invoke(agentRun, { threadId: opus, agent: claudeCodeAgentId, model: 'claude-code/claude-opus-4-1', wait: true })
+          const second = yield* kernel.invoke(agentRun, { threadId: haiku, agent: claudeCodeAgentId, model: 'claude-haiku-4-5', wait: true })
+          assert.deepStrictEqual([first.state, second.state], ['completed', 'completed'])
+
+          // The runtime's own `<agent>/` namespace is the picker's business, not the CLI's: the flag carries the CLI's id.
+          const firstArgv = argvOf(textOf(yield* messagesOf(opus)))
+          assert.include(firstArgv, '--model claude-opus-4-1')
+          assert.notInclude(firstArgv, 'claude-haiku-4-5', 'a thread runs the model it was asked for, not another thread’s')
+          const secondArgv = argvOf(textOf(yield* messagesOf(haiku)))
+          assert.include(secondArgv, '--model claude-haiku-4-5')
+          assert.notInclude(secondArgv, 'claude-opus-4-1')
+
+          // The request is in the journal as it was asked: a resumed turn and a steering follow-up read it back.
+          assert.strictEqual((yield* turnInputOf(first.runId)).model, 'claude-code/claude-opus-4-1')
+
+          // Claude Code names the model it actually ran, and that report wins over the one the thread asked for.
+          for (const model of modelsOf(yield* messagesOf(opus), claudeCodeAgentId))
+            assert.deepStrictEqual(model, { model: 'claude-sonnet-4-5', provider: claudeCodeAgentId, effort: null })
+        }),
+      ),
+    spawns(2),
+  )
+
+  live(
+    'asks for no model when none is selected, and names a CLI that reports none by the one the thread asked for',
+    () =>
+      withClaude(() =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const plain = yield* threadWith('no model at all')
+          yield* kernel.invoke(agentRun, { threadId: plain, agent: claudeCodeAgentId, wait: true })
+          assert.notInclude(argvOf(textOf(yield* messagesOf(plain))), '--model', 'an unselected model adds no flag')
+
+          // Codex's stream never says which model answered: the thread's own choice is what its answers are named by.
+          const codex = yield* threadWith('a codex turn')
+          yield* kernel.invoke(agentRun, { threadId: codex, agent: 'codex', model: 'codex/gpt-5-codex', wait: true })
+          assert.include(argvOf(textOf(yield* messagesOf(codex))), '--model gpt-5-codex')
+          for (const model of modelsOf(yield* messagesOf(codex), 'codex'))
+            assert.deepStrictEqual(model, { model: 'gpt-5-codex', provider: 'codex', effort: null })
+        }),
+      ),
+    spawns(2),
+  )
+
+  live(
+    'takes the model from the thread setting for that thread alone, and an explicit one over it',
+    () =>
+      Effect.gen(function* () {
+        const chosen = new Map<string, string>()
+        yield* withClaude(
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const selected = yield* threadWith('first')
+              const other = yield* threadWith('second')
+              chosen.set(selected, 'claude-sonnet-4-1')
+
+              yield* kernel.invoke(agentRun, { threadId: selected, agent: claudeCodeAgentId, wait: true })
+              yield* kernel.invoke(agentRun, { threadId: other, agent: claudeCodeAgentId, wait: true })
+              assert.include(argvOf(textOf(yield* messagesOf(selected))), '--model claude-sonnet-4-1', 'the thread’s own setting selects the model')
+              assert.notInclude(argvOf(textOf(yield* messagesOf(other))), '--model', 'another thread’s turn has no setting of its own')
+
+              // The setting is a default for the thread, not a lock: `agent.run { model }` still wins for that turn.
+              yield* kernel.invoke(messagesSend, { thread: selected, parts: [{ _tag: 'Text', text: 'once more' }] })
+              const run = yield* kernel.invoke(agentRun, { threadId: selected, agent: claudeCodeAgentId, model: 'claude-opus-4-1', wait: true })
+              assert.include(textOf(yield* messagesOf(selected)), '--model claude-opus-4-1')
+              assert.strictEqual((yield* turnInputOf(run.runId)).selectedModel, 'claude-sonnet-4-1', 'the thread setting is journaled beside the request')
+            }),
+          [threadModelSetting(chosen)],
+        )
+      }),
+    spawns(3),
+  )
+
+  live(
+    "refuses another provider's model instead of launching a CLI that cannot run it",
+    () =>
+      withClaude(() =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('run a kimi model')
+          const run = yield* kernel.invoke(agentRun, { threadId, agent: claudeCodeAgentId, model: 'opencode-go/kimi-k2#fast', wait: true })
+          assert.strictEqual(run.state, 'failed')
+          const detail = yield* detailOf(run.runId)
+          assert.include(String(detail.reason), 'opencode-go', 'the failure names the provider it cannot run')
+          // The refusal comes before the turn starts a process: nothing was answered, not even a session marker.
+          assert.deepStrictEqual(answersOf(yield* messagesOf(threadId), claudeCodeAgentId), [])
+        }),
+      ),
+    spawns(1),
+  )
+})
+
+describe.concurrent('the Vibe session a model selects', () => {
+  live(
+    'resumes the session the same alias opened, and starts a fresh one when the alias changes',
+    () =>
+      withSession('vibe', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('first')
+          // Vibe takes `--model` on a new session only, so the alias a session was opened with is what it kept running.
+          yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', model: 'vibe/deepseek-v4-1-flash-1017', wait: true })
+          assert.include(textOf(yield* messagesOf(threadId)), 'resume:none model:deepseek-v4-1-flash-1017')
+
+          const ask = (text: string, model?: string) =>
+            Effect.gen(function* () {
+              yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
+              const asked = model === undefined ? { threadId, agent: 'vibe', wait: true } : { threadId, agent: 'vibe', model, wait: true }
+              const run = yield* kernel.invoke(agentRun, asked)
+              assert.strictEqual(run.state, 'completed')
+              return textOf(yield* messagesOf(threadId))
+            })
+
+          // The same alias again: the session is resumed and the CLI keeps its model, so no `--model` is passed.
+          assert.include(yield* ask('second', 'vibe/deepseek-v4-1-flash-1017'), 'resume:vibe-sess-1 model:none')
+          // A different alias: Vibe would ignore it on a resumed session, so this turn opens a new one with it.
+          assert.include(yield* ask('third', 'vibe/mistral-medium-3-1'), 'resume:none model:mistral-medium-3-1')
+          assert.include(yield* ask('fourth', 'vibe/mistral-medium-3-1'), 'resume:vibe-sess-1 model:none', 'the switched session is the one the thread keeps')
+
+          // With nothing selected, a fresh Vibe session takes the runtime's own builtin default alias.
+          const plain = yield* threadWith('no model at all')
+          yield* kernel.invoke(agentRun, { threadId: plain, agent: 'vibe', wait: true })
+          assert.include(textOf(yield* messagesOf(plain)), 'resume:none model:deepseek-v4-1-flash-1017')
+        }),
+      ),
+    spawns(6),
+  )
+})
