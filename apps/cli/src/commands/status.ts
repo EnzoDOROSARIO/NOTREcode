@@ -137,13 +137,31 @@ interface RunningHere {
 }
 
 /**
+ * One read of the `Running here` block, by operation id, kept two ways: `output` is what the operation answered — what
+ * `--json` prints, so a script gets the source's own shape — and `decoded` is the few fields this screen reads.
+ */
+interface ReadAnswer<A> {
+  readonly output: Schema.Json
+  readonly decoded: A
+}
+
+/**
  * One read of the `Running here` block, by operation id: the plugin behind it may be off, and the server `--remote`
  * describes may not serve it at all. A status line is never worth failing the command for, so an unserved or
  * undecodable answer reads as `null` and the block leaves that line out.
  */
-const readRunning = <A>(caller: Caller, id: string, input: Schema.Json, schema: Schema.Codec<A, Schema.Json, never, never>): Effect.Effect<A | null> =>
+const readRunning = <A>(
+  caller: Caller,
+  id: string,
+  input: Schema.Json,
+  schema: Schema.Codec<A, Schema.Json, never, never>,
+): Effect.Effect<ReadAnswer<A> | null> =>
   caller.invokeEncoded(id, input).pipe(
-    Effect.flatMap(output => Schema.decodeUnknownEffect(schema)(output)),
+    Effect.flatMap(output =>
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)(output), raw =>
+        Effect.map(Schema.decodeUnknownEffect(schema)(raw), decoded => ({ output: raw, decoded })),
+      ),
+    ),
     Effect.orElseSucceed(() => null),
   )
 
@@ -214,9 +232,9 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
 }
 
 /**
- * What runs elsewhere, and where it could run (`runs.elsewhere`), in the fields this block prints and `--json` carries:
- * read by operation id, so a status screen names no plugin's contract. One field per source, each `null` when that
- * source does not answer — never that nothing runs there.
+ * What runs elsewhere, and where it could run (`runs.elsewhere`), in the fields this block prints: read by operation
+ * id, so a status screen names no plugin's contract (`--json` prints the operation's own answer). One field per source,
+ * each `null` when that source does not answer — never that nothing runs there.
  */
 const ElsewhereReport = Schema.Struct({
   /** The servers this installation pairs, by name: never their address or their token reference. */
@@ -285,21 +303,23 @@ export const runStatus = (target: RemoteTarget) =>
         { concurrency: 'unbounded' },
       )
       // The recommendation is the id a turn would call; the row says itself whether anything answers.
-      const model: ModelState | null = recommendation === null ? null : { id: recommendation.recommended, usable: recommendation.usable }
+      const model: ModelState | null = recommendation === null ? null : { id: recommendation.decoded.recommended, usable: recommendation.decoded.usable }
       const now = yield* Clock.currentTimeMillis
       // `runtime.info` names `local`/`server`/`worker` a `profile`; this command may not, because `mao profiles` owns
       // that word for the settings profile, and `mao status --json | jq .profile` read `local` as the answer to
       // "which profile am I on". The mode is the mode; the profile is `mao profiles list`.
       const { profile: mode, ...runtime } = info
       const running: RunningHere = {
-        runs,
-        processes: processes === null ? null : processes.filter(process => process.status === 'running'),
+        runs: runs?.decoded ?? null,
+        processes: processes === null ? null : processes.decoded.filter(process => process.status === 'running'),
         // An inhibitor nobody holds, and a ledger with nothing to remove, are the normal case: neither is worth a line.
-        keepAwake: keepAwake === null || keepAwake.holders.length === 0 ? null : keepAwake,
-        leftovers: leftovers === null || leftovers.items.length === 0 ? null : leftovers,
+        keepAwake: keepAwake === null || keepAwake.decoded.holders.length === 0 ? null : keepAwake.decoded,
+        leftovers: leftovers === null || leftovers.decoded.items.length === 0 ? null : leftovers.decoded,
       }
+      // The inbox and the elsewhere report are printed as their operations answered them: the block reads two fields of
+      // each, and `--json` claims to be the same reading as data, so it carries the source's answer, not the two fields.
       yield* render(
-        { ...runtime, mode, inbox, model: modelJson(model), running, elsewhere },
+        { ...runtime, mode, inbox: inbox?.output ?? null, model: modelJson(model), running, elsewhere: elsewhere?.output ?? null },
         Effect.gen(function* () {
           const settings = yield* CliSettings
           // A terminal that reports no columns (`0`, or nothing measured one) gets the width these screens are drawn at.
@@ -354,8 +374,15 @@ export const runStatus = (target: RemoteTarget) =>
           const lines = running.runs === null ? [] : runLines(running.runs, now)
           const managed = running.processes ?? []
           const activity: Array<string> = []
-          if (inbox !== null && (inbox.unread > 0 || inbox.needsYou > 0))
-            activity.push(...block([{ key: 'inbox', value: `${inbox.unread} unread · ${inbox.needsYou} need you${inbox.unread > 0 ? ' · mao inbox' : ''}` }]))
+          if (inbox !== null && (inbox.decoded.unread > 0 || inbox.decoded.needsYou > 0))
+            activity.push(
+              ...block([
+                {
+                  key: 'inbox',
+                  value: `${inbox.decoded.unread} unread · ${inbox.decoded.needsYou} need you${inbox.decoded.unread > 0 ? ' · mao inbox' : ''}`,
+                },
+              ]),
+            )
           activity.push(...lines)
           for (const process of managed)
             activity.push(`  process ${process.name} ${process.status} · ${presentation.relativeAge({ now, at: process.startedAt })} · mao ps`)
@@ -380,7 +407,7 @@ export const runStatus = (target: RemoteTarget) =>
                 // This machine is idle, which says nothing about the others: unless a probe reported what runs
                 // elsewhere, the line names the check it did not do rather than implying a quiet world.
                 word:
-                  elsewhere === null || elsewhere.runs === null
+                  elsewhere === null || elsewhere.decoded.runs === null
                     ? 'nothing runs here · elsewhere not checked (mao servers list, mao harness peers)'
                     : 'nothing runs here',
               }),
@@ -388,7 +415,7 @@ export const runStatus = (target: RemoteTarget) =>
 
           // The places this installation could ask, after what runs here: one row each, and nothing at all when it
           // names none — an empty section says less than the idle line already did.
-          const places = elsewhere === null ? [] : elsewhereLines(elsewhere)
+          const places = elsewhere === null ? [] : elsewhereLines(elsewhere.decoded)
           if (places.length > 0) {
             yield* out.line('')
             yield* out.line('Elsewhere')
