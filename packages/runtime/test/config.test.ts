@@ -114,16 +114,28 @@ describe('config merge', () => {
       const load = loadConfig({ project: dirs.project }).pipe(Effect.provide(env))
 
       const defaults = yield* load
-      assert.deepStrictEqual(defaults.fleet, { enabled: false, listen: { host: '127.0.0.1', port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+      assert.deepStrictEqual(defaults.fleet, {
+        enabled: false,
+        listen: { host: '127.0.0.1', port: 0 },
+        leaseTtlMs: 10_000,
+        heartbeatMs: 1_000,
+        commandTimeoutMs: 120_000,
+      })
       assert.deepStrictEqual(defaults.federation, { enabled: false, publicUrl: null, peerTimeoutMs: 10_000 })
 
       yield* dirs.writeJson(dirs.installationFile, {
         server: { port: 7100 },
-        fleet: { enabled: true, listen: { port: 7101 }, leaseTtlMs: 500, heartbeatMs: 50 },
+        fleet: { enabled: true, listen: { port: 7101 }, leaseTtlMs: 500, heartbeatMs: 50, commandTimeoutMs: 900_000 },
         federation: { enabled: true, publicUrl: 'http://127.0.0.1:7100' },
       })
       const configured = yield* load
-      assert.deepStrictEqual(configured.fleet, { enabled: true, listen: { host: '127.0.0.1', port: 7101 }, leaseTtlMs: 500, heartbeatMs: 50 })
+      assert.deepStrictEqual(configured.fleet, {
+        enabled: true,
+        listen: { host: '127.0.0.1', port: 7101 },
+        leaseTtlMs: 500,
+        heartbeatMs: 50,
+        commandTimeoutMs: 900_000,
+      })
       assert.deepStrictEqual(configured.federation, { enabled: true, publicUrl: 'http://127.0.0.1:7100', peerTimeoutMs: 10_000 })
 
       yield* dirs.writeJson(dirs.projectFile, { federation: { enabled: true } })

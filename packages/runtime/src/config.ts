@@ -119,6 +119,10 @@ export const FleetSettings = Schema.Struct({
   /** How often workers heartbeat. Default 1 s; keep it well under the lease. */
   heartbeatMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
   /**
+   * The default limit of a `fleet.run` or `fleet.exec` command when the caller names none. Default two minutes; a caller
+   * that knows it needs longer (an agent turn on a worker) passes its own.
+   */
+  commandTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))),
   /**
    * How `tests.run` starts each test file, here and on a worker: the program, then its arguments, where every element's
    * `{file}` becomes the test path relative to the workspace snapshot root. No shell. Unset runs `node <file>`.
@@ -380,6 +384,8 @@ export const MaocodeConfig = Schema.Struct({
     listen: Schema.Struct({ host: Schema.String, port: Schema.Int }),
     leaseTtlMs: Schema.Int,
     heartbeatMs: Schema.Int,
+    /** The default limit of a `fleet.run` or `fleet.exec` command the caller names no limit for. */
+    commandTimeoutMs: Schema.Int,
     /** The installation's per-file test argv template; absent runs `node <file>`. */
     testCommand: Schema.optionalKey(Schema.Array(Schema.String)),
     /** Absent: the fleet coordinator's own default (8 GiB). */
@@ -482,6 +488,7 @@ export const mergeConfig = (options: {
     listen: { host: installation.fleet?.listen?.host ?? '127.0.0.1', port: installation.fleet?.listen?.port ?? 0 },
     leaseTtlMs: installation.fleet?.leaseTtlMs ?? 10_000,
     heartbeatMs: installation.fleet?.heartbeatMs ?? 1_000,
+    commandTimeoutMs: installation.fleet?.commandTimeoutMs ?? 120_000,
     ...(installation.fleet?.compute === undefined ? {} : { compute: installation.fleet.compute }),
   }
   const testCommand = installation.fleet?.testCommand

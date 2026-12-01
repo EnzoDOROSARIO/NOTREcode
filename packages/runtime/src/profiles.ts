@@ -168,6 +168,7 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
         listen: settings.listen,
         leaseTtlMs: settings.leaseTtlMs,
         heartbeatMs: settings.heartbeatMs,
+        commandTimeoutMs: settings.commandTimeoutMs,
         testCommand: settings.testCommand,
         minFreeDiskMb: settings.minFreeDiskMb,
       }),
