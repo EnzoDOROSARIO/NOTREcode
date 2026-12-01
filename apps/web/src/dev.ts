@@ -112,7 +112,10 @@ const devConfig = (options: {
   /** `MAOCODE_WEB_ALLOW_UNENFORCED_NETWORK=1`: isolated plugins keep the network, for tests on a host whose sandbox cannot run. */
   readonly allowUnenforcedNetwork?: boolean | undefined
 }) => {
-  const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(options.enable.map(id => [id, { enabled: true }]))
+  // `federation` is installation config, not a built-in: `MAOCODE_WEB_ENABLE=federation` sets `federation.enabled`, with a
+  // `publicUrl` standing in for the fixed address federation wants (the dev transport binds port 0; no peer dials it).
+  const federation = options.enable.includes('federation')
+  const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(options.enable.filter(id => id !== 'federation').map(id => [id, { enabled: true }]))
   if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { config: { heartbeatMillis: options.presenceHeartbeatMillis } }
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
@@ -122,7 +125,7 @@ const devConfig = (options: {
     options.allowUnenforcedNetwork === true
       ? { load: 'watch' as const, builtin, isolationNetwork: { allowUnenforced: true } }
       : { load: 'watch' as const, builtin }
-  return {
+  const config = {
     participant: { ...devParticipant },
     plugins,
     server: {
@@ -138,6 +141,8 @@ const devConfig = (options: {
     },
     approvals: { mode: 'ask' },
   }
+  if (!federation) return config
+  return { ...config, federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }
 }
 
 export interface DevOptions {

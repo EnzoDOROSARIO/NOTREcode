@@ -126,8 +126,12 @@ describe('web: the Team panel', () => {
           const project = yield* makeProject('git@github.com:acme/app.git')
           const otherProject = yield* makeProject('git@github.com:acme/other.git')
           // The team built-in is off by default (being seen by teammates is opt-in); the dev session turns it on the
-          // way `mao` does, with `plugins.builtin.team.enabled`.
-          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project], env: { MAOCODE_WEB_ENABLE: 'team' } })
+          // way `mao` does, with `plugins.builtin.team.enabled`. A visibility level is a members share reconciled
+          // against federation's `shares.list`, so federation (`federation.enabled`, not a built-in) is on too.
+          const { paths, open, pageErrors } = yield* openSession(script, {
+            devArgs: ['--project', project],
+            env: { MAOCODE_WEB_ENABLE: 'team,federation' },
+          })
           const data = { thread: '', team: '', owner: '', other: '' }
 
           for (const viewport of viewports) {
