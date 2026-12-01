@@ -1,0 +1,219 @@
+import { agentExternalAccount, type ExternalAccountLease, type ExternalRuntimeOptions, ExternalAccountUnavailable } from '@maocode/agent-runtime-contracts'
+import { contribute, definePlugin, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
+import type { ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { externalAgentPlugin } from './plugin.ts'
+import { commandcodeAgentId, commandcodeKeyVariable, commandcodeLegacyKeyVariable, commandcodeProtocol, commandcodeProtocolId } from './protocol-commandcode.ts'
+
+/**
+ * The Command Code runtime: the generic external turn over `commandcodeProtocol`, plus the one account lease it needs.
+ * A Command Code turn is always keyed, so this runtime never falls back to an ambient `COMMAND_CODE_API_KEY` or to the
+ * CLI's own `cmd login`: without an enabled, local `api/commandcode` account it refuses, and the key it runs with is the
+ * account's `secret:ALIAS` reference, resolved at spawn inside the child.
+ */
+
+/** The `accounts.list` answer this runtime reads: the fields a lease needs, and nothing it does not. */
+const ListedAccount = Schema.Struct({
+  account: Schema.Struct({
+    id: Schema.String,
+    kind: Schema.String,
+    host: Schema.String,
+    provider: Schema.NullOr(Schema.String),
+    secret: Schema.NullOr(Schema.String),
+    enabled: Schema.Boolean,
+    priority: Schema.Number,
+  }),
+})
+const Listing = Schema.Array(ListedAccount)
+const decodeListing = Schema.decodeUnknownOption(Listing)
+
+/** The account plugin's list operation: a read-only contract, invoked by id so this package needs no dependency on it. */
+const accountsListId = 'accounts.list'
+
+/** The installation's own description, for the private CLI home a turn runs in. */
+const runtimeInfoId = 'runtime.info'
+const HomeView = Schema.Struct({ home: Schema.String })
+const decodeHome = Schema.decodeUnknownOption(HomeView)
+
+/** The platform services the lease needs, read once in the plugin's setup. */
+interface Platform {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+}
+
+/** The models provider prefix a Command Code key is stored under. */
+const commandcodeProvider = 'commandcode'
+
+/** The tag of a wire-shaped error, for a message that names what failed without echoing the store's internals. */
+const tagOf = (error: unknown) =>
+  Option.getOrElse(
+    Option.map(Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))(error), decoded => decoded._tag),
+    () => 'an unexpected error',
+  )
+
+/**
+ * The private home one account's CLI runs in: `<installation home>/agent-runtimes/commandcode/<account>`, created 0700.
+ * The CLI keeps `auth.json`, its settings, its transcripts and its session ids under the home, so this is what keeps a
+ * turn off the user's `~/.commandcode` (no unmanaged login to inherit, no personal allow-list to obey) while still letting
+ * a follow-up turn `--resume` the session this account already ran.
+ */
+const homeFor = (deps: Platform, kernel: KernelShape, account: string) =>
+  Effect.gen(function* () {
+    const read = yield* Effect.option(kernel.invokeEncoded(runtimeInfoId, {}))
+    const home = Option.flatMap(read, decoded => decodeHome(decoded))
+    if (Option.isNone(home))
+      return yield* new ExternalAccountUnavailable({
+        agent: commandcodeAgentId,
+        message: 'the installation home could not be read from runtime.info, so no private Command Code home can be made for this turn',
+        hint: 'Run the turn from a booted installation (`mao agent.run`, the web app or `mao serve`): runtime.info names the home every profile keeps its state under.',
+      })
+    const directory = deps.path.join(home.value.home, 'agent-runtimes', commandcodeProtocolId, account)
+    yield* deps.fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(
+      Effect.andThen(deps.fs.chmod(directory, 0o700)),
+      Effect.mapError(
+        () =>
+          new ExternalAccountUnavailable({
+            agent: commandcodeAgentId,
+            message: `the private Command Code home ${directory} could not be created`,
+            hint: `Check that ${home.value.home} is writable, then retry agent.run.`,
+          }),
+      ),
+    )
+    return directory
+  })
+
+/**
+ * The lease: the enabled, local `api/commandcode` account that has not run this turn yet, with the reference its key is
+ * stored under. Nothing here is a credential — `environment` carries `secret:ALIAS`, which `runExternalProcess` resolves
+ * inside the child — and a remote account is refused rather than run, because a key in a child's environment cannot leave
+ * this machine.
+ */
+const leaseOf = (
+  deps: Platform,
+  kernel: KernelShape,
+  input: { readonly agent: string; readonly exclude: ReadonlyArray<string> },
+): Effect.Effect<ExternalAccountLease, ExternalAccountUnavailable> =>
+  Effect.gen(function* () {
+    const refuse = (message: string, hint: string) => new ExternalAccountUnavailable({ agent: input.agent, message, hint })
+    if (Option.isNone(yield* Effect.option(kernel.operation(accountsListId))))
+      return yield* refuse(
+        'the Command Code runtime leases an api/commandcode account, and no plugin answers accounts.list',
+        'Turn the ai-accounts plugin on (`mao plugins enable ai-accounts`), then add the account with `mao accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.',
+      )
+    const listed = yield* kernel
+      .invokeEncoded(accountsListId, { kind: 'api' })
+      .pipe(
+        Effect.catch(error =>
+          Effect.fail(
+            refuse(
+              `accounts.list failed (${tagOf(error)}), so no Command Code account could be leased`,
+              'Run `mao accounts list` to see what the account store holds, fix what it reports, then retry agent.run.',
+            ),
+          ),
+        ),
+      )
+    const decoded = decodeListing(listed)
+    if (Option.isNone(decoded))
+      return yield* refuse(
+        'accounts.list answered a shape this runtime cannot read',
+        "Update maocode and the ai-accounts plugin together: the lease reads accounts.list's own contract.",
+      )
+    const keyed = decoded.value.filter(view => view.account.kind === 'api' && view.account.provider === commandcodeProvider)
+    const ids = keyed.map(view => view.account.id)
+    if (keyed.length === 0)
+      return yield* refuse(
+        'no api account for commandcode is configured, so this turn has no key to run with',
+        'Add one with `mao accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY` after `mao secrets set COMMAND_CODE_API_KEY`; a Command Code turn never falls back to an ambient key or to `cmd login`.',
+      )
+    const enabled = keyed.filter(view => view.account.enabled)
+    if (enabled.length === 0)
+      return yield* refuse(
+        `the api account ${ids.join(', ')} for commandcode is disabled`,
+        `Enable it with \`mao accounts enable ${ids[0] ?? '<account>'}\`, or add another account.`,
+      )
+    const local = enabled.filter(view => view.account.host === 'local')
+    if (local.length === 0)
+      return yield* refuse(
+        `the api account ${ids.join(', ')} lives on another host: this runtime requires the account's local profile home`,
+        "Run the turn on this machine: a key is set in the child's environment here, so an account on a fleet worker would need its key there. Add a local account with `mao accounts add --id commandcode-local --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.",
+      )
+    const usable = local.filter(view => !input.exclude.includes(view.account.id)).sort((a, b) => a.account.priority - b.account.priority)
+    if (usable.length === 0)
+      return yield* refuse(
+        `the api account ${local.map(view => view.account.id).join(', ')} already ran or was refused for this turn`,
+        'Add another Command Code account, or wait for the refused one to recover and retry agent.run.',
+      )
+    // A local account with no key cannot run: say so rather than start a CLI that would sign in with whatever it finds.
+    const keyedAccount = usable.find(view => view.account.secret !== null)
+    if (keyedAccount === undefined)
+      return yield* refuse(
+        `the api account ${usable.map(view => view.account.id).join(', ')} stores no secret: reference`,
+        'Add the key with `mao secrets set COMMAND_CODE_API_KEY`, then `mao accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.',
+      )
+    const secret = keyedAccount.account.secret
+    if (secret === null) return yield* refuse('this Command Code account stores no secret: reference', 'Run `mao accounts list` to inspect it.')
+    const home = yield* homeFor(deps, kernel, keyedAccount.account.id)
+    return {
+      account: keyedAccount.account.id,
+      environment: { HOME: home, [commandcodeKeyVariable]: secret, [commandcodeLegacyKeyVariable]: null },
+      host: 'local',
+    }
+  })
+
+/** The keyed account lease, as its own plugin: it reads the accounts the ai-accounts plugin stores, and stores nothing. */
+const commandcodeAccountPlugin: Plugin<FileSystem.FileSystem | Path.Path> = definePlugin({
+  id: `agent-runtimes-${commandcodeAgentId}-accounts`,
+  version: '0.1.0',
+  operations: [agentExternalAccount],
+  setup: Effect.gen(function* () {
+    // Read in the plugin's own scope: a contribution's run gets the kernel, not the platform services.
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    return [
+      contribute(agentExternalAccount).impl({
+        name: 'commandcode-api-account',
+        strength: 'normal',
+        match: { keys: [commandcodeAgentId] },
+        run: input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            return yield* leaseOf({ fs, path }, kernel, input)
+          }),
+      }),
+    ]
+  }),
+})
+
+/**
+ * Two plugins under the runtime's id: the generic external turn, and the account lease only it uses. `builtin()` loads one
+ * plugin per entry, so the pair is composed here rather than exposing an account plugin a caller could load alone.
+ */
+const compose = <R>(id: string, version: string, parts: ReadonlyArray<Plugin<R>>): Plugin<R> =>
+  definePlugin({
+    id,
+    version,
+    operations: parts.flatMap(part => part.operations ?? []),
+    setup: Effect.map(
+      Effect.forEach(parts, part => part.setup, { concurrency: 1 }),
+      lists => lists.flat(),
+    ),
+  })
+
+/**
+ * Command Code through its official CLI in headless mode (`cmd -p <prompt> --output-format json`), on an
+ * `api/commandcode` account's key, resuming its own session per maocode thread. Off by default: a turn spends the
+ * account's credits, and no CLI auth file is read.
+ */
+export const commandcodeRuntime = (options: ExternalRuntimeOptions = {}): Plugin<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
+  compose(`agent-runtimes-${commandcodeAgentId}`, '0.1.0', [
+    externalAgentPlugin(
+      {
+        id: commandcodeAgentId,
+        description: 'Command Code through `cmd -p --output-format json`, resuming its own session per thread and running in the thread workspace.',
+        protocol: commandcodeProtocolId,
+        ...options,
+      },
+      { protocols: [commandcodeProtocol] },
+    ),
+    commandcodeAccountPlugin,
+  ])

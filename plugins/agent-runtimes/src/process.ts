@@ -2,8 +2,10 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Kernel, type InvokeError } from '@maocode/kernel'
 import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
-import { Effect, Option, PlatformError, Ref, Stream } from 'effect'
+import { Secrets } from '@maocode/runtime-contracts/secrets'
+import { Effect, Option, PlatformError, Redacted, Ref, Stream } from 'effect'
 import { ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from '@maocode/agent-runtime-contracts'
+import { terminalEvents } from './protocol-commandcode.ts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
 const stderrLines = 20
@@ -45,6 +47,34 @@ const environmentUnresolved = (error: InvokeError) =>
     hint: 'Load the tools-core plugin in this runtime: it provides shell.environment, which names the environment a CLI turn starts from.',
   })
 
+const secretPrefix = 'secret:'
+
+/**
+ * The account's profile variables, with every `secret:ALIAS` reference resolved here, at spawn: the value exists in this
+ * child's environment only, never in the lease, the run's journal, a span, a thread message or a worker's copy of the
+ * request (which carries the reference). A reference that cannot be resolved fails the turn instead of starting a CLI
+ * with no credential.
+ */
+const resolveProfile = (environment: Readonly<Record<string, string | null>>) =>
+  Effect.gen(function* () {
+    const resolved: Record<string, string | undefined> = {}
+    const secrets = yield* Effect.serviceOption(Secrets)
+    for (const [name, value] of Object.entries(environment)) {
+      if (value === null || !value.startsWith(secretPrefix)) {
+        resolved[name] = value ?? undefined
+        continue
+      }
+      if (Option.isNone(secrets))
+        return yield* new ExternalAgentFailure({
+          message: `${name} names ${value}, and no Secrets service is loaded to resolve it`,
+          hint: 'Load a profile that provides Secrets (the runtime provides one at boot): a variable holding a reference cannot be passed to a CLI as it is.',
+        })
+      const found = yield* secrets.value.resolve(value).pipe(Effect.mapError(error => new ExternalAgentFailure({ message: error.message, hint: error.hint })))
+      resolved[name] = Redacted.value(found)
+    }
+    return resolved
+  })
+
 /**
  * Spawns one CLI turn in the workspace and reads its newline-delimited JSON stdout. The process is spawned detached
  * (Effect's default on non-Windows), so `kill` takes the whole group down with it.
@@ -67,14 +97,16 @@ export const runExternalProcess = <E>(
         exportDir: request.exportDir,
       })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
-      // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone.
+      // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone. The lease
+      // is applied last, so a credential in that terminal (or in this process's own environment) can never outrank the one
+      // the account names.
       const terminal = yield* Effect.gen(function* () {
         const kernel = yield* Effect.serviceOption(Kernel)
         if (Option.isNone(kernel)) return undefined
         if (Option.isNone(yield* Effect.option(kernel.value.operation(shellEnvironment.id)))) return undefined
         return (yield* kernel.value.invoke(shellEnvironment, {}).pipe(Effect.mapError(environmentUnresolved))).env
       })
-      const profile = Object.fromEntries(Object.entries(request.environment).map(([name, value]) => [name, value ?? undefined]))
+      const profile = yield* resolveProfile(request.environment)
       const environment = terminal === undefined ? profile : { ...terminal, ...profile }
       const handle = yield* spawner
         .spawn(
@@ -113,6 +145,9 @@ export const runExternalProcess = <E>(
       const stderr = yield* Ref.make<ReadonlyArray<string>>([])
       const unhandled = yield* Ref.make(0)
       const seen = yield* Ref.make(0)
+      /** The event that closes this protocol's turn (`terminalEvents`), or undefined for one whose stream has no such line. */
+      const closing = terminalEvents.get(request.protocol.id)
+      const answered = yield* Ref.make(false)
       const handleLine = (line: string) =>
         Effect.gen(function* () {
           const parsed = request.protocol.parseLine(line)
@@ -121,6 +156,7 @@ export const runExternalProcess = <E>(
             return
           }
           yield* Ref.update(seen, count => count + 1)
+          if (closing !== undefined && parsed.value.some(event => event._tag === closing)) yield* Ref.set(answered, true)
           yield* request.onEvents(parsed.value)
         })
       /** Text without notification escapes; a sequence split across chunks is held until it completes. */
@@ -162,12 +198,22 @@ export const runExternalProcess = <E>(
         Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed({ exitCode: null, signal: error.message })),
       )
       const [exit] = yield* Effect.all([exited, drain(handle.stdout), collectStderr], { concurrency: 'unbounded' })
+      const unhandledLines = yield* Ref.get(unhandled)
+      const events = yield* Ref.get(seen)
+      // A CLI that reports its whole turn on one final line produces no answer when that line never arrives: a run that
+      // exits cleanly after only frames (or after text this protocol cannot read) is a failure with the way out, not a
+      // turn that completed with nothing.
+      if (closing !== undefined && exit.signal === null && exit.exitCode === 0 && !(yield* Ref.get(answered)))
+        return yield* new ExternalAgentFailure({
+          message: `the ${request.protocol.id} stream ended without its ${closing} line, so this turn has no answer: ${unhandledLines} line(s) were not in this protocol's shape and ${events} were (${request.binary} -p <prompt> --output-format json)`,
+          hint: `Check that the installed ${request.binary} supports \`-p --output-format json\` (npm i -g command-code@latest installs the release this runtime was written against), then retry agent.run.`,
+        })
       return {
         exitCode: exit.exitCode,
         signal: exit.signal,
         stderr: tail(yield* Ref.get(stderr)),
-        unhandledLines: yield* Ref.get(unhandled),
-        events: yield* Ref.get(seen),
+        unhandledLines,
+        events,
       }
     }),
   ).pipe(Effect.withSpan('agent external process', { attributes: { binary: request.binary } }))

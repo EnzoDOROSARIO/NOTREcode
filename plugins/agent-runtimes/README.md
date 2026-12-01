@@ -1,7 +1,7 @@
 # @maocode/agent-runtimes
 
 Drive an external agent CLI as a maocode runtime: the same thread, the same isolated workspace, the same durable run
-and the same interrupt. Claude Code, OpenAI Codex, OpenCode, Copilot, Vibe and pi are built in; the spawn/parse core is
+and the same interrupt. Claude Code, OpenAI Codex, Command Code, OpenCode, Copilot, Vibe and pi are built in; the spawn/parse core is
 generic over a CLI protocol ([plans/09-decisions.md](../../plans/09-decisions.md) "Agent runtimes",
 [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G15).
 
@@ -22,11 +22,13 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `claudeCodeRuntime(options?)`                                                                                                                                         | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                         |
 | `codexRuntime(options?)`                                                                                                                                              | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                    |
+| `commandcodeRuntime(options?)`                                                                                                                                        | Plugin: `agent.run` for agent id `commandcode` through `cmd -p --output-format json` (+ `--resume`), plus the `api/commandcode` key lease it needs (see [Command Code](#command-code-cmd--keyed)).   |
 | `piRuntime(options?)`                                                                                                                                                 | Plugin: `agent.run` for agent id `pi` through `pi --mode json` (+ `--session`); a thread that is not full-access gets only pi's read-only tools (`--tools read,grep,find,ls`).                       |
 | `externalAgentPlugin(definition, { protocols? })`                                                                                                                     | The generic runtime: any agent id, a protocol id it resolves, its own binary and extra args. The protocols it may name are the `Protocols` layer's; `protocols` adds to them for this runtime alone. |
 | `protocolsLayer`, `withProtocols(extra)`                                                                                                                              | The layer a provider supplies its protocol through, `withProtocols([mine])` on top of the six; a boot that provides none still resolves the six.                                                     |
 | `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                                               | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                                |
 | `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `piProtocol`, `vibeProtocol`, `builtinProtocols`                                        | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                             |
+| `commandcodeAgentId`, `commandcodeDefaultModel`, `commandcodeKeyVariable`, `commandcodeLegacyKeyVariable`                                                             | Command Code's agent id, the model a turn asks for when none is selected, and the two key variables it sets and clears in the child.                                                                 |
 | `externalTurnKind`, `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output.   |
 
 ### Operations it defines or extends
@@ -133,6 +135,71 @@ in the other profile). Without an account plugin nothing changes: the CLI uses i
 leased turn reports go to `agent.external.rateLimits`, so the account plugin keeps its quota current without a probe
 process; a failed report is logged and never fails the turn.
 
+## Command Code (`cmd`, keyed)
+
+Command Code's official CLI is `cmd` (npm `command-code`, pinned here at **1.93.6**; Windows: `cmdc`, and `command-code`
+works everywhere). This adapter is written against the published docs —
+[Headless Mode](https://commandcode.ai/docs/headless), [Available models](https://commandcode.ai/docs/reference/cli/models),
+[Permissions](https://commandcode.ai/docs/permissions) and [FAQs](https://commandcode.ai/docs/troubleshooting/faqs) — and
+the code its own documentation quotes. **The CLI is not installed on the machine this runtime was written on, so no live
+turn was run**: what a turn costs, which ids this installation's plan admits, and whether the result line is stable across
+releases are unproven here ([#879](https://github.com/CommandCodeAI/command-code/issues/879) asks the maintainers to bless a
+stable headless contract; it is still open). The adapter only maps what those docs state, and fails typed on anything else.
+
+**What one turn runs.** `cmd -p <prompt> --output-format json [--model <id>] [--resume <session>]`, prompt in argv (no
+stdin), in the thread's workspace and in the account's own home:
+
+- `-p <prompt>` is the documented headless form; the prompt is one argv entry, so quoting never comes into it.
+- `--output-format json` is newline-delimited JSON: `{"type":"event","event":{…}}` frames as the run progresses, then
+  exactly one `{"type":"result",…}` line ("always last").
+- `--model <id>` is passed only when the turn selected one (thread `agent-loop.defaultModel`, `agent.run { model }`, or
+  `agents`/REPL `/model`); otherwise the CLI's own default (`deepseek/deepseek-v4.1-flash`) runs. An id is passed whole,
+  so a provider slash (`deepseek/deepseek-v4.1-flash`, `moonshotai/Kimi-K2.5`) and the short form after the slash both
+  work — the CLI matches case-insensitively and rejects an unknown id up front.
+- `--resume <session>` continues the session the previous turn of this thread and account ran (`sessionId` from the result
+  line). A different account starts fresh: the transcript lives under that account's home.
+- **No permission flag, ever.** Headless runs block file writes, edits and shell commands by default (reads, grep and glob
+  stay allowed), which is the read-only policy this runtime runs. `--yolo` / `--dangerously-skip-permissions` are never
+  passed, not even on a full-access thread: a v1 turn cannot inspect maocode's approvals, so it must not lift the CLI's.
+- `--max-turns` is left at the CLI's default (100). Exit codes are the documented ones: `0` ok, `1` error, `3` not
+  authenticated, `4` permission denied, `5` rate limited, `6` network, `7` server, `8` max turns, `9` no response, `10`
+  insufficient credits, `130` interrupted. A non-zero exit fails the run with the CLI's stderr.
+
+**What the stream maps.** Only proven fields: `sessionId` → the thread's session marker, `finalText` → a `Text` message,
+`subtype: "error"` (with `error`) → the run's failure, and the result line itself → a Usage marker so a turn that ends
+without one is a failure rather than a silent empty answer. `event` frames are recognized and dropped: their `event.type`
+set is open and the docs ask consumers to ignore what they do not know. Token counts are **not** recorded: the docs name
+`usage` but not its fields, so this runtime reports zero instead of inventing a shape (no `usage.record`, no budget hit).
+One `result` line is required — a CLI printing text, or a stream cut before its result, fails the turn with a message that
+names `-p --output-format json` and the install command.
+
+**The key.** A turn runs only on an `api/commandcode` account from `@maocode/ai-accounts`:
+
+```sh
+mao secrets set COMMAND_CODE_API_KEY            # the value stays in the installation
+mao accounts add --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY
+```
+
+The runtime's own `agent.external.account` contribution leases that account (enabled, `host: local`, not already tried
+this turn, lowest `priority` first) and returns `{ account, environment, host: 'local' }` where `environment` carries the
+reference — `COMMAND_CODE_API_KEY: secret:…` — never a value. `runExternalProcess` resolves it through `Secrets` at spawn,
+inside the child only: the key is not in argv, not in the lease, not in the run's journal, not in a span, not in a thread
+message and never on a worker (a worker lease is refused). `COMMANDCODE_API_KEY` is cleared, so a stale export of the
+spelling an earlier port read cannot outrank the account. The child's `HOME` is
+`<installation home>/agent-runtimes/commandcode/<account>` (0700), so the CLI keeps its `auth.json`, settings, transcripts
+and session ids off the user's `~/.commandcode`: no unmanaged login to inherit, no personal allow-list to obey, and the
+session `--resume` names is the one this account created. Nothing here reads a CLI auth file, and there is no fallback to
+one: a missing, disabled, wrong-provider, non-local or secretless account refuses the turn before any process starts.
+
+**Quota.** `accounts.quota` stays `unknown` for a Command Code account: no read-only meter was verified here. The CLI does
+expose `cmd status` (and `cmd status --json` in the request above), and its billing endpoints exist, but this runtime
+guesses at neither; recovery is by hand (`cmd status`, or the plan page) until a read-only meter is verified and wired.
+A turn the CLI refuses for quota is still reported through `agent.external.accountFailed`, so routing skips that account.
+
+Limits of this adapter: no `/model` switch inside a running turn (select the model on the thread or the run), no yolo or
+auto-approval, no images or attachments, no live deltas, no adoption of an existing `cmd login`, and no cost figure (the
+result line reports usage, not price).
+
 ## Remote turns
 
 A lease may name a fleet worker (`host`, `ExternalAccountLease`): `{ account, environment, host: 'w1' }`. When it does, the
@@ -222,6 +289,14 @@ on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` 
 5. `test/fresh-session.system.test.ts` (system, real processes): a turn whose stored CLI session is gone starts a new one
    with `agent.run { freshSession: true }` (the CLI gets no `--resume`), and the turn after it resumes the session the fresh
    turn created.
+6. `test/commandcode.system.test.ts` (system, real processes): a `cmd` stand-in written by the test prints the documented
+   NDJSON. Two turns run two exact model ids (`deepseek/deepseek-v4.1-flash`, `claude-sonnet-5`) and echo the argv the CLI
+   got, so the test proves `--model` verbatim, `--output-format json`, `--resume` on the second turn, a private `HOME`,
+   the account's key in the child and no competing credential (an ambient `COMMAND_CODE_API_KEY` and `COMMANDCODE_API_KEY`
+   are exported first and neither reaches the CLI); the full key appears in no message, lease or run journal. A missing,
+   disabled, wrong-provider or remote account, an account plugin that answers no list, and an archived thread each launch
+   nothing (the runtime's binary is `cmd`, which is not on PATH: a spawn would have said so). A text stream and a stream
+   that stops before the result line fail typed, and an `error` result fails the turn with the CLI's own words.
 
 Opt-in smoke test, never run by vitest:
 
@@ -274,5 +349,9 @@ state and the thread's text.
     read project instructions only in a trusted folder (Vibe's `--trust`); a CLI that keeps its trust elsewhere still
     ignores them on a worker, and `remoteSetup` installs only the command it is given — nothing is inferred from
     `package.json`.
-14. **Account refusals are recognized by text.** A CLI wording a quota or sign-in refusal differently fails the turn
+14. **Command Code's headless contract is not versioned.** The result-line shape is documented but not blessed
+    ([#879](https://github.com/CommandCodeAI/command-code/issues/879), open), its `usage` field names are not documented
+    at all, and no live turn was run from this repository: the first turn on a real account is the proof. A release that
+    moves the result line fails the turn typed (missing terminal line) rather than posting a wrong answer.
+15. **Account refusals are recognized by text.** A CLI wording a quota or sign-in refusal differently fails the turn
     instead of moving to the next account; a refusal after the CLI already posted output is never retried.

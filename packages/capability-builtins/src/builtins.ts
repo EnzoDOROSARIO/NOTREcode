@@ -483,19 +483,20 @@ const AgentRuntimesConfig = Schema.Struct({
 const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'agent-runtimes',
-    description: 'Claude Code, Codex, OpenCode, Copilot, Vibe and pi as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
+    description:
+      'Claude Code, Codex, OpenCode, Copilot, Vibe, pi and Command Code as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
     enabledByDefault: false,
     config: AgentRuntimesConfig,
     manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop', 'runs'] }, capabilities: { permissions: ['process'] } },
     load: async config => {
-      const { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, piRuntime, protocolsLayer, vibeRuntime } =
+      const { claudeCodeRuntime, codexRuntime, commandcodeRuntime, copilotRuntime, opencodeRuntime, piRuntime, protocolsLayer, vibeRuntime } =
         await import('@maocode/agent-runtimes')
-      // The protocols these six runtimes resolve, declared once here: a distribution that ships another CLI swaps this
-      // layer for `withProtocols([itsProtocol])`, which keeps the six and adds its own.
+      // The protocols these runtimes resolve, declared once here: a distribution that ships another CLI swaps this
+      // layer for `withProtocols([itsProtocol])`, which keeps them and adds its own.
       const platform = Layer.merge(options.platform, protocolsLayer)
       // Opt-in for every runtime: the same install runs on whichever worker holds the turn's account, and none by default.
       const setup = config.remoteSetup === undefined ? {} : { remoteSetup: [...config.remoteSetup] }
-      // Every one of the six runs a remote turn under the same limit; unset leaves each runtime's own default.
+      // Every one of them runs a remote turn under the same limit; unset leaves each runtime's own default.
       const turnLimits = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
       // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
       const auth = config.auth
@@ -503,6 +504,9 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
         withSetupServices<never, PlatformServices>(claudeCodeRuntime({ ...turnLimits, ...setup }), platform),
         withSetupServices<never, PlatformServices>(codexRuntime({ ...turnLimits, ...setup }), platform),
         withSetupServices<never, PlatformServices>(copilotRuntime({ ...turnLimits, ...setup }), platform),
+        // Command Code is keyed: it leases an `api/commandcode` account and never runs on an ambient key or `cmd login`,
+        // so it takes neither the subscription `auth` mode nor a worker (`remoteSetup`): its key is set in the child here.
+        withSetupServices<never, PlatformServices>(commandcodeRuntime(turnLimits), platform),
         withSetupServices<never, PlatformServices>(opencodeRuntime({ ...turnLimits, ...setup }), platform),
         withSetupServices<never, PlatformServices>(piRuntime({ ...turnLimits, ...setup }), platform),
         withSetupServices<never, PlatformServices>(vibeRuntime({ auth, ...turnLimits, ...setup }), platform),

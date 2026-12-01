@@ -32,6 +32,8 @@ export {
 export { externalAgentPlugin } from './plugin.ts'
 export { vibeDefaultModel } from './protocol-vibe.ts'
 export { piReadOnlyTools } from './protocol-pi.ts'
+export { commandcodeAgentId } from './protocol-commandcode.ts'
+export { commandcodeRuntime } from './commandcode-runtime.ts'
 
 /** Claude Code headless (`claude -p --output-format stream-json --input-format stream-json --verbose`). */
 export const claudeCodeRuntime = (options: ExternalRuntimeOptions = {}) =>
