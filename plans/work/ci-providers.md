@@ -22,6 +22,7 @@ free plan is a third, zero-spend lane for the same gate. Researched against Circ
 | 7   | A native `.circleci/config.yml` on the Arm Docker Gen 2 medium class (6 credits/min instead of 10) is not built: it would duplicate every step. Revisit if CircleCI becomes the main lane ([31-deferred](../31-deferred.md)).                                                                                                                                                                                         | `DEFERRED` |
 | 8   | Batching several landings into one push (each push costs at least one `changes` + `checks`) is proposed, not built ([31-deferred](../31-deferred.md)).                                                                                                                                                                                                                                                                | `OPEN`    |
 | 9   | A push to `main` that is no longer main's head skips every job after `changes`: `ci-provider.sh` asks `GET /repos/{repo}/commits/main` (`Accept: application/vnd.github.sha`) and the newer push runs the same jobs on a tree that contains this one. Schedules, dispatches, `[full-ci]` tips, pull requests and an unanswered API always run. No state service, same rule on both providers. | `DECIDED` |
+| 10  | CircleCI runs `main` at most once an hour, debounced, inside the free credits. A push no longer runs: 8,342 credits of the Free plan's 30,000 went in two days (314 compute minutes, 2026-11-29 → 12-01, hundreds of landings a day), which spent the month by about 2026-12-04. `ci-provider.sh` skips every job after `changes` on a CircleCI push unless its tip carries `[full-ci]`; a CircleCI API run arrives as a `workflow_dispatch` and runs as before, and GitHub is unchanged. `node tooling/ci-circleci/throttle.ts --once` decides, in order: nothing new (`main` is the tested commit); `MIN_INTERVAL_MINUTES` (60); a 15-minute debounce on main's tip with a 3-hour max wait; then the day's budget, `floor(creditsLeft / daysLeftInPeriod / creditsPerRun)` against today's count in `~/.cache/maocode/ci-throttle.json` (default 250 credits a run, or 8,342 divided by the pipelines the Insights API counts since 2026-11-29; every number is a named constant with a flag), then starts `POST /api/v2/project/gh/astahmer/maocode/pipeline`. At 250 credits a run the month buys about 4 runs a day, so the hourly ceiling only binds on someone else's credits. | `DECIDED` |
 
 `tooling/ci-provider/test/ci-provider.test.ts` runs the real script with each provider's environment and fails when a
 job after `changes` is not gated on the switch (it failed with seven ungated jobs on the previous `ci.yml`).
@@ -80,7 +81,8 @@ Nothing here can be done from the repository; none of it needs a card or a paid 
    the flag matters, without it CircleCI reads the file as CircleCI syntax.)
 4. Trigger: **Pushes to default branch** only. Not "All pushes" (CircleCI ignores `on.push.branches`), not a PR preset
    (it would double every PR branch push), and no schedule trigger: a daily full run is 30 × 430 = 12,900 credits, 43 %
-   of the month. A weekly one (4 × 430 = 1,720) is affordable if you want it.
+   of the month. A weekly one (4 × 430 = 1,720) is affordable if you want it. Decision 10 already makes a push skip every
+   job after `changes`, so this trigger needs no change; disabling it too stops even that one job (about 10 credits a push).
 5. The only CircleCI environment variable is `CI_LANE_GITHUB_TOKEN` (section 2, for `auto`). Do not create `CI_RUNNER`
    there: CircleCI rejects every `runs-on` label other than `ubuntu-*` and `self-hosted`.
 6. Optional: **Project Settings → Advanced → Auto-cancel redundant workflows** on. It never cancels `main` (same as the
@@ -89,6 +91,10 @@ Nothing here can be done from the repository; none of it needs a card or a paid 
    job details and the **Resources** tab, check the steps actually ran (CircleCI warns some Actions features are
    accepted with no effect), and read **Plan → Plan Usage** for the credits it took. Send those three numbers back so
    section 4 replaces its estimates.
+8. The one owner step decision 10 adds: create a personal API token at
+   [CircleCI → Personal API Tokens](https://app.circleci.com/settings/user/tokens), then export `CIRCLECI_TOKEN` on the
+   machine that runs `node tooling/ci-circleci/throttle.ts --once` hourly (or store it with `mao secrets set CIRCLECI_TOKEN`
+   and export it from there). Nothing else: disabling "build on push" is **not** needed once a push skips its jobs.
 
 ## 4. Credits
 
