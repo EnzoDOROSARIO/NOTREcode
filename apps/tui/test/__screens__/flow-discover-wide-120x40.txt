@@ -10,7 +10,7 @@
 │                              ││                                                                                      │
 │              ┌─ Discover · agent · 2 ─────────────────────────────────────────────────────────────────┐              │
 │              │ / filter                                                                               │              │
-│              │ › ✗ agent · reviewer (revoked) 1 tag · 1 operation · ref reviewer · until 2026-12-01 … │              │
+│              │ › ✗ agent · reviewer (revoked) 1 tag · 1 operation · ref reviewer · until <at>… │              │
 │              │   ✓ skill · release-notes      0 tags · 0 operations · ref release-notes · until <at>… │              │
 │              │                                                                                        │              │
 │              │ [r] Revoke this publication twice  [/] filter  [esc] close                             │              │

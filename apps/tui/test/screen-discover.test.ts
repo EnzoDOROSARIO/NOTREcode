@@ -17,13 +17,13 @@ import { frameMatching } from './screen-frames.ts'
 /**
  * An entry's id and expiry are minted when it is published, so the snapshots keep the frame's shape with both folded: the
  * rows' labels, sections and counts stay exactly what the run drew. A narrow row crops the stamp itself, so the whole
- * stamp, a cut time and a cut date each fold, and the ellipsis the terminal drew is kept.
+ * stamp, a cut time (or none left after the date) and a cut date each fold, and the ellipsis the terminal drew is kept.
  */
 const clean = (text: string) =>
   text
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
     .replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/gu, '<at>')
-    .replace(/\d{4}-\d\d-\d\d [\d:]+ ?[UTC]*…/gu, '<at>…')
+    .replace(/\d{4}-\d\d-\d\d [\d:]* ?[UTC]*…/gu, '<at>…')
     .replace(/\d{4}(?:-\d{0,2}){0,2}…/gu, '<at>…')
 
 const snapshot = (name: string, seen: Seen) =>
