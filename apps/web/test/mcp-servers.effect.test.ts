@@ -4,7 +4,14 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { ServerStatus } from '@maocode/mcp/contracts'
 import { Effect } from 'effect'
-import { LoadServers, McpServersMessage, McpServersNoDeps, ReconnectServer, RefreshServers } from '../src/web/views/islands/mcp-servers-component.ts'
+import {
+  LoadServers,
+  McpServersMessage,
+  McpServersNoDeps,
+  ReconnectServer,
+  RefreshServers,
+  RemoveServer,
+} from '../src/web/views/islands/mcp-servers-component.ts'
 
 /**
  * MCP servers (`plans/ui-parity.md` §4.7, `plans/work/ui-parity.md` W4): `mcp.servers.list` names every configured
@@ -88,6 +95,50 @@ describe('MCP servers on Effect UI', () => {
         .expect(inRow('github', Locator.text('http · connected')))
         .toExist()
         .expect(Locator.text('Reconnected: 2 of 2 connected.'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: Remove asks in the row, runs nothing until the second press, and a removed server leaves the list', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(McpServersNoDeps, {})
+      s.resolve(LoadServers, loaded([server('fs'), server('git')]))
+        .click(inRow('fs', button('Remove')))
+        .expectNone()
+        .expect(inRow('fs', Locator.text('Remove fs? Its tools go away; mao mcp add brings it back.')))
+        .toExist()
+        .expect(inRow('fs', button('Remove fs')))
+        .toExist()
+        .expect(inRow('fs', button('Cancel')))
+        .toExist()
+        .click(inRow('fs', button('Cancel')))
+        .expect(inRow('fs', button('Remove')))
+        .toExist()
+        .click(inRow('fs', button('Remove')))
+        .click(inRow('fs', button('Remove fs')))
+        .expectExact(RemoveServer.make({ name: 'fs' }))
+        .resolve(RemoveServer, McpServersMessage.Removed({ name: 'fs' }))
+        .expect(Locator.attr('data-mcp-server', 'fs'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-mcp-server', 'git'))
+        .toExist()
+        .expect(Locator.attr('id', 'mcp-servers-notice'))
+        .toHaveText('Removed fs.')
+    }),
+  )
+
+  it.effect('scene: a removal that fails says why as an alert and puts the row back', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(McpServersNoDeps, {})
+      s.resolve(LoadServers, loaded([server('fs'), server('git')]))
+        .click(inRow('fs', button('Remove')))
+        .click(inRow('fs', button('Remove fs')))
+        .resolve(RemoveServer, McpServersMessage.Failed({ message: 'boom' }))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('boom')
+        .expect(inRow('fs', button('Remove')))
+        .toExist()
+        .expect(inRow('git', button('Remove')))
         .toExist()
     }),
   )
