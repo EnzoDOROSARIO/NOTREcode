@@ -3,22 +3,25 @@ import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
 import { click, openMenu, type Viewport } from './dev-session.ts'
 
+/** A caller of one origin: one `POST /invoke/<operation>` per call, the input as its JSON body. */
+const callerAt = (options: { readonly origin: string; readonly token: string }) => (operation: string, input: Schema.Json) =>
+  Effect.promise(async () => {
+    const response = await fetch(`${options.origin}/invoke/${operation}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+    return { ok: response.ok, body: Schema.decodeUnknownSync(Schema.Json)(await response.json()) }
+  })
+
+/** The dev session's own caller: the origin and token its server injected as page metadata. */
 export const pageCaller = (page: Page) =>
   Effect.promise(async () => {
     const meta = (name: string) => page.locator(`meta[name="${name}"]`).getAttribute('content')
     const ws = await meta('maocode-ws')
     const token = await meta('maocode-token')
     if (ws === null || token === null) throw new Error('Dev session is not authenticated')
-    const origin = ws.replace(/^ws/u, 'http')
-    return (operation: string, input: Schema.Json) =>
-      Effect.promise(async () => {
-        const response = await fetch(`${origin}/invoke/${operation}`, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-          body: JSON.stringify(input),
-        })
-        return { ok: response.ok, body: Schema.decodeUnknownSync(Schema.Json)(await response.json()) }
-      })
+    return callerAt({ origin: ws.replace(/^ws/u, 'http'), token })
   })
 
 const pairPage = (page: Page, viewport: Viewport) =>
@@ -30,9 +33,9 @@ const pairPage = (page: Page, viewport: Viewport) =>
     return pairing
   })
 
-export const pairedTools = (page: Page, viewport: Viewport) =>
+const pairedWith = (page: Page, viewport: Viewport, caller: Effect.Effect<ReturnType<typeof callerAt>>) =>
   Effect.gen(function* () {
-    const request = yield* pageCaller(page)
+    const request = yield* caller
     const pairing = yield* pairPage(page, viewport)
     const list = request(pageToolsOp.id, { pairing }).pipe(Effect.map(reply => Schema.decodeUnknownSync(pageToolsOp.output)(reply.body).tools))
     const call = (tool: string, input: Schema.Json = {}) =>
@@ -45,3 +48,12 @@ export const pairedTools = (page: Page, viewport: Viewport) =>
       )
     return { pairing, call, list, request }
   })
+
+export const pairedTools = (page: Page, viewport: Viewport) => pairedWith(page, viewport, pageCaller(page))
+
+/**
+ * A tab on the served UI, paired with a caller that holds that origin and a token of its own: a served page injects no
+ * `maocode-ws`/`maocode-token` meta, so the pairing id comes from the page's strip while the calls go over the origin.
+ */
+export const servedPairedTools = (page: Page, viewport: Viewport, server: { readonly url: string; readonly token: string }) =>
+  pairedWith(page, viewport, Effect.succeed(callerAt({ origin: server.url, token: server.token })))
