@@ -1,0 +1,25 @@
+$ mao tui, scratch home, scripted model; /health at 80x24, one failure whose problem is 178 characters
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Health · failing · 1 ───────────────────────────────────────────────────┐ │
+│ │ › ✗ usage.record · 3× Run `mao doctor` — the usage write failed: xxxxxx… │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [d] Dismiss twice  [esc] close                                           │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc close · ↑↓ move · d Dismiss twice

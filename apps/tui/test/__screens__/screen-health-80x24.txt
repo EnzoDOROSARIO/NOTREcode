@@ -4,8 +4,8 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Health · failing · 2 ───────────────────────────────────────────────────┐ │
-│ │ › ✗ usage.record · 3× the usage write failed — Check that the SQLite da… │ │
-│ │   ✓ inbox.observer    the observer threw — Run `mao doctor` for the che… │ │
+│ │ › ✗ usage.record · 3× Check that the SQLite database under MAOCODE_HOME… │ │
+│ │   ✓ inbox.observer    Run `mao doctor` for the check that failed, then … │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │ [d] Dismiss twice  [esc] close                                           │ │
