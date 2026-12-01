@@ -22,6 +22,10 @@
 # A push to `main` that is no longer main's head is not selected either: the newer push runs the same jobs on a tree that
 # contains this one. No answer, a schedule, a dispatch or a `[full-ci]` tip always runs.
 #
+# On CircleCI a push runs nothing at all: hundreds of landings a day spent 8,342 credits of the Free plan's 30,000 in two
+# days, so `tooling/ci-circleci/throttle.ts` starts main's pipeline through the CircleCI API instead, and that run arrives
+# here as a `workflow_dispatch`. A push that must run anyway carries `[full-ci]` in its tip. GitHub is unchanged.
+#
 # Writes `provider=`, `lane=`, `selected=` and `runner=` (the GitHub `runs-on` label) to `$GITHUB_OUTPUT`; an unknown
 # switch fails the job with the fix.
 set -euo pipefail
@@ -141,6 +145,15 @@ fi
 runner=ubuntu-latest
 if [[ "$here" == github && ("$lane" == sengi || ("$lane" == circleci && "$sengi_usable" == true)) ]]; then
   runner=$sengi_label
+fi
+
+# CircleCI's push trigger now only starts this one job, which skips every later job and the whole run's credits
+# (plans/work/ci-providers.md decision 10). The hourly throttle starts the pipeline through the CircleCI API, which
+# arrives as a `workflow_dispatch` above; `[full-ci]` in the tip is the one way a push runs anyway.
+if [[ "$selected" == true && "$here" == circleci && "${GITHUB_EVENT_NAME:-}" == push ]] &&
+  ! git log -1 --format=%B "${GITHUB_SHA:-HEAD}" 2>/dev/null | grep -qF '[full-ci]'; then
+  selected=false
+  echo "::notice title=CircleCI runs a push only with [full-ci]::main is tested from the hourly throttle (node tooling/ci-circleci/throttle.ts --once) because a push spent 8,342 credits in two days; put [full-ci] in the tip to run this push"
 fi
 
 if [[ "$selected" == true && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/main ]] &&

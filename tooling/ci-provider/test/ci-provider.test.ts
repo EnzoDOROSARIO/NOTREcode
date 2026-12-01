@@ -61,10 +61,47 @@ const history = (input: { readonly run7: ReadonlyArray<object>; readonly run8?: 
   'repos/o/r/actions/runs/7/cancel': '',
 })
 
+/** A real repository holding one commit with `message`, so the script's `git log -1 --format=%B` reads a real tip. */
+const commitWith = (input: { readonly dir: string; readonly message: string }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const run = (args: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make('git', args, {
+            cwd: input.dir,
+            stdin: 'ignore',
+            extendEnv: false,
+            env: { PATH: process.env.PATH ?? '', HOME: input.dir, GIT_TERMINAL_PROMPT: '0' },
+          }),
+        )
+        const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+        assert.strictEqual(Number(code), 0, `git ${args.join(' ')} must succeed`)
+        return stdout
+      })
+    yield* run(['init', '--quiet'])
+    yield* run([
+      '-c',
+      'user.name=maocode CI',
+      '-c',
+      'user.email=ci@maocode.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '--allow-empty',
+      '--quiet',
+      '-m',
+      input.message,
+    ])
+    return (yield* run(['rev-parse', 'HEAD'])).trim()
+  })
+
 const select = (input: {
   readonly switchValue: string
   readonly runId: string
   readonly event: string
+  /** A commit message in a real repository at the tip, for the rules that read it. */
+  readonly commit?: string
   readonly env?: Record<string, string>
   readonly api?: Record<string, string>
 }) =>
@@ -78,6 +115,7 @@ const select = (input: {
       const api = path.join(dir, 'api')
       yield* fs.writeFileString(switchFile, `${input.switchValue}\n`)
       yield* fs.writeFileString(output, '')
+      const tip = input.commit === undefined ? builtSha : yield* commitWith({ dir, message: input.commit })
       const env = {
         PATH: process.env.PATH,
         CI_PROVIDER_FILE: switchFile,
@@ -88,6 +126,7 @@ const select = (input: {
         GITHUB_REPOSITORY: 'o/r',
         GITHUB_API_URL: `file://${api}`,
         GH_TOKEN: 'job-token',
+        GITHUB_SHA: tip,
         ...input.env,
       }
       for (const [file, text] of Object.entries(input.api ?? {})) {
@@ -115,7 +154,7 @@ const select = (input: {
     }),
   ).pipe(Effect.provide(NodeServices.layer))
 
-const onMain = { GITHUB_REF: 'refs/heads/main', GITHUB_SHA: builtSha }
+const onMain = { GITHUB_REF: 'refs/heads/main' }
 const onGithub = { provider: 'github' }
 const onCircle = { provider: 'circleci' }
 
@@ -129,7 +168,8 @@ describe('ci lane switch', () => {
       assert.deepStrictEqual(circleOnGithub.outputs, { ...onGithub, lane: 'circleci', selected: 'false', runner: 'ubuntu-latest' })
       assert.include(circleOnGithub.stdout, '::notice title=CI runs on circleci::')
       const circle = yield* select({ switchValue: 'circleci', runId: circleRunId, event: 'push' })
-      assert.deepStrictEqual(circle.outputs, { ...onCircle, lane: 'circleci', selected: 'true', runner: 'ubuntu-latest' })
+      assert.deepStrictEqual(circle.outputs, { ...onCircle, lane: 'circleci', selected: 'false', runner: 'ubuntu-latest' })
+      assert.include(circle.stdout, '::notice title=CircleCI runs a push only with [full-ci]::')
       const githubOnCircle = yield* select({ switchValue: 'github', runId: circleRunId, event: 'push' })
       assert.strictEqual(githubOnCircle.outputs.selected, 'false')
       const dispatch = yield* select({ switchValue: 'github', runId: circleRunId, event: 'workflow_dispatch' })
@@ -183,7 +223,7 @@ describe('ci lane switch', () => {
       const api = history({ run7: [stuckOnSengi, refusedOnGithub] })
       const github = yield* select({ switchValue: 'auto', runId: githubRunId, event: 'push', env: { CI_RUNNER: sengiLabel }, api })
       assert.deepStrictEqual(github.outputs, { ...onGithub, lane: 'circleci', selected: 'false', runner: 'ubuntu-latest' })
-      const circle = yield* select({ switchValue: 'auto', runId: circleRunId, event: 'push', env: { CI_LANE_GITHUB_TOKEN: 'owner-token' }, api })
+      const circle = yield* select({ switchValue: 'auto', runId: circleRunId, event: 'workflow_dispatch', env: { CI_LANE_GITHUB_TOKEN: 'owner-token' }, api })
       assert.deepStrictEqual(circle.outputs, { ...onCircle, lane: 'circleci', selected: 'true', runner: 'ubuntu-latest' })
       const blind = yield* select({ switchValue: 'auto', runId: circleRunId, event: 'push', api })
       assert.strictEqual(blind.outputs.selected, 'false')
@@ -224,15 +264,15 @@ describe('ci lane switch', () => {
   it.effect('skips a push to main once main moved past it, and runs it while it is the head or the head is unknown', () =>
     Effect.gen(function* () {
       const superseded = yield* select({
-        switchValue: 'circleci',
-        runId: circleRunId,
+        switchValue: 'github',
+        runId: githubRunId,
         event: 'push',
         env: onMain,
         api: { 'repos/o/r/commits/main': 'b'.repeat(40) },
       })
       assert.strictEqual(superseded.outputs.selected, 'false')
       assert.include(superseded.stdout, '::notice title=superseded::')
-      const current = yield* select({ switchValue: 'circleci', runId: circleRunId, event: 'push', env: onMain, api: { 'repos/o/r/commits/main': builtSha } })
+      const current = yield* select({ switchValue: 'github', runId: githubRunId, event: 'push', env: onMain, api: { 'repos/o/r/commits/main': builtSha } })
       assert.strictEqual(current.outputs.selected, 'true')
       const unknown = yield* select({ switchValue: 'github', runId: githubRunId, event: 'push', env: onMain })
       assert.strictEqual(unknown.outputs.selected, 'true')
@@ -244,6 +284,20 @@ describe('ci lane switch', () => {
         api: { 'repos/o/r/commits/main': 'b'.repeat(40) },
       })
       assert.strictEqual(dispatch.outputs.selected, 'true')
+    }),
+  )
+
+  it.effect('a CircleCI push skips every job unless its tip carries [full-ci], and GitHub still runs its pushes', () =>
+    Effect.gen(function* () {
+      const plain = yield* select({ switchValue: 'circleci', runId: circleRunId, event: 'push', env: onMain, commit: 'feat: a landing' })
+      assert.strictEqual(plain.outputs.selected, 'false')
+      assert.include(plain.stdout, '::notice title=CircleCI runs a push only with [full-ci]::')
+      const forced = yield* select({ switchValue: 'circleci', runId: circleRunId, event: 'push', env: onMain, commit: 'feat: a landing [full-ci]' })
+      assert.strictEqual(forced.outputs.selected, 'true')
+      const github = yield* select({ switchValue: 'github', runId: githubRunId, event: 'push', env: onMain, commit: 'feat: a landing' })
+      assert.strictEqual(github.outputs.selected, 'true')
+      const api = yield* select({ switchValue: 'circleci', runId: circleRunId, event: 'workflow_dispatch', env: onMain, commit: 'feat: a landing' })
+      assert.strictEqual(api.outputs.selected, 'true')
     }),
   )
 
