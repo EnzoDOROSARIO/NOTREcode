@@ -31,6 +31,7 @@
     "tooling/fleet-lead",
     "tooling/gate-cache",
     "tooling/land",
+    "tooling/our-free-model",
     "tooling/quarantine",
     "tooling/regen",
     "tooling/typecheck",
