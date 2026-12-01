@@ -21,6 +21,16 @@ const caretLine = /^ +\| +\^/
 const diffHeader = /^- Expected/
 const maxFailures = 50
 const maxMessageChars = 500
+/** A bounded stream's marker: the runner dropped bytes, so no tally in what is left can be trusted. */
+const truncatedStream = /… \(\d+ bytes dropped\)/
+/** Vitest prints these beside the test tallies when the run had more wrong with it than its failing tests. */
+const errorsTally = /^ +Errors {2}\d/m
+const failedSuite = / Failed Suites \d/
+const unhandledError = /Vitest caught \d+ unhandled error| Uncaught Exception | Unhandled Rejection | Unhandled Error /
+/** The first error of a test the runner's own per-test watchdog killed, as Vitest 5.1.1 names it. */
+const watchdogError = 'TestTimeoutError'
+/** What `TestReport.parse` puts in `name` for a `FAIL` block that named no test. */
+const unloadedFile = '(file failed to load)'
 
 type Tally = TestSummary['tests']
 
@@ -42,6 +52,22 @@ interface OpenFailure {
   excerpt: Array<ExcerptLine>
   failingLine: number | null
   framesOpen: boolean
+}
+
+/**
+ * Whether the only thing red about this run was the runner's own per-test watchdog: a complete report (both tallies, no
+ * truncated stream), a nonzero failed tally covered exactly by named failure blocks, none of them reported twice, no
+ * failed suite/setup/teardown or unhandled error beside them, and every failure led by `TestTimeoutError`. Anything the
+ * report cannot prove is negative: this evidence licenses rerunning the file alone (owner fleet `land-git.sh:62–70`),
+ * never reading a red gate as green, so a near miss must not look like one.
+ */
+const timeoutOnly = (text: string, tests: Tally, failures: ReadonlyArray<TestFailure>): boolean => {
+  if (truncatedStream.test(text) || errorsTally.test(text) || failedSuite.test(text) || unhandledError.test(text)) return false
+  if (tests.failed === 0 || failures.length !== tests.failed) return false
+  if (!failures.every(failure => failure.file !== '' && failure.name !== unloadedFile)) return false
+  const named = new Set(failures.map(failure => `${failure.file}\u0000${failure.name}`))
+  if (named.size !== failures.length) return false
+  return failures.every(failure => failure.message === watchdogError || failure.message.startsWith(`${watchdogError}:`))
 }
 
 const parse = (output: string): TestSummary | null => {
@@ -154,7 +180,8 @@ const parse = (output: string): TestSummary | null => {
   }
   close()
   if (files === undefined || tests === undefined) return null
-  return { reporter: 'vitest', files, tests, failures, byFile }
+  const report: TestSummary = { reporter: 'vitest', files, tests, failures, byFile }
+  return timeoutOnly(lines.join('\n'), tests, failures) ? { ...report, timeoutOnly: true } : report
 }
 
 export class TestReport {

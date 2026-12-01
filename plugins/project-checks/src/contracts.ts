@@ -27,6 +27,17 @@ export const CheckDefinition = Schema.Struct({
   /** Counts for "done means checks passed". Default true. */
   required: Schema.optionalKey(Schema.Boolean),
   /**
+   * The same command's full fixed argv for rerunning this check on its own, one test file at a time (a Vitest
+   * `run --maxWorkers=1 --no-file-parallelism …`): what `checks.run` with `isolatedTimeoutChecks` runs, so a check whose
+   * only failures were the runner's per-test watchdog can be told apart from a real red. Absent means this check cannot
+   * be rerun in isolation.
+   */
+  timeoutRerunArgs: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(2_048)))
+      .check(Schema.isMaxLength(64))
+      .annotate({ description: 'Full argv of the same command for an isolated rerun (e.g. vitest run --maxWorkers=1).' }),
+  ),
+  /**
    * The repository paths this check covers (`pkg`, `apps/cli`): with a changed-path set, only a check whose paths one of
    * them touches runs. Absent or empty means always required. Whole segments, no globs.
    */
@@ -137,6 +148,13 @@ export const TestSummary = Schema.Struct({
   failures: Schema.Array(TestFailure),
   /** Every file the reporter printed a line for, cut to `maxFileResults`; older receipts decode as none. */
   byFile: Schema.Array(TestFileResult).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<TestFileResult>>([]))),
+  /**
+   * Present only when the report proves the run's whole failed tally was the runner's own per-test watchdog: a complete
+   * report, a nonzero failed tally covered exactly by unique named failure blocks, no failed suite/setup/teardown or
+   * unhandled error, no truncated stream, and every failure led by `TestTimeoutError`. Evidence that a rerun alone may
+   * explain the red; never a pass. Absent on every receipt that does not prove it.
+   */
+  timeoutOnly: Schema.optionalKey(Schema.Literal(true)),
 })
 export type TestSummary = typeof TestSummary.Type
 
@@ -151,6 +169,11 @@ export const CheckResult = Schema.Struct({
   /** The last `outputTail` bytes of stdout and stderr, interleaved by stream. */
   output: Schema.String,
   tests: Schema.NullOr(TestSummary),
+  /**
+   * Set when this check ran the project's configured `timeoutRerunArgs` instead of its `args`: an isolated rerun the
+   * caller asked for, recorded so nobody reads it as the check's normal command.
+   */
+  isolation: Schema.optionalKey(Schema.Literal('isolated')),
 })
 export type CheckResult = typeof CheckResult.Type
 
@@ -206,7 +229,23 @@ export class CheckWorkspaceUnavailable extends Schema.TaggedError<CheckWorkspace
   hint: Schema.String,
 }) {}
 
-const ChecksError = Schema.Union([NoChecksDeclared, CheckRunNotFound, CheckRunIdInvalid, ChecksStorageFailure, CheckWorkspaceUnavailable])
+/**
+ * `checks.run` was asked to rerun a check in isolation it cannot rerun that way: the id is not declared, the changed-path
+ * set left it out, or its definition has no `timeoutRerunArgs`. Refused before any command runs.
+ */
+export class CheckIsolationUnavailable extends Schema.TaggedError<CheckIsolationUnavailable>()('CheckIsolationUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const ChecksError = Schema.Union([
+  NoChecksDeclared,
+  CheckRunNotFound,
+  CheckRunIdInvalid,
+  ChecksStorageFailure,
+  CheckWorkspaceUnavailable,
+  CheckIsolationUnavailable,
+])
 
 /**
  * Which unit test files a change has to run, or why the records cannot answer it.
@@ -287,6 +326,17 @@ export const checksRun = defineOperation({
         .annotate({
           description: 'Changed files; only the checks whose paths they cover run. Omit to run every declared check.',
         }),
+    ),
+    /**
+     * Check ids to rerun with their configured `timeoutRerunArgs` (one test file at a time, or whatever argv the project
+     * fixed) instead of their normal `args`. Ids only: the argv is the project's config, never the caller's. A check
+     * named here that is not declared, not selected or has no `timeoutRerunArgs` is refused before anything runs. Every
+     * other check keeps its own argv.
+     */
+    isolatedTimeoutChecks: Schema.optionalKey(
+      Schema.Array(CheckId)
+        .check(Schema.isMaxLength(maxChecks))
+        .annotate({ description: 'Check ids to rerun with their configured timeoutRerunArgs; other checks are unchanged.' }),
     ),
   }),
   output: CheckRun,

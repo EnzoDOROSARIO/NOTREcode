@@ -22,6 +22,7 @@ import {
   type AfterTurn,
   type CheckDefinition,
   type CheckRun,
+  CheckIsolationUnavailable,
   CheckRunIdInvalid,
   CheckRunNotFound,
   checksDone,
@@ -223,6 +224,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           readonly threadId?: string | undefined
           readonly checks?: ReadonlyArray<string> | undefined
           readonly changedPaths?: ReadonlyArray<string> | undefined
+          readonly isolatedTimeoutChecks?: ReadonlyArray<string> | undefined
         },
         trigger: CheckRun['trigger'],
       ) =>
@@ -238,6 +240,19 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           // A changed-path set narrows the run; the checks it leaves out are recorded as skipped, never dropped silently.
           const selection = selectChecks({ changedPaths: input.changedPaths, declared: named })
           const selected = selection.selected
+          // An isolated rerun is the project's argv, chosen by id: a caller never passes argv, and a check the config
+          // cannot rerun that way is refused before anything runs.
+          const isolated = new Set(input.isolatedTimeoutChecks ?? [])
+          const rerunnable = selected.filter(check => check.timeoutRerunArgs !== undefined).map(check => check.id)
+          const unsupported = [...isolated].filter(id => !rerunnable.includes(id))
+          if (unsupported.length > 0)
+            return yield* new CheckIsolationUnavailable({
+              message: `${unsupported.join(', ')} cannot be rerun in isolation here`,
+              hint:
+                rerunnable.length === 0
+                  ? 'Give the check `timeoutRerunArgs`, the same command with one test file at a time (e.g. `mao config set project-checks.checks …`), or run it without `isolatedTimeoutChecks`.'
+                  : `Not declared, skipped by these changedPaths, or without \`timeoutRerunArgs\`. Checks that can rerun in isolation: ${rerunnable.join(', ')}.`,
+            })
           const threadId = yield* threadOf(input)
           const root = yield* rootOf(threadId)
           const revision = yield* revisionOf(threadId)
@@ -247,7 +262,11 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
             const cwd = path.resolve(root, check.cwd ?? '.')
             const inside = path.relative(root, cwd)
             if (inside.startsWith('..') || path.isAbsolute(inside)) return Effect.succeed(ChecksModel.refusedCwd({ check, startedAt }))
-            return runCheck({ check, cwd, outputTail }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+            if (!isolated.has(check.id) || check.timeoutRerunArgs === undefined)
+              return runCheck({ check, cwd, outputTail }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+            return runCheck({ check: { ...check, args: check.timeoutRerunArgs }, cwd, outputTail, isolation: 'isolated' }).pipe(
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            )
           })
           const receipt: CheckRun = {
             id: crypto.randomUUID(),
