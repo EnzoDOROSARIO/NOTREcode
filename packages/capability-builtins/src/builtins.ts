@@ -106,9 +106,9 @@ const ToolsConfig = Schema.Struct({
   sandbox: Schema.optionalKey(SandboxOptions).annotate({
     description: 'The OS sandbox around `shell.run`: `off` by default, `enforce` to run every command confined and refuse when the mechanism is missing.',
   }),
-  riskAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide'])).annotate({
+  riskAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide', 'gate'])).annotate({
     description:
-      'A second opinion on each parked approval, from `decide.ask`: `off` (default) parks the call as the approval mode decided; `decide` asks a judge whether the described call is low risk and appends its answer to the reason a person reads — `advisor: looks routine`, or `advisor: risky, <why>`. It never approves, never changes the mode, and an abstain or timeout adds nothing. Costs one judge call per park, so it stays off until asked for.',
+      'A second opinion on each parked approval, from `decide.ask`: `off` (default) parks the call as the approval mode decided; `decide` asks a judge whether the described call is low risk and appends its answer to the reason a person reads — `advisor: looks routine`, or `advisor: risky, <why>`. It never approves, never changes the mode, and an abstain or timeout adds nothing. Costs one judge call per park, so it stays off until asked for. `gate` also asks it about each call the approval mode would let run and parks the ones it finds risky; it never lets through a call the mode parks.',
   }),
 })
 

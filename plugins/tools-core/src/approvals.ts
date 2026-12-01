@@ -36,11 +36,13 @@ export interface ApprovalsOptions {
   /**
    * A second opinion on each parked call. `off` (default) parks it exactly as the mode decided. `decide` asks the
    * `decide.ask` seam — by operation id, so this policy depends on no judge package — whether the described call is low
-   * risk for the workspace, and appends the answer to the reason the person reads. It never approves, never changes the
-   * mode and never touches the call: a missing judge, an abstain or a timeout adds nothing. It spends a judge call per
-   * park, so it stays off until someone asks for it.
+   * risk for the workspace, and appends the answer to the reason the person reads. `gate` also asks the judge about
+   * every call the mode would let run (auto-edit edits, full-access commands and edits): a `fail` verdict parks it with
+   * the advisor's reason; `pass`, an abstain, a missing judge or the 20-second timeout let it run as the mode said. It
+   * never allows a call the mode parks, and spends one judge call per guarded call, so it stays off until someone asks
+   * for it.
    */
-  readonly riskAdvice?: 'off' | 'decide' | undefined
+  readonly riskAdvice?: 'off' | 'decide' | 'gate' | undefined
 }
 
 /** A command line, a path or a snippet on one line: the approved call is what the person reads, so keep it short. */
@@ -159,12 +161,16 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
         Effect.gen(function* () {
           if (exempt.has(invocation.participant.kind)) return Verdict.allow
           const mode = (yield* modeOf(invocation.scope)).mode
-          if (isFullAccess(mode)) return Verdict.allow
-          if (mode === 'auto-edit' && edits.has(operationId)) return Verdict.allow
+          const allowed = isFullAccess(mode) || (mode === 'auto-edit' && edits.has(operationId))
           const described = describeCall(operationId, call)
           const reason = `${described} (approval mode ${mode})`
-          if (options.riskAdvice !== 'decide') return Verdict.ask(reason)
-          // A call the mode already allows never reaches this line, so advice is only ever spent on a park.
+          if (allowed) {
+            // The gate can only add a park: `pass`, an abstain, a missing judge or a timeout leave the mode's allow.
+            if (options.riskAdvice !== 'gate') return Verdict.allow
+            const advice = yield* riskAdvice(described)
+            return Option.isSome(advice) && advice.value.startsWith('risky') ? Verdict.ask(`${reason} · advisor: ${advice.value}`) : Verdict.allow
+          }
+          if (options.riskAdvice !== 'decide' && options.riskAdvice !== 'gate') return Verdict.ask(reason)
           const advice = yield* riskAdvice(described)
           return Verdict.ask(Option.match(advice, { onNone: () => reason, onSome: clause => `${reason} · advisor: ${clause}` }))
         })
