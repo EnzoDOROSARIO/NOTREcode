@@ -10,6 +10,7 @@ const workspace = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-edits-' })
   yield* fs.writeFileString(path.join(root, 'gone.md'), 'gone base\n')
+  yield* fs.writeFileString(path.join(root, 'kept.md'), 'kept base\n')
   return root
 })
 
@@ -45,6 +46,25 @@ describe('a deletion both sides made converges instead of conflicting', () => {
           // A retried apply must not report the deletion it already did as a conflict.
           const second = yield* applyEdits({ root, manifest: snapshot.manifest, truncated: false, files })
           assert.deepStrictEqual({ changed: second.changed, conflicts: [...second.conflicts] }, { changed: 0, conflicts: [] })
+        }),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'a local edit against a remote delete still conflicts and keeps its bytes',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* workspace
+          const snapshot = yield* takeSnapshot(root)
+          // An edit here against a deletion on the worker is a real disagreement, not a convergence.
+          yield* fs.writeFileString(path.join(root, 'kept.md'), 'local\n')
+          const applied = yield* applyEdits({ root, manifest: snapshot.manifest, truncated: false, files: [{ path: 'kept.md', content: null }] })
+          assert.deepStrictEqual({ changed: applied.changed, conflicts: [...applied.conflicts] }, { changed: 0, conflicts: ['kept.md'] })
+          assert.strictEqual(yield* fs.readFileString(path.join(root, 'kept.md')), 'local\n')
         }),
       ),
     10_000,
