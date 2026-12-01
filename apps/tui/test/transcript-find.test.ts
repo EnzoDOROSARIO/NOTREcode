@@ -46,12 +46,12 @@ const message = (seq: number, author: 'human' | 'agent', text: string): Message 
 const conversation = (count: number): ReadonlyArray<Message> =>
   Array.from({ length: count }, (_, index) => message(index + 1, index % 2 === 0 ? 'human' : 'agent', `row ${index + 1}.`))
 
-/** A tool call whose answer holds `needle`: the payload is drawn only once the fold is open. */
-const toolMessage = (seq: number, needle: string): Message => ({
+/** A tool call whose loaded answer holds `needle`: the payload is drawn only once the fold is open. */
+const toolMessage = (seq: number, callId: string, needle: string): Message => ({
   ...message(seq, 'agent', ''),
   parts: [
-    { _tag: 'ToolCall', callId: 'call-1', tool: 'fs.read', input: { path: 'README.md' } },
-    { _tag: 'ToolResult', callId: 'call-1', output: `the ${needle} is in the output`, isError: false },
+    { _tag: 'ToolCall', callId, tool: 'fs.read', input: { path: 'README.md' } },
+    { _tag: 'ToolResult', callId, output: `the ${needle} is in the output`, isError: false },
   ],
 })
 
@@ -146,18 +146,47 @@ describe('find inside this thread', () => {
     assert.strictEqual(tui.styleAt(second.x, second.y), Colors.key(darkTheme.badge), 'Enter moves the current match')
   })
 
-  it('counts what the frame draws: a folded payload matches once its fold is open', () => {
-    const folded = transcript({ messages: [toolMessage(1, 'needle')], live: { runId: '', step: 0, text: '', calls: [] } })
+  it('matches a loaded payload while its card is folded, and shows the match it lands on', () => {
+    const folded = transcript({ messages: [toolMessage(1, 'call-1', 'needle')] })
+    assert.notInclude(folded.screen, 'the needle is in the output', 'a folded card draws no payload')
     folded.type('/')
     folded.type('needle')
-    assert.include(folded.screen, 'no match', 'a collapsed tool call draws no payload to find')
-    folded.press('escape')
-    folded.press('down')
-    folded.press('return')
-    assert.include(folded.screen, 'needle', 'the fold is open')
-    folded.type('/')
-    folded.type('needle')
-    assert.include(folded.screen, '1/1', 'the opened payload is a match')
+    assert.include(folded.screen, '1/1', 'a loaded payload is a match whether or not the frame draws it')
+    assert.deepStrictEqual(folded.model.timeline.expanded, ['call-1'], 'the card the reader lands on opens')
+    assert.include(folded.screen, 'the needle is in the output', 'the reader reads the payload the match is in')
+  })
+
+  it('opens the folded card a picked payload match sits in, then Esc puts the folds and the place back', () => {
+    const tui = transcript({
+      messages: [
+        toolMessage(1, 'call-1', 'needle one'),
+        toolMessage(2, 'call-2', 'needle two'),
+        message(3, 'agent', 'a needle in the open'),
+        ...Array.from({ length: 30 }, (_, index) => message(index + 4, index % 2 === 0 ? 'human' : 'agent', `row ${index + 1}.`)),
+      ],
+    })
+    tui.press('pageup')
+    const place = tui.model.timeline.view
+    assert.notInclude(tui.screen, 'the needle one is in the output', 'the folded cards sit above the window')
+    tui.type('/')
+    tui.type('needle')
+    assert.include(tui.screen, '1/3', 'both loaded payloads and the open row match, in the order the rows are drawn')
+    assert.include(tui.screen, 'the needle one is in the output', 'the match the reader landed on is drawn, not counted')
+    assert.deepStrictEqual(tui.model.timeline.expanded, ['call-1'], 'only the card the reader is on opens')
+    tui.press('return')
+    assert.include(tui.screen, '2/3')
+    assert.include(tui.screen, 'the needle two is in the output', 'the card that second match sits in is open too')
+    assert.deepStrictEqual(tui.model.timeline.expanded, ['call-1', 'call-2'])
+    tui.press('return')
+    assert.include(tui.screen, '3/3', 'the row the frame already drew is the last match')
+    assert.include(tui.screen, 'a needle in the open')
+    tui.press('return')
+    assert.include(tui.screen, '1/3', 'past the last match is the first one again')
+    tui.press('escape')
+    assert.strictEqual(tui.model.find.searching, false)
+    assert.deepStrictEqual(tui.model.timeline.expanded, [], 'Esc folds the cards find opened')
+    assert.deepStrictEqual(tui.model.timeline.view, place, 'and puts the reader back on the rows they left')
+    assert.notInclude(tui.screen, 'the needle one is in the output')
   })
 
   it('keeps a match while the streamed step is posted as a message', () => {
