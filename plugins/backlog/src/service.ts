@@ -656,6 +656,32 @@ export const makeBacklog = (options: BacklogOptions) =>
         }),
       )
 
+    /** The attempt links an item already carries, as a start names them: what a refused repeat has to reconcile. */
+    const attemptsNamed = (item: Item) =>
+      item.links.filter(link => link.relation === 'attempt' && (link.type === 'thread' || link.type === 'run')).map(link => `${link.type} ${link.target}`)
+
+    /**
+     * The claim a `backlog.start` takes. Unlike `backlog.claim`, which renews the holder's own lease, a start never takes
+     * an item that is already claimed: a live claim means one attempt owns it — an earlier start still in flight — so the
+     * repeat is refused before a thread, workspace or turn exists instead of running the item twice.
+     */
+    const claimForStart = (item: Item, holder: Principal, now: number) => {
+      const current = item.claim
+      if (current === null || current.until <= now) return Effect.succeed({ ...item, claim: { holder, at: now, until: now + leaseMillis } } satisfies Item)
+      const attempts = attemptsNamed(item)
+      return Effect.fail(
+        new ClaimConflict({
+          id: item.id,
+          holder: current.holder,
+          until: current.until,
+          hint:
+            attempts.length === 0
+              ? `reconcile the start of b:${item.id} first: ${current.holder.id} holds it until the lease ends, and a start runs one attempt. Read it (backlog.get b:${item.id}), then release the claim (backlog.release b:${item.id}), wait for the lease, or pick other work (backlog.list ready: true)`
+              : `b:${item.id} already has an attempt in flight (${attempts.join(', ')}) held by ${current.holder.id}, and a second start would run the item twice. Reconcile it (backlog.reconcile, then backlog.get b:${item.id}), or release the claim (backlog.release b:${item.id}) once that attempt is really gone; if it is not yours, pick other work (backlog.list ready: true)`,
+        }),
+      )
+    }
+
     const claimFor = (item: Item, holder: Principal, minutes: number | undefined, now: number) =>
       Effect.gen(function* () {
         const current = item.claim
@@ -823,7 +849,7 @@ export const makeBacklog = (options: BacklogOptions) =>
                   hint: `start it when one reaches review (mao backlog list --status doing), on another host with --host <name>, or raise plugins.builtin.backlog.config.slots.${host}`,
                 })
             }
-            return yield* commit(yield* claimFor(item, holder, undefined, now), { actor, kind: 'claimed', text: `claimed by ${holder.id} to start work` })
+            return yield* commit(yield* claimForStart(item, holder, now), { actor, kind: 'claimed', text: `claimed by ${holder.id} to start work` })
           }),
         )
         const releaseOnFailure = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
@@ -831,8 +857,14 @@ export const makeBacklog = (options: BacklogOptions) =>
             serialized(
               Effect.gen(function* () {
                 const latest = yield* load(claimed.id)
+                const note = `start failed: ${messageOf(error)}`
+                // Only this start's claim is ours to give back: a claim its holder renewed, or one another agent took
+                // after the lease ended, belongs to that attempt now and stays.
+                const own = latest.claim !== null && latest.claim.at === claimed.claim?.at && latest.claim.holder.id === claimed.claim?.holder.id
+                if (!own)
+                  return yield* commit({ ...latest, attention: 'blocked', attentionNote: note }, { actor: backlogService, kind: 'attention', text: note })
                 yield* commit(
-                  { ...latest, claim: null, attention: 'blocked', attentionNote: `start failed: ${messageOf(error)}` },
+                  { ...latest, claim: null, attention: 'blocked', attentionNote: note },
                   { actor: backlogService, kind: 'released', text: 'released: the start failed' },
                 )
               }),
