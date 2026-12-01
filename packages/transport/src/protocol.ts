@@ -1,5 +1,5 @@
 import { type GenerationInfo as GenerationInfoType, type Participant as ParticipantType, type PinRef as PinRefType, WireError } from '@maocode/kernel'
-import { Option, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 
 /**
  * Wire protocol: one JSON frame per WebSocket message. `input` and `output` carry values encoded with the operation's
@@ -143,6 +143,35 @@ export const ServerFrame = Schema.Union([
   Schema.TaggedStruct('ProtocolError', { message: Schema.String }),
 ])
 export type ServerFrame = typeof ServerFrame.Type
+
+/**
+ * The answer to a defect: the server hit something it did not plan for, and the caller gets the id to quote, never the
+ * cause. A stack names paths, tokens and library internals, so it stays on the server (`Effect.logError`) and the caller
+ * reads one id it can take to `mao traces get` on that server.
+ *
+ * Frames keep the kernel's `WireError`: a shared stream whose source died answers `OperationFailed` with the same id in
+ * its `error.cause`, because a client that speaks an older protocol would drop a tag it does not know.
+ */
+export class InternalError extends Schema.TaggedError<InternalError>()('InternalError', {
+  correlationId: Schema.String,
+  message: Schema.String,
+  hint: Schema.optional(Schema.String),
+}) {}
+
+/** Every error `POST /invoke` answers with: the kernel's typed wire union, plus the one answer for a defect. */
+export const HttpWireError = Schema.Union([WireError, InternalError])
+export type HttpWireError = typeof HttpWireError.Type
+
+export const encodeHttpWireError = Schema.encodeSync(HttpWireError)
+
+/**
+ * The id a defect is reported under: the trace this call runs in, which the server's own traces name, or a fresh id when
+ * it failed outside any span. Never the cause itself.
+ */
+export const defectCorrelationId: Effect.Effect<string> = Effect.currentSpan.pipe(
+  Effect.map(span => span.traceId),
+  Effect.orElseSucceed(() => crypto.randomUUID()),
+)
 
 export const decodeClientFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientFrame))
 export const decodeServerFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerFrame))

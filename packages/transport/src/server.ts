@@ -31,9 +31,12 @@ import {
   type ContractFingerprints,
   Cursor,
   decodeClientFrame,
+  defectCorrelationId,
+  encodeHttpWireError,
   encodeServerFrame,
   Frames,
   flowControlVersion,
+  InternalError,
   legacyProtocol,
   negotiate,
   type ProtocolRange,
@@ -765,6 +768,22 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
 
 const encodeWireError = Schema.encodeSync(WireError)
 
+/**
+ * A defect never leaves this server as text: the caller gets the id to quote, and the cause (a stack, a path, a secret in
+ * a message) is logged here once, under that id. A typed failure keeps its own encoding and status.
+ */
+const defectAnswer = (cause: Cause.Cause<unknown>) =>
+  Effect.gen(function* () {
+    const correlationId = yield* defectCorrelationId
+    yield* Effect.logError('http invoke defect', { correlationId }, cause)
+    return respond(
+      500,
+      encodeHttpWireError(
+        new InternalError({ correlationId, message: 'the server failed unexpectedly', hint: `Run mao traces get ${correlationId} on the server` }),
+      ),
+    )
+  })
+
 const statusOf = (error: WireError): number => {
   switch (error._tag) {
     case 'OperationDenied':
@@ -841,7 +860,7 @@ const serveHttp = (options: {
   }).pipe(
     Effect.catchTag('Unauthenticated', error => Effect.succeed(respond(401, { _tag: 'Unauthenticated', reason: error.reason }))),
     Effect.catch(error => Effect.succeed(respond(statusOf(error), encodeWireError(error)))),
-    Effect.catchCause(cause => Effect.succeed(respond(500, { _tag: 'InternalError', message: Cause.pretty(cause) }))),
+    Effect.catchCause(defectAnswer),
     Effect.withSpan('http invoke'),
   )
 

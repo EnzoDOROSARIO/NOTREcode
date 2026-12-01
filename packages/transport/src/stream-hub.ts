@@ -1,5 +1,6 @@
 import { Cause, Effect, Exit, Option, Queue, Ref, Scope, Semaphore, Schema, Stream } from 'effect'
 import { OperationFailed, type WireError } from '@maocode/kernel'
+import { defectCorrelationId } from './protocol.ts'
 
 /**
  * A consumer that fell further behind than the hub buffers, so it stopped getting elements. `cursor` is the last one it
@@ -94,7 +95,14 @@ export const makeStreamHub = (options: { readonly buffer?: number } = {}): Effec
           lock.withPermit(
             Effect.gen(function* () {
               yield* Ref.set(options.entry.terminal, true)
-              yield* fanOut(options.subscribers, Exit.isSuccess(exit) ? { _tag: 'End' } : { _tag: 'Failure', error: errorOf(options.operationId, exit.cause) })
+              if (Exit.isSuccess(exit)) return yield* fanOut(options.subscribers, { _tag: 'End' })
+              // A typed failure crosses as itself. A defect stays on this server: it is logged once under an id, and the
+              // consumers get that id instead of a stack that names paths and library internals.
+              const wire = Cause.findErrorOption(exit.cause)
+              if (Option.isSome(wire)) return yield* fanOut(options.subscribers, { _tag: 'Failure', error: wire.value })
+              const correlationId = yield* defectCorrelationId
+              yield* Effect.logError('shared stream defect', { operationId: options.operationId, correlationId }, exit.cause)
+              yield* fanOut(options.subscribers, { _tag: 'Failure', error: defectOf(options.operationId, correlationId) })
             }),
           ),
         ),
@@ -161,10 +169,15 @@ export const makeStreamHub = (options: { readonly buffer?: number } = {}): Effec
     return { subscribe }
   })
 
-const errorOf = (operationId: string, cause: Cause.Cause<WireError>): WireError =>
-  Option.getOrElse(Cause.findErrorOption(cause), () => {
-    const hint = 'Subscribe again: the shared stream this consumer followed stopped with an unexpected failure.'
-    return new OperationFailed({ operationId, error: { message: 'the stream failed without a wire error', cause: Cause.pretty(cause) }, hint })
+/**
+ * The failure a subscriber reads when the run it shared died: the id the hub logged the cause under, never the cause. A
+ * stack names paths and library internals, and this error crosses to every subscriber of that run.
+ */
+const defectOf = (operationId: string, correlationId: string): OperationFailed =>
+  new OperationFailed({
+    operationId,
+    error: { message: 'the stream failed without a wire error', cause: correlationId },
+    hint: 'Subscribe again: the shared stream this consumer followed stopped with an unexpected failure.',
   })
 
 /**
