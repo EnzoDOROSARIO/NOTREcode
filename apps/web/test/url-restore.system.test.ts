@@ -26,6 +26,9 @@ const param = (page: Page, name: string) => Effect.sync(() => new URL(page.url()
 const settingsSection = (page: Page) =>
   Effect.promise(async () => {
     const dialog = page.getByRole('dialog')
+    // The dialog frame is a chunk loaded with the first open (1de723515): a page restored on `?settings=` draws it a
+    // moment after the shell, so a URL that names a section waits for it; a timeout still answers ''.
+    if (new URL(page.url()).searchParams.get('settings') !== null) await dialog.waitFor({ timeout: 10_000 }).catch(() => undefined)
     if (!(await dialog.isVisible())) return ''
     return (await dialog.locator('[data-settings-section][aria-selected="true"]').first().getAttribute('data-settings-section')) ?? ''
   })
