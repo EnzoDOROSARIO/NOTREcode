@@ -1,5 +1,5 @@
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import { Predicate, Schema } from 'effect'
+import { Option, Predicate, Schema } from 'effect'
 
 /**
  * Turns `tools.list` descriptors into a TypeScript module typing every exposed operation by id: input and output as
@@ -98,6 +98,18 @@ const hoistMinimumLength = 48
 /** The JSON value type an open object's entries are, declared in the generated module only when one uses it. */
 const jsonAlias = 'type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }'
 
+/**
+ * The top-level `$defs` entry a local `$ref` names: the single JSON Pointer token after `#/$defs/`, percent-decoded and
+ * unescaped (`~1` is `/`, `~0` is `~`). Anything else names nothing: an external document, a malformed or extra escape,
+ * or text that decodes to more than one token.
+ */
+const definitionName = (ref: string): string | undefined => {
+  if (!ref.startsWith('#/$defs/')) return undefined
+  const decoded = Option.getOrUndefined(Option.liftThrowable(decodeURIComponent)(ref.slice('#/$defs/'.length)))
+  if (decoded === undefined || decoded.includes('/') || /~[^01]|~$/u.test(decoded)) return undefined
+  return decoded.replaceAll('~1', '/').replaceAll('~0', '~')
+}
+
 const makeRenderer = () => {
   const counts = new Map<string, number>()
   const hoisted = new Map<string, { readonly name: string; readonly text: string }>()
@@ -145,10 +157,10 @@ const makeRenderer = () => {
 
   const render = (node: JsonSchemaNode, hint: string): Rendered => {
     if (node.$ref !== undefined) {
-      const name = node.$ref.split('/').at(-1) ?? ''
-      const target = defs[name]
+      const name = definitionName(node.$ref)
+      const target = name === undefined || !Object.hasOwn(defs, name) ? undefined : defs[name]
       // A recursive definition (`Schema.Json`, a tree) renders its back-reference as `unknown` instead of recursing forever.
-      if (target === undefined || resolving.has(name)) return { inline: 'unknown', text: 'unknown' }
+      if (name === undefined || target === undefined || resolving.has(name)) return { inline: 'unknown', text: 'unknown' }
       resolving.add(name)
       const rendered = render(target, name)
       resolving.delete(name)
