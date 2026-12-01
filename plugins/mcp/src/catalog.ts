@@ -97,8 +97,6 @@ export const jsonSchemaOf = (codec: Schema.Top): Schema.Json => {
  */
 export class ToolDescribes extends Context.Service<ToolDescribes, { readonly describe: (operation: string) => void }>()('maocode/mcp/ToolDescribes') {}
 
-const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
-
 const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefined, describes: ToolDescribes['Service'] | undefined): ToolDescriptor => {
   const kind = operation.kind === 'query' ? 'query' : 'mutation'
   describes?.describe(operation.id)
@@ -134,7 +132,7 @@ const selectTools = (input: ToolsListInput) =>
     const kernel = yield* Kernel
     const registry = new Map((yield* kernel.operations).map(operation => [operation.id, operation]))
     const marked = yield* kernel.invoke(toolsExposed, {})
-    const excluded = (id: string) => (input.exclude ?? []).some(pattern => matches(pattern, id))
+    const excluded = (id: string) => (input.exclude ?? []).some(pattern => ToolCatalog.matchesToolPattern(pattern, id))
     const wanted = (id: string) => (input.operations === undefined || input.operations.includes(id)) && !excluded(id)
     // Two entries for one operation merge, the later one's fields winning: a plugin may add a `render` to a default entry.
     const markedTools = new Map<string, ToolExposure>()
@@ -142,7 +140,7 @@ const selectTools = (input: ToolsListInput) =>
     const ids =
       input.scope === 'all'
         ? [...registry.keys()]
-        : [...markedTools.keys(), ...[...registry.keys()].filter(id => (input.include ?? []).some(pattern => matches(pattern, id)))]
+        : [...markedTools.keys(), ...[...registry.keys()].filter(id => (input.include ?? []).some(pattern => ToolCatalog.matchesToolPattern(pattern, id)))]
     const entries = [...new Set(ids)]
       .filter(wanted)
       .sort()
@@ -189,6 +187,12 @@ const listToolIds = (input: ToolsListInput) => Effect.map(selectTools(input), se
 
 /** The catalog every caller starts from: the selection without schemas (`select`), and its ids (`ids`). */
 export class ToolCatalog {
+  /**
+   * The one pattern language `include`, `exclude` and `--expose` share: an exact operation id, or `prefix.*` for every id
+   * under that prefix (`threads.*`, never `threads` itself, which is no id). The CLI asks it which `--expose` patterns
+   * select nothing, so the answer is the rule the selection itself applies.
+   */
+  static readonly matchesToolPattern = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
   static readonly select = selectTools
   static readonly ids = listToolIds
 }

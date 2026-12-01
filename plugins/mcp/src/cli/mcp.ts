@@ -1,10 +1,27 @@
 import { Caller, CliSettings, cliKernel, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { titleProcess } from '@maocode/host'
+import type { KernelShape } from '@maocode/kernel'
 import { Effect, Layer, Schema } from 'effect'
-import { mcpServersAdd, type ServerConfig } from '../contracts.ts'
+import { ToolCatalog } from '../catalog.ts'
+import { mcpServersAdd, type ServerConfig, toolsIds } from '../contracts.ts'
 
 const repeated = (description: string) => Schema.optionalKey(Schema.Array(Schema.String).annotate({ description }))
+
+/**
+ * The one `--expose` mistake a client cannot see: a pattern that selects nothing still starts a server, which answers and
+ * serves a smaller catalog. Each distinct pattern is named once on stderr, before the first JSON-RPC message goes out, so
+ * stdout stays the protocol. The ids compared come from every loaded unary operation, never the served selection: a
+ * pattern whose ids `--exclude` removes is a deliberate choice, not a typo.
+ */
+const warnUnmatchedExposes = (kernel: KernelShape, patterns: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const loaded = (yield* kernel.invoke(toolsIds, { scope: 'all' })).operations
+    for (const pattern of new Set(patterns))
+      if (!loaded.some(id => ToolCatalog.matchesToolPattern(pattern, id)))
+        yield* out.status(`warning: --expose ${pattern} matches no loaded tool; use mao ops list to check the id.`)
+  })
 
 /**
  * `mao mcp serve`: the harness as an MCP server on stdin/stdout. Every capability boots (exposed tools may come from any
@@ -19,22 +36,23 @@ export const serve = defineCliCommand({
   }),
   prepare: () => Effect.succeed({ pluginLoad: 'config' as const, value: undefined }),
   run: ({ flags }) =>
-    Effect.flatMap(cliKernel, services => {
-      // The long-lived half of `mao mcp`: an editor's process list shows which server it started.
-      titleProcess('mao mcp serve')
-      return Effect.flatMap(
-        Effect.promise(() => import('../index.ts')),
-        mcp =>
-          Layer.launch(
-            mcp.layerStdio({
-              kernel: services.kernel,
-              onBehalfOf: services.participant,
-              ...(flags.expose === undefined || flags.expose.length === 0 ? {} : { include: flags.expose }),
-              ...(flags.exclude === undefined || flags.exclude.length === 0 ? {} : { exclude: flags.exclude }),
-            }),
-          ),
-      )
-    }),
+    Effect.flatMap(cliKernel, services =>
+      Effect.gen(function* () {
+        // The long-lived half of `mao mcp`: an editor's process list shows which server it started.
+        titleProcess('mao mcp serve')
+        const expose = flags.expose ?? []
+        if (expose.length > 0) yield* warnUnmatchedExposes(services.kernel, expose)
+        const mcp = yield* Effect.promise(() => import('../index.ts'))
+        return yield* Layer.launch(
+          mcp.layerStdio({
+            kernel: services.kernel,
+            onBehalfOf: services.participant,
+            ...(expose.length === 0 ? {} : { include: expose }),
+            ...(flags.exclude === undefined || flags.exclude.length === 0 ? {} : { exclude: flags.exclude }),
+          }),
+        )
+      }),
+    ),
 })
 
 const pairs = (values: ReadonlyArray<string>, flag: string) =>
