@@ -1,3 +1,4 @@
+/* oxlint-disable antislop/no-export-bag -- this module is the standalone worker daemon's one seam: the `worker join` entry point, its platform layer and the flag mapping a test reads without joining a coordinator; a namespace class would only put a level between the command and the input it builds. */
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
@@ -97,6 +98,37 @@ const splitList = (value: string) =>
     .map(item => item.trim())
     .filter(item => item.length > 0)
 
+/**
+ * The `worker-join` command's config, as `effect/cli` decoded it, mapped onto the daemon's input. Exported beside the
+ * command so a test can read what a flag becomes without joining a coordinator: `--no-keep-awake` is the one flag whose
+ * mapping is not the identity, and a worker told it may sleep must not hold the machine awake.
+ */
+export const joinInputOf = (config: {
+  readonly url: string
+  readonly token: string
+  readonly id: string
+  readonly home: Option.Option<string>
+  readonly slots: number
+  readonly cacheMaxBytes: Option.Option<number>
+  readonly cacheMaxRuns: Option.Option<number>
+  readonly keepRunDirectories: boolean
+  readonly noKeepAwake: boolean
+  readonly tools: Option.Option<string>
+  readonly labels: Option.Option<string>
+}): JoinWorkerInput => ({
+  url: config.url,
+  token: config.token,
+  workerId: config.id,
+  home: Option.getOrUndefined(config.home),
+  slots: config.slots,
+  cacheMaxBytes: Option.getOrUndefined(config.cacheMaxBytes),
+  cacheMaxRuns: Option.getOrUndefined(config.cacheMaxRuns),
+  keepRunDirectories: config.keepRunDirectories,
+  keepAwake: !config.noKeepAwake,
+  tools: Option.getOrUndefined(Option.map(config.tools, splitList)),
+  labels: Option.getOrUndefined(Option.map(config.labels, splitList)),
+})
+
 /** Usage: node plugins/fleet/src/worker-main.ts --url ws://host:port --id worker-1 [--home dir] [--slots 1] [--token …] */
 const join = Command.make(
   'worker-join',
@@ -124,20 +156,7 @@ const join = Command.make(
       Flag.withFallbackConfig(Config.String('MAOCODE_ENROLLMENT_TOKEN')),
     ),
   },
-  config =>
-    joinWorker({
-      url: config.url,
-      token: config.token,
-      workerId: config.id,
-      home: Option.getOrUndefined(config.home),
-      slots: config.slots,
-      cacheMaxBytes: Option.getOrUndefined(config.cacheMaxBytes),
-      cacheMaxRuns: Option.getOrUndefined(config.cacheMaxRuns),
-      keepRunDirectories: config.keepRunDirectories,
-      keepAwake: !config.noKeepAwake,
-      tools: Option.getOrUndefined(Option.map(config.tools, splitList)),
-      labels: Option.getOrUndefined(Option.map(config.labels, splitList)),
-    }),
+  config => joinWorker(joinInputOf(config)),
 )
 
 /** Parse `mao worker join` flags and serve: the single entry point a CLI command calls. */

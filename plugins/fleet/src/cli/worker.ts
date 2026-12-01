@@ -21,7 +21,7 @@ const whenStopped = Effect.gen(function* () {
 
 const defaultId = () => `worker-${crypto.randomUUID().slice(0, 8)}`
 
-interface JoinOptions {
+export interface JoinOptions {
   readonly url: string
   readonly token: string
   readonly id: string | undefined
@@ -31,6 +31,34 @@ interface JoinOptions {
   readonly labels: ReadonlyArray<string> | undefined
   readonly keepAwake: boolean
 }
+
+/** `mao worker join`'s flags, named so the mapping onto the daemon's options can be read on its own. */
+const JoinFlags = Schema.Struct({
+  token: Schema.optionalKey(Schema.String.annotate({ description: 'Enrollment token from `mao fleet enroll`; falls back to MAOCODE_ENROLLMENT_TOKEN.' })),
+  id: Schema.optionalKey(Schema.String.annotate({ description: 'Worker id, unique per coordinator (default: a random one).' })),
+  slots: Schema.optionalKey(Schema.Int.annotate({ description: 'Concurrent test processes this worker runs (default 1).' })),
+  home: Schema.optionalKey(Schema.String.annotate({ description: 'Blob cache and materialized snapshots (default: under TMPDIR).' })),
+  tools: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated advertised tools (default: node).' })),
+  labels: Schema.optionalKey(
+    Schema.String.annotate({ description: 'Comma-separated advertised labels (`gpu,region=eu`); `fleet.run --labels` matches them.' }),
+  ),
+  noKeepAwake: toggle('Let this machine sleep while it works. Default: it stays awake while a shard, a command or a turn runs here.'),
+})
+
+/**
+ * The flags a person typed, mapped onto the daemon's options. Exported beside the command so a test reads what
+ * `--no-keep-awake` becomes without starting a worker: absent means the daemon holds, exactly as `true` means it may sleep.
+ */
+export const joinOptionsOf = (input: { readonly url: string; readonly token: string; readonly flags: typeof JoinFlags.Type }): JoinOptions => ({
+  url: input.url,
+  token: input.token,
+  id: input.flags.id,
+  slots: input.flags.slots ?? 1,
+  home: input.flags.home,
+  tools: input.flags.tools === undefined ? undefined : commaList(input.flags.tools),
+  labels: input.flags.labels === undefined ? undefined : commaList(input.flags.labels),
+  keepAwake: input.flags.noKeepAwake !== true,
+})
 
 /**
  * The worker daemon: dials out to the coordinator, enrolls, then serves snapshots, shards and commands until the
@@ -84,30 +112,11 @@ export const workerJoinCommand = defineCliCommand({
   args: Schema.Struct({
     url: Schema.String.annotate({ description: 'Coordinator WebSocket URL from `mao fleet enroll`.' }),
   }),
-  flags: Schema.Struct({
-    token: Schema.optionalKey(Schema.String.annotate({ description: 'Enrollment token from `mao fleet enroll`; falls back to MAOCODE_ENROLLMENT_TOKEN.' })),
-    id: Schema.optionalKey(Schema.String.annotate({ description: 'Worker id, unique per coordinator (default: a random one).' })),
-    slots: Schema.optionalKey(Schema.Int.annotate({ description: 'Concurrent test processes this worker runs (default 1).' })),
-    home: Schema.optionalKey(Schema.String.annotate({ description: 'Blob cache and materialized snapshots (default: under TMPDIR).' })),
-    tools: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated advertised tools (default: node).' })),
-    labels: Schema.optionalKey(
-      Schema.String.annotate({ description: 'Comma-separated advertised labels (`gpu,region=eu`); `fleet.run --labels` matches them.' }),
-    ),
-    noKeepAwake: toggle('Let this machine sleep while it works. Default: it stays awake while a shard, a command or a turn runs here.'),
-  }),
+  flags: JoinFlags,
   prepare: () => Effect.succeed({ boot: 'none' as const, value: undefined }),
   run: ({ args, flags }) =>
     Effect.gen(function* () {
       const token = yield* tokenOf(flags.token)
-      return yield* join({
-        url: args.url,
-        token,
-        id: flags.id,
-        slots: flags.slots ?? 1,
-        home: flags.home,
-        tools: flags.tools === undefined ? undefined : commaList(flags.tools),
-        labels: flags.labels === undefined ? undefined : commaList(flags.labels),
-        keepAwake: flags.noKeepAwake !== true,
-      })
+      return yield* join(joinOptionsOf({ url: args.url, token, flags }))
     }),
 })
