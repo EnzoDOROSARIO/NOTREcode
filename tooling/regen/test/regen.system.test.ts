@@ -65,14 +65,21 @@ describe('regen', () => {
   )
 
   // A full registry collection boots the real `mao` ten times: seconds, not the 2 s a pure test gets.
+  // The expected pages come from the generator itself, in a second scratch tree: `docs/reference` is gitignored and a
+  // fresh checkout has none, so comparing against the worktree would only prove what a docs build left behind.
   it.live(
     'replaces a file holding jj conflict markers with the page generated from source',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const reference = path.join(path.resolve(import.meta.dirname, '..', '..', '..'), 'docs', 'reference')
-        const expected = yield* fs.readFileString(path.join(reference, 'operations.md'))
+        const source = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-source-' })
+        const fromSource = yield* regen(['--root', source, '--only', 'docs/reference'])
+        assert.strictEqual(fromSource.code, 0, fromSource.output)
+        const expected = new Map<string, string>()
+        for (const page of ['operations.md', 'commands.md', 'config.md'])
+          expected.set(page, yield* fs.readFileString(path.join(source, 'docs', 'reference', page)))
+
         const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-conflict-' })
         const target = path.join(scratch, 'docs', 'reference', 'operations.md')
         yield* fs.makeDirectory(path.dirname(target), { recursive: true })
@@ -93,13 +100,9 @@ describe('regen', () => {
         const result = yield* regen(['--root', scratch, '--only', 'docs/reference/operations.md'])
         assert.strictEqual(result.code, 0, result.output)
         assert.match(result.output, /docs\/reference: regenerated .*docs\/reference\/operations\.md/u)
-        assert.strictEqual(yield* fs.readFileString(target), expected, 'the page is regenerated from the registry, not merged')
-        for (const file of ['commands.md', 'config.md'])
-          assert.strictEqual(
-            yield* fs.readFileString(path.join(scratch, 'docs', 'reference', file)),
-            yield* fs.readFileString(path.join(reference, file)),
-            file,
-          )
+        assert.strictEqual(yield* fs.readFileString(target), expected.get('operations.md'), 'the page is regenerated from the registry, not merged')
+        for (const page of ['commands.md', 'config.md'])
+          assert.strictEqual(yield* fs.readFileString(path.join(scratch, 'docs', 'reference', page)), expected.get(page), page)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
   )
