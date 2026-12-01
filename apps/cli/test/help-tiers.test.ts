@@ -382,4 +382,20 @@ describe('mao --help --all reaches the commands the root help doc cannot', () =>
       assert.isAbove(nested.length, 300)
     }),
   )
+
+  /**
+   * A flag description that names the wrong command is a dead end the reader cannot see coming (QA 2026-12-01): `--detach`
+   * sends the turn to the shared server, whose slot only `mao server restart` (or a `mao` in a project) publishes, while
+   * `mao serve` writes `servers/served.json` for the web transport. Following the old text landed on the same refusal.
+   */
+  live('sends --detach at `mao server restart`, the command that publishes a shared-server slot', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const all = yield* mao(dirs, ['--help', '--all'])
+      assert.isTrue(all.success, all.output)
+      const line = all.stdout.split('\n').find(each => each.trim().startsWith('--detach')) ?? ''
+      assert.include(line, 'mao server restart')
+      assert.notInclude(line, 'mao serve` starts one')
+    }),
+  )
 })
