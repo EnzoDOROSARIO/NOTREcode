@@ -3,8 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { triggersPlugin, triggersSource } from '@maocode/triggers'
-import { Effect, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect'
-import { type AccountView, accountsList, type Quota } from '../src/contracts.ts'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Ref, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
+import { type AccountView, accountsList, type Quota, type QuotaWindow } from '../src/contracts.ts'
 import { accountQuotaSource } from '../src/quota-source.ts'
 
 const account = (id: string) => ({
@@ -30,17 +31,29 @@ const quota = (
     readonly exhausted?: boolean
     readonly exhaustedUntil?: number
     readonly state?: 'known' | 'unknown'
+    readonly reason?: string
+    readonly windows?: ReadonlyArray<QuotaWindow>
   },
 ): Quota => ({
   account: id,
   state: changes.state ?? 'known',
-  windows: [],
+  windows: changes.windows ?? [],
   extraUsage: null,
   exhausted: changes.exhausted ?? false,
   exhaustedUntil: changes.exhaustedUntil ?? null,
   remainingPercent: changes.remainingPercent,
-  reason: null,
+  reason: changes.reason ?? null,
   checkedAt: changes.checkedAt,
+})
+
+/** A spent session window: the plan is used up until `resetsAt`. */
+const spentWindow = (resetsAt: number): QuotaWindow => ({
+  id: 'five_hour',
+  label: 'Session',
+  kind: 'session',
+  usedPercent: 100,
+  resetsAt,
+  windowMinutes: 300,
 })
 
 const view = (accountId: string, reading: Quota | null): AccountView => ({ account: account(accountId), auth: null, quota: reading })
@@ -85,6 +98,27 @@ const stream = (built: KernelShape, config: typeof Schema.Json.Type) =>
 
 const checkpoints = <A extends { readonly checkpoint?: boolean }>(events: ReadonlyArray<A>) => events.filter(event => event.checkpoint !== true)
 
+/**
+ * One start of the source from a cursor, the way a restart resumes it: the single event it yields. A start that carries
+ * a cursor sleeps `everyMs` first, so the test clock moves until the poll has answered.
+ */
+const cycle = (built: KernelShape, cursor: typeof Schema.Json.Type) =>
+  Effect.gen(function* () {
+    const done = yield* Deferred.make<void>()
+    const fiber = yield* built.stream(triggersSource, { triggerId: 'probe', type: 'accounts.quota', config: { everyMs: 10 }, cursor, createdAt: 0 }).pipe(
+      Stream.take(1),
+      Stream.runCollect,
+      Effect.map(collected => [...collected][0]!),
+      Effect.tap(() => Deferred.succeed(done, undefined)),
+      Effect.forkChild,
+    )
+    while (!(yield* Deferred.isDone(done))) {
+      yield* TestClock.adjust(10)
+      yield* Effect.yieldNow
+    }
+    return yield* Fiber.join(fiber)
+  })
+
 describe('the accounts.quota source', () => {
   it.live('fires on low, exhausted and recovered, reading the recorded quota of accounts.list', () => {
     const answers = [
@@ -111,6 +145,70 @@ describe('the accounts.quota source', () => {
       )
       for (const event of events) assert.strictEqual(event.subject, 'account:claude-1')
       assert.deepInclude(events[1]?.data ?? {}, { account: 'claude-1', event: 'exhausted', remainingPercent: 0, exhaustedUntil: 9_000 })
+    }).pipe(Effect.provide(NodeServices.layer), Effect.orDie)
+  })
+
+  it.effect('holds a spent account until a fresh positive reading, never on an elapsed cool-down', () => {
+    // Only accounts.list is contributed: a source that probed `accounts.quota` or `accounts.refresh` would defect here.
+    const answers = [
+      [view('claude-1', quota('claude-1', { remainingPercent: 80, checkedAt: 1_000 }))],
+      // A runtime refusal on an unknown quota: no percentage, a horizon, and the window that spent the plan.
+      [
+        view(
+          'claude-1',
+          quota('claude-1', {
+            remainingPercent: null,
+            state: 'unknown',
+            exhausted: true,
+            exhaustedUntil: 5_000,
+            checkedAt: 2_000,
+            windows: [spentWindow(12_000)],
+          }),
+        ),
+      ],
+      // The refusal's horizon passed while nothing re-read the quota: accounts.list reports it spent no more, no headroom.
+      [view('claude-1', quota('claude-1', { remainingPercent: null, state: 'unknown', checkedAt: 2_000 }))],
+      [view('claude-1', quota('claude-1', { remainingPercent: null, state: 'unknown', checkedAt: 6_000, reason: 'the CLI timed out' }))],
+      // Known and positive, but read before the window that spent the plan had reset.
+      [view('claude-1', quota('claude-1', { remainingPercent: 80, checkedAt: 11_000 }))],
+      [view('claude-1', quota('claude-1', { remainingPercent: 80, checkedAt: 12_500 }))],
+    ]
+    return Effect.gen(function* () {
+      const built = yield* kernel(answers)
+      const first = yield* cycle(built, null)
+      assert.strictEqual(first.checkpoint, true, 'the first poll only records where the account stands')
+      const spent = yield* cycle(built, first.cursor ?? null)
+      assert.strictEqual(spent.summary, 'claude-1 quota exhausted')
+      assert.strictEqual(spent.key, 'quota:claude-1:exhausted:2000')
+
+      // Past the refusal's own horizon, with nothing re-read: the timer alone is not evidence the provider admitted us.
+      yield* TestClock.adjust(6_000)
+      const held = yield* cycle(built, spent.cursor ?? null)
+      assert.strictEqual(held.checkpoint, true, 'an elapsed cool-down fires nothing')
+      assert.deepStrictEqual(held.cursor, {
+        levels: { 'claude-1': { level: 'exhausted', checkedAt: 2_000, exhaustedUntil: 5_000, windows: [12_000] } },
+      })
+
+      // A failed read says nothing either: the last exhausted checkpoint stands.
+      const failed = yield* cycle(built, held.cursor ?? null)
+      assert.strictEqual(failed.checkpoint, true)
+      assert.deepStrictEqual(failed.cursor, held.cursor)
+
+      // Past the window's reset, a reading taken before it proves nothing about the current period.
+      yield* TestClock.adjust(7_000)
+      const stale = yield* cycle(built, failed.cursor ?? null)
+      assert.strictEqual(stale.checkpoint, true, 'a positive reading older than the reset is no recovery')
+      assert.deepStrictEqual(stale.cursor, held.cursor)
+
+      // A known reading with headroom, taken after the reset: the one recovery, and only one.
+      const recovered = yield* cycle(built, stale.cursor ?? null)
+      assert.strictEqual(recovered.summary, 'claude-1 quota recovered (80% left)')
+      assert.strictEqual(recovered.key, 'quota:claude-1:recovered:12500')
+      assert.deepStrictEqual(Object.keys(recovered.data ?? {}).sort(), ['account', 'event', 'exhaustedUntil', 'remainingPercent'])
+      const quiet = yield* cycle(built, recovered.cursor ?? null)
+      assert.strictEqual(quiet.checkpoint, true, 'the same reading never recovers twice')
+      const restarted = yield* cycle(built, quiet.cursor ?? null)
+      assert.strictEqual(restarted.checkpoint, true, 'a restart from the checkpoint repeats nothing')
     }).pipe(Effect.provide(NodeServices.layer), Effect.orDie)
   })
 
