@@ -1,0 +1,105 @@
+$ mao tui, scratch home, scripted model; /elsewhere at 80x24, three answers of runs.elsewhere
+
+# runs: null — nothing here knows a place yet: the press that asks, not a claim that nothing runs
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Elsewhere · nowhere · 1 ────────────────────────────────────────────────┐ │
+│ │ › No places known here press p to ask the peers · mao servers list       │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [p] Probe  [esc] close                                                   │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default              esc close · ↑↓ move · enter open · p Probe
+
+# runs: [] — a probe answered: every known peer answered, none reported active work
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Elsewhere · nowhere · 1 ────────────────────────────────────────────────┐ │
+│ │ › No active work reported every peer that answered · p asks again        │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [p] Probe  [esc] close                                                   │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default              esc close · ↑↓ move · enter open · p Probe
+
+# partial — one run answered, one cached share, one machine silent
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Elsewhere · servers · 4 ────────────────────────────────────────────────┐ │
+│ │ › · vps                  paired server · mao servers list                │ │
+│ │   ✗ studio               did not answer — Run `mao pairing list` on tha… │ │
+│ │   ▶ Fix the watcher race Ada · cached share                              │ │
+│ │   ▶ Probe the watcher    studio                                          │ │
+│ │                                                                          │ │
+│ │ [p] Probe  [esc] close                                                   │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default          esc close · ↑↓ move · tab section · enter open
+
+# the same partial answer under p: known, answered, active and unanswered counted apart
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ runs.elsewhere ─────────────────────────────────────────────────────────┐ │
+│ │ probed · 4 known · 1 answered · 2 active · 1 unanswered                  │ │
+│ │ · vps · paired server · mao servers list                                 │ │
+│ │ ✗ studio · did not answer — Run `mao pairing list` on that machine and   │ │
+│ │ reopen the app.                                                          │ │
+│ │ ▶ Fix the watcher race · Ada · cached share                              │ │
+│ │ ▶ Probe the watcher · studio                                             │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default                   esc back · ↑↓ scroll · pgup pgdn page
