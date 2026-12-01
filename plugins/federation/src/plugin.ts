@@ -83,7 +83,7 @@ import {
   remoteThreadsRecord,
 } from './peer-contracts.ts'
 import { type RedactionSettings, makeRedactor } from './redaction.ts'
-import { peersThreadAct, peersThreadApprove, peersThreadRead, peersThreadWatch } from './remote-thread-contracts.ts'
+import { peersThreadAct, peersThreadApprove, peersThreadManage, peersThreadRead, peersThreadWatch } from './remote-thread-contracts.ts'
 import { remoteThreadContributions } from './remote-thread-routes.ts'
 import { sharingContributions } from './sharing.ts'
 import {
@@ -211,6 +211,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
       peersThreadWatch,
       peersThreadAct,
       peersThreadApprove,
+      peersThreadManage,
     ],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient

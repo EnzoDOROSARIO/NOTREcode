@@ -20,9 +20,10 @@ const forward = <const Ops extends readonly [string, ...string[]]>(ops: Ops) =>
 
 /**
  * Runs, approvals, steering and agent events of a shared thread run on the installation that hosts the thread: the run
- * and its journal stay there, and the caller reads them through these four internal operations instead of a copy. Each
+ * and its journal stay there, and the caller reads them through these internal operations instead of a copy. Each
  * rides the grant that already authorizes the same thing on the thread (`messages.list`, `messages.watch`,
- * `messages.send`); approving has its own name, so sharing a thread never lets a peer approve its runs.
+ * `messages.send`); approving and renaming have their own names, so sharing a thread never lets a peer approve its runs
+ * or rename it.
  */
 export const peersThreadRead = defineOperation({
   id: 'peers.thread.read',
@@ -64,5 +65,15 @@ export const peersThreadApprove = defineOperation({
   error: PeerError,
 })
 
-/** The four routed thread operations, in the order the plugin registers them. */
-export const remoteThreadPeerOperations = [peersThreadRead, peersThreadWatch, peersThreadAct, peersThreadApprove] as const
+export const peersThreadManage = defineOperation({
+  id: 'peers.thread.manage',
+  kind: 'mutation',
+  description:
+    'Renames a shared thread on the installation hosting it (threads.rename), as the peer participant, so the host’s own membership, budget and approval guards decide. Internal: a peer calls it, and it needs its own grant (peers.thread.manage), which sharing a thread does not include. Runs only when a peer participant asked.',
+  input: forward(['threads.rename']),
+  output: Schema.Json,
+  error: PeerError,
+})
+
+/** The five routed thread operations, in the order the plugin registers them. */
+export const remoteThreadPeerOperations = [peersThreadRead, peersThreadWatch, peersThreadAct, peersThreadApprove, peersThreadManage] as const

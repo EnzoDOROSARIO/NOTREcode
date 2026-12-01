@@ -101,6 +101,11 @@ export const federationExposures: ReadonlyArray<Exposure> = [
     reason: 'the host side of a shared thread’s approvals; people call runs.approve and runs.reject on the remote run id instead, under their own grant',
   },
   {
+    _tag: 'Internal',
+    operation: 'peers.thread.manage',
+    reason: 'the host side of a shared thread’s rename; people call threads.rename on the remote id instead, under their own grant',
+  },
+  {
     _tag: 'Tool',
     operation: 'agents.remote.describe',
     cli: { positional: ['agent'] },

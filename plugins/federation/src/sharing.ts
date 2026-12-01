@@ -87,6 +87,8 @@ const builtinPeerOperations: ReadonlyArray<PeerOperation> = [
   { operation: 'peers.thread.act', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.send' },
   // No `requires`: approving is granted by name, so sharing a thread never lets a peer approve its runs.
   { operation: 'peers.thread.approve', resourceKind: 'thread', resourceField: 'thread' },
+  // The same for the host side of a rename: its own grant, so sharing a thread never lets a peer rename it.
+  { operation: 'peers.thread.manage', resourceKind: 'thread', resourceField: 'thread' },
   ...agentInvoke.map(operation => ({ operation, resourceKind: 'agent', resourceField: 'agent' })),
   ...workerInvoke.map(operation => ({ operation, resourceKind: 'worker', resourceField: 'worker' })),
   { operation: 'peers.offers' },
