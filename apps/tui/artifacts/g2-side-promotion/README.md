@@ -4,9 +4,10 @@ The TUI half of the side chat: `p` copies one answer into the thread, and every 
 
 `apps/tui/test/side-chat-promotion-guard.test.ts` drives the real screen on a scratch home with the scripted model: one
 thread, then a question asked through `threads.side.ask`, so the screen draws the summary, the question (whose stored
-text is the whole wrapped parent transcript) and the answer. Pressing `p` twice on the summary and on the question arms
-the confirmation and then shows `! Select a side-chat answer: …`; neither press reaches `threads.side.promote`, and the
-parent thread gains no note. Pressing `p` twice on the answer asks first and then promotes it: one note, seq 3.
+text is the whole wrapped parent transcript) and the answer. Pressing `p` on the summary or on the question shows
+`! Select a side-chat answer: …` on that one press, with no confirmation card to cancel first: neither reaches
+`threads.side.promote`, and the parent thread gains no note. Pressing `p` twice on the answer asks first and then
+promotes it: one note, seq 3.
 
 - `refused-summary-80x24.txt` — the refusal on the summary row, at 80×24.
 - `refused-question-120x40.txt` — the same refusal on the question row, at 120×40.

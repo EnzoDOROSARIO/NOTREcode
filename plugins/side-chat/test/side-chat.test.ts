@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel, type KernelShape } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { threadsArchive, threadsPurge, threadsTree } from '@maocode/threads/contracts'
-import { Effect } from 'effect'
+import { Effect, Exit, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
 import { createThread, messagesOf, prompt, say, scratch, session, settled, textOf, transcript } from './harness.ts'
@@ -15,6 +15,17 @@ const userText = (request: ModelRequest) => request.messages.flatMap(message => 
 /** The scripted agent answers a side-chat question with the parent fact it was given, and anything else generically. */
 const script = (request: ModelRequest) =>
   userText(request).includes('the parser drops the last line') ? { text: ['Read line buffering, not the parser.'] } : { text: ['noted'] }
+
+/**
+ * Two questions, two different answers: promoting both shows which one the note lists first. The second turn carries
+ * the first question again, so the second question is matched first.
+ */
+const twoAnswers = (request: ModelRequest) => {
+  const text = userText(request)
+  if (text.includes('Question: who drops them?')) return { text: ['The writer drops the last line.'] }
+  if (text.includes('Question: what reads the lines?')) return { text: ['Line buffering reads the lines.'] }
+  return { text: ['noted'] }
+}
 
 const sideOf = (kernel: KernelShape, thread: string) => kernel.invoke(threadsSideOpen, { thread })
 
@@ -259,7 +270,7 @@ describe('side chat', () => {
             assert.isDefined(answer, 'the side chat answered')
 
             const before = yield* messagesOf(kernel, parent.id)
-            const promoted = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageId: answer!.id })
+            const promoted = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageIds: [answer!.id] })
             assert.strictEqual(promoted.threadId, parent.id)
 
             const after = yield* messagesOf(kernel, parent.id)
@@ -273,20 +284,86 @@ describe('side chat', () => {
               'the note carries the side-chat marker',
             )
 
-            const refused = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageId: before[0]!.id }).pipe(Effect.flip)
+            const refused = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageIds: [before[0]!.id] }).pipe(Effect.flip)
             assert.strictEqual(refused._tag, 'SideChatRefused')
             assert.include(refused.hint, 'only that thread’s own side chat')
 
             const question = sideMessages.find(message => textOf(message).includes('Question: where should I look?'))
             assert.isDefined(question, 'the side chat holds the question it asked with')
-            const notTheQuestion = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageId: question!.id }).pipe(Effect.flip)
+            const notTheQuestion = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageIds: [question!.id] }).pipe(Effect.flip)
             assert.strictEqual(notTheQuestion._tag, 'SideChatRefused')
             assert.include(notTheQuestion.hint, 'Promote an answer, not the question')
             assert.lengthOf(yield* messagesOf(kernel, parent.id), after.length, 'the wrapped transcript never reaches the parent')
 
-            const noSideChat = yield* kernel.invoke(threadsSidePromote, { thread: other.id, messageId: answer!.id }).pipe(Effect.flip)
+            const noSideChat = yield* kernel.invoke(threadsSidePromote, { thread: other.id, messageIds: [answer!.id] }).pipe(Effect.flip)
             assert.strictEqual(noSideChat._tag, 'SideChatRefused')
             assert.include(noSideChat.hint, 'Open the side chat about that thread first')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'promote several answers as one note, all or nothing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script: twoAnswers },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* createThread(kernel, 'Parser drops the last line')
+            yield* say(kernel, parent.id, 'the parser drops the last line')
+            const first = yield* kernel.invoke(threadsSideAsk, { thread: parent.id, text: 'what reads the lines?', wait: true })
+            yield* settled(kernel, first.runId)
+            const second = yield* kernel.invoke(threadsSideAsk, { thread: parent.id, text: 'who drops them?', wait: true })
+            yield* settled(kernel, second.runId)
+
+            const sideMessages = yield* messagesOf(kernel, first.sideChat.threadId)
+            const firstAnswer = sideMessages.find(message => message.author.kind === 'agent' && textOf(message).includes('Line buffering reads the lines.'))
+            const secondAnswer = sideMessages.find(message => message.author.kind === 'agent' && textOf(message).includes('The writer drops the last line.'))
+            assert.isDefined(firstAnswer, 'the first question was answered')
+            assert.isDefined(secondAnswer, 'the second question was answered')
+
+            const before = yield* messagesOf(kernel, parent.id)
+            const promoted = yield* kernel.invoke(threadsSidePromote, {
+              thread: parent.id,
+              messageIds: [secondAnswer!.id, firstAnswer!.id],
+            })
+            assert.strictEqual(promoted.threadId, parent.id)
+
+            const after = yield* messagesOf(kernel, parent.id)
+            assert.lengthOf(after, before.length + 1, 'the parent gained exactly one note')
+            const note = after.at(-1)!
+            assert.strictEqual(note.id, promoted.note.id)
+            const noteText = textOf(note)
+            assert.include(noteText, 'From a side chat')
+            assert.include(noteText, '2 answers', 'the note says how many answers it carries')
+            assert.include(noteText, 'Line buffering reads the lines.')
+            assert.include(noteText, 'The writer drops the last line.')
+            assert.isBelow(
+              noteText.indexOf('The writer drops the last line.'),
+              noteText.indexOf('Line buffering reads the lines.'),
+              'the note lists the answers in the order the ids were given',
+            )
+            const marker = note.parts.find(part => part._tag === 'Extension' && part.kind === sideChatNoteExtension)
+            assert.isDefined(marker, 'the note carries the side-chat marker')
+            assert.deepStrictEqual(
+              marker!._tag === 'Extension' ? marker!.data : undefined,
+              { sideChatThreadId: first.sideChat.threadId, messageIds: [secondAnswer!.id, firstAnswer!.id] },
+              'the marker lists both ids in that order',
+            )
+
+            const question = sideMessages.find(message => textOf(message).includes('Question: who drops them?'))
+            assert.isDefined(question, 'the side chat holds the question it asked with')
+            const refused = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageIds: [secondAnswer!.id, question!.id] }).pipe(Effect.flip)
+            assert.strictEqual(refused._tag, 'SideChatRefused')
+            assert.include(refused.message, question!.id, 'the refusal names the offending id')
+            assert.lengthOf(yield* messagesOf(kernel, parent.id), after.length, 'one refused id promotes nothing')
+
+            const empty = Schema.decodeExit(threadsSidePromote.input)({ thread: parent.id, messageIds: [] })
+            assert.isTrue(Exit.isFailure(empty), 'an empty list fails decoding')
           }),
         )
       }),
@@ -322,7 +399,7 @@ describe('side chat', () => {
               'open returns the newest page, so it shows the answer that came past 200',
             )
 
-            const promoted = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageId: answer.id })
+            const promoted = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageIds: [answer.id] })
             assert.strictEqual(promoted.note.id, (yield* messagesOf(kernel, parent.id)).at(-1)!.id)
             assert.include(textOf(promoted.note), 'Read line buffering, not the parser.', 'promote finds the answer past the first page')
           }),

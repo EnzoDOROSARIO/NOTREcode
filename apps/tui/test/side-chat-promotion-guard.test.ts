@@ -12,8 +12,9 @@ import { frameMatching } from './screen-frames.ts'
 /**
  * The Side chat screen's promote key only promotes an answer (VISION 3.24, the TUI half). A side chat's rows are the
  * summary, the question — whose text is the whole wrapped parent transcript — and its answer, and `p` on anything but an
- * answer used to build an empty or wrong id and ask the kernel to copy that. The row says whether it may be copied, the
- * key refuses the rest in words, and a real answer still takes the confirmation and then one note in the parent thread.
+ * answer used to build an empty or wrong id and ask the kernel to copy that. The row says whether it may be copied, so
+ * the key reads it on the press and refuses the rest at once, without arming a confirmation it would then refuse; a real
+ * answer still takes the confirmation and then one note in the parent thread.
  * The frames at 80×24 and 120×40 are the evidence, under `artifacts/g2-side-promotion/`.
  */
 
@@ -118,7 +119,10 @@ const armedAt = (seen: Seen, index: number) => {
   return atRow(seen, index) && overlay !== null && overlay.confirming !== null
 }
 
-/** The second press on a row that is not an answer: refused in words, with the confirmation dropped. */
+/**
+ * The press on a row that is not an answer: refused in words at once, with no confirmation card to cancel first — the
+ * row's own data is what says it takes no promote, so the answer to the question is known before the question is asked.
+ */
 const refusedAt = (seen: Seen, index: number) => {
   const overlay = screenOf(seen)
   return atRow(seen, index) && overlay !== null && overlay.confirming === null && overlay.error.includes('Select a side-chat answer')
@@ -165,7 +169,7 @@ describe('the side chat screen copies only an answer', () => {
   })
 
   live(
-    'presses p twice on the summary and on the question without promoting, then promotes the answer',
+    'refuses the summary and the question on their own press without promoting, then promotes the answer',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome(config)
@@ -220,11 +224,9 @@ describe('the side chat screen copies only an answer', () => {
 
         const closed = () => frameMatching(frames, seen => seen.model.overlay._tag === 'None' && settled(seen), 'the composer')
 
-        // `p` twice on the summary: it asks first, then refuses, and nothing reaches the kernel.
+        // `p` on the summary: refused on that one press, and nothing reaches the kernel.
         const narrow = yield* openSide(80)
         assert.include(narrow.text, '◧ Side chat ·', 'the summary row is the row under the cursor')
-        yield* term.type('p')
-        yield* frameMatching(frames, seen => armedAt(seen, 0), 'the summary armed for a second press')
         yield* term.type('p')
         const refusedSummary = yield* frameMatching(frames, seen => refusedAt(seen, 0), 'the summary refusal')
         assert.include(refusedSummary.text, 'Select a side-chat answer', 'the key says what it wants instead of sending an empty id')
@@ -237,8 +239,6 @@ describe('the side chat screen copies only an answer', () => {
         yield* openSide(120)
         yield* term.press('down')
         yield* frameMatching(frames, seen => atRow(seen, 1), 'the question row')
-        yield* term.type('p')
-        yield* frameMatching(frames, seen => armedAt(seen, 1), 'the question armed the confirmation')
         yield* term.type('p')
         const refusedQuestion = yield* frameMatching(frames, seen => refusedAt(seen, 1), 'the question refusal')
         assert.include(refusedQuestion.text, 'Select a side-chat answer')
