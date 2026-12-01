@@ -195,8 +195,9 @@ describe('an agent recovers a scratch installation from its own backup', () => {
         assert.deepInclude(Schema.decodeUnknownSync(Setting)(kept.stdout), { value: 'file', source: 'installation' })
 
         // What the agent reported, now measured against those homes: the commands' own words.
-        assert.match(answered(0), /^wrote .*backup\.tar\.gz\t\d+ bytes\tsha256 [0-9a-f]{64}$/mu)
-        assert.include(answered(0), 'not included: ai-accounts')
+        assert.match(answered(0), /^✓ backed up to .*backup\.tar\.gz\n {2}size {6}\d+ bytes$/mu)
+        assert.match(answered(0), /^ {2}sha256 {4}[0-9a-f]{64}$/mu)
+        assert.include(answered(0), 'left out  ai-accounts')
         assert.include(answered(1), '(fresh home) · checksums verified')
         assert.include(answered(1), 'the target is still absent', 'a preview writes nothing into the target home')
         assert.include(answered(2), `restored ${archive} into ${target}`)
@@ -221,7 +222,7 @@ describe('an agent recovers a scratch installation from its own backup', () => {
             `$ MAOCODE_HOME=<tmp>/recovered mao config get secret-stores.writeTo --json\n${kept.stdout}`,
           ]
             .join('\n\n')
-            .replaceAll(/sha256 [0-9a-f]{64}/gu, 'sha256 <sha256>')
+            .replaceAll(/(sha256\s+)[0-9a-f]{64}/gu, '$1<sha256>')
             .replaceAll(/"createdAt":\s*\d+/gu, '"createdAt": <ms>')
             .replaceAll(/"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/gu, '"<id>"')
             .replaceAll(/\d+ bytes/gu, '<n> bytes')

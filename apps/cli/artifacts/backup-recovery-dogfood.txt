@@ -5,11 +5,13 @@ $ mao backup preview <tmp>/backup.tar.gz --home <tmp>/recovered; test ! -e <tmp>
 $ mao backup restore <tmp>/backup.tar.gz --home <tmp>/recovered --yes
 $ MAOCODE_HOME=<tmp>/recovered mao threads list --json
 
-wrote <tmp>/backup.tar.gz	<n> bytes	sha256 <sha256>
-database <n> bytes (82 migrations) · 2 files
-not included: secret values: config keeps `secret:ALIAS` references and env var names only; export the variables on the restored machine
-not included: ai-accounts: official CLI logins hold credentials; log in again with `mao accounts`
-not included: lkg, cache, backups, processes, logs: rebuilt or machine-local
+✓ backed up to <tmp>/backup.tar.gz
+  size      <n> bytes
+  database  <n> bytes, 88 migrations, 2 file(s)
+  sha256    <sha256>
+  left out  secret values: config keeps `secret:ALIAS` references and env var names only; export the variables on the restored machine
+  left out  ai-accounts: official CLI logins hold credentials; log in again with `mao accounts`
+  left out  lkg, cache, backups, processes, logs: rebuilt or machine-local
 
 restore <tmp>/backup.tar.gz (from <tmp>/home, <time>) into <tmp>/recovered (fresh home) · checksums verified
 database add	<tmp>/recovered/data/maocode.sqlite
