@@ -48,9 +48,11 @@ export const noticeSink = Effect.gen(function* () {
   const raise = (notice: Notice) =>
     Effect.gen(function* () {
       if (settings.json || settings.quiet || !sink.stdoutIsTerminal) return
-      if ((yield* Ref.get(raised)).has(notice.id)) return
+      // One atomic claim, before anything suspends: two raises of one id can interleave at the disk read, and each of
+      // them would then find the other unclaimed and print the line.
+      const claimed = yield* Ref.modify(raised, current => (current.has(notice.id) ? [false, current] : ([true, new Set(current).add(notice.id)] as const)))
+      if (!claimed) return
       if ((yield* shown)[notice.id] !== undefined) return
-      yield* Ref.update(raised, current => new Set(current).add(notice.id))
       yield* out.status(notice.line)
       yield* remember(notice.id)
     }).pipe(Effect.orElseSucceed(() => undefined))
