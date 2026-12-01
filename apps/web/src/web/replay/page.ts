@@ -60,11 +60,14 @@ const readServed = (url: string) =>
       }),
   })
 
-/** The file picker a person without `?replay=` uses: one input, and the archive read once it is chosen. */
+/**
+ * The file picker a person without `?replay=` uses: one input, and the archive read once it is chosen. A file the browser
+ * refuses to hand over is not this page's failure: it says so under the input and stays, because the next pick is the fix.
+ */
 const pickFile = (container: HTMLElement) =>
   Effect.tryPromise({
-    try: () =>
-      new Promise<{ readonly name: string; readonly archive: string }>((resolve, reject) => {
+    try: signal =>
+      new Promise<{ readonly name: string; readonly archive: string }>(resolve => {
         const page = document.createElement('div')
         page.id = 'replay-loader'
         page.className = styles.loader
@@ -78,14 +81,33 @@ const pickFile = (container: HTMLElement) =>
         input.id = 'replay-file'
         input.type = 'file'
         input.accept = '.maoreplay'
-        input.addEventListener('change', () => {
+        /** Why the picked file could not be read, under the input: the retryable failure, where `fail` is the terminal page. */
+        const showReadFailure = (file: File) => {
+          const existing = page.querySelector('#replay-file-error')
+          const error = existing ?? document.createElement('p')
+          error.id = 'replay-file-error'
+          error.setAttribute('role', 'alert')
+          if (existing === null) {
+            error.className = styles.error
+            page.append(error)
+          }
+          error.textContent = `${file.name} could not be read. Choose another .maoreplay file.`
+          // A cleared input is the same input again: a file that failed never blocks the one after it.
+          input.value = ''
+          input.focus()
+        }
+        const onChange = () => {
           const file = input.files?.[0]
-          if (file === undefined) return reject(new Error('no file chosen'))
+          // No file is a cancelled dialog or a cleared input, not a failure to report.
+          if (file === undefined) return
           file
             .text()
             .then(archive => resolve({ name: file.name, archive }))
-            .catch(() => reject(new Error(`${file.name} could not be read`)))
-        })
+            .catch(() => showReadFailure(file))
+        }
+        input.addEventListener('change', onChange)
+        // Interrupting the page takes the listener with it: the input outlives the effect that made it otherwise.
+        signal.addEventListener('abort', () => input.removeEventListener('change', onChange))
         page.append(title, note, input)
         container.replaceChildren(page)
       }),
