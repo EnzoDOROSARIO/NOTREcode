@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { ActivityEntry, KindReport } from '@maocode/activity/contracts'
 import { Effect } from 'effect'
+import { PageUrl } from '../src/web/url-state.ts'
 import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
 
 /**
@@ -34,6 +35,29 @@ const loaded = (entries: ReadonlyArray<ActivityEntry>, kinds: ReadonlyArray<Kind
 const chip = (attribute: string, value: string) => Locator.attr(attribute, value)
 
 describe('Activity on Effect UI', () => {
+  it.effect('scene: a failed read offers one Retry that asks again with the same window, level and kinds', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const url = PageUrl.read()
+      s.resolve(LoadActivity, ActivityMessage.Failed({ message: 'ActivityStoreError: database is locked' }))
+        .expect(Locator.attr('id', 'activity-retry'))
+        .toHaveCount(1)
+        .click(Locator.attr('id', 'activity-retry'))
+        .expectExact(LoadActivity.make({ since: url.activitySince, level: url.activityLevel, kinds: [] }))
+        .expect(HtmlLocator.role('alert'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a failed kind offers Retry too', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [{ kind: 'run', state: 'failed', count: 0, message: 'Reading run activity failed: database is locked' }]))
+        .expect(Locator.attr('id', 'activity-retry'))
+        .toHaveCount(1)
+    }),
+  )
+
   it.effect('scene: one row per entry, and a tap opens its detail and the command that digs in', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ActivityNoDeps, {})
