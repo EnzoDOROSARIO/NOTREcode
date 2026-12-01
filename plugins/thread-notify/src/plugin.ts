@@ -1,5 +1,6 @@
 import { agentRun, turnRunKind } from '@maocode/agent-loop/contracts'
 import { questionsAsk } from '@maocode/agent-loop/questions'
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { type Goal, goalsBlock, goalsComplete, goalsContinue, goalsGet } from '@maocode/goals/contracts'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, type KernelShape, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
@@ -10,6 +11,7 @@ import { Cause, Clock, Effect, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { operations, type SubscriptionEntry, ThreadWatchRefused, threadsMute, threadsSubscriptions, threadsUnsubscribe } from './contracts.ts'
 import { makeWatchStore, type WatchRecord } from './store.ts'
+import { subscriptionsPanel } from './ui-metadata.ts'
 import {
   defaultPreviewChars,
   isTurnEnd,
@@ -85,6 +87,13 @@ const notifierInvocation = (subscriber: string, runId: string): Invocation => ({
   scope: { thread: subscriber },
   correlationId: runId,
 })
+
+/**
+ * The plugin's UI (`plans/work/plugin-ui.md` §7): one panel kind, drawn by its own Effect UI island, which the shell
+ * loads when the panel is first opened — the Subscriptions panel (`ui/subscriptions.ts`) lists both directions and
+ * mutes or stops one pair.
+ */
+const subscriptionsUi = contributeUi({ plugin: 'thread-notify', entries: [subscriptionsPanel] })
 
 /**
  * Turns of threads an agent created or asked to watch report back to the creator: each `agent.turn` run end sends one
@@ -514,6 +523,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         subscriptions,
         mute,
         unsubscribe,
+        subscriptionsUi,
         whenLoaded(exposures),
         ...(options.questions === false ? [] : [questionNotices]),
         ...(options.goals === false ? [] : goalNotices),
