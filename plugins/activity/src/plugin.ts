@@ -1,5 +1,5 @@
 import { CallerGrant, CallerOwner, contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { Clock, Effect } from 'effect'
+import { Clock, Effect, Option } from 'effect'
 import {
   type ActivityEntry,
   activityFailure,
@@ -11,7 +11,7 @@ import {
   defaultActivityKinds,
   type KindReport,
 } from './contracts.ts'
-import { parseSince } from './since.ts'
+import { sinceMillis } from './since.ts'
 
 export interface ActivityOptions {
   /** The kinds to fan out over. Default: every source that persists a history row. */
@@ -136,7 +136,9 @@ export const activityPlugin = (options: ActivityOptions = {}) =>
         Effect.gen(function* () {
           const requested = [...new Set(input.kinds ?? configured)]
           const limit = input.limit ?? limitDefault
-          const cutoff = input.since === undefined ? null : (yield* Clock.currentTimeMillis) - parseSince(input.since)
+          // The input Schema already refused a window it cannot read, so one this read cannot answer means no window.
+          const window = input.since === undefined ? Option.none<number>() : sinceMillis(input.since)
+          const cutoff = Option.isNone(window) ? null : (yield* Clock.currentTimeMillis) - window.value
           const buckets = yield* Effect.forEach(requested, kind => readKind(kind, cutoff, limit), { concurrency: 4 })
           const level = input.level
           const filtered = buckets

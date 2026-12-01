@@ -20,6 +20,7 @@ type JsonType = typeof Schema.Json.Type
 const actionLimit = 20
 const decodeWorkspaceEdit = Schema.decodeUnknownOption(WorkspaceEdit)
 const decodeActionOrCommand = Schema.decodeUnknownOption(ActionOrCommand)
+const decodeJsonArray = Schema.decodeUnknownOption(Schema.Array(Schema.Json))
 
 const refusalReason = (reason: CodeEditFailed['reason'], message: string, hint: string) => new CodeEditFailed({ reason, message, hint })
 
@@ -130,7 +131,9 @@ const blockedReason = (action: CodeAction): string | undefined => {
 }
 
 /** A bare `Command` arrives as `{ title, command }`; the decode keeps the raw item, so this narrows it before use. */
-const isCommand = (value: typeof ActionOrCommand.Type): boolean => 'command' in value && typeof value.command === 'string'
+const Command = Schema.Struct({ title: Schema.String, command: Schema.String })
+
+const isCommand = Schema.is(Command)
 
 export class Refactor {
   /** Rename, code actions and resolve all wait `refactorTimeoutMs` by default: a cold server may still be indexing. */
@@ -382,11 +385,10 @@ export class Refactor {
           Effect.map(result => ({ _tag: 'Answer' as const, result })),
           Effect.catch(error => Effect.fail(refusalReason('no-server', error.message, error.hint))),
         )
-      if (!Array.isArray(requested.result)) return { _tag: 'Note' as const, note: 'the server returned no code actions this client understands' }
-      // SAFETY: the Array.isArray guard above proves the answer is an array; each item is decoded before use.
-      const raw = requested.result as ReadonlyArray<JsonType>
+      const raw = decodeJsonArray(requested.result)
+      if (Option.isNone(raw)) return { _tag: 'Note' as const, note: 'the server returned no code actions this client understands' }
       const limit = input.limit ?? actionLimit
-      const decoded = raw.slice(0, limit).flatMap(item => {
+      const decoded = raw.value.slice(0, limit).flatMap(item => {
         const found = decodeActionOrCommand(item)
         return Option.isNone(found) ? [] : [{ item, value: found.value }]
       })
@@ -419,13 +421,11 @@ export class Refactor {
         fullFile: new Set(),
       })
       if (isCommand(value)) return notApplicable('runs a server command that maocode does not execute', null, false)
-      // SAFETY: `isCommand` ruled out the union's Command arm, so what is left is the action shape.
-      const action = value as CodeAction
-      const kind = action.kind ?? null
-      const preferred = action.isPreferred === true
-      const blocked = blockedReason(action)
+      const kind = value.kind ?? null
+      const preferred = value.isPreferred === true
+      const blocked = blockedReason(value)
       if (blocked !== undefined) return notApplicable(blocked, kind, preferred)
-      let edit = action.edit
+      let edit = value.edit
       if (edit === undefined && target.client.features.resolveCodeActions) {
         const resolved = yield* target.client.request({ method: 'codeAction/resolve', params: item, timeoutMs }).pipe(
           Effect.map(result => ({ _tag: 'Answer' as const, result })),
@@ -434,11 +434,9 @@ export class Refactor {
         if (resolved._tag === 'Answer') {
           const found = decodeActionOrCommand(resolved.result)
           if (Option.isSome(found) && !isCommand(found.value)) {
-            // SAFETY: as above, `isCommand` ruled out the Command arm of the decoded union.
-            const resolvedAction = found.value as CodeAction
-            const stillBlocked = blockedReason(resolvedAction)
+            const stillBlocked = blockedReason(found.value)
             if (stillBlocked !== undefined) return notApplicable(stillBlocked, kind, preferred)
-            edit = resolvedAction.edit
+            edit = found.value.edit
           }
         }
       }

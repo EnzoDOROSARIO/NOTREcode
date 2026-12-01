@@ -134,8 +134,11 @@ export class GrantPolicy {
     if (forRecipient.length === 0) return 'missing'
     const forMachine = forRecipient.filter(grant => grant.machineId === input.machineId)
     if (forMachine.length === 0) return 'foreign'
-    const covers = (grant: MaintenanceGrant) =>
-      input.providers === undefined || grant.providers === null || input.providers.every(provider => grant.providers?.includes(provider as never) === true)
+    const covers = (grant: MaintenanceGrant) => {
+      // The provider names a caller asks about are plain strings; a grant's are the known ones, so read them widened.
+      const covered: ReadonlyArray<string> = grant.providers ?? []
+      return input.providers === undefined || grant.providers === null || input.providers.every(provider => covered.includes(provider))
+    }
     if (forMachine.some(grant => grant.revokedAt === null && grant.expiresAt > input.now && covers(grant))) return 'valid'
     if (forMachine.some(grant => grant.revokedAt !== null)) return 'revoked'
     if (forMachine.some(grant => grant.expiresAt <= input.now)) return 'expired'

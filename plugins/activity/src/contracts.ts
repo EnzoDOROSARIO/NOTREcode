@@ -1,5 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { Option, Schema } from 'effect'
+import { Since } from './since.ts'
 
 /**
  * What happened recently, as one timeline: `activity.list` fans out over the kinds owners contribute to the internal
@@ -103,9 +104,6 @@ export const activityKindRead = (kind: string): string | undefined => readsByKin
 /** The kinds the timeline fans out over when it is not configured: every source that persists a history row. */
 export const defaultActivityKinds = ['run', 'decision', 'trace', 'health', 'trigger', 'plugin', 'session'] as const
 
-/** `30m`, `2h`, `7d`: the one time window format `activity.list` accepts. */
-const since = Schema.String.check(Schema.isPattern(/^\d+[mhd]$/))
-
 /**
  * The half of the seam each owner implements: one bounded read of its own kind, newest first, narrowed by the window and
  * limit `activity.list` passes. Internal: an agent calls `activity.list`, never a kind.
@@ -136,7 +134,7 @@ export const activityList = defineOperation({
   description:
     'What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, one timeline newest first, with the kinds that could not be read. Read-only. Kinds you may not read are reported withheld.',
   input: Schema.Struct({
-    since: Schema.optionalKey(since).annotate({ description: 'How far back to look: 30m, 2h, 7d. Default: every row the kinds still keep.' }),
+    since: Schema.optionalKey(Since).annotate({ description: 'How far back to look: 30m, 2h, 7d. Default: every row the kinds still keep.' }),
     kinds: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Only these kinds. Default: the configured ones.' }),
     thread: Schema.optionalKey(Schema.String).annotate({ description: 'Only entries about this thread.' }),
     project: Schema.optionalKey(Schema.String).annotate({ description: 'Only entries about this project (its absolute path).' }),
