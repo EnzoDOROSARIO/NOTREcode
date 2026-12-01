@@ -269,28 +269,124 @@ jobs:
             echo "MAOCODE_TEST_NETWORK_SANDBOX=refused" >> "$GITHUB_ENV"
           fi
 
+      # The baseline this shard may read is three cache entries, one per shard, published only by a green canonical-`main`
+      # run (plans/work/ci-providers.md section 7). GitHub only: CircleCI intercepts `actions/cache` into its own store,
+      # where a key is immutable and `cache-hit` always false, so a pull-request job could fill a key a `main` run then
+      # trusts. Absent a baseline, the shard runs whole.
+      - name: Name this run's baseline entries
+        id: unit-map
+        if: needs.changes.outputs.provider == 'github' && needs.changes.outputs.unit-base != ''
+        shell: bash
+        env:
+          UNIT_BASE: ${{ needs.changes.outputs.unit-base }}
+        run: |
+          for shard in 1 2 3; do
+            echo "key-$shard=$(bash .github/scripts/unit-shard.sh map-key --shard "$shard" --sha "$UNIT_BASE")" >> "$GITHUB_OUTPUT"
+          done
+
+      # Restore reads the exact key of the base named above: no prefix, no other commit, no other platform or lockfile.
+      - name: Restore shard 1 of the baseline
+        if: steps.unit-map.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/unit-map/shard-1
+          key: ${{ steps.unit-map.outputs.key-1 }}
+
+      - name: Restore shard 2 of the baseline
+        if: steps.unit-map.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/unit-map/shard-2
+          key: ${{ steps.unit-map.outputs.key-2 }}
+
+      - name: Restore shard 3 of the baseline
+        if: steps.unit-map.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/unit-map/shard-3
+          key: ${{ steps.unit-map.outputs.key-3 }}
+
+      # An incremental chain is bounded: `stage` counts the runs a baseline has carried, and at the cap this run
+      # records every file again instead of reading a map that has drifted one warm run at a time.
+      - name: Decide whether this shard reads the baseline, and whether its chain is at the cap
+        id: baseline
+        shell: bash
+        env:
+          PROVIDER: ${{ needs.changes.outputs.provider }}
+          UNIT_BASE: ${{ needs.changes.outputs.unit-base }}
+          MAP_ROOT: ${{ runner.temp }}/unit-map
+          CHAIN_CAP: '20'
+        run: |
+          dir=
+          full=false
+          # A cold run starts the chain at zero; a warm one carries the restored count forward, and at the cap it starts
+          # over with a full record instead.
+          chain=0
+          if [[ "$PROVIDER" == github && -n "$UNIT_BASE" ]]; then
+            dir=$MAP_ROOT
+            if [[ -f "$dir/shard-1/manifest.json" ]]; then
+              carried=$(jq -r '.chain // 0' "$dir/shard-1/manifest.json")
+              if (( carried >= CHAIN_CAP )); then
+                full=true
+              else
+                chain=$((carried + 1))
+              fi
+            fi
+          fi
+          {
+            echo "dir=$dir"
+            echo "full=$full"
+            echo "chain=$chain"
+          } >> "$GITHUB_OUTPUT"
+
       # Two workers for the two cores of an ubuntu-24.04 runner, against `vitest.config.ts`'s 6 for a many-core laptop.
       # Several unit files boot the whole runtime in-process (8-15 s each) and spawn children; a runner oversubscribed past
       # its cores is slower, not faster, and pushes those boots into their per-test timeouts (run 45951056963: 32 files
       # red at 6). Lowering the worker count is the fix for a slower machine, never a longer timeout: a test that needs
       # longer still says why. The timeout stays 20 minutes: `test:unit -- --maxWorkers=2` on a 10-core M-series laptop
       # measured 461 s against 112 s at 6 (2026-11-27), so a 2-core runner needs a few times that.
-      # `--shard` keeps a third of the files per job and `--passWithNoTests` keeps a shard green when `--changed` filters
-      # its third empty, so a docs-adjacent change does not fail on a shard that owns no changed file.
+      # What runs is `.github/scripts/unit-shard.sh`'s answer: the selector's file list for this change, or the whole
+      # shard, with the reason it could not select printed above the suite. The script names each path as its own argv
+      # entry, and `--shard` divides them between the three jobs. A selection that names nothing spawns no Vitest at all.
       - name: Run the unit suite
         timeout-minutes: 11
         shell: bash
         env:
           UNIT_BASE: ${{ needs.changes.outputs.unit-base }}
           SHARD: ${{ matrix.shard }}
+          BASELINE: ${{ steps.baseline.outputs.dir }}
+          FULL: ${{ steps.baseline.outputs.full }}
         run: |
-          set -o pipefail
-          mkdir -p test-reports
-          args=()
-          if [[ -n "$UNIT_BASE" ]]; then
-            args+=(--changed="$UNIT_BASE")
+          args=(--shard "$SHARD" --base "$UNIT_BASE" --full "$FULL")
+          if [[ -n "$BASELINE" ]]; then
+            args+=(--baseline "$BASELINE")
           fi
-          node --run test:unit -- "${args[@]}" --shard="$SHARD/3" --passWithNoTests --maxWorkers=2 --bail=1 --reporter=default --reporter=junit --outputFile.junit="test-reports/unit-$SHARD.xml" 2>&1 | tee "test-reports/unit-$SHARD.log"
+          bash .github/scripts/unit-shard.sh run "${args[@]}"
+
+      # Publishing is one exact key per shard, and only a green run of canonical `main` publishes: a pull request reads
+      # the key of its base and never writes one, and CircleCI does not publish at all (see the restore steps above).
+      # `stage` writes the record directories this run holds plus the manifest that names them; no result or transform
+      # cache travels with it, so a stale entry can select the wrong files and can never pass a test.
+      - name: Stage this shard's baseline entry
+        id: stage
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.provider == 'github' && needs.changes.outputs.docs-only != 'true'
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+          CHAIN: ${{ steps.baseline.outputs.chain }}
+        run: |
+          key=$(bash .github/scripts/unit-shard.sh stage --shard "$SHARD" --sha "$GITHUB_SHA" --chain "$CHAIN" --out "$RUNNER_TEMP/unit-map-publish")
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      # One publish may lose a race with another run of the same commit (a re-run): an entry that already exists is not
+      # a failure to publish, and the next restore reads it all the same.
+      - name: Publish this shard's baseline entry
+        if: steps.stage.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/unit-map-publish
+          key: ${{ steps.stage.outputs.key }}
 
       - name: Upload this shard's unit report on failure
         if: failure()
