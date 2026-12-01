@@ -796,7 +796,7 @@ jobs:
       # action's action.yml (plans/work/ci-providers.md row 12).
       - name: Set up Bun
         env:
-          BUN_VERSION: 1.4.2
+          BUN_VERSION: 1.4.5
         run: |
           bin=$(mktemp -d)
           work=$(mktemp -d)

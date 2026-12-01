@@ -2,7 +2,7 @@ $ bun --version
 1.4.5
 
 $ node apps/cli/build.ts --no-binaries --out-dir <dist> | tail -3
-dist/mao.mjs	1 KiB	build <build>
+dist/mao.mjs	2 KiB	build <build>
 dist/isolation/	isolate-runner.mjs, plugin-api.mjs	isolated plugin child
 dist/.source-commit	<hash>	source commit
 
