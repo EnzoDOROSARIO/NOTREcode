@@ -172,6 +172,21 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   { path: ['fleet', 'listen'], description: 'Where the fleet coordinator listens for workers.', default: { host: '127.0.0.1', port: 0 } },
   { path: ['fleet', 'leaseTtlMs'], description: 'A worker silent this long loses its lease and its shard is rescheduled.', default: 10_000 },
   { path: ['fleet', 'heartbeatMs'], description: 'How often workers heartbeat; keep it well under the lease.', default: 1_000 },
+  {
+    path: ['fleet', 'commandTimeoutMs'],
+    description: 'The limit of a fleet.run or fleet.exec command that names none, in ms.',
+    default: 120_000,
+  },
+  {
+    path: ['fleet', 'testCommand'],
+    description:
+      'How tests.run starts each test file: argv with a "{file}" element, no shell, e.g. ["pnpm","exec","vitest","run","{file}"]. Unset runs node <file>.',
+  },
+  {
+    path: ['fleet', 'minFreeDiskMb'],
+    description: 'A worker reporting less free disk than this many MB takes no new work.',
+    default: 8192,
+  },
   { path: ['federation', 'enabled'], description: "Publish this installation's identity and peer-facing app.", default: false },
   { path: ['federation', 'publicUrl'], description: 'The URL peers reach this installation at; derived from server.host and server.port when unset.' },
   {

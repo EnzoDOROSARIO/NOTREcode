@@ -99,6 +99,10 @@ export const runtimeSettings: RuntimeSettingTable = {
   'fleet.listen': reconnect,
   'fleet.leaseTtlMs': reconnect,
   'fleet.heartbeatMs': reconnect,
+  // The three below reach the hosted plugin (`profiles.ts`), which a change rebuilds like the rest of `fleet.*`.
+  'fleet.commandTimeoutMs': reconnect,
+  'fleet.testCommand': reconnect,
+  'fleet.minFreeDiskMb': reconnect,
   'federation.enabled': live,
   'federation.publicUrl': live,
   'federation.redaction': live,
