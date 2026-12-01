@@ -6,7 +6,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   allowedRunsToday,
   circleCiMessageOf,
-  creditsPerRunFrom,
   daysLeftInPeriod,
   decide,
   DEFAULT_DEFINITION_ID,
@@ -14,7 +13,6 @@ import {
   defectFailure,
   emptyState,
   lastTriggeredOf,
-  MEASURED_SINCE,
   parseArgs,
   pipelineRunRequest,
   policyDefaults,
@@ -120,16 +118,6 @@ describe('the throttle state file', () => {
   })
 })
 
-describe('the credits a run costs', () => {
-  it('divides the measured 8,342 credits by the pipelines since Nov 29', () => {
-    const since = new Date(MEASURED_SINCE)
-    const runs = Array.from({ length: 40 }, () => ({ created_at: '2026-11-30T10:00:00Z' }))
-    assert.strictEqual(creditsPerRunFrom({ runs: [...runs, { created_at: '2026-11-20T10:00:00Z' }], since }), 209)
-    assert.isUndefined(creditsPerRunFrom({ runs: runs.slice(0, 1), since }), 'one run cannot average 8,342 credits')
-    assert.isUndefined(creditsPerRunFrom({ runs: [], since }))
-  })
-})
-
 describe('the CircleCI pipeline trigger', () => {
   it('asks the GitHub App route with the project slug and the pipeline definition id', () => {
     const request = pipelineRunRequest({ projectSlug: DEFAULT_PROJECT_SLUG, definitionId: DEFAULT_DEFINITION_ID, branch: 'main' })
@@ -227,6 +215,8 @@ describe('the throttle flags', () => {
       },
     })
     assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--help'] }), { tag: 'help' })
+    const plain = parseArgs({ ...defaults, args: ['--once'] })
+    assert.strictEqual(plain.tag === 'options' ? plain.options.creditsPerRun : undefined, 137, 'pipeline #565 cost 137 credits (Insights)')
     assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--once', '--wat'] }), { tag: 'problem', problem: "unknown argument '--wat'" })
     assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--once', '--credits-left'] }), {
       tag: 'problem',

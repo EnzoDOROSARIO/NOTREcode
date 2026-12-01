@@ -39,17 +39,15 @@ const MAX_WAIT_HOURS = 3
 /** The Free plan's monthly allowance, unless `--credits-left` names what the owner's Plan → Plan Usage page holds left. */
 const FREE_CREDITS_PER_MONTH = 30_000
 
-/** CircleCI's Insights API reports no month-to-date balance; 8,342 credits were measured over 314 compute minutes. */
-const MEASURED_CREDITS = 8_342
-
-/** The day the owner's 8,342 credits started being spent: the two days that made a push a month's worth of runs. */
-export const MEASURED_SINCE = '2026-11-29T00:00:00Z'
-
 /**
- * One pipeline when the API cannot name the average: a code push is about 80 credits and a full run about 430 at 10
- * credits a minute (plans/work/ci-providers.md section 4), so 250 is the middle of what a triggered run costs.
+ * What one triggered run costs, from CircleCI's Insights API (`GET /insights/<slug>/workflows/ci`, `credits_used`):
+ * pipeline #565, the first API run in which every job started (`checks` ran to the end, the others stopped at their
+ * install steps), used 137 credits; #558 used 32 because every job died in the pre-step phase, so it prices no run.
+ * The old default divided the 8,342 credits since 2026-11-29 by every pipeline in that window, most of them pushes
+ * that skip every job after `changes` for about 22 credits, which priced a triggered run near 30 and let the budget
+ * allow a run every hour. Re-measure from the first green triggered run, which runs every test.
  */
-const FALLBACK_CREDITS_PER_RUN = 250
+const CREDITS_PER_FULL_RUN = 137
 
 /**
  * This repository is a CircleCI GitHub App project, so its API slug is `circleci/<org id>/<project id>`, never
@@ -62,7 +60,6 @@ export const DEFAULT_PROJECT_SLUG = 'circleci/Krc1vA6PXLHrCA4m8Gui4v/UG7LvPHxkjD
 export const DEFAULT_DEFINITION_ID = '0649b3cb-be6b-47a4-bbe3-316e9deb091c'
 
 const pipelineRunUrl = (projectSlug: string) => `https://circleci.com/api/v2/project/${projectSlug}/pipeline/run`
-const insightsUrl = (projectSlug: string) => `https://circleci.com/api/v2/insights/${projectSlug}/workflows/ci`
 
 const usage = `usage: node tooling/ci-circleci/throttle.ts --once [flags]
 
@@ -70,7 +67,7 @@ Starts at most one CircleCI pipeline for main, at most once an hour, after a bur
 
   --once                        decide, and start the pipeline when the rules say yes
   --credits-left <n>            credits this month's plan has left (default ${FREE_CREDITS_PER_MONTH}, the Free plan; read it on Plan → Plan Usage)
-  --credits-per-run <n>         credits one pipeline costs (default ${MEASURED_CREDITS} / the pipelines CircleCI's Insights API counts since ${MEASURED_SINCE}, else ${FALLBACK_CREDITS_PER_RUN})
+  --credits-per-run <n>         credits one pipeline costs (default ${CREDITS_PER_FULL_RUN}, what CircleCI's Insights API measured for pipeline #565)
   --min-interval-minutes <n>    the shortest gap between two runs (default ${MIN_INTERVAL_MINUTES})
   --debounce-minutes <n>        a tip younger than this waits for the landings after it (default ${DEBOUNCE_MINUTES})
   --max-wait-hours <n>          the longest a change waits for the next run (default ${MAX_WAIT_HOURS})
@@ -207,69 +204,13 @@ export const lastTriggeredOf = (state: ThrottleState) => {
 
 export const daysLeftInPeriod = (now: Date) => Math.max((Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - now.getTime()) / 86_400_000, 1 / 24)
 
-const InsightsRuns = Schema.Struct({ items: Schema.Array(Schema.Struct({ created_at: Schema.String })) })
-
-/**
- * 8,342 credits divided by the pipelines the Insights API counts since 2026-11-29: the brief's average, and the API's
- * window is capped at 90 days, so the start date is named rather than taken from the default. An answer that names fewer
- * than two runs, or more than the whole plan per run, is not about the runs the 8,342 credits bought: no answer.
- */
-export const creditsPerRunFrom = (input: { readonly runs: ReadonlyArray<{ readonly created_at: string }>; readonly since: Date }) => {
-  const since = input.since.getTime()
-  const counted = input.runs.filter(run => {
-    const at = Date.parse(run.created_at)
-    return Number.isFinite(at) && at >= since
-  }).length
-  if (counted < 2) return undefined
-  const credits = Math.round(MEASURED_CREDITS / counted)
-  if (credits < 1 || credits > 2_000) return undefined
-  return credits
-}
-
-const averageCreditsPerRun = (input: { readonly token: string; readonly now: Date; readonly projectSlug: string }) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const url = `${insightsUrl(input.projectSlug)}?start-date=${MEASURED_SINCE}&end-date=${input.now.toISOString()}&all-branches=true`
-    const response = yield* client.execute(HttpClientRequest.get(url).pipe(HttpClientRequest.bearerToken(input.token))).pipe(
-      Effect.mapError(
-        error =>
-          new ThrottleFailed({
-            message: `the CircleCI API could not be reached: ${error.message}`,
-            hint: 'Check this machine can reach https://circleci.com, or pass --credits-per-run <n> to skip the Insights read, then run it again.',
-          }),
-      ),
-    )
-    if (response.status >= 400) {
-      const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''))
-      return yield* new ThrottleFailed(
-        refusalOf({
-          summary: `CircleCI could not report what a run costs on ${input.projectSlug}`,
-          status: response.status,
-          body,
-          nextStep: 'Pass --credits-per-run <n> (Plan → Plan Usage prices one pipeline) to skip the Insights read, then run it again.',
-        }),
-      )
-    }
-    const runs = yield* HttpIncomingMessage.schemaBodyJson(InsightsRuns)(response).pipe(
-      Effect.mapError(
-        () =>
-          new ThrottleFailed({
-            message: `CircleCI's Insights API answered ${input.projectSlug} in a shape this tool cannot read`,
-            hint: 'Pass --credits-per-run <n> to skip the Insights read, then run it again.',
-          }),
-      ),
-    )
-    return creditsPerRunFrom({ runs: runs.items, since: new Date(MEASURED_SINCE) })
-  })
-
 interface Options {
   repo: string
   stateFile: string
   minIntervalMinutes: number
   debounceMinutes: number
   maxWaitHours: number
-  /** `null`: derive it from the insights API, falling back to `FALLBACK_CREDITS_PER_RUN`. */
-  creditsPerRun: number | null
+  creditsPerRun: number
   creditsLeft: number
   projectSlug: string
   definitionId: string
@@ -290,7 +231,7 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
     minIntervalMinutes: MIN_INTERVAL_MINUTES,
     debounceMinutes: DEBOUNCE_MINUTES,
     maxWaitHours: MAX_WAIT_HOURS,
-    creditsPerRun: null,
+    creditsPerRun: CREDITS_PER_FULL_RUN,
     creditsLeft: FREE_CREDITS_PER_MONTH,
     projectSlug: DEFAULT_PROJECT_SLUG,
     definitionId: DEFAULT_DEFINITION_ID,
@@ -511,7 +452,6 @@ const program = Effect.gen(function* () {
   const main = yield* readMain({ repo: options.repo })
   const state = yield* readState({ file: options.stateFile })
   const token = yield* Config.String('CIRCLECI_TOKEN').pipe(Config.withDefault(''))
-  const measured = options.creditsPerRun === null && token !== '' ? yield* averageCreditsPerRun({ token, now, projectSlug: options.projectSlug }) : undefined
   const decision = decide({
     now,
     mainSha: main.sha,
@@ -519,7 +459,7 @@ const program = Effect.gen(function* () {
     lastTriggered: lastTriggeredOf(state),
     creditsLeft: options.creditsLeft,
     daysLeftInPeriod: daysLeftInPeriod(now),
-    creditsPerRun: options.creditsPerRun ?? measured ?? FALLBACK_CREDITS_PER_RUN,
+    creditsPerRun: options.creditsPerRun,
     runsToday: runsTodayOf({ state, now }),
     policy: policyOf(options),
   })
