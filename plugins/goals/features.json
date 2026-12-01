@@ -4,7 +4,7 @@
     {
       "id": "continuation",
       "title": "A goal keeps the thread working, round after round",
-      "summary": "goals.create stores an objective and one trigger: whenever a turn of the thread ends, the trigger accounts it and posts the next `<goal_round>` prompt, then starts the next turn with the thread's agent and model. A person starts round 1 at once and a goal with `start: false` waits for a turn to end. goals.get and goals.list show the phase, rounds and history; `mao goals create|show|list` do the same from a terminal.",
+      "summary": "goals.create stores an objective and one trigger: whenever a turn of the thread ends, the trigger accounts it and posts the next `<goal_round>` prompt, then starts the next turn with the thread's agent and model. A person starts round 1 at once and a goal with `start: false` waits for a turn to end. goals.get and goals.list show the phase, rounds and history; `mao goals create|show|list` do the same from a terminal, and an empty Goals panel offers New goal: a thread from threads.list and an objective run goals.create.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["goals.create", "goals.get", "goals.list", "goals.continue"],
       "settings": ["goals.defaultMaxRounds", "goals.roundsPerHour"],
@@ -28,6 +28,16 @@
           "kind": "unit",
           "file": "plugins/goals/test/rules.test.ts",
           "test": "tells the agent the round, the objective and the tools"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/ui.effect.test.ts",
+          "test": "scene: an empty panel offers New goal, and a typed objective runs goals.create"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/ui.effect.test.ts",
+          "test": "scene: a refused goals.create keeps the objective and the picked thread, and says what to do next"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/goals-session.txt" },
         {

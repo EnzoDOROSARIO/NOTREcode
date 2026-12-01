@@ -176,22 +176,38 @@ describe('Goals on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(GoalsNoDeps, {})
       s.resolve(LoadGoals, loaded([]))
-        .expect(Locator.attr('data-action', 'new-goal')).toExist()
+        .expect(Locator.attr('data-action', 'new-goal'))
+        .toExist()
         .click(Locator.attr('data-action', 'new-goal'))
-        .expect(Locator.attr('data-command', 'goals.create')).toBeDisabled()
-        .resolve(LoadThreads, GoalsMessage.ThreadsLoaded({ threads: [{ id: 't1', title: 'Billing exporter' }, { id: 't2', title: 'Release notes' }] }))
+        .expect(Locator.attr('data-command', 'goals.create'))
+        .toBeDisabled()
+        .resolve(
+          LoadThreads,
+          GoalsMessage.ThreadsLoaded({
+            threads: [
+              { id: 't1', title: 'Billing exporter' },
+              { id: 't2', title: 'Release notes' },
+            ],
+          }),
+        )
         .change(Locator.attr('aria-label', 'Thread'), 't2')
         .type(Locator.attr('aria-label', 'Objective'), 'Ship the release notes')
         .click(Locator.attr('data-command', 'goals.create'))
         .expectExact(CreateGoal.make({ objective: 'Ship the release notes', threadId: 't2' }))
         .resolve(CreateGoal, GoalsMessage.CreateRefused({ message: refusal }))
-        .expect(Locator.attr('id', 'goals-form-error')).toHaveText(refusal)
-        .expect(Locator.attr('aria-label', 'Objective')).toHaveValue('Ship the release notes')
-        .expect(Locator.attr('aria-label', 'Thread')).toHaveValue('t2')
-        .expect(Locator.attr('data-command', 'goals.create')).toHaveText('Create goal')
+        .expect(Locator.attr('id', 'goals-form-error'))
+        .toHaveText(refusal)
+        .expect(Locator.attr('aria-label', 'Objective'))
+        .toHaveValue('Ship the release notes')
+        .expect(Locator.attr('aria-label', 'Thread'))
+        .toHaveValue('t2')
+        .expect(Locator.attr('data-command', 'goals.create'))
+        .toHaveText('Create goal')
         .click(Locator.attr('data-action', 'cancel-goal'))
-        .expect(Locator.attr('aria-label', 'Objective')).toBeAbsent()
-        .expect(Locator.attr('data-action', 'new-goal')).toExist()
+        .expect(Locator.attr('aria-label', 'Objective'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-action', 'new-goal'))
+        .toExist()
     }),
   )
 

@@ -5,15 +5,16 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
+import { threadsList } from '@maocode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
-import { Goal, GoalEvent, goalsGet, goalsList, goalsWatch } from '../contracts.ts'
+import { Goal, GoalEvent, goalsCreate, goalsGet, goalsList, goalsWatch } from '../contracts.ts'
 
 /**
  * The Goals panel (`plans/work/plugin-ui.md` §7, row `goals`): every goal this installation records, newest first, with
  * its phase and how far it got; Enter (or a click) opens one and reads its history with `goals.get`, and the open one
- * follows `goals.watch` while it is drawn. Read-only on purpose: complete, pause, resume and extend stay where they are
+ * follows `goals.watch` while it is drawn. It writes in one place only: an empty panel offers New goal, which picks a thread (`threads.list`) and runs `goals.create`. Complete, pause, resume and extend stay where they are
  * (`mao goals …`, the thread header's chip, the agent's tools), so a panel cannot stop a goal by accident.
  *
  * An Effect UI island (`effect-ui/island.ts`): it reads through the page's connection, and the shell gives it a palette
@@ -23,6 +24,12 @@ import { Goal, GoalEvent, goalsGet, goalsList, goalsWatch } from '../contracts.t
 /** The goals one read returns: `goals.list`'s own default window is what a panel can show without scrolling for a day. */
 const listLimit = 50
 
+/** The threads New goal offers: the most recently updated ones, which is where a person means to start a goal. */
+const threadWindow = 20
+
+/** One thread the form can start a goal on: its id for `goals.create`, its title for the person. */
+const ThreadChoice = Schema.Struct({ id: Schema.String, title: Schema.String })
+
 export const GoalsMessage = UiSchema.TaggedEnum({
   Loaded: { rows: Schema.Array(Goal) },
   Opened: { goal: Goal, events: Schema.Array(GoalEvent) },
@@ -30,6 +37,15 @@ export const GoalsMessage = UiSchema.TaggedEnum({
   Closed: {},
   Watched: { goal: Schema.NullOr(Goal) },
   Failed: { message: Schema.String },
+  ClickedNew: {},
+  ThreadsLoaded: { threads: Schema.Array(ThreadChoice) },
+  PickedThread: { id: Schema.String },
+  TypedObjective: { value: Schema.String },
+  ClickedCreate: {},
+  Created: { goal: Goal },
+  /** A threads read or a goals.create that failed: the whole sentence the form shows, with its next step. */
+  CreateRefused: { message: Schema.String },
+  Cancelled: {},
 })
 
 /** The goals `goals.list` returns, newest first. */
@@ -69,6 +85,45 @@ export class OpenGoal extends Command.Service<OpenGoal>()('goals-island/OpenGoal
                 ? GoalsMessage.Failed({ message: `no goal ${id} any more` })
                 : GoalsMessage.Opened({ goal: answer.goal, events: answer.events }),
             onFailure: error => GoalsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** The threads New goal offers, newest first (`threads.list`); the form starts on the first. */
+export class LoadThreads extends Command.Service<LoadThreads>()('goals-island/LoadThreads', {
+  args: {},
+  success: GoalsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(threadsList, { limit: threadWindow }).pipe(
+          Effect.match({
+            onSuccess: page => GoalsMessage.ThreadsLoaded({ threads: page.threads.map(thread => ({ id: thread.id, title: thread.title })) }),
+            onFailure: error => GoalsMessage.CreateRefused({ message: `Could not read the threads: ${describeError(error)}` }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `goals.create` on the picked thread: a person creating it starts the first round at once. */
+export class CreateGoal extends Command.Service<CreateGoal>()('goals-island/CreateGoal', {
+  args: { objective: Schema.String, threadId: Schema.String },
+  success: GoalsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ objective, threadId }: { readonly objective: string; readonly threadId: string }) =>
+        client.invoke(goalsCreate, { threadId, objective }).pipe(
+          Effect.match({
+            onSuccess: goal => GoalsMessage.Created({ goal }),
+            onFailure: error => GoalsMessage.CreateRefused({ message: `Could not create the goal: ${describeError(error)}` }),
           }),
         )
     }),
@@ -115,6 +170,22 @@ const styles = {
   evidence: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
   history: css.class({ margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 0.5, listStyle: 'none' }),
   event: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  empty: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }),
+  form: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    minWidth: 0,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+  }),
+  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'sm', color: 'fg-muted' }),
+  cli: css.class({ fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
 }
 
 const GoalsModel = Schema.Struct({
@@ -124,6 +195,18 @@ const GoalsModel = Schema.Struct({
   /** The open goal and its recent history, as `goals.get` answered; null while nothing is open. */
   detail: Schema.NullOr(Schema.Struct({ goal: Goal, events: Schema.Array(GoalEvent) })),
   error: Schema.String,
+  /** Whether the New goal form is open: the empty state's one action. */
+  composing: Schema.Boolean,
+  /** The threads the form offers, as `threads.list` answered; empty until it has. */
+  threads: Schema.Array(ThreadChoice),
+  threadsLoaded: Schema.Boolean,
+  /** The thread the goal starts on: the newest one until a person picks another; `''` while there is none. */
+  threadId: Schema.String,
+  objective: Schema.String,
+  /** Whether `goals.create` is in flight: Create goal waits, so one press makes one goal. */
+  busy: Schema.Boolean,
+  /** Why the threads read or `goals.create` failed, with the next step; `''` when nothing did. */
+  formError: Schema.String,
 })
 
 type GoalsModel = typeof GoalsModel.Type
@@ -195,8 +278,96 @@ const rowView = GoalsDef.fragment((h, model: GoalsModel, goal: Goal) =>
     ),
 )
 
+/** New goal: a thread and an objective, and the one action that runs `goals.create` with them. */
+const goalForm = GoalsDef.fragment((h, model: GoalsModel) =>
+  h.div
+    .attr('data-goal-form', '')
+    .class(styles.form)
+    .children(
+      h.label.class(styles.field).children(
+        'Thread',
+        h.select
+          .attr('id', 'goal-thread')
+          .attr('aria-label', 'Thread')
+          .disabled(!model.threadsLoaded || model.threads.length === 0)
+          .value(model.threadId)
+          .on('change', ({ value }) => GoalsMessage.PickedThread({ id: value }))
+          .children(
+            ...(model.threadsLoaded
+              ? model.threads.map(thread => h.option.attr('value', thread.id).children(thread.title === '' ? thread.id : thread.title))
+              : [h.option.attr('value', '').children('Loading threads…')]),
+          ),
+      ),
+      model.threadsLoaded && model.threads.length === 0
+        ? h.p.attr('id', 'goals-no-thread').class(settingsNote).children('No thread to start a goal on yet. Start a thread, then press New goal again.')
+        : [],
+      h.label.class(styles.field).children(
+        'Objective',
+        h.textarea
+          .attr('id', 'goal-objective')
+          .attr('aria-label', 'Objective')
+          .attr('rows', '3')
+          .attr('maxlength', '4000')
+          .value(model.objective)
+          .on('input', ({ value }) => GoalsMessage.TypedObjective({ value })),
+      ),
+      model.formError === '' ? [] : h.p.attr('id', 'goals-form-error').attr('role', 'alert').class(inlineError).children(model.formError),
+      h.div.class(styles.actions).children(
+        // Native buttons: their disabled state follows the form, and a press always reaches the island.
+        h.button
+          .attr('type', 'button')
+          .attr('data-command', goalsCreate.id)
+          .class(buttonClasses.primarySm)
+          .disabled(model.busy || model.objective.trim() === '' || model.threadId === '')
+          .on('click', () => GoalsMessage.ClickedCreate())
+          .children(model.busy ? 'Creating…' : 'Create goal'),
+        h.button
+          .attr('type', 'button')
+          .attr('data-action', 'cancel-goal')
+          .class(buttonClasses.secondarySm)
+          .disabled(model.busy)
+          .on('click', () => GoalsMessage.Cancelled())
+          .children('Cancel'),
+      ),
+    ),
+)
+
+/** No goal recorded: one sentence, the action that starts one, and the same thing as a command for a terminal. */
+const emptyView = GoalsDef.fragment((h, model: GoalsModel) =>
+  h.div
+    .attr('id', 'goals-empty')
+    .class(styles.empty)
+    .children(
+      h.p.class(settingsNote).children('No goal yet.'),
+      model.composing
+        ? goalForm(h, model)
+        : h.div.class(styles.actions).children(
+            h.button
+              .attr('type', 'button')
+              .attr('data-action', 'new-goal')
+              .class(buttonClasses.primarySm)
+              .on('click', () => GoalsMessage.ClickedNew())
+              .children('New goal'),
+          ),
+      h.p.class(settingsNote).children(h.code.class(styles.cli).children('mao goals create <thread> --objective "…"')),
+    ),
+)
+
 export const GoalsNoDeps = GoalsDef.make({
-  init: $ => $.set({ rows: [], openId: '', detail: null, error: '' }).run(LoadGoals.make()),
+  init: $ =>
+    $.set({
+      rows: [],
+      openId: '',
+      detail: null,
+      error: '',
+      composing: false,
+      threads: [],
+      threadsLoaded: false,
+      threadId: '',
+      objective: '',
+      busy: false,
+      formError: '',
+    }).run(LoadGoals.make()),
   update: {
     Loaded: ($, { rows }) => $.evolve({ rows, error: '' }),
     Opened: ($, { goal, events }) => $.evolve({ openId: goal.id, detail: { goal, events }, error: '' }),
@@ -211,6 +382,25 @@ export const GoalsNoDeps = GoalsDef.make({
     },
     // A read that failed leaves no open goal behind: the alert says why, and reopening reads it again.
     Failed: ($, { message }) => $.evolve({ openId: '', detail: null, error: message }),
+    ClickedNew: $ => $.evolve({ composing: true, threads: [], threadsLoaded: false, threadId: '', formError: '' }).run(LoadThreads.make()),
+    // The newest thread is the default; a pick a person already made survives a later answer that still holds it.
+    ThreadsLoaded: ($, { threads }) =>
+      $.evolve({
+        threads,
+        threadsLoaded: true,
+        threadId: threads.some(thread => thread.id === $.model.threadId) ? $.model.threadId : (threads[0]?.id ?? ''),
+      }),
+    PickedThread: ($, { id }) => $.evolve({ threadId: id }),
+    TypedObjective: ($, { value }) => $.evolve({ objective: value }),
+    ClickedCreate: $ =>
+      $.model.busy || $.model.objective.trim() === '' || $.model.threadId === ''
+        ? $
+        : $.evolve({ busy: true, formError: '' }).run(CreateGoal.make({ objective: $.model.objective.trim(), threadId: $.model.threadId })),
+    // The goal it started is the list's newest row: no second read, and the empty state goes with the form.
+    Created: ($, { goal }) => $.evolve({ rows: [goal, ...$.model.rows], composing: false, objective: '', busy: false, formError: '' }),
+    // A refusal keeps the thread and the objective, so the person fixes what the sentence names and presses again.
+    CreateRefused: ($, { message }) => $.evolve({ busy: false, formError: message }),
+    Cancelled: $ => $.evolve({ composing: false, objective: '', busy: false, formError: '' }),
   },
   subscriptions: ({ model }) => [
     // The open goal follows `goals.watch` of its own thread: rounds, a pause, a block and the evidence arrive live.
@@ -226,16 +416,14 @@ export const GoalsNoDeps = GoalsDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'goals-panel')
-      .class(settingsPanel)
+      .attr('aria-busy', String(model.busy))
+      .class(classes(settingsPanel, phoneTargets))
       .children(
         model.error === '' ? h.p.attr('id', 'goals-error') : h.p.attr('id', 'goals-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.rows.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
             model.error === ''
-            ? h.p
-                .attr('id', 'goals-empty')
-                .class(settingsNote)
-                .children('No goal yet: `mao goals create --objective "…"` starts one, or ask the agent for a long-running objective.')
+            ? emptyView(h, model)
             : []
           : h.ul
               .attr('id', 'goals-list')
@@ -249,6 +437,6 @@ export const GoalsNoDeps = GoalsDef.make({
 export const GoalsEvents = IslandEvents
 
 /** Goals on Effect UI: its two reads go through the page's connection. */
-export const Goals = GoalsNoDeps.pipe(Component.provide([LoadGoals.layer, OpenGoal.layer]))
+export const Goals = GoalsNoDeps.pipe(Component.provide([LoadGoals.layer, OpenGoal.layer, LoadThreads.layer, CreateGoal.layer]))
 
 export default { component: Goals, events: GoalsEvents } satisfies IslandModule
