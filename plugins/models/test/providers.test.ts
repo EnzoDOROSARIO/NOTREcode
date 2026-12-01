@@ -10,7 +10,7 @@ const account = (provider: string, id: string) => ({ id, provider, apiKey: 'secr
 
 describe('model providers from settings', () => {
   it('knows the first-party providers, opencode-go included', () => {
-    expect([...knownProviderIds].sort()).toEqual(['anthropic', 'deepseek', 'openai', 'opencode-go', 'openrouter'])
+    expect([...knownProviderIds].sort()).toEqual(['anthropic', 'deepseek', 'mistral', 'openai', 'opencode-go', 'openrouter'])
   })
 
   it('serves a custom provider once even when several accounts name it', () => {

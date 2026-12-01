@@ -288,7 +288,7 @@ export class ModelCatalog {
    * The providers this package ships a plugin for, and the only ones whose models.dev entries the bundled snapshot
    * keeps: any other provider's models reach `models.list` through its own catalog, or not at all.
    */
-  static readonly knownProviderIds: ReadonlySet<string> = new Set(['anthropic', 'openai', 'deepseek', 'openrouter', 'opencode-go'])
+  static readonly knownProviderIds: ReadonlySet<string> = new Set(['anthropic', 'openai', 'deepseek', 'openrouter', 'opencode-go', 'mistral'])
   /**
    * Where `models.catalog.refresh` reads by default: models.dev publishes its catalog as one MIT-licensed document.
    * Refreshing the bundled rows is the same URL: `node --run models:snapshot` rewrites `catalog-snapshot.ts` from it

@@ -6,6 +6,7 @@ import { ModelCatalog } from './catalog.ts'
 import { ModelsConfig } from './config.ts'
 import type { ModelsSettings } from './settings.ts'
 import { deepseekProvider } from './deepseek.ts'
+import { mistralProvider } from './mistral.ts'
 import { modelsPlugin } from './models-plugin.ts'
 import { opencodeGoProvider } from './opencode-go.ts'
 import { openAiCompatibleProvider } from './openai-compatible.ts'
@@ -41,6 +42,7 @@ export const modelProviderPlugins = (settings: ModelsSettings, fetchClient: Laye
     anthropicProvider(),
     openAiProvider(),
     deepseekProvider(),
+    mistralProvider(),
     openRouterProvider(),
     opencodeGoProvider(),
     ...[...custom].map(([id, account]) => openAiCompatibleProvider({ id, baseUrl: account.baseUrl, catalog: [...account.models].map(name => ({ name })) })),
