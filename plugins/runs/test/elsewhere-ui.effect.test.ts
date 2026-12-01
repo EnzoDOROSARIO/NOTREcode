@@ -32,6 +32,7 @@ const row = (id: string, over: Partial<ElsewhereRow> = {}): ElsewhereRow => ({
   thread: null,
   runs: 0,
   hint: null,
+  cached: false,
   ...over,
 })
 
@@ -297,6 +298,61 @@ describe('Running elsewhere on Effect UI', () => {
     }),
   )
 
+  it.effect('a cached row stays cached after a live check', () =>
+    Effect.gen(function* () {
+      // What one Check now answers: a share the check asked and found idle, a team row no check ever asks (only the team
+      // feed lists it), and a peer that did not answer. The share is the check's own word; the team row is still the
+      // cache's, so the panel must not draw its `running` as if a check had reported it. The peer's hint stays its own.
+      const answer = answerOf({
+        servers: null,
+        machines: null,
+        workers: null,
+        shared: [{ owner: 'peer-a', threadId: 't1', title: 'ship the release', state: 'running', updatedAt: 1 }],
+        team: [{ owner: 'peer-b', threadId: 't2', title: 'triage the inbox', state: 'running', updatedAt: 2 }],
+        runs: [],
+        probes: { 'shared:peer-a:t1': { state: 'idle' } },
+        unreachable: [{ name: 'mac-mini', reason: 'did not answer in 2 s' }],
+      })
+      assert.deepStrictEqual(
+        answer.rows.map(row => [row.id, row.cached]),
+        [
+          ['unreachable:mac-mini', false],
+          ['shared:peer-a:t1', false],
+          ['team:peer-b:t2', true],
+        ],
+        'only the row the check never answered stays cached',
+      )
+      const s = yield* scene(answer.rows, answer.probed)
+      s.expect(Locator.attr('data-elsewhere', 'team:peer-b:t2'))
+        .toHaveText(/running[^]*cached/u)
+        .expect(Locator.attr('data-elsewhere', 'shared:peer-a:t1'))
+        .toHaveText(/idle/u)
+        .expect(Locator.attr('data-elsewhere-hint', 'shared:peer-a:t1'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-elsewhere-hint', 'unreachable:mac-mini'))
+        .toHaveText(/did not answer in 2 s/u)
+      assert.isFalse(/cached/u.test(s.get(Locator.attr('data-elsewhere', 'shared:peer-a:t1')).text ?? ''), 'a row the check answered claims no cache')
+    }),
+  )
+
+  it.effect('a live row for the exact resource, and a cached read, are told apart', () =>
+    Effect.sync(() => {
+      const team = { owner: 'peer-b', threadId: 't2', title: 'triage the inbox', state: 'running' as const, updatedAt: 2 }
+      // A live row naming the exact thread the team feed cached: the panel folds it into that row, so it is an answer.
+      const answered = answerOf({ servers: null, machines: null, workers: null, shared: null, team: [team], runs: [team], unreachable: [] })
+      assert.strictEqual(answered.rows.find(row => row.id === 'team:peer-b:t2')?.cached, false)
+      // No check at all: `runs` is null, so both cached sources are the cache this installation keeps.
+      const local = answerOf({ servers: null, machines: null, workers: null, shared: [team], team: [team], runs: null, unreachable: [] })
+      assert.deepStrictEqual(
+        local.rows.map(row => [row.id, row.cached]),
+        [
+          ['shared:peer-b:t2', true],
+          ['team:peer-b:t2', true],
+        ],
+      )
+    }),
+  )
+
   it.effect('scene: two panels keep their own filter, so one narrows without the other moving', () =>
     Effect.gen(function* () {
       const rows = [row('server:linux', { title: 'linux' }), row('peer:mac-mini', { title: 'mac-mini', kind: 'peer' })]
@@ -345,6 +401,21 @@ describe('Running elsewhere on Effect UI', () => {
       kept
         .click(Locator.attr('data-elsewhere-probe'))
         .resolve(LoadElsewhere, ElsewhereMessage.Failed({ message: 'the connection dropped; retry when the dot turns green' }))
+      // The provenance this panel keeps: a share the check answered is live, a team row no check asks stays cached, and
+      // the peer that failed keeps its hint on its own row.
+      const provenance = yield* scene(
+        answerOf({
+          servers: null,
+          machines: null,
+          workers: null,
+          shared: [{ owner: 'peer-a', threadId: 't1', title: 'ship the release', state: 'running', updatedAt: 1 }],
+          team: [{ owner: 'peer-b', threadId: 't2', title: 'triage the inbox', state: 'running', updatedAt: 2 }],
+          runs: [],
+          probes: { 'shared:peer-a:t1': { state: 'idle' } },
+          unreachable: [{ name: 'mac-mini', reason: 'did not answer in 2 s' }],
+        }).rows,
+        true,
+      )
       yield* record(
         [
           'loading (the mount read is out: no claim at all)',
@@ -355,6 +426,9 @@ describe('Running elsewhere on Effect UI', () => {
           '',
           'local-only answer (the default read, no network)',
           drawn(local),
+          '',
+          'a live check: the share answered, the team row still cached, one timeout',
+          drawn(provenance),
           '',
           'cached answer with no rows',
           drawn(cachedEmpty),

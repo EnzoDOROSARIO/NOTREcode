@@ -61,6 +61,43 @@ local-only answer (the default read, no network)
     <button data-elsewhere-probe>
       Check now
 
+a live check: the share answered, the team row still cached, one timeout
+<section data-elsewhere-panel>
+  <p data-elsewhere-error>
+  <label>
+    Filter places
+    <input data-elsewhere-filter>
+  <ul data-elsewhere-list>
+    <li data-elsewhere=unreachable:mac-mini>
+      <div>
+        <span>
+          machine mac-mini
+        <span>
+          unreachable
+      <p data-elsewhere-hint=unreachable:mac-mini>
+        did not answer in 2 s
+    <li data-elsewhere=shared:peer-a:t1>
+      <div>
+        <span>
+          thread ship the release
+        <span>
+          idle
+      <div>
+        <button data-elsewhere-open=shared:peer-a:t1>
+          Open thread
+    <li data-elsewhere=team:peer-b:t2>
+      <div>
+        <span>
+          team triage the inbox
+        <span>
+          running · 1 run · cached
+      <div>
+        <button data-elsewhere-open=team:peer-b:t2>
+          Open thread
+  <div>
+    <button data-elsewhere-probe>
+      Check now
+
 cached answer with no rows
 <section data-elsewhere-panel>
   <p data-elsewhere-error>

@@ -12,9 +12,10 @@ import { writeScreenshotReported } from './screenshot-write.ts'
  * VISION 7.18 keeps "nothing runs here" meaning exactly here: an answer that covered this installation alone says so,
  * and the one check that asks the peers is a person's click, never a timer. This proof is that shape on the served UI —
  * the first read is the local query (`runs: null`, so no peer was asked), its empty state asks for the check instead of
- * claiming an idle fleet, and one click dispatches `{ probe: true }` on the wire. The served operation answers `runs:
- * null` even then (the peer probe is not wired), so the panel says the live check was unavailable on this connection
- * rather than reading that silence as "not asked" or as "nothing runs everywhere".
+ * claiming an idle fleet, and one click dispatches `{ probe: true }` on the wire. This server is the owner's own
+ * installation, so its check does run: the answer carries `runs` (empty here, as it holds no share to ask), the "not
+ * asked" notice goes as soon as a check has answered, and the panel reports what the check found instead of reading its
+ * own silence as an idle fleet.
  *
  * `MAOCODE_SCREENSHOTS=1` writes `plugins/runs/artifacts/elsewhere-{desktop,phone}.png`.
  */
@@ -259,7 +260,6 @@ describe('web: the Elsewhere panel on `mao serve`', () => {
 
             // One click is the one probe, and it says so on the wire.
             yield* Effect.promise(() => page.locator('[data-elsewhere-probe]').click())
-            yield* shown(page, '[data-elsewhere-notice]')
             yield* Effect.promise(() =>
               page.waitForFunction(() => document.querySelector('[data-elsewhere-panel]')?.getAttribute('aria-busy') === 'false', { timeout: 30_000 }),
             )
@@ -268,14 +268,24 @@ describe('web: the Elsewhere panel on `mao serve`', () => {
               true,
               'one click dispatched { probe: true }',
             )
-            // This server answers `runs: null` even after the check: the panel says the live check was unavailable here
-            // rather than "not asked" (which is the mount read) or an idle fleet.
-            assert.match(
-              yield* textOf(page, '[data-elsewhere-notice]'),
-              /Live check unavailable on this connection/u,
-              'a check that answered no live runs says so in its own words',
+            // The check ran here — this server is the owner's own installation — so the panel draws its answer: the
+            // "not asked" notice is gone, nothing claims the check was unavailable, and the empty line names what the
+            // places checked reported instead of an idle fleet.
+            assert.strictEqual(yield* count(page, '[data-elsewhere-notice]'), 0, 'a check that answered leaves no "not asked" notice')
+            assert.strictEqual(
+              yield* count(page, 'text=Live check unavailable on this connection'),
+              0,
+              'the check ran on this connection, so nothing says it was unavailable',
             )
-            assert.match(yield* textOf(page, '[data-elsewhere-empty]'), /No places known here/u, 'the places it knows are unchanged')
+            assert.match(
+              yield* textOf(page, '[data-elsewhere-empty]'),
+              /No active work reported by the places checked/u,
+              'a check that found no active run says what it found',
+            )
+            assert.strictEqual(yield* count(page, 'text=Nothing runs elsewhere'), 0, 'no universal-idle claim after the check either')
+            // Nothing on this answer comes from the team or share cache, so no row claims a cached state: the mark only
+            // ever follows a row this installation holds from a cache, never a live read of its own inventory.
+            assert.strictEqual(yield* count(page, 'text=/cached/'), 0, 'a live answer marks no row cached')
 
             yield* Effect.promise(() => page.close())
           }

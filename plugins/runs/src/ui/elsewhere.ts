@@ -8,7 +8,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { type DescribedError, explainError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
-import { ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
+import { type ElsewherePlace, ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
 
 /**
  * The "Running elsewhere" panel (batch T, §2.1 of the team plan): what runs on the servers I reach, the machines I
@@ -46,6 +46,11 @@ export const ElsewhereRow = Schema.Struct({
   runs: Schema.Number,
   /** The one next step when the row is not reachable, or what the row leaves out. */
   hint: Schema.NullOr(Schema.String),
+  /**
+   * `true` when the row's state is only the cache this installation keeps: a shared or team row that no check answered.
+   * A live check that refused or timed out still answered about the place, so its row shows that answer instead.
+   */
+  cached: Schema.Boolean,
 })
 export type ElsewhereRow = typeof ElsewhereRow.Type
 
@@ -86,6 +91,23 @@ export class LoadElsewhere extends Command.Service<LoadElsewhere>()('runs-island
   )
 }
 
+/** The source a place came from, read off the report's own id: `shared`, `team`, `run`, `server`, `worker`, … */
+const sourceOf = (place: ElsewherePlace): string => place.id.slice(0, place.id.indexOf(':'))
+
+/**
+ * Whether a row's state is only this installation's cache: a shared or team row whose own place id no check answered,
+ * and whose exact resource no live row named. A check that refused, timed out or stopped early still answered about
+ * the place it names, so that row draws the check's answer rather than the cache's — and a team row, which no check
+ * asks, stays cached until a live row names the very thread the feed listed.
+ */
+const fromCache = (place: ElsewherePlace, report: ElsewhereReport): boolean => {
+  const source = sourceOf(place)
+  if (source !== 'shared' && source !== 'team') return false
+  if (report.probes?.[place.id] !== undefined) return false
+  // `elsewherePlaces` folds a live row into the cached row that already names its thread, so that row was answered.
+  return !(report.runs ?? []).some(row => row.owner === place.detail && row.threadId === place.thread)
+}
+
 export const answerOf = (report: ElsewhereReport): ElsewhereAnswer => ({
   rows: elsewherePlaces(report).map(place => ({
     id: place.id,
@@ -95,6 +117,7 @@ export const answerOf = (report: ElsewhereReport): ElsewhereAnswer => ({
     thread: place.thread,
     runs: place.runs,
     hint: place.hint,
+    cached: fromCache(place, report),
   })),
   probed: elsewhereProbed(report),
 })
@@ -150,8 +173,12 @@ const ElsewhereDef = Html.component({ name: 'Elsewhere', model: ElsewhereModel, 
 /** “server linux”, “peer mac-mini”: where the row is, then what a person calls it. */
 const heading = (row: ElsewhereRow): string => (row.title.toLowerCase().startsWith(`${row.kind.toLowerCase()} `) ? row.title : `${row.kind} ${row.title}`)
 
-/** What the row says under its title: its state, then how many runs the answer counts there. */
-const facts = (row: ElsewhereRow): string => (row.runs === 0 ? row.state : `${row.state} · ${row.runs} ${row.runs === 1 ? 'run' : 'runs'}`)
+/**
+ * What the row says under its title: its state, then how many runs the answer counts there — and `cached` when that
+ * state is the cache this installation keeps rather than a check's answer, so a cached team row is never read as live.
+ */
+const facts = (row: ElsewhereRow): string =>
+  `${row.runs === 0 ? row.state : `${row.state} · ${row.runs} ${row.runs === 1 ? 'run' : 'runs'}`}${row.cached ? ' · cached' : ''}`
 
 /** What the answer covered, or nothing while none arrived: a local read says so, and a check that reached no peer says that. */
 const notice = (model: ElsewhereModel): string => {
