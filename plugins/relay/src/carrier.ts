@@ -1,5 +1,5 @@
 import type { KeyIdentity } from '@maocode/federation/identity'
-import { Context, Data, Effect, Ref, Schema, type Scope } from 'effect'
+import { Context, Effect, Ref, Schema, type Scope } from 'effect'
 
 /**
  * How the records of one end-to-end channel travel between a device and the installation, reported to both sides. The
@@ -27,14 +27,27 @@ export const describeCarrierPath = (path: CarrierPath): string => {
   }
 }
 
+/** Each carrier failure has one recovery path; a construction site may name a more precise one. */
+const hint = (text: string) => Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(text)))
+
 /** The carrier ended: no more records, and the code its peer or transport closed it with. */
-export class CarrierClosed extends Data.TaggedError('CarrierClosed')<{ readonly code: number; readonly reason: string }> {}
+export class CarrierClosed extends Schema.TaggedError<CarrierClosed>()('CarrierClosed', {
+  code: Schema.Number,
+  reason: Schema.String,
+  hint: hint('Reconnect: the path ladder dials the next carrier, and the relay serves every device meanwhile.'),
+}) {}
 
 /** The carrier delivered something that is not a record of the end-to-end channel. */
-export class CarrierMalformed extends Data.TaggedError('CarrierMalformed')<{ readonly message: string }> {}
+export class CarrierMalformed extends Schema.TaggedError<CarrierMalformed>()('CarrierMalformed', {
+  message: Schema.String,
+  hint: hint('Reconnect on the next call: if it keeps happening, run the same maocode version on the device and the installation.'),
+}) {}
 
 /** A record the carrier could not hand to its peer. */
-export class CarrierWriteFailed extends Data.TaggedError('CarrierWriteFailed')<{ readonly message: string }> {}
+export class CarrierWriteFailed extends Schema.TaggedError<CarrierWriteFailed>()('CarrierWriteFailed', {
+  message: Schema.String,
+  hint: hint('Retry the call; `mao relay status` shows the path in use, and the ladder falls back to the relay on the next connection.'),
+}) {}
 
 /**
  * One open carrier: opaque records to and from one peer, plus the path both sides show. The end-to-end channel
@@ -64,18 +77,18 @@ export const DirectReach = Schema.Struct({
 export type DirectReach = typeof DirectReach.Type
 
 /** This platform has no such carrier (no iroh prebuild on Intel Macs): the race skips it and the relay path still works. */
-export class CarrierUnavailable extends Data.TaggedError('CarrierUnavailable')<{
-  readonly kind: DirectReach['kind']
-  readonly message: string
-  readonly hint: string
-}> {}
+export class CarrierUnavailable extends Schema.TaggedError<CarrierUnavailable>()('CarrierUnavailable', {
+  kind: Schema.Literals(['lan', 'iroh']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 /** A direct carrier could not bind, dial or accept. The race reads it as a lost candidate; alone it carries its next step. */
-export class CarrierDialFailed extends Data.TaggedError('CarrierDialFailed')<{
-  readonly kind: DirectReach['kind']
-  readonly message: string
-  readonly hint: string
-}> {}
+export class CarrierDialFailed extends Schema.TaggedError<CarrierDialFailed>()('CarrierDialFailed', {
+  kind: Schema.Literals(['lan', 'iroh']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 /** One open direct listener: what to put in an offer, and the next peer that connected through it. */
 interface DirectListening {

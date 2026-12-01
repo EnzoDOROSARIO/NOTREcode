@@ -1,4 +1,4 @@
-import { Data, Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { sha256Hex } from '@maocode/transport/sha256'
 import { Codec, ReplayMalformed } from './codec.ts'
 import { type ReplayFooter, ReplayLine, type ReplayManifest, type ReplayRecord } from './records.ts'
@@ -25,12 +25,21 @@ export interface ReplayLimits {
   readonly maxSessionMillis: number
 }
 
-export class ReplayLimitExceeded extends Data.TaggedError('ReplayLimitExceeded')<{
-  readonly limit: 'bytes' | 'records' | 'recordBytes' | 'duration'
-  readonly detail: string
-}> {}
+/** A capture's refusal crosses to the surface that shows it; a construction site may name a more precise next step. */
+const hint = (text: string) => Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(text)))
 
-export class ReplayWriteFailed extends Data.TaggedError('ReplayWriteFailed')<{ readonly message: string }> {}
+/** A ceiling the capture stopped at, naming the record that would have crossed it. */
+export class ReplayLimitExceeded extends Schema.TaggedError<ReplayLimitExceeded>()('ReplayLimitExceeded', {
+  limit: Schema.Literals(['bytes', 'records', 'recordBytes', 'duration']),
+  detail: Schema.String,
+  hint: hint('Start a second recording, or raise the ceiling in `replay.*` that this one names.'),
+}) {}
+
+/** The manifest could not be encoded: a capture policy holds a value an archive cannot carry. */
+export class ReplayWriteFailed extends Schema.TaggedError<ReplayWriteFailed>()('ReplayWriteFailed', {
+  message: Schema.String,
+  hint: hint('Check the capture policy the error names holds only JSON values, then start the recording again.'),
+}) {}
 
 /** A whole capture, as a reader sees it: the manifest, the records in order, what was lost, and the footer. */
 interface ReplayStream {
@@ -82,7 +91,11 @@ const finishStreamOf = (options: {
     if (duration > limits.maxSessionMillis)
       return {
         kind: 'refused',
-        error: new ReplayLimitExceeded({ limit: 'duration', detail: `the session ran ${duration} ms, over ${limits.maxSessionMillis}` }),
+        error: new ReplayLimitExceeded({
+          limit: 'duration',
+          detail: `the session ran ${duration} ms, over ${limits.maxSessionMillis}`,
+          hint: `Start a new recording: a capture lasts ${limits.maxSessionMillis} ms, and the next one replays from its own manifest.`,
+        }),
       }
     const body = Codec.encodeArchive([options.manifest, ...options.records])
     const digest = yield* sha256Hex(body, globalThis.crypto?.subtle)
@@ -123,6 +136,7 @@ export const startCapture = (definition: CaptureDefinition, limits: ReplayLimits
       catch: cause =>
         new ReplayWriteFailed({
           message: `the manifest could not be encoded (${String(cause)}): its capture policy holds a value that is not JSON`,
+          hint: 'Fix the projector allowlist the recording was started with: every value it holds must be JSON, then start the recording again.',
         }),
     })
     const state: CaptureState = { records: [], bytes: manifestBytes, gaps: [...(definition.gaps ?? [])] }
@@ -132,16 +146,22 @@ export const startCapture = (definition: CaptureDefinition, limits: ReplayLimits
         Effect.gen(function* () {
           const bytes = lineBytes(record)
           if (bytes > limits.maxRecordBytes)
-            return yield* new ReplayLimitExceeded({ limit: 'recordBytes', detail: `record ${record.seq} is ${bytes} bytes, over ${limits.maxRecordBytes}` })
+            return yield* new ReplayLimitExceeded({
+              limit: 'recordBytes',
+              detail: `record ${record.seq} is ${bytes} bytes, over ${limits.maxRecordBytes}`,
+              hint: `Send the large value outside the captured call, or raise \`replay.maxRecordBytes\` above ${limits.maxRecordBytes}.`,
+            })
           if (state.records.length >= limits.maxRecords)
             return yield* new ReplayLimitExceeded({
               limit: 'records',
               detail: `record ${record.seq} would be ${state.records.length + 1}, over ${limits.maxRecords}`,
+              hint: `Start a second recording, or raise \`replay.maxRecords\` above ${limits.maxRecords}.`,
             })
           if (state.bytes + bytes > limits.maxBytes)
             return yield* new ReplayLimitExceeded({
               limit: 'bytes',
               detail: `record ${record.seq} would end at ${state.bytes + bytes} bytes, over ${limits.maxBytes}`,
+              hint: `Start a second recording, or raise \`replay.maxBytes\` above ${limits.maxBytes}.`,
             })
           state.records = [...state.records, record]
           state.bytes += bytes

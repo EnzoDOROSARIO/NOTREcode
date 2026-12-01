@@ -1,5 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
-import { Context, Data, Effect, type Option, Ref, Schema, type Scope } from 'effect'
+import { Context, Effect, type Option, Ref, Schema, type Scope } from 'effect'
 import type { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { CarrierClosed, CarrierMalformed, CarrierPath, CarrierWriteFailed } from './carrier.ts'
 
@@ -73,17 +73,17 @@ export type RelayOptions = typeof RelayOptions.Type
 export const portalRecordBytes = 16 * 1024
 
 /** Refused before a portal channel is acknowledged: closed, expired or a viewer without read access to the thread. */
-export class PortalChannelRefused extends Data.TaggedError('PortalChannelRefused')<{
-  readonly reason: string
-  readonly hint: string
-}> {}
+export class PortalChannelRefused extends Schema.TaggedError<PortalChannelRefused>()('PortalChannelRefused', {
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
 
 /** A record over `portalRecordBytes`; it would break the iroh carrier, so the channel ends instead of sending it. */
-export class PortalRecordTooLarge extends Data.TaggedError('PortalRecordTooLarge')<{
-  readonly bytes: number
-  readonly max: number
-  readonly hint: string
-}> {}
+export class PortalRecordTooLarge extends Schema.TaggedError<PortalRecordTooLarge>()('PortalRecordTooLarge', {
+  bytes: Schema.Number,
+  max: Schema.Number,
+  hint: Schema.String,
+}) {}
 
 /**
  * One portal channel's raw records, as the relay carries them. The portals plugin (`@maocode/portals`) speaks its binary

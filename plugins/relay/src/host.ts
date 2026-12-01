@@ -3,7 +3,7 @@ import { KeyIdentities } from '@maocode/federation/identity'
 import { Kernel, type KernelShape } from '@maocode/kernel'
 import { ServerConnections } from '@maocode/server-clients/contracts'
 import { Authenticate, serveSocket, Unauthenticated } from '@maocode/transport'
-import { Cause, Clock, Data, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { Digest, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
@@ -78,7 +78,11 @@ export interface RelayHostOptions {
   readonly portalPacer?: RelayPacer | undefined
 }
 
-class LinkDropped extends Data.TaggedError('LinkDropped')<{ readonly message: string }> {}
+/** The relay socket answered something other than the handshake the installation sent; `attempt` retries it. */
+class LinkDropped extends Schema.TaggedError<LinkDropped>()('LinkDropped', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 /**
  * The installation's side of the relay, for as long as the returned effect runs: one outbound WebSocket to the relay,
@@ -118,11 +122,19 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
       const frames = pull.pipe(Effect.map(texts => texts.flatMap(text => Option.toArray(decodeRelayFrame(text)))))
 
       const [challenge] = yield* frames
-      if (challenge?._tag !== 'Challenge') return yield* new LinkDropped({ message: 'the relay did not send a challenge' })
+      if (challenge?._tag !== 'Challenge')
+        return yield* new LinkDropped({
+          message: 'the relay did not send a challenge',
+          hint: `Check \`plugins.builtin.relay.config.url\` names a maocode relay (${options.relay} answered something else), then reconnect.`,
+        })
       const sig = yield* Effect.orDie(signature.sign(address.privateKey, Rendezvous.challengePayload(address.rendezvous, challenge.nonce)))
       yield* send({ _tag: 'Auth', key: Base64Url.encode(address.publicKey), sig: Base64Url.encode(sig) })
       const [ready] = yield* frames
-      if (ready?._tag !== 'Ready') return yield* new LinkDropped({ message: 'the relay refused the installation key' })
+      if (ready?._tag !== 'Ready')
+        return yield* new LinkDropped({
+          message: 'the relay refused the installation key',
+          hint: 'The relay rejected this installation: check that its URL belongs to this installation, then restart `mao serve`.',
+        })
       yield* emit({ _tag: 'Connected', relay: options.relay, rendezvous: address.rendezvous, path })
 
       const mailboxes = new Map<string, Queue.Queue<string, Cause.Done>>()
@@ -189,7 +201,12 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
     return yield* Effect.forever(Effect.retry(attempt, { schedule: options.reconnect ?? defaultReconnect }))
   })
 
-class DeviceClosed extends Data.TaggedError('DeviceClosed')<{ readonly code: number; readonly reason: string }> {}
+/** One device session ended, with the close code its device reads; every site names the next step it leaves. */
+class DeviceClosed extends Schema.TaggedError<DeviceClosed>()('DeviceClosed', {
+  code: Schema.Number,
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
 
 /**
  * One device's records as the relay carries them: base64url frames waiting in its mailbox, `Data` frames back. The
@@ -235,8 +252,8 @@ const serveDevice = (
     const next = options.carrier.receive.pipe(
       Effect.mapError(error =>
         error._tag === 'CarrierMalformed'
-          ? new DeviceClosed({ code: HostCloseCodes.refused, reason: error.message })
-          : new DeviceClosed({ code: error.code, reason: error.reason }),
+          ? new DeviceClosed({ code: HostCloseCodes.refused, reason: error.message, hint: error.hint })
+          : new DeviceClosed({ code: error.code, reason: error.reason, hint: error.hint }),
       ),
     )
     const sendRaw = (bytes: Uint8Array) => options.carrier.send(bytes)
@@ -270,7 +287,11 @@ const serveDevice = (
       yield* answer({ _tag: 'Paired', deviceId: paired.device.id, token: paired.token, installation: options.identity.did, sas })
       // Before the device is cut off: a device that waits for confirmation is reported so the owner has its code to compare.
       if (options.paired !== undefined) yield* options.paired(paired.device, options.carrier.path)
-      return yield* new DeviceClosed({ code: HostCloseCodes.paired, reason: 'paired; reconnect with the device credentials' })
+      return yield* new DeviceClosed({
+        code: HostCloseCodes.paired,
+        reason: 'paired; reconnect with the device credentials',
+        hint: 'Nothing to do: the device reconnects in resume mode with the token it just received.',
+      })
     }
 
     if (auth._tag === 'Request') {
@@ -298,12 +319,20 @@ const serveDevice = (
           .refuseRequest(parked.id)
           .pipe(Effect.catchTag('RelayFailure', error => Effect.logWarning('relay request could not be refused', error.message)))
         yield* answer({ _tag: 'Refused', reason: 'the owner did not approve this pairing request' })
-        return yield* new DeviceClosed({ code: HostCloseCodes.refused, reason: 'pairing request not approved' })
+        return yield* new DeviceClosed({
+          code: HostCloseCodes.refused,
+          reason: 'pairing request not approved',
+          hint: 'Approve the request from `mao devices` on the installation, then pair again with `mao pair`.',
+        })
       }
       yield* answer({ _tag: 'Paired', deviceId: handed.deviceId, token: handed.token, installation: options.identity.did, sas })
       const device = yield* options.store.byId(handed.deviceId)
       if (options.paired !== undefined && device !== undefined) yield* options.paired(device, options.carrier.path)
-      return yield* new DeviceClosed({ code: HostCloseCodes.paired, reason: 'paired; reconnect with the device credentials' })
+      return yield* new DeviceClosed({
+        code: HostCloseCodes.paired,
+        reason: 'paired; reconnect with the device credentials',
+        hint: 'Nothing to do: the device reconnects in resume mode with the token it just received.',
+      })
     }
 
     if (accepted.mode !== 'resume') return yield* refused('a Resume request needs a resume-mode handshake')
@@ -312,11 +341,19 @@ const serveDevice = (
     const refusal = deviceRefusal(device, yield* Clock.currentTimeMillis)
     if (refusal === 'revoked') {
       yield* answer({ _tag: 'Refused', reason: 'this device was revoked; pair it again with mao pair' })
-      return yield* new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' })
+      return yield* new DeviceClosed({
+        code: HostCloseCodes.revoked,
+        reason: 'device revoked',
+        hint: 'Pair the device again with `mao pair`: a revoked device has no way back in on its own.',
+      })
     }
     if (refusal === 'expired') {
       yield* answer({ _tag: 'Refused', reason: `this device's access expired ${expiryOf(device)}; pair it again with mao pair` })
-      return yield* new DeviceClosed({ code: HostCloseCodes.expired, reason: 'device expired' })
+      return yield* new DeviceClosed({
+        code: HostCloseCodes.expired,
+        reason: 'device expired',
+        hint: 'Pair the device again with `mao pair`, and give it a later access end when you do.',
+      })
     }
     if (refusal === 'unconfirmed') {
       yield* answer({
@@ -324,7 +361,11 @@ const serveDevice = (
         reason:
           'this device is waiting for its owner to compare the 8-character match code; on the installation run mao devices list, then mao devices confirm <id> --code XXXX-XXXX',
       })
-      return yield* new DeviceClosed({ code: HostCloseCodes.unconfirmed, reason: 'waiting for confirmation' })
+      return yield* new DeviceClosed({
+        code: HostCloseCodes.unconfirmed,
+        reason: 'waiting for confirmation',
+        hint: 'On the installation run `mao devices list`, then `mao devices confirm <id> --code XXXX-XXXX` with the code the device shows.',
+      })
     }
     // Ends the session when the device is revoked here (at once) or by another process, or when its lifetime runs out.
     const revokedHere = Stream.fromPubSub(options.revoked).pipe(
@@ -348,22 +389,38 @@ const serveDevice = (
       Effect.flatMap(reason =>
         Effect.fail(
           reason === 'expired'
-            ? new DeviceClosed({ code: HostCloseCodes.expired, reason: 'device expired' })
-            : new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' }),
+            ? new DeviceClosed({
+                code: HostCloseCodes.expired,
+                reason: 'device expired',
+                hint: 'Pair the device again with `mao pair`, and give it a later access end when you do.',
+              })
+            : new DeviceClosed({
+                code: HostCloseCodes.revoked,
+                reason: 'device revoked',
+                hint: 'Pair the device again with `mao pair`: a revoked device has no way back in on its own.',
+              }),
         ),
       ),
     )
     if (auth.channel === 'portal') {
       const portal = auth.portal
-      const refuse = (reason: string) => Effect.andThen(answer({ _tag: 'Refused', reason }), new DeviceClosed({ code: HostCloseCodes.refused, reason }))
+      const refuse = (reason: string, hint: string) =>
+        Effect.andThen(answer({ _tag: 'Refused', reason }), new DeviceClosed({ code: HostCloseCodes.refused, reason, hint }))
       if (portal === undefined || portal.length === 0)
-        return yield* refuse('a portal channel names the portal it opens; open the portal again from the thread, or run mao portals list')
+        return yield* refuse(
+          'a portal channel names the portal it opens; open the portal again from the thread, or run mao portals list',
+          'Open the portal again from the thread (`mao portals open`); `mao portals list` shows the open ones.',
+        )
       const registry = Option.getOrUndefined(yield* Effect.serviceOption(RelayPortals))
       const server = registry === undefined ? undefined : (yield* registry.current)[0]
-      if (server === undefined) return yield* refuse('this installation serves no portals; on it run `mao plugins enable portals`, then open the portal again')
+      if (server === undefined)
+        return yield* refuse(
+          'this installation serves no portals; on it run `mao plugins enable portals`, then open the portal again',
+          'Run `mao plugins enable portals` on the installation, then open the portal again from the thread.',
+        )
       // The one authz decision every portal carrier makes, as the viewer: a closed, expired or forbidden portal stops here.
       const admitted = yield* Effect.result(server.admit({ portal, participant: device.did, path: options.carrier.path }))
-      if (admitted._tag === 'Failure') return yield* refuse(`${admitted.failure.reason}; ${admitted.failure.hint}`)
+      if (admitted._tag === 'Failure') return yield* refuse(`${admitted.failure.reason}; ${admitted.failure.hint}`, admitted.failure.hint)
       yield* answer({ _tag: 'Resumed', deviceId: device.id })
       yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
       const tooLarge = (bytes: number) =>
@@ -385,19 +442,31 @@ const serveDevice = (
             : (options.portalPacer?.acquire ?? Effect.void).pipe(Effect.andThen(sealed(session, record))),
       }
       yield* server.serve(channel).pipe(Effect.raceFirst(revocation))
-      return yield* new DeviceClosed({ code: 1000, reason: 'portal channel closed' })
+      return yield* new DeviceClosed({
+        code: 1000,
+        reason: 'portal channel closed',
+        hint: 'Open the portal again from the thread (`mao portals open`); the closed channel is not resumed.',
+      })
     }
     if (auth.channel === 'http') {
       const app = options.peerApp ?? Option.none()
       if (Option.isNone(app)) {
         yield* answer({ _tag: 'Refused', reason: 'this installation serves no peer app over the relay; enable federation on it' })
-        return yield* new DeviceClosed({ code: HostCloseCodes.refused, reason: 'no peer app' })
+        return yield* new DeviceClosed({
+          code: HostCloseCodes.refused,
+          reason: 'no peer app',
+          hint: 'Enable federation on the installation (`mao plugins enable federation`), then reconnect the peer.',
+        })
       }
       yield* answer({ _tag: 'Resumed', deviceId: device.id })
       yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
       // Exchanges follow one another on this channel until the peer closes it or is revoked.
       yield* serveHttpTunnel({ session, next, sealed, app: app.value }).pipe(Effect.forever, Effect.raceFirst(revocation))
-      return yield* new DeviceClosed({ code: 1000, reason: 'channel closed' })
+      return yield* new DeviceClosed({
+        code: 1000,
+        reason: 'channel closed',
+        hint: 'Reconnect the peer: the relay opens a fresh channel on its next request.',
+      })
     }
     yield* answer({ _tag: 'Resumed', deviceId: device.id })
     yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
@@ -476,7 +545,11 @@ const serveDevice = (
       Effect.forever,
     )
     yield* pump.pipe(Effect.raceFirst(transport), Effect.raceFirst(revocation))
-    return yield* new DeviceClosed({ code: 1000, reason: 'session ended' })
+    return yield* new DeviceClosed({
+      code: 1000,
+      reason: 'session ended',
+      hint: 'Reconnect the device; `mao relay status` lists the sessions that are open now.',
+    })
   }).pipe(Effect.scoped, Effect.withSpan('relay device serve', { attributes: { client: options.client } }))
 
 /**
