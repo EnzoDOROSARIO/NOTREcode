@@ -118,6 +118,18 @@ const noticedUntrusted = new Set<string>()
 const untrustedLine = (project: { readonly directory: string }) =>
   `project triggers in ${project.directory}/.maocode are not loaded: the project is not trusted. Run \`mao trust\` to load them; this shows once.`
 
+interface Channels {
+  readonly fires: PubSub.PubSub<Fire>
+  readonly changes: PubSub.PubSub<void>
+  readonly operationEvents: PubSub.PubSub<OperationEvent>
+}
+
+const makeChannels: Effect.Effect<Channels> = Effect.all({
+  fires: PubSub.sliding<Fire>(1_024),
+  changes: PubSub.sliding<void>(1),
+  operationEvents: PubSub.sliding<OperationEvent>(1_024),
+})
+
 /**
  * The one wake primitive. A trigger = source + filter + action; sources are contributions, so anything can wake an agent:
  * a timer, a run finishing, a message, a process, tests, an MCP or plugin event, a webhook, a poll, a script, a PR.
@@ -127,6 +139,9 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
   const supervisorLock = Semaphore.makeUnsafe(1)
   // Operations some trigger observes; the tap is contributed only for them, so an unwatched operation stays on its fast path.
   const watchedOperations = new Set<string>()
+  // The channels outlive generations like the supervisor: after a reload, the supervisor an earlier generation started
+  // still reads them, so the next generation's operation tap and pipeline must publish into the same ones.
+  let sharedChannels: Channels | undefined
   const maxDepth = options.maxDepth ?? defaultMaxDepth
 
   return definePlugin({
@@ -135,10 +150,11 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
     operations,
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'triggers', migrations })
-      // The fire, change and operation-event channels are built in the generation's scope, so they die with it.
-      const fires = yield* PubSub.sliding<Fire>(1_024)
-      const changes = yield* PubSub.sliding<void>(1)
-      const operationEvents = yield* PubSub.sliding<OperationEvent>(1_024)
+      const channels = sharedChannels ?? (yield* makeChannels)
+      sharedChannels = channels
+      const fires = channels.fires
+      const changes = channels.changes
+      const operationEvents = channels.operationEvents
       const store = yield* makeStore
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const fs = yield* FileSystem.FileSystem
