@@ -95,7 +95,7 @@ describe('MCP errors guide the agent', () => {
         const invalid = yield* client.call('obvious.fail', {})
         assert.isTrue(invalid.isError)
         assert.include(invalid.text, 'invalid input for obvious.fail: ')
-        assert.match(invalid.text, /\nnext: Pass input matching the obvious\.fail input Schema/u)
+        assert.match(invalid.text, /\nnext: Check tools\/list for the inputSchema of obvious\.fail/u)
         const denied = yield* client.call('obvious.deny', {})
         assert.isTrue(denied.isError)
         assert.match(denied.text, /\nnext: obvious\/mcp-denied refused this call/u)

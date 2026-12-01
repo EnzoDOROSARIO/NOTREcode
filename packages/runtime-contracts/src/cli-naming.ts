@@ -1,12 +1,4 @@
 import { Schema } from 'effect'
-import { kebab } from './kebab.ts'
-
-/**
- * The command a person types for one operation, derived from its id alone: `reviews.get` → `mao reviews get`. Every
- * surface that names a command for an operation id spells it here, so the web palette, the MCP server and the CLI's
- * hints never diverge on the kebab rule.
- */
-export const cliCommand = (operationId: string): string => `mao ${operationId.split('.').map(kebab).join(' ')}`
 
 /** A flag's name on the command line, with the other spellings it accepts (`--all`, also `-a`). */
 const CliFlagName = Schema.Union([Schema.NonEmptyString, Schema.Struct({ name: Schema.NonEmptyString, aliases: Schema.Array(Schema.NonEmptyString) })])
