@@ -1,7 +1,8 @@
 import { definePlugin } from '@maocode/kernel'
 import { TeamOptions } from '@maocode/team/settings'
 import { Effect, Layer } from 'effect'
-import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { builtin } from './builtin.ts'
+import type { BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
