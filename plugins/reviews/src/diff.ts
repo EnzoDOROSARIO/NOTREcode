@@ -4,6 +4,56 @@ const hunkHeader = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/
 
 const stripPrefix = (value: string) => (value.startsWith('a/') || value.startsWith('b/') ? value.slice(2) : value)
 
+const quotedEscapes: Record<string, number> = {
+  '\\': 0x5c,
+  '"': 0x22,
+  a: 0x07,
+  b: 0x08,
+  t: 0x09,
+  n: 0x0a,
+  v: 0x0b,
+  f: 0x0c,
+  r: 0x0d,
+}
+
+/** Decodes a git C-quoted path (`"a/caf\303\251.md"`): its escapes name bytes, not characters. */
+const unquote = (rest: string): string => {
+  const encoder = new TextEncoder()
+  const bytes: Array<number> = []
+  let index = 1
+  while (index < rest.length) {
+    const char = rest.charAt(index)
+    if (char === '"') break
+    const octal = char === '\\' ? /^[0-7]{1,3}/.exec(rest.slice(index + 1)) : null
+    if (octal !== null) {
+      bytes.push(Number.parseInt(octal[0], 8) & 0xff)
+      index += 1 + octal[0].length
+      continue
+    }
+    const escape = char === '\\' ? quotedEscapes[rest.charAt(index + 1)] : undefined
+    if (escape !== undefined) {
+      bytes.push(escape)
+      index += 2
+      continue
+    }
+    if (char === '\\') {
+      bytes.push(...encoder.encode(rest.charAt(index + 1)))
+      index += 2
+      continue
+    }
+    bytes.push(...encoder.encode(char))
+    index += 1
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes))
+}
+
+/** A `--- ` or `+++ ` path: git quotes a path with a space, and appends a tab after one it left bare. */
+const markerPath = (rest: string): string | null => {
+  const tab = rest.indexOf('\t')
+  const raw = rest.startsWith('"') ? unquote(rest) : rest.slice(0, tab === -1 ? rest.length : tab)
+  return raw === '/dev/null' ? null : stripPrefix(raw)
+}
+
 interface Draft {
   path: string
   oldPath: string | null
@@ -71,6 +121,19 @@ export const parseGitPatch = (patch: string): ReadonlyArray<DiffFile> => {
       if (line.startsWith('+')) hunk.lines.push({ kind: 'add', text: line.slice(1), oldLine: null, newLine: hunk.newLine++ })
       else if (line.startsWith('-')) hunk.lines.push({ kind: 'delete', text: line.slice(1), oldLine: hunk.oldLine++, newLine: null })
       else if (line.startsWith(' ')) hunk.lines.push({ kind: 'context', text: line.slice(1), oldLine: hunk.oldLine++, newLine: hunk.newLine++ })
+      continue
+    }
+    if (line.startsWith('--- ')) {
+      const path = markerPath(line.slice(4))
+      if (path !== null) {
+        current.oldPath = path
+        current.path = path
+      }
+      continue
+    }
+    if (line.startsWith('+++ ')) {
+      const path = markerPath(line.slice(4))
+      if (path !== null) current.path = path
       continue
     }
     if (line.startsWith('new file mode')) current.status = 'added'
