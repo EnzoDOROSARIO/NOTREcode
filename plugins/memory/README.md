@@ -6,16 +6,17 @@ cheaply rediscover, searches it when a task touches earlier work, and appends a 
 
 ## What it provides
 
-| Operation       | Kind     | Input                                      | Output                                           |
-| --------------- | -------- | ------------------------------------------ | ------------------------------------------------ |
-| `memory.note`   | mutation | `{ scope, kind, text, tags? }`             | the stored `Note`, after redaction               |
-| `memory.search` | query    | `{ query, scope?, limit? }`                | ranked `{ note, score }` hits                    |
-| `memory.list`   | query    | `{ scope?, kind?, project?, limit? }`      | notes, newest first                              |
-| `memory.forget` | mutation | `{ id, confirm: true }`                    | `{ id, forgotten: true }`                        |
-| `memory.digest` | query    | `{ project?, thread?, limit?, maxBytes? }` | `{ text, bytes, notes, truncated }` prompt block |
+| Operation       | Kind     | Input                                           | Output                                           |
+| --------------- | -------- | ----------------------------------------------- | ------------------------------------------------ |
+| `memory.note`   | mutation | `{ scope, kind, text, tags?, replaces? }`       | the stored `Note`, after redaction               |
+| `memory.search` | query    | `{ query, scope?, limit?, includeSuperseded? }` | ranked `{ note, score }` hits                    |
+| `memory.list`   | query    | `{ scope?, kind?, project?, limit? }`           | notes, newest first                              |
+| `memory.forget` | mutation | `{ id, confirm: true }`                         | `{ id, forgotten: true }`                        |
+| `memory.digest` | query    | `{ project?, thread?, limit?, maxBytes? }`      | `{ text, bytes, notes, truncated }` prompt block |
 
 `scope` is `personal`, `project` or `team`; `kind` is `user`, `feedback`, `project` or `reference`, the four note
-categories the prototype ported from Claude Code. `Note` also carries `project`, `thread` and `redactions`.
+categories the prototype ported from Claude Code. `Note` also carries `project`, `thread`, `redactions` and, once a
+newer note corrected it, `supersededBy`.
 
 `memoryPlugin(options?)` is the only layer you provide: its setup takes the `SqlClient` from the entry point and
 applies its own migrations. There is no service of its own to provide.
@@ -55,6 +56,27 @@ three judge calls per saved note, so the advice has to earn them.
 - **Absent when there is nothing to say.** The field is missing rather than `[]`, so a reader cannot mistake "the advice
   never ran" for "the advice found nothing". The column is added by a guarded `ALTER TABLE`; existing notes keep their
   rows.
+
+## Replacing a note
+
+A note is immutable, but a fact is not: `memory.note` takes `replaces`, the ids of older notes the new one corrects.
+
+```bash
+mao memory note "Deploys go through the VPS now, not Fly." --replaces 6f1c2a44-...
+```
+
+- **What moves.** The older notes leave `memory.digest` and the default `memory.search`, and each records
+  `supersededBy` with the new note's id. The digest and the search read the current fact, never both sides of it.
+- **What stays.** The rows stay, the text stays, `memory.list` returns both, and `memory.search` returns the older ones
+  again with `includeSuperseded: true`. History is readable, it just stops competing with the correction.
+- **All or nothing.** An id that does not exist fails `MemoryNoteNotFound` and stores nothing: no note is saved and no
+  older note is marked, because the mark lands in the same transaction as the insert.
+- **How to undo.** There is no un-replace, and forgetting the new note does **not** restore the old one to the digest or
+  the search. The way back is another `memory.note` carrying the old text, which replaces the new note in turn; the
+  superseded row then points at the latest note, and the older text is in `memory.list` to copy.
+
+`mao memory note … --replaces <ids>` splits on commas and prints a second line naming what it replaced. The Memory
+screen shows `superseded by n:<id8>` on a note whose place in the digest was taken.
 
 ```ts
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
@@ -138,20 +160,21 @@ judge (and a missing one) leaves the order untouched, and a search asks at most 
 `supersede-advice.test.ts` proves the supersede advice the same way, with the same kind of rules judge: off stores no
 suggestion and asks nothing, `decide` records the older note the judge named and `memory.list` reads it back, a failed or
 abstaining verdict suggests nothing, one save asks about three hits and never about itself, and a missing judge still
-saves the note. `redaction.test.ts` and `scoring.test.ts` cover the ported pure logic.
+saves the note. `supersede.test.ts` proves a note saved with `replaces` removes the note it corrects from the digest and the default
+search, leaves it listed with `supersededBy`, returns it again with `includeSuperseded: true`, fails `MemoryNoteNotFound`
+on an unknown id without storing anything, and does all of that on the LIKE path as well as the FTS5 one.
+`redaction.test.ts` and `scoring.test.ts` cover the ported pure logic.
 
 ## Open
 
-1. No update path: a note is immutable until `memory.forget`, and the supersede advice only points at the note a person
-   may want to forget. The prototype kept the old row as history.
-2. No embeddings or hybrid retrieval. FTS5 BM25 (or LIKE) is the only ranker; the prototype's vector fusion was an
+1. No embeddings or hybrid retrieval. FTS5 BM25 (or LIKE) is the only ranker; the prototype's vector fusion was an
    opt-in experiment. `rerank: 'decide'` adds a judged relevance pass over the top ten hits, not a second retriever.
-3. No usage counters or citations table, so digests rank by kind, recency and project rather than by how often memory
+2. No usage counters or citations table, so digests rank by kind, recency and project rather than by how often memory
    was cited.
-4. Identical notes are stored once per call; the prototype deduplicated by a text hash.
-5. The FTS5 index is written by this plugin only, so it is synced by explicit statements instead of triggers. Add
+3. Identical notes are stored once per call; the prototype deduplicated by a text hash.
+4. The FTS5 index is written by this plugin only, so it is synced by explicit statements instead of triggers. Add
    triggers before letting another writer touch `memory_notes`.
-6. `memory.search` filters by note scope, not project or thread; `memory.digest` is the project-aware read.
-7. No retention or archival policy; notes stay until forgotten.
-8. The digest is rebuilt on every call. The prototype cached a frozen block per thread so the provider's prompt prefix
+5. `memory.search` filters by note scope, not project or thread; `memory.digest` is the project-aware read.
+6. No retention or archival policy; notes stay until forgotten.
+7. The digest is rebuilt on every call. The prototype cached a frozen block per thread so the provider's prompt prefix
    stayed stable; the agent loop rebuilds it each step and owns that decision here.

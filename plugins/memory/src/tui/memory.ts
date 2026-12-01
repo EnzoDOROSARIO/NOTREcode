@@ -14,6 +14,7 @@ const Note = Schema.Struct({
   project: Schema.NullOr(Schema.String),
   thread: Schema.NullOr(Schema.String),
   redactions: Schema.Int,
+  supersededBy: Schema.optionalKey(Schema.String),
   createdAt: Schema.Int,
 })
 
@@ -36,6 +37,7 @@ const detailOf = (note: Schema.Schema.Type<typeof Note>) =>
     note.scope,
     ...(note.project === null ? [] : [note.project]),
     ...note.tags.map(tag => `#${tag}`),
+    ...(note.supersededBy === undefined ? [] : [`superseded by n:${note.supersededBy.slice(0, 8)}`]),
     ...(note.redactions === 0 ? [] : [`${note.redactions} redacted`]),
   ].join(' · ')
 

@@ -5,7 +5,7 @@
 │ │ Save a durable note a future thread could not cheaply rediscover (a      │ │
 │ │ correction, a project decision, who the user is, an external reference). │ │
 │ │ Text is redacted before storage. Runs only when the user asked to        │ │
-│ │ remember it.                                                             │ │
+│ │ remember it. Pass replaces with the ids of notes this one corrects.      │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
