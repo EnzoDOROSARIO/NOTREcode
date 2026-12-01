@@ -1,0 +1,11 @@
+Accounts row quota wording
+
+Known, 0.4% remaining: claude · status not checked · <1% left
+Known, 0% remaining: claude · status not checked · 0% left
+Known, remaining amount unavailable: claude · status not checked · remaining amount unavailable
+Exhausted: claude · status not checked · quota spent
+Unknown: claude · status not checked · quota unknown
+Not read: claude · status not checked · quota not read
+Disabled, 0.4% remaining: claude · disabled · <1% left
+
+Verified by apps/tui/test/h3-account-quota-words.test.ts.
