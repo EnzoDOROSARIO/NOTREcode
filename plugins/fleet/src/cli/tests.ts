@@ -1,4 +1,4 @@
-import { defineCliCommand, failure, Output, Server } from '@maocode/cli-plugin'
+import { defineCliCommand, failure, Output, render, Server } from '@maocode/cli-plugin'
 import { Effect, Schema } from 'effect'
 import { testsRun } from '../contracts.ts'
 import { onFleet } from './fleet.ts'
@@ -16,7 +16,8 @@ interface RunOptions {
 
 /**
  * Runs each test file through the coordinator's `tests.run`: planned, snapshotted to workers it lacks, rescheduled when a
- * worker is lost, leftovers run on the server. The placement decision and every result are printed as JSON.
+ * worker is lost, leftovers run on the server. A person reads one line per file, then the placement that chose them; the
+ * result object and the output each file kept are the `--json` answer.
  */
 const runTests = (options: RunOptions) =>
   Effect.gen(function* () {
@@ -30,18 +31,27 @@ const runTests = (options: RunOptions) =>
     const input = options.workspace === undefined ? asked : { ...asked, workspace: options.workspace }
     const result = yield* onFleet(server.invoke(testsRun, input))
     const ranOn = [...new Set(result.results.map(entry => entry.ranOn))].join(', ')
-    yield* out.status(
-      `${result.placement.chosen} (${result.placement.reason}): ${result.results.length} file(s) on ${ranOn || 'nothing'}; ${
-        result.rescheduledShards
-      } rescheduled, ${result.ranLocallyAfterLoss} fell back here`,
+    yield* render(
+      result,
+      Effect.gen(function* () {
+        yield* Effect.forEach(
+          result.results,
+          entry => out.line(`${entry.exitCode === 0 ? 'ok' : 'FAIL'} ${entry.path} on ${entry.ranOn} ${entry.durationMs} ms`),
+          { discard: true },
+        )
+        yield* out.status(
+          `${result.placement.chosen} (${result.placement.reason}): ${result.results.length} file(s) on ${ranOn || 'nothing'}; ${
+            result.rescheduledShards
+          } rescheduled, ${result.ranLocallyAfterLoss} fell back here`,
+        )
+      }),
     )
-    yield* out.line(yield* Effect.sync(() => JSON.stringify(result)))
     const failed = result.results.filter(entry => entry.exitCode !== 0)
-    // The results are already on stdout; failing here makes `main` exit 1 like any other failed command.
+    // The rows are already on stdout; failing here makes `main` exit 1 like any other failed command.
     if (failed.length > 0)
       return yield* failure(
         `${failed.length} test file(s) failed: ${failed.map(entry => entry.path).join(', ')}`,
-        'Their stdout and stderr are in the JSON printed above; fix them and run `mao tests run` again.',
+        `\`mao tests run ${failed.map(entry => entry.path).join(' ')} --json\` shows its stdout and stderr.`,
       )
   })
 
