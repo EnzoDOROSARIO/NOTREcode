@@ -437,9 +437,11 @@ export const adminOperations: ReadonlyArray<string> = [
   // nothing restores, so @admin like the other removals, never the @default archive/unarchive pair.
   'threads.purge',
   // An MCP server is code this installation loads (like a pack install); removing a trigger ends work it would start.
-  // Refreshing one reconnects it, which respawns a stdio server: the same decision as adding it.
+  // Refreshing one reconnects it, which respawns a stdio server: the same decision as adding it. Removing one (Settings ›
+  // MCP servers) unregisters its tools from the agent's registry.
   'mcp.servers.add',
   'mcp.servers.refresh',
+  'mcp.servers.remove',
   // Settings › Improve: running a review may spend on the review model, applying writes a patch into the working copy,
   // dismissing resolves a proposal. Owner decisions on the installation's own behavior.
   'improve.review',
@@ -669,6 +671,8 @@ export const uiOperations: ReadonlyArray<string> = [
   // Adding, refreshing, reviewing, applying and dismissing stay @admin.
   'mcp.servers.list',
   'improve.proposals',
+  // The thread header's Holds part: why a thread is kept out of auto-archive, with the way to release each hold.
+  'threads.archiveHolds',
 ]
 
 export const uiExposure = '@ui'
