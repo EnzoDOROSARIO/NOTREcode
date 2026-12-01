@@ -11,7 +11,7 @@ import {
 } from '@maocode/kernel'
 import { exposeTools, type Exposure, InternalExposure } from '@maocode/mcp/contracts'
 import { Codec, matchesOperation } from '@maocode/plugin-host'
-import { Cause, type Context, type Duration, Effect, Exit, JsonSchema, Option, Schema, SchemaRepresentation } from 'effect'
+import { Cause, type Duration, Effect, Exit, FiberSet, JsonSchema, Option, Schema, SchemaRepresentation, type Scope } from 'effect'
 import type { CallbackReply, CallExit, ContributionSpec, Hello, InvocationInfo, LanguageGrant, OperationSpec } from './protocol.ts'
 
 type Json = Schema.Json
@@ -30,6 +30,17 @@ export class LanguagePluginFault extends Schema.TaggedError<LanguagePluginFault>
 /** Answers one kernel callback the plugin makes while a call runs. */
 export type Callbacks = (request: { readonly operation: string; readonly input: Json }) => Effect.Effect<CallbackReply>
 
+/**
+ * How a plugin's code answers a callback on its own thread: as a fiber of the call, so the callback inherits the call's
+ * context (spans, `CurrentInvocation`) and is interrupted when the call is.
+ */
+export interface CallRuntime {
+  /** Answers a callback that may wait: interrupting the call interrupts the answer. */
+  readonly promise: <A>(effect: Effect.Effect<A>) => Promise<A>
+  /** Answers a callback that must not wait (a Wasm plugin on the main thread): same context, run to the end. */
+  readonly syncExit: <A>(effect: Effect.Effect<A>) => Exit.Exit<A>
+}
+
 /** One way to reach a plugin's code: a process over stdio, an Extism module or a Lua VM. */
 export interface Transport {
   readonly call: (request: {
@@ -37,6 +48,7 @@ export interface Transport {
     readonly payload: Json
     readonly invocation: InvocationInfo
     readonly callbacks: Callbacks
+    readonly runtime: CallRuntime
   }) => Effect.Effect<CallExit>
   /**
    * A second reading of a value the contract rejected: Lua has one table type, so an empty list arrives as `{}`. Tried
@@ -95,9 +107,9 @@ const exposuresOf = (specs: ReadonlyArray<OperationSpec>): ReadonlyArray<Exposur
     ]
   })
 
-/** Kernel callbacks for one call: the grant decides, then the kernel runs it as the call's own caller. */
+/** Kernel callbacks for one call: the grant decides, then the kernel runs it, on the runtime the call hands the plugin. */
 const callbacksFor =
-  (options: { readonly plugin: string; readonly grant: LanguageGrant; readonly kernel: KernelShape; readonly context: Context.Context<never> }): Callbacks =>
+  (options: { readonly plugin: string; readonly grant: LanguageGrant; readonly kernel: KernelShape }): Callbacks =>
   request =>
     Effect.gen(function* () {
       if (!options.grant.operations.some(pattern => matchesOperation(pattern, request.operation))) {
@@ -109,13 +121,27 @@ const callbacksFor =
         })
         return { error: yield* Codec.encodeFailure(undefined, denied) } satisfies CallbackReply
       }
-      const exit = yield* Effect.exit(Effect.provideContext(options.kernel.invokeEncoded(request.operation, request.input), options.context))
+      const exit = yield* Effect.exit(options.kernel.invokeEncoded(request.operation, request.input))
       if (Exit.isSuccess(exit)) return { ok: yield* Codec.encodeValue(undefined, exit.value).pipe(Effect.orElseSucceed(() => null)) } satisfies CallbackReply
       const wire = Cause.findErrorOption(exit.cause)
       if (Option.isNone(wire)) return { error: { _tag: 'Defect', message: String(Cause.squash(exit.cause)) } } satisfies CallbackReply
       const error = wire.value._tag === 'OperationFailed' ? wire.value.error : wire.value
       return { error: yield* Codec.encodeFailure(undefined, error) } satisfies CallbackReply
     }).pipe(Effect.catchCause(cause => Effect.succeed<CallbackReply>({ error: { _tag: 'Defect', message: String(Cause.squash(cause)) } })))
+
+/**
+ * The runtime one call hands its plugin: `promise` answers on fibers the call's scope owns, so interrupting the call
+ * interrupts a callback still waiting on the kernel; `syncExit` runs with the same context for callbacks that cannot
+ * wait.
+ */
+const callRuntime: Effect.Effect<CallRuntime, never, Scope.Scope> = Effect.gen(function* () {
+  const context = yield* Effect.context<never>()
+  const runPromise = yield* FiberSet.makeRuntimePromise()
+  return {
+    promise: effect => runPromise(effect),
+    syncExit: effect => Effect.runSyncExitWith(context)(effect),
+  } satisfies CallRuntime
+})
 
 const decodeVerdict = Schema.decodeUnknownEffect(
   Schema.Union([
@@ -172,8 +198,8 @@ const bindHello = (options: {
   const call = (contribution: ContributionSpec, payload: Json) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const context = yield* Effect.context<never>()
       const invocation = yield* CurrentInvocation
+      const runtime = yield* callRuntime
       return yield* options.transport
         .call({
           contribution,
@@ -182,7 +208,8 @@ const bindHello = (options: {
             participant: { id: invocation.participant.id, kind: invocation.participant.kind },
             correlationId: invocation.correlationId,
           },
-          callbacks: callbacksFor({ plugin, grant: options.grant, kernel, context }),
+          callbacks: callbacksFor({ plugin, grant: options.grant, kernel }),
+          runtime,
         })
         .pipe(
           Effect.timeoutOrElse({
@@ -195,7 +222,7 @@ const bindHello = (options: {
               }),
           }),
         )
-    })
+    }).pipe(Effect.scoped)
 
   const fault = (exit: Extract<CallExit, { _tag: 'Fault' }>) => Effect.die(faultOf(plugin, exit.message, exit.hint))
 

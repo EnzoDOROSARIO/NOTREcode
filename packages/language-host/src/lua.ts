@@ -116,7 +116,7 @@ export const startLua = (options: LuaStart): Effect.Effect<{ readonly hello: Hel
           const ctx = {
             invocation: request.invocation,
             __invoke: (operation: string, input: Schema.Json): Promise<CallbackReply> =>
-              Effect.runPromise(
+              request.runtime.promise(
                 Effect.flatMap(asJson(input ?? null), json => request.callbacks({ operation, input: json })).pipe(
                   Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'the input is not JSON' } })),
                 ),

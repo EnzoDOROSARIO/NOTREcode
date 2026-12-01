@@ -1,6 +1,6 @@
 import type { CallContext } from '@extism/extism'
 import { Cause, Effect, Exit, Option, type Scope, Schema, Semaphore } from 'effect'
-import { type Callbacks, type LanguagePluginFault, type Transport, Bind } from './bind.ts'
+import { type Callbacks, type CallRuntime, type LanguagePluginFault, type Transport, Bind } from './bind.ts'
 import { type CallbackReply, type CallExit, decodeHello, type Hello } from './protocol.ts'
 
 export interface WasmStart {
@@ -37,6 +37,8 @@ const asyncCallback: CallbackReply = {
   },
 }
 
+const defaultRuntime: CallRuntime = { promise: Effect.runPromise, syncExit: Effect.runSyncExit }
+
 /**
  * Loads an Extism module for the lifetime of the current scope. No WASI: the module sees no files, clock, environment or
  * network; its only way out is `extism:host/user` `maocode_invoke` (JSON `{ operation, input }` in, `{ ok } | { error }`
@@ -52,20 +54,22 @@ export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: H
       catch: error =>
         Bind.fault(plugin, `the Extism runtime could not load: ${String(error)}`, 'Reinstall maocode: @extism/extism ships with @maocode/language-host.'),
     })
-    let current: Callbacks | undefined
+    let current: { readonly callbacks: Callbacks; readonly runtime: CallRuntime } | undefined
+    /** A call outside a contribution call still answers, on a runtime that belongs to no call. */
+    const runtimeOf = (): CallRuntime => current?.runtime ?? defaultRuntime
     const reply = (request: Schema.Json) =>
       Effect.gen(function* () {
         const decoded = yield* Schema.decodeUnknownEffect(Schema.Struct({ operation: Schema.String, input: Schema.Json }))(request)
         if (current === undefined) return { error: { _tag: 'Defect', message: 'a kernel call outside a contribution call' } } satisfies CallbackReply
-        return yield* current(decoded)
+        return yield* current.callbacks(decoded)
       }).pipe(Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'maocode_invoke takes {"operation","input"}' } })))
     const requestOf = (text: string) => Effect.runSync(Effect.orElseSucceed(decodeJson(text), () => null))
     const invokeMain = (context: CallContext, offset: bigint) => {
-      const exit = Effect.runSyncExit(reply(requestOf(context.read(offset)?.text() ?? '')))
+      const exit = runtimeOf().syncExit(reply(requestOf(context.read(offset)?.text() ?? '')))
       return context.store(JSON.stringify(Exit.isSuccess(exit) ? exit.value : asyncCallback))
     }
     const invokeWorker = async (context: CallContext, offset: bigint) =>
-      context.store(JSON.stringify(await Effect.runPromise(reply(requestOf(context.read(offset)?.text() ?? '')))))
+      context.store(JSON.stringify(await runtimeOf().promise(reply(requestOf(context.read(offset)?.text() ?? '')))))
     const module = yield* Effect.acquireRelease(
       Effect.tryPromise({
         try: () =>
@@ -103,7 +107,7 @@ export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: H
       call: request =>
         lock.withPermit(
           Effect.gen(function* () {
-            current = request.callbacks
+            current = { callbacks: request.callbacks, runtime: request.runtime }
             const output = yield* Effect.exit(run(request.contribution.name, JSON.stringify(request.payload)))
             current = undefined
             if (Exit.isFailure(output)) {
