@@ -21,12 +21,14 @@ src/index.ts              public API: makeWorkerApp, workerExposedOperations, Wo
 src/worker-app.ts         kernel + threads plugin + Durable Object SQLite, mounted as the transport's Fetch app
 src/worker.ts             Worker entry: ThreadsObject Durable Object (one kernel per instance), installation routing
 src/kernel-probe.ts       gated `GET /probe`: kernel guards, streams, subscription restart, pins, explain (from the retired spike)
+src/worker-proof.ts       the edge smoke: health, auth, the seeded marker read back, installation isolation (`--seed` once, then read-only)
 src/bundle.ts             the rolldown side-effect rule both bundles need to stay free of node: imports
 src/build-worker.ts       local workerd bundle (dist/worker.js) + input manifest, used by the test
 src/vps.ts                VPS entry: runtime server profile + NodeServices; `node src/vps.ts` runs it
 alchemy.cloudflare.ts     Cloudflare stack: async Worker + ThreadsObject Durable Object, secret token binding
 alchemy.vps.ts            VPS stack: Command.Exec → scripts/vps-deploy.sh (rsync + systemd), local state
 wrangler.jsonc            local workerd run of dist/worker.js only (tests); not used by Alchemy
+wrangler.proof.jsonc      the isolated proof profile: one Worker, one Durable Object class, workers.dev, no cache, no probe
 scripts/vps-deploy.sh     ships the repo over SSH, installs the unit, restarts, waits for the port
 scripts/maocode-threads.service  systemd unit for `node deploy/src/vps.ts`
 ```
@@ -128,6 +130,80 @@ pnpm exec vitest run --project unit deploy     # VPS only
 
 `wrangler.jsonc` binds a **local test** token (`local-test-token`), participant and `MAOCODE_PROBE=1` so the workerd test
 authenticates and probes like a deploy would. Deploys do not read that file.
+
+## The isolated proof profile, and the check that reads it back
+
+`wrangler.proof.jsonc` is the one thing here that is meant to reach a real account, and it is deliberately small: a
+Worker named `maocode-threads-proof`, the `ThreadsObject` Durable Object class with its SQLite migration, and
+`<name>.<account>.workers.dev`. No Alchemy stack, no cache Worker, no custom domain, no relay, no `MAOCODE_PROBE`, and no
+credential in the tree — the bearer is a **secret binding**, never a `var`.
+
+`src/worker-proof.ts` is the smoke that judges the deployment, and it has two halves:
+
+1. **`--seed`, the owner's one run.** It finds or creates the single thread titled `cloudflare-proof` in project
+   `cloudflare-proof` under the installation `proof-primary`, writes it into that installation's Durable Object SQLite
+   and prints its opaque id. It refuses two markers, and it never runs from a check.
+2. **No `--seed`, every later run.** It reads the marker back by id under `proof-primary`, lists it once, and proves
+   `proof-isolation` cannot see it (a `ThreadNotFound` wire error, an empty list) — the same ThreadsObject class, a
+   different `x-maocode-installation` header, therefore a different Durable Object and database. It also checks `GET
+   /health` and that a write without the bearer, and with a known-wrong bearer, is `401`, and that `GET /probe` is `404`.
+
+The periodic check `deploy/cloudflare-live` (`verification/src/checks/deploy.ts`) runs half 2 and nothing else:
+
+```sh
+# The owner's environment, once per machine that should check the deployment:
+export MAOCODE_VERIFY_CLOUDFLARE=1                       # the opt-in; without it the check skips
+export MAOCODE_CF_PROOF_URL=https://maocode-threads-proof.<account>.workers.dev
+export MAOCODE_CF_PROOF_THREAD=<the id --seed printed>   # the marker is read, never created
+export MAOCODE_CF_PROOF_TOKEN=<the deployment bearer, resolved from secret:MAOCODE_CF_PROOF_TOKEN>
+
+pnpm run verify:periodic --only deploy/cloudflare-live --json
+```
+
+It never redeploys: the only command it builds is the smoke. It stores the status, the phase and the count of every phase
+in the report, and neither the bearer nor a request or response body. A deployment that stops half-way is named by its
+phase — `isolation` means both installations reached one Durable Object, `marker` means the seeded thread is gone, `auth`
+means the secret binding accepts more than the deployment bearer.
+
+### Deploying the proof profile (the owner's step)
+
+Two credentials are involved and they are not the same one. **Deploy auth** is the official CLI's own login (`wrangler
+login`, an OAuth session on the machine — golden rule 7: subscriptions and accounts through the provider's CLI, never an
+extracted token). **The runtime bearer** is a separate secret the Worker itself checks: generate it with a secure random
+source, keep it in the owner's secret storage as `secret:MAOCODE_CF_PROOF_TOKEN`, and hand it to the deploy (as the secret
+file below) and to the smoke (as `MAOCODE_TOKEN`) — the deploy login is never the Worker's bearer. Commands run from `deploy/`:
+
+```sh
+node src/build-worker.ts --minify                        # dist/worker.js, the profile serves it with `no_bundle: true`
+pnpm exec wrangler deploy --config wrangler.proof.jsonc --dry-run   # proves the profile without an account
+
+# A private temp dir, mode 0700, one JSON file mode 0600, removed even on failure:
+#   { "MAOCODE_TOKEN": "<the runtime bearer>" }
+pnpm exec wrangler deploy --config wrangler.proof.jsonc --secrets-file "$SECRET_FILE"
+
+MAOCODE_TOKEN=<the runtime bearer> node src/worker-proof.ts --origin https://maocode-threads-proof.<account>.workers.dev --seed
+MAOCODE_TOKEN=<the runtime bearer> node src/worker-proof.ts --origin https://maocode-threads-proof.<account>.workers.dev --thread <the id --seed printed> --json
+```
+
+Then set the four variables above and run `pnpm run verify:periodic --only deploy/cloudflare-live`.
+The deployment stays deployed for the recurrence: the check is read-only, the marker is the receipt, and re-running
+`--seed` finds the same marker instead of a second one.
+
+Two refusals belong to the owner, not to a script:
+
+1. **An existing name that is not a proven-owned resource.** `maocode-threads-proof` is a fixed name, so a deploy into an
+   account that already holds a Worker or a Durable Object of that name overwrites it. Check first (`wrangler deploy
+   --dry-run` prints the bindings; the dashboard shows the Worker) and confirm the name is this proof before uploading;
+   if it is being updated rather than created, record the previous deployment and version id.
+2. **Removal.** Rollback and deletion are by exact name and are not automated here:
+   `pnpm exec wrangler delete --config wrangler.proof.jsonc` removes the Worker, and deleting the Durable Object class's
+   SQLite data is the dashboard's (or `wrangler`'s) separate step. Nothing in the repository does this, on purpose.
+
+The state of this board: the profile validates and bundles (`deploy/artifacts/` has no receipt for it yet), and the check's
+own verdict is proven offline against the smoke's output. **The real deploy is still the missing evidence** — the machine
+that ran this has no Cloudflare login and no account (`wrangler whoami`: "You are not authenticated"), so D1's deploy half
+and VISION 12.3 stay open until an owner runs the block above and leaves `deploy/artifacts/cloudflare-proof.txt` with the
+origin, the deployment and version id, and the check's report.
 
 ## Deploying with Alchemy
 
@@ -248,12 +324,16 @@ running `src/vps.ts`, with storage either `node:sqlite` on an EBS volume (single
 
 ## Measurements (Apple M4, 24 GB, Node 24.11.1, wrangler 4.167.0, rolldown 1.3.3)
 
-| Measure                                                     | Result                                                   | Command                                    |
-| ----------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------ |
-| Worker bundle, minified (kernel + Effect + threads + probe) | 418,551 B, 132,176 B gzip, ~50–150 ms                    | `node deploy/src/build-worker.ts --minify` |
-| Same bundle, unminified                                     | 1,779,780 B, 408,940 B gzip, ~50 ms                      | `node deploy/src/build-worker.ts`          |
-| `deploy` tests                                              | 2 files, 2 tests passed, 2.4 s (workerd test ~1.0–1.5 s) | `pnpm exec vitest run deploy`              |
-| Rebuild reuse                                               | `reused: true` when no input changed (0 ms)              | `ensureWorker` inside the workerd test     |
+| Measure                                                     | Result                                                   | Command                                                             |
+| ----------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------- |
+| Worker bundle, minified (kernel + Effect + threads + probe) | 418,551 B, 132,176 B gzip, ~50–150 ms                    | `node deploy/src/build-worker.ts --minify`                          |
+| Same bundle, unminified                                     | 1,779,780 B, 408,940 B gzip, ~50 ms                      | `node deploy/src/build-worker.ts`                                   |
+| `deploy` tests                                              | 2 files, 2 tests passed, 2.4 s (workerd test ~1.0–1.5 s) | `pnpm exec vitest run deploy`                                       |
+| Rebuild reuse                                               | `reused: true` when no input changed (0 ms)              | `ensureWorker` inside the workerd test                              |
+| Proof profile, `wrangler deploy --dry-run`                  | `Total Upload: 580.79 KiB / gzip: 187.74 KiB`            | `pnpm exec wrangler deploy --config wrangler.proof.jsonc --dry-run` |
+
+The dry-run row is wrangler's own upload size for `wrangler.proof.jsonc` (`no_bundle`, so it serves `dist/worker.js`): the
+numbers are the bundle's, not a CPU's, and the run needs no account.
 
 No deploy was run, so there is no deployed latency number. The spike's latency bench was not carried over, so no
 benchmark measures the same shapes against these sources yet.
@@ -262,7 +342,10 @@ benchmark measures the same shapes against these sources yet.
 
 1. **No real deploy was run**: both stacks import and typecheck under Node, but `alchemy plan/deploy` needs credentials
    and `scripts/vps-deploy.sh` needs a host. Unverified, including that Alchemy forwards `build.input.treeshake` to its
-   rolldown build as its source says (the local bundle is the only one asserted here).
+   rolldown build as its source says (the local bundle is the only one asserted here). The Wrangler proof profile is the
+   one path built for this: its deploy is a documented owner step (["The isolated proof
+   profile"](#the-isolated-proof-profile-and-the-check-that-reads-it-back)) and `deploy/cloudflare-live` reads the result,
+   but no account has deployed it yet — so D1 stays open with the check proved offline and the deploy unproven.
 2. **Subscriptions are not served over the network.** The Worker serves unary operations only; a browser WebSocket
    upgrade is not part of the Fetch app here (`request.upgrade` needs a server). `threads.watch`/`messages.watch` work
    in-process only. Hibernatable WebSockets in the DO and SSE on the VPS are the two routes.

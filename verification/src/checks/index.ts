@@ -10,7 +10,7 @@ import { claudeProbe, claudeRuntimeTurn, codexProbe, codexRuntimeTurn } from './
 import { tsrsLsp, typescriptLanguageServer } from './code-intel.ts'
 import { networkIsolation } from './codemode.ts'
 import { dockerReal, hetznerReal, sshReal } from './compute.ts'
-import { cloudflarePlan, vpsPlan } from './deploy.ts'
+import { cloudflareLive, cloudflarePlan, vpsPlan } from './deploy.ts'
 import { docsKeySettings } from './docs-key-settings.ts'
 import { loopbackTwoProcesses } from './fleet.ts'
 import { backlogGithubSync, prStewardCheck, triggersGithubPr } from './gh.ts'
@@ -98,5 +98,6 @@ export const checks: ReadonlyArray<Check> = [
   microvmReal,
   microvmLifecycle,
   cloudflarePlan,
+  cloudflareLive,
   vpsPlan,
 ]
