@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { pageTools } from '@maocode/webmcp/driver'
 import { Effect, Schema } from 'effect'
 import { openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { pairedTools } from './paired-page.ts'
 
 /**
  * The preset picker in the real thread header (`thread.header.actions`, `plugins/agent-presets/ui/preset-picker.js`):
@@ -29,16 +29,15 @@ describe('web: the agent preset picker', () => {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
           for (const viewport of variants) {
             const page = yield* open(viewport)
-            const tools = pageTools(page)
+            let tools = yield* pairedTools(page, viewport)
             const openThread = (threadId: string) =>
               Effect.gen(function* () {
-                const shown = Schema.decodeUnknownSync(Shown)((yield* Effect.promise(() => tools.call('page.thread.open', { threadId }))).structuredContent)
-                yield* Effect.promise(() => tools.call('page.layout.activate', { panel: shown.thread.panel }))
+                const shown = Schema.decodeUnknownSync(Shown)((yield* tools.call('page.thread.open', { threadId })).structuredContent)
+                yield* tools.call('page.layout.activate', { panel: shown.thread.panel })
                 return shown
               })
-            yield* Effect.promise(() => tools.ready(['threads.create', 'page.thread.open']))
             const created = Schema.decodeUnknownSync(CreatedThread)(
-              (yield* Effect.promise(() => tools.call('threads.create', { title: `Presets ${viewport.name}` }))).structuredContent,
+              (yield* tools.call('threads.create', { title: `Presets ${viewport.name}` })).structuredContent,
             )
             yield* openThread(created.id)
 
@@ -57,7 +56,8 @@ describe('web: the agent preset picker', () => {
             // The choice is a config write on the server: a fresh page load resolves the same preset.
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
-            yield* Effect.promise(() => tools.ready(['page.thread.open']))
+            // A pairing belongs to one connection: the reload dropped it, so the page pairs again.
+            tools = yield* pairedTools(page, viewport)
             yield* openThread(created.id)
             yield* seeAttached(page, '[data-agent-preset="reviewer"]')
             yield* Effect.promise(() => page.close())
