@@ -82,7 +82,24 @@ releasable.
 `inline` pins as of their **last revision** (capped in total by `pinnedInlineChars`, default 4000). A person's keystrokes
 only reach it through a checkpoint, so the prefix moves at most every `checkpointSeconds` and the prompt cache is not
 invalidated per character. A thread with no pin gets no document; a failed read leaves the instructions as they were
-rather than failing a turn. Pins for a thread with no workspace need an `agent-loop` prompt hook: `C8`, not v1.
+rather than failing a turn.
+
+A thread with no workspace is not a thread without pins (C8): the agent loop asks the workspace root and resolves the
+instructions in the thread's scope, so the tools' `installation-root` root answers when no JJ workspace exists for the
+thread and the profile has no project at all. `test/prompt-pins.test.ts` is the proof: a live runtime on a scratch home,
+no `workspace-jj` and no workspace created, one page pinned `inline` into one of two threads — that thread's prompt
+carries `Pages pinned into this thread` and the page's text, and the other thread carries neither. The browser half of
+C8 is the co-editing panel (`gn20-spaces-coedit`), not this test.
+
+## Recorded CLI session
+
+`artifacts/cli-session.txt` is one person's `mao` session: one process per command on a scratch home with only
+`plugins.builtin.spaces.enabled` set: create a space, create a page, write its body, append a line, read it, list its
+history, search a word, create a thread, pin the page into it `inline`, list that thread's pins, and read the space back
+as JSON. Slugs, paths, versions and revisions are the durable part; every space, page and draft id, the thread id and
+every timestamp are replaced with `<space>`, `<page>`, `<draft>`, `<thread>` and `<time>`.
+`test/cli-session.system.test.ts` replays the session and fails on any difference; record it again with
+`MAOCODE_SCREENSHOTS=1 pnpm exec vitest run --project system plugins/spaces/test/cli-session.system.test.ts`.
 
 ## Search
 

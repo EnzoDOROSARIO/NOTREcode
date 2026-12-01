@@ -5865,13 +5865,54 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+
+  plugins/spaces/test:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@maocode/artifacts':
+        specifier: workspace:*
+        version: link:../../artifacts
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../../packages/docklayout
+      '@maocode/drafts':
+        specifier: workspace:*
+        version: link:../../drafts
+      '@maocode/instructions':
+        specifier: workspace:*
+        version: link:../../instructions
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
       '@maocode/kernel-test':
         specifier: workspace:*
-        version: link:../../packages/kernel/test
+        version: link:../../../packages/kernel/test
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../../tools-core
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
       yjs:
         specifier: 13.6.33
         version: 13.6.33

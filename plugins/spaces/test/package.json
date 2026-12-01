@@ -1,0 +1,25 @@
+{
+  "name": "@maocode/spaces-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/artifacts": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
+    "@maocode/drafts": "workspace:*",
+    "@maocode/instructions": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "effect": "catalog:",
+    "yjs": "13.6.33"
+  }
+}

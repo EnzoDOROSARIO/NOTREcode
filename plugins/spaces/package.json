@@ -28,11 +28,6 @@
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@maocode/kernel-test": "workspace:*",
-    "yjs": "13.6.33"
-  },
   "maocode": {
     "id": "spaces",
     "tui": [
