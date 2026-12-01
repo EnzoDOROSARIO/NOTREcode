@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Plan · No plan · 1 ─────────────────────────────────────────────────────┐ │
-│ │ › No thread open open one with mao threads list, then /plan reads its s… │ │
+│ │ › No thread open esc, then shift+tab to the thread list and enter opens… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

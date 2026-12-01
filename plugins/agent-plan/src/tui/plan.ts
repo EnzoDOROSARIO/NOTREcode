@@ -69,7 +69,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       {
         key: noThread,
         label: 'No thread open',
-        detail: 'open one with mao threads list, then /plan reads its steps',
+        detail: 'esc, then shift+tab to the thread list and enter opens one, or send a message to start one; /plan then reads its steps',
         section: plan.label,
         data: { threadId: plan.threadId, step: 0 },
       },
@@ -115,7 +115,8 @@ const planScreen: ScreenSpec = {
       operation: 'todos.get',
       input: row => {
         const key = keyOf(row)
-        if (key.step === 0) throw new Error('there is no step to read yet: `mao threads list` opens a thread, and the agent writes its plan with todos_write')
+        if (key.threadId === noThread) throw new Error('no thread is open: esc, then shift+tab to the thread list and enter opens one')
+        if (key.step === 0) throw new Error("there is no step to read yet: the agent writes this thread's plan with todos_write as it works")
         return { threadId: key.threadId }
       },
       confirm: false,

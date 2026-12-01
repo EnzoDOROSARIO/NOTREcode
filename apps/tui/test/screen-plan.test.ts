@@ -76,7 +76,7 @@ describe('the plan screen', () => {
         assert.strictEqual(bare.model.overlay._tag === 'Screen' ? bare.model.overlay.id : bare.model.overlay._tag, 'plan', '`/plan` opens the plan screen')
         assert.strictEqual(rowsOf(bare).length, 1, 'one row while no thread is open')
         assert.include(rowsOf(bare)[0]?.label ?? '', 'No thread open')
-        assert.include(rowsOf(bare)[0]?.detail ?? '', 'mao threads list', 'the row names the command that opens a thread')
+        assert.include(rowsOf(bare)[0]?.detail ?? '', 'shift+tab', 'the row names the in-app way to open a thread')
         yield* snapshot('plan-no-thread', bare)
 
         // A thread is created by its first message, as a person starts one from the composer.
