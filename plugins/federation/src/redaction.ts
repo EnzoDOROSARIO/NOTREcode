@@ -112,7 +112,10 @@ const compile = (rule: RedactionRule): Effect.Effect<ReadonlyArray<CompiledRule>
       const flags = (rule.flags ?? 'g').includes('g') ? (rule.flags ?? 'g') : `${rule.flags ?? ''}g`
       const pattern = new RegExp(rule.pattern, flags)
       return Effect.succeed([
-        { name: `pattern:${rule.name}`, apply: text => replaceAll(text, new RegExp(pattern.source, pattern.flags), rule.replacement ?? '[redacted]') },
+        {
+          name: `pattern:${rule.name}`,
+          apply: text => replaceAll(text, new RegExp(pattern.source, pattern.flags), rule.replacement ?? `[redacted:${rule.name}]`),
+        },
       ])
     }
   }
@@ -126,13 +129,13 @@ export interface Redactor {
 
 export type Json = typeof Schema.Json.Type
 
-const walk = (value: Json, text: (input: string) => string): Json => {
+export const walkStrings = (value: Json, text: (input: string) => string): Json => {
   if (typeof value === 'string') return text(value)
-  if (Array.isArray(value)) return value.map(each => walk(each, text))
+  if (Array.isArray(value)) return value.map(each => walkStrings(each, text))
   if (value !== null && typeof value === 'object') {
     const entries: Record<string, Json> = {}
     // Signatures are base64 over signed payloads: rewriting one would only break verification, never hide a secret.
-    for (const [key, each] of Object.entries(value)) entries[key] = key === 'signature' ? each : walk(each, text)
+    for (const [key, each] of Object.entries(value)) entries[key] = key === 'signature' ? each : walkStrings(each, text)
     return entries
   }
   return value
@@ -165,5 +168,5 @@ export const makeRedactor = (settings: RedactionSettings | undefined): Effect.Ef
       }
       return { text: current, redactions, rules: fired }
     }
-    return { text, json: value => walk(value, input => text(input).text) }
+    return { text, json: value => walkStrings(value, input => text(input).text) }
   })

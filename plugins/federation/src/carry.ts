@@ -1,8 +1,9 @@
 import { Kernel, type WireError } from '@maocode/kernel'
-import type { Message } from '@maocode/threads/contracts'
+import type { Message, MessagePart } from '@maocode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import type { CarriedAttachment, CarriedSetting } from './contracts.ts'
 import { InvalidRecord } from './errors.ts'
+import { type Json, type Redactor, walkStrings } from './redaction.ts'
 
 /**
  * What a thread move carries besides its rows: the stored attachments its messages reference (`artifacts.*`) and its
@@ -202,4 +203,38 @@ const restore = Effect.fn('federation carry restore')(function* (options: {
   return settings
 })
 
-export const ThreadCarry = { collect, restore }
+/**
+ * What a move ships after the installation's redaction rules: every message text, every string inside a tool call, a
+ * tool result or an extension part, an attachment's display name, and every thread-setting value. An attachment uri
+ * names its bytes by content hash and stays as is, or the target could not re-store it; ids and signatures are never
+ * rewritten. `redacted` counts, per rule, the carried values (strings) it changed.
+ */
+const redact = (options: { readonly redactor: Redactor; readonly messages: ReadonlyArray<Message>; readonly settings: ReadonlyArray<CarriedSetting> }) => {
+  const fired = new Map<string, number>()
+  const text = (input: string) => {
+    const result = options.redactor.text(input)
+    for (const rule of result.rules) fired.set(rule, (fired.get(rule) ?? 0) + 1)
+    return result.text
+  }
+  const json = (value: Json) => walkStrings(value, text)
+  const part = (each: MessagePart): MessagePart => {
+    switch (each._tag) {
+      case 'Text':
+        return { _tag: 'Text', text: text(each.text) }
+      case 'ToolCall':
+        return { _tag: 'ToolCall', callId: each.callId, tool: each.tool, input: json(each.input) }
+      case 'ToolResult':
+        return { _tag: 'ToolResult', callId: each.callId, output: json(each.output), isError: each.isError }
+      case 'AttachmentRef':
+        return each.name === undefined ? each : { ...each, name: text(each.name) }
+      case 'Extension':
+        return { _tag: 'Extension', kind: each.kind, data: json(each.data) }
+    }
+  }
+  const messages = options.messages.map((message): Message => ({ ...message, parts: message.parts.map(part) }))
+  const settings = options.settings.map((setting): CarriedSetting => ({ key: setting.key, value: json(setting.value) }))
+  const redacted = [...fired].map(([rule, values]): { readonly rule: string; readonly values: number } => ({ rule, values }))
+  return { messages, settings, redacted }
+}
+
+export const ThreadCarry = { collect, restore, redact }

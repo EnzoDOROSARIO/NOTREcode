@@ -881,6 +881,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 correlationId: invocation.correlationId,
               })
               const split = partitionSettings(carried.settings, known)
+              const shipped = ThreadCarry.redact({ redactor, messages, settings: split.moving })
               const unknownHint =
                 split.unknown.length === 0
                   ? ''
@@ -912,9 +913,9 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               const bundle: ThreadBundle = {
                 host,
                 thread,
-                messages,
+                messages: shipped.messages,
                 attachments: carried.attachments,
-                settings: split.moving,
+                settings: shipped.settings,
                 revoked,
               }
               const signed: SignedBundle = { bundle, signature: yield* self.sign(bundle) }
