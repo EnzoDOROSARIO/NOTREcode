@@ -175,7 +175,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   thread: thread.id,
                   hint: 'Post a message with messages.send (or agent.steer), then call agent.run.',
                 })
-              const session = definition.resume === false ? null : ExternalThreadHistory.session(messages, definition.id)
+              const session = definition.resume === false || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
               return {
                 _tag: 'Claimed' as const,
                 runId: input.runId ?? crypto.randomUUID(),

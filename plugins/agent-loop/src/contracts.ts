@@ -68,7 +68,7 @@ export const agentRun = defineOperation({
   id: 'agent.run',
   kind: 'mutation',
   description:
-    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked.",
+    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` makes an external CLI runtime start a new CLI session.",
   input: Schema.Struct({
     threadId: Schema.String,
     model: Schema.optionalKey(ModelId),
@@ -82,6 +82,10 @@ export const agentRun = defineOperation({
      * again. Ignored when the call joins an active turn (like `runId`): that turn already resolved its own effort.
      */
     reasoningEffort: Schema.optionalKey(ReasoningEffort),
+    freshSession: Schema.optionalKey(Schema.Literal(true)).annotate({
+      description:
+        'External CLI runtimes (Claude Code, Codex, …) start a new CLI session for this turn instead of resuming the one the thread stored; the next run resumes the new one. The native loop ignores it. Ignored when the call joins an active turn.',
+    }),
   }),
   output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState }),
   error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),

@@ -59,7 +59,7 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
 }
 
 const failureHint = (binary: string, fullAccess: boolean, protocolHint: string | undefined) =>
-  `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. To start a fresh CLI session, load the runtime with { resume: false }.${protocolHint === undefined ? '' : ` ${protocolHint}`}${fullAccess ? '' : ' This thread is not in full-access mode, so the CLI refuses any tool it would have to ask about: switch it with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>`), then retry agent.run.'}`
+  `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: run the turn again with freshSession: true (\`mao ops run agent.run '{"threadId":"<id>","freshSession":true}'\`).${protocolHint === undefined ? '' : ` ${protocolHint}`}${fullAccess ? '' : ' This thread is not in full-access mode, so the CLI refuses any tool it would have to ask about: switch it with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>`), then retry agent.run.'}`
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 const refusalOf = (text: string): 'quota' | 'auth' | null => {
