@@ -366,12 +366,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           /**
            * A child that handed its task back is started again once: the task is restated in its own thread, and its row
            * names the run that replaces the settled one, so the resumed answer is the one reported and the coordinator's
-           * trigger watches that run. Every entry maps the run that settled (`old`) to the one that replaces it (`next`):
-           * the report compares the runs it settled, which are the old ones. A child resumed before is never resumed
-           * again: the answer it hands back stands.
+           * trigger watches that run. Every entry is the run that settled and was resumed — the old one, which is what
+           * the report compares — and that is all the report asks of it. A child resumed before is never resumed again:
+           * the answer it hands back stands.
            */
-          const resumedRuns = new Map<string, string>(
-            yield* Effect.forEach(
+          const resumedRuns = new Set<string>(
+            (yield* Effect.forEach(
               settled,
               child =>
                 Effect.gen(function* () {
@@ -409,11 +409,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     // The row already names the new run: a resume that could not start is the child's last answer.
                     Effect.ignore,
                   )
-                  return [[child.runId, runId] as const]
+                  return [child.runId]
                 }),
               // One nudge at a time: a resumed child reads the task restated after its own answer, in thread order.
               { concurrency: 1 },
-            ).pipe(Effect.map(ids => ids.flat())),
+            )).flat(),
           )
           const finished = settled.filter(child => !resumedRuns.has(child.runId))
           /**
