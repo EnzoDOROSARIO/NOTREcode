@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
-import { explainError } from '@maocode/web-plugin/errors'
+import { type DescribedError, explainError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
 
@@ -99,11 +99,17 @@ export const answerOf = (report: ElsewhereReport): ElsewhereAnswer => ({
   probed: elsewhereProbed(report),
 })
 
-/** A runs plugin that predates the operation is a notice naming the update, not an error with no way out. */
-export const unmet = (explained: { text: string; tag: string }): string =>
-  explained.text.includes('runs.elsewhere') && (explained.tag === 'ResolutionError' || explained.tag === 'OperationDenied')
-    ? 'This installation’s runs plugin does not answer `runs.elsewhere` yet: update it, then Check now.'
-    : explained.text
+/**
+ * A failure this panel can name, in the panel's words: the two ways `runs.elsewhere` is out of reach have two different
+ * fixes — a refused read is an access decision, a missing operation is an outdated plugin — so they never share a
+ * sentence, and anything else keeps the page's own words.
+ */
+export const unmet = (explained: DescribedError): string =>
+  explained.tag === 'OperationDenied'
+    ? 'This connection may not read `runs.elsewhere`: ask this installation’s owner for the access grant, then Check now.'
+    : explained.tag === 'ResolutionError'
+      ? 'This installation’s runs plugin does not answer `runs.elsewhere` yet: update it, then Check now.'
+      : explained.text
 
 const styles = {
   filter: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
@@ -127,9 +133,12 @@ const ElsewhereModel = Schema.Struct({
   rows: Schema.Array(ElsewhereRow),
   /** `false`: the answer came from this installation alone, so a silent peer is not drawn as idle. */
   probed: Schema.Boolean,
+  /** `false` until an answer arrived: a panel still asking knows no place yet, which is not "nothing runs". */
+  answered: Schema.Boolean,
+  /** The last answer came from an explicit `Check now`, so `probed: false` there means the live check was unavailable. */
+  checked: Schema.Boolean,
   /** The filter this instance holds: what narrows the rows, and nothing of the other panels of this kind. */
   query: Schema.String,
-  notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
 })
@@ -143,6 +152,21 @@ const heading = (row: ElsewhereRow): string => (row.title.toLowerCase().startsWi
 
 /** What the row says under its title: its state, then how many runs the answer counts there. */
 const facts = (row: ElsewhereRow): string => (row.runs === 0 ? row.state : `${row.state} · ${row.runs} ${row.runs === 1 ? 'run' : 'runs'}`)
+
+/** What the answer covered, or nothing while none arrived: a local read says so, and a check that reached no peer says that. */
+const notice = (model: ElsewhereModel): string => {
+  if (!model.answered || model.probed) return ''
+  return model.checked
+    ? 'Live check unavailable on this connection: this server answered from its own data and asked no peer.'
+    : 'Checked this installation only: Check now also asks each server and peer. Nothing is dialled until you do.'
+}
+
+/**
+ * What an answer with no rows means: a cached local answer lists no place yet and asks for the check, while a probed
+ * answer reports what the places it reached said — never that everywhere is idle. Nothing while the first read is out.
+ */
+const emptyLine = (model: ElsewhereModel): string =>
+  model.probed ? 'No active work reported by the places checked' : 'No places known here · Check now to ask paired places'
 
 /** The rows the filter leaves: a row matches on what it is called, where it is, and its state. */
 const visible = (model: ElsewhereModel): ReadonlyArray<ElsewhereRow> => {
@@ -176,25 +200,20 @@ const rowView = ElsewhereDef.fragment((h, model: ElsewhereModel, row: ElsewhereR
 
 export const ElsewhereNoDeps = ElsewhereDef.make({
   // One local read at mount, no network: the probe is the only thing that dials a peer, and only a person asks for it.
-  init: $ => $.set({ rows: [], probed: false, query: '', notice: '', error: '', busy: false }).run(LoadElsewhere.make({ probe: false })),
+  init: $ => $.set({ rows: [], probed: false, answered: false, checked: false, query: '', error: '', busy: true }).run(LoadElsewhere.make({ probe: false })),
   update: {
-    Loaded: ($, { answer }) =>
-      $.evolve({
-        rows: answer.rows,
-        probed: answer.probed,
-        busy: false,
-        error: '',
-        notice: answer.probed ? '' : 'Checked this installation only: Check now also asks each server and peer. Nothing is dialled until you do.',
-      }),
+    Loaded: ($, { answer }) => $.evolve({ rows: answer.rows, probed: answer.probed, answered: true, busy: false, error: '' }),
+    // A refresh that fails keeps the last good read: the rows a person already sees are still the last thing known.
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     TypedQuery: ($, { value }) => $.evolve({ query: value }),
-    ClickedCheck: $ => $.evolve({ busy: true, error: '' }).run(LoadElsewhere.make({ probe: true })),
+    ClickedCheck: $ => $.evolve({ busy: true, error: '', checked: true }).run(LoadElsewhere.make({ probe: true })),
     // One upward event, never a navigation: the shell owns the address bar and the panel that opens.
     ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: thread } })),
   },
   view: (h, model) => {
     const rows = visible(model)
     const filtered = model.query.trim() !== ''
+    const noticeLine = notice(model)
     return h.section
       .attr('id', 'elsewhere-panel')
       .attr('data-elsewhere-panel', '')
@@ -204,9 +223,9 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
         model.error === ''
           ? h.p.attr('id', 'elsewhere-error').attr('data-elsewhere-error', '')
           : h.p.attr('id', 'elsewhere-error').attr('data-elsewhere-error', '').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === ''
+        noticeLine === ''
           ? []
-          : h.p.attr('id', 'elsewhere-notice').attr('data-elsewhere-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+          : h.p.attr('id', 'elsewhere-notice').attr('data-elsewhere-notice', '').attr('role', 'status').class(settingsNote).children(noticeLine),
         h.label.class(styles.filter).children(
           'Filter places',
           h.input
@@ -218,19 +237,15 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
             .value(model.query)
             .on('input', ({ value }) => ElsewhereMessage.TypedQuery({ value })),
         ),
-        filtered ? h.p.class(settingsNote).children(`${rows.length} of ${model.rows.length} places match “${model.query.trim()}”.`) : [],
+        filtered && model.answered ? h.p.class(settingsNote).children(`${rows.length} of ${model.rows.length} places match “${model.query.trim()}”.`) : [],
         rows.length === 0
-          ? model.error === ''
-            ? filtered
+          ? model.error !== '' || !model.answered
+            ? // A read that has not answered draws no claim at all: the panel is still asking, so nothing is known yet.
+              []
+            : filtered
               ? // An empty answer and an empty filter read differently: the recovery is clearing the filter.
                 h.p.attr('data-elsewhere-empty', '').class(settingsNote).children(`No place matches “${model.query.trim()}”: clear the filter to see them all.`)
-              : h.p
-                  .attr('data-elsewhere-empty', '')
-                  .class(settingsNote)
-                  .children(
-                    'Nothing runs elsewhere that this installation knows of: `mao servers list` and `mao harness peers` show the places it pairs, and a shared thread shows up here as its peer reports it.',
-                  )
-            : []
+              : h.p.attr('data-elsewhere-empty', '').class(settingsNote).children(emptyLine(model))
           : h.ul
               .attr('id', 'elsewhere-list')
               .attr('data-elsewhere-list', '')

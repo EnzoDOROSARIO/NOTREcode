@@ -1,24 +1,26 @@
-probed answer (Check now)
+loading (the mount read is out: no claim at all)
+<section data-elsewhere-panel>
+  <p data-elsewhere-error>
+  <label>
+    Filter places
+    <input data-elsewhere-filter>
+  <div>
+    <button data-elsewhere-probe>
+      Check now
+
+probed answer (Check now): a running worker, a shared thread, one timeout
 <section data-elsewhere-panel>
   <p data-elsewhere-error>
   <label>
     Filter places
     <input data-elsewhere-filter>
   <ul data-elsewhere-list>
-    <li data-elsewhere=server:linux>
+    <li data-elsewhere=worker:w1>
       <div>
         <span>
-          server linux
+          worker w1
         <span>
-          idle
-    <li data-elsewhere=peer:mac-mini>
-      <div>
-        <span>
-          peer mac-mini
-        <span>
-          unreachable
-      <p data-elsewhere-hint=peer:mac-mini>
-        mac-mini did not answer in 2 s: check that its server is running.
+          running · 2 runs
     <li data-elsewhere=thread:abc>
       <div>
         <span>
@@ -28,6 +30,14 @@ probed answer (Check now)
       <div>
         <button data-elsewhere-open=thread:abc>
           Open thread
+    <li data-elsewhere=unreachable:mac-mini>
+      <div>
+        <span>
+          machine mac-mini
+        <span>
+          unreachable
+      <p data-elsewhere-hint=unreachable:mac-mini>
+        mac-mini did not answer in 2 s: check that its server is running.
   <div>
     <button data-elsewhere-probe>
       Check now
@@ -46,19 +56,70 @@ local-only answer (the default read, no network)
         <span>
           server linux
         <span>
-          running · 2 runs
+          unknown
   <div>
     <button data-elsewhere-probe>
       Check now
 
-nothing elsewhere
+cached answer with no rows
+<section data-elsewhere-panel>
+  <p data-elsewhere-error>
+  <p data-elsewhere-notice>
+    Checked this installation only: Check now also asks each server and peer. Nothing is dialled until you do.
+  <label>
+    Filter places
+    <input data-elsewhere-filter>
+  <p data-elsewhere-empty>
+    No places known here · Check now to ask paired places
+  <div>
+    <button data-elsewhere-probe>
+      Check now
+
+probed answer with no active work
 <section data-elsewhere-panel>
   <p data-elsewhere-error>
   <label>
     Filter places
     <input data-elsewhere-filter>
   <p data-elsewhere-empty>
-    Nothing runs elsewhere that this installation knows of: `mao servers list` and `mao harness peers` show the places it pairs, and a shared thread shows up here as its peer reports it.
+    No active work reported by the places checked
+  <div>
+    <button data-elsewhere-probe>
+      Check now
+
+a check that answered no live runs
+<section data-elsewhere-panel>
+  <p data-elsewhere-error>
+  <p data-elsewhere-notice>
+    Live check unavailable on this connection: this server answered from its own data and asked no peer.
+  <label>
+    Filter places
+    <input data-elsewhere-filter>
+  <ul data-elsewhere-list>
+    <li data-elsewhere=server:linux>
+      <div>
+        <span>
+          server linux
+        <span>
+          unknown
+  <div>
+    <button data-elsewhere-probe>
+      Check now
+
+a refresh that failed, last good read kept
+<section data-elsewhere-panel>
+  <p data-elsewhere-error>
+    the connection dropped; retry when the dot turns green
+  <label>
+    Filter places
+    <input data-elsewhere-filter>
+  <ul data-elsewhere-list>
+    <li data-elsewhere=worker:w1>
+      <div>
+        <span>
+          worker w1
+        <span>
+          running · 2 runs
   <div>
     <button data-elsewhere-probe>
       Check now
