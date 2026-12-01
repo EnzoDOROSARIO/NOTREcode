@@ -55,7 +55,17 @@ export const preparePluginApiSource = (directory: string) =>
           "this host registered no plugin API modules, so a plugin file's imports cannot resolve: a host that loads plugin files in its own process calls registerPluginApiModules (apps/cli/src/start.ts and packages/sdk/src/local.ts do)",
         hint: 'Load plugin files through `mao` or the local SDK, which register the plugin API modules; an embedding host calls registerPluginApiModules first.',
       })
-    const publicModules = yield* Effect.promise(registered)
+    // The loader a host registered imports its own module graph: a rejection here is a broken installation, and every
+    // plugin file of this source still loads if it imports nothing maocode provides.
+    const publicModules = yield* Effect.tryPromise({
+      try: registered,
+      catch: cause =>
+        new PluginApiShimFailed({
+          directory,
+          reason: cause instanceof Error ? cause.message : String(cause),
+          hint: 'Reinstall maocode or run mao doctor: this host could not import the plugin API modules it registers.',
+        }),
+    })
     const registry = pluginApiRegistry()
     for (const module of publicModules) registry[module.specifier] = module.load
     yield* writePluginApiShims({ directory, modules: publicModules })

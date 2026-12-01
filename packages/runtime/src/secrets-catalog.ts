@@ -6,6 +6,7 @@ import { RuntimeConfig } from './config.ts'
 import { ConfigStore, type ConfigStoreShape, type ConfigTarget } from './config-store.ts'
 import { LiveConfig } from './live-config.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPluginEffect } from './plugin-load.ts'
 import { type SecretReferences, Secrets, type SecretSourceProblem, secretsList, secretsReferences, type SecretUse, secretVariable } from './secrets.ts'
 
 /** A written reference: the alias is the whole string, so an empty or decorated one is not a reference at all. */
@@ -249,8 +250,8 @@ export const secretsPlugin = definePlugin({
     const active = (yield* control.active).builtin
     const exposed = active.includes('mcp') ? [exposures] : []
     if (!active.includes('docklayout')) return [...contributions, ...exposed]
-    const { contributeUi } = yield* Effect.promise(() => import('@maocode/docklayout/contracts'))
-    const { serveUiFolder } = yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))
+    const { contributeUi } = yield* loadPluginEffect('@maocode/docklayout/contracts', () => import('@maocode/docklayout/contracts'))
+    const { serveUiFolder } = yield* loadPluginEffect('@maocode/docklayout/serve-ui', () => import('@maocode/docklayout/serve-ui'))
     const root = path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
     return [...contributions, ...exposed, yield* serveUiFolder({ plugin: 'secrets', root }), contributeUi({ plugin: 'secrets', entries: [settingsSection] })]
   }),
