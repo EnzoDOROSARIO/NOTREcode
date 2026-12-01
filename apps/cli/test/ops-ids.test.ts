@@ -162,6 +162,9 @@ integrations.cancel
 integrations.enqueue
 integrations.list
 integrations.watch
+mcp.approvals.grant
+mcp.approvals.list
+mcp.approvals.revoke
 mcp.servers.add
 mcp.servers.config
 mcp.servers.list
