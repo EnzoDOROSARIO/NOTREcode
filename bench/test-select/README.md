@@ -194,3 +194,120 @@ python3 bench/test-select/harness/score.py > scores.md
 ```
 
 The harness is evaluation code for this host, not product code: the paths at the top of `bench.py` name it.
+
+## The old gates against the landed checks selector (2026-12-01)
+
+The ten commits above asked which selector is best. This asks the narrower question the shipped tool has to answer: a
+change is turned into a run three ways, and each one has to pick the same change's files without hiding a red.
+
+1. **Land/check baseline**: `vitest related <changed files> --run --project unit` — one command that walks and runs, so
+   its selection time is fused into its run time (`selection_fused` in the results).
+2. **CI baseline**: `vitest run --project unit --changed <base>`; its selection is measured separately with
+   `vitest list --project unit --changed <base> --filesOnly`.
+3. **Landed**: `node --run test:select -- --json --base <base>`, then exactly the run it names (`vitest run --project
+   unit <files>`, or the whole project when it answers `Full`).
+
+A full-unit run on the same tree is the control: it says which files are red, so a gate that ran none of them is
+reported as false-safe instead of fast.
+
+Host: `emi-fixe`, WSL2 on x86_64, AMD Ryzen 7 3800X (8 cores, 16 threads), 25 GiB, Node 24.22.3, Vitest 5.1.1
+(`--project unit`: `pool: 'threads'`, `isolate: false`, `maxWorkers: 6`), a disposable `git worktree` of `main` at
+`21130627f0f4a44b83ed17e221a665a85dc95c81` with `pnpm install --frozen-lockfile`. The host is shared with other fleet
+agents; the load average is recorded per sample in the results JSON and ran between 0.2 and 16 (23 during the cold
+record). Wall seconds move 10–20 % with it; CPU seconds are the steadier number. Every command ran as a real process,
+all three gates on one tree at a time, the order alternating so neither side always ran on the warmer machine.
+
+**This checkout collects 1 445 unit files, not the 896 of the 2026-11-29 section**, and 37 of them fail at `main` on
+this host with nothing planted (the older run had 19). Those baseline reds are why the scorecard asks a control to
+reproduce its reds before a gate is judged: 37 of the 40 a full run printed failed again in a 40-file rerun at base, so
+they are the host's, not a change's, and not one of them counts against a gate.
+
+### Results
+
+Medians over the warm samples (the module and added-test-file cases have three; the rest one, because each of their
+gate runs is a full run). `select s` is only measured where the gate answers without running; `run s` is the real run of
+exactly what it picked; `red` counts failures in that run, most of them the host's baseline.
+
+| case          | gate                    | picked | select s | run s | CPU s | red | exit | fallback   |
+| ------------- | ----------------------- | ------ | -------- | ----- | ----- | --- | ---- | ---------- |
+| module        | `related --run`         | 33     | fused    | 15.1  | 57.4  | 0   | 0    | —          |
+| module        | `run --changed`         | 33     | 0.48     | 12.2  | 53.2  | 0   | 0    | —          |
+| module        | `test:select`           | 33     | 1.17     | 13.9  | 56.2  | 0   | 0    | —          |
+| config        | `related --run`         | 1445   | fused    | 528.9 | 2736  | 39  | 1    | —          |
+| config        | `run --changed`         | 1445   | 0.39     | 465.0 | 2418  | 37  | 1    | —          |
+| config        | `test:select`           | all    | 0.61     | 511.5 | 2665  | 40  | 1    | `toolchain`|
+| global setup  | `related --run`         | 1445   | fused    | 432.0 | 2322  | 37  | 1    | —          |
+| global setup  | `run --changed`         | 1445   | 0.41     | 439.8 | 2382  | 38  | 1    | —          |
+| global setup  | `test:select`           | all    | 0.54     | 509.6 | 2634  | 37  | 1    | `toolchain`|
+| added test    | `related --run`         | 1      | fused    | 2.16  | 3.5   | 0   | 0    | —          |
+| added test    | `run --changed`         | 1      | 0.43     | 2.19  | 4.2   | 0   | 0    | —          |
+| added test    | `test:select`           | **0**  | 0.90     | 445.7 | 2372  | 36  | 1    | —          |
+| known red     | `related --run`         | 1      | fused    | 2.15  | 3.5   | 1   | 1    | —          |
+| known red     | `run --changed`         | 1      | 0.43     | 2.19  | 4.2   | 1   | 1    | —          |
+| known red     | `test:select`           | **0**  | 0.90     | 435.7 | 2346  | 38  | 1    | —          |
+| cold/no map   | `test:select`           | all    | 0.43     | 429.8 | 2502  | 36  | 1    | `no-record`|
+| cold/no map   | `related --run`         | 1445   | fused    | 461.7 | 2591  | 36  | 1    | —          |
+| cold/no map   | `run --changed`         | 1445   | 0.39     | 449.0 | 2565  | 38  | 1    | —          |
+
+Controls: the cold record (record and transform cache removed) is one full run, **1 445 files, 685 s wall, 3 423 s CPU,
+40 failed**, and it writes the record for 1 445 files. Warm full runs — the added-test-file gate that fell through to
+the whole project, and the known-red control — cost 437–459 s wall and 2 346–2 420 s CPU.
+
+### What the numbers say
+
+1. **On a recorded module the three gates converge.** 33 files, 12–15 s of run, on `plugins/fleet/src/coordinator.ts`:
+   thirty-three unit files import it, so no selector can do better than all of them. The difference is in the asking:
+   the selector answers in 0.9–1.2 s and hands over an explicit file list, `related` fuses its walk into a 15 s command,
+   and `--changed` answers in 0.5 s. Sample 0 of `related` picked 39 and hit one red that later samples did not: the
+   load was 15–16 then, which is the noise floor of this host, not a finding.
+2. **A toolchain change is the whole suite for everyone.** `vitest.config.ts` and `tooling/test-leaks/leaks.ts` (a module
+   the unit project's global setup imports) make all three gates collect all 1 445 files: `related` degenerates to a full
+   run, `--changed` selects everything, and the selector answers `Full` with `toolchain` and the path in 0.5–0.6 s. The
+   selector cannot save the run; it does say why, in the user's words, before paying for it.
+3. **Cold, the old `related` gate loses its answer too.** With `node_modules/.vitest` removed nothing narrows:
+   `related` ran all 1 445 in 462 s while the selector answered `Full`/`no-record` in 0.43 s and paid the same 430 s run.
+   The module graph `related` walks is cached in the same directory the record lives in, so the "5 s to answer" of the
+   2026-11-29 table is a warm-cache number.
+4. **An added unit test file is the one place the shipped selector is worse than both old gates.** All three saw the same
+   commit (`plugins/fleet/test/gate-fixture.test.ts` added, then a failing `gate-red.test.ts` for the known red).
+   `related` and `--changed` each picked that one file and ran it in 2.2 s. `test:select` picked **no file at all** — three
+   times out of three for the passing file, once for the red one — and `--run` then handed `vitest run` an empty list,
+   which collects the whole project: 440 s instead of 2 s, and a green that only exists because the runner runs
+   everything when told nothing.
+   Cause, read in `plugins/project-checks/src/test-select.ts:293` (`selectedBy`): an added test file is selected only by
+   the "no record" rule, while `toolchain`/`added`/`deleted` all skip it (`:373` filters added **non-test** files), and
+   `decides()` only carries `M`/`R` changes. A run — any run — records the file, so the second selection for the same
+   unlanded change drops it. Reproduced directly: `test:select --json` answers
+   `{"files":["plugins/fleet/test/gate-fixture.test.ts"],"unrecorded":[…]}` on a fresh tree and `{"files":[]}` after one
+   `vitest run` of that file, with the commit still holding the file as added. **This is a bug in the shipped selector,
+   not in this bench**; anything that passes the list on instead of letting `vitest run` default to everything runs
+   nothing, and `checks.select` shares the implementation.
+5. **Zero false-safes in this corpus, and that is not a guarantee.** The one planted red — an unconditional failing test
+   added by the change — was caught by all three gates, so no gate here reported a green over a red. The corpus is six
+   cases and a single plant, all on one module graph; the 2026-11-29 section needed three reruns per red to keep its
+   ground truth honest, and this one needed a reproduction pass. A gate is only as safe as the red you planted in it.
+6. **What the harness refuses to report.** A red that does not reproduce is not a gate's miss (37 of 40 did reproduce,
+   the rest were load); a row without its selection or run seconds is not a measurement; a gate that ran nothing is
+   "claims empty" and fails the scorecard; a gate that named nothing while the whole project ran is an *anomaly* — the
+   cost is real, the answer is not a lie. `test_gates.py` pins each of those rules on fixture rows, so the scorecard
+   cannot be tuned by editing the results file.
+
+### Reproduce
+
+From a checkout of `main` at the pinned base, with a disposable worktree beside it:
+
+```sh
+git worktree add --detach ~/scratch/gs4-gates/wt 21130627f
+cd ~/scratch/gs4-gates/wt && pnpm install --frozen-lockfile
+cd - && python3 bench/test-select/harness/gates.py \
+  --worktree ~/scratch/gs4-gates/wt --base 21130627f \
+  --out bench/test-select/gates-results.json            # cold record, then the warm samples
+python3 bench/test-select/harness/gates.py --worktree ~/scratch/gs4-gates/wt --base 21130627f \
+  --out bench/test-select/gates-results.json --verify-controls   # rerun each control's reds, then rescore
+python3 -m unittest discover -s bench/test-select/harness -p test_gates.py
+```
+
+`--worktree` must be a disposable `git worktree` checked out at `--base`: the harness plants a commit, adds files and
+moves the record aside, so it refuses the checkout it lives in and any main worktree. `--cases` runs a subset,
+`--dry-run` prints the plan, and every number above is in [gates-results.json](gates-results.json) per sample, with the
+failing file set, the exit code, the load and the fallback reason.
