@@ -193,9 +193,9 @@ const parseServer = (text: string | undefined): Option.Option<ServerFile> =>
  */
 export const slotReadiness = Effect.fn('slot readiness')(function* (options: { readonly paths: SlotPaths; readonly now: number }) {
   if (Option.isSome(parseServer(yield* readOrUndefined(options.paths.serverFile)))) return 'ready' satisfies SlotReadiness
-  return (yield* startLockState({ paths: options.paths, now: options.now })) === 'held'
-    ? ('starting' satisfies SlotReadiness)
-    : ('failed' satisfies SlotReadiness)
+  if ((yield* startLockState({ paths: options.paths, now: options.now })) === 'held') return 'starting' satisfies SlotReadiness
+  // The daemon writes `server.json` before it removes `start.lock`: a lock gone since the first read means it is ready now.
+  return Option.isSome(parseServer(yield* readOrUndefined(options.paths.serverFile))) ? ('ready' satisfies SlotReadiness) : ('failed' satisfies SlotReadiness)
 })
 
 /**
