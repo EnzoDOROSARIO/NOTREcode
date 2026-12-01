@@ -10,9 +10,10 @@ import { select } from '../select.ts'
  * (`experimental.recordDependencies`), and refuses that answer when the record cannot carry it: a toolchain file, a file
  * added or deleted, or no record at all.
  *
- * Real processes, because that is the tool's contract: `jj diff` names what changed, and `vitest list` answers from the
- * records in the fixture's own `node_modules/.vitest`. One scratch jj repository for the whole file — the recording run
- * is a Vitest child this file pays once — and each case opens a new jj change, so its diff is only its own edit.
+ * Real processes, because that is the tool's contract: `jj diff` names what changed, and the record in the fixture's own
+ * `node_modules/.vitest` is what the change is matched against. One scratch jj repository for the whole file — the
+ * recording run is a Vitest child this file pays once — and each case opens a new jj change, so its diff is only its own
+ * edit.
  */
 
 const repo = new URL('../../../', import.meta.url).pathname
@@ -69,17 +70,20 @@ const build = Effect.gen(function* () {
   // The base change holds the whole fixture; every case opens a new change on top of it, so `@-` is the base.
   yield* jj(['new'])
   const next = jj(['new'])
-  const record = Effect.gen(function* () {
-    const result = yield* Gates.runCommand({
-      command: 'node',
-      args: [path.join(repo, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit'],
-      cwd: root,
-      env: { ...env, CI: '1', NO_COLOR: '1' },
-      timeout: '120 seconds',
+  // The `unit` project, all of it or only the files named: any run refreshes the record, and one file's run is what a
+  // reader does between two selections of the same change.
+  const run = (files: ReadonlyArray<string> = []) =>
+    Effect.gen(function* () {
+      const result = yield* Gates.runCommand({
+        command: 'node',
+        args: [path.join(repo, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit', ...files],
+        cwd: root,
+        env: { ...env, CI: '1', NO_COLOR: '1' },
+        timeout: '120 seconds',
+      })
+      expect(result.code, `the recording run: ${result.stdout}${result.stderr}`).toBe(0)
     })
-    expect(result.code, `the recording run: ${result.stdout}${result.stderr}`).toBe(0)
-  })
-  return { root, write, next, record }
+  return { root, write, next, run, record: run() }
 })
 
 /** The scratch repository this file shares: `write` one fixture file, `next` a jj change, `record` the runtime map. */
@@ -129,6 +133,27 @@ describe('test selection', () => {
         expect(yield* selection()).toStrictEqual({ _tag: 'Selected', files: ['b.test.ts'], recorded: 1, unrecorded: [] })
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
+  )
+
+  it.live(
+    'answers the same change twice: the selection is the change against --base, not what ran last',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.next
+        yield* fixture.record
+        yield* fixture.next
+        yield* fixture.write('a.ts', moduleFile('a', 11))
+        expect(yield* selection(), 'the first selection').toStrictEqual({ _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [] })
+        // Running what it selected refreshes the record; the change against `--base` did not move.
+        yield* fixture.run(['a.test.ts'])
+        expect(yield* selection(), 'the selection after the run it handed over').toStrictEqual({
+          _tag: 'Selected',
+          files: ['a.test.ts'],
+          recorded: 1,
+          unrecorded: [],
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
   )
 
   it.live(
