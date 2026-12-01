@@ -5,7 +5,7 @@ import { ApprovalMode as ModeSchema, approvalsGetMode, approvalsSetMode } from '
 import { Effect, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
-import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
+import { IslandEvents, IslandParams, ThreadId, islandParams } from '@maocode/web-plugin'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
@@ -39,12 +39,17 @@ export const ApprovalModeMessage = UiSchema.TaggedEnum({
   Confirmed: {},
   Cancelled: {},
   Applied: { level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ModeSchema) },
+  /** The panel was opened without its `threadId` param: its one line is the hint that names it. */
+  Refused: { hint: Schema.String },
   Failed: { message: Schema.String },
 })
 
+/** The parameters this panel reads: the thread whose approval mode it shows and sets. */
+const ThreadParams = Schema.Struct({ threadId: ThreadId })
+
 /**
- * `approvals.getMode` for the panel's thread. Without a thread there is nothing to read, so it answers at once and the
- * view says which thread to open: no call, and no default claimed.
+ * `approvals.getMode` for the panel's thread. A panel built without that param has nothing to read, so it answers at
+ * once and the view draws the refusal's one line: no call, and no default claimed.
  */
 export class LoadMode extends Command.Service<LoadMode>()('approval-mode-island/LoadMode', {
   args: {},
@@ -54,17 +59,21 @@ export class LoadMode extends Command.Service<LoadMode>()('approval-mode-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
-      const threadId = params['threadId'] ?? ''
       return () =>
-        threadId === ''
-          ? Effect.succeed(ApprovalModeMessage.Loaded({ threadId: '', mode: null, source: null }))
-          : client.invoke(approvalsGetMode, { thread: threadId }).pipe(
+        islandParams(ThreadParams).pipe(
+          Effect.provideService(IslandParams, params),
+          Effect.flatMap(({ threadId }) =>
+            client.invoke(approvalsGetMode, { thread: threadId }).pipe(
               Effect.match({
                 onSuccess: read => ApprovalModeMessage.Loaded({ threadId, mode: read.mode, source: read.source }),
                 onFailure: error => ApprovalModeMessage.Failed({ message: describeError(error) }),
               }),
-            )
+            ),
+          ),
+          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(ApprovalModeMessage.Refused({ hint: error.hint }))),
+        )
     }),
   )
 }
@@ -134,6 +143,8 @@ const ApprovalModeModel = Schema.Struct({
   /** The full-access confirmation is open: the second, explicit human step before asking for nothing. */
   confirming: Schema.Boolean,
   notice: Schema.String,
+  /** The hint of the refusal a panel opened without its `threadId` param draws, `''` while it has one. */
+  refusal: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
 })
@@ -181,7 +192,9 @@ const confirmView = ApprovalModeDef.fragment(h =>
 
 export const ApprovalModeNoDeps = ApprovalModeDef.make({
   init: $ =>
-    $.set({ threadId: '', mode: null, source: null, choice: null, loaded: false, confirming: false, notice: '', error: '', busy: false }).run(LoadMode.make()),
+    $.set({ threadId: '', mode: null, source: null, choice: null, loaded: false, confirming: false, notice: '', refusal: '', error: '', busy: false }).run(
+      LoadMode.make(),
+    ),
   update: {
     Loaded: ($, { threadId, mode, source }) =>
       $.evolve({
@@ -216,6 +229,7 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
     Cancelled: $ => $.evolve({ confirming: false }),
     // The write answered: re-read the same thread, so the panel never shows the change it asked for as the change made.
     Applied: ($, { id }) => $.evolve({ busy: false, notice: `Saved the approval mode of thread ${id}.`, error: '' }).run(LoadMode.make()),
+    Refused: ($, { hint }) => $.evolve({ threadId: '', mode: null, source: null, choice: null, loaded: false, refusal: hint, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, confirming: false, error: message }),
   },
   view: (h, model) => {
@@ -229,7 +243,7 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
           h.p
             .attrs({ 'data-approval-mode-empty': '' })
             .class(settingsNote)
-            .children('Open a thread first: its approval mode says whether a tool change asks before it runs.'),
+            .children(model.refusal === '' ? 'Open a thread first: its approval mode says whether a tool change asks before it runs.' : model.refusal),
         )
     return h.section
       .attrs(panel)

@@ -5,7 +5,7 @@ import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList, che
 import { Effect, Schema } from 'effect'
 import { inlineError, settingsNote, settingsPanel, srOnly } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
-import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
+import { IslandEvents, IslandParams, ThreadId, islandParams } from '@maocode/web-plugin'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
@@ -30,8 +30,13 @@ export const CheckpointsMessage = UiSchema.TaggedEnum({
   Cancelled: {},
   Confirmed: {},
   Rewound: { result: RewindResult },
+  /** The panel was opened without its `threadId` param: its one line is the hint that names it. */
+  Refused: { hint: Schema.String },
   Failed: { message: Schema.String },
 })
+
+/** The parameters this panel reads: the thread whose rewind points they are. */
+const ThreadParams = Schema.Struct({ threadId: ThreadId })
 
 /** The thread's rewind points; the panel's `threadId` param is the thread it reads. */
 export class LoadCheckpoints extends Command.Service<LoadCheckpoints>()('checkpoints-island/LoadCheckpoints', {
@@ -42,17 +47,21 @@ export class LoadCheckpoints extends Command.Service<LoadCheckpoints>()('checkpo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
-      const threadId = params['threadId'] ?? ''
       return () =>
-        threadId === ''
-          ? Effect.succeed(CheckpointsMessage.Loaded({ threadId: '', checkpoints: [] }))
-          : client.invoke(checkpointsList, { threadId }).pipe(
+        islandParams(ThreadParams).pipe(
+          Effect.provideService(IslandParams, params),
+          Effect.flatMap(({ threadId }) =>
+            client.invoke(checkpointsList, { threadId }).pipe(
               Effect.match({
                 onSuccess: checkpoints => CheckpointsMessage.Loaded({ threadId, checkpoints }),
                 onFailure: error => CheckpointsMessage.Failed({ message: describeError(error) }),
               }),
-            )
+            ),
+          ),
+          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(CheckpointsMessage.Refused({ hint: error.hint }))),
+        )
     }),
   )
 }
@@ -156,6 +165,8 @@ const CheckpointsModel = Schema.Struct({
   /** The checkpoint whose rewind waits for its confirmation; `null` when none does. */
   pending: Schema.NullOr(Schema.String),
   notice: Schema.String,
+  /** The hint of the refusal a panel opened without its `threadId` param draws, `''` while it has one. */
+  refusal: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
 })
@@ -290,7 +301,7 @@ const rowView = CheckpointsDef.fragment((h, model: CheckpointsModel, checkpoint:
 
 export const CheckpointsNoDeps = CheckpointsDef.make({
   init: $ =>
-    $.set({ threadId: '', checkpoints: [], diffOf: '', diff: null, diffLoading: false, pending: null, notice: '', error: '', busy: false }).run(
+    $.set({ threadId: '', checkpoints: [], diffOf: '', diff: null, diffLoading: false, pending: null, notice: '', refusal: '', error: '', busy: false }).run(
       LoadCheckpoints.make(),
     ),
   update: {
@@ -314,6 +325,7 @@ export const CheckpointsNoDeps = CheckpointsDef.make({
         ? reload
         : reload.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: result.conversation.threadId } }))
     },
+    Refused: ($, { hint }) => $.evolve({ threadId: '', checkpoints: [], refusal: hint, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
   },
   view: (h, model) => {
@@ -326,7 +338,7 @@ export const CheckpointsNoDeps = CheckpointsDef.make({
           h.p
             .attrs({ 'data-checkpoints-empty': '' })
             .class(settingsNote)
-            .children('Open a thread to see its checkpoints: one is recorded at the start of every agent turn.'),
+            .children(model.refusal === '' ? 'Open a thread to see its checkpoints: one is recorded at the start of every agent turn.' : model.refusal),
         )
     return h.section
       .attrs(key)

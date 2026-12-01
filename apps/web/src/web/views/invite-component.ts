@@ -5,7 +5,7 @@ import { Invite as InviteRow, InviteRole, InviteTarget, invitesCreate, invitesLi
 import { Effect, Option, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { IslandEvents, IslandParams } from '../effect-ui/island.ts'
+import { IslandEvents, IslandParams, ThreadId, islandParams } from '@maocode/web-plugin'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
@@ -38,6 +38,8 @@ export const InviteMessage = UiSchema.TaggedEnum({
   CopyFailed: { message: Schema.String },
   ClickedRevoke: { id: Schema.String },
   CancelledRevoke: {},
+  /** The panel was opened without its `threadId` param: its one line is the hint that names it. */
+  Refused: { hint: Schema.String },
   ConfirmedRevoke: {},
   Revoked: { invite: InviteRow },
   RevokeFailed: { message: Schema.String },
@@ -61,6 +63,9 @@ const failureOf = (error: unknown) => {
   return { message: `${detail._tag}: ${detail.message ?? detail.reason ?? 'failed'}`, hint: detail.hint ?? null }
 }
 
+/** The parameters this panel reads: the thread whose invitations they are. */
+const ThreadParams = Schema.Struct({ threadId: ThreadId })
+
 /** The thread's invitations, newest first: the panel's `threadId` param is the thread it reads. */
 export class LoadInvites extends Command.Service<LoadInvites>()('invite-island/LoadInvites', {
   args: {},
@@ -70,17 +75,21 @@ export class LoadInvites extends Command.Service<LoadInvites>()('invite-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
-      const threadId = params['threadId'] ?? ''
       return () =>
-        threadId === ''
-          ? Effect.succeed(InviteMessage.Loaded({ threadId: '', invites: [] }))
-          : client.invoke(invitesList, { thread: threadId }).pipe(
+        islandParams(ThreadParams).pipe(
+          Effect.provideService(IslandParams, params),
+          Effect.flatMap(({ threadId }) =>
+            client.invoke(invitesList, { thread: threadId }).pipe(
               Effect.match({
                 onSuccess: page => InviteMessage.Loaded({ threadId, invites: page.invites }),
                 onFailure: error => InviteMessage.Failed({ threadId, message: describeError(error) }),
               }),
-            )
+            ),
+          ),
+          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(InviteMessage.Refused({ hint: error.hint }))),
+        )
     }),
   )
 }
@@ -312,6 +321,8 @@ const InviteModel = Schema.Struct({
   error: Schema.String,
   hint: Schema.NullOr(Schema.String),
   notice: Schema.String,
+  /** The hint of the refusal a panel opened without its `threadId` param draws, `''` while it has one. */
+  refusal: Schema.String,
 })
 
 type InviteModel = typeof InviteModel.Type
@@ -525,9 +536,11 @@ export const InviteNoDeps = InviteDef.make({
       error: '',
       hint: null,
       notice: '',
+      refusal: '',
     }).run(LoadInvites.make()),
   update: {
     Loaded: ($, { threadId, invites }) => $.evolve({ threadId, invites: [...invites], loaded: true, error: '' }),
+    Refused: ($, { hint }) => $.evolve({ threadId: '', invites: [], loaded: false, refusal: hint, error: '', hint: null }),
     Failed: ($, { threadId, message }) => $.evolve({ threadId, loaded: true, error: message }),
     OpenedSheet: $ => $.evolve({ open: true, created: null, copied: false, error: '', hint: null, notice: '' }),
     ClosedSheet: $ => $.evolve({ open: false }),
@@ -565,7 +578,13 @@ export const InviteNoDeps = InviteDef.make({
       .attr('data-invites-panel', '')
       .attr('aria-busy', String(!model.loaded || model.creating || model.revoking !== null))
       .class(settingsPanel)
-    if (model.threadId === '') return panel.children(h.p.attr('data-invite-empty', '').class(settingsNote).children('Open a thread to invite people into it.'))
+    if (model.threadId === '')
+      return panel.children(
+        h.p
+          .attr('data-invite-empty', '')
+          .class(settingsNote)
+          .children(model.refusal === '' ? 'Open a thread to invite people into it.' : model.refusal),
+      )
     return panel.children(
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button' }, onPress: InviteMessage.OpenedSheet() })

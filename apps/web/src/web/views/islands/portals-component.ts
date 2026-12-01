@@ -18,7 +18,7 @@ import { Clock, Effect, Schema, Stream } from 'effect'
 import { copyText } from '../../clipboard.ts'
 import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
-import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
+import { IslandEvents, IslandParams, ThreadId, islandParams } from '@maocode/web-plugin'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
@@ -97,8 +97,13 @@ export const PortalsMessage = UiSchema.TaggedEnum({
   SelectedTab: { tab: PortalsTab },
   LoadedAudit: { events: Schema.Array(PortalEvent) },
   AuditFailed: { message: Schema.String },
+  /** The panel was opened without its `threadId` param: its one line is the hint that names it. */
+  Refused: { hint: Schema.String },
   Failed: { message: Schema.String },
 })
+
+/** The parameters this panel reads: the thread whose portals they are. */
+const ThreadParams = Schema.Struct({ threadId: ThreadId })
 
 /**
  * `portals.list` for the panel's own thread, with the read's clock so the time left is a model value, not a render, and
@@ -112,8 +117,8 @@ export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
-      const threadId = params['threadId'] ?? ''
       /** A run whose config is off reads no maximum: the presets then offer the two fixed lifetimes and no more. */
       const limit = Effect.promise(() => import('@maocode/config/contracts')).pipe(
         Effect.flatMap(contracts => client.invoke(contracts.configGet, { key: maxTtlKey })),
@@ -124,9 +129,10 @@ export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/
         Effect.catch(() => Effect.succeed(0)),
       )
       return () =>
-        threadId === ''
-          ? Effect.succeed(PortalsMessage.Loaded({ threadId: '', portals: [], now: 0 }))
-          : Effect.all(
+        islandParams(ThreadParams).pipe(
+          Effect.provideService(IslandParams, params),
+          Effect.flatMap(({ threadId }) =>
+            Effect.all(
               { portals: client.invoke(portalsList, { thread: threadId }), maxTtlSeconds: limit, now: Clock.currentTimeMillis },
               { concurrency: 'unbounded' },
             ).pipe(
@@ -135,7 +141,10 @@ export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/
                 onSuccess: message => message,
                 onFailure: error => PortalsMessage.Failed({ message: describeError(error) }),
               }),
-            )
+            ),
+          ),
+          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(PortalsMessage.Refused({ hint: error.hint }))),
+        )
     }),
   )
 }
@@ -170,16 +179,19 @@ export class LoadAudit extends Command.Service<LoadAudit>()('portals-island/Load
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
-      const threadId = params['threadId'] ?? ''
       return () =>
-        threadId === ''
-          ? Effect.succeed(PortalsMessage.LoadedAudit({ events: [] }))
-          : client.invoke(portalsAudit, { thread: threadId }).pipe(
+        islandParams(ThreadParams).pipe(
+          Effect.provideService(IslandParams, params),
+          Effect.flatMap(({ threadId }) =>
+            client.invoke(portalsAudit, { thread: threadId }).pipe(
               Effect.match({
                 onSuccess: events => PortalsMessage.LoadedAudit({ events }),
                 onFailure: error => PortalsMessage.AuditFailed({ message: describeError(error) }),
               }),
-            )
+            ),
+          ),
+          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(PortalsMessage.Refused({ hint: error.hint }))),
+        )
     }),
   )
 }
@@ -388,6 +400,8 @@ const PortalsModel = Schema.Struct({
   notice: Schema.String,
   /** The link the last Copy link read, kept in the panel so it can be copied by hand. */
   link: Schema.String,
+  /** The hint of the refusal a panel opened without its `threadId` param draws, `''` while it has one. */
+  refusal: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
 })
@@ -698,6 +712,7 @@ export const PortalsNoDeps = PortalsDef.make({
       pending: '',
       notice: '',
       link: '',
+      refusal: '',
       error: '',
       busy: false,
     }).run(LoadPortals.make(), LoadProcesses.make()),
@@ -711,6 +726,7 @@ export const PortalsNoDeps = PortalsDef.make({
     SelectedTab: ($, { tab }) => (tab === 'audit' ? $.evolve({ tab, auditError: '' }).run(LoadAudit.make()) : $.evolve({ tab })),
     LoadedAudit: ($, { events }) => $.evolve({ trail: events, auditError: '' }),
     AuditFailed: ($, { message }) => $.evolve({ auditError: message }),
+    Refused: ($, { hint }) => $.evolve({ threadId: '', portals: [], now: 0, refusal: hint, busy: false, error: '' }),
     TypedPort: ($, { value }) => $.evolve({ port: value }),
     TypedTitle: ($, { value }) => $.evolve({ title: value }),
     SelectedProcess: ($, { value }) => $.evolve({ process: value }),
@@ -781,7 +797,9 @@ export const PortalsNoDeps = PortalsDef.make({
           h.p
             .attrs({ 'data-portals-empty': '' })
             .class(settingsNote)
-            .children('Open a thread to see its portals: one carries a local dev server to everyone who may read the thread.'),
+            .children(
+              model.refusal === '' ? 'Open a thread to see its portals: one carries a local dev server to everyone who may read the thread.' : model.refusal,
+            ),
         )
     return h.section
       .attrs(key)

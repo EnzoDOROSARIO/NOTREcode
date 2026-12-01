@@ -7,7 +7,7 @@ import type { Message } from '@maocode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { inlineError, settingsNote } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
-import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
+import { IslandEvents, IslandParams, ThreadId, islandParams } from '@maocode/web-plugin'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
@@ -53,26 +53,35 @@ export const SideChatMessage = UiSchema.TaggedEnum({
   Submitted: {},
   ChosePromote: { messageId: Schema.String },
   Close: {},
+  /** The panel was opened without its `threadId` param: its one line is the hint that names it. */
+  Refused: { hint: Schema.String },
 })
 
-/** The panel's thread id, from its params; `''` on a panel opened without a thread. */
-const threadOf = () => Effect.map(IslandParams, params => params['threadId'] ?? '')
+/** The parameters this panel reads: the thread whose side chat it opens. */
+const ThreadParams = Schema.Struct({ threadId: ThreadId })
+
+/** The panel's thread, decoded once from the params its host handed this panel (`IslandParamsInvalid` without one). */
+const threadOf = (params: Readonly<Record<string, string>>) => islandParams(ThreadParams).pipe(Effect.provideService(IslandParams, params))
 
 /** Opens (or reuses) the thread's side chat and reads its transcript. */
 export class LoadSideChat extends Command.Service<LoadSideChat>()('side-chat-island/LoadSideChat', { args: {}, success: SideChatMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const threadId = yield* threadOf()
+      // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
+      const params = yield* IslandParams
       return () =>
-        threadId === ''
-          ? Effect.succeed(SideChatMessage.Loaded({ sideThreadId: '', messages: [], threadId: '' }))
-          : client.invoke(threadsSideOpen, { thread: threadId }).pipe(
+        threadOf(params).pipe(
+          Effect.flatMap(({ threadId }) =>
+            client.invoke(threadsSideOpen, { thread: threadId }).pipe(
               Effect.match({
                 onSuccess: opened => SideChatMessage.Loaded({ sideThreadId: opened.sideChat.threadId, messages: opened.messages.map(rowOf), threadId }),
                 onFailure: error => SideChatMessage.Failed({ message: describeError(error) }),
               }),
-            )
+            ),
+          ),
+          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(SideChatMessage.Refused({ hint: error.hint }))),
+        )
     }),
   )
 }
@@ -82,13 +91,18 @@ export class Ask extends Command.Service<Ask>()('side-chat-island/Ask', { args: 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const threadId = yield* threadOf()
+      const params = yield* IslandParams
       return ({ text }: { readonly text: string }) =>
-        client.invoke(threadsSideAsk, { thread: threadId, text, wait: false }).pipe(
-          Effect.match({
-            onSuccess: asked => SideChatMessage.Asked({ runId: asked.runId }),
-            onFailure: error => SideChatMessage.Failed({ message: describeError(error) }),
-          }),
+        threadOf(params).pipe(
+          Effect.flatMap(({ threadId }) =>
+            client.invoke(threadsSideAsk, { thread: threadId, text, wait: false }).pipe(
+              Effect.match({
+                onSuccess: asked => SideChatMessage.Asked({ runId: asked.runId }),
+                onFailure: error => SideChatMessage.Failed({ message: describeError(error) }),
+              }),
+            ),
+          ),
+          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(SideChatMessage.Refused({ hint: error.hint }))),
         )
     }),
   )
@@ -120,13 +134,18 @@ export class Promote extends Command.Service<Promote>()('side-chat-island/Promot
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const threadId = yield* threadOf()
+      const params = yield* IslandParams
       return ({ messageId }: { readonly messageId: string }) =>
-        client.invoke(threadsSidePromote, { thread: threadId, messageIds: [messageId] }).pipe(
-          Effect.match({
-            onSuccess: promoted => SideChatMessage.Promoted({ noteId: promoted.note.id }),
-            onFailure: error => SideChatMessage.Failed({ message: describeError(error) }),
-          }),
+        threadOf(params).pipe(
+          Effect.flatMap(({ threadId }) =>
+            client.invoke(threadsSidePromote, { thread: threadId, messageIds: [messageId] }).pipe(
+              Effect.match({
+                onSuccess: promoted => SideChatMessage.Promoted({ noteId: promoted.note.id }),
+                onFailure: error => SideChatMessage.Failed({ message: describeError(error) }),
+              }),
+            ),
+          ),
+          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(SideChatMessage.Refused({ hint: error.hint }))),
         )
     }),
   )
@@ -205,13 +224,16 @@ const model = Schema.Struct({
   busy: Schema.Boolean,
   loaded: Schema.Boolean,
   notice: Schema.String,
+  /** The hint of the refusal a panel opened without its `threadId` param draws, `''` while it has one. */
+  refusal: Schema.String,
   error: Schema.String,
 })
 
 const Definition = Html.component({ name: 'SideChat', model, message: SideChatMessage, events: IslandEvents })
 
 export const SideChatNoDeps = Definition.make({
-  init: $ => $.set({ threadId: '', sideThreadId: '', messages: [], text: '', busy: false, loaded: false, notice: '', error: '' }).run(LoadSideChat.make()),
+  init: $ =>
+    $.set({ threadId: '', sideThreadId: '', messages: [], text: '', busy: false, loaded: false, notice: '', refusal: '', error: '' }).run(LoadSideChat.make()),
   update: {
     Loaded: ($, { sideThreadId, messages, threadId }) => $.evolve({ sideThreadId, messages, threadId, loaded: true, busy: false }),
     // A phone shows this panel as a sheet over nothing else: its close goes back to the thread it reads.
@@ -223,6 +245,7 @@ export const SideChatNoDeps = Definition.make({
     Settled: $ => $.run(LoadSideChat.make()),
     ChosePromote: ($, { messageId }) => ($.model.busy ? $.evolve({}) : $.evolve({ busy: true, notice: '', error: '' }).run(Promote.make({ messageId }))),
     Promoted: ($, { noteId }) => $.evolve({ busy: false, notice: `Copied into the thread as note ${noteId}.` }).run(LoadSideChat.make()),
+    Refused: ($, { hint }) => $.evolve({ threadId: '', sideThreadId: '', messages: [], loaded: false, refusal: hint, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) =>
@@ -242,7 +265,13 @@ export const SideChatNoDeps = Definition.make({
           ),
           h.p
             .class(styles.hint)
-            .children(model.sideThreadId === '' ? 'Opens when a thread is open.' : `Reads this thread’s transcript · ${model.sideThreadId}`),
+            .children(
+              model.refusal !== ''
+                ? model.refusal
+                : model.sideThreadId === ''
+                  ? 'Opens when a thread is open.'
+                  : `Reads this thread’s transcript · ${model.sideThreadId}`,
+            ),
         ),
         model.error === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('role', 'status').class(settingsNote).children(model.notice),

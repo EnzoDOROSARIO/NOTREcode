@@ -6,7 +6,7 @@ import { ThreadDiff, reviewsThreadComment, reviewsThreadDiff } from '@maocode/re
 import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
-import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
+import { IslandEvents, IslandParams, ThreadId, islandParams } from '@maocode/web-plugin'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
@@ -33,10 +33,10 @@ type Side = typeof Side.Type
 const Editor = Schema.Struct({ file: Schema.String, line: Schema.Int, side: Side })
 type Editor = typeof Editor.Type
 
-const ReviewMessage = UiSchema.TaggedEnum({
+export const ReviewMessage = UiSchema.TaggedEnum({
   Loaded: { diff: ThreadDiff },
-  /** The panel was opened without a thread (`threadId` absent): its one note says what to open. */
-  Missing: {},
+  /** The panel was opened without its `threadId` param: its one note is the hint that names it. */
+  Refused: { hint: Schema.String },
   SelectedFile: { path: Schema.String },
   ToggledLayout: { layout: Schema.Literals(['unified', 'split']) },
   /** `n` moves forward, `N` backward; the hunk index wraps inside the selected file. */
@@ -49,8 +49,11 @@ const ReviewMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 })
 
+/** The parameters this panel reads: the thread whose change set it shows. */
+const ThreadParams = Schema.Struct({ threadId: ThreadId })
+
 /** `reviews.threadDiff`: the thread's change set, its totals and the comments already anchored on it. */
-class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-island/LoadThreadDiff', {
+export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-island/LoadThreadDiff', {
   args: {},
   success: ReviewMessage,
   mode: 'switch',
@@ -58,17 +61,21 @@ class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
-      const threadId = params['threadId'] ?? ''
       return () =>
-        threadId === ''
-          ? Effect.succeed(ReviewMessage.Missing())
-          : client.invoke(reviewsThreadDiff, { threadId }).pipe(
+        islandParams(ThreadParams).pipe(
+          Effect.provideService(IslandParams, params),
+          Effect.flatMap(({ threadId }) =>
+            client.invoke(reviewsThreadDiff, { threadId }).pipe(
               Effect.match({
                 onSuccess: diff => ReviewMessage.Loaded({ diff }),
                 onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
               }),
-            )
+            ),
+          ),
+          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(ReviewMessage.Refused({ hint: error.hint }))),
+        )
     }),
   )
 }
@@ -711,7 +718,7 @@ const headerView = ReviewDef.fragment((h, diff: ThreadDiff) =>
 /** The panel's one line for a state without a diff: no thread, or a workspace the change set cannot be read from. */
 const noteView = ReviewDef.fragment((h, id: string, text: string) => h.p.attr('data-review-note', id).class(settingsNote).children(text))
 
-const ReviewNoDeps = ReviewDef.make({
+export const ReviewNoDeps = ReviewDef.make({
   init: $ =>
     $.set({ threadId: '', diff: null, file: '', layout: 'unified', hunk: 0, reveal: 0, editing: null, draft: '', note: '', error: '', busy: false }).run(
       LoadThreadDiff.make(),
@@ -721,7 +728,7 @@ const ReviewNoDeps = ReviewDef.make({
       const file = diff.files.some(known => known.path === $.model.file) ? $.model.file : (diff.files[0]?.path ?? '')
       return $.evolve({ threadId: diff.threadId, diff, file, hunk: 0, editing: null, draft: '', note: '', error: '', busy: false })
     },
-    Missing: $ => $.evolve({ diff: null, note: 'Open a thread to review its change set.', error: '', busy: false }),
+    Refused: ($, { hint }) => $.evolve({ diff: null, note: hint, error: '', busy: false }),
     SelectedFile: ($, { path }) => $.evolve({ file: path, hunk: 0, editing: null, draft: '' }),
     ToggledLayout: ($, { layout }) => $.evolve({ layout }),
     MovedHunk: ($, { delta }) => {
