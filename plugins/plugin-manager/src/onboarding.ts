@@ -108,7 +108,7 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
   {
     id: 'first-thread',
     title: 'Start a first thread',
-    hint: 'Start a thread: ask the agent something about this project.',
+    hint: 'Create an empty thread, then send it a message to ask the agent about this project.',
     check: { operation: 'threads.list', input: { limit: 1 }, path: 'threads' },
     action: {
       operation: 'threads.create',
@@ -191,6 +191,30 @@ export const CheckingOnboarding = Context.Reference<boolean>('maocode/plugin-man
 
 /** `<plugin>/<step id>`: how a skipped step is recorded. */
 const stepKey = (plugin: string, id: string) => `${plugin}/${id}`
+
+/**
+ * The steps whose check is done for having nothing to offer: an empty list, or a value it cannot read at all. Their static
+ * prose asks for the work (turn the runtimes on, make the agent the default), which is wrong on the row that reports that
+ * work is not owed, so `doneHint` replaces it with what the check read.
+ */
+const doneHints: ReadonlyMap<string, { readonly empty: string; readonly missing: string }> = new Map([
+  [
+    'ai-accounts/agent-runtimes',
+    { empty: 'No subscription needs its runtime enabled.', missing: 'No subscription recommendation available in this setup run.' },
+  ],
+  [
+    'harness/subscription-agent',
+    { empty: 'No subscription agent needs to be selected.', missing: 'No subscription recommendation available in this setup run.' },
+  ],
+])
+
+/** A done step's hint: its static one, unless the value the check read is what told it there is nothing to do. */
+const doneHint = (plugin: string, step: OnboardingStep, value: Schema.Json): string => {
+  const texts = doneHints.get(stepKey(plugin, step.id))
+  if (texts === undefined) return step.hint
+  if (value === null) return texts.missing
+  return isArray(value) && value.length === 0 ? texts.empty : step.hint
+}
 
 /** A step's resolved prompts by key: what a command built from the answers a person would give reads. */
 const promptsByKey = (action: ResolvedAction | null) => new Map((action?.prompts ?? []).map(prompt => [prompt.key, prompt]))
@@ -297,8 +321,21 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
       kernel.invokeEncoded(step.check.operation, step.check.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)),
     )
     const json = output._tag === 'Failure' ? Option.none() : Schema.decodeUnknownOption(Schema.Json)(output.success)
+    // Read once, off the decoded check output: the value `isDone` judges is the one the done row explains.
+    const checkedValue = Option.map(json, value => OnboardingEvaluation.valueAt(value, step.check.path))
     const done = Option.isSome(json) && OnboardingEvaluation.isDone(step, json.value)
-    if (done) return { ...base, command: commandOf(plugin, step, null), action: null, status: 'done', hint: step.hint } satisfies OnboardingStepStatus
+    if (done)
+      return {
+        ...base,
+        command: commandOf(plugin, step, null),
+        action: null,
+        status: 'done',
+        hint: doneHint(
+          plugin,
+          step,
+          Option.getOrElse(checkedValue, () => null),
+        ),
+      } satisfies OnboardingStepStatus
     const action = yield* actionOf(step)
     const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
     const reported: OnboardingStepStatus = { ...base, command: commandOf(plugin, step, action), action, status, hint: step.hint }
@@ -306,7 +343,7 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
     if (Option.isNone(json)) return reported satisfies OnboardingStepStatus
     return {
       ...reported,
-      observed: { operation: step.check.operation, path: step.check.path ?? null, value: OnboardingEvaluation.valueAt(json.value, step.check.path) },
+      observed: { operation: step.check.operation, path: step.check.path ?? null, value: Option.getOrElse(checkedValue, () => null) },
     } satisfies OnboardingStepStatus
   })
 
