@@ -58,18 +58,22 @@ describe('mao pair, mao devices, mao relay', () => {
 
         // The device paired with --confirm shows a code and reaches nothing until the owner retypes it here.
         const waiting = yield* mao(['devices', 'list'])
-        assert.include(waiting.stdout, `awaiting confirmation: mao devices confirm `)
+        assert.include(waiting.stdout, 'awaiting confirmation')
+        assert.include(waiting.stdout, `mao devices confirm ${credentials.deviceId}`)
         assert.include(waiting.stdout, credentials.sas)
         assert.isTrue((yield* mao(['devices', 'confirm', credentials.deviceId, '--code', credentials.sas])).success)
 
         const listed = yield* mao(['devices', 'list'])
-        assert.include(listed.stdout, '\tpixel\t@default\t')
-        assert.include(listed.stdout, '\tconfirmed')
-        const id = listed.stdout.split('\t')[0] ?? ''
+        // One block per device: the id and its state, then the fields as `key value` lines (`mao devices list` prints a
+        // person's block, never a tab-separated table).
+        assert.match(listed.stdout, /^ {2}name +pixel$/mu)
+        assert.match(listed.stdout, /^ {2}grants +@default$/mu)
+        assert.include(listed.stdout, 'confirmed')
+        const id = (listed.stdout.split('\n')[0] ?? '').split(' · ')[0] ?? ''
         const status = yield* mao(['relay', 'status'])
         assert.include(status.stdout, 'devices      1 paired')
         assert.isTrue((yield* mao(['devices', 'revoke', id, '--yes'])).success)
-        assert.include((yield* mao(['devices', 'list', '--all'])).stdout, '\trevoked ')
+        assert.include((yield* mao(['devices', 'list', '--all'])).stdout, 'revoked ')
 
         yield* recordOutput({
           name: 'relay-pair',

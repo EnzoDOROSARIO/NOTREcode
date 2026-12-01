@@ -57,7 +57,7 @@ describe('mao devices pair --peer, mao relay pair', () => {
         const aId = yield* mao('A', ['relay', 'status'])
         const aDid = /did:key:z[1-9A-HJ-NP-Za-km-z]+/.exec(aId.stdout)?.[0] ?? 'missing'
         const listed = yield* mao('B', ['devices', 'list'])
-        assert.include(listed.stdout, '\tlaptop-a\t')
+        assert.match(listed.stdout, /^ {2}name +laptop-a$/mu, 'B lists A by the name the pairing gave it')
         const devices = yield* mao('B', ['devices', 'list', '--json'])
         assert.include(devices.stdout, aDid, "B lists A by A's installation did")
 
