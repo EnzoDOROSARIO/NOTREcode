@@ -78,7 +78,7 @@ describe('fleet.drain with streamed programs', () => {
           assert.isTrue(Option.isSome(first), 'the worker streamed the program first line')
 
           // The stream is live when the drain starts: closing the connection now would fail it mid-program.
-          assert.deepStrictEqual(yield* cluster.kernel.invoke(fleetDrain, { workerId: 'worker-1', timeoutMs: 10_000 }), {
+          assert.deepStrictEqual(yield* cluster.kernel.invoke(fleetDrain, { workerId: 'worker-1', timeoutMs: 10_000, confirm: true }), {
             workerId: 'worker-1',
             outstanding: 0,
           })

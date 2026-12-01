@@ -31,7 +31,7 @@ import {
   testsPlan,
   testsRun,
 } from './contracts.ts'
-import { defaultCostModel } from './contracts.ts'
+import { defaultCostModel, defaultDrainTimeoutMs } from './contracts.ts'
 import {
   type Coordinator,
   defaultBlobBatchBytes,
@@ -167,7 +167,12 @@ const fleetExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: testsPlan.id },
   { _tag: 'Tool', operation: testsRun.id },
   { _tag: 'Internal', operation: fleetAwaitWorker.id, reason: 'seam for plugins that start workers (compute waits for its machine to join)' },
-  { _tag: 'Internal', operation: fleetDrain.id, reason: 'seam for plugins that stop workers; compute.release is the user-facing path' },
+  {
+    _tag: 'Tool',
+    operation: fleetDrain.id,
+    destructive: true,
+    render: { _tag: 'Text', lines: ['drained {workerId}: {outstanding} still running when it closed'] },
+  },
   { _tag: 'Internal', operation: fleetAcquire.id, reason: 'on-demand seam fleet.run calls; compute.provision is the user-facing path' },
   { _tag: 'Internal', operation: fleetExec.id, reason: 'agent-runtimes streams a remote turn through it; arbitrary programs are not exposed to clients' },
 ]
@@ -183,8 +188,8 @@ const normalizeCwd = (cwd: string) => {
 /** The operations this plugin provides; a runtime exposes these ids when it hosts the coordinator. */
 export const fleetOperations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetAwaitWorker, fleetDrain, fleetAcquire, fleetExec] as const
 
-/** What a runtime serves to clients: the await/drain/acquire seams stay in-process (they start, stop and pay for workers), and `fleet.exec` is the in-process seam `agent-runtimes` streams a remote turn through. */
-export const fleetOperationIds: ReadonlyArray<string> = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun].map(operation => operation.id)
+/** What a runtime serves to clients: the await/acquire seams stay in-process (they start and pay for workers), and `fleet.exec` is the in-process seam `agent-runtimes` streams a remote turn through. Draining disconnects a machine, so it is served — with its own confirm — to every client. */
+export const fleetOperationIds: ReadonlyArray<string> = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetDrain].map(operation => operation.id)
 
 /**
  * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
@@ -576,7 +581,8 @@ export const fleetPlugin = (options: FleetOptions) =>
         contribute(fleetDrain).impl({
           name: 'coordinator',
           strength: 'default',
-          run: input => Effect.map(coordinator.drain(input.workerId, input.timeoutMs), outstanding => ({ workerId: input.workerId, outstanding })),
+          run: input =>
+            Effect.map(coordinator.drain(input.workerId, input.timeoutMs ?? defaultDrainTimeoutMs), outstanding => ({ workerId: input.workerId, outstanding })),
         }),
         contribute(fleetAcquire).impl({
           name: 'none',

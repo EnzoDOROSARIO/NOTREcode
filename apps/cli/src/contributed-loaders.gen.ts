@@ -56,6 +56,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['fleet enroll', () => import('@maocode/fleet/cli/fleet').then(module => module.fleetEnrollCommand)],
   ['fleet workers', () => import('@maocode/fleet/cli/fleet').then(module => module.fleetWorkersCommand)],
   ['fleet run', () => import('@maocode/fleet/cli/run').then(module => module.fleetRunCommand)],
+  ['fleet drain', () => import('@maocode/fleet/cli/drain').then(module => module.fleetDrainCommand)],
   ['worker join', () => import('@maocode/fleet/cli/worker').then(module => module.workerJoinCommand)],
   ['tests run', () => import('@maocode/fleet/cli/tests').then(module => module.testsRunCommand)],
   ['inbox', () => import('@maocode/inbox/cli/inbox').then(module => module.list)],

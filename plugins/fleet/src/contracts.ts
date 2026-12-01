@@ -244,12 +244,25 @@ export const fleetAwaitWorker = defineOperation({
   error: FleetFailure,
 })
 
+/** How long a drain waits for the work a worker holds when the caller names no timeout: ten minutes. */
+export const defaultDrainTimeoutMs = 600_000
+
 export const fleetDrain = defineOperation({
   id: 'fleet.drain',
   kind: 'mutation',
   description:
-    'Stops placing work on a worker, waits up to timeoutMs for what it holds, then disconnects it. Answers how many requests were still outstanding. Runs only when the user asked (compute.release drains before it destroys a machine).',
-  input: Schema.Struct({ workerId: Schema.String, timeoutMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+    'Stops placing work on a worker, waits up to timeoutMs for what it holds, then disconnects it. Answers how many requests were still outstanding. Runs only when the user asked, and needs confirm: `mao worker join` on that machine is what brings it back.',
+  input: Schema.Struct({
+    workerId: Schema.String,
+    timeoutMs: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description: `Wait this long for the work it holds, in ms. Default: ${defaultDrainTimeoutMs}.`,
+      }),
+    ),
+    confirm: Schema.Literal(true).annotate({
+      description: 'Required: draining stops new work on the worker and disconnects it once idle.',
+    }),
+  }),
   output: Schema.Struct({ workerId: Schema.String, outstanding: Schema.Number }),
 })
 

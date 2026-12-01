@@ -13,6 +13,7 @@
     "./cli/run": "./src/cli/run.ts",
     "./cli/tests": "./src/cli/tests.ts",
     "./cli/worker": "./src/cli/worker.ts",
+    "./cli/drain": "./src/cli/drain.ts",
     "./tui/fleet": "./src/tui/fleet.ts"
   },
   "dependencies": {
@@ -99,6 +100,26 @@
         ],
         "remote": {
           "url": "the command runs on a worker the running coordinator leases, so the call belongs on the server that hosts it"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "drain"
+        ],
+        "summary": "Stop placing work on a worker, wait for what it holds, then disconnect it.",
+        "module": "./cli/drain",
+        "export": "fleetDrainCommand",
+        "operations": [
+          "fleet.drain"
+        ],
+        "capabilities": [],
+        "json": "Drained",
+        "replaces": [
+          "fleet.drain"
+        ],
+        "remote": {
+          "url": "the worker is a lease the running coordinator holds, so only the server that hosts it can stop placing work on it"
         }
       },
       {

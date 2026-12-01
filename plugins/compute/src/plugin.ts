@@ -266,7 +266,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
         if (machine.state === 'released' || machine.state === 'failed') return machine
         yield* step(machine.id, { type: 'drain', reason: input.reason })
         if (machine.state === 'ready' && machine.workerId !== null)
-          yield* invoke(fleetDrain, { workerId: machine.workerId, timeoutMs: drainTimeoutMs }).pipe(Effect.ignore)
+          yield* invoke(fleetDrain, { workerId: machine.workerId, timeoutMs: drainTimeoutMs, confirm: true }).pipe(Effect.ignore)
         if (machine.state !== 'ready' && machine.state !== 'draining' && machine.runId !== null)
           yield* invoke(runsCancel, { runId: machine.runId, reason: input.reason }).pipe(Effect.ignore)
         yield* destroy(machine.id, machine.provider, (yield* machineOf(machine.id)).handle).pipe(

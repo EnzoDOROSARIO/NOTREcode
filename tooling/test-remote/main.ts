@@ -207,7 +207,7 @@ const program = Effect.gen(function* () {
     }
   }
   if (connections.length === 0) {
-    for (const worker of parsed.workers) yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0 }).pipe(Effect.ignore)
+    for (const worker of parsed.workers) yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore)
     return yield* new RemoteTestFailure({ message: 'no worker connected', hint: sshHint })
   }
   const assignments = planShards(connections.map(connection => connection.worker))
@@ -218,9 +218,13 @@ const program = Effect.gen(function* () {
   const outcomes = yield* Effect.forEach(assignments, assignment => runShard({ assignment, candidates: connections, project, files, kernel, root, stdio }), {
     concurrency: 'unbounded',
   })
-  yield* Effect.forEach(connections, connection => kernel.invoke(fleetDrain, { workerId: connection.worker.workerId, timeoutMs: 0 }).pipe(Effect.ignore), {
-    concurrency: 'unbounded',
-  })
+  yield* Effect.forEach(
+    connections,
+    connection => kernel.invoke(fleetDrain, { workerId: connection.worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore),
+    {
+      concurrency: 'unbounded',
+    },
+  )
   const stopped = yield* Effect.forEach(
     connections,
     connection =>

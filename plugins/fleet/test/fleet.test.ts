@@ -460,7 +460,10 @@ describe.concurrent('fleet', () => {
           const wrong = yield* Effect.flip(cluster.kernel.invoke(fleetRun, { ...input, command: 'echo nope', labels: ['gpu'], workerId: 'worker-1' }))
           assert.strictEqual(wrong._tag, 'PlacementFailed')
 
-          assert.deepStrictEqual(yield* cluster.kernel.invoke(fleetDrain, { workerId: 'gpu-1', timeoutMs: 1_000 }), { workerId: 'gpu-1', outstanding: 0 })
+          assert.deepStrictEqual(yield* cluster.kernel.invoke(fleetDrain, { workerId: 'gpu-1', timeoutMs: 1_000, confirm: true }), {
+            workerId: 'gpu-1',
+            outstanding: 0,
+          })
           assert.deepStrictEqual(
             (yield* cluster.kernel.invoke(fleetWorkers, {})).map(worker => worker.id),
             ['worker-1'],

@@ -21,7 +21,7 @@ export const declaredLevels: ReadonlyArray<AliasLevel> = [
   { prefix: "drop", words: [["accept", "a"], ["decline", undefined], ["list", "l"], ["open", "o"], ["revoke", "r"], ["send", "s"], ["targets", "t"], ["watch", "w"]] },
   { prefix: "envelopes", words: [["list", undefined]] },
   { prefix: "federation", words: [["id", undefined]] },
-  { prefix: "fleet", words: [["enroll", undefined], ["run", undefined], ["workers", undefined]] },
+  { prefix: "fleet", words: [["drain", undefined], ["enroll", undefined], ["run", undefined], ["workers", undefined]] },
   { prefix: "inbox", words: [["read", undefined]] },
   { prefix: "lkg", words: [["config", undefined], ["install-shim", undefined], ["list", undefined], ["promote", undefined], ["rollback", undefined], ["status", undefined]] },
   { prefix: "mcp", words: [["add", undefined], ["serve", undefined]] },
