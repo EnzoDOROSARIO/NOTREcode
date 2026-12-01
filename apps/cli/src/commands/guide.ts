@@ -222,7 +222,7 @@ export const runGuide = (options: { readonly chapter: string | undefined; readon
     const out = yield* Output
     if (options.chapter === 'commands') return yield* commands(options.group)
     const name = options.chapter ?? 'overview'
-    const text = chapters[name]
+    const text = Object.hasOwn(chapters, name) ? chapters[name] : undefined
     if (text === undefined) return yield* cliErrors.failure(`no guide chapter named ${name}`, `Chapters: ${chapterNames.join(', ')}.`, 'not_found')
     const group = commandGroups[name]
     yield* render({ chapter: name, text }, out.line(group === undefined ? text : `${text}\n\nSee also: mao guide commands ${name}`))
