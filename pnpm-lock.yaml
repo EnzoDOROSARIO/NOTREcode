@@ -3937,6 +3937,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/leftovers':
+        specifier: workspace:*
+        version: link:../leftovers
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -3958,6 +3961,9 @@ importers:
       '@maocode/fleet':
         specifier: workspace:*
         version: link:..
+      '@maocode/leftovers':
+        specifier: workspace:*
+        version: link:../../leftovers
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../runs

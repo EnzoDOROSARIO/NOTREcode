@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@maocode/fleet": "workspace:*",
+    "@maocode/leftovers": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*"
   }
