@@ -637,6 +637,18 @@ export const makeAccounts = (deps: AccountsDeps) => {
       const checked = yield* status(account.id)
       return { ...base, status: checked, instructions: `The sign-in did not finish in time. ${base.instructions}` }
     }
+    // A sign-in whose CLI exited nonzero did not sign anybody in: a declined browser flow or an expired device code
+    // exits 1. The CLI's prompts are interactive, so its exit is the only outcome a caller sees, and it must not be read
+    // as a completed sign-in. Recording nothing leaves a previous verdict with the time it was seen, and a fresh
+    // profile unknown: a retry that fails is not a revocation either.
+    if (exitCode.value !== 0) {
+      const checked = yield* status(account.id)
+      return {
+        ...base,
+        status: checked,
+        instructions: `The sign-in failed: ${binary} ${driver.login.join(' ')} exited ${exitCode.value}. Run accounts.login again in a terminal to retry. ${base.instructions}`,
+      }
+    }
     // A kind with no status command can still be known signed in after a login that completed: record it, with its time.
     if (driver.status === null && driver.statusFromRecorded === true) {
       const checkedAt = yield* Clock.currentTimeMillis
