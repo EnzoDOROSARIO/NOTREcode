@@ -1,0 +1,18 @@
+$ the Processes screen's `l` Logs view, `processes.logs` answered three ways, one block per case
+(the lines its own `format` draws; the header line is followed by a blank line and then the log or its empty label)
+
+a running process with no output
+web · running · pid 4711 · the log
+
+No output yet.
+
+an exited process with no output
+web · exited · the log
+
+Exited without output.
+
+a truncated log keeps its lines verbatim
+web · running · pid 4711 · the last lines of the log
+
+a
+  b
