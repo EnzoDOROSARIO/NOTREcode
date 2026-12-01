@@ -81,6 +81,8 @@ export const ShellModel = Schema.Struct({
   installable: Schema.Boolean,
   /** The enabled plugins (`plugins.list`, read again with every generation): a plugin's launcher shows only while it is on. */
   enabledPlugins: Schema.Array(Schema.String),
+  /** Rail panels this device was already offered: a closed one is not put back. */
+  railOffered: Schema.Array(Schema.String),
   /**
    * Whether `plugins.list` has answered: until it has, `enabledPlugins` is empty because nothing is known, not because
    * nothing is on. The launchers a menu draws from it arrive a moment after the page connects, so anything reading the

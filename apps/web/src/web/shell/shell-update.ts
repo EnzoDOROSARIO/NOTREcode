@@ -12,6 +12,7 @@ import { PageUrl, type PageUrlState } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerInitial } from '../views/picker.ts'
 import { ChromeParts, type IslandHostMessage, type ThreadListMessage } from './chrome-parts.ts'
+import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
@@ -319,6 +320,30 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   }
 
   /**
+   * A plugin's panel kind that asked for a place in the left rail (`PanelKind.rail`) gets one tab per device: the offer
+   * lands at the end of the rail's tabs, is written to storage and remembered in the Model, so the person closing it
+   * keeps it closed and the next visit offers nothing.
+   */
+  const railOffers = (model: ShellModel): ShellStep => {
+    const offer = railToOffer({
+      kinds: options.registry.kinds(),
+      open: Object.values(model.panels.layout.panels).map(panel => panel.kind),
+      offered: model.railOffered,
+    })
+    if (offer.length === 0) return step(model)
+    let done = step({ ...model, railOffered: [...model.railOffered, ...offer] })
+    for (const kind of offer) {
+      const group = done.model.panels.layout.docks?.left.group ?? null
+      const index = group === null ? 0 : (done.model.panels.layout.groups[group]?.panels.length ?? 0)
+      done = applied(
+        done,
+        ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params: {}, to: { _tag: 'Dock', side: 'left', index } }) }),
+      )
+    }
+    return step(done.model, [...done.commands, RememberRailOffered.make({ kinds: done.model.railOffered })])
+  }
+
+  /**
    * A palette row's or a key's command, run the way a WebMCP call is (golden rule 12): the page's controller decodes its
    * input, checks its authority and precondition and sends the Messages a click sends, which go through this update in
    * order. A row and the `page.*` tool that stands for it take one path; a refusal reopens the palette with its next step.
@@ -400,8 +425,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model)
       case 'MovedFocus':
         return step(model)
-      case 'LoadedPluginUi':
-        return step({ ...model, enabledPlugins: message.enabled, pluginsLoaded: true })
+      case 'LoadedPluginUi': {
+        const loaded = { ...model, enabledPlugins: message.enabled, pluginsLoaded: true }
+        return railOffers(loaded)
+      }
       case 'RequestedThreadPanel':
         return step({ ...model, threadPanelRequest: null }, [
           OpenThreadPanel.make({
@@ -624,6 +651,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       runFollow: {},
       installable: false,
       enabledPlugins: [],
+      railOffered: readRailOffered(),
       pluginsLoaded: false,
       settingsExpanded: false,
       settingsShown: false,
