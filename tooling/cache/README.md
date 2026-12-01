@@ -39,6 +39,46 @@ node tooling/cache/main.ts audit --since 24h                # rerun what the sto
    the run had no unhandled error. Only the `unit` project is cached: `system` tests spawn processes the module graph
    cannot see.
 
+## Worker
+
+`node tooling/cache/worker.ts <reviewed-full-git-sha> <typecheck|fmt|unit>` is the controlled worker lane: an account
+holding a reviewed checkout earns the pass, and a land — or the next worker — reads it back, because the key hashes the
+tree, the platform and the installed toolchain and both sides read the same `trusted-keys.json`.
+
+```sh
+node tooling/cache/worker.ts "$(git rev-parse HEAD)" fmt     # {"task":"fmt","sha":"…","ok":true,"detail":"earned",…}
+node tooling/cache/worker.ts "$(git rev-parse HEAD)" unit    # the cache CLI's vitest: "detail":"hits:1,ran:0"
+```
+
+Before it opens the cache or starts a task the worker refuses with exit `8` and the fix, when the root it derives from
+its own location is not the root of its Git work tree, when `HEAD` is not exactly the reviewed full 40-character SHA, or
+when `git status --porcelain --untracked-files=all` is not empty. A pass for a tree nobody reviewed, or for bytes nobody
+saw, is worse than no pass at all.
+
+`typecheck` and `fmt` are the land's own gates from `Gates.gateList` (`typecheck:all`, `fmt:check`), run through
+`Gates.runGate` against `openCache`, so a worker writes the key a land reads. `unit` delegates to this CLI's
+`vitest --project unit --trust signed`, with its per-file manifests, its `unit`-only restriction and its real exit
+status. The menu is fixed and no argument reaches a task; a cache miss, a red task and a cache this machine cannot use
+all run cold.
+
+### Provisioning a worker
+
+1. **A dedicated Linux account**, never a person's login, so the key, the store and the checkout belong to the lane and a
+   land can be told which machine signed what.
+2. **The pin, out of band**: the reviewer's `git rev-parse HEAD` is written into the service unit, and the checkout is
+   `git fetch`ed and `git checkout`ed to exactly that SHA. Never a branch, a tag or a moving remote.
+3. **A frozen install at that SHA** (`pnpm install --frozen-lockfile`): the key hashes `node_modules/.pnpm/lock.yaml`,
+   so a warm cache is only reusable by a machine whose dependency tree is the reviewed one.
+4. **Its own signing key**, generated as that account (`node tooling/cache/main.ts keygen --write`), kept `0600` and
+   outside the tree (`MAOCODE_CACHE_SIGNER_FILE`), its public half enrolled by a commit to `trusted-keys.json` that is
+   reviewed like code. The seed never enters argv, a task payload or a log.
+5. **A scoped token** for the existing coordinator or R2 API (`MAOCODE_CACHE_URL`, `MAOCODE_CACHE_TOKEN`): a cache write
+   token of the installation's own, never the owner credential, which reaches `@ui` and `@admin`.
+6. **Trusted checkouts only.** Vitest loads the project's code in the worker's own process: this lane is not a sandbox.
+   The token and the key stay in the service manager's environment and are never handed to `fleet.run`, `fleet.exec`, an
+   agent, a PR or a VCS-free snapshot. No build output is restored here and no heavy, system or acceptance suite is
+   cached through it.
+
 ## Audit
 
 `node tooling/cache/main.ts audit --since 24h` is the nightly check on the store: for every task whose signed pass the
