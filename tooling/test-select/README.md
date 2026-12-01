@@ -28,14 +28,18 @@ The record is a per-checkout artifact: a fresh clone, a new workspace or a cache
 full run writes it. Until then every test file runs, because a file with no record always runs (Vitest's own rule, which
 is why an unrecorded file can never be silently skipped).
 
+A partial record still answers. A run of a few files records those few, and every other unit test file in the checkout
+is unrecorded — so it runs, and the selection says so in `unrecorded`. That is the state an executor workspace is in: its
+record holds the handful of files it ran, and the selector answers with them plus everything it has never seen.
+
 ## What forces the whole project
 
-| Rule        | Why nothing may be carried                                                                                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `toolchain` | The file decides which files run or what they load: `vitest.config.ts`, any `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig*.json`, `.node-version`, `tooling/vitest/**` |
-| `added`     | A new file is in no record, so no record can name the test file that loads it                                                                                                               |
-| `deleted`   | Every record that read it is stale, and a deleted file's imports no longer exist                                                                                                            |
-| `no-record` | This checkout has no map, so nothing can answer for it                                                                                                                                      |
+| Rule        | Why nothing may be carried                                                                                                                                                                                                                                                                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toolchain` | The file decides which files run or what they load: `vitest.config.ts`, any `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig*.json`, `.node-version`, `tooling/vitest/**`, or a module the record lists as the unit project's config or global-setup input (`vitest.config.ts`'s imports, `tooling/test-leaks/global.ts` and the ones it imports) |
+| `added`     | A new file other than a unit test file: it is in no record, so no record can name the test file that loads it. A new unit test file runs as unrecorded instead                                                                                                                                                                                                      |
+| `deleted`   | Every record that read it is stale, and a deleted file's imports no longer exist                                                                                                                                                                                                                                                                                    |
+| `no-record` | This checkout has no map, so nothing can answer for it                                                                                                                                                                                                                                                                                                              |
 
 The first matching rule wins, in that order. A path that is both added and a toolchain file therefore reports
 `toolchain`: the rule that names the file's role is the one a reader needs.
@@ -77,7 +81,9 @@ have no record. `Full.paths` are the changed paths that decided the reason; `no-
    hands over — refreshes the record and a second selection of the same unlanded change answers nothing. The record is a
    list of modules per test file (`dependencies.json`), so `select` reads it and matches the changed `M`/`R` paths against
    those lists: Vitest's `--changed <base>` rule, with the change named by `base` instead of by whatever ran last. A test
-   file the change touched that the record does not know still runs, and is reported in `unrecorded`.
+   unit test file the record does not know still runs, whether or not the change touched it, and is reported in
+   `unrecorded`: the files come from `vitest list --project unit --filesOnly`, so a file the project collects and the
+   record never saw is exactly a file a run would have caught.
 
 Both are what the bench measured on a git worktree, restated for a jj workspace; the base still decides every refusal.
 
@@ -92,7 +98,9 @@ Both are what the bench measured on a git worktree, restated for a jj workspace;
 
 ## Tests
 
-`test/select.test.ts` builds one scratch jj repository with its own two-file `unit` project and its own
-`node_modules/.vitest`, records it with a real Vitest run, and asks the tool for its answer six times: no record, a
-recorded edit (one file), the same edit selected twice with a run in between, a toolchain edit, an added file and a
-deleted file. Real processes, no mocks, because the contract is two of them: `jj` and the record file in the middle.
+`test/select.test.ts` builds one scratch jj repository with its own `unit` project and its own `node_modules/.vitest`,
+records it with a real Vitest run, and asks the tool for its answer ten times: no record, a recorded edit (one file), the
+same edit selected twice with a run in between, a test file the record does not know, an edit to a module the config
+imports, an edit to a module the global setup imports, a new unit test file, a toolchain edit, an added file and a
+deleted file. Real processes, no mocks, because the contract is three of them: `jj`, the record file in the middle, and
+`vitest list` for the universe of test files.

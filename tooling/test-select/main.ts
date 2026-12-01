@@ -25,8 +25,10 @@ const usage = [
   '--help        print this',
   '',
   'A full run is the answer when the change touches a toolchain file (vitest.config.ts, a package.json, pnpm-lock.yaml,',
-  'pnpm-workspace.yaml, tsconfig*.json, .node-version, tooling/vitest/), adds or deletes a file, or when this checkout has',
-  'no record: no import graph can see those, so nothing may be carried.',
+  'pnpm-workspace.yaml, tsconfig*.json, .node-version, tooling/vitest/, or a module the record lists as the unit',
+  "project's config or global-setup input), adds a file other than a unit test file, deletes a file, or when this checkout",
+  'has no record: no import graph can see those, so nothing may be carried. A unit test file the record does not know (an',
+  'added one included) runs, and is listed as one without a record.',
 ].join('\n')
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {

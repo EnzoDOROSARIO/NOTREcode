@@ -9,7 +9,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * scored five selectors against single-file-verified ground truth. Vitest's record caught all 8 catchable bugs with no
  * false-safe, picked a median of 116 files against the static walk's 296, and answered in under a second. The static walk
  * and `@astahmer/module-graph` added nothing over it, so this tool adds only the cases Vitest cannot see: a toolchain file
- * that decides which files run, a file added or deleted, and no record at all.
+ * (or a module the unit project's config or global setup imports) that decides which files run, a file added or deleted,
+ * no record at all — and every unit test file the record does not know, which always runs.
  *
  * Two things this tool does that a bare `vitest list --changed <base>` cannot:
  *
@@ -27,18 +28,26 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 const cacheDir = 'node_modules/.vitest'
 const recordFile = 'dependencies.json'
 
+/** The Vitest entry point this asks for the unit project's files, inside the checkout the record belongs to. */
+const vitestBin = 'node_modules/vitest/vitest.mjs'
+
 /** The only project the record can answer for: a `system` file spawns processes, and no record sees what a child loaded. */
 const projectName = 'unit'
 
 /**
  * The record's shape, as much as this tool reads: per project, the modules its last run loaded (`modules`, as paths
- * relative to the checkout) and, per test file, the indices into that list it loaded (`files.<test>.deps`).
+ * relative to the checkout), the indices of the ones that decide which files run or what they load (`config`,
+ * `globalSetup`), and, per test file, the indices into that list it loaded (`files.<test>.deps`).
  */
 const Records = Schema.Struct({
   projects: Schema.Record(
     Schema.String,
     Schema.Struct({
       modules: Schema.optionalKey(Schema.Array(Schema.String)),
+      /** The config files the project read (`vitest.config.ts` and every module it imports), by module index. */
+      config: Schema.optionalKey(Schema.Struct({ deps: Schema.Array(Schema.Number) })),
+      /** The global setup files (`tooling/test-leaks/global.ts` and every module it imports), by module index. */
+      globalSetup: Schema.optionalKey(Schema.Struct({ deps: Schema.Array(Schema.Number) })),
       files: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ deps: Schema.Array(Schema.Number) }))),
     }),
   ),
@@ -46,6 +55,16 @@ const Records = Schema.Struct({
 
 /** What the record knows about the `unit` project: per test file, the absolute paths of every module its last run loaded. */
 type Recorded = ReadonlyMap<string, ReadonlySet<string>>
+
+/**
+ * Everything one record answers for the `unit` project: `files` is what each test file loaded, `inputs` the absolute
+ * paths of the modules that decide which files run or what they load — the project's config files and its global setup,
+ * with everything either one imports. An edit to an input is an edit to the toolchain, not to a module a test loaded.
+ */
+interface RecordedFiles {
+  readonly files: Recorded
+  readonly inputs: ReadonlySet<string>
+}
 
 /** A changed path and the VCS status letter: `A` added, `D` deleted, `M` modified, `R` renamed. */
 interface Change {
@@ -201,8 +220,9 @@ const recordedFiles = (cwd: string) =>
     const path = yield* Path.Path
     const directory = path.join(cwd, cacheDir, 'vitest')
     const entries = yield* Effect.option(fs.readDirectory(directory))
-    if (Option.isNone(entries)) return Option.none<Recorded>()
+    if (Option.isNone(entries)) return Option.none<RecordedFiles>()
     const recorded = new Map<string, Set<string>>()
+    const inputs = new Set<string>()
     for (const entry of entries.value) {
       const text = yield* Effect.option(fs.readFileString(path.join(directory, entry, recordFile)))
       if (Option.isNone(text)) continue
@@ -211,6 +231,10 @@ const recordedFiles = (cwd: string) =>
       const facts = record.value.projects[projectName]
       if (facts === undefined) continue
       const modules = (facts.modules ?? []).map(file => absolute(cwd, file))
+      for (const index of [...(facts.config?.deps ?? []), ...(facts.globalSetup?.deps ?? [])]) {
+        const module = modules[index]
+        if (module !== undefined) inputs.add(module)
+      }
       for (const [file, entryRecord] of Object.entries(facts.files ?? {})) {
         const loaded = recorded.get(file) ?? new Set<string>()
         for (const index of entryRecord.deps) {
@@ -220,8 +244,42 @@ const recordedFiles = (cwd: string) =>
         recorded.set(file, loaded)
       }
     }
-    return recorded.size === 0 ? Option.none<Recorded>() : Option.some<Recorded>(recorded)
+    return recorded.size === 0 ? Option.none<RecordedFiles>() : Option.some<RecordedFiles>({ files: recorded, inputs })
   })
+
+/** One entry of `vitest list --filesOnly --json`: the module's absolute path and the project that collected it. */
+const Listed = Schema.Array(Schema.Struct({ file: Schema.String, projectName: Schema.optionalKey(Schema.String) }))
+
+/**
+ * Every `unit` test file on disk, as paths relative to the checkout, asked of Vitest itself: `list --filesOnly` is the
+ * one answer that cannot disagree with what a run would collect (a `.test.ts` a name-shape guess would count and the
+ * project's `include`/`exclude` would not, and the reverse). It is the universe an unrecorded file comes from, so it is
+ * called only when a record exists, and a failure is a failure — never an empty list, which would read as "nothing to
+ * run".
+ */
+const unitFiles = (cwd: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const target = yield* fs.makeTempFileScoped({ suffix: '.json' })
+      const args = [path.join(cwd, vitestBin), 'list', '--project', projectName, '--filesOnly', `--json=${target}`]
+      const spelled = ['node', ...args].join(' ')
+      const refused = (why: string) =>
+        new TestSelectFailed({
+          message: `\`${spelled}\` could not list the unit test files: ${why}`,
+          hint: 'Run node node_modules/vitest/vitest.mjs list --project unit --filesOnly in this checkout to see why Vitest cannot list the unit files.',
+        })
+      const result = yield* runCommand({ command: 'node', args, cwd, timeout: '120 seconds' })
+      if (result.timedOut) return yield* refused('it timed out')
+      if (result.code !== 0) return yield* refused(result.stderr.trim() || `exit ${result.code}`)
+      const text = yield* Effect.option(fs.readFileString(target))
+      if (Option.isNone(text)) return yield* refused('it wrote no list')
+      const decoded = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(text.value))
+      if (Option.isNone(decoded)) return yield* refused('its answer was not the list `--filesOnly` prints')
+      return decoded.value.map(entry => path.relative(cwd, entry.file))
+    }),
+  )
 
 /**
  * A path whose loaded set the record can decide: one the change modified, or the target of a rename. An added or a
@@ -233,23 +291,30 @@ const decides = (change: Change) => change.status === 'M' || change.status === '
 const testFile = (file: string) => file.endsWith('.test.ts') && !file.endsWith('.system.test.ts')
 
 /**
- * The files a change selects: a test file it touched, or a test file whose recorded dependencies include a modified or
- * renamed module — Vitest's own rule, applied to the paths `base` names rather than to the last run's timestamps.
+ * The files a change selects: a test file it touched, a test file whose recorded dependencies include a modified or
+ * renamed module — Vitest's own rule, applied to the paths `base` names rather than to the last run's timestamps — and
+ * every test file on disk the record does not know.
  *
- * A test file the change touched that the record does not know is selected and reported as unrecorded: a file with no
- * record always runs, which is what keeps an unrecorded file from being silently skipped.
+ * `universe` is what Vitest collects, so an unrecorded file is one the record never saw run. It runs (Vitest's own rule:
+ * a file without a record always runs), whether or not the change touched it: an executor workspace records the few
+ * files it ran, and the ones it did not are exactly the ones a change must not skip.
  */
-const selectedBy = (input: { readonly records: Recorded; readonly changed: ReadonlyArray<Change>; readonly cwd: string }) => {
+const selectedBy = (input: {
+  readonly records: Recorded
+  readonly changed: ReadonlyArray<Change>
+  readonly universe: ReadonlyArray<string>
+  readonly cwd: string
+}) => {
   const touched = new Set(input.changed.filter(decides).map(change => absolute(input.cwd, change.path)))
   const files: Array<string> = []
   const unrecorded: Array<string> = []
   for (const [file, loaded] of input.records) {
     if (touched.has(absolute(input.cwd, file)) || [...loaded].some(module => touched.has(module))) files.push(file)
   }
-  for (const change of input.changed) {
-    if (!testFile(change.path) || input.records.has(change.path) || files.includes(change.path)) continue
-    files.push(change.path)
-    unrecorded.push(change.path)
+  for (const file of input.universe) {
+    if (input.records.has(file) || files.includes(file)) continue
+    files.push(file)
+    unrecorded.push(file)
   }
   return { files: files.sort(), unrecorded: unrecorded.sort() }
 }
@@ -259,6 +324,12 @@ const selectedBy = (input: { readonly records: Recorded; readonly changed: Reado
  *
  * `base` names the revision the change is read against (`@-` in a jj workspace, `HEAD` in a git checkout); `cwd` is the
  * checkout, whose `node_modules/.vitest` holds the records.
+ *
+ * The records are read before any rule answers, because they name the two inputs no path shape can: a module the unit
+ * project's config or global setup imports decides which files run and what they load, so an edit there is a toolchain
+ * edit. Then the rules apply in the order a reader needs them: a toolchain path names the file's role, a non-test
+ * addition is in no record, and a deletion makes every record that read the file stale — and only then is a selection
+ * answered, from the files the record knows plus the ones it does not.
  */
 export const select = (input: {
   readonly base: string
@@ -266,16 +337,20 @@ export const select = (input: {
 }): Effect.Effect<Selection, TestSelectFailed, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const changes = yield* changed(input)
-    const touched = (status: string) => changes.filter(change => change.status === status).map(change => change.path)
-    const toolchainPaths = changes.map(change => change.path).filter(toolchain)
-    if (toolchainPaths.length > 0) return { _tag: 'Full' as const, reason: 'toolchain' as const, paths: toolchainPaths }
-    const added = touched('A')
-    if (added.length > 0) return { _tag: 'Full' as const, reason: 'added' as const, paths: added }
-    const deleted = touched('D')
-    if (deleted.length > 0) return { _tag: 'Full' as const, reason: 'deleted' as const, paths: deleted }
     const records = yield* recordedFiles(input.cwd)
+    const inputs: ReadonlySet<string> = Option.isSome(records) ? records.value.inputs : new Set<string>()
+    // A path the record lists as the unit project's config or global setup decides which files run, which no path shape
+    // (`toolchain`) can tell: those modules live wherever the project puts them.
+    const toolchainPaths = changes.map(change => change.path).filter(path => toolchain(path) || inputs.has(absolute(input.cwd, path)))
+    if (toolchainPaths.length > 0) return { _tag: 'Full' as const, reason: 'toolchain' as const, paths: toolchainPaths }
+    // A new test file is selected by the unrecorded rule below: it is on disk, so `vitest list` names it.
+    const added = changes.filter(change => change.status === 'A' && !testFile(change.path)).map(change => change.path)
+    if (added.length > 0) return { _tag: 'Full' as const, reason: 'added' as const, paths: added }
+    const deleted = changes.filter(change => change.status === 'D').map(change => change.path)
+    if (deleted.length > 0) return { _tag: 'Full' as const, reason: 'deleted' as const, paths: deleted }
     if (Option.isNone(records)) return { _tag: 'Full' as const, reason: 'no-record' as const, paths: [] }
-    const { files, unrecorded } = selectedBy({ records: records.value, changed: changes, cwd: input.cwd })
+    const universe = yield* unitFiles(input.cwd)
+    const { files, unrecorded } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: input.cwd })
     return { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
   }).pipe(
     // The filesystem is the one boundary the steps above read: a cache directory the process may not read is the record
