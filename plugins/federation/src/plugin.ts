@@ -1093,7 +1093,11 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 Effect.catchTag('UnknownResource', error => Effect.fail(new ThreadNotFound({ thread: input.thread, hint: error.hint }))),
                 Effect.catchTag(['HostUnreachable', 'InvalidRecord', 'FederationStorageFailure', 'PeerCallFailed'], error =>
                   Effect.fail(
-                    new ThreadsStorageFailure({ message: `reading the remote thread failed: ${error._tag}`, hint: 'hint' in error ? error.hint : 'retry' }),
+                    new ThreadsStorageFailure({
+                      // Name the address the owner-signed record carried: the one fact a person needs to fix a dead host.
+                      message: `reading the remote thread failed: ${error._tag}${'url' in error ? ` at ${error.url}` : ''}`,
+                      hint: 'hint' in error ? error.hint : 'retry',
+                    }),
                   ),
                 ),
               )

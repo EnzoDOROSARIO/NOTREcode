@@ -277,8 +277,13 @@ const session = (options: {
     const invitation = shared.stdout.split('\n')[0] ?? assert.fail(shared.stdout)
     const accepted = yield* run('A', a, ['accept', invitation])
     assert.strictEqual(accepted.exitCode, 0, accepted.stderr)
-    const [resource, acceptedUrl] = accepted.stdout.trim().split('\n')
+    // The block `mao accept` prints starts with the resource id, whole; the facts below it are aligned rows, and a host
+    // address longer than the row's room wraps under its own column. Read the capability it stored instead.
+    const [resource] = accepted.stdout.trim().split('\n')
     assert.match(resource ?? '', /^mao:\/\/[1-9A-HJ-NP-Za-km-z]+\/thread\/[0-9a-f-]{36}$/)
+    const held = yield* run('A', a, ['ops', 'run', 'capabilities.list', '{}'])
+    assert.strictEqual(held.exitCode, 0, held.stderr)
+    const acceptedUrl = /"host":\s*"([^"]+)"/.exec(held.stdout)?.[1] ?? assert.fail(held.stdout)
     assert.strictEqual(acceptedUrl, publishedUrl, 'the invitation A stored names the address B published')
 
     const secret = /sk=([A-Za-z0-9_-]+)/.exec(link)?.[1] ?? ''
