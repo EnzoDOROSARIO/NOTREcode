@@ -12,6 +12,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import type { Participant } from '@maocode/kernel'
+import { eventsPublish } from '@maocode/mcp/contracts'
 import { type CheckRun, checksDone, checksList, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
 import { activity, type RunControl, RunScope, runKind } from '@maocode/runs/authoring'
 import { type ActivityTimedOut, runsCancel, runsGet, runsStart, type RunSummary, type SkipRejected } from '@maocode/runs/contracts'
@@ -39,7 +40,7 @@ import {
 import { type TrustedPassKey, consultChecks, readTrustedPassKeys } from './cache-consult.ts'
 import { exposures } from './exposures.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
-import { type ParkedStatus, parkedStatuses, publishParkedIntegration } from './notification.ts'
+import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
 import { queueUi } from './ui-metadata.ts'
 
@@ -290,10 +291,23 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       /** Best effort: a missing plugin or a local failure is logged, never a reason to fail the run. */
       const notifyEntry = (entry: IntegrationEntry) =>
         Effect.gen(function* () {
-          if (!notify || !isParked(entry.status)) return false
+          if (!isParked(entry.status)) return false
           const kernel = yield* Kernel
-          const text = recoveryText(entry)
           const as = serviceInvocation(entry)
+          // The event feeds automations, so it goes out whatever `notify` says about telling a person.
+          const events = yield* Effect.option(kernel.operation(eventsPublish.id))
+          if (Option.isSome(events))
+            yield* kernel.invoke(eventsPublish, parkedEvent.of(entry)).pipe(
+              withInvocation(as),
+              Effect.catchCause(cause =>
+                Effect.logWarning(
+                  `integration ${entry.id}: the parked event was not published; it is still ${entry.status}, read it with \`mao integrations list\``,
+                  cause,
+                ),
+              ),
+            )
+          if (!notify) return false
+          const text = recoveryText(entry)
           const threads = yield* Effect.option(kernel.operation(messagesSend.id))
           if (Option.isSome(threads))
             yield* kernel.invoke(messagesSend, { thread: entry.thread, parts: [{ _tag: 'Text', text }] }).pipe(

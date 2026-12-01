@@ -2,6 +2,7 @@ import { CallerGrant, type Kernel, type Participant, withInvocation } from '@mao
 import { type NotificationKind, NotificationKinds, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import type { ParticipantRef } from '@maocode/threads/contracts'
 import { Clock, Effect, Schema } from 'effect'
+import type { IntegrationEntry } from './contracts.ts'
 
 /** The producer identity a parked integration is published under; the center accepts the kind from this owner only. */
 const integrationQueueProducer: Participant = { id: 'integration-queue', kind: 'service' }
@@ -29,6 +30,38 @@ export const queueParkedKind = NotificationKinds.define({
 export const queueNotificationKinds: ReadonlyArray<{ readonly kind: NotificationKind<unknown>; readonly owner: ParticipantRef }> = [
   { kind: queueParkedKind, owner: { ...integrationQueueProducer, installation: null } },
 ]
+
+/** The source and type a parked landing publishes under; an automation filters on both. */
+export const parkedEventSource = 'plugin:integration-queue'
+export const parkedEventType = 'integration.parked'
+
+/** The first line of a note, bounded: a refused entry's note is `<check> failed alone: <first failing line>`. */
+const firstLine = (note: string | null): string => (note ?? '').split('\n')[0]?.slice(0, 500) ?? ''
+
+/** The event a parked landing publishes: one namespace, so the source, the type and the shape stay read together. */
+export const parkedEvent = {
+  /**
+   * What goes on `events.watch`, the feed the triggers `event` source reads, so an automation wakes the thread's agent to
+   * fix the entry and enqueue again. It carries ids, the status and one bounded line, never the check output or the
+   * recovery body: those stay in the thread message and the `queue.parked` notification.
+   */
+  of: (entry: IntegrationEntry) => ({
+    source: parkedEventSource,
+    type: parkedEventType,
+    subject: entry.thread,
+    data: {
+      entryId: entry.id,
+      threadId: entry.thread,
+      status: entry.status,
+      target: entry.target,
+      attempts: entry.attempts,
+      check: entry.failedChecks[0] ?? null,
+      failedChecks: entry.failedChecks,
+      checkRunId: entry.checkRunId,
+      firstLine: firstLine(entry.note),
+    },
+  }),
+}
 
 /** One parked entry is one notice: settling is once, so a replayed publish updates its row instead of stacking another. */
 export const queueParkedDedupeKey = (entryId: string): string => `queue.parked:${entryId}`.slice(0, 400)
