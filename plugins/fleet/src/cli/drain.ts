@@ -1,23 +1,13 @@
-import { defineCliCommand, failure, Output, render, Server, type ServerTarget } from '@maocode/cli-plugin'
+import { defineCliCommand, failure, Output, render, Server } from '@maocode/cli-plugin'
 import { Effect, Schema } from 'effect'
 import { fleetDrain } from '../contracts.ts'
 import { onFleet } from './fleet.ts'
-
-/** `mao serve` address when it is not `server.host:server.port` (after `mao serve --port 0`). */
-const urlFlag = Schema.optionalKey(
-  Schema.String.annotate({
-    description: '`mao serve` address when it is not server.host:server.port (for example after `mao serve --port 0`).',
-  }),
-)
-
-const targetOf = (flags: { readonly url?: string | undefined }): ServerTarget => (flags.url === undefined ? {} : { url: flags.url })
 
 /** What `mao fleet drain` was asked for: the worker, the confirmation, and how long to wait (absent: the operation's default). */
 interface DrainOptions {
   readonly worker: string
   readonly confirm: boolean
   readonly timeout: number | undefined
-  readonly target: ServerTarget
 }
 
 /**
@@ -40,7 +30,7 @@ const drain = (options: DrainOptions) =>
       options.timeout === undefined
         ? { workerId: options.worker, confirm: true as const }
         : { workerId: options.worker, confirm: true as const, timeoutMs: options.timeout }
-    const drained = yield* onFleet(server.invoke(fleetDrain, asked, options.target))
+    const drained = yield* onFleet(server.invoke(fleetDrain, asked))
     yield* render(
       drained,
       Effect.gen(function* () {
@@ -63,7 +53,6 @@ export const fleetDrainCommand = defineCliCommand({
         description: 'Wait this long for the work it holds, in ms. Default: 600000 (ten minutes).',
       }),
     ),
-    url: urlFlag,
   }),
-  run: ({ args, flags }) => drain({ worker: args.worker, confirm: flags.confirm === true, timeout: flags.timeout, target: targetOf(flags) }),
+  run: ({ args, flags }) => drain({ worker: args.worker, confirm: flags.confirm === true, timeout: flags.timeout }),
 })
