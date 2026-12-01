@@ -300,6 +300,35 @@ describe('mao setup: a real first run', () => {
   )
 
   /**
+   * QA 2026-12-01 (CLI, this box): a fresh home with no default model and no approval mode blocks on two steps, and the
+   * pipe printed the first one plus `1 more blocking step, in order` — the second step's name and command lived only in
+   * `--json setup`. A reader who came to a pipe for the next thing to do could not see it, and a script that wanted both
+   * commands had to parse JSON for a sentence the screen already owned.
+   */
+  live(
+    'a pipe names every blocking step with its own action, not a count of the ones it hides',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', '--yes'] })
+        // Neither required setting is chosen: `harness/default-model` and `harness/approvals` both block.
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: {} } }))
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['setup'] })
+        assert.isFalse(listed.success, listed.output)
+        assert.strictEqual(listed.exitCode, 1, listed.output)
+        assert.include(listed.stdout, 'blocking    harness/default-model\tPick a default model', listed.output)
+        assert.include(listed.stdout, 'next: mao config set agent-loop.defaultModel offline/default', listed.output)
+        // The second blocking step, by name and by the command that settles it.
+        assert.include(listed.stdout, 'blocking    harness/approvals\tChoose what agents may do unasked', listed.output)
+        assert.include(listed.stdout, 'next: mao config set approvals.mode ask', listed.output)
+        assert.notInclude(listed.stdout, 'more blocking step', 'a count is not a name')
+      }),
+    boots,
+  )
+
+  /**
    * QA 2026-11-29 (setup, Linux): pressing `Skip (stop asking)` on the two required steps — `Pick a default model` and
    * `Choose what agents may do unasked` — ended the walk with `setup complete; 7 recommended steps left` and exit 0,
    * with no default model and no approval mode set. `--skip harness/default-model --skip harness/approvals` in a pipe
@@ -374,15 +403,57 @@ describe('mao setup: a real first run', () => {
             outcome: walked.outcomes[0]?.outcome,
           },
           {
-            message: 'Step it: did not take effect (stepper.done done is false) → mao config set stepper.done true',
+            message: 'Step it: the step is still to do — stepper.done still answers false; mao config set stepper.done true',
             outcome: 'ran',
           },
         )
-        assert.include(output, 'did not take effect (stepper.done done is false) → mao config set stepper.done true')
+        assert.include(output, 'the step is still to do — stepper.done still answers false; mao config set stepper.done true')
+        // No JSON path, no `did not take effect`: the line a person reads *is* the sentence, and the check it reports is
+        // named in words a reader can repeat (`stepper.done still answers false`, not `stepper.done done is false`).
+        assert.notInclude(output, 'did not take effect')
+        assert.notInclude(output, 'done is false')
         assert.notInclude(output, 'ran, but the check still fails')
         assert.deepStrictEqual(invoked, ['onboarding.status', 'stepper.run', 'onboarding.status', 'onboarding.status'])
         yield* recordOutput({ name: 'setup-step-did-not-take-effect', command: 'mao setup --yes', text: output, replace: [] })
       }),
     10_000,
   )
+
+  /**
+   * The last line of a run that settled every required step. A terminal run used to end with
+   * `setup complete; 7 recommended steps left (\`mao setup\` on a terminal offers them)` — telling the person who just
+   * walked it on a terminal to use a terminal (QA 2026-12-01, finding 6). A pipe keeps it, because that reader really is
+   * not on one: `--yes` included, since that run is a script's.
+   */
+  it('a terminal run says how to be offered the remaining recommended steps again; a pipe names the terminal', () => {
+    const report = {
+      complete: true,
+      steps: [
+        {
+          plugin: 'harness',
+          id: 'trust',
+          title: 'Trust this project',
+          status: 'done' as const,
+          optional: false,
+          unattended: 'run' as const,
+          hint: 'Trust the project.',
+          command: 'mao trust',
+          action: null,
+        },
+        {
+          plugin: 'harness',
+          id: 'model-account',
+          title: 'Add an API-key model account',
+          status: 'todo' as const,
+          optional: true,
+          unattended: 'leave' as const,
+          hint: 'Add an account.',
+          command: 'mao accounts add --kind api',
+          action: null,
+        },
+      ],
+    }
+    assert.strictEqual(SetupWalk.summary(report, 'terminal'), 'setup complete; 1 recommended step left (`mao setup` offers them again)')
+    assert.strictEqual(SetupWalk.summary(report, 'pipe'), 'setup complete; 1 recommended step left (`mao setup` on a terminal offers them)')
+  })
 })

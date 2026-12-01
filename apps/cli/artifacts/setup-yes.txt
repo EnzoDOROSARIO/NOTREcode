@@ -9,7 +9,7 @@ $ mao --json setup --yes
   · sessions/import-recent: left for you (mao sessions index && mao sessions import <id>)
   ✓ Use profile: minimal
   · config/own-profile: left for you (mao profiles create <name> --from-current && mao profiles use <name>)
-  · harness/model-account: left for you (mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}')
+  · harness/model-account: left for you (mao accounts add --kind api --provider anthropic --secret secret:ANTHROPIC_KEY)
   · harness/serve-web: left for you (mao serve)
 {
   "outcomes": [
@@ -66,7 +66,7 @@ $ mao --json setup --yes
     {
       "step": "harness/model-account",
       "outcome": "left",
-      "message": "harness/model-account: left for you (mao plugins configure models '{\"accounts\":[{\"id\":\"anthropic\",\"provider\":\"anthropic\",\"apiKey\":\"secret:ANTHROPIC_KEY\"}]}')"
+      "message": "harness/model-account: left for you (mao accounts add --kind api --provider anthropic --secret secret:ANTHROPIC_KEY)"
     },
     {
       "step": "harness/serve-web",
@@ -95,7 +95,7 @@ $ mao --json setup --yes
         "status": "done",
         "optional": true,
         "unattended": "run",
-        "hint": "Claude Code, Codex, OpenCode or Copilot CLI profiles were found: adopt them as accounts. maocode runs the official CLI on its own profile and never reads its tokens.",
+        "hint": "Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account: maocode runs the official CLI on its own profile and never reads its tokens. If none is listed, sign in to one of those CLIs, then check again.",
         "command": "mao accounts adopt",
         "action": null
       },
@@ -285,7 +285,7 @@ $ mao --json setup --yes
         "optional": true,
         "unattended": "leave",
         "hint": "Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.",
-        "command": "mao plugins configure models '{\"accounts\":[{\"id\":\"anthropic\",\"provider\":\"anthropic\",\"apiKey\":\"secret:ANTHROPIC_KEY\"}]}'",
+        "command": "mao accounts add --kind api --provider anthropic --secret secret:ANTHROPIC_KEY",
         "observed": {
           "operation": "plugins.info",
           "path": "config.accounts",

@@ -92,7 +92,7 @@ describe('mao setup on a terminal', () => {
         )
         yield* terminal.waitFor('Pick a default model', 'the walk offered the model it still needs')
         yield* terminal.type(LATER)
-        yield* terminal.waitFor('Set approvals?', 'the walk offered the approval mode')
+        yield* terminal.waitFor('Choose what agents may do unasked?', 'the walk offered the approval mode')
         yield* terminal.type(LATER)
         // The ending prints in more than one write: the last clause of the hint is written last, so the text is read
         // only once the whole sentence is on the terminal.
@@ -147,19 +147,19 @@ describe('mao setup on a terminal', () => {
 
         // First run: Run with its defaults, Skip, Later, then quit at the prompt the walk reached.
         const first = yield* setup
-        yield* first.waitFor('Adopt logins?', 'the walk offered the first pending step')
+        yield* first.waitFor('Use the CLI logins already on this machine?', 'the walk offered the first pending step')
         yield* first.type('\r')
         yield* first.waitFor('✓ Adopt logins: claude-default, codex-default, opencode-default', 'the step ran its action with the answers it offers by default')
 
-        yield* waitAfter(first, 'Connect a model (optional)', 'Adopt logins?', 'the walk offered the next pending step')
+        yield* waitAfter(first, 'Connect a model (optional)', 'Connect a model?', 'the walk offered the next pending step')
         yield* first.type('j\r')
         yield* first.waitFor('skipped (mao setup --unskip harness/model-source offers it again)', 'Skip recorded the choice instead of running the step')
 
-        yield* first.waitFor('Use this model?', 'the walk offered the step after the skipped one')
+        yield* first.waitFor('Pick a default model?', 'the walk offered the step after the skipped one')
         yield* first.type('jj\r')
         yield* first.waitFor('· left for later', 'Later left the step for the next run')
 
-        yield* first.waitFor('Set approvals?', 'the walk reached the step after the one left for later')
+        yield* first.waitFor('Choose what agents may do unasked?', 'the walk reached the step after the one left for later')
         yield* first.type('\u0003')
         yield* first.waitFor('error: setup stopped', 'Ctrl-C on a prompt quit the walk instead of the terminal dying')
         yield* first.waitFor('Run `mao setup` again to continue where you left off', 'the quit names the one next action')
@@ -170,9 +170,9 @@ describe('mao setup on a terminal', () => {
         // Second run on the same home: Skip held, Later did not, so the walk resumes at the step it left.
         const second = yield* setup
         yield* second.waitFor('↷ Connect a model (skipped)', 'the re-run listed the skipped step as a skip rather than offering it')
-        yield* second.waitFor('Use this model?', 'the re-run resumed at the step left for later')
+        yield* second.waitFor('Pick a default model?', 'the re-run resumed at the step left for later')
         const resumedAt = yield* second.text()
-        assert.notInclude(resumedAt, 'Adopt logins?', 'a step that ran first time is not offered again')
+        assert.notInclude(resumedAt, 'Use the CLI logins already on this machine?', 'a step that ran first time is not offered again')
         assert.notInclude(resumedAt, 'Connect a model (optional)', 'a skipped step is not offered again')
         yield* second.type('\u0003')
         yield* second.waitFor('error: setup stopped', 'the re-run quit where it was told to')

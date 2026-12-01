@@ -63,8 +63,13 @@ const pythonOnPath = Effect.gen(function* () {
   return yield* Effect.fail(new Error('the pty runner spawns python3, which is not on this PATH'))
 })
 
-/** The steps this walk does not need, so it stops after the ones it drives: their own tests settle them. */
+/**
+ * The steps this walk does not need, so it stops after the ones it drives: their own tests settle them. The logins step
+ * is skipped because this home has none to adopt — an empty adoption leaves the step pending now (the buffered walk in
+ * `setup-presentation.test.ts` covers that line), and `setup-pty.system.test.ts` walks it with fixture CLIs on PATH.
+ */
 const tail = [
+  'ai-accounts/adopt-logins',
   'sessions/session-sources',
   'sessions/import-recent',
   'config/profile',
@@ -105,9 +110,10 @@ describe('mao setup on a terminal: the interactive wizard', () => {
 
         const first = yield* start('first.pid')
         // The first step a home with no login still owes: its action, skip, later, and the pointer on the action.
-        yield* waitForPlain(first, 'Use this model?', 'the walk reached the first step it still owes')
-        assert.deepStrictEqual(offered(yield* first.text(), 'Use this model?'), [
-          { title: 'Use this model', pointed: true },
+        yield* waitForPlain(first, 'Pick a default model?', 'the walk reached the first step it still owes')
+        // The first choice names the model Enter will make the default, so the answer is on screen before it is taken.
+        assert.deepStrictEqual(offered(yield* first.text(), 'Pick a default model?'), [
+          { title: 'Use this model (scripted/default)', pointed: true },
           { title: 'Skip (stop asking)', pointed: false },
           { title: 'Later', pointed: false },
         ])
@@ -120,16 +126,16 @@ describe('mao setup on a terminal: the interactive wizard', () => {
         yield* waitForPlain(first, 'Use this model: scripted/default', 'Enter took the default the step offered')
 
         // A required step skipped from the keyboard stops the walk asking, and the run records it as skipped.
-        yield* waitForPlain(first, 'Set approvals?', 'the required approval step is asked too')
+        yield* waitForPlain(first, 'Choose what agents may do unasked?', 'the required approval step is asked too')
         assert.deepStrictEqual(
-          offered(yield* first.text(), 'Set approvals?').map(choice => choice.title),
-          ['Set approvals', 'Skip (stop asking)', 'Later'],
+          offered(yield* first.text(), 'Choose what agents may do unasked?').map(choice => choice.title),
+          ['Set approvals (ask)', 'Skip (stop asking)', 'Later'],
         )
         yield* first.type('\u001b[B\r')
         yield* waitForPlain(first, 'skipped (mao setup --unskip harness/approvals offers it again)', 'the step was skipped, not settled')
 
         // "Later" is the third choice, two arrows down: the step is left and comes back on the next run.
-        yield* waitForPlain(first, 'Create thread?', 'the optional first thread is offered')
+        yield* waitForPlain(first, 'Start a first thread?', 'the optional first thread is offered')
         yield* first.type('\u001b[B\u001b[B\r')
         yield* waitForPlain(first, 'left for later', 'the last choice leaves the step for the next run')
 
@@ -144,14 +150,14 @@ describe('mao setup on a terminal: the interactive wizard', () => {
 
         // A second run lists what it will not ask again — done and skipped — and resumes at the first step still todo.
         const second = yield* start('second.pid')
-        yield* waitForPlain(second, 'Create thread?', 'the second run resumes at the step left for later')
+        yield* waitForPlain(second, 'Start a first thread?', 'the second run resumes at the step left for later')
         const resumed = plain(yield* second.text())
         assert.include(resumed, '✓ Pick a default model', 'a step already done is listed, not asked again')
         assert.include(resumed, '↷ Choose what agents may do unasked (skipped)', 'a skipped step is listed as skipped')
-        assert.notInclude(resumed, 'Use this model?', 'the step the first run settled is not asked again')
+        assert.notInclude(resumed, 'Pick a default model?', 'the step the first run settled is not asked again')
         assert.isBelow(
           resumed.indexOf('↷ Choose what agents may do unasked (skipped)'),
-          resumed.indexOf('Create thread?'),
+          resumed.indexOf('Start a first thread?'),
           'the list of steps that need nothing comes before the first question',
         )
         // A string prompt offers its default too: Enter takes the title the step suggests.

@@ -4,43 +4,51 @@ $ mao setup
 ✓ Run turns on your subscription
 ✓ Network for isolated plugins
 ◻ Use the CLI logins already on this machine (optional)
-  Claude Code, Codex, OpenCode or Copilot CLI profiles were found: adopt them as accounts. maocode runs the official CLI on its own profile and never reads its tokens.
+  Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account:
+  maocode runs the official CLI on its own profile and never reads its tokens.
+  If none is listed, sign in to one of those CLIs, then check again.
   or: mao accounts adopt
-? Adopt logins? › 
+? Use the CLI logins already on this machine? › 
 ❯ Adopt logins 
   Skip (stop asking) 
-  Later ✔ Adopt logins? …  Adopt logins
+  Later 
+  Later, and the remaining optional steps ✔ Use the CLI logins already on this machine? …  Adopt logins
   ✓ Adopt logins: claude-default, codex-default, opencode-default
 ◻ Connect a model (optional)
-  Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then the offline demo answers.
+  Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key;
+  until then the offline demo answers.
   or: mao accounts adopt
-? Adopt logins? › 
+? Connect a model? › 
 ❯ Adopt logins 
   Skip (stop asking) 
-  Later ? Adopt logins? › 
+  Later 
+  Later, and the remaining optional steps ? Connect a model? › 
   Adopt logins 
 ❯ Skip (stop asking) 
-  Later ✔ Adopt logins? …  Skip (stop asking)
+  Later 
+  Later, and the remaining optional steps ✔ Connect a model? …  Skip (stop asking)
   · skipped (mao setup --unskip harness/model-source offers it again)
 ◻ Pick a default model
-  The cheapest available model is offered first; with no account the offline fallback answers until you add one.
+  The cheapest available model is offered first; with no account the offline
+  fallback answers until you add one.
   or: mao config set agent-loop.defaultModel offline/default
-? Use this model? › 
-❯ Use this model 
+? Pick a default model? › 
+❯ Use this model (offline/default) 
   Skip (stop asking) 
-  Later ? Use this model? › 
-  Use this model 
+  Later ? Pick a default model? › 
+  Use this model (offline/default) 
 ❯ Skip (stop asking) 
-  Later ? Use this model? › 
-  Use this model 
+  Later ? Pick a default model? › 
+  Use this model (offline/default) 
   Skip (stop asking) 
-❯ Later ✔ Use this model? …  Later
+❯ Later ✔ Pick a default model? …  Later
   · left for later
 ◻ Choose what agents may do unasked
-  ask: every change asks; auto-edit: file edits run, commands ask; full-access: nothing asks. A thread or project can tighten it later.
+  ask: every change asks; auto-edit: file edits run, commands ask; full-access:
+  nothing asks. A thread or project can tighten it later.
   or: mao config set approvals.mode ask
-? Set approvals? › 
-❯ Set approvals 
+? Choose what agents may do unasked? › 
+❯ Set approvals (ask) 
   Skip (stop asking) 
   Later error: setup stopped
 hint: Run `mao setup` again to continue where you left off.

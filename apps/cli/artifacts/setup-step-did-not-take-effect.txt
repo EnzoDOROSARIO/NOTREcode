@@ -1,2 +1,2 @@
 $ mao setup --yes
-  · Step it: did not take effect (stepper.done done is false) → mao config set stepper.done true
+  · Step it: the step is still to do — stepper.done still answers false; mao config set stepper.done true

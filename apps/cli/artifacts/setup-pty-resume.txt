@@ -6,10 +6,11 @@ $ mao setup  # the same scratch home, after Skip, Later and a quit
 ✓ Run turns on your subscription
 ✓ Network for isolated plugins
 ◻ Pick a default model
-  The cheapest available model is offered first; with no account the offline fallback answers until you add one.
+  The cheapest available model is offered first; with no account the offline
+  fallback answers until you add one.
   or: mao config set agent-loop.defaultModel offline/default
-? Use this model? › 
-❯ Use this model 
+? Pick a default model? › 
+❯ Use this model (offline/default) 
   Skip (stop asking) 
   Later error: setup stopped
 hint: Run `mao setup` again to continue where you left off.
