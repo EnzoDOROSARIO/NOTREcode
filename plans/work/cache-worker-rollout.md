@@ -1,0 +1,271 @@
+# Trusted remote workers on the shared result cache
+
+Status: provisioned plan + verifier landed 2026-12-01 on `ga7-1-worker-cache-rollout`. Live two-worker proof: **not run**
+(one host, no second enrolled account and no coordinator credential here; §8 says exactly what is missing). Base:
+`main@origin` `029a1adad`. This file serves the fleet result-cache line the planner numbers VISION 11.23; the ledger row
+itself belongs to the lead.
+
+What it is for: two trusted Linux worker accounts, each with its own home, local store and 0600 signing key, read and write
+**one** coordinator (the R2 Worker in `deploy/src/cache-worker.ts` or `mao serve`'s `/v8/artifacts` mount). A pass one
+worker earns (`typecheck:all`, `fmt:check`, a unit test file) is served to the other, and the evidence is a pair of
+receipts `tooling/cache/worker-receipts.ts` accepts. Not a second cache implementation: the wire API, the keys, the
+trusted list and the keys are `tooling/cache`'s own (`store.ts`, `keys.ts`, `cache.ts`), and the gates are the land's own
+(`tooling/land/gates.ts`), so a worker's pass is the exact pass a land reuses.
+
+## 1. What this proves, and what it does not
+
+| Proves | Does not prove |
+| --- | --- |
+| Two homes, two keys, one coordinator: B consumes A's signed passes with an empty local store, without rerunning | A second cache: the Turborepo `/v8/artifacts` API and Ed25519 enrolment are adopted, not rebuilt |
+| The static gates (`typecheck:all`, `fmt:check`) and the `unit` project are keyed identically on both workers | The `system`/`acceptance` suites: no keyed selection exists for them yet |
+| A wrong or absent read credential falls back cold (a rerun, never a hit) | Any write from a PR, an agent subprocess, an arbitrary snapshot or an unreviewed checkout: those are refused by policy, not by a key |
+| Rotation and revocation as commits to `tooling/cache/trusted-keys.json` | That a fleet task can carry the key: the signer and the cache token stay in the trusted local launcher (§2) |
+| One reviewed commit, one toolchain, green runs, and each hit naming the *other* worker | Two-host behaviour from one-host fixtures: a rehearsal on one machine is labelled as such (§8) |
+
+## 2. Provision the coordinator
+
+The coordinator is the R2 Worker (the default) or `mao serve`. One endpoint, one team, two bearer tokens:
+
+- reads: `MAOCODE_CACHE_READ_TOKEN`, writes: `MAOCODE_CACHE_WRITE_TOKEN` on the R2 Worker; on `mao serve`,
+  `cache.readToken` / `cache.writeToken` as `secret:` aliases (`mao secrets set CACHE_READ_TOKEN`, `mao config set
+  cache.readToken 'secret:CACHE_READ_TOKEN'`). An installation with no write token refuses every PUT.
+- Client side both are sent the same way: `MAOCODE_CACHE_TOKEN`. Worker A gets the write token (it earns passes), worker
+  B gets the read token only.
+
+```bash
+# One time, on the machine that owns the coordinator (or in the Worker's dashboard):
+wrangler secret put MAOCODE_CACHE_READ_TOKEN    # paste a long random value; never in argv, never in a file in the repo
+wrangler secret put MAOCODE_CACHE_WRITE_TOKEN
+wrangler deploy --config wrangler.cache.jsonc
+```
+
+A token that reaches a worker reaches it through a 0600 file the worker owns (§4), never through a fleet task payload, an
+environment block a coordinator reads or a command line.
+
+## 3. Enrol both keys before recording anything
+
+Keys are enrolled by a commit, and enrolment changes `tooling/cache/trusted-keys.json`, which is an input of every keyed
+gate. So enrolment lands **first**, and the workers then check out the commit that contains both keys — otherwise a pass
+earned after an uncommitted enrolment belongs to a tree nobody reviews.
+
+```bash
+# In one checkout that holds each worker's signer file, or on each worker with its own:
+node tooling/cache/main.ts enroll --name vibe-linux-a --write   # edits tooling/cache/trusted-keys.json
+node tooling/cache/main.ts enroll --name vibe-linux-b --write
+git diff tooling/cache/trusted-keys.json                        # review it like code, then land it on main
+```
+
+Enrolment refuses a name that is already listed with another key: a rotation is a revocation commit plus an enrolment
+commit (§7), never a silent replacement.
+
+## 4. Provision the two workers
+
+Two separate unix accounts on the two Linux hosts — never one account, never one `HOME`, never one `MAOCODE_CACHE_DIR`.
+"Worker home" in a receipt means the *cache home*: `$HOME`, or `MAOCODE_CACHE_DIR` when set.
+
+```bash
+# On worker A, as its own account (repeat on worker B with worker-b / vibe-linux-b):
+sudo adduser --disabled-password --gecos '' worker-a
+sudo -iu worker-a
+fnm install                                   # the pin comes from .node-version, not from a shell default
+git clone --no-checkout <repo-url> ~/reviewed/maocode && cd ~/reviewed/maocode
+git -c advice.detachedHead=false checkout <full 40-hex sha>   # the commit that holds both enrolled keys
+pnpm install --frozen-lockfile                # exact versions: a drifted lockfile fails instead of resolving
+
+# Its own signing key, 0600, outside the store so a cold-run wipe keeps it:
+MAOCODE_CACHE_SIGNER_FILE="$HOME/.cache/maocode/signer.json" node tooling/cache/main.ts keygen --name vibe-linux-a --write
+stat -c '%a %U %n' ~/.cache/maocode/signer.json              # 600 worker-a — the seed is the secret
+```
+
+The environment the worker's own launcher exports (a 0600 file, `systemd` `EnvironmentFile=` or sourced by the launcher
+script below — the fleet never builds it):
+
+```bash
+install -d -m 700 ~/.config/maocode && install -m 600 /dev/null ~/.config/maocode/cache.env
+cat > ~/.config/maocode/cache.env <<'EOF'
+MAOCODE_CACHE_URL=https://cache.example.net
+MAOCODE_CACHE_TEAM=maocode
+MAOCODE_CACHE_TOKEN=<this worker's token: the write token on A, the read token on B>
+MAOCODE_CACHE_SIGNER_FILE=/home/worker-a/.cache/maocode/signer.json
+EOF
+```
+
+`~/.config/maocode/cache.env` is the one place a token lives on a worker. Nothing in a receipt, a plan, a task payload or
+an argv prints it.
+
+## 5. The pinned-base recipe: earn and consume
+
+`tooling/cache/worker.ts` (S5) does not exist at this base, so this recipe uses only what is here: the land's
+`Gates.gateList` / `Gates.runGate` with `openCache`, and the cache CLI for the unit project. The launcher keeps the
+credential-holding environment local:
+
+```bash
+install -m 700 /dev/null ~/run-gate.sh
+cat > ~/run-gate.sh <<'EOF'
+#!/bin/sh
+set -eu
+cd "$HOME/reviewed/maocode"
+set -a; . "$HOME/.config/maocode/cache.env"; set +a
+exec node --input-type=module - "$@" <<'TS'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host, layerNode } from '@maocode/host'
+import { Console, Effect, Layer, Option } from 'effect'
+
+const repo = process.cwd()
+const [sha = '', names = 'typecheck,fmt'] = process.argv.slice(2)
+const { Gates } = await import(`${repo}/tooling/land/gates.ts`)
+const { openCache } = await import(`${repo}/tooling/land/cache.ts`)
+
+const program = Effect.gen(function* () {
+  const host = yield* Host
+  const cache = yield* openCache({ cwd: repo })
+  if (Option.isNone(cache)) return yield* Console.error('no result cache: enrol this worker key and set MAOCODE_CACHE_URL')
+  let failed = false
+  for (const name of names.split(',')) {
+    const gate = Gates.gateList({ regen: false, budgetRange: { base: sha, tip: sha } }).find(candidate => candidate.name === name)
+    if (gate === undefined) return yield* Console.error(`unknown gate ${name}`)
+    const outcome = yield* Gates.runGate({ gate, cwd: repo, cache: cache.value })
+    failed ||= !outcome.ok
+    yield* Console.log(JSON.stringify(outcome))
+  }
+  if (failed) yield* host.setExitCode(1)
+})
+NodeRuntime.runMain(program.pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, layerNode))))
+TS
+EOF
+chmod 700 ~/run-gate.sh
+```
+
+```bash
+# Worker A: earn the static passes for the reviewed commit. One JSON line per gate; `cached` in `detail` is the hit.
+~/run-gate.sh <full 40-hex sha> typecheck,fmt
+
+# Worker B: with an empty local store, consume them. A hit prints `{"name":"fmt","ok":true,"detail":"cached <key> from vibe-linux-a"}`.
+rm -rf "$HOME/.cache/maocode/task-cache"
+~/run-gate.sh <full 40-hex sha> typecheck,fmt
+```
+
+```bash
+# The unit project, both workers: the CLI's own report line, `--trust signed` so only an enrolled key counts.
+node tooling/cache/main.ts vitest --project unit --trust signed
+```
+
+Rules that keep the numbers meaningful:
+
+1. **The key describes the working tree, not the branch.** `readTree` folds `git ls-files` with the tracked files the
+   worktree changed or added, so untracked (non-ignored) files count and ignored ones never do. Run on a clean checkout of
+   the reviewed commit; `git status --porcelain` empty is the precondition.
+2. **Frozen install, one toolchain.** The key includes the Node binary, the platform and the digest of
+   `node_modules/.pnpm/lock.yaml`: a different Node or a resolved-instead-of-frozen install keys different bytes and can
+   never hit.
+3. **A red gate stores nothing** and a run whose inputs moved while it ran stores nothing, so a hit is always a green pass
+   for exactly the bytes under it.
+4. **Unit results are import-graph based, not filesystem traces.** The graph records what a run imported, so a file that
+   reads a data path outside its imports can still be served a stale pass. That is why only the `unit` project is
+   cacheable and `system`/`acceptance` are not.
+5. **Receipts are recorded, not retyped.** Copy the CLI's lines. The one block the pinned base cannot observe is `wire`
+   (§6).
+
+## 6. Record a receipt
+
+One JSON document per worker, saved next to this plan:
+
+| Field | Where it comes from |
+| --- | --- |
+| `worker.home` | `printf %s "${MAOCODE_CACHE_DIR:-$HOME}" \| sha256sum` → `sha256:<first 32 hex>`; the path itself is never recorded |
+| `worker.signer` | the name and `publicKey` `keygen --write` printed (the public half only) |
+| `worker.localEntries` | `find "$HOME/.cache/maocode/task-cache" -name '*.json' \| wc -l` before the run |
+| `base.sha` | the 40-hex commit both workers checked out |
+| `base.toolchain` | `node --version`, `node -p "process.platform + '-' + process.arch"`, and the cache's own lockfile digest (`cache.ts`'s `toolchain`) |
+| `remote` | the coordinator's URL and team, plus the credential class this worker held (`read-write`, `read`, `none`) |
+| `wire` | the coordinator's request log for that worker's window (R2 `wrangler tail`, or the `mao serve` request log): GET/HEAD answered, hits, misses, refused reads, PUTs. S5's launcher counts these itself; until then they are the one block an operator copies |
+| `gates` | one row per gate the recipe printed: `task`, its `key`, `ok`, the signer named after `from` in `detail` as `hit`, and the process's own `exit` |
+| `unit` | the CLI's `vitest` line verbatim (`files`, `hits`, `ran`, `failed`, `stored`, `notes`) plus the process exit code |
+
+Then:
+
+```bash
+node tooling/cache/worker-receipts.ts receipts/vibe-linux-a.json receipts/vibe-linux-b.json --sha <full 40-hex sha>
+```
+
+Exit 0 means the pair is evidence. Exit 1 prints one line per problem with the step that fixes it; exit 8 means the file is
+unreadable or not a receipt. What it refuses:
+
+- two receipts from one home, one signer, or a consumer whose local store was not empty (a local read, not a shared one);
+- two commits, two toolchains or two coordinators, or a pair that is not the commit passed in `--sha`;
+- a hit while the wire answered only misses, a hit naming the reader's own signer, a hit beside a refused read, or a
+  receipt that read under `none`;
+- a gate row at a nonzero exit, a unit run at a nonzero exit, a failed unit file, an empty unit project, a PUT under a
+  read-only credential;
+- **an unhandled error in `unit.notes` even at exit 0**: the pinned CLI reports it there and stores nothing from that run,
+  so its hit counts would mean nothing.
+
+## 7. Rotation and revocation
+
+- **Revoke** by landing a commit that removes the key from `tooling/cache/trusted-keys.json`. Every reader in `signed`
+  trust stops counting that key's entries at once, everywhere, without touching the stored entries. Delete the 0600 key
+  file on the worker afterwards; nothing it signed counts any more.
+- **Rotate** is revoke plus enrol in the same reviewed commit, with the new `keygen --write` on the worker first. A worker
+  must not run between the two states: its new key is not yet trusted, so it earns passes nobody accepts.
+- **A lost worker** is revoked the same way; its local store is disposable, and its signed entries simply stop counting.
+- **A leaked token** is rotated on the coordinator (`wrangler secret put` again, or `mao secrets set` + `mao serve`
+  restart). Tokens only gate transport: a writer with a valid token still cannot plant a pass, because a pass counts only
+  when an enrolled key signed it.
+
+## 8. Cold-run recovery, credential faults, and what is not proven here
+
+**Cold run.** Delete the consumer's local store (`rm -rf "$HOME/.cache/maocode/task-cache"`) — never the signer file —
+and rerun the recipe: every lookup misses, the coordinator still serves the passes A earned, and the run records what it
+had to run itself. If the coordinator is unreachable or the read credential is wrong, `openCache` still returns a context
+and every lookup falls back cold: gates rerun, nothing is claimed as a hit. That is the designed failure, and the checker
+refuses a receipt that reports a hit beside a refused read.
+
+**What is not proven here.** This worktree (`ga1-git`) has one host, no second enrolled worker account and no
+coordinator URL or token, so the live two-worker lane was **not** run. There is no real pair of receipts to save: the
+checker refuses one home, which is the honest answer. What was run on this host, and is real:
+
+```
+$ MAOCODE_CACHE_DIR=/tmp/wr/cache2 node tooling/cache/main.ts keygen --name vibe-linux-a --write
+{"name":"vibe-linux-a","publicKey":"M6LzjwwErC3FjWoBh0thwOwTyvP+CIPKOuwyW2N3Flg=","file":"/tmp/wr/cache2/signer.json"}
+$ stat -c '%a %n' signer.json
+600 /tmp/wr/cache2/signer.json
+$ ~/run-gate.sh <sha> fmt
+{"name":"fmt","ok":true,"millis":343,"detail":""}
+$ find /tmp/wr/cache2 -name '*.json' ! -name signer.json
+.../95/954b656c….json  → {"key":"954b656c…","task":"gate fmt","ok":true,"signer":"vibe-linux-a"}  (88-char signature)
+```
+
+So the pinned-base recipe earns a signed pass through the land's own key and store on one host; the cross-host claim and
+the wire counters need the second account and the coordinator. To finish it: enrol a second worker key (§3), point both
+at one disposable coordinator, and record a receipt pair for one commit; a one-host rehearsal is labelled a rehearsal and
+never quoted as a two-host proof.
+
+## 9. Traps
+
+1. **No writes from untrusted work.** PR checkouts, agent subprocesses, arbitrary snapshots and unreviewed checkouts never
+   write the shared store: a signature proves who wrote, not that the bytes are worth serving.
+2. **No secrets in anything shared.** No seed, bearer value or owner token in argv, in this plan, in a receipt, or in a
+   remote task's environment. The launcher holds them (a 0600 file the worker owns); a receipt names the credential
+   *class*, never its value, and the home as a hash, never a path.
+3. **A disposable coordinator, or an explicitly provisioned one.** Do not mutate a live server to try this.
+4. **One host is not two hosts.** A fixture or a rehearsal on one machine proves the code path, never the lane.
+5. **Do not edit `tooling/cache/worker.ts` or expect it at this base.** S5 is absent; when it lands, this plan's launcher
+   block is what it replaces.
+6. **No budget or cap moved to make a receipt pass.** A refused receipt is a finding about the lane, not about the checker.
+
+## 10. Rollback
+
+Point the workers at no coordinator (`unset MAOCODE_CACHE_URL`) — every gate reruns, nothing is shared, nothing is lost.
+Land a commit that removes both keys to revoke them. The stores hold only signed verdicts and log tails, so deleting one
+costs the next run its hits and nothing else.
+
+## Files
+
+- `tooling/cache/worker-receipts.ts` — the receipt contract and the checker (`checkReceipts`, the `worker-receipts` CLI).
+- `tooling/cache/test/worker-receipts.test.ts` — one passing pair and the failing cases above; red before the verifier
+  existed (`Cannot find module '../worker-receipts.ts'`), green after, and red again with the distinct-home rule disabled.
+- `plans/work/cache-worker-rollout.md` — this plan.
+- Read, never edited: `tooling/land/cache.ts` (`openCache`/`passFor`/`recordPass`), `tooling/land/gates.ts`
+  (`gateList`/`runGate`), `tooling/cache/{main,cache,store,keys,inputs}.ts`, `packages/runtime/src/cache-mount.ts`,
+  `tooling/land/test/cache-remote.system.test.ts`, `packages/runtime/test/cache-route.system.test.ts`.
