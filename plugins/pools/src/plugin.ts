@@ -86,7 +86,7 @@ interface FleetCommand {
 }
 
 const QuotaViews = Schema.Array(AccountView)
-const FleetRunOutput = Schema.Struct({
+export const FleetRunOutput = Schema.Struct({
   result: Schema.Struct({
     exitCode: Schema.NullOr(Schema.Number),
     status: Schema.String,

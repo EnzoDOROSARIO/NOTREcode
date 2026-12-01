@@ -140,7 +140,7 @@ export interface ReviewsPluginOptions extends ReviewsSettings {
   readonly threadMode?: (threadId: string) => Effect.Effect<Option.Option<ReviewMode>, never, Kernel>
 }
 
-const configThreadMode = (threadId: string) =>
+export const configThreadMode = (threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     if (Option.isNone(yield* Effect.option(kernel.operation('config.resolve')))) return Option.none<ReviewMode>()
