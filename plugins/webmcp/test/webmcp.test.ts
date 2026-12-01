@@ -574,6 +574,8 @@ describe('page actions', () => {
     assert.isString(byName.get('layout.reset')?.messages({}), 'reset needs confirm: true')
     assert.deepStrictEqual(byName.get('layout.reset')?.messages({ confirm: true }), [{ _tag: 'ResetLayout' }])
     assert.isTrue(byName.get('layout.reset')?.destructive)
+    assert.deepStrictEqual(byName.get('layout.menu')?.messages({ menu: 'tabs:phone' }), [{ _tag: 'ToggledMenu', menu: 'tabs:phone' }])
+    assert.deepStrictEqual(byName.get('layout.menu')?.messages({ menu: null }), [{ _tag: 'ToggledMenu', menu: null }])
   })
 })
 

@@ -160,6 +160,7 @@ describe('the web command catalog', () => {
       'layout.command',
       'layout.focusGroup',
       'layout.group',
+      'layout.menu',
       'layout.open',
       'layout.preset.apply',
       'layout.reset',
