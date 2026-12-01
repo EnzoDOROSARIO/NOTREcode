@@ -243,6 +243,10 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       after: ['[[{@count|map:0=next: mao runs start --kind <kind> — `mao runs kinds` names the kinds this home registers,*=}]]'],
     },
   },
+  // What runs elsewhere: the read the Elsewhere panel and the TUI `/elsewhere` screen already call, offered as is. It
+  // carries no `probe` default of its own (the schema's optional field is the caller's explicit ask) and no wider grant
+  // than the operation's own guard: `harness.peers`, the admin-only read behind the peer names, stays unexposed.
+  { _tag: 'Tool', operation: 'runs.elsewhere', cli: { capabilities: [] } },
   {
     _tag: 'Tool',
     operation: 'runs.get',

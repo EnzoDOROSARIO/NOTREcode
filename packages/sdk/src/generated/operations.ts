@@ -239,6 +239,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "runs.children",
   "runs.compensate",
   "runs.diffRecords",
+  "runs.elsewhere",
   "runs.fork",
   "runs.get",
   "runs.kinds",
@@ -518,6 +519,7 @@ export type ReviewsThreadCommentOutput = { readonly id: string; readonly file: s
 export type Run2 = { readonly runId: string; readonly kind: string; readonly threadId: string | null; readonly state: "queued" | "running" | "waitingApproval" | "waiting" | "paused" | "completed" | "failed" | "cancelled"; readonly reason: string | null; readonly pendingApproval: PendingApproval | null; readonly pendingWait: PendingWait | null; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN"; readonly updatedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly parentRunId?: string; readonly compensation?: Compensation; readonly timeoutMillis?: number | "Infinity" | "-Infinity" | "NaN" }
 export type RunsApproveOutput = { readonly recorded: boolean; readonly run: Run2 }
 export type DifferencesItem = { readonly path: string; readonly a: unknown; readonly b: unknown; readonly explanation: string }
+export type SharedItem = { readonly owner: string; readonly threadId: string; readonly title: string | null; readonly state: "queued" | "running" | "waitingApproval" | "waiting" | "paused" | "completed" | "failed" | "cancelled" | null; readonly updatedAt: number | "Infinity" | "-Infinity" | "NaN" }
 export type RunsResumeInput = { readonly runId: string; readonly rePin?: boolean }
 export type Participant2 = { readonly id: string; readonly kind: "human" | "agent" | "bot" | "service" | "webhook" | "mcp" | "automation" | "worker" }
 export type Participant3 = { readonly id: string; readonly kind: string; readonly installation: string | null }
@@ -813,6 +815,7 @@ export interface ExposedOperations {
   readonly "runs.children": { readonly kind: "query"; readonly input: { readonly runId: string }; readonly output: ReadonlyArray<{ readonly runId: string; readonly kind: string; readonly threadId: string | null; readonly state: "queued" | "running" | "waitingApproval" | "waiting" | "paused" | "completed" | "failed" | "cancelled"; readonly reason: string | null; readonly pendingApproval: PendingApproval | null; readonly pendingWait: PendingWait | null; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN"; readonly updatedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly parentRunId?: string; readonly compensation?: Compensation; readonly timeoutMillis?: number | "Infinity" | "-Infinity" | "NaN"; readonly depth: number | "Infinity" | "-Infinity" | "NaN" }> }
   readonly "runs.compensate": { readonly kind: "mutation"; readonly input: { readonly runId: string; readonly rePin?: boolean; readonly confirm: true }; readonly output: Run2 }
   readonly "runs.diffRecords": { readonly kind: "query"; readonly input: { readonly a: string; readonly b: string }; readonly output: { readonly a: string; readonly b: string; readonly identical: boolean; readonly differences: ReadonlyArray<DifferencesItem> } }
+  readonly "runs.elsewhere": { readonly kind: "query"; readonly input: { readonly probe?: boolean }; readonly output: { readonly servers: ReadonlyArray<{ readonly name: string }> | null; readonly machines: ReadonlyArray<{ readonly peerId: string; readonly kind: "worker" | "server"; readonly machineId: string }> | null; readonly workers: ReadonlyArray<{ readonly id: string; readonly slots: number; readonly outstanding: number; readonly draining: boolean }> | null; readonly shared: ReadonlyArray<SharedItem> | null; readonly team: ReadonlyArray<SharedItem> | null; readonly runs: ReadonlyArray<SharedItem> | null; readonly unreachable: ReadonlyArray<{ readonly name: string; readonly reason: string }> } }
   readonly "runs.fork": { readonly kind: "mutation"; readonly input: { readonly runId: string; readonly through: number }; readonly output: { readonly run: Run2; readonly from: string; readonly through: number; readonly threadId: string | null } }
   readonly "runs.get": { readonly kind: "query"; readonly input: { readonly runId: string }; readonly output: Run }
   readonly "runs.kinds": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly kind: string; readonly description: string; readonly compensateOn?: ReadonlyArray<"failed" | "cancelled">; readonly timeoutMillis?: number | "Infinity" | "-Infinity" | "NaN"; readonly startOperation?: string | null }> }
