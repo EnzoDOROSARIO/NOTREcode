@@ -132,9 +132,17 @@ describe.skipIf(globalThis.process.platform !== 'linux')('an imported DSH plugin
           const confinement = yield* confinementFor({ platform: 'linux', grant: noGrant })
           if (confinement.prefix.length === 0) return
           const outcome = yield* probe({ prefix: confinement.prefix, outside })
-          // A network namespace has no route out, so nothing listening or not, the kernel refuses the connect.
-          assert.strictEqual(outcome.connect, 'denied:ENETUNREACH', `the prefix took no network away: ${JSON.stringify(outcome)}`)
-          if ((confinement.prefix[0] ?? '').endsWith('/bwrap')) {
+          // A network namespace has no route out, so nothing listening or not, the kernel refuses the connect. Which
+          // refusal depends on the prefix: `unshare --net` leaves the fresh namespace's loopback down, so the connect
+          // never leaves it (ENETUNREACH); bubblewrap brings that loopback up, so the connect finds a loopback with no
+          // listener (ECONNREFUSED). Either way nothing outside the namespace is reached.
+          const bwrap = (confinement.prefix[0] ?? '').endsWith('/bwrap')
+          assert.strictEqual(
+            outcome.connect,
+            bwrap ? 'denied:ECONNREFUSED' : 'denied:ENETUNREACH',
+            `the prefix took no network away: ${JSON.stringify(outcome)}`,
+          )
+          if (bwrap) {
             // The read-only root is the write boundary now: the create fails on the mount with EROFS.
             assert.strictEqual(outcome.write, 'denied:EROFS', `bubblewrap did not take the write away: ${JSON.stringify(outcome)}`)
             assert.isFalse(yield* fs.exists(probeTarget(outside)))
