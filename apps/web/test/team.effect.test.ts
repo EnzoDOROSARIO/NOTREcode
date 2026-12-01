@@ -440,6 +440,50 @@ describe('Team on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: joining a team shows its rows, and drops the owner filter the team before it had', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const grace = row({ team: betaId, thread: betaThread, title: 'Port the inbox', owner: 'Grace' })
+      const both = loaded({ teams: [team(), beta()], rows: [row(), grace] })
+      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      s.resolve(LoadTeam, both)
+        // Only Ada's rows: the facet the team about to be left was narrowed to.
+        .click(button('Ada'))
+        .expect(Locator.attr('data-feed-row', thread))
+        .toExist()
+        .type(HtmlLocator.label('Join with a link'), `mao://${ownerKey}/team/t2?at=${served()}#code=mt_beta1`)
+        .click(button('Join'))
+        .expectExact(JoinWithLink.make({ url: served(), code: 'mt_beta1' }))
+        .resolve(JoinWithLink, TeamMessage.Joined({ team: betaId, name: 'beta' }))
+        .expectExact(LoadTeam)
+        .resolve(LoadTeam, both)
+        // The joined team is open and all of its rows show: Grace is visible, never "nothing from Ada".
+        .expect(Locator.attr('data-team', betaId))
+        .toExist()
+        .expect(Locator.attr('data-feed-row', betaThread))
+        .toExist()
+        .expect(Locator.attr('data-feed-filtered-empty'))
+        .toBeAbsent()
+      assert.strictEqual(parameter('p.team.owner'), null, 'the joined team is not narrowed to the owner of the one left behind')
+      assert.strictEqual(parameter('p.team.picked'), betaId, 'the join still opens the team it landed in')
+    }),
+  )
+
+  it.effect('story: a join clears the Model owner filter, and the link no longer carries it', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const s = yield* Story.make(TeamNoDeps, {})
+      s.resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row()] }))
+      s.send(TeamMessage.ClickedFilter({ owner: 'Ada' }))
+      assert.strictEqual(s.model.filter, 'Ada')
+      assert.strictEqual(parameter('p.team.owner'), 'Ada')
+      s.send(TeamMessage.Joined({ team: betaId, name: 'beta' }))
+      assert.strictEqual(s.model.filter, '', "the joined team's rows are not narrowed to the previous team's owner")
+      assert.strictEqual(parameter('p.team.owner'), null)
+      s.resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row()] }))
+    }),
+  )
+
   it.effect('scene: a team link pasted in the panel asks team.join for the address and the code it carries', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TeamNoDeps, {})

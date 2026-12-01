@@ -708,10 +708,11 @@ export const TeamNoDeps = TeamDef.make({
       if ('hint' in parsed) return $.evolve({ error: parsed.hint, notice: '' })
       return $.evolve({ busy: true, error: '', notice: '' }).run(JoinWithLink.make(parsed))
     },
-    // A join opens the team it landed in, so the panel shows the roster that just arrived, and the link keeps it.
+    // A join opens the team it landed in, so the panel shows the roster that just arrived, and the link keeps it. Its
+    // rows are its own too: the owner the team before it was narrowed to is cleared, or the new one looks empty.
     Joined: ($, { team, name }) => {
-      writeUrl({ picked: team })
-      return $.evolve({ busy: false, link: '', selected: team, notice: `Joined ${name}.` }).run(LoadTeam.make())
+      writeUrl({ picked: team, owner: '' })
+      return $.evolve({ busy: false, link: '', selected: team, filter: '', notice: `Joined ${name}.` }).run(LoadTeam.make())
     },
     // The one upward event an island has: the shell opens the row's thread in its own panel.
     ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: thread } })),
