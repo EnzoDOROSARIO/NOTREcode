@@ -51,7 +51,7 @@ const oneLine = (text: string, max: number) => {
 }
 
 /** `apples — completed: apples: 3`, bounded: the whole entry stays one line of at most `maxEntryChars`. */
-const childSettledText = (child: { readonly title: string; readonly state: string; readonly reason: string | null; readonly result: string | null }) =>
+export const childSettledText = (child: { readonly title: string; readonly state: string; readonly reason: string | null; readonly result: string | null }) =>
   oneLine(
     `${child.title} — ${child.state}${child.reason === null ? '' : ` (${child.reason})`}${child.result === null ? '' : `: ${child.result}`}`,
     maxEntryChars,
