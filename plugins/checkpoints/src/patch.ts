@@ -50,7 +50,10 @@ export const clipPatch = (output: string, maxBytes: number): ClippedPatch => {
   return { patch: kept, truncated: true }
 }
 
-/** The path a `diff --git` section concerns: the new side, or the old side for a removal. */
+/**
+ * The path a `diff --git` section concerns, read from its metadata (the lines before the first hunk): the new side, or
+ * the old side for a removal.
+ */
 const sectionPath = (lines: ReadonlyArray<string>): string | undefined => {
   const created = lines.find(line => line.startsWith('+++ '))
   if (created !== undefined && created !== '+++ /dev/null') return created.slice('+++ b/'.length)
@@ -73,13 +76,18 @@ const patchStats = (patch: string): ReadonlyMap<string, PatchStats> => {
     else sections.at(-1)?.push(line)
   }
   for (const section of sections) {
-    const path = sectionPath(section)
+    // The file markers live in the metadata before the first hunk; from there on, only `@@` is a header and every
+    // `+`/`-` line is payload, even one that reads like `+++ ` or `--- `.
+    const hunkAt = section.findIndex(line => line.startsWith('@@'))
+    const hunkStart = hunkAt === -1 ? section.length : hunkAt
+    const path = sectionPath(section.slice(0, hunkStart))
     if (path === undefined) continue
     let additions = 0
     let deletions = 0
-    for (const line of section) {
-      if (line.startsWith('+') && !line.startsWith('+++ ')) additions += 1
-      else if (line.startsWith('-') && !line.startsWith('--- ')) deletions += 1
+    for (const line of section.slice(hunkStart)) {
+      if (line.startsWith('@@')) continue
+      if (line.startsWith('+')) additions += 1
+      else if (line.startsWith('-')) deletions += 1
     }
     stats.set(path, { additions, deletions })
   }
