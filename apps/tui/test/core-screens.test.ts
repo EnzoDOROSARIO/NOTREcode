@@ -12,7 +12,6 @@ import { ScreenRegistry } from '../src/app/screens/index.ts'
  */
 const coreScreens = {
   'accounts.ts': 'moves to plugins/ai-accounts (plugin-first-cli TUI batch)',
-  'checkpoints.ts': 'moves to plugins/checkpoints (plugin-first-cli TUI batch)',
   'elsewhere.ts': 'moves to plugins/runs with the other shell screens (`runs.elsewhere` is its only read); until then it ships beside team.ts',
   'health.ts': 'moves to plugins/observability (plugin-first-cli TUI batch)',
   'index.ts': 'keep: the screen registry, core screens plus every plugin’s declared one',
@@ -29,6 +28,7 @@ const coreScreens = {
  * spec all agree — the three the surface generator reads to list it without loading it.
  */
 const pluginScreens = {
+  checkpoints: { plugin: 'checkpoints', module: './tui/checkpoints', file: './src/tui/checkpoints.ts' },
   setup: { plugin: 'plugin-manager', module: './tui/setup', file: './src/tui/setup.ts' },
   team: { plugin: 'team', module: './tui/team', file: './src/tui/team.ts' },
   workspaces: { plugin: 'workspace-jj', module: './tui/workspaces', file: './src/tui/workspaces.ts' },
