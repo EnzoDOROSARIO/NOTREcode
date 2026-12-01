@@ -358,14 +358,14 @@ const memory = (): Surface => {
       Effect.gen(function* () {
         let panel = yield* Story.make(MemoryNoDeps, {})
         panel = panel.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
-        if (PageUrl.read().memoryQ !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ hits: [] }))
+        if (PageUrl.read().memoryQ !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ query: PageUrl.read().memoryQ.trim(), hits: [] }))
         // Typing is debounced: the address bar takes the search now, and `Search` asks once the person stops.
         choose = () => {
           panel = panel.send(MemoryMessage.TypedQuery({ value: 'release notes' }))
         }
         readUrl = () => {
           panel = panel.send(MemoryMessage.SearchedByUrl({ value: PageUrl.read().memoryQ }))
-          if (PageUrl.read().memoryQ !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ hits: [] }))
+          if (PageUrl.read().memoryQ !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ query: PageUrl.read().memoryQ.trim(), hits: [] }))
         }
         chosen = () => panel.model.query
       }),

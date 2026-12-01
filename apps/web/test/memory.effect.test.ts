@@ -100,7 +100,7 @@ describe('Memory on Effect UI', () => {
         .type(Locator.attr('id', 'memory-search'), 'pnpm')
         .click(button('Search'))
         .expectExact(Search.make({ query: 'pnpm' }))
-        .resolve(Search, MemoryMessage.Searched({ hits: [hit(note('n1'), 12.5)] }))
+        .resolve(Search, MemoryMessage.Searched({ query: 'pnpm', hits: [hit(note('n1'), 12.5)] }))
         .expect(Locator.attr('data-search-hit', 'n1'))
         .toExist()
         .expect(Locator.attr('data-search-score', '12.50'))

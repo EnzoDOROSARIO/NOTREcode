@@ -297,7 +297,7 @@ describe('a view writes the choice it owns to the URL', () => {
       reloaded
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
         .expectExact(SearchNotes.make({ query: 'release notes' }))
-        .resolve(SearchNotes, MemoryMessage.Searched({ hits: [] }))
+        .resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       assert.strictEqual(reloaded.model.query, 'release notes')
       assert.isFalse(reloaded.model.busy)
     }),

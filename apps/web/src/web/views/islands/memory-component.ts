@@ -22,7 +22,8 @@ const listLimit = 50
 
 export const MemoryMessage = UiSchema.TaggedEnum({
   Loaded: { notes: Schema.Array(Note) },
-  Searched: { hits: Schema.Array(SearchHit) },
+  Searched: { query: Schema.String, hits: Schema.Array(SearchHit) },
+  SearchFailed: { query: Schema.String, message: Schema.String },
   Saved: { note: Note },
   Forgotten: { id: Schema.String, forgotten: Schema.Boolean },
   TypedQuery: { value: Schema.String },
@@ -72,8 +73,8 @@ export class Search extends Command.Service<Search>()('memory-island/Search', {
       return ({ query }: { readonly query: string }) =>
         client.invoke(memorySearch, { query, limit: listLimit }).pipe(
           Effect.match({
-            onSuccess: hits => MemoryMessage.Searched({ hits }),
-            onFailure: error => MemoryMessage.Failed({ message: describeError(error) }),
+            onSuccess: hits => MemoryMessage.Searched({ query, hits }),
+            onFailure: error => MemoryMessage.SearchFailed({ query, message: describeError(error) }),
           }),
         )
     }),
@@ -207,6 +208,8 @@ const MemoryModel = Schema.Struct({
   /** The search's hits; `null` shows the list instead, so a forgotten note leaves the search's answer behind. */
   hits: Schema.NullOr(Schema.Array(SearchHit)),
   query: Schema.String,
+  asked: Schema.String,
+  answered: Schema.String,
   text: Schema.String,
   scope: NoteScope,
   kind: NoteKind,
@@ -289,30 +292,42 @@ export const MemoryNoDeps = MemoryDef.make({
   init: $ => {
     // A link may carry the search whose hits it shows: the answers load with the notes.
     const query = PageUrl.read().memoryQ
-    return $.set({ notes: [], hits: null, query, text: '', scope: 'project', kind: 'project', pending: null, notice: '', error: '', busy: query !== '' }).run(
-      LoadNotes.make(),
-      ...(query.trim() === '' ? [] : [Search.make({ query: query.trim() })]),
-    )
+    return $.set({
+      notes: [],
+      hits: null,
+      query,
+      asked: query.trim(),
+      answered: '',
+      text: '',
+      scope: 'project',
+      kind: 'project',
+      pending: null,
+      notice: '',
+      error: '',
+      busy: query !== '',
+    }).run(LoadNotes.make(), ...(query.trim() === '' ? [] : [Search.make({ query: query.trim() })]))
   },
   update: {
     Loaded: ($, { notes }) => $.evolve({ notes, hits: null, busy: false, error: '' }),
-    Searched: ($, { hits }) => $.evolve({ hits, busy: false, error: '' }),
+    Searched: ($, { query, hits }) =>
+      query !== $.model.asked ? $.evolve({ busy: false }) : $.evolve({ hits, answered: query, asked: '', busy: false, error: '' }),
+    SearchFailed: ($, { query, message }) => (query !== $.model.asked ? $.evolve({ busy: false }) : $.evolve({ asked: '', busy: false, error: message })),
     Saved: $ => $.evolve({ text: '', hits: null, busy: false, notice: 'Saved the note.', error: '' }).run(LoadNotes.make()),
     Forgotten: ($, { forgotten }) =>
       $.evolve({ busy: false, pending: null, notice: forgotten ? 'Forgot the note.' : 'The note was not there anymore.', error: '' }).run(LoadNotes.make()),
     TypedQuery: ($, { value }) => {
       PageUrl.write({ memoryQ: value.trim() === '' ? null : value })
-      return $.evolve({ query: value })
+      return $.evolve({ query: value, hits: null, asked: '', answered: '' })
     },
     SearchedByUrl: ($, { value }) => {
-      const next = $.evolve({ query: value, busy: value.trim() !== '' })
-      return value.trim() === '' ? next.evolve({ hits: null }) : next.run(Search.make({ query: value.trim() }))
+      const next = $.evolve({ query: value, asked: value.trim(), busy: value.trim() !== '' })
+      return value.trim() === '' ? next.evolve({ hits: null, asked: '', answered: '', busy: false }) : next.run(Search.make({ query: value.trim() }))
     },
     TypedText: ($, { value }) => $.evolve({ text: value }),
     ChoseScope: ($, { scope }) => $.evolve({ scope }),
     ChoseKind: ($, { kind }) => $.evolve({ kind }),
-    ClickedSearch: $ => $.evolve({ busy: true, notice: '', error: '' }).run(Search.make({ query: $.model.query.trim() })),
-    ClickedShowNewest: $ => $.evolve({ busy: true, error: '' }).run(LoadNotes.make()),
+    ClickedSearch: $ => $.evolve({ busy: true, asked: $.model.query.trim(), notice: '', error: '' }).run(Search.make({ query: $.model.query.trim() })),
+    ClickedShowNewest: $ => $.evolve({ busy: true, hits: null, asked: '', answered: '', error: '' }).run(LoadNotes.make()),
     ClickedAdd: $ => $.evolve({ busy: true, notice: '', error: '' }).run(AddNote.make({ scope: $.model.scope, kind: $.model.kind, text: $.model.text.trim() })),
     ClickedForget: ($, { id }) => $.evolve({ pending: id, notice: '' }),
     Cancelled: $ => $.evolve({ pending: null }),
@@ -380,9 +395,12 @@ export const MemoryNoDeps = MemoryDef.make({
                   .children('Show newest')
               : [],
           ),
+        model.asked === ''
+          ? []
+          : h.p.attr('data-memory-searching', model.asked).attr('role', 'status').class(settingsNote).children(`Searching notes for ${model.asked}…`),
         searching
           ? model.hits !== null && model.hits.length === 0
-            ? h.p.attr('data-memory-empty', '').class(settingsNote).children(`No note matches ${model.query.trim()}.`)
+            ? h.p.attr('data-memory-empty', '').class(settingsNote).children(`No note matches ${model.answered}.`)
             : h.ul
                 .attr('data-search-list', '')
                 .class(styles.list)

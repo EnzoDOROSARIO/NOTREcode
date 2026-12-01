@@ -45,7 +45,7 @@ describe('Memory and Skills keep their search and their open item in the address
       panel
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
         .expectExact(SearchNotes.make({ query: 'release notes' }))
-        .resolve(SearchNotes, MemoryMessage.Searched({ hits: [] }))
+        .resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       assert.strictEqual(panel.model.query, 'release notes', 'a reload boots on the search the URL names')
       assert.isFalse(panel.model.busy)
 
@@ -101,9 +101,9 @@ describe('Memory and Skills keep their search and their open item in the address
     Effect.gen(function* () {
       at('?memoryQ=release+notes')
       const first = yield* Story.make(MemoryNoDeps, {})
-      first.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] })).resolve(SearchNotes, MemoryMessage.Searched({ hits: [] }))
+      first.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] })).resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       const second = yield* Story.make(MemoryNoDeps, {})
-      second.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] })).resolve(SearchNotes, MemoryMessage.Searched({ hits: [] }))
+      second.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] })).resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       assert.strictEqual(second.model.query, 'release notes', 'both panels open on the search the link names')
 
       second.send(MemoryMessage.TypedQuery({ value: 'build notes' }))
@@ -113,7 +113,9 @@ describe('Memory and Skills keep their search and their open item in the address
       // The drafts are each panel's: the note one is writing is not the note the other is writing.
       first.send(MemoryMessage.TypedText({ value: 'Use pnpm, not npm.' }))
       assert.strictEqual(second.model.text, '')
-      assert.deepStrictEqual(first.model.hits, second.model.hits, 'both still draw their own answer')
+      // Typing clears the answer the panel no longer draws: the first panel keeps the answer it was handed.
+      assert.deepStrictEqual(first.model.hits, [], 'the first panel keeps its own answer')
+      assert.isNull(second.model.hits, 'the second panel dropped the answer its new words no longer ask for')
     }),
   )
 })
