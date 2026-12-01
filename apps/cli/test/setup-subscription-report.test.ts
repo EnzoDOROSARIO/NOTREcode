@@ -79,11 +79,12 @@ describe('mao setup: a subscription check that found nothing reports no action',
         )
 
         // The first thread starts empty: the step's action is still `threads.create`, and its hint says how the agent
-        // gets asked about the project — one message after the thread exists, not a prompt baked into the step.
+        // gets asked about the project — one message after the thread exists, not a prompt baked into the step. The hint
+        // also names how to find the thread setup made (b30bb716a: its command is `mao threads list`, not a chat turn).
         const firstThread = stepOf(first, 'harness/first-thread')
         assert.strictEqual(
           firstThread?.hint,
-          'Create an empty thread, then send it a message to ask the agent about this project.',
+          'Create an empty thread. Find it with mao threads list, then open it and send the first message.',
           'the first thread starts empty and is asked in a message',
         )
         assert.strictEqual(firstThread?.action?.operation, 'threads.create', 'the step still creates the thread')
