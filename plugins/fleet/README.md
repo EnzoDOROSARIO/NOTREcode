@@ -89,7 +89,9 @@ its own platform layers.
 It is a runtime built-in (`hostedFleetPlugin`), appears in `runtime.info.plugins.builtin`, and its operations join
 `server.expose` so `mao` can reach them through the transport. Then:
 
-1. `mao fleet enroll` prints `mao worker join ws://… --token …` (short-lived, reusable until it expires).
+1. `mao fleet enroll` prints `mao worker join ws://… --token …` (short-lived, reusable until it expires);
+   `mao fleet enroll --worker-id worker-b` binds that token to the id, which spends it on its first join, and prints the
+   join line with `--id worker-b` on it.
 2. On the other machine: `mao worker join <url> --token <token> --id worker-b --slots 2`; it opens no port and needs no
    kernel or database. Its cache, its materialized snapshots and its pid file live in one directory,
    `<maocode home>/workers/<id>` (`MAOCODE_HOME`, else `$HOME/.maocode`; `$TMPDIR/maocode-worker-<id>` only when neither is

@@ -63,14 +63,30 @@ const workerTable = (workers: ReadonlyArray<WorkerSummary>) => ({
   ]),
 })
 
-/** Issues an enrollment token on the running coordinator and prints the command for the other machine. */
-const enroll = () =>
+/** What `mao fleet enroll` was asked for: the id a token binds to, absent when any worker may spend it. */
+interface EnrollOptions {
+  readonly workerId: string | undefined
+}
+
+/**
+ * Issues an enrollment token on the running coordinator and prints the command for the other machine.
+ *
+ * A token bound to an id is spent by that worker's first join, so the join line carries the id and the status line says
+ * the token is one-shot: printing a reusable-looking command for a one-shot token is the refusal this flag would earn.
+ */
+const enroll = (options: EnrollOptions) =>
   Effect.gen(function* () {
     const server = yield* Server
     const out = yield* Output
-    const enrollment = yield* onFleet(server.invoke(fleetEnroll, {}))
-    yield* render(enrollment, out.line(`mao worker join ${enrollment.url} --token ${enrollment.token}`))
-    yield* out.status(`the token stays valid for ${Math.round(enrollment.expiresInMs / 1000)} s; run this again for a fresh one`)
+    const enrollment = yield* onFleet(server.invoke(fleetEnroll, options.workerId === undefined ? {} : { workerId: options.workerId }))
+    const join = `mao worker join ${enrollment.url} --token ${enrollment.token}`
+    const seconds = Math.round(enrollment.expiresInMs / 1000)
+    yield* render(enrollment, out.line(options.workerId === undefined ? join : `${join} --id ${options.workerId}`))
+    yield* out.status(
+      options.workerId === undefined
+        ? `the token stays valid for ${seconds} s; run this again for a fresh one`
+        : `bound to ${options.workerId}, spent by its first join; valid for ${seconds} s`,
+    )
   })
 
 /** The workers connected to the running coordinator, with what they advertise and how much they already cached. */
@@ -106,8 +122,14 @@ const workers = () =>
 /** `mao fleet enroll`: the token and the join line for the machine that will run the work. */
 export const fleetEnrollCommand = defineCliCommand({
   args: noFields,
-  flags: Schema.Struct({}),
-  run: enroll,
+  flags: Schema.Struct({
+    workerId: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "Bind the token to this worker id; it is spent by that worker's first join (default: reusable by any worker until it expires).",
+      }),
+    ),
+  }),
+  run: ({ flags }) => enroll({ workerId: flags.workerId }),
 })
 
 export const fleetWorkersCommand = defineCliCommand({
