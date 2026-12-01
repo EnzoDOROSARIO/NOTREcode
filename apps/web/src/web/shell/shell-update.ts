@@ -515,9 +515,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) })
       case 'PaletteRan':
         return paletteRan(model, message.action)
-      // A palette row names the command it runs; the palette makes way for what it asked for.
+      // A palette row names the command it runs; the palette makes way for what it asked for. The revision carries on, so a
+      // command that reopens it (a second tool's form) mounts a fresh body instead of keeping the one keyed like it.
       case 'PaletteCommandRan': {
-        const ran = runCommand({ ...model, palette: paletteInitial, picker: pickerInitial }, message.command)
+        const ran = runCommand({ ...model, palette: { ...paletteInitial, revision: model.palette.revision }, picker: pickerInitial }, message.command)
         return ran.model.palette.open ? ran : step(ran.model, [...ran.commands, focusComposer(model)])
       }
       case 'GotThreadsMessage': {

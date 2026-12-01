@@ -131,6 +131,15 @@ describe('the palette and the keys through the page’s controller', () => {
     assert.match(refused.palette.error, /is not a command on this web surface/u)
   })
 
+  it('mounts a fresh body for each tool row, so a second form opens after the first', () => {
+    const toolRow = (model: ShellModel, operation: string) =>
+      shell.update(model, ShellMessage.PaletteCommandRan({ command: { id: WebCommands.id('palette.tool'), input: { operation } } })).model
+    const first = toolRow(shell.update(initial(), ShellMessage.OpenedPalette({ from: '' })).model, 'runs.list')
+    const second = toolRow(first, 'threads.create')
+    assert.equal(second.palette.tool, 'threads.create')
+    assert.isAbove(second.palette.revision, first.palette.revision, 'the palette body is keyed by its revision: a repeated one keeps the old body')
+  })
+
   it('records the same log for a palette row and the WebMCP call that stands for it', async () => {
     const ids = [
       { id: WebCommands.id('palette.open'), input: {} },
