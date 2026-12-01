@@ -127,6 +127,7 @@ envelopes.revoke
 events.publish
 events.recent
 events.watch
+fleet.drain
 fleet.enroll
 fleet.run
 fleet.workers
