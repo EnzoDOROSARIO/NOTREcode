@@ -246,7 +246,31 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   // What runs elsewhere: the read the Elsewhere panel and the TUI `/elsewhere` screen already call, offered as is. It
   // carries no `probe` default of its own (the schema's optional field is the caller's explicit ask) and no wider grant
   // than the operation's own guard: `harness.peers`, the admin-only read behind the peer names, stays unexposed.
-  { _tag: 'Tool', operation: 'runs.elsewhere', cli: { capabilities: [] } },
+  // Its render is the `mao status` Elsewhere block: one line per place, each naming the command that lists the rest, and a
+  // closing line that keeps "not checked" (`runs: null`) apart from "nothing runs" (`runs: []`).
+  {
+    _tag: 'Tool',
+    operation: 'runs.elsewhere',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'servers', lines: ['server {name} · mao servers list'] },
+        { each: 'machines', lines: ['machine {peerId} ({kind}) · mao harness peers'] },
+        {
+          each: 'workers',
+          lines: ['worker {id} {slots} {slots|map:1=slot,*=slots}, {outstanding} outstanding{draining|yes:, draining} · mao fleet workers'],
+        },
+        { each: 'unreachable', lines: ['unreachable {name}: {reason} · mao harness peers'] },
+        { each: 'shared', lines: ['shared “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · mao threads remote list'] },
+        { each: 'team', lines: ['team “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · mao team feed'] },
+        { each: 'runs', lines: ['live “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · mao threads remote list'] },
+        '[[{@input.probe|no:asked|guard}{runs|json|map:null=not probed: cached places only · mao runs elsewhere --probe,*=}]]',
+        '[[{@input.probe|guard}{runs|json|map:null=probe unavailable: no live scan (mao ops describe runs.elsewhere),*=}]]',
+        '{runs|json|map:[]=no active runs reported elsewhere,*=}',
+      ],
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'runs.get',
