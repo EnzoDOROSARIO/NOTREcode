@@ -70,6 +70,9 @@ describe('mao checks, questions, turns: adopted from dshfiles', () => {
         yield* mao('plugins', 'enable', 'project-checks')
         const empty = yield* step('checks-none', 'checks', 'list')
         assert.include(empty.output, 'no checks declared')
+        const selectHelp = yield* step('checks-select-help', 'checks', 'select', '--help')
+        assert.include(selectHelp.output, '--base')
+        assert.include(selectHelp.output, '--directory')
         yield* step(
           'checks-declare',
           'config',
@@ -107,7 +110,7 @@ describe('mao checks, questions, turns: adopted from dshfiles', () => {
         const turns = yield* step('turns-summary', 'turns', 'summary', 't1')
         assert.include(turns.output, 'no agent turns in this thread yet')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Ten commands, each booting the CLI runtime in-process; one question waits out its 1 s timeout on purpose.
+    // Eleven commands, each booting the CLI runtime in-process; one question waits out its 1 s timeout on purpose.
     60_000,
   )
 })

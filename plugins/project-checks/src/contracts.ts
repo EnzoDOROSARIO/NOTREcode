@@ -234,6 +234,10 @@ export class TestSelectFailed extends Schema.TaggedError<TestSelectFailed>()('Te
   hint: Schema.String,
 }) {}
 
+/** A selection and the two facts it was read from: which checkout answered, and the revision the change was read against. */
+export const TestSelection = Schema.Struct({ root: Schema.String, base: Schema.String, selection: Selection })
+export type TestSelection = typeof TestSelection.Type
+
 const ThreadId = Schema.optionalKey(
   Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
     description: 'Thread whose workspace the checks run in; defaults to the calling thread.',
@@ -334,4 +338,26 @@ export const checksDone = defineOperation({
   error: ChecksError,
 })
 
-export const operations = [checksList, checksRun, checksRuns, checksGet, checksDone] as const
+export const checksSelect = defineOperation({
+  id: 'checks.select',
+  kind: 'query',
+  description:
+    "Which unit test files the workspace change must run, answered from Vitest's record of what each test file loaded (experimental.recordDependencies), or why the whole unit project must run: a toolchain or recorded config/setup input changed, a non-test file was added or deleted, or the checkout has no record. Read-only; run the files with the project's test command.",
+  input: Schema.Struct({
+    threadId: ThreadId,
+    base: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+        description: 'Revision the change is read against; default @- in a jj checkout, HEAD in git.',
+      }),
+    ),
+    directory: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024)).annotate({
+        description: 'Any folder inside the checkout; default the thread workspace root.',
+      }),
+    ),
+  }),
+  output: TestSelection,
+  error: Schema.Union([CheckWorkspaceUnavailable, TestSelectFailed]),
+})
+
+export const operations = [checksList, checksRun, checksRuns, checksGet, checksDone, checksSelect] as const

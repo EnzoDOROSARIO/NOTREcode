@@ -52,13 +52,19 @@ node --run test:select -- --json            # the `Selection` as JSON
 node --run test:select -- --run             # run them
 node --run test:select -- --base origin/main
 node --run test:select -- --help
+mao checks select --base origin/main     # the same answer on every channel, from any folder of the checkout
 ```
 
 `--base` names the revision the change is read against; it defaults to `@-` in a jj workspace and `HEAD` in a git
 checkout, and `MAOCODE_TEST_SELECT_BASE` overrides that default. Exit codes: `0` answered, `1` the answer could not be
 read, `2` bad usage.
 
-The answer is a Schema (`tooling/test-select/select.ts`):
+`node --run test:select` only works from the repository root (it resolves its root from its own path). To ask from
+anywhere inside the checkout, use `mao checks select` — the `checks.select` query of `@maocode/project-checks`, which is
+also an agent tool and an MCP tool — or pass `--directory <a folder of the checkout>`; it resolves the root with `jj
+root`, then `git rev-parse --show-toplevel`, and every later step reads from there.
+
+The answer is a Schema (`plugins/project-checks/src/test-select.ts`):
 
 ```ts
 Selection =
@@ -98,9 +104,11 @@ Both are what the bench measured on a git worktree, restated for a jj workspace;
 
 ## Tests
 
-`test/select.test.ts` builds one scratch jj repository with its own `unit` project and its own `node_modules/.vitest`,
-records it with a real Vitest run, and asks the tool for its answer ten times: no record, a recorded edit (one file), the
-same edit selected twice with a run in between, a test file the record does not know, an edit to a module the config
-imports, an edit to a module the global setup imports, a new unit test file, a toolchain edit, an added file and a
-deleted file. Real processes, no mocks, because the contract is three of them: `jj`, the record file in the middle, and
-`vitest list` for the universe of test files.
+`plugins/project-checks/test/test-select.test.ts` builds one scratch jj repository with its own `unit` project and its
+own `node_modules/.vitest`, records it with a real Vitest run, and asks the tool for its answer ten times: no record, a
+recorded edit (one file), the same edit selected twice with a run in between, a test file the record does not know, an
+edit to a module the config imports, an edit to a module the global setup imports, a new unit test file, a toolchain
+edit, an added file and a deleted file. Then `checks.select`, through a kernel whose thread workspace is a subfolder of
+the fixture: it resolves the checkout from there, names the root and the base it read, answers a folder outside any
+checkout with the recovery hint, and exposes exactly one tool entry. Real processes, no mocks, because the contract is
+three of them: `jj`, the record file in the middle, and `vitest list` for the universe of test files.

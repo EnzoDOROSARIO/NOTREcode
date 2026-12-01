@@ -1,8 +1,8 @@
 import { Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type Selection, TestSelectFailed } from './contracts.ts'
+import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 
-export { type Selection, TestSelectFailed }
+export { type Selection, TestSelectFailed, type TestSelection }
 
 /**
  * Which `unit` test files a change has to run, answered from Vitest's own record of the modules every test file loaded
@@ -265,6 +265,13 @@ const unitFiles = (cwd: string) =>
     }),
   )
 
+/** A refusal: the whole `unit` project runs, and these are the paths that decided it. */
+const selectionFull = (reason: Extract<Selection, { _tag: 'Full' }>['reason'], paths: ReadonlyArray<string>): Extract<Selection, { _tag: 'Full' }> => ({
+  _tag: 'Full',
+  reason,
+  paths: [...paths],
+})
+
 /**
  * A path whose loaded set the record can decide: one the change modified, or the target of a rename. An added or a
  * deleted path is refused before this, because no record can name what loaded it.
@@ -304,10 +311,40 @@ const selectedBy = (input: {
 }
 
 /**
+ * The checkout `directory` is inside: `jj root` when the folder is in a jj workspace, `git rev-parse --show-toplevel`
+ * when it is in a git checkout. Both print the root, so one answer serves every later step — the VCS commands, the
+ * cache directory and `vitest list` all read from it, and the caller may pass any folder of the checkout.
+ */
+const checkoutOf = (directory: string) =>
+  Effect.gen(function* () {
+    const commands: ReadonlyArray<ReadonlyArray<string>> = [
+      ['jj', 'root'],
+      ['git', 'rev-parse', '--show-toplevel'],
+    ]
+    // A tool that is not installed is not an answer: the next one may still name the checkout.
+    const answers = yield* Effect.forEach(commands, ([command = '', ...args]) =>
+      Effect.map(Effect.option(runCommand({ command, args, cwd: directory, timeout: '30 seconds' })), result =>
+        Option.filter(result, result => result.code === 0 && !result.timedOut),
+      ),
+    )
+    const root = answers
+      .flatMap(Option.toArray)
+      .map(answer => answer.stdout.trim())
+      .find(name => name !== '')
+    if (root === undefined)
+      return yield* new TestSelectFailed({
+        message: `${directory} is not inside a jj or git checkout`,
+        hint: 'Run it inside the repository, or pass --directory <a folder of the checkout>.',
+      })
+    return root
+  })
+
+/**
  * The files a change has to run, or the reason the whole `unit` project runs instead.
  *
- * `base` names the revision the change is read against (`@-` in a jj workspace, `HEAD` in a git checkout); `cwd` is the
- * checkout, whose `node_modules/.vitest` holds the records.
+ * `directory` is any folder inside the checkout: the root is resolved from it first (`jj root`, then `git rev-parse
+ * --show-toplevel`), and every later step reads from that root. `base` names the revision the change is read against; it
+ * defaults to `@-` in a jj checkout and `HEAD` in git, the change each one would look for.
  *
  * The records are read before any rule answers, because they name the two inputs no path shape can: a module the unit
  * project's config or global setup imports decides which files run and what they load, so an edit there is a toolchain
@@ -316,26 +353,33 @@ const selectedBy = (input: {
  * answered, from the files the record knows plus the ones it does not.
  */
 export const select = (input: {
-  readonly base: string
-  readonly cwd: string
-}): Effect.Effect<Selection, TestSelectFailed, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
+  readonly base?: string | undefined
+  readonly directory: string
+}): Effect.Effect<TestSelection, TestSelectFailed, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
-    const changes = yield* changed(input)
-    const records = yield* recordedFiles(input.cwd)
-    const inputs: ReadonlySet<string> = Option.isSome(records) ? records.value.inputs : new Set<string>()
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* checkoutOf(input.directory)
+    const base = input.base ?? ((yield* fs.exists(path.join(root, '.jj'))) ? '@-' : 'HEAD')
+    const changes = yield* changed({ cwd: root, base })
+    const records = yield* recordedFiles(root)
     // A path the record lists as the unit project's config or global setup decides which files run, which no path shape
     // (`toolchain`) can tell: those modules live wherever the project puts them.
-    const toolchainPaths = changes.map(change => change.path).filter(path => toolchain(path) || inputs.has(absolute(input.cwd, path)))
-    if (toolchainPaths.length > 0) return { _tag: 'Full' as const, reason: 'toolchain' as const, paths: toolchainPaths }
-    // A new test file is selected by the unrecorded rule below: it is on disk, so `vitest list` names it.
-    const added = changes.filter(change => change.status === 'A' && !testFile(change.path)).map(change => change.path)
-    if (added.length > 0) return { _tag: 'Full' as const, reason: 'added' as const, paths: added }
-    const deleted = changes.filter(change => change.status === 'D').map(change => change.path)
-    if (deleted.length > 0) return { _tag: 'Full' as const, reason: 'deleted' as const, paths: deleted }
-    if (Option.isNone(records)) return { _tag: 'Full' as const, reason: 'no-record' as const, paths: [] }
-    const universe = yield* unitFiles(input.cwd)
-    const { files, unrecorded } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: input.cwd })
-    return { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
+    const inputs: ReadonlySet<string> = Option.isSome(records) ? records.value.inputs : new Set<string>()
+    const selection = yield* Effect.gen(function* () {
+      const toolchainPaths = changes.map(change => change.path).filter(path => toolchain(path) || inputs.has(absolute(root, path)))
+      if (toolchainPaths.length > 0) return selectionFull('toolchain', toolchainPaths)
+      // A new test file is selected by the unrecorded rule below: it is on disk, so `vitest list` names it.
+      const added = changes.filter(change => change.status === 'A' && !testFile(change.path)).map(change => change.path)
+      if (added.length > 0) return selectionFull('added', added)
+      const deleted = changes.filter(change => change.status === 'D').map(change => change.path)
+      if (deleted.length > 0) return selectionFull('deleted', deleted)
+      if (Option.isNone(records)) return selectionFull('no-record', [])
+      const universe = yield* unitFiles(root)
+      const { files, unrecorded } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root })
+      return { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
+    })
+    return { root, base, selection }
   }).pipe(
     // The filesystem is the one boundary the steps above read: a cache directory the process may not read is the record
     // being unavailable, which a caller answers with the whole project.

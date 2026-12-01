@@ -15,7 +15,7 @@ import {
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
 import { messagesList } from '@maocode/threads/contracts'
-import { Clock, Effect, Option, Path, Schema } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
@@ -29,6 +29,7 @@ import {
   checksList,
   checksRun,
   checksRuns,
+  checksSelect,
   CheckWorkspaceUnavailable,
   type DoneVerdict,
   NoChecksDeclared,
@@ -38,6 +39,7 @@ import {
 import { ChecksModel } from './model.ts'
 import { selectChecks } from './paths.ts'
 import { defaultTimeoutMs, runCheck } from './runner.ts'
+import { select } from './test-select.ts'
 import { makeRunStore, migrations } from './store.ts'
 import { checksResultsCard } from './ui-metadata.ts'
 
@@ -115,6 +117,19 @@ const exposures = exposeTools({
       cli: { flags: { threadId: 'thread' } },
       render: { _tag: 'Text', lines: ['{done|map:true=done,false=not done} ({freshness}): {reason}'] },
     },
+    {
+      _tag: 'Tool',
+      operation: checksSelect.id,
+      cli: { flags: { threadId: 'thread' } },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{selection._tag|map:Selected=run these unit test files,Full=run the whole unit project} (base {base}, {root})',
+          { when: '{selection.reason}', lines: ['reason: {selection.reason} {selection.paths|join:, }'] },
+          { each: 'selection.files', lines: ['{.}'] },
+        ],
+      },
+    },
   ],
 })
 
@@ -141,6 +156,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
       const settings = yield* Schema.decodeUnknownEffect(ProjectChecksOptions)(options)
       const sql = yield* SqlClient.SqlClient
       const path = yield* Path.Path
+      const fs = yield* FileSystem.FileSystem
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       yield* migrate({ plugin: 'project-checks', migrations })
       const store = makeRunStore(sql, settings.historyLimit ?? 200)
@@ -173,6 +189,20 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
               }),
           ),
         )
+
+      /**
+       * The one answer `checks.select` gives: any folder inside the checkout (the thread's workspace root by default),
+       * resolved to the checkout and read against `base`. Read-only — it spawns `jj`, `git` and `vitest list` only.
+       */
+      const selectIn = (input: typeof checksSelect.input.Type) =>
+        Effect.gen(function* () {
+          const directory = input.directory ?? (yield* rootOf(yield* threadOf(input)))
+          return yield* select({ base: input.base, directory }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          )
+        }).pipe(Effect.withSpan('checks select'))
 
       const revisionOf = (threadId: string | null) =>
         Effect.gen(function* () {
@@ -390,6 +420,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
         }),
         contribute(checksGet).impl({ name: 'sqlite', strength: 'default', run: get }),
         contribute(checksDone).impl({ name: 'sqlite', strength: 'default', run: done }),
+        contribute(checksSelect).impl({ name: 'vitest-record', strength: 'default', run: selectIn }),
         ...afterTurnCheck.map(whenLoaded),
         ...requireGuard,
         whenLoaded(exposures),

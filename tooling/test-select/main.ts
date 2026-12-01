@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@maocode/host'
-import { Config, Console, Effect, FileSystem, Layer, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { Config, Console, Effect, Layer, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type Selection, select, TestSelectFailed } from '../../plugins/project-checks/src/test-select.ts'
 
@@ -117,19 +117,15 @@ const run = (input: { readonly root: string; readonly selection: Selection }) =>
   )
 
 const program = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const flags = yield* options(yield* (yield* Stdio.Stdio).args)
   if (flags.help) return yield* Console.log(usage)
   const root = path.resolve(import.meta.dirname, '../..')
-  // A jj workspace has no git working copy for Vitest's own provider to read, and `@-` is the change it would look for.
-  const base =
-    flags.base ??
-    ((yield* Config.String('MAOCODE_TEST_SELECT_BASE').pipe(Config.withDefault(''))) || undefined) ??
-    (Option.getOrElse(yield* Effect.option(fs.exists(path.join(root, '.jj'))), () => false) ? '@-' : 'HEAD')
-  const selection = yield* select({ base, cwd: root })
-  yield* Console.log(flags.json ? JSON.stringify(selection) : summary(selection))
-  if (flags.run) yield* (yield* Host).setExitCode(yield* run({ root, selection }))
+  // `@-` in a jj workspace, `HEAD` in a git checkout: `select` picks that default itself when `--base` names nothing.
+  const base = flags.base ?? ((yield* Config.String('MAOCODE_TEST_SELECT_BASE').pipe(Config.withDefault(''))) || undefined)
+  const answer = yield* select({ base, directory: root })
+  yield* Console.log(flags.json ? JSON.stringify(answer.selection) : summary(answer.selection))
+  if (flags.run) yield* (yield* Host).setExitCode(yield* run({ root: answer.root, selection: answer.selection }))
 })
 
 /** One line naming what went wrong, one naming the recovery; both errors report themselves, so the runtime prints once. */

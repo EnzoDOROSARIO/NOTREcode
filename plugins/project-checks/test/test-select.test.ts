@@ -1,8 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { afterAll, beforeAll, describe, it } from '@effect/vitest'
-import { Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { contribute, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
+import { toolsExposed } from '@maocode/mcp/contracts'
+import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { Duration, Effect, FileSystem, Option, Path, Stream, type Scope } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { expect } from 'vitest'
+import { checksSelect } from '../src/contracts.ts'
+import { projectChecksPlugin } from '../src/index.ts'
 import { select } from '../src/test-select.ts'
 
 /**
@@ -155,8 +161,8 @@ afterAll(() =>
   ),
 )
 
-/** The tool's own answer, in this file's scratch repository. */
-const selection = (base = '@-') => select({ base, cwd: fixture.root })
+/** The tool's own answer, in this file's scratch repository: the selection, without the checkout and base around it. */
+const selection = (base = '@-') => select({ base, directory: fixture.root }).pipe(Effect.map(answer => answer.selection))
 
 describe('test selection', () => {
   it.live(
@@ -293,6 +299,92 @@ describe('test selection', () => {
         yield* fixture.next
         yield* fs.remove(path.join(fixture.root, 'a.ts'))
         expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'deleted', paths: ['a.ts'] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})
+
+/** An exposure host: `tools.exposed` answers with what every other plugin contributes to it. */
+const exposureBase = definePlugin({
+  id: 'exposure-base',
+  version: '1.0.0',
+  operations: [toolsExposed],
+  setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+/** The workspace a real workspace plugin reports: one directory, the fixture's own `sub/` folder. */
+const workspaceAt = (root: string) =>
+  definePlugin({
+    id: 'workspace-fixture',
+    version: '1.0.0',
+    operations: [workspaceRoot],
+    setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'fixture', strength: 'default', run: () => Effect.succeed({ root }) })]),
+  })
+
+/**
+ * One kernel per case on a temp SQLite file: the exposure host, a workspace rooted at `root`, and the plugin under
+ * test. The thread's workspace is deliberately a subfolder of the checkout, so the operation has to resolve the
+ * checkout itself rather than assume its cwd is the root.
+ */
+const withKernel = <A, E>(root: string, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-select-' })
+    return yield* Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, workspaceAt(root), projectChecksPlugin({})])
+      return yield* body(kernel)
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'select.db') })))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+describe('checks.select', () => {
+  it.live(
+    'answers from a folder inside the checkout, and names the checkout and the base it read',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // An earlier case deleted `a.ts`: restore it, then record the whole project again so every fixture file is known.
+        yield* fixture.write('a.ts', moduleFile('a', 17))
+        yield* fixture.next
+        yield* fixture.write('sub/.keep', '')
+        yield* fixture.next
+        yield* fixture.record
+        yield* fixture.next
+        // `e.test.ts`, which an earlier case added, loads `b`; `a` is the module exactly one recorded file loads.
+        yield* fixture.write('a.ts', moduleFile('a', 21))
+        const answer = yield* withKernel(path.join(fixture.root, 'sub'), kernel => kernel.invoke(checksSelect, {}))
+        expect(answer).toStrictEqual({
+          root: yield* fs.realPath(fixture.root),
+          base: '@-',
+          selection: { _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [] },
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    120_000,
+  )
+
+  it.live(
+    'is exposed as one tool entry, which is what generates the agent tool, the MCP tool and `mao checks select`',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const exposed = yield* withKernel(path.join(fixture.root, 'sub'), kernel => kernel.invoke(toolsExposed, {}))
+        const entry = exposed.find(each => each._tag === 'Tool' && each.operation === checksSelect.id)
+        expect(entry, 'a Tool entry for checks.select').toBeDefined()
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'refuses a folder outside any checkout, with the hint that names the recovery',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'not-a-checkout-' })
+        const error = yield* withKernel(path.join(fixture.root, 'sub'), kernel => Effect.flip(kernel.invoke(checksSelect, { directory: outside })))
+        expect(error._tag).toBe('TestSelectFailed')
+        expect(error.hint).toContain('inside the repository')
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
   )
