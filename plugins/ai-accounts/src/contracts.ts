@@ -390,6 +390,8 @@ export const Detection = Schema.Struct({
   logins: Schema.Array(DetectedLogin),
   /** Adoptable logins no account uses yet. */
   pending: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Logins an account already uses. */
+  adopted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** No login is waiting to be adopted. */
   settled: Schema.Boolean,
 })

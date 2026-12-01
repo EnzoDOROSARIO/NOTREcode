@@ -86,7 +86,8 @@ const detectLogins = (options: {
         hint: `The gh copilot extension is installed, not the Copilot CLI: install \`copilot\`, sign in once (it creates ${options.defaults.copilot}), then run setup again.`,
       })
     const pending = found.filter(each => each.adoptable && each.account === null).length
-    return { logins: found, pending, settled: pending === 0 }
+    const adopted = found.filter(each => each.account !== null).length
+    return { logins: found, pending, adopted, settled: pending === 0 }
   })
 
 /** The official CLIs' default profiles on this machine, and how an account on one of them runs. */
