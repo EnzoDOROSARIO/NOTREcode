@@ -108,7 +108,10 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
   {
     id: 'first-thread',
     title: 'Start a first thread',
-    hint: 'Create an empty thread, then send it a message to ask the agent about this project.',
+    // The step opens the thread; it does not ask anything. Its command used to be a `mao chat new "<prompt>"` turn, which
+    // made a second thread and left the one the step had just created empty (setup #8 residual): the command now finds
+    // the thread it created, and the first message is the person's.
+    hint: 'Create an empty thread. Find it with mao threads list, then open it and send the first message.',
     check: { operation: 'threads.list', input: { limit: 1 }, path: 'threads' },
     action: {
       operation: 'threads.create',
@@ -116,7 +119,7 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
       label: 'Create thread',
       prompts: [{ key: 'title', label: 'Title', default: 'First thread' }],
     },
-    command: 'mao chat new "What does this project do?"',
+    command: 'mao threads list',
     optional: true,
   },
   {

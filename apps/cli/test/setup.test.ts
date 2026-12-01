@@ -17,6 +17,7 @@ interface Step {
   readonly status: string
   readonly optional: boolean
   readonly command: string | null
+  readonly hint: string
   readonly action: {
     readonly operation: string
     readonly prompts: ReadonlyArray<{ readonly key: string; readonly default: string | null; readonly choices: ReadonlyArray<string> }>
@@ -104,6 +105,13 @@ describe('mao setup: a real first run', () => {
         const subscription = fresh.steps.find((step: Step) => step.id === 'subscription-agent')
         assert.strictEqual(subscription?.status, 'done', 'no signed-in subscription: no agent choice is waiting')
         assert.isNull(subscription?.command, 'a step with no choice to offer has no command to print')
+        // The first-thread step points at the thread it creates: its `or:` line used to be a chat turn, which opened a
+        // second thread and left the one setup had just made empty (setup #8 residual).
+        const firstThread = fresh.steps.find((step: Step) => step.id === 'first-thread')
+        assert.match(firstThread?.hint ?? '', /\bempty\b/u, 'the step says the thread it creates is empty')
+        assert.include(firstThread?.hint ?? '', 'send the first message', 'and that a message is what asks the agent')
+        assert.strictEqual(firstThread?.command, 'mao threads list', 'the command finds the thread it creates')
+        assert.notInclude(firstThread?.command ?? '', 'chat new', 'a chat turn would create a second thread instead')
         assert.notInclude(listed.stdout, '<codex|claude-code>', 'the retired agent placeholder is gone from the text too')
         assert.isFalse(fresh.complete)
 
@@ -140,6 +148,17 @@ describe('mao setup: a real first run', () => {
         // Turning the runtimes on loads the opencode agent, so the check that named it passes: the step is done, not
         // "ran without taking effect".
         assert.strictEqual(messages['ai-accounts/agent-runtimes'], 'Turn on the runtimes')
+        // The thread the walk reports is the one `mao threads list` prints, and it is the only one: setup opened the
+        // thread and stopped there, so the first message is the person's (no model answered above).
+        const createdId = /^Create thread: "First thread" \((\S+)\)$/u.exec(messages['harness/first-thread'] ?? '')?.[1] ?? ''
+        // SAFETY: `threads list --json` prints `threads.list`'s own output, `{ threads, next }`, and each thread carries
+        // the id `threads.create` answered and its title.
+        const page = JSON.parse((yield* mao('threads', 'list', '--json')).stdout) as { threads: ReadonlyArray<{ id: string; title: string }> }
+        assert.deepStrictEqual(
+          page.threads.map(thread => [thread.id, thread.title]),
+          [[createdId, 'First thread']],
+          'the walk created the thread it reported, and no chat turn made another',
+        )
         const text = yield* mao('setup', '--yes')
         assert.include(text.stdout, 'setup complete', 'the last line says it is complete')
         assert.include(text.stdout, 'recommended step', 'and how many are left to improve it, the model account among them')

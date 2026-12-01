@@ -106,7 +106,7 @@ $ mao --json setup --yes
         "status": "done",
         "optional": true,
         "unattended": "run",
-        "hint": "A signed-in Claude Code or Codex login runs turns only through its official CLI, as the `claude-code` or `codex` agent: turn on their runtimes.",
+        "hint": "No subscription needs its runtime enabled.",
         "command": "mao plugins enable agent-runtimes",
         "action": null
       },
@@ -139,7 +139,7 @@ $ mao --json setup --yes
         "status": "done",
         "optional": true,
         "unattended": "run",
-        "hint": "A signed-in subscription (Codex, Claude Code) runs turns through its official CLI at no cost per call: make its agent the default.",
+        "hint": "No subscription agent needs to be selected.",
         "command": null,
         "action": null
       },
@@ -161,8 +161,8 @@ $ mao --json setup --yes
         "status": "done",
         "optional": true,
         "unattended": "run",
-        "hint": "Start a thread: ask the agent something about this project.",
-        "command": "mao chat new \"What does this project do?\"",
+        "hint": "Create an empty thread. Find it with mao threads list, then open it and send the first message.",
+        "command": "mao threads list",
         "action": null
       },
       {
