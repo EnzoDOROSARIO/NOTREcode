@@ -26,7 +26,10 @@ export const ModelsMessage = UiSchema.TaggedEnum({
   ClickedReload: {},
   ClickedRecommend: {},
   ClickedLimits: { model: Schema.String },
-  Failed: { message: Schema.String },
+  /** Each read refuses on its own: a failed `models.recommend` says nothing about the model list. */
+  FailedList: { message: Schema.String },
+  FailedRecommend: { message: Schema.String },
+  FailedLimits: { message: Schema.String },
 })
 
 /** `models.list`: every model the installed providers offer, with price, availability and the catalog's context window. */
@@ -42,7 +45,7 @@ export class LoadModels extends Command.Service<LoadModels>()('models-island/Loa
         client.invoke(modelsList, {}).pipe(
           Effect.match({
             onSuccess: models => ModelsMessage.Loaded({ models }),
-            onFailure: error => ModelsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => ModelsMessage.FailedList({ message: describeError(error) }),
           }),
         )
     }),
@@ -62,7 +65,7 @@ export class LoadRecommend extends Command.Service<LoadRecommend>()('models-isla
         client.invoke(modelsRecommend, {}).pipe(
           Effect.match({
             onSuccess: recommendation => ModelsMessage.LoadedRecommend({ recommendation }),
-            onFailure: error => ModelsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => ModelsMessage.FailedRecommend({ message: describeError(error) }),
           }),
         )
     }),
@@ -81,7 +84,7 @@ export class LoadLimits extends Command.Service<LoadLimits>()('models-island/Loa
         client.invoke(modelsLimits, { model }).pipe(
           Effect.match({
             onSuccess: limits => ModelsMessage.LoadedLimits({ model, limits }),
-            onFailure: error => ModelsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => ModelsMessage.FailedLimits({ message: describeError(error) }),
           }),
         )
     }),
@@ -139,8 +142,14 @@ const ModelsModel = Schema.Struct({
   limits: Schema.NullOr(Schema.Struct({ model: Schema.String, limits: Schema.NullOr(ModelLimits) })),
   /** The first `models.list` has not answered: the list is unknown, so the view says it is reading, not that it is empty. */
   loading: Schema.Boolean,
-  busy: Schema.Boolean,
-  error: Schema.String,
+  /** One flag per read, so a slow `models.list` never disables the recommendation and a failure never clears another read. */
+  busyList: Schema.Boolean,
+  busyRecommend: Schema.Boolean,
+  busyLimits: Schema.Boolean,
+  /** The list's refusal, and only the list's. */
+  listError: Schema.String,
+  recommendError: Schema.String,
+  limitsError: Schema.String,
 })
 
 type ModelsModel = typeof ModelsModel.Type
@@ -176,7 +185,7 @@ const modelRow = ModelsDef.fragment((h, model: ModelsModel, row: ModelRow) =>
           row.contextWindow === undefined ? [] : h.span.class(styles.facts).children(`${row.contextWindow} tokens`),
         ),
       h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ModelsMessage.ClickedLimits({ model: row.id }) })
+        Button(h, { props: { type: 'button', disabled: model.busyLimits }, onPress: ModelsMessage.ClickedLimits({ model: row.id }) })
           .attr('data-model-action', 'limits')
           .class(buttonClasses.secondarySm)
           .children('Check limits'),
@@ -208,6 +217,11 @@ const recommendView = ModelsDef.fragment((h, recommendation: ModelRecommendation
     ),
 )
 
+/** One read's refusal in its own place: an alert when it has something to say, an empty slot otherwise. */
+const errorView = ModelsDef.fragment((h, id: string, message: string) =>
+  message === '' ? h.p.attr('id', id) : h.p.attr('id', id).attr('role', 'alert').class(inlineError).children(message),
+)
+
 /**
  * The rows, or the state that stands in for them: a read in flight, a failed read, and an empty list are three states,
  * and only the last one claims there is nothing.
@@ -218,39 +232,56 @@ const listView = ModelsDef.fragment((h, model: ModelsModel) => {
       .attr('data-model-list', '')
       .class(styles.list)
       .children(...model.models.map(row => modelRow(h, model, row)))
-  if (model.error !== '') return []
+  if (model.listError !== '') return []
   if (model.loading) return h.p.attr('data-models-loading', '').attr('role', 'status').class(styles.loading).children('Reading the models…')
   return h.p.attr('data-models-empty', '').class(settingsNote).children('No model offered yet: connect an account in Settings › Accounts, or run `mao setup`.')
 })
 
 export const ModelsNoDeps = ModelsDef.make({
-  init: $ => $.set({ models: [], recommendation: null, limits: null, loading: true, busy: false, error: '' }).run(LoadModels.make(), LoadRecommend.make()),
+  // Both reads are in flight at mount, so each says it is busy from the start and the panel is busy until they settle.
+  init: $ =>
+    $.set({
+      models: [],
+      recommendation: null,
+      limits: null,
+      loading: true,
+      busyList: true,
+      busyRecommend: true,
+      busyLimits: false,
+      listError: '',
+      recommendError: '',
+      limitsError: '',
+    }).run(LoadModels.make(), LoadRecommend.make()),
   update: {
-    Loaded: ($, { models }) => $.evolve({ models, loading: false, busy: false, error: '' }),
-    LoadedRecommend: ($, { recommendation }) => $.evolve({ recommendation, busy: false, error: '' }),
-    LoadedLimits: ($, { model, limits }) => $.evolve({ limits: { model, limits }, busy: false, error: '' }),
-    ClickedReload: $ => $.evolve({ busy: true, loading: true, error: '' }).run(LoadModels.make()),
+    Loaded: ($, { models }) => $.evolve({ models, loading: false, busyList: false, listError: '' }),
+    LoadedRecommend: ($, { recommendation }) => $.evolve({ recommendation, busyRecommend: false, recommendError: '' }),
+    LoadedLimits: ($, { model, limits }) => $.evolve({ limits: { model, limits }, busyLimits: false, limitsError: '' }),
+    ClickedReload: $ => $.evolve({ busyList: true, loading: true, listError: '' }).run(LoadModels.make()),
     // A read again, never a write: the recommendation is what a setup would use, not a choice this section makes.
-    ClickedRecommend: $ => $.evolve({ busy: true, error: '' }).run(LoadRecommend.make()),
-    ClickedLimits: ($, { model }) => $.evolve({ busy: true, limits: null, error: '' }).run(LoadLimits.make({ model })),
-    Failed: ($, { message }) => $.evolve({ busy: false, loading: false, error: message }),
+    ClickedRecommend: $ => $.evolve({ busyRecommend: true, recommendError: '' }).run(LoadRecommend.make()),
+    ClickedLimits: ($, { model }) => $.evolve({ busyLimits: true, limits: null, limitsError: '' }).run(LoadLimits.make({ model })),
+    FailedList: ($, { message }) => $.evolve({ busyList: false, loading: false, listError: message }),
+    FailedRecommend: ($, { message }) => $.evolve({ busyRecommend: false, recommendError: message }),
+    FailedLimits: ($, { message }) => $.evolve({ busyLimits: false, limitsError: message }),
   },
   view: (h, model) =>
     h.section
       .attr('id', 'models-panel')
-      .attr('aria-busy', String(model.busy))
+      .attr('aria-busy', String(model.busyList || model.busyRecommend || model.busyLimits))
       .class(classes(settingsPanel, phoneTargets))
       .children(
-        model.error === '' ? h.p.attr('id', 'models-error') : h.p.attr('id', 'models-error').attr('role', 'alert').class(inlineError).children(model.error),
+        errorView(h, 'models-error', model.listError),
         model.recommendation === null ? [] : recommendView(h, model.recommendation),
+        errorView(h, 'models-recommend-error', model.recommendError),
         h.p.class(styles.heading).children('Models an installed provider offers'),
+        errorView(h, 'models-limits-error', model.limitsError),
         listView(h, model),
         h.div.class(styles.actions).children(
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ModelsMessage.ClickedReload() })
+          Button(h, { props: { type: 'button', disabled: model.busyList }, onPress: ModelsMessage.ClickedReload() })
             .attr('data-action', 'reload')
             .class(buttonClasses.secondarySm)
             .children('Read again'),
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ModelsMessage.ClickedRecommend() })
+          Button(h, { props: { type: 'button', disabled: model.busyRecommend }, onPress: ModelsMessage.ClickedRecommend() })
             .attr('data-action', 'recommend')
             .class(buttonClasses.secondarySm)
             .children('Recommend again'),

@@ -32,17 +32,21 @@ const recommendation = (over: Partial<ModelRecommendation> = {}): ModelRecommend
 
 const button = (name: string) => HtmlLocator.role('button', { name })
 const inRow = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-model', id), locator)
+const byId = (id: string) => Locator.attr('id', id)
 const loaded = (models: ReadonlyArray<ModelInfo>) => ModelsMessage.Loaded({ models: [...models] })
+const listFailure = 'ModelsPluginFailure: the provider list could not be read — check plugins.builtin.models'
+const recommendFailure = 'ModelsPluginFailure: the recommendation could not be read — check plugins.builtin.models'
 
 describe('Models on Effect UI', () => {
   it.effect('scene: a failed read shows why as an alert, and no empty state claims there is nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ModelsNoDeps, {})
-      const failed = { message: 'ModelsPluginFailure: the provider list could not be read — check plugins.builtin.models' }
-      s.resolve(LoadModels, ModelsMessage.Failed(failed))
-        .resolve(LoadRecommend, ModelsMessage.Failed(failed))
-        .expect(HtmlLocator.role('alert'))
-        .toHaveText('ModelsPluginFailure: the provider list could not be read — check plugins.builtin.models')
+      s.resolve(LoadModels, ModelsMessage.FailedList({ message: listFailure }))
+        .resolve(LoadRecommend, ModelsMessage.FailedRecommend({ message: recommendFailure }))
+        .expect(byId('models-error'))
+        .toHaveText(listFailure)
+        .expect(byId('models-recommend-error'))
+        .toHaveText(recommendFailure)
         .expect(Locator.text('No model offered yet: connect an account in Settings › Accounts, or run `mao setup`.'))
         .toBeAbsent()
     }),
@@ -92,6 +96,57 @@ describe('Models on Effect UI', () => {
         .resolve(LoadLimits, ModelsMessage.LoadedLimits({ model: 'anthropic/claude-sonnet-4', limits: null }))
         .expect(Locator.attr('data-model-limits', 'anthropic/claude-sonnet-4'))
         .toHaveText('The model catalog does not know this model.')
+    }),
+  )
+
+  it.effect('scene: a failed recommendation leaves the model list reading, and says why in its own place', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ModelsNoDeps, {})
+      // The recommendation is a second read: its refusal says nothing about the list, which has not answered yet.
+      s.resolve(LoadRecommend, ModelsMessage.FailedRecommend({ message: recommendFailure }))
+        .expect(Locator.attr('data-models-loading', ''))
+        .toExist()
+        .expect(byId('models-recommend-error'))
+        .toHaveText(recommendFailure)
+        .expect(Locator.inside(byId('models-error'), HtmlLocator.role('alert')))
+        .toBeAbsent()
+        .resolve(LoadModels, loaded([]))
+        .expect(Locator.attr('data-models-empty', ''))
+        .toExist()
+        .expect(byId('models-recommend-error'))
+        .toHaveText(recommendFailure)
+    }),
+  )
+
+  it.effect('scene: a recommendation success cannot erase a failed model list', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ModelsNoDeps, {})
+      s.resolve(LoadModels, ModelsMessage.FailedList({ message: listFailure }))
+        .resolve(LoadRecommend, ModelsMessage.LoadedRecommend({ recommendation: recommendation() }))
+        .expect(byId('models-error'))
+        .toHaveText(listFailure)
+        .expect(Locator.attr('data-models-empty', ''))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: each read keeps its own busy state, and the panel is busy while any read runs', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ModelsNoDeps, {})
+      s.expect(byId('models-panel'))
+        .toHaveAttribute('aria-busy', 'true')
+        .resolve(LoadRecommend, ModelsMessage.LoadedRecommend({ recommendation: recommendation() }))
+        .expect(button('Recommend again'))
+        .toBeDisabled(false)
+        .expect(button('Read again'))
+        .toBeDisabled(true)
+        .expect(byId('models-panel'))
+        .toHaveAttribute('aria-busy', 'true')
+        .resolve(LoadModels, loaded([]))
+        .expect(byId('models-panel'))
+        .toHaveAttribute('aria-busy', 'false')
+        .expect(button('Read again'))
+        .toBeDisabled(false)
     }),
   )
 
