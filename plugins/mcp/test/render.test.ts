@@ -204,23 +204,43 @@ describe('render specs', () => {
     assert.strictEqual(packed, 'nonwordpackedtokenxx…', 'no space in range: a plain cut, still marked')
   })
 
-  it('plugins history keeps the reason short and names the command that acts on a rejected version', () => {
+  it('plugins history keeps the reason short and puts the recovery after every row, once per status', () => {
     const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'plugins.history')
     const spec = entry?._tag === 'Tool' ? entry.render : undefined
     if (spec === undefined) return assert.fail('plugins.history declares a render spec')
     const reason = `installed-hello/hello.plugin.ts: IsolatedPluginFault: isolated plugin hello: its process exited with code 1: ${'at node:internal/main/run_main_module '.repeat(8)}code: 'MODULE_NOT_FOUND'`
-    const rendered = text(spec, [{ id: 5, at: 0, status: 'rejected', changed: ['installed-hello/hello.plugin.ts'], reason }])
-    assert.strictEqual(rendered.length, 2, rendered.join('\n'))
-    const [line = '', advice = ''] = rendered
-    assert.include(line, '#5\t1970-01-01T00:00:00.000Z\trejected (changed installed-hello/hello.plugin.ts) — ')
-    assert.include(line, 'IsolatedPluginFault')
-    assert.isTrue(line.endsWith('…'), 'the cut is marked')
-    assert.isBelow(line.length, 200, 'the fields beside the reason stay on screen')
+    const rejected = { id: 5, at: 0, status: 'rejected', changed: ['installed-hello/hello.plugin.ts'], reason }
+    const reverted = { id: 7, at: 0, status: 'reverted', changed: ['installed-greeter/greeter.plugin.ts'], reason: 'version 7 threw during probation' }
+    const rendered = text(spec, [rejected, { ...rejected, id: 6 }, reverted, { id: 8, at: 0, status: 'active' }])
+    const [first = '', second = '', third = '', good = '', ...footer] = rendered
+    // Every row first: one line each, and no advice inside any of them.
+    assert.strictEqual(rendered.filter(line => line.startsWith('#')).length, 4, rendered.join('\n'))
+    assert.isFalse(
+      rendered.slice(0, 4).some(line => line.includes('mao plugins')),
+      'a row carries no recovery',
+    )
+    assert.include(first, '#5\t1970-01-01T00:00:00.000Z\trejected (changed files: installed-hello/hello.plugin.ts) — ')
+    assert.include(first, 'IsolatedPluginFault')
+    assert.isTrue(first.endsWith('…'), 'the cut is marked')
+    assert.isBelow(first.length, 200, 'the fields beside the reason stay on screen')
     assert.isBelow(reason.length, 500, 'the fixture is the same long failure the QA report saw')
-    assert.include(advice, 'mao plugins history --json')
-    assert.include(advice, 'mao plugins forget')
-    // A version that served keeps one line: no reason, no advice.
+    // `changed` lists files, not one owner: two rows name their own file.
+    assert.include(second, '(changed files: installed-hello/hello.plugin.ts)')
+    assert.include(third, '(changed files: installed-greeter/greeter.plugin.ts)')
+    assert.strictEqual(good, '#8\t1970-01-01T00:00:00.000Z\tactive')
+    // Then the footer: a blank line and one copy of each command that acts on what the rows above showed.
+    assert.deepStrictEqual(footer, [
+      '',
+      '`mao plugins history --json` has the whole reason; `mao plugins forget` drops the versions that never served',
+      '',
+      '`mao plugins history --json` has the whole reason; `mao plugins revert <id>` serves an earlier version again',
+    ])
+    assert.strictEqual(rendered.filter(line => line.includes('mao plugins forget')).length, 1, 'one copy, not one per rejected version')
+    assert.strictEqual(rendered.filter(line => line.includes('mao plugins revert')).length, 1)
+    // A list with nothing to recover from has no footer at all.
     assert.deepStrictEqual(text(spec, [{ id: 3, at: 0, status: 'active' }]), ['#3\t1970-01-01T00:00:00.000Z\tactive'])
+    // An empty log still says why it is empty, and stays footer-free.
+    assert.deepStrictEqual(text(spec, []), ['no plugin files have been loaded yet.'])
   })
 
   it('plugins revert names the version that serves now, and says what kept serving when the version did not load', () => {

@@ -74,6 +74,33 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
+    '`mao tools list` is the natural verb for `mao tools`, and `mao tools search` keeps its own subcommand',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const bare = yield* run(['tools', '--json'])
+        assert.isTrue(bare.success, bare.output)
+        // The word people reach for is `list`: one operation, two spellings, the same bytes out.
+        const listed = yield* run(['tools', 'list', '--json'])
+        assert.isTrue(listed.success, listed.output)
+        assert.strictEqual(listed.stdout, bare.stdout)
+        assert.isTrue((yield* run(['tools', 'list'])).success, 'the human mode lists them too')
+        // `list` is a verb beside `search`/`describe`/`call`, not a replacement for them.
+        const search = yield* run(['tools', 'search', 'select:threads.list', '--json'])
+        assert.isTrue(search.success, search.output)
+        assert.deepStrictEqual(
+          parse<{ tools: ReadonlyArray<{ operation: string }> }>(search.stdout).tools.map(tool => tool.operation),
+          ['threads.list'],
+        )
+        const help = yield* run(['tools', 'search', '--help'])
+        assert.isTrue(help.success, help.output)
+        assert.include(help.stdout, 'tools search')
+      }),
+    20_000,
+  )
+
+  live(
     '`mao mcp add` keeps its status inside the terminal width and stacks the whole target under it',
     () =>
       Effect.gen(function* () {

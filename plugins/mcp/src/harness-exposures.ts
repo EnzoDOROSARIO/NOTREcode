@@ -46,10 +46,11 @@ const diffMessage = {
 export const harnessExposures: ReadonlyArray<Exposure> = [
   // `mao tools` itself: the default entry in `catalog.ts` marks it, this one gives it its command spelling and text. No
   // `capabilities`: the hand-written command booted every capability, so every exposed operation is listed.
+  // `mao tools list` is the verb people reach for; both spellings are this one operation, so neither can drift.
   {
     _tag: 'Tool',
     operation: 'tools.list',
-    cli: { path: ['tools'] },
+    cli: { path: ['tools'], aliases: [['tools', 'list']] },
     render: {
       _tag: 'Text',
       lines: [
@@ -529,20 +530,25 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [
         {
           each: '',
-          lines: [
-            // A rejected entry carries the loader's own words, often an isolated child's whole fault: one short reason
-            // keeps `#{id}` and the status readable, and the next line still names the command that acts on it.
-            '#{id}\t{at|time}\t{status}[[ (changed {changed|join:, })]][[ — {reason|brief:96}]]',
-            {
-              when: '{status|map:rejected=yes,*=}',
-              lines: ['  `mao plugins history --json` has the whole reason; `mao plugins forget` drops the versions that never served'],
-            },
-            {
-              when: '{status|map:reverted=yes,*=}',
-              lines: ['  `mao plugins history --json` has the whole reason; `mao plugins revert <id>` serves an earlier version again'],
-            },
-          ],
+          // `changed` is the files a load touched, not one owner's id, and some historical snapshots carry none.
+          // A rejected entry carries the loader's own words, often an isolated child's whole fault: one short reason
+          // keeps `#{id}` and the status readable, and the footer below names the command that acts on it.
+          lines: ['#{id}\t{at|time}\t{status}[[ (changed files: {changed|join:, })]][[ — {reason|brief:96}]]'],
           empty: 'no plugin files have been loaded yet.',
+        },
+        // One copy of each recovery, after every row: repeated per rejected version the same command was printed again
+        // and again, between the rows it was meant to explain.
+        {
+          each: '',
+          where: { field: 'status', equals: 'rejected' },
+          take: 1,
+          lines: ['', '`mao plugins history --json` has the whole reason; `mao plugins forget` drops the versions that never served'],
+        },
+        {
+          each: '',
+          where: { field: 'status', equals: 'reverted' },
+          take: 1,
+          lines: ['', '`mao plugins history --json` has the whole reason; `mao plugins revert <id>` serves an earlier version again'],
         },
       ],
     },
