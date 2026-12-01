@@ -183,6 +183,10 @@ export const resourcesResolve = defineOperation({
   error: FederationError,
 })
 
+/** One redaction rule and how many carried values (a message text, a string inside a tool call or result, a setting value) it changed. */
+export const RedactedRule = Schema.Struct({ rule: Schema.String, values: Schema.Int })
+export type RedactedRule = typeof RedactedRule.Type
+
 /** What `hosting.export` would move, returned while `confirm` is absent: nothing changed yet. */
 export const ExportPreview = Schema.TaggedStruct('Preview', {
   resource: ResourceId,
@@ -197,6 +201,8 @@ export const ExportPreview = Schema.TaggedStruct('Preview', {
   credentialSettings: Schema.Int,
   /** Thread-scope settings the target does not know (a plugin missing or older): they won't move and stay here. */
   unknownSettings: Schema.Array(Schema.String),
+  /** What the redaction rules change in what leaves; empty with `unredacted: true`. */
+  redacted: Schema.Array(RedactedRule),
   /** Revoked capability ids, which travel with the thread so the new host keeps refusing them. */
   revokedCapabilities: Schema.Int,
   hint: Schema.String,
@@ -204,18 +210,25 @@ export const ExportPreview = Schema.TaggedStruct('Preview', {
 export type ExportPreview = typeof ExportPreview.Type
 
 /** `unknownSettings` is not signed: it reports what the source left behind after probing the target, never thread data. */
-export const ExportDone = Schema.TaggedStruct('Exported', { ...SignedBundle.fields, unknownSettings: Schema.Array(Schema.String) })
+export const ExportDone = Schema.TaggedStruct('Exported', {
+  ...SignedBundle.fields,
+  unknownSettings: Schema.Array(Schema.String),
+  redacted: Schema.Array(RedactedRule),
+})
 export type ExportDone = typeof ExportDone.Type
 
 export const hostingExport = defineOperation({
   id: 'hosting.export',
   kind: 'mutation',
   description:
-    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash, keeping pinned or unpinned) and the thread-scope settings; settings holding a secret: reference stay. A setting the target does not know (plugin missing or older) is listed as won’t move: unknown on target and the move proceeds without it. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
+    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash, keeping pinned or unpinned) and the thread-scope settings; settings holding a secret: reference stay. A setting the target does not know (plugin missing or older) is listed as won’t move: unknown on target and the move proceeds without it. Message parts and thread-setting values pass the redaction rules of this installation (federation.redaction) and the preview counts what they change; `unredacted: true` ships them as stored and runs only when the user asked for it. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
   input: Schema.Struct({
     resource: ResourceId,
     to: Schema.Struct({ installation: Did, url: HostUrl }),
     confirm: Schema.optionalKey(Schema.Literal(true)),
+    unredacted: Schema.optionalKey(Schema.Literal(true)).annotate({
+      description: 'Ship messages and thread settings as stored, skipping the redaction rules. Only when the user asked for an unredacted move.',
+    }),
   }),
   output: Schema.Union([ExportPreview, ExportDone]),
   error: FederationError,

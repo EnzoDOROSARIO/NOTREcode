@@ -1,7 +1,7 @@
 import { Kernel, type WireError } from '@maocode/kernel'
 import type { Message, MessagePart } from '@maocode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
-import type { CarriedAttachment, CarriedSetting } from './contracts.ts'
+import type { CarriedAttachment, CarriedSetting, RedactedRule } from './contracts.ts'
 import { InvalidRecord } from './errors.ts'
 import { type Json, type Redactor, walkStrings } from './redaction.ts'
 
@@ -233,7 +233,7 @@ const redact = (options: { readonly redactor: Redactor; readonly messages: Reado
   }
   const messages = options.messages.map((message): Message => ({ ...message, parts: message.parts.map(part) }))
   const settings = options.settings.map((setting): CarriedSetting => ({ key: setting.key, value: json(setting.value) }))
-  const redacted = [...fired].map(([rule, values]): { readonly rule: string; readonly values: number } => ({ rule, values }))
+  const redacted = [...fired].map(([rule, values]): RedactedRule => ({ rule, values }))
   return { messages, settings, redacted }
 }
 

@@ -881,11 +881,21 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 correlationId: invocation.correlationId,
               })
               const split = partitionSettings(carried.settings, known)
-              const shipped = ThreadCarry.redact({ redactor, messages, settings: split.moving })
+              const shipped =
+                input.unredacted === true
+                  ? { messages, settings: split.moving, redacted: [] }
+                  : ThreadCarry.redact({ redactor, messages, settings: split.moving })
               const unknownHint =
                 split.unknown.length === 0
                   ? ''
                   : ` ${split.unknown.length} thread setting(s) won't move: unknown on target (its plugin is missing or older) — ${split.unknown.join(', ')}.`
+              const redactedValues = shipped.redacted.reduce((sum, each) => sum + each.values, 0)
+              const redactionHint =
+                input.unredacted === true
+                  ? ' Redaction is off for this move: messages and thread settings leave as stored.'
+                  : redactedValues === 0
+                    ? ''
+                    : ` ${redactedValues} value(s) will be redacted (${shipped.redacted.map(each => `${each.rule} ×${each.values}`).join(', ')}); pass unredacted: true (the whole input: --input '{"unredacted":true}') only if the user asked to move them as stored.`
               if (input.confirm !== true)
                 return {
                   _tag: 'Preview',
@@ -897,8 +907,9 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   settings: split.moving.length,
                   credentialSettings: carried.credentialSettings,
                   unknownSettings: split.unknown,
+                  redacted: shipped.redacted,
                   revokedCapabilities: revoked.length,
-                  hint: `Nothing moved yet. Call hosting.export again with confirm: true (mao hosting export … --yes) to move the thread.${unknownHint}`,
+                  hint: `Nothing moved yet. Call hosting.export again with confirm: true (mao hosting export … --yes) to move the thread.${unknownHint}${redactionHint}`,
                 } satisfies ExportPreview
               const record: HostRecord = {
                 resource: input.resource,
@@ -924,7 +935,13 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 Effect.tapError(() => (current === undefined ? store.clearHostRecord(input.resource) : store.saveHostRecord(current))),
               )
               yield* PubSub.publish(events.moved, host)
-              return { _tag: 'Exported', bundle: signed.bundle, signature: signed.signature, unknownSettings: split.unknown } satisfies ExportDone
+              return {
+                _tag: 'Exported',
+                bundle: signed.bundle,
+                signature: signed.signature,
+                unknownSettings: split.unknown,
+                redacted: shipped.redacted,
+              } satisfies ExportDone
             }),
         }),
 
