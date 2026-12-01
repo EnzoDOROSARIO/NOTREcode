@@ -37,6 +37,9 @@ const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
  * The shell the pane runs: the pty's modes before the TUI, the TUI itself in the foreground (a background job would get
  * `/dev/null` for stdin), the same modes after it quit, then a line to wait on. The trailing `read` blocks without a
  * timer and keeps the pane — the screen the TUI gave back — alive until the test is done reading it.
+ *
+ * With `pidFile`, the TUI runs behind one more `/bin/sh -c` that writes its own `$$` there and `exec`s the CLI, so the
+ * file names the `mao` process itself and a signal sent to it is not stopped by a wrapper shell.
  */
 const paneScript = (options: {
   readonly home: string
@@ -44,6 +47,7 @@ const paneScript = (options: {
   readonly scripted: string
   readonly before: string
   readonly after: string
+  readonly pidFile?: string
 }) => {
   const environment = [
     `HOME=${quote(options.home)}`,
@@ -54,9 +58,14 @@ const paneScript = (options: {
     // The pane's text is the evidence; colours would only be escape sequences around it.
     'NO_COLOR=1',
   ].join(' ')
+  // `echo $$ > "$0"; shift; exec "$@"`: the file names the process that ends up running `mao`, not a wrapper's pid.
+  const tui =
+    options.pidFile === undefined
+      ? `${quote(process.execPath)} ${quote(cli)} tui --color none`
+      : `/bin/sh -c ${quote('echo $$ > "$0"; shift; exec "$@"')} ${quote(options.pidFile)} x ${quote(process.execPath)} ${quote(cli)} tui --color none`
   return [
     `stty -a > ${quote(options.before)}`,
-    `${environment} ${quote(process.execPath)} ${quote(cli)} tui --color none`,
+    `${environment} ${tui}`,
     `stty -a > ${quote(options.after)}`,
     `stty size >> ${quote(options.after)}`,
     `printf 'mao tui exited\\n'`,
@@ -205,6 +214,7 @@ const installation = (root: string, name: string) =>
       scripted,
       before: path.join(modes, 'before.txt'),
       after: path.join(modes, 'after.txt'),
+      pid: path.join(modes, 'pid'),
     }
   })
 
@@ -214,6 +224,18 @@ const installation = (root: string, name: string) =>
  */
 const server = (mux: Multiplexer) =>
   Effect.acquireRelease(tmux(mux, ['start-server'], 'start-server'), () => tmuxClient(mux, ['kill-server']).pipe(Effect.ignore))
+
+/**
+ * One signal to one pid this test wrote itself (`apps/cli/test/repl-exit-pty.system.test.ts` does the same): never a
+ * pattern, so no other `mao` on the box is touched. `-TERM` is what a person's `kill` sends and what `runMain` turns
+ * into the interrupt that runs the display's finalizer.
+ */
+const killPid = (signal: string, pid: number) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const child = yield* spawner.spawn(ChildProcess.make('kill', [signal, `${pid}`], { stdin: 'ignore' }))
+    yield* child.exitCode
+  }).pipe(Effect.ignore)
 
 describe('maotui in tmux', () => {
   it.live(
@@ -337,6 +359,59 @@ describe('maotui in tmux', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     // One boot of the runtime and one tmux start: two seconds on an idle machine, past this only on a loaded one.
+    120_000,
+  )
+
+  it.live(
+    'kill -TERM restores the pane: alternate screen, cursor, mouse reporting and the pty modes',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tmux-term-' }))
+        const mux: Multiplexer = { socket: path.join(root, 'mux') }
+        yield* server(mux)
+        const tui = yield* installation(root, 'term')
+        // The pane writes the `mao` pid before it starts, so the signal reaches the TUI itself and nothing else.
+        yield* tmux(
+          mux,
+          ['new-session', '-d', '-s', 'term', '-x', '80', '-y', '24', '-c', tui.project, '/bin/sh', '-c', paneScript({ ...tui, pidFile: tui.pid })],
+          'new-session 80x24 for kill -TERM',
+        )
+        yield* tmux(mux, ['set-option', '-g', 'mouse', 'on'], 'set-option mouse')
+
+        yield* booted(mux, 'term', 'the 80x24 pane before kill -TERM')
+        assert.strictEqual(
+          yield* shown(mux, 'term', '#{mouse_any_flag}'),
+          '1',
+          'the TUI never asked the multiplexer for mouse reports, so there is nothing for kill -TERM to turn off',
+        )
+
+        const written = (yield* fs.readFileString(tui.pid)).trim()
+        const pid = Number(written)
+        assert.isTrue(Number.isInteger(pid) && pid > 0, `the pane wrote no pid for mao tui: ${JSON.stringify(written)}`)
+        yield* killPid('-TERM', pid)
+        yield* drawn(mux, 'term', 'mao tui exited', 'the shell after kill -TERM', '30 seconds')
+        const back = yield* restored({ mux, session: 'term', what: 'after kill -TERM', before: tui.before, after: tui.after, columns: 80, rows: 24 })
+        assert.strictEqual(
+          yield* shown(mux, 'term', '#{mouse_any_flag}'),
+          '0',
+          'after kill -TERM: mouse reporting was still on, so a click prints [<0;…M in the shell',
+        )
+        yield* record({
+          name: 'tmux-80x24-sigterm-restored',
+          note: 'mao tui after kill -TERM: the shell prompt, echo back, mouse reporting off',
+          text: back,
+        })
+
+        yield* send(mux, 'term', 'Enter')
+        yield* eventually(
+          tmuxClient(mux, ['has-session', '-t', 'term']).pipe(Effect.map(result => (result.exited === 0 ? undefined : true))),
+          'the pane did not end after its shell read the typed line',
+          '60 seconds',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+    // One boot of the runtime, one tmux start and one signal: kill -TERM is handled on the same path as Ctrl+Q.
     120_000,
   )
 })

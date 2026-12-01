@@ -1,0 +1,4 @@
+mao tui after kill -TERM: the shell prompt, echo back, mouse reporting off
+
+mao tui exited
+echo is back
