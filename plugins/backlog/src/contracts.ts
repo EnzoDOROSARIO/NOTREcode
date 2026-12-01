@@ -36,7 +36,7 @@ export type Attention = typeof Attention.Type
 export const Principal = Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.NonEmptyString })
 export type Principal = typeof Principal.Type
 
-export const LinkType = Schema.Literals(['thread', 'run', 'review', 'workspace', 'item', 'url'])
+export const LinkType = Schema.Literals(['thread', 'run', 'review', 'workspace', 'item', 'url', 'host'])
 export type LinkType = typeof LinkType.Type
 
 /** `attempt`: a thread/run/workspace started for the item (several attempts per item are allowed). */
@@ -438,6 +438,10 @@ export const backlogStart = defineOperation({
     /** Added under the item text. */
     instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
     wait: Schema.optionalKey(Schema.Boolean),
+    host: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description:
+        'The host this attempt counts against in the per-host slots (config `slots`); local by default. It does not move the turn: the agent’s account decides where it runs.',
+    }),
     ignoreReadiness: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Start even when the item has open blockers or open children. Default false: such a start is refused with the blockers.',
     }),

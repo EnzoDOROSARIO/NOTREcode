@@ -389,7 +389,9 @@ const autoStartStep = (
             return yield* kernel.invoke(backlogStart, options.model === undefined ? withAgent : { ...withAgent, model: options.model })
           }).pipe(Effect.result)
           if (started._tag === 'Failure') {
-            report.deferred.push({ id: item.id, reason: `start failed: ${started.failure._tag}` })
+            // The refusal's own message says why (a host at its slot cap names the attempts holding it), not just its tag.
+            const failure: { readonly _tag: string; readonly message?: string } = started.failure
+            report.deferred.push({ id: item.id, reason: `start failed: ${failure.message ?? failure._tag}` })
             return
           }
           report.started.push({ id: item.id, runId: started.success.runId })

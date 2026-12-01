@@ -50,6 +50,18 @@ const caller = Effect.map(
 
 const minute = 60_000
 
+/** The hosts an item's attempts count against: one per `host` attempt link, or `local` when a start named none. */
+const hostsOf = (item: Item) => item.links.flatMap(link => (link.type === 'host' && link.relation === 'attempt' ? [link.target] : []))
+
+/** The attempts holding a host's slots: doing items with a running attempt counted against that host. */
+const runningOn = (items: ReadonlyArray<Item>, host: string, board: BoardShape) =>
+  items.filter(item => {
+    if (board.categoryOf(item.status) !== 'doing') return false
+    if (!item.links.some(link => link.type === 'thread' && link.relation === 'attempt')) return false
+    const hosts = hostsOf(item)
+    return hosts.length === 0 ? host === 'local' : hosts.includes(host)
+  })
+
 type Integration = NonNullable<Review['integration']>
 
 const messageOf = (error: { readonly _tag: string }): string => ('message' in error && typeof error.message === 'string' ? error.message : error._tag)
@@ -765,6 +777,8 @@ export const makeBacklog = (options: BacklogOptions) =>
           })
         const agent = input.agent ?? (actor.kind === 'agent' ? actor.id : 'default')
         const holder: Principal = actor.kind === 'agent' ? actor : { id: agent, kind: 'agent' }
+        const host = input.host ?? 'local'
+        const cap = (settings.slots ?? {})[host]
         // The readiness advice asks about an item the rules already call ready, before the claim (a claimed item is not
         // ready anymore) and outside the write lock, since it spends model tokens. A refusal to start is decided below.
         const advice = yield* Effect.gen(function* () {
@@ -799,6 +813,15 @@ export const makeBacklog = (options: BacklogOptions) =>
                   hint: `finish ${ids} first (backlog.ready b:${item.id}), start a ready child, or pass ignoreReadiness: true`,
                 })
               }
+            }
+            if (cap !== undefined) {
+              const running = runningOn(yield* store.all(), host, board)
+              if (running.length >= cap)
+                return yield* new TransitionRefused({
+                  id: item.id,
+                  message: `b:${item.id} waits: ${host} runs ${running.length} of ${cap} attempts (${running.map(each => `b:${each.id}`).join(', ')})`,
+                  hint: `start it when one reaches review (mao backlog list --status doing), on another host with --host <name>, or raise plugins.builtin.backlog.config.slots.${host}`,
+                })
             }
             return yield* commit(yield* claimFor(item, holder, undefined, now), { actor, kind: 'claimed', text: `claimed by ${holder.id} to start work` })
           }),
@@ -838,6 +861,7 @@ export const makeBacklog = (options: BacklogOptions) =>
             const linked = yield* serialized(
               Effect.gen(function* () {
                 let next = withLink(yield* load(claimed.id), { type: 'thread', target: thread.id, relation: 'attempt', at })
+                next = withLink(next, { type: 'host', target: host, relation: 'attempt', at })
                 if (workspace !== null) next = withLink(next, { type: 'workspace', target: workspace, relation: 'attempt', at })
                 const where = workspace !== null ? ` in ${workspace}` : attempt.skipped === null ? '' : `; ${attempt.skipped}`
                 return yield* commit(next, { actor, kind: 'linked', text: `thread ${thread.id}${where}` })

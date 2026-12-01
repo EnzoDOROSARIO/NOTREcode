@@ -63,6 +63,10 @@ export const BacklogSettings = Schema.Struct({
   parentWhenChildrenDone: Schema.optionalKey(Schema.Literals(['review', 'done', 'off'])).annotate({
     description: 'What happens to a parent once every child is closed and one is done: `review` (default, a person moves it to done), `done`, or `off`.',
   }),
+  slots: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)))).annotate({
+    description:
+      'Attempts that may run at once per host, e.g. { local: 6, emi: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default.',
+  }),
   /**
    * Ask a judge (`decide.ask`) whether an item the rules already call ready is specified enough to start: `decide` adds
    * an `advisor:` line to the attempt's prompt when the judge reads it as underspecified, `off` never asks. The item
