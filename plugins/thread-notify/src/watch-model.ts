@@ -91,10 +91,14 @@ export class WatchModel {
     return undefined
   }
 
-  /** One line, collapsed, clipped to `limit`: a notice quotes an answer, never a transcript. */
+  /**
+   * One line, collapsed, clipped to `limit` code points: a notice quotes an answer, never a transcript. Counting and
+   * cutting code points keeps an emoji whole, where slicing UTF-16 code units would leave a lone surrogate before `…`.
+   */
   static readonly clip = (text: string, limit: number): string => {
     const collapsed = text.replaceAll(/\s+/gu, ' ').trim()
-    return collapsed.length <= limit ? collapsed : `${collapsed.slice(0, Math.max(0, limit - 1))}…`
+    const points = Array.from(collapsed)
+    return points.length <= limit ? collapsed : `${points.slice(0, Math.max(0, limit - 1)).join('')}…`
   }
 
   /**
