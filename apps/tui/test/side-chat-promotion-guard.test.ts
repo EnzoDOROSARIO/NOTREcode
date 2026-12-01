@@ -165,7 +165,7 @@ describe('the side chat screen copies only an answer', () => {
 
     const answer = promoteOn(rowAt(rows, 4))
     assert.strictEqual(answer.refusal, '', 'an answer is the row the key wants')
-    assert.deepStrictEqual(answer.input, { thread: 'parent-1', messageId: 'm-answer' }, 'the answer row names its own message')
+    assert.deepStrictEqual(answer.input, { thread: 'parent-1', messageIds: ['m-answer'] }, 'the answer row names its own message')
   })
 
   live(

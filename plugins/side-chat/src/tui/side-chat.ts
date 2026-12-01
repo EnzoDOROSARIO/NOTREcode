@@ -71,7 +71,7 @@ const promotedText = (output: Schema.Json) => {
 const promoteInput = (row: ScreenRow): Schema.Json => {
   const key = keyOf(row)
   if (!key.answer || key.messageId === null) throw new Error(promoteRefusal)
-  return { thread: key.parentThreadId, messageId: key.messageId }
+  return { thread: key.parentThreadId, messageIds: [key.messageId] }
 }
 
 /** A side chat about the open thread: a opens a question, p copies a chosen answer into the thread. */

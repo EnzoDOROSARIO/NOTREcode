@@ -77,10 +77,12 @@ export const threadsSidePromote = defineOperation({
   id: 'threads.side.promote',
   kind: 'mutation',
   description:
-    'Copy one answer from a thread’s side chat into that thread as a user-visible note, attributed to the caller. Only a message of the thread’s own side chat can be promoted. Runs only when the user asked.',
+    'Copy one or more answers from a thread’s side chat into that thread as one user-visible note, attributed to the caller, in the order given. Only answers of the thread’s own side chat can be promoted; one refused id promotes nothing. Runs only when the user asked.',
   input: Schema.Struct({
     thread: ParentThread,
-    messageId: Schema.String.annotate({ description: 'The side-chat message to copy into the parent thread.' }),
+    messageIds: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(20)).annotate({
+      description: 'The side-chat answers to copy into the parent thread, in the order the note lists them (1 to 20).',
+    }),
   }),
   output: Schema.Struct({ threadId: Schema.String, sideChat: SideChat, note: Message }),
   error: Schema.Union([SideChatRefused, SideChatFailure, ThreadNotFound, ThreadsStorageFailure]),

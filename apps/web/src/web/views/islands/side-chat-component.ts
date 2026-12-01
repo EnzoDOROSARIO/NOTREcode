@@ -122,7 +122,7 @@ export class Promote extends Command.Service<Promote>()('side-chat-island/Promot
       const client = yield* KernelClient
       const threadId = yield* threadOf()
       return ({ messageId }: { readonly messageId: string }) =>
-        client.invoke(threadsSidePromote, { thread: threadId, messageId }).pipe(
+        client.invoke(threadsSidePromote, { thread: threadId, messageIds: [messageId] }).pipe(
           Effect.match({
             onSuccess: promoted => SideChatMessage.Promoted({ noteId: promoted.note.id }),
             onFailure: error => SideChatMessage.Failed({ message: describeError(error) }),

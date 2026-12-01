@@ -46,7 +46,13 @@ export class SideChatText {
     return [header, '', ...transcript, '', footer].join('\n')
   }
 
-  /** The note a promoted answer becomes: the answer text under a line that says where it came from. */
-  static readonly promotedNote = (input: { readonly sideChatThreadId: string; readonly answer: string }): string =>
-    `From a side chat (${input.sideChatThreadId}):\n\n${input.answer.trim()}`
+  /**
+   * The note promoted answers become: their text under a line that says where they came from. One answer reads as that
+   * one answer; several are listed in the order given, separated so each stays readable on its own.
+   */
+  static readonly promotedNote = (input: { readonly sideChatThreadId: string; readonly answers: ReadonlyArray<string> }): string => {
+    const answers = input.answers.map(answer => answer.trim())
+    if (answers.length === 1) return `From a side chat (${input.sideChatThreadId}):\n\n${answers[0]}`
+    return `From a side chat (${input.sideChatThreadId}), ${answers.length} answers:\n\n${answers.join('\n\n---\n\n')}`
+  }
 }

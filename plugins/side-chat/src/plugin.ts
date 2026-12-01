@@ -289,25 +289,32 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 message: `${parent.id} has no side chat`,
                 hint: 'Open the side chat about that thread first (`mao threads side open <id>`).',
               })
-            const message = yield* sideChatMessage(kernel, record.sideThread, input.messageId)
-            // The question's stored text is the whole wrapped parent transcript: promoting it would paste that back.
-            if (message.author.kind === 'human' || message.parts.some(part => part._tag === 'Extension' && part.kind === sideChatAskExtension))
-              return yield* new SideChatRefused({
-                message: `${message.id} is the question asked in the side chat`,
-                hint: 'Promote an answer, not the question: pick a reply from the side chat.',
-              })
-            const answer = SideChatText.textOf(message).trim()
-            if (answer === '')
-              return yield* new SideChatRefused({
-                message: 'that side-chat message has no text to promote',
-                hint: 'Promote an answer with words in it, not a tool call.',
-              })
+            // The same id twice is one answer in the note, in the place it was first named.
+            const messageIds = [...new Set(input.messageIds)]
+            const messages = yield* Effect.forEach(messageIds, messageId => sideChatMessage(kernel, record.sideThread, messageId))
+            // Every id is checked before the one send below: a note is never half posted.
+            const answers: Array<string> = []
+            for (const message of messages) {
+              // The question's stored text is the whole wrapped parent transcript: promoting it would paste that back.
+              if (message.author.kind === 'human' || message.parts.some(part => part._tag === 'Extension' && part.kind === sideChatAskExtension))
+                return yield* new SideChatRefused({
+                  message: `${message.id} is the question asked in the side chat`,
+                  hint: 'Promote an answer, not the question: pick a reply from the side chat.',
+                })
+              const answer = SideChatText.textOf(message).trim()
+              if (answer === '')
+                return yield* new SideChatRefused({
+                  message: `${message.id} has no text to promote`,
+                  hint: 'Promote an answer with words in it, not a tool call.',
+                })
+              answers.push(answer)
+            }
             const note = yield* kernel
               .invoke(messagesSend, {
                 thread: parent.id,
                 parts: [
-                  { _tag: 'Text', text: SideChatText.promotedNote({ sideChatThreadId: record.sideThread, answer }) },
-                  { _tag: 'Extension', kind: sideChatNoteExtension, data: { sideChatThreadId: record.sideThread, messageId: message.id } },
+                  { _tag: 'Text', text: SideChatText.promotedNote({ sideChatThreadId: record.sideThread, answers }) },
+                  { _tag: 'Extension', kind: sideChatNoteExtension, data: { sideChatThreadId: record.sideThread, messageIds } },
                 ],
               })
               .pipe(
@@ -372,7 +379,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           {
             _tag: 'Tool',
             operation: threadsSidePromote.id,
-            cli: { capabilities: [], positional: [{ field: 'thread', env: 'MAO_THREAD_ID' }, 'messageId'] },
+            cli: { capabilities: [], positional: [{ field: 'thread', env: 'MAO_THREAD_ID' }] },
             render: { _tag: 'Text', lines: ['promoted into {threadId}	note {note.seq}'] },
           },
         ],
