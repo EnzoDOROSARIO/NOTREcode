@@ -420,6 +420,18 @@ const Login = LoginDef.make({
                     .class(buttonClasses.secondarySm)
                     .children(model.copied ? 'Copied' : 'Copy'),
                 ),
+              // The owner may sit at another machine that paired this server: the page names that form with its own match
+              // code, and never an alias it cannot know (QA remote #5: `mao approve <code>` failed with no `mao serve`).
+              h.p
+                .attr('id', 'login-paired-approve')
+                .class(styles.lead)
+                .children(
+                  'On a paired installation, use ',
+                  h.el('code', `mao approve ${model.matchCode} --server <name>`),
+                  '. ',
+                  h.el('code', 'mao servers list'),
+                  ' shows the names.',
+                ),
               model.approveCommand !== '' &&
                 model.otherHome &&
                 h.p

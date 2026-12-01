@@ -144,6 +144,12 @@ const askForAccess = (page: Page, name: string, home: string) =>
     yield* Effect.promise(() => page.locator('#login-copy-command', { hasText: 'Copied' }).waitFor({ timeout: 0 }))
     const copied = yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText()))
     assert.strictEqual(copied, command, 'the copy button puts the command on the clipboard')
+    // An owner on a paired installation approves from their own shell, so the page names that form with the code it shows
+    // — and still no alias or path, which this unauthenticated page never learns (QA remote #5).
+    const pairedHint = yield* Effect.promise(() => page.locator('#login-paired-approve').textContent())
+    assert.include(pairedHint ?? '', `mao approve ${match ?? ''} --server`, 'the page names the paired form with its own code')
+    assert.include(pairedHint ?? '', 'mao servers list', 'and the command that shows the names')
+    assert.notInclude(pairedHint ?? '', home, 'the paired hint carries no home path either')
     return match
   })
 
@@ -211,6 +217,8 @@ describe('web: requesting access from the sign-in page', () => {
             yield* Effect.promise(() => page.goto(serve.url))
             const match = yield* askForAccess(page, 'Visitor', home)
             yield* shoot(page, `served-${viewport.name}-access-01-request.png`)
+            // The waiting view as its owner reads it, captured before anything acts on the request.
+            yield* shoot(page, `served-${viewport.name}-access-03-waiting.png`)
 
             const pending = firstRequest(yield* invoke(serve.url, 'web.accessRequests', {}))
             assert.strictEqual(pending?.matchCode, match, 'the owner sees the code the browser shows')
@@ -220,13 +228,17 @@ describe('web: requesting access from the sign-in page', () => {
             assert.isFalse(page.url().includes('#login'), 'the code is out of the URL once the page signs in')
             const stored = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session') !== null))
             assert.isTrue(stored, 'the approved session is kept like a redeemed link')
-            // QA remote #6: the visitor lands on the thread list, not the serving machine's setup wizard. `Trust this
-            // project` and `Connect a model` are that machine's own shell work, which a browser cannot complete.
+            // QA remote #6: an approved request lands on the thread list, never back on the sign-in screen.
             yield* Effect.promise(() => page.locator('[data-thread-empty="true"]').first().waitFor({ state: 'attached', timeout: 0 }))
+            // This server binds loopback, so the browser is on the serving machine and the first-run card is that
+            // owner's own shell work: it is drawn (plans/work/onboarding.md, DECIDED 2026-11-30). A browser on another
+            // machine gets the one line naming `mao setup` on the host instead (QA remote #6), which this page never
+            // shows — the card's steps stay this machine's, never a remote visitor's.
+            yield* Effect.promise(() => page.locator('#onboarding').first().waitFor({ state: 'visible', timeout: 0 }))
             assert.strictEqual(
-              yield* Effect.promise(() => page.locator('#onboarding').count()),
+              yield* Effect.promise(() => page.locator('[data-remote-setup]').count()),
               0,
-              'the first-run checklist belongs to the installation’s owner, never to a served page',
+              'a loopback page is not a remote browser, so it never sees the finish-on-the-host line',
             )
             yield* shoot(page, `served-${viewport.name}-access-02-approved.png`)
 
