@@ -85,12 +85,16 @@ export type Invitation = typeof Invitation.Type
 export const JoinPolicy = Schema.Literals(['invite', 'request', 'open'])
 export type JoinPolicy = typeof JoinPolicy.Type
 
+/** Who hires agents into an organization: `open` (any owner or admin, at once, the default) or `approval` (an admin's hire waits for an owner). */
+export const HiringPolicy = Schema.Literals(['open', 'approval'])
+export type HiringPolicy = typeof HiringPolicy.Type
+
 /** Where a request to join an organization stands. `open` joins land `allowed` with no person deciding them. */
 export const RequestState = Schema.Literals(['pending', 'allowed', 'refused', 'withdrawn'])
 export type RequestState = typeof RequestState.Type
 
 /**
- * One request to join an organization, filed by the participant it names. Asking twice answers the same pending
+ * One request about an organization, filed by the participant it names. Asking twice answers the same pending
  * request, so an admin never sees the same person twice.
  */
 export const MembershipRequest = Schema.Struct({
@@ -100,8 +104,13 @@ export const MembershipRequest = Schema.Struct({
   participant: Schema.String,
   /** The installation the ask came from, when it reached this one as a peer; `null` for a local caller. */
   installation: Schema.NullOr(Schema.String),
-  kind: Schema.Literals(['join']),
+  /** `join`: the participant asked to become a member; `hire`: an owner or admin asked to add an agent. */
+  kind: Schema.Literals(['join', 'hire']),
   note: Schema.NullOr(Schema.String),
+  /** `hire`: the role the agent gets once approved; `null` for a join. */
+  role: Schema.NullOr(RoleName),
+  /** `hire`: the owner or admin who asked; `null` for a join. */
+  requestedBy: Schema.NullOr(Schema.String),
   state: RequestState,
   createdAt: Millis,
   /** Who decided it: an owner or admin of the organization, `policy` for an `open` join, `null` while pending. */
@@ -381,6 +390,30 @@ export const orgsJoinPolicySet = defineOperation({
   error: MembersFailure,
 })
 
+const hiringPolicy = HiringPolicy.annotate({
+  description: '`open`: owners and admins hire at once; `approval`: an admin’s hire waits for an owner.',
+})
+
+export const orgsHiringGet = defineOperation({
+  id: 'orgs.hiring.get',
+  kind: 'query',
+  description:
+    'Who hires agents into one organization: `open` (any owner or admin, at once, the default) or `approval` (an admin’s hire waits for an owner). Its members read it.',
+  input: Schema.Struct({ org }),
+  output: Schema.Struct({ org: OrgId, policy: HiringPolicy }),
+  error: MembersFailure,
+})
+
+export const orgsHiringSet = defineOperation({
+  id: 'orgs.hiring.set',
+  kind: 'mutation',
+  description:
+    'Sets who hires agents into an organization. `approval` makes every agent an admin hires wait for an owner’s members.decide. Owners only. Runs only when the user asked.',
+  input: Schema.Struct({ org, policy: hiringPolicy }),
+  output: Schema.Struct({ org: OrgId, policy: HiringPolicy }),
+  error: MembersFailure,
+})
+
 const requestNote = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(1_000)).annotate({
   description: 'One line for whoever decides: `mao members requests` prints it beside the request.',
 })
@@ -405,7 +438,7 @@ export const membersRequests = defineOperation({
   id: 'members.requests',
   kind: 'query',
   description:
-    'Requests to join an organization, newest first. Owners and admins see every request of the organizations they run; anyone else sees only the requests they filed themselves.',
+    'Requests, newest first: to join an organization, or to hire an agent into one. Owners and admins see every request of the organizations they run (a hire waits for an owner); anyone else sees only the requests they filed themselves.',
   input: Schema.Struct({ org: Schema.optionalKey(org) }),
   output: Schema.Array(MembershipRequest),
   error: MembersFailure,
@@ -416,7 +449,7 @@ export const membersDecide = defineOperation({
   kind: 'mutation',
   approval: true,
   description:
-    'Answers one pending request to join an organization: `allow` makes the asker a member (role `member`, or the role the request named) and `allow: false` refuses it. Only an owner or admin of that organization decides, also when the request reached them from a peer. Runs only when the person asked; it needs `confirm: true`.',
+    'Answers one pending request to join an organization or to hire an agent into it: `allow` makes the asker a member (role `member`, or the role the request named) — or adds the hired agent with the role the hire named — and `allow: false` refuses it. Only an owner or admin of that organization decides, also when the request reached them from a peer. A hire request is answered by an owner only. Runs only when the person asked; it needs `confirm: true`.',
   input: Schema.Struct({
     request: Schema.NonEmptyString.annotate({ description: 'The request id, as members.requests lists it.' }),
     allow: Schema.Boolean.annotate({ description: '`true` makes the asker a member, `false` refuses the request for good.' }),
@@ -432,6 +465,16 @@ export const membersWithdraw = defineOperation({
   description:
     'Withdraws a request to join: the asker cancels their own, an owner or admin of the organization withdraws one nobody should decide. A withdrawn request is never decided, and asking again files a new one. Runs only when the user asked.',
   input: Schema.Struct({ request: Schema.NonEmptyString.annotate({ description: 'The request id, as members.requests lists it.' }) }),
+  output: MembershipRequest,
+  error: MembersFailure,
+})
+
+export const membersHire = defineOperation({
+  id: 'members.hire',
+  kind: 'mutation',
+  description:
+    'Hires an agent participant into an organization with a role: an owner, or any admin while hiring is `open`, adds it at once; under `approval` an admin’s hire is a pending request an owner answers with members.decide. Hiring the same agent twice answers the same pending request. Owners and admins only. Runs only when the user asked.',
+  input: Schema.Struct({ org, participant, role: RoleName, note: Schema.optionalKey(requestNote) }),
   output: MembershipRequest,
   error: MembersFailure,
 })
@@ -557,10 +600,13 @@ export const operations = [
   membersCandidates,
   orgsJoinPolicyGet,
   orgsJoinPolicySet,
+  orgsHiringGet,
+  orgsHiringSet,
   membersRequest,
   membersRequests,
   membersDecide,
   membersWithdraw,
+  membersHire,
   threadsAccess,
   threadsShare,
   threadsUnshare,
