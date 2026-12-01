@@ -52,11 +52,20 @@ const listOf = (name: string) =>
     }),
   )
 
+/** `safe mode: …`, the one line the dev host prints when it boots on core plugins only (`mao --safe` wording). */
+const safeModeNotice =
+  'safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset MAOCODE_SAFE to boot normally.'
+
 /**
  * In-process plugins to load besides the demo tools, as comma-separated module paths whose default export is the
  * plugin (`MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts`): how a plugin author sees their UI in the app.
+ *
+ * Safe mode (`--safe`, or `MAOCODE_SAFE` non-empty) loads none of them, and reads the list only after that check: a dev
+ * plugin that throws on evaluation never gets the chance.
  */
-const devPlugins = Effect.gen(function* () {
+export const devPlugins = Effect.gen(function* () {
+  const safe = Option.getOrElse(yield* Config.option(Config.String('MAOCODE_SAFE')), () => '') !== ''
+  if (safe) return []
   const path = yield* Path.Path
   const files = yield* listOf('MAOCODE_WEB_PLUGINS')
   return yield* Effect.forEach(files, file =>
@@ -152,6 +161,8 @@ export interface DevOptions {
   readonly coreTools: boolean
   /** `MAOCODE_PROFILE`: the profile this session composes with (a home or trusted-project profile name). */
   readonly profile?: string | undefined
+  /** `mao --safe`: core plugins only, no profile or project config, no plugin files. `MAOCODE_SAFE` says the same. */
+  readonly safe?: boolean | undefined
 }
 
 /**
@@ -210,16 +221,23 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
       2,
     )}\n`,
   )
+  // `--safe`, or `MAOCODE_SAFE` in the shell: the runtime's own safe boot, so the dev host composes the same way `mao
+  // --safe` does (profiles.ts reads the variable out of this provider).
+  const envSafe = Option.getOrElse(yield* Config.option(Config.String('MAOCODE_SAFE')), () => '') !== ''
+  const safe = options.safe === true || envSafe
   // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these values take precedence over the environment.
   const environment = new Map<string, string>([
     ['MAOCODE_HOME', home],
     ['MAOCODE_SECRET_WEB_DEV_TOKEN', token],
   ])
+  if (safe) environment.set('MAOCODE_SAFE', '1')
   if (secondToken !== undefined) environment.set('MAOCODE_SECRET_WEB_SECOND_TOKEN', secondToken)
   if (options.profile !== undefined) environment.set('MAOCODE_PROFILE', options.profile)
   const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord(Object.fromEntries(environment)), { asPrimary: true })
   const scripted = yield* loadScriptedTurns
-  const extraPlugins = yield* devPlugins
+  // Safe mode is the recovery boot: the builtins stay (they are this command's own capabilities), the plugin files go.
+  const extraPlugins = safe ? [] : yield* devPlugins
+  if (safe) yield* Console.error(safeModeNotice)
 
   // Built on the dev session's scope: the kernel, its storage and the transport live until the session ends.
   const runtimeContext = yield* Layer.build(
@@ -281,7 +299,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const vite = yield* startVite
   const address = vite.httpServer?.address()
   const port = address !== null && typeof address === 'object' ? address.port : options.port
-  return { url: `http://127.0.0.1:${port}`, wsUrl, home, project, scripted: scripted !== undefined }
+  return { url: `http://127.0.0.1:${port}`, wsUrl, home, project, scripted: scripted !== undefined, safe }
 })
 
 const dev = Command.make(
@@ -297,6 +315,7 @@ const dev = Command.make(
     'default-model': Flag.String('default-model').pipe(Flag.optional),
     profile: Flag.String('profile').pipe(Flag.optional),
     'core-tools': Flag.Boolean('core-tools').pipe(Flag.withDefault(false)),
+    safe: Flag.Boolean('safe').pipe(Flag.withDefault(false)),
   },
   flags =>
     Effect.gen(function* () {
@@ -314,8 +333,9 @@ const dev = Command.make(
         defaultModel: Option.getOrUndefined(flags['default-model']),
         profile: Option.getOrUndefined(flags.profile),
         coreTools: flags['core-tools'],
+        safe: flags.safe,
       })
-      yield* Console.log(`READY ${JSON.stringify({ url: started.url, wsUrl: started.wsUrl, home: started.home })}`)
+      yield* Console.log(`READY ${JSON.stringify({ url: started.url, wsUrl: started.wsUrl, home: started.home, safe: started.safe })}`)
       return yield* Effect.never
     }).pipe(Effect.scoped),
 )
