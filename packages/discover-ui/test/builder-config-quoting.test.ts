@@ -14,11 +14,16 @@ const withAuthor = () => {
   return { ...catalog(), plugins: [{ ...goals, settings: [...goals.settings, author] }, catalog().plugins[1]!] }
 }
 
-const commands = (key: string, value: string | number) =>
-  ProfileBuilder.setCommands(withAuthor(), { switches: new Map(), values: new Map([[key, value]]) })
+const commands = (key: string, value: string | number) => ProfileBuilder.setCommands(withAuthor(), { switches: new Map(), values: new Map([[key, value]]) })
 
 describe('the manual config line for a setting', () => {
   it('quotes an apostrophe in a text value as one shell word', () => {
     expect(commands('goals.author', "O'Brien")).toEqual([String.raw`mao config set goals.author '"O'\''Brien"'`])
+  })
+
+  it('leaves a value without an apostrophe exactly as it printed before', () => {
+    expect(commands('goals.author', 'plain')).toEqual([String.raw`mao config set goals.author '"plain"'`])
+    expect(commands('goals.author', 'héllo wörld\t')).toEqual([String.raw`mao config set goals.author '"héllo wörld\t"'`])
+    expect(commands('goals.maxRounds', 5)).toEqual([String.raw`mao config set goals.maxRounds '5'`])
   })
 })
