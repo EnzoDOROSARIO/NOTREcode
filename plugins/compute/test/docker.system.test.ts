@@ -110,7 +110,14 @@ describe('compute-docker on a real daemon', () => {
         assert.strictEqual(ran.result.stdout, 'hello from the workspace:Linux\n')
         assert.strictEqual((yield* kernel.invoke(computeGet, { machineId })).workerId, machineId)
 
-        assert.strictEqual((yield* kernel.invoke(computeGet, { machineId })).state, 'ready')
+        const name = `maocode-compute-${machineId}`
+        // Once the machine is known, cleanup also removes exactly this container, by the adapter's own naming formula.
+        yield* Effect.addFinalizer(() => docker(['rm', '--force', name]).pipe(Effect.ignore))
+        const inspected = yield* docker(['inspect', '--format', '{{.Id}} {{index .Config.Labels "maocode.compute"}}', name])
+        assert.strictEqual(inspected.exitCode, 0, `docker inspect ${name} failed: ${inspected.stderr.trim()}`)
+        const [containerId = '', labelled = ''] = inspected.stdout.trim().split(' ')
+        assert.match(containerId, /^[0-9a-f]{64}$/)
+        assert.strictEqual(labelled, machineId)
 
         // The reaper releases it once it sits idle past the spec's TTL; its reason is the only signal that it did.
         const reason = yield* Deferred.await(released).pipe(
@@ -122,6 +129,14 @@ describe('compute-docker on a real daemon', () => {
         assert.match(reason, /^idle for \d+ ms \(TTL 10000 ms\)$/)
         assert.strictEqual((yield* kernel.invoke(computeGet, { machineId })).state, 'released')
         assert.isFalse((yield* kernel.invoke(fleetWorkers, {})).some(worker => worker.id === machineId))
+
+        // The last container the snapshot ran in is gone: docker names exactly the id it was asked about, and nothing
+        // this run started survives.
+        const gone = yield* docker(['inspect', containerId])
+        assert.strictEqual(gone.exitCode, 1, `docker inspect ${containerId} still answered: ${gone.stdout.trim()}`)
+        assert.match(gone.stderr, new RegExp(`No such object: ${containerId}`))
+        const left = yield* docker(['ps', '--all', '--quiet', '--filter', `label=${label}`])
+        assert.strictEqual(left.stdout.trim(), '')
       }).pipe(Effect.scoped, Effect.provide(platformLayer)),
     // 180 s: a container start, a Node boot inside it, possibly an image pull, and the 10 s idle TTL the run waits out.
     180_000,
