@@ -20,7 +20,7 @@ const HelpCommand = Schema.Struct({
 })
 type HelpCommand = typeof HelpCommand.Type
 
-/** One watched project. At least one of `repo`, `localPath`, `help`, `helpFiles` or `docsUrls` gives it content. */
+/** One watched project. At least one of `repo`, `localPath`, `help`, `helpFiles`, `docsUrls` or `feeds` gives it content. */
 export const Source = Schema.Struct({
   id: SourceId,
   name: Schema.String.check(Schema.isNonEmpty()),
@@ -43,6 +43,11 @@ export const Source = Schema.Struct({
   configSchemas: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Pages (Markdown or HTML) whose headings are features; fetched only when the entry point provides an `HttpClient`. */
   docsUrls: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Atom or RSS 2.0 feeds (a GitHub repository's `releases.atom`); each entry title is a changelog line. Fetched only
+   * when the entry point provides an HttpClient.
+   */
+  feeds: Schema.optionalKey(Schema.Array(Schema.String)),
   help: Schema.optionalKey(Schema.Array(HelpCommand)),
   /** Captured `--help` output files (absolute, or relative to the checkout). */
   helpFiles: Schema.optionalKey(Schema.Array(Schema.String)),

@@ -24,6 +24,7 @@ export const defaultSources: ReadonlyArray<Source> = [
     localPath: '~/.references/t3code',
     docs: ['README.md', 'docs/README.md', 'docs/user', 'docs/operations'],
     packageDirs: ['apps', 'packages'],
+    feeds: ['https://github.com/pingdotgg/t3code/releases.atom'],
   },
   {
     id: 'opencode',
@@ -33,6 +34,7 @@ export const defaultSources: ReadonlyArray<Source> = [
     localPath: '~/.references/opencode',
     docs: ['README.md'],
     packageDirs: ['packages', 'packages/core/src'],
+    feeds: ['https://github.com/anomalyco/opencode/releases.atom'],
     help: [{ command: 'opencode', args: ['--help'] }],
   },
   {

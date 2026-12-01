@@ -114,6 +114,52 @@ const changelogEntries = (input: { readonly text: string; readonly limit?: numbe
   return { version, entries }
 }
 
+/** `feedEntries` strips these; `&amp;` is decoded last so `&amp;lt;` stays text, not a tag. */
+const decodeXmlEntities = (text: string): string =>
+  text
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+
+/** One entry of an Atom or RSS feed: the title is a changelog line, the link points at it. */
+interface FeedEntry {
+  readonly title: string
+  readonly link: string | null
+}
+
+const feedTitle = /<title\b[^>]*>([\s\S]*?)<\/title>/i
+const atomLink = /<link\b[^>]*\bhref\s*=\s*["']([^"']*)["']/i
+const rssLink = /<link\b[^>]*>([\s\S]*?)<\/link>/i
+
+/**
+ * The entries of an Atom or RSS 2.0 feed (a GitHub repository's `releases.atom`), in document order, newest first: the
+ * first title and link of each entry, decoded and whitespace-collapsed. No XML parser: a feed is flat enough that
+ * splitting on `<entry` (else `<item`) reads it, and a page that is neither yields nothing.
+ */
+const feedEntries = (input: { readonly text: string; readonly limit?: number }): ReadonlyArray<FeedEntry> => {
+  const limit = input.limit ?? 10
+  const atomBlocks = input.text.split(/<entry\b/i)
+  const blocks = (atomBlocks.length > 1 ? atomBlocks : input.text.split(/<item\b/i)).slice(1)
+  const entries: Array<FeedEntry> = []
+  for (const block of blocks) {
+    if (entries.length >= limit) break
+    const raw = feedTitle.exec(block)?.[1]
+    const title =
+      raw === undefined
+        ? ''
+        : decodeXmlEntities(raw.replace(/<!\[CDATA\[|\]\]>/g, ''))
+            .replace(/\s+/g, ' ')
+            .trim()
+    if (title.length === 0) continue
+    const link = atomLink.exec(block)?.[1] ?? rssLink.exec(block)?.[1]
+    entries.push({ title, link: link === undefined ? null : decodeXmlEntities(link).trim() })
+  }
+  return entries
+}
+
 interface JsonSchemaNode {
   readonly properties?: { readonly [key: string]: JsonSchemaNode }
 }
@@ -285,6 +331,7 @@ export class Extractors {
   static readonly helpSignals = helpSignals
   static readonly packageSignals = packageSignals
   static readonly changelogEntries = changelogEntries
+  static readonly feedEntries = feedEntries
   static readonly configKeys = configKeys
   static readonly isNotable = isNotable
   static readonly detect = detect

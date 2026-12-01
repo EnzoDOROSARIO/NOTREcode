@@ -218,5 +218,48 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
     )
     signals.push(...pages.flat())
 
+    // A release feed is the changelog of a project that publishes one; its entries are changelog lines either way.
+    const feeds = yield* Effect.forEach(source.feeds ?? [], url =>
+      Effect.gen(function* () {
+        const cached = () => options.previousSignals.filter(signal => signal.location === url)
+        if (options.offline) return cached()
+        if (Option.isNone(context.http)) {
+          warnings.push(
+            `${url} was not read: this entry point provides no HttpClient; provide one (FetchHttpClient.layer) or remove sources[${source.id}].feeds`,
+          )
+          return cached()
+        }
+        const body = yield* context.http.value.get(url).pipe(
+          Effect.flatMap(response =>
+            Effect.gen(function* () {
+              if (response.status >= 200 && response.status < 300) return yield* response.text
+              warnings.push(`${url} returned HTTP ${response.status}; check the URL or the upstream service`)
+              return null
+            }),
+          ),
+          Effect.option,
+          Effect.withSpan('watchtower feed fetch', { attributes: { source: source.id } }),
+        )
+        if (Option.isNone(body)) {
+          warnings.push(`${url} could not be fetched; check the URL or the network`)
+          return cached()
+        }
+        if (body.value === null) return cached()
+        const entries = Extractors.feedEntries({ text: body.value })
+        if (entries.length === 0) {
+          warnings.push(`${url} is not an Atom or RSS feed with entries; fix sources[${source.id}].feeds`)
+          return cached()
+        }
+        return entries.map((entry): Signal => ({ kind: 'changelog', text: entry.title, location: url }))
+      }),
+    )
+    const feedSignals = feeds.flat()
+    signals.push(...feedSignals)
+    // A checkout with no changelog section still gets one: the first feed's titles, the newest as the sections' heading.
+    if (changelog.length === 0) {
+      const titles = feedSignals.filter(signal => signal.location === source.feeds?.[0]).map(signal => signal.text)
+      if (titles.length > 0) changelog.push(titles[0] ?? '', ...titles.slice(1, 6))
+    }
+
     return { root, head, signals, changelog, warnings } satisfies SourceContent
   }).pipe(Effect.withSpan('watchtower source read', { attributes: { source: source.id, offline: options.offline } }))
