@@ -9,6 +9,7 @@ import { SettingsSectionsMessage } from './shell/settings-sections-part.ts'
 import { shellKinds } from './shell/shell-layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
 import { ThemeMessage } from './shell/theme-part.ts'
+import { HoldsMessage } from './shell/thread/holds-part.ts'
 import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-part.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
@@ -578,6 +579,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
           ]
         : [call.m.PaletteRan({ action: { _tag: 'SwitchThread', threadId: call.input.threadId, title: call.input.title ?? '' } })],
     // The palette's thread rows are `threads.search` hits (views/palette.ts): each runs this action.
+  }),
+  action({
+    name: 'thread.holds',
+    webmcpLocal: true,
+    readOnly: true,
+    title: "Show the focused thread's archive holds",
+    description:
+      'Shows what keeps the focused thread from archiving: one row per plugin that holds it, what it holds for and how to release it (`threads.archiveHolds` is the same list). The thread is not changed.',
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      return [call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.GotHoldsMessage({ message: HoldsMessage.Opened() }) })]
+    },
+    // The palette is the only place a person opens the holds part, so the row is there at rest while a thread is focused.
+    palette: query =>
+      query.threadId === '' ? [] : [{ label: 'Archive holds', keywords: 'holds archive unfinished goal blocks kept release why', input: empty }],
   }),
   action({
     name: 'palette.open',

@@ -145,6 +145,7 @@ describe('the web command catalog', () => {
       'settings.section',
       'settings.tab',
       'shortcuts.open',
+      'thread.holds',
       'thread.new',
       'thread.open',
       'timeline.earlier',

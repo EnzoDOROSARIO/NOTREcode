@@ -45,6 +45,8 @@ interface WebCommandSpec {
 const specs = {
   'thread.new': { affects: [Place, Tabs] },
   'thread.open': { affects: [Place, Tabs] },
+  // The focused thread's holds part: the frame lists its `holds` row while it is open.
+  'thread.holds': { affects: [`items.${WebItems.holds}`], when: focused },
   'picker.open': { affects: [Overlays], when: focused },
   'settings.open': { affects: [Overlays] },
   'settings.tab': { affects: [Overlays, Tabs] },

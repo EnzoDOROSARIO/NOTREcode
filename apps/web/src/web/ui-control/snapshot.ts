@@ -49,6 +49,8 @@ interface WebThreadTab {
   readonly reviewCard: { readonly review: { readonly id: string; readonly status: string } | null }
   readonly runControl: { readonly runId: string; readonly pendingApproval: { readonly key: string } | null }
   readonly wakeMenu: { readonly open: boolean }
+  /** The thread's archive holds part; `page.thread.holds` opens it. */
+  readonly holds: { readonly open: boolean }
 }
 
 /** Where the page is: the URL it shows and the route it derives from it. */
@@ -73,6 +75,8 @@ export class WebItems {
   static readonly settings = 'settings'
   /** The WebMCP strip's rows: `hidden` while it is folded into its chip, `menu` while the chip's menu is open. */
   static readonly webmcp = 'webmcp'
+  /** The thread's holds part, one `holds` row while it is open (`page.thread.holds`). */
+  static readonly holds = 'holds'
 }
 
 /** The timeline row that reads the page before the loaded ones (`page.timeline.earlier`). */
@@ -114,7 +118,7 @@ const marked = (list: string, id: string, selected: boolean): UiListItem => ({ i
  */
 const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> => {
   if (tab === undefined) return []
-  const { threadView, reviewCard, runControl } = tab
+  const { threadView, reviewCard, runControl, holds } = tab
   const review = reviewCard.review
   return [
     ...rows(
@@ -134,6 +138,8 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...threadView.expanded.map(callId => marked(WebItems.tools, callId, true)),
     // "Show earlier messages" is drawn while a page before the loaded ones is left; the rows it draws are not addressable.
     ...(threadView.earlier === null ? [] : rows(WebItems.timeline, [earlierRow])),
+    // The holds part: one row while it is open, which is what `page.thread.holds` moves.
+    ...(holds.open ? rows(WebItems.holds, ['holds']) : []),
   ]
 }
 
