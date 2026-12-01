@@ -228,6 +228,91 @@ const Target = {
   threadId: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Defaults to the calling thread.' }),
 }
 
+/** Orders one request may hold: a batch a person reviews, not a backlog. */
+export const maxOrders = 32
+/** Files one order may own: an order that names more is a directory, and a directory is not exact ownership. */
+export const maxOrderPaths = 64
+
+/**
+ * One executor order as a planner hands it over: the backlog item it executes, the exact files it may write, and who
+ * runs it. The paths are declared, never enforced — a landed order is still checked against what it changed.
+ */
+export const OrderEntry = Schema.Struct({
+  key: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/)).annotate({ description: 'Stable key of this order; unique in the request.' }),
+  itemId: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(64)).annotate({
+    description: 'The backlog item this order executes (`backlog.list` prints its id).',
+  }),
+  title: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(300)),
+  own: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)))
+    .check(Schema.isMaxLength(maxOrderPaths))
+    .annotate({
+      description: 'The exact POSIX files this order may write, relative to the workspace root. Nothing else, and no rule for a set of files.',
+    }),
+  instructions: Schema.Trimmed.check(Schema.isMinLength(12), Schema.isMaxLength(8_000)).annotate({
+    description: 'What the executor is told, in full: the change, its proof and what it must not touch.',
+  }),
+  agent: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({ description: 'The executor session that runs this order.' }),
+  model: Schema.optionalKey(Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200))).annotate({
+    description: 'The model the executor runs on; omitted means the executor’s own.',
+  }),
+  hostHint: Schema.optionalKey(Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(200))).annotate({
+    description: 'Where the order is expected to run. A hint, never a promise of placement.',
+  }),
+})
+export type OrderEntry = typeof OrderEntry.Type
+
+/** What a planner hands `plans.previewOrders`: one versioned batch of orders, self-contained, with no inventory read. */
+export const OrdersRequest = Schema.Struct({
+  version: Schema.Literal(1).annotate({ description: 'The request format: always 1, so a caller can refuse a batch it does not understand.' }),
+  title: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(300)).annotate({
+    description: 'A short name for the batch: what the packet and the dispatch are called.',
+  }),
+  landing: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/)).annotate({
+    description: 'The named landing bookmark every order is stacked onto.',
+  }),
+  base: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)).annotate({ description: 'The full base commit the batch was planned against.' }),
+  orders: Schema.NonEmptyArray(OrderEntry).check(Schema.isMaxLength(maxOrders)),
+})
+export type OrdersRequest = typeof OrdersRequest.Type
+
+/** One order as the packet carries it: every field present, its ownership sorted, so two calls encode the same bytes. */
+export const OrderRecord = Schema.Struct({
+  key: Schema.String,
+  itemId: Schema.String,
+  title: Schema.String,
+  own: Schema.Array(Schema.String),
+  instructions: Schema.String,
+  agent: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  hostHint: Schema.NullOr(Schema.String),
+})
+export type OrderRecord = typeof OrderRecord.Type
+
+/** The canonical packet: what the digest is computed over, before the digest itself. */
+export const OrdersPacket = Schema.Struct({
+  version: Schema.Literal(1),
+  title: Schema.String,
+  landing: Schema.String,
+  base: Schema.String,
+  count: Count,
+  orders: Schema.Array(OrderRecord),
+})
+export type OrdersPacket = typeof OrdersPacket.Type
+
+/** What a preview answers: the packet, its orders in the caller's order, and one digest over the canonical encoding. */
+export const OrdersPreview = Schema.Struct({ ...OrdersPacket.fields, digest: Schema.String })
+export type OrdersPreview = typeof OrdersPreview.Type
+
+export const plansPreviewOrders = defineOperation({
+  id: 'plans.previewOrders',
+  kind: 'query',
+  description:
+    'Reads a batch of executor orders as inspectable data: one versioned request of 1–32 orders, each naming its backlog item, the exact POSIX files it may write, its instructions, its agent and optionally its model and host hint. Refuses ownership that is not exact and disjoint — an absolute, Windows, glob, traversal, control or non-NFC path, a reserved `.git`/`.jj`/`.maocode` segment, an empty Own, two orders overlapping on a file or a directory, two paths that differ only by case, a repeated order key or backlog item — naming the recovery for each. Returns the canonical packet with each order’s ownership sorted, the caller’s order kept, the count and one stable digest. It starts nothing, writes nothing and reads no inventory. Read-only.',
+  input: OrdersRequest,
+  output: OrdersPreview,
+  error: PlansError,
+})
+
 export const plansStart = defineOperation({
   id: 'plans.start',
   kind: 'mutation',
@@ -428,6 +513,7 @@ export type PlanRunOutput = typeof PlanRunOutput.Type
 export const operations = [
   plansStart,
   plansFromTodos,
+  plansPreviewOrders,
   plansGet,
   plansList,
   plansPause,

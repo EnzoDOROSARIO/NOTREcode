@@ -7,6 +7,7 @@ import {
   plansGet,
   plansList,
   plansPause,
+  plansPreviewOrders,
   plansReject,
   plansResume,
   plansStart,
@@ -64,6 +65,19 @@ export const planExposures: ReadonlyArray<Exposure> = [
         'draft · {title} · {steps|count} steps',
         { each: 'steps', lines: ['  {key}\t{condition._tag}[[\t{title}]]'] },
         'start it with: mao plans start, passing this draft as the plan',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: plansPreviewOrders.id,
+    cli: { path: ['plans', 'preview-orders'], flags: { version: 'orders-version' }, capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{count} orders onto {landing} at {base|head:12}',
+        { each: 'orders', lines: ['  {key}\t{itemId}\t{agent}[[ · {model}]][[\t{title}]]', '    own: {own|join:, }', '[[    host hint: {hostHint}]]'] },
+        'packet {digest}',
       ],
     },
   },

@@ -192,6 +192,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "plans.get",
   "plans.list",
   "plans.pause",
+  "plans.previewOrders",
   "plans.reject",
   "plans.resume",
   "plans.start",
@@ -495,6 +496,7 @@ export type Compensation = { readonly state: "pending" | "running" | "done" | "f
 export type Pin = { readonly identity: string; readonly plugins: ReadonlyArray<string> }
 export type ActivitiesItem = { readonly name: string; readonly committedAt: number | "Infinity" | "-Infinity" | "NaN" }
 export type Run = { readonly runId: string; readonly kind: string; readonly threadId: string | null; readonly state: "queued" | "running" | "waitingApproval" | "waiting" | "paused" | "completed" | "failed" | "cancelled"; readonly reason: string | null; readonly pendingApproval: PendingApproval | null; readonly pendingWait: PendingWait | null; readonly createdAt: number | "Infinity" | "-Infinity" | "NaN"; readonly updatedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly parentRunId?: string; readonly compensation?: Compensation; readonly timeoutMillis?: number | "Infinity" | "-Infinity" | "NaN"; readonly input: unknown; readonly output: unknown; readonly pin: Pin; readonly activities: ReadonlyArray<ActivitiesItem>; readonly redrives: number | "Infinity" | "-Infinity" | "NaN" }
+export type OrdersItem = { readonly key: string; readonly itemId: string; readonly title: string; readonly own: ReadonlyArray<string>; readonly instructions: string; readonly agent: string; readonly model?: string; readonly hostHint?: string }
 export type Activated = { readonly id: string; readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation; readonly version: string; readonly lock: Lock; readonly onboarding: ReadonlyArray<StepsItem2> }
 export type PluginsDisableOutput = { readonly id: string; readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation }
 export type MissingItem = { readonly kind: "plugin" | "operation" | "runtime" | "resource"; readonly id: string; readonly wanted?: string; readonly found?: string; readonly fix: string }
@@ -770,6 +772,7 @@ export interface ExposedOperations {
   readonly "plans.get": { readonly kind: "query"; readonly input: GoalsGetInput; readonly output: { readonly plan: { readonly plan: { readonly id: string; readonly threadId: string; readonly title: string; readonly runId: string; readonly owner: string; readonly createdBy: string; readonly createdAt: number; readonly updatedAt: number }; readonly run: Run; readonly definition: PlansFromTodosOutput; readonly steps: ReadonlyArray<{ readonly key: string; readonly title: string | null; readonly condition: Checks | Judge | Approval | Event; readonly state: "pending" | "running" | "waiting" | "done" | "rejected" | "failed"; readonly rounds: number; readonly receiptId: string | null; readonly rollback: Undo | None | null }> } | null; readonly phase: "none" | "pending" | "running" | "waiting" | "complete" | "failed" | "cancelled"; readonly steps: ReadonlyArray<{ readonly key: string; readonly state: "pending" | "running" | "waiting" | "done" | "rejected" | "failed"; readonly condition: string; readonly rounds: number }> } }
   readonly "plans.list": { readonly kind: "query"; readonly input: { readonly threadId?: string; readonly limit?: number }; readonly output: ReadonlyArray<PlansApproveOutput> }
   readonly "plans.pause": { readonly kind: "mutation"; readonly input: GoalsGetInput; readonly output: PlansApproveOutput }
+  readonly "plans.previewOrders": { readonly kind: "query"; readonly input: { readonly version: 1; readonly title: string; readonly landing: string; readonly base: string; readonly orders: readonly [OrdersItem, ...ReadonlyArray<OrdersItem>] }; readonly output: { readonly version: 1; readonly title: string; readonly landing: string; readonly base: string; readonly count: number; readonly orders: ReadonlyArray<{ readonly key: string; readonly itemId: string; readonly title: string; readonly own: ReadonlyArray<string>; readonly instructions: string; readonly agent: string; readonly model: string | null; readonly hostHint: string | null }>; readonly digest: string } }
   readonly "plans.reject": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly threadId?: string; readonly key?: string; readonly reason?: string }; readonly output: PlansApproveOutput }
   readonly "plans.resume": { readonly kind: "mutation"; readonly input: GoalsGetInput; readonly output: PlansApproveOutput }
   readonly "plans.start": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly threadId?: string; readonly plan?: PlansFromTodosOutput; readonly stepsFrom?: "todos" }; readonly output: PlansApproveOutput }

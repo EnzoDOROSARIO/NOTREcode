@@ -1,5 +1,16 @@
 import { todosGet } from '@maocode/agent-plan/contracts'
-import { contribute, CurrentInvocation, definePlugin, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
+import {
+  CallerGrant,
+  contribute,
+  CurrentInvocation,
+  definePlugin,
+  Kernel,
+  minIdPrefix,
+  type Participant,
+  resolveIdPrefix,
+  Verdict,
+  whenLoaded,
+} from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import {
   type RunDetail,
@@ -16,7 +27,8 @@ import {
 } from '@maocode/runs'
 import { migrate } from '@maocode/storage'
 import { threadsGet } from '@maocode/threads/contracts'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
+import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import {
   defaultStepRounds,
@@ -37,6 +49,7 @@ import {
   plansGet,
   plansList,
   plansPause,
+  plansPreviewOrders,
   plansReject,
   plansResume,
   plansStart,
@@ -45,6 +58,7 @@ import {
 } from './contracts.ts'
 import { planExposures } from './exposures.ts'
 import { planFromTodos } from './from-todos.ts'
+import { PlanOrders } from './orders.ts'
 import { PlanRules } from './rules.ts'
 import type { PlanRunInput as PlanRunInputShape } from './contracts.ts'
 import { planRun } from './run-kind.ts'
@@ -76,6 +90,9 @@ const noWorkers: ReadonlyArray<string> = []
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
 const decodeRunInput = Schema.decodeUnknownEffect(PlanRunInput)
 
+/** The bytes a digest hashes: UTF-8 text, so the encoding is the same on every runtime. */
+const encoder = new TextEncoder()
+
 /**
  * Plans (`plans.*`): an ordered list of steps, each an instruction plus a win condition, run as one durable
  * `plan.run`. The run is the state machine and its journal the evidence; this plugin's row only says which run is a
@@ -92,6 +109,11 @@ export const plansPlugin = (options: PlansOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'plans', migrations })
       const store = makeStore(sql)
+      // A preview's digest hashes the packet's canonical bytes: WebCrypto when the runtime provides it, the same
+      // implementation the plugin host records content hashes with otherwise.
+      const provided = yield* Effect.serviceOption(Digest.Digest)
+      const digest = Option.isSome(provided) ? provided.value : Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+      const ordersHash = (text: string) => digest.digestHex(Digest.sha256, encoder.encode(text))
 
       const refused = (message: string, hint: string) => new PlansRefused({ message, hint })
 
@@ -439,6 +461,27 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           return (yield* describe(row)).summary
         })
 
+      /**
+       * The preview an executor batch is dispatched from. It answers data: the canonical packet, its count and one
+       * digest. It starts nothing, writes nothing and reads no inventory, so a planner can inspect a batch — and a
+       * refused one — without spending a token or a file.
+       */
+      const previewOrders = (input: typeof plansPreviewOrders.input.Type) =>
+        Effect.gen(function* () {
+          const refusal = PlanOrders.refusalOf(input)
+          if (refusal !== null) return yield* refusal
+          const packet = PlanOrders.packetOf(input)
+          return { ...packet, digest: yield* ordersHash(PlanOrders.canonicalTextOf(packet)) }
+        }).pipe(Effect.withSpan('plans preview orders'))
+
+      /** A route that reached this kernel over a server previews the orders only when its grant names the operation. */
+      const previewGranted = () =>
+        Effect.map(CallerGrant, grant =>
+          grant === undefined || grant.has(plansPreviewOrders.id)
+            ? Verdict.allow
+            : Verdict.deny(`${plansPreviewOrders.id} is not on this route’s grant, so this caller may not preview executor orders`),
+        )
+
       const watch = (input: typeof plansWatch.input.Type) =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -456,6 +499,8 @@ export const plansPlugin = (options: PlansOptions = {}) =>
       return [
         contribute(plansStart).impl({ name: 'runs', strength: 'default', run: start }),
         planFromTodos(),
+        contribute(plansPreviewOrders).admit({ name: 'granted-route', guard: previewGranted }),
+        contribute(plansPreviewOrders).impl({ name: 'orders', strength: 'default', run: previewOrders }),
         contribute(plansGet).impl({ name: 'runs', strength: 'default', run: detail }),
         contribute(plansList).impl({ name: 'runs', strength: 'default', run: list }),
         contribute(plansPause).impl({ name: 'runs', strength: 'default', run: paused }),

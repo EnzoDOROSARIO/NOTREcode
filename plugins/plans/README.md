@@ -32,25 +32,52 @@ type Step = {
 
 ## Operations
 
-| Operation       | Kind         | What                                                                                                                                                                                                |
-| --------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `plans.start`   | mutation     | `{ threadId?, plan }` or `{ threadId?, stepsFrom: "todos" }` → the plan's summary. One open plan per thread. Refuses a gate that names no reason, a repeated step key and a step that does nothing. |
-| `plans.get`     | query        | The thread's newest plan (or one by `id`): its steps, each step's condition and state, and the run behind it. `plan: null` for a thread with none.                                                  |
-| `plans.list`    | query        | Newest first, `threadId` and `limit`; each row names its run's state and current step.                                                                                                              |
-| `plans.pause`   | mutation     | Pauses at the next activity boundary.                                                                                                                                                               |
-| `plans.resume`  | mutation     | Resumes from the journal. **Persons only.**                                                                                                                                                         |
-| `plans.cancel`  | mutation     | A parked plan at once, a running one at its boundary; idempotent, `reason` recorded.                                                                                                                |
-| `plans.extend`  | mutation     | `{ rounds: 1–32, justification }` onto the step parked at its round cap (`plan.extend`), never past 256.                                                                                            |
-| `plans.approve` | mutation     | Answers the gate a step waits on. **Persons only**, never whoever did the step's work.                                                                                                              |
-| `plans.reject`  | mutation     | Rejects the gate: the step parks instead of failing, so the work is not lost.                                                                                                                       |
-| `plans.watch`   | subscription | The thread's plan, then each event of its run.                                                                                                                                                      |
+| Operation             | Kind         | What                                                                                                                                                                                                |
+| --------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plans.start`         | mutation     | `{ threadId?, plan }` or `{ threadId?, stepsFrom: "todos" }` → the plan's summary. One open plan per thread. Refuses a gate that names no reason, a repeated step key and a step that does nothing. |
+| `plans.get`           | query        | The thread's newest plan (or one by `id`): its steps, each step's condition and state, and the run behind it. `plan: null` for a thread with none.                                                  |
+| `plans.list`          | query        | Newest first, `threadId` and `limit`; each row names its run's state and current step.                                                                                                              |
+| `plans.pause`         | mutation     | Pauses at the next activity boundary.                                                                                                                                                               |
+| `plans.resume`        | mutation     | Resumes from the journal. **Persons only.**                                                                                                                                                         |
+| `plans.cancel`        | mutation     | A parked plan at once, a running one at its boundary; idempotent, `reason` recorded.                                                                                                                |
+| `plans.extend`        | mutation     | `{ rounds: 1–32, justification }` onto the step parked at its round cap (`plan.extend`), never past 256.                                                                                            |
+| `plans.approve`       | mutation     | Answers the gate a step waits on. **Persons only**, never whoever did the step's work.                                                                                                              |
+| `plans.reject`        | mutation     | Rejects the gate: the step parks instead of failing, so the work is not lost.                                                                                                                       |
+| `plans.watch`         | subscription | The thread's plan, then each event of its run.                                                                                                                                                      |
+| `plans.previewOrders` | query        | A batch of 1–32 executor orders as inspectable data: refuses ownership that is not exact and disjoint, answers the canonical packet, its count and one stable digest. Starts nothing.               |
 
 ```sh
 mao plans start <thread> --steps-from todos
 mao plans show [thread]          # MAO_THREAD_ID inside an agent turn
 mao plans list [--thread <id>] | pause <id> | resume <id> | cancel <id> --reason '…'
 mao plans approve <id> | reject <id> --reason '…' | extend <id> --rounds 5 --justification '…'
+mao plans preview-orders --title 'Batch R12' --landing gr9-12-typed-executor-orders --base <40-hex> --orders '<json>'
 ```
+
+## Executor orders are data
+
+A planner hands work to executors as orders, and `plans.previewOrders` answers what it agreed to as a typed packet
+before anything is dispatched. The input is self-contained — version, title, the named landing bookmark, the full base
+commit and 1–32 orders, each with its `key`, its backlog `itemId`, its `title`, its `own` (1–64 exact POSIX files), its
+`instructions`, its `agent` and optionally its `model` and `hostHint`. It reads no inventory and no backlog, so a preview
+costs nothing and can be run on a draft.
+
+The packet is canonical: each order's `own` comes back sorted, the field order is the Schema's, every optional field is
+present (`null` when unnamed), so the same batch always digests to the same value — and the caller's order is kept,
+because the Nth order of a batch is part of what was agreed. Two calls that differ only in how the planner typed a
+path's list digest the same; two calls with the orders in another order do not.
+
+Refusals, each with the recovery: a path that is absolute, Windows (`C:` or `\`), a glob, a directory, a `.`/`..`
+traversal, a control character, non-NFC, or inside `.git`, `.jj` or `.maocode`; an order that owns no file; two orders on
+one key or one backlog item; two orders on one file, one order on both a file and the directory holding it, or two paths
+that differ only by case — the collision a case-insensitive filesystem would make real.
+
+`PlanDefinition` stays the runnable contract: a preview is data, never a second plan runner. Deploying the packet —
+pinning workspaces, spawning executors, checking each order's changed paths before a landing — is a later slice.
+
+Two things a preview does **not** claim. Disjoint declarations are not sandbox enforcement: an executor's actual changed
+paths are still checked before an approved landing. And a `hostHint` is not a promise of placement: it says where the
+order is expected to run, nothing more.
 
 ## A human gate is rare, and says why
 
