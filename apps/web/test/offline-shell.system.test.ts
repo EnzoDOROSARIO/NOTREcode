@@ -16,7 +16,8 @@ import { openSession, platform, type Viewport } from './dev-session.ts'
  * - the offline page never claims to be connected;
  * - a new worker's activate drops the other generations and the entries the rules no longer allow.
  *
- * The connection strip is the web design port's (W6); this test reads its text and never writes it.
+ * The connection dot is the web design port's (W6); this test reads its status and never writes it. The dot names it in
+ * its title only: the words are the status strip's, drawn while the page is not connected.
  *
  * Screenshots under `apps/web/artifacts/offline-shell/` with `MAOCODE_SCREENSHOTS=1`.
  */
@@ -153,8 +154,10 @@ describe('offline shell', () => {
             yield* Effect.promise(() => page.context().setOffline(false))
             yield* Effect.promise(() => page.reload())
             yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
-            const strip = yield* Effect.promise(() => page.locator('#connection').textContent())
-            assert.strictEqual(strip?.trim(), 'connected', 'the connection strip reads the state it is in')
+            const dot = yield* Effect.promise(() => page.locator('#connection').getAttribute('title'))
+            assert.strictEqual(dot, 'Connection connected', 'the connection dot reads the state it is in')
+            const notice = yield* Effect.promise(() => page.locator('#connection-notice').count())
+            assert.strictEqual(notice, 0, 'a connected page draws no dropped-connection strip')
 
             // Activate sweeps: an entry the rules no longer allow, and a cache of another generation, both go. A shipped
             // worker is a changed script, so the new generation registers under its own URL; the worker's `activated`
