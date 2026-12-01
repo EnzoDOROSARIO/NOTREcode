@@ -7,6 +7,7 @@ import type { Model } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { makeInputDecoder } from '../src/input/keys.ts'
+import { type FindRow, TranscriptFind } from '../src/app/transcript-find.ts'
 import { charInput, keyInput, makeRawDriver } from './harness.ts'
 
 /**
@@ -216,5 +217,50 @@ describe('find inside this thread', () => {
     tui.press('return')
     assert.strictEqual(tui.model.find.searching, true)
     assert.strictEqual(tui.model.focus, 'timeline', 'the query lands where the matches are drawn')
+  })
+})
+
+/**
+ * A match is a range of the row's own text, so the cells it marks are the cells of the thing the reader matched. Folding
+ * is per code point, and `İ` (U+0130) is the one default-lowercase expansion in Unicode (`i` + a combining dot): every
+ * other point folds to the same UTF-16 length, so only a row that holds one can put the folded offset out of step.
+ */
+describe('a row that lowercases to a different length', () => {
+  const row: FindRow = { itemKey: 'm', sourceOffset: 0, text: 'İZ' }
+
+  it('reports the source span of a match that sits after the expansion', () => {
+    assert.deepStrictEqual(
+      TranscriptFind.matches([row], 'z'),
+      [{ itemKey: 'm', sourceOffset: 0, start: 1, length: 1 }],
+      'the `z` is the second code unit of the row, not the third unit of its folded copy',
+    )
+  })
+
+  it('marks the cells that span draws', () => {
+    const [match] = TranscriptFind.matches([row], 'z')
+    assert.isDefined(match)
+    assert.deepStrictEqual(TranscriptFind.columns(row.text, match), { from: 1, width: 1 }, 'the `Z` glyph is one column in')
+  })
+
+  it('reports the expanded point itself as one source code unit', () => {
+    assert.deepStrictEqual(
+      TranscriptFind.matches([row], 'i\u0307'),
+      [{ itemKey: 'm', sourceOffset: 0, start: 0, length: 1 }],
+      'the two folded units of `İ` are one cell of the row: the row is never marked wider than itself',
+    )
+  })
+
+  it('leaves a context-sensitive fold alone when the lengths agree', () => {
+    const greek: FindRow = { itemKey: 'g', sourceOffset: 4, text: 'ΟΔΟΣ' }
+    assert.deepStrictEqual(
+      TranscriptFind.matches([greek], 'σ'),
+      [],
+      'the row folds as a whole string, so its last sigma is the final form and the medial query misses it',
+    )
+    assert.deepStrictEqual(
+      TranscriptFind.matches([greek], 'ς'),
+      [{ itemKey: 'g', sourceOffset: 4, start: 3, length: 1 }],
+      'the final sigma the whole-string fold produced indexes the row it came from',
+    )
   })
 })

@@ -33,11 +33,34 @@ const limit = 200
 
 const none: ReadonlyArray<FindMatch> = []
 
+/** Where one point of the row sits: its code-unit range, which the folded units it produced all point back to. */
+interface FoldSpan {
+  readonly start: number
+  readonly end: number
+}
+
+/**
+ * One span per UTF-16 unit of `text.toLowerCase()`, naming the source point that produced it: `İ` folds to two units
+ * that both belong to the one row cell, so a match inside it still covers a cell the row has.
+ */
+const foldSpans = (text: string): ReadonlyArray<FoldSpan> => {
+  const spans: Array<FoldSpan> = []
+  let start = 0
+  for (const point of text) {
+    const end = start + point.length
+    const folded = point.toLowerCase()
+    for (let unit = 0; unit < folded.length; unit++) spans.push({ start, end })
+    start = end
+  }
+  return spans
+}
+
 /**
  * Every occurrence of `query` in `rows`, top first, then left to right. `\` is a character like any other: this never
- * compiles a pattern, so an agent's text or a regex-looking query cannot throw or backtrack. Case is folded per code
- * unit (`toLowerCase`), so the offsets index the folded text; a rare mapping that changes length (`ß` → `ss`) is the one
- * case where the reported column can be short, never the wrong row.
+ * compiles a pattern, so an agent's text or a regex-looking query cannot throw or backtrack. Case is folded as one whole
+ * string (`toLowerCase`), because the fold is context-sensitive (`ΟΔΟΣ` → `οδος`); a row whose folded length differs
+ * from its own — `İ` is the one default-lowercase expansion — maps every folded unit back to the point it came from, so
+ * `start` and `length` always index the row, not its copy.
  */
 const matches = (rows: ReadonlyArray<FindRow>, query: string): ReadonlyArray<FindMatch> => {
   if (query === '') return none
@@ -45,11 +68,15 @@ const matches = (rows: ReadonlyArray<FindRow>, query: string): ReadonlyArray<Fin
   const found: Array<FindMatch> = []
   for (const row of rows) {
     const haystack = row.text.toLowerCase()
+    // Equal lengths mean one folded unit per source unit, so the offset is already the row's.
+    const spans = haystack.length === row.text.length ? undefined : foldSpans(row.text)
     let from = 0
     while (found.length < limit) {
       const at = haystack.indexOf(needle, from)
       if (at === -1) break
-      found.push({ itemKey: row.itemKey, sourceOffset: row.sourceOffset, start: at, length: needle.length })
+      const start = spans?.[at]?.start ?? at
+      const end = spans?.[at + needle.length - 1]?.end ?? at + needle.length
+      found.push({ itemKey: row.itemKey, sourceOffset: row.sourceOffset, start, length: end - start })
       from = at + needle.length
     }
     if (found.length >= limit) break
