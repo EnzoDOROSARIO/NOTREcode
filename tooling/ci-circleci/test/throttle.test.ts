@@ -68,6 +68,13 @@ describe('the throttle policy', () => {
     assert.include(waited.reason, 'max wait')
   })
 
+  it('starts the first run when no earlier trigger waits, instead of debouncing a tip that keeps moving', () => {
+    const first = decide(input({ lastTriggered: null, mainCommittedAt: at('2026-12-01T11:58:00Z') }))
+    assert.isTrue(first.trigger, 'with no recorded trigger there is nothing to wait out')
+    assert.include(first.reason, 'first run')
+    assert.include(first.reason, '2 min')
+  })
+
   it('spends the day against the budget, never the month', () => {
     const spent = decide(input({ creditsLeft: 1_000, daysLeftInPeriod: 10, runsToday: 0 }))
     assert.isFalse(spent.trigger)

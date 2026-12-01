@@ -17,7 +17,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * 1. Nothing new: `main` is the commit the last run already tested.
  * 2. Min interval: the last run started under 60 min ago.
  * 3. Debounce: `main`'s tip is under 15 min old, so a burst of landings collapses into the run they would all trigger;
- *    after 3 h of waiting a run starts anyway, so a stuck `main` is never left untested for a day.
+ *    after 3 h of waiting a run starts anyway, so a stuck `main` is never left untested for a day. With no earlier trigger
+ *    there is nothing to wait out, so the first run is not debounced.
  * 4. Budget: `floor(creditsLeft / daysLeftInPeriod / creditsPerRun)` runs today, against the count in the state file.
  *
  * Every number below carries its reason, and every one is overridable by a flag. `--once` reads `main` from
@@ -146,8 +147,16 @@ export const decide = (input: DecideInput): Decision => {
   }
   const tipAge = minutesSince({ from: input.mainCommittedAt, now: input.now })
   const unsettled = tipAge < input.policy.debounceMinutes
-  const oldestUntested = minutesSince({ from: last?.at ?? input.mainCommittedAt, now: input.now })
-  if (unsettled && oldestUntested < input.policy.maxWaitHours * 60)
+  /**
+   * The debounce holds a change only while a run started now would still merge the burst it waits for. With no recorded
+   * trigger there is nothing to wait out, so the max wait counts as reached: `main`'s tip moves every few minutes while
+   * the landing robot drains, and counting the tip's own age would keep it under the debounce forever, never starting the
+   * first run. After a trigger the wait counts from `last.at`: `main` only moves forward, so a change committed after the
+   * tested `sha` was committed after that trigger, and the trigger's own time is never later than the oldest untested
+   * change's. `decide` reads no git history, so it cannot name that commit's time itself.
+   */
+  const waitReached = last === null || minutesSince({ from: last.at, now: input.now }) >= input.policy.maxWaitHours * 60
+  if (unsettled && !waitReached)
     return {
       trigger: false,
       reason: `debounce: main's tip was committed ${minuteLabel(tipAge)} ago, so a burst of landings collapses into one run (a change waits at most ${input.policy.maxWaitHours} h)`,
@@ -159,9 +168,10 @@ export const decide = (input: DecideInput): Decision => {
       reason: `budget: ${input.creditsLeft} credits left over ${dayLabel(input.daysLeftInPeriod)} day(s) at ${input.creditsPerRun} a run allows ${allowed} run(s) today, and ${input.runsToday} already started`,
     }
   const waitedOut = unsettled ? ` after the ${input.policy.maxWaitHours} h max wait (its tip is ${minuteLabel(tipAge)} old)` : ''
+  const firstRun = last === null ? 'first run: no earlier trigger to wait out, so the max wait is reached; ' : ''
   return {
     trigger: true,
-    reason: `main moved to ${short(input.mainSha)}${waitedOut}; ${allowed - input.runsToday} of today's ${allowed} run(s) left`,
+    reason: `${firstRun}main moved to ${short(input.mainSha)}${waitedOut}; ${allowed - input.runsToday} of today's ${allowed} run(s) left`,
   }
 }
 
