@@ -3,6 +3,7 @@ import 'yumcss:css'
 import index from 'maocode:scene-index'
 import { SceneIndex, type SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
 import { schemaFit } from './fixtures.ts'
+import { SandboxReadFailed } from './islands.ts'
 import { Features, Link, Plugins, Scenes, type ListedFeature, type ListedPlugin, type ListedScene, type Scheme, type Viewport } from './model.ts'
 import { mountScene, type MountedScene } from './mount.ts'
 import { styles } from './styles.ts'
@@ -246,16 +247,39 @@ const readFeatures = (plugin: string) => {
     Effect.flatMap(
       Effect.tryPromise({
         try: () => fetch(Features.route(plugin)),
-        catch: () => new Error('the page could not ask for the feature list'),
+        catch: () =>
+          new SandboxReadFailed({
+            message: 'the page could not ask for the feature list',
+            hint: 'Run `node --run sandbox` again and press Replay: the viewer reads the feature list from its own origin.',
+          }),
       }),
       response =>
         response.ok
-          ? Effect.tryPromise({ try: () => response.text(), catch: () => new Error('the page could not read the answer') })
-          : Effect.fail(new Error(`the viewer answered ${String(response.status)}`)),
+          ? Effect.tryPromise({
+              try: () => response.text(),
+              catch: () =>
+                new SandboxReadFailed({
+                  message: 'the page could not read the answer',
+                  hint: 'Press Replay: the viewer asks for the feature list again.',
+                }),
+            })
+          : Effect.fail(
+              new SandboxReadFailed({
+                message: `the viewer answered ${String(response.status)}`,
+                hint: `Add ${plugin}'s feature list to its features.json (\`node --run features:check -- --write\`), then press Replay.`,
+              }),
+            ),
     ).pipe(
       Effect.flatMap(text => {
         const features = Features.of(text)
-        return features === undefined ? Effect.fail(new Error('what arrived is not a feature list')) : Effect.succeed(features)
+        return features === undefined
+          ? Effect.fail(
+              new SandboxReadFailed({
+                message: 'what arrived is not a feature list',
+                hint: `Fix the features.json \`node --run features:check\` names for ${plugin}, then press Replay.`,
+              }),
+            )
+          : Effect.succeed(features)
       }),
       Effect.match({
         onFailure: error => featureReadings.set(plugin, { _tag: 'missing', reason: error.message }),

@@ -147,10 +147,14 @@ const specs = {
   'webmcp.end': { affects: [`items.${WebItems.webmcp}`] },
 } satisfies Record<string, WebCommandSpec>
 
-/** A declared action no spec covers: it throws where the page loads, naming the row to add. */
-class WebCommandCatalogError extends Error {
-  override readonly name = 'WebCommandCatalogError'
-}
+/**
+ * A declared action no spec covers: it throws where the page loads, naming the row to add. Tagged, so a driver that wraps
+ * the load in an effect recovers it with `Effect.catchTag` and reads the file to edit from `hint`.
+ */
+export class WebCommandCatalogError extends Schema.TaggedError<WebCommandCatalogError>()('WebCommandCatalogError', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 /** The generated rows: one per island, bound by id to the two commands that open a panel or a Settings section. */
 const generated = /^island\.[^.]+$/u
@@ -172,9 +176,10 @@ const commandsOf = (actions: ReadonlyArray<ShellAction>): ReadonlyArray<UiComman
       // not hold is the missing-spec error below, which names the row to add.
       const spec: WebCommandSpec | undefined = action.contributed === undefined ? specs[action.name as keyof typeof specs] : contributedSpec(action.contributed)
       if (spec === undefined)
-        throw new WebCommandCatalogError(
-          `the web action \`${action.name}\` has no command spec. Add it to \`specs\` in apps/web/src/web/ui-control/commands.ts with the state paths it changes.`,
-        )
+        throw new WebCommandCatalogError({
+          message: `the web action \`${action.name}\` has no command spec.`,
+          hint: 'Add it to `specs` in apps/web/src/web/ui-control/commands.ts with the state paths it changes.',
+        })
       const declaration = {
         id: WebCommands.id(action.name),
         label: action.title,

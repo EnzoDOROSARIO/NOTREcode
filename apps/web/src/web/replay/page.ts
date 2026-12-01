@@ -46,19 +46,34 @@ class ReplayOpenFailure extends Schema.TaggedError<ReplayOpenFailure>()('ReplayO
   hint: Schema.String,
 }) {}
 
-const readServed = (url: string) =>
-  Effect.tryPromise({
-    try: async () => {
-      const response = await fetch(url, { cache: 'no-store' })
-      if (!response.ok) throw new Error(`the server answered ${String(response.status)}`)
-      return await response.text()
-    },
+/**
+ * The archive a served URL holds: the answer's body, or the failure the page draws. A server that answers anything but a
+ * recording fails the read here rather than throwing out of the fetch, so the reason is the same one a thrown failure
+ * would have produced and the caller sees it in the typed channel.
+ */
+const readServed = Effect.fn('replay read served')(function* (url: string) {
+  const response = yield* Effect.tryPromise({
+    try: () => fetch(url, { cache: 'no-store' }),
     catch: error =>
       new ReplayOpenFailure({
         reason: `${url} could not be read: ${error instanceof Error ? error.message : String(error)}`,
         hint: 'Serve the file from this page’s own origin, or open it with the file picker.',
       }),
   })
+  if (!response.ok)
+    return yield* new ReplayOpenFailure({
+      reason: `${url} could not be read: the server answered ${String(response.status)}`,
+      hint: 'Serve the file from this page’s own origin, or open it with the file picker.',
+    })
+  return yield* Effect.tryPromise({
+    try: () => response.text(),
+    catch: error =>
+      new ReplayOpenFailure({
+        reason: `${url} could not be read: ${error instanceof Error ? error.message : String(error)}`,
+        hint: 'Serve the file from this page’s own origin, or open it with the file picker.',
+      }),
+  })
+})
 
 /**
  * The file picker a person without `?replay=` uses: one input, and the archive read once it is chosen. A file the browser

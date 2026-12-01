@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, type Scope } from 'effect'
+import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 
@@ -27,12 +27,28 @@ export interface SceneIsland {
   readonly draw: (scene: SceneDraw) => Effect.Effect<void, Error, Scope.Scope>
 }
 
+/**
+ * What reading a plugin's UI can fail with: a module the page cannot load, or a `features.json` it cannot read. `message`
+ * is the line the scene's card draws (the viewer's own words, unchanged); `hint` is the next step a driver prints.
+ */
+export class SandboxReadFailed extends Schema.TaggedError<SandboxReadFailed>()('SandboxReadFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** The scene's fake kernel as the service a mounted component reads (`KernelClient`). */
 const kernelLayer = (client: Context.Service.Shape<typeof KernelClient>) => Layer.succeed(KernelClient, KernelClient.of(client))
 
 /** One plugin's view module, loaded when a person opens a scene: a module the page cannot load fails that scene alone. */
-const loading = <Module>(load: () => Promise<Module>): Effect.Effect<Module, Error> =>
-  Effect.tryPromise({ try: load, catch: error => new Error(`the island did not load: ${String(error)}`) })
+export const loading = <Module>(load: () => Promise<Module>): Effect.Effect<Module, SandboxReadFailed> =>
+  Effect.tryPromise({
+    try: load,
+    catch: error =>
+      new SandboxReadFailed({
+        message: `the island did not load: ${String(error)}`,
+        hint: 'Map the plugin to an existing component in apps/web/sandbox/islands.ts, or fix the module it names, then press Replay.',
+      }),
+  })
 
 /** The thread the Portals and Checkpoints panels read: a panel is one thread's rows, and a scene declares them for one thread. */
 const sceneThread = 't1'
