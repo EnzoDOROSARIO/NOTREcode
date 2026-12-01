@@ -101,15 +101,21 @@ export const makeShellView = (options: ShellViewOptions) => {
   const slot = (h: H, model: ShellModel, input: { readonly name: string; readonly input: Panel['params']; readonly key?: string; readonly item?: string }) =>
     layoutView(h, model.panels, { wrap: toPanels, slot: input })
 
-  /** The thread list, its host publishing the shell's facts (the thread shown, the threads open in any panel). */
-  const threadList = (h: H, inputs: { readonly activeId: string; readonly openIds: ReadonlyArray<string> }) => {
+  /**
+   * The thread list, its host publishing the shell's facts (the thread shown, the threads open in any panel). `compact`
+   * is the phone's landing: the rows and the search, without the dock's sort and filter. The child reads its props at
+   * mount, so the key names the variant.
+   */
+  const threadList = (h: H, inputs: { readonly activeId: string; readonly openIds: ReadonlyArray<string>; readonly compact: boolean }) => {
     shellChannel.publish({ activeThreadId: inputs.activeId, openThreadIds: [...inputs.openIds] })
+    const key = `thread-list:${String(inputs.compact)}`
     return h.div
       .attr('id', 'thread-list-island')
       .class(styles.threadListHost)
       .children(
         ThreadListChild(h, {
-          key: 'thread-list',
+          key,
+          props: { compact: inputs.compact },
           onEmit: event => {
             switch (event._tag) {
               case 'Selected':
@@ -135,7 +141,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       ? h.div
           .class(classes(shellStyles.landing, phoneTargets))
           .attr('data-landing-threads', '')
-          .children(threadList(h, { activeId: '', openIds: ShellRead.openThreadIdsOf(model) }))
+          .children(threadList(h, { activeId: '', openIds: ShellRead.openThreadIdsOf(model), compact: true }))
       : null
 
   /** The thread list as a panel, with the plugins' sidebar sections and status items. */
@@ -145,7 +151,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       .class(classes(shellStyles.threadsPanel, phoneTargets))
       .attr('data-threads-panel', '')
       .children(
-        threadList(h, { activeId: ShellRead.currentThreadId(model), openIds: openThreadIds }),
+        threadList(h, { activeId: ShellRead.currentThreadId(model), openIds: openThreadIds, compact: false }),
         filled(shellSlots.sidebar)
           ? h.div.class(shellStyles.sidebarSlot).children(slot(h, model, { name: shellSlots.sidebar, input: {}, key: 'sidebar' }))
           : null,

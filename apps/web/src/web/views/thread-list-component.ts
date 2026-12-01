@@ -825,7 +825,13 @@ const isRemoteThread = (threadId: string): boolean => threadId.startsWith('mao:/
 
 const ThreadListDef = Html.component({
   name: 'ThreadList',
+  /**
+   * `compact` is the phone's landing (`shell-view.ts`, `landingThreads`): the threads to resume above the composer, with
+   * the search and the rows but without the dock's sort and filter. Read at mount, like every prop.
+   */
+  props: Schema.Struct({ compact: Schema.optionalKey(Schema.Boolean) }),
   model: Schema.Struct({
+    compact: Schema.Boolean,
     threads: Schema.Array(Thread),
     next: Schema.NullOr(Schema.String),
     query: Schema.String,
@@ -882,6 +888,7 @@ const startToast = (toastSeq: number, toast: { readonly message: string; readonl
 export const ThreadListNoDeps = ThreadListDef.make({
   init: $ =>
     $.set({
+      compact: $.props.compact ?? false,
       threads: [],
       next: null,
       query: PageUrl.read().q,
@@ -1616,30 +1623,35 @@ export const ThreadListNoDeps = ThreadListDef.make({
             .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
             .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
         ),
-        h.div.class(styles.controls).children(
-          h.select
-            .attr('id', 'thread-sort')
-            .attr('aria-label', 'Sort threads')
-            .class(styles.control)
-            .value(model.sort)
-            .on('change', ({ value }) => ThreadListMessage.ChoseSort({ sort: value === 'oldest' ? 'oldest' : value === 'title' ? 'title' : 'recent' }))
-            .children(
-              h.option.attr('value', 'recent').children('Newest'),
-              h.option.attr('value', 'oldest').children('Oldest'),
-              h.option.attr('value', 'title').children('Title'),
+        // The compact landing leaves the sort and the filter to the dock's own list: the rows are what it is for.
+        model.compact
+          ? null
+          : h.div.class(styles.controls).children(
+              h.select
+                .attr('id', 'thread-sort')
+                .attr('aria-label', 'Sort threads')
+                .class(styles.control)
+                .value(model.sort)
+                .on('change', ({ value }) => ThreadListMessage.ChoseSort({ sort: value === 'oldest' ? 'oldest' : value === 'title' ? 'title' : 'recent' }))
+                .children(
+                  h.option.attr('value', 'recent').children('Newest'),
+                  h.option.attr('value', 'oldest').children('Oldest'),
+                  h.option.attr('value', 'title').children('Title'),
+                ),
+              h.select
+                .attr('id', 'thread-filter')
+                .attr('aria-label', 'Show threads')
+                .class(styles.control)
+                .value(model.filter)
+                .on('change', ({ value }) =>
+                  ThreadListMessage.ChoseFilter({ filter: value === 'unread' ? 'unread' : value === 'archived' ? 'archived' : 'all' }),
+                )
+                .children(
+                  h.option.attr('value', 'all').children('All'),
+                  h.option.attr('value', 'unread').children('Unread'),
+                  h.option.attr('value', 'archived').children('Archived'),
+                ),
             ),
-          h.select
-            .attr('id', 'thread-filter')
-            .attr('aria-label', 'Show threads')
-            .class(styles.control)
-            .value(model.filter)
-            .on('change', ({ value }) => ThreadListMessage.ChoseFilter({ filter: value === 'unread' ? 'unread' : value === 'archived' ? 'archived' : 'all' }))
-            .children(
-              h.option.attr('value', 'all').children('All'),
-              h.option.attr('value', 'unread').children('Unread'),
-              h.option.attr('value', 'archived').children('Archived'),
-            ),
-        ),
         Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
           .attr('id', 'new-thread')
           .class(classes(buttonClasses.ghost, styles.newThread))
