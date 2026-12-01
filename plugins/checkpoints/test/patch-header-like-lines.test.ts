@@ -20,3 +20,14 @@ describe('diffFiles over hunk lines that look like file markers', () => {
     assert.deepStrictEqual(counted(patch, 'new.md'), [['new.md', 2, 0]])
   })
 })
+
+describe('diffFiles over a multi-hunk section', () => {
+  it('counts two hunks and a clipped section', () => {
+    // Two hunks in one section: every payload line counts, and the second `@@` header does not.
+    const twoHunks = 'diff --git a/two.md b/two.md\n--- a/two.md\n+++ b/two.md\n@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n--- x\n+y\n'
+    assert.deepStrictEqual(counted(twoHunks, 'two.md'), [['two.md', 2, 2]])
+    // A runner clipped the file after its metadata: it has no hunk, so neither a `+++ b/` nor a `--- a/` payload.
+    const clipped = 'diff --git a/cut.md b/cut.md\n--- a/cut.md\n+++ b/cut.md\n'
+    assert.deepStrictEqual(counted(clipped, 'cut.md'), [['cut.md', 0, 0]])
+  })
+})
