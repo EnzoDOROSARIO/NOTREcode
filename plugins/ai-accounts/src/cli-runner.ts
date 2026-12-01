@@ -216,6 +216,14 @@ const capturedLines = (text: string) => {
 }
 
 /**
+ * A one-shot CLI boots its own kernel, where the fleet never loads: the coordinator is hosted by the server profile. So a
+ * `ResolutionError` means this process has no fleet, and the fix is to reach the server that has one, not to load a plugin
+ * here. Both fleet calls say the same thing, because it is the same missing piece.
+ */
+const noFleetHint =
+  'Worker accounts are reached through the server that hosts the fleet: run the same command with --remote (or --remote-url <serve>). If no server hosts one yet: mao config set fleet.enabled true, then mao serve.'
+
+/**
  * Runs a command on a fleet worker through `fleet.run` (called by id, so the fleet plugin stays optional). One shell
  * command, no stdin: good for status, not for the quota exchanges.
  */
@@ -229,11 +237,12 @@ const fleetStatus = (workerId: string, call: CliCall): Effect.Effect<CliOutput, 
         Effect.mapError(
           error =>
             new CliUnavailable({
-              message: `fleet.run on worker ${workerId} failed (${error._tag})`,
-              hint:
+              message:
                 error._tag === 'ResolutionError'
-                  ? 'Load the fleet plugin so remote accounts can run, or set the account host to local.'
-                  : `Check that worker ${workerId} is connected (fleet.workers) and has ${call.binary} installed.`,
+                  ? `this process has no fleet to reach worker ${workerId} (fleet.run is not loaded here)`
+                  : `fleet.run on worker ${workerId} failed (${error._tag})`,
+              hint:
+                error._tag === 'ResolutionError' ? noFleetHint : `Check that worker ${workerId} is connected (fleet.workers) and has ${call.binary} installed.`,
             }),
         ),
       )
@@ -267,8 +276,8 @@ const decodeInnerFailure = Schema.decodeUnknownOption(InnerFailure)
 const exchangeFailure = (workerId: string, error: WireError, binary: string): CliUnavailable => {
   if (error._tag === 'ResolutionError')
     return new CliUnavailable({
-      message: 'fleet.exec is not registered in this installation',
-      hint: 'Load the fleet plugin so remote accounts can read their quota, or set the account host to local.',
+      message: `this process has no fleet to reach worker ${workerId} (fleet.exec is not loaded here)`,
+      hint: noFleetHint,
     })
   const installed = `Check that worker ${workerId} is connected (fleet.workers) and has ${binary} installed.`
   if (error._tag === 'OperationFailed') {
