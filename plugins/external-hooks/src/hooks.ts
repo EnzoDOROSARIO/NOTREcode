@@ -323,26 +323,49 @@ const stop = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContrib
 const decodeStopCheck = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String, stopHookActive: Schema.Boolean }))
 const decodeStopAnswer = Schema.decodeUnknownOption(Schema.Struct({ continue: Schema.Boolean }))
 
-/** `SessionStart` (a new thread) → an observer: it runs after the fact and changes nothing. */
-const lifecycle = (hook: ActiveHook, runtime: HookRuntime, operationId: 'threads.create'): ReadonlyArray<EachContribution> => [
+/** An operation's value as a JSON record, for a hook that reads named fields of it. */
+const recordOf = (encoded: Schema.Json): Readonly<Record<string, Schema.Json>> =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(encoded)) ?? {}
+
+/** What a lifecycle event's stdin JSON is built from: the call, its encoded input and its encoded output. */
+interface LifecycleParts {
+  readonly invocation: Invocation
+  readonly cwd: string
+  readonly input: Readonly<Record<string, Schema.Json>>
+  readonly output: Readonly<Record<string, Schema.Json>>
+}
+
+/** One Claude Code event with a maocode seam: which operation it watches, and the stdin JSON it gets. */
+interface LifecycleSpec {
+  readonly operationId: string
+  /** The contribution's role: `external-hooks/<id>-<suffix>`, as `explain` names it. */
+  readonly suffix: string
+  /** The event's stdin JSON, or `null` when this call is not one the event reports (an unchanged compaction). */
+  readonly payload: (parts: LifecycleParts) => Schema.Json | null
+}
+
+/**
+ * `SessionStart` (a new thread), `SessionEnd` (an archived thread) and `PostCompact` (a compaction that changed
+ * something) → observers: they run after the fact and change nothing, as those events cannot block in Claude Code.
+ */
+const lifecycle = (hook: ActiveHook, runtime: HookRuntime, spec: LifecycleSpec): ReadonlyArray<EachContribution> => [
   contributeEach({
-    select: operation => operation.id === operationId,
+    select: operation => operation.id === spec.operationId,
     build: (operation): Contribution['spec'] => ({
       phase: 'observe',
-      name: `${hook.id}-start`,
+      name: `${hook.id}-${spec.suffix}`,
       tap: event =>
         event._tag !== 'Succeeded'
           ? Effect.void
           : Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
-              const output = yield* encodedOf(operation.output, event.output)
-              const record = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(output)) ?? {}
-              const thread = typeof record['id'] === 'string' ? record['id'] : invocation.scope['thread']
-              const payload = {
-                ...basePayload(invocation, runtime.cwd, 'SessionStart'),
-                source: 'startup',
-                ...(thread === undefined ? {} : { session_id: thread }),
-              }
+              const payload = spec.payload({
+                invocation,
+                cwd: runtime.cwd,
+                input: recordOf(yield* encodedOf(operation.input, event.input)),
+                output: recordOf(yield* encodedOf(operation.output, event.output)),
+              })
+              if (payload === null) return
               const run = yield* runtime.run(hook, payload)
               yield* runtime.record({
                 at: yield* Clock.currentTimeMillis,
@@ -358,6 +381,49 @@ const lifecycle = (hook: ActiveHook, runtime: HookRuntime, operationId: 'threads
   }),
 ]
 
+const stringIn = (record: Readonly<Record<string, Schema.Json>>, key: string) => {
+  const value = record[key]
+  return typeof value === 'string' ? value : undefined
+}
+
+/** `SessionStart` → an observer on the new thread, `session_id` the thread it created. */
+const sessionStart = (hook: ActiveHook, runtime: HookRuntime) =>
+  lifecycle(hook, runtime, {
+    operationId: 'threads.create',
+    suffix: 'start',
+    payload: ({ invocation, cwd, output }) => {
+      const base = basePayload(invocation, cwd, 'SessionStart')
+      const thread = stringIn(output, 'id') ?? invocation.scope['thread']
+      return { ...base, source: 'startup', session_id: thread ?? base.session_id }
+    },
+  })
+
+/** `SessionEnd` → an observer on the archived thread, `session_id` the archived thread's id. */
+const sessionEnd = (hook: ActiveHook, runtime: HookRuntime) =>
+  lifecycle(hook, runtime, {
+    operationId: 'threads.archive',
+    suffix: 'end',
+    payload: ({ invocation, cwd, output }) => {
+      const base = basePayload(invocation, cwd, 'SessionEnd')
+      return { ...base, reason: 'other', session_id: stringIn(output, 'id') ?? base.session_id }
+    },
+  })
+
+/** `PostCompact` → an observer on a compaction that changed something; a no-op compaction is not a compact. */
+const postCompact = (hook: ActiveHook, runtime: HookRuntime) =>
+  lifecycle(hook, runtime, {
+    operationId: 'context.compact',
+    suffix: 'compacted',
+    payload: ({ invocation, cwd, input, output }) => {
+      if (output['compacted'] !== true) return null
+      return {
+        ...basePayload(invocation, cwd, 'PostCompact'),
+        trigger: input['force'] === true ? 'manual' : 'auto',
+        session_id: stringIn(input, 'threadId') ?? invocation.scope['thread'] ?? invocation.correlationId,
+      }
+    },
+  })
+
 /** The typed contributions one hook becomes; `explain` lists them as `external-hooks/<id>-<role>`. */
 const contributionsOf = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContribution> => {
   switch (hook.event) {
@@ -368,9 +434,13 @@ const contributionsOf = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<
     case 'UserPromptSubmit':
       return userPromptSubmit(hook, runtime)
     case 'SessionStart':
-      return lifecycle(hook, runtime, 'threads.create')
+      return sessionStart(hook, runtime)
+    case 'SessionEnd':
+      return sessionEnd(hook, runtime)
     case 'Stop':
       return stop(hook, runtime)
+    case 'PostCompact':
+      return postCompact(hook, runtime)
   }
 }
 
@@ -384,7 +454,9 @@ const phasesOf = (hook: Pick<ActiveHook, 'event' | 'async'>): ReadonlyArray<stri
     case 'UserPromptSubmit':
       return ['prepare']
     case 'SessionStart':
+    case 'SessionEnd':
     case 'Stop':
+    case 'PostCompact':
       return ['observe']
   }
 }

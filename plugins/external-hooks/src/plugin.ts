@@ -271,8 +271,12 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
             return loaded.filter(id => id === 'messages.send')
           case 'SessionStart':
             return loaded.filter(id => id === 'threads.create')
+          case 'SessionEnd':
+            return loaded.filter(id => id === 'threads.archive')
           case 'Stop':
             return loaded.filter(id => id === 'agent.stopCheck')
+          case 'PostCompact':
+            return loaded.filter(id => id === 'context.compact')
         }
       }
 

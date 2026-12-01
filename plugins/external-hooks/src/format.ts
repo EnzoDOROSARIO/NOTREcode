@@ -19,7 +19,7 @@ export const HookGroup = Schema.Struct({ matcher: Schema.optionalKey(Schema.Stri
 export const HooksFile = Schema.Struct({ hooks: Schema.Record(Schema.String, Schema.Array(HookGroup)) })
 export type HooksFile = typeof HooksFile.Type
 
-const hookEvents = ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'Stop'] as const
+const hookEvents = ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'Stop', 'PostCompact'] as const
 export type HookEvent = (typeof hookEvents)[number]
 export const HookEventSchema = Schema.Literals(hookEvents)
 
@@ -34,9 +34,7 @@ export const unsupportedEvents: EventReasons = {
   PermissionRequest: 'maocode approvals are guards; write an admit rule (operations.configure) or a PreToolUse hook instead',
   Notification: 'maocode notifications go to the inbox; a trigger on inbox events replaces it',
   SubagentStop: 'subagent turns are agent.run calls too: use a Stop hook',
-  SessionEnd: 'a maocode thread has no end event; archive is threads.archive (a PostToolUse-style observer could watch it)',
   PreCompact: 'compaction is context.compact: a PreToolUse hook matching context.compact runs before it',
-  PostCompact: 'compaction is context.compact: a PostToolUse hook matching context.compact runs after it',
 }
 
 /** Claude Code tool names and the maocode operations that do the same. Absent: no equivalent. */
@@ -53,6 +51,10 @@ const toolEquivalents = {
   KillBash: 'shell.kill',
   KillShell: 'shell.kill',
   Task: 'agent.delegate',
+  WebFetch: 'web.fetch',
+  WebSearch: 'web.search',
+  TodoWrite: 'todos.write',
+  AskUserQuestion: 'questions.ask',
 } satisfies Readonly<Record<string, string>>
 
 /** The Claude Code name a hook sees for an operation: the first tool in the table, `mcp__<server>__<tool>`, else the id. */
