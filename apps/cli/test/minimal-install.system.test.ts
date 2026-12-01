@@ -89,7 +89,7 @@ describe('a minimal install: the bundle in an empty directory with no tools', ()
         const help = answers(yield* mao(['--help']))
         assert.include(help.stdout, 'doctor')
         const doctor = answers(yield* mao(['doctor']))
-        assert.include(doctor.stdout, 'worst:')
+        assert.match(doctor.stdout, /^✓ \d+ checks? ok · --json has the detail$/mu)
         const hello = answers(yield* mao(['-p', 'hello', '--model', 'offline/default']))
         assert.include(hello.stdout, 'offline fallback')
 
