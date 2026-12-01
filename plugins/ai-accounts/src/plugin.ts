@@ -6,7 +6,7 @@ import {
   ExternalAccountUnavailable,
   harnessVersionTargets,
 } from '@maocode/agent-runtime-contracts'
-import { contribute, definePlugin, Kernel, KernelHandle } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, KernelHandle, whenLoaded } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
 import { RuntimeProfile } from '@maocode/runtime-contracts/profile'
 import { migrate } from '@maocode/storage'
@@ -40,6 +40,7 @@ import {
   type Skipped,
 } from './contracts.ts'
 import { Logins } from './detect.ts'
+import { accountQuotaSource } from './quota-source.ts'
 import { rankBy } from './strategies.ts'
 import { makeProvision } from './provision.ts'
 import { ProvisionCryptoLayer } from './provision-seal.ts'
@@ -477,6 +478,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ...harnessInstallContributions(install),
         ...agentIntegration,
         subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
+        ...accountQuotaSource.map(whenLoaded),
       ]
     }),
   })

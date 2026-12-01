@@ -2537,6 +2537,9 @@ importers:
       '@maocode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../triggers
       effect:
         specifier: 'catalog:'
         version: 4.1.5
