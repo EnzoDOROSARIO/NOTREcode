@@ -4,6 +4,8 @@ import {
   type CallerShape,
   type CliCommand,
   type CliInput,
+  CliInstallation,
+  type CliInstallationShape,
   CliKernel,
   type CliKernelShape,
   type CliPlugin,
@@ -12,7 +14,7 @@ import {
   Server,
   type ServerShape,
 } from '@maocode/cli-plugin'
-import type { Plugin } from '@maocode/kernel'
+import { Kernel, type Plugin } from '@maocode/kernel'
 import { Runtime, type RuntimeServices, Secrets } from '@maocode/runtime'
 import { ConfigProvider, Effect, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -20,9 +22,11 @@ import { type Capability, capabilities } from './capabilities.ts'
 import { callerOf, withCaller } from './caller.ts'
 import { confirm } from './confirm.ts'
 import { cliErrors } from './errors.ts'
+import { exposedManifest } from './exposed/manifest.ts'
+import { exposedPlan } from './exposed/plan.ts'
 import { invokeServer, serverTarget } from './remote.ts'
 import type { RemoteTarget } from './remote-flags.ts'
-import { type CliRequirements, withCliRuntime, withCoreRuntime } from './runtime.ts'
+import { type CliEnvironment, type CliRequirements, withCliRuntime, withCoreRuntime } from './runtime.ts'
 import type { CliServices } from './shared-runtime.ts'
 
 const isCapability = (name: string): name is Capability => capabilities.some(capability => capability === name)
@@ -85,6 +89,42 @@ const bootlessCaller: CallerShape = {
 /** The `Server` a bootless command gets: the same answer, because it resolved no address and holds no token. */
 const bootlessServer: ServerShape = { invoke: () => Effect.fail(noProfile()) }
 
+/**
+ * What a contributed command reads about the installation it booted: its home, and the CLI's own command manifest. A
+ * remote change leaves this installation's manifest alone — the server's own follows there, from the generation it just
+ * applied — so only a local success rewrites it, exactly where the hand-written `managedRemoteChange` did. The services
+ * the two effects need (the kernel whose generation owns the manifest, the platform it is written through) are captured
+ * here, so a command calls them without declaring a service of its own.
+ */
+const installationHere = (options: { readonly remote: boolean }) =>
+  Effect.gen(function* () {
+    const runtime = yield* Runtime
+    const context = yield* Effect.context<CliEnvironment>()
+    return {
+      home: runtime.config.home,
+      refreshManifest: (options.remote
+        ? Effect.void
+        : Effect.flatMap(Kernel, kernel =>
+            exposedManifest
+              .refresh(kernel)
+              .pipe(Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next command rebuilds it', cause))),
+          )
+      ).pipe(Effect.provideContext(context)),
+      manifestDiagnostics: (ids: ReadonlyArray<string>) =>
+        Effect.flatMap(Kernel, kernel =>
+          exposedManifest.write(kernel).pipe(
+            Effect.orElseSucceed(() => []),
+            Effect.map(operations =>
+              exposedPlan
+                .dropped({ operations })
+                .filter(each => ids.includes(each.operation))
+                .map(each => `mao ${each.path} (${each.operation}${each.alias ? ', alias' : ''}) dropped: ${each.reason}; run it with ${each.fallback}`),
+            ),
+          ),
+        ).pipe(Effect.provideContext(context)),
+    } satisfies CliInstallationShape
+  })
+
 export const runContribution = (options: {
   readonly command: CliCommand
   readonly input: CliInput
@@ -105,8 +145,13 @@ export const runContribution = (options: {
         options.command.prepare === undefined
           ? undefined
           : yield* options.command.prepare(options.input).pipe(Effect.mapError(cliErrors.renderError), Effect.provideService(Scope.Scope, scope))
-      const run = (services: { readonly caller: typeof Caller.Service; readonly server: ServerShape; readonly kernel: CliKernelShape | undefined }) =>
-        options.command.run({ ...options.input, prepared: prepared?.value }).pipe(
+      const run = (services: {
+        readonly caller: typeof Caller.Service
+        readonly server: ServerShape
+        readonly kernel: CliKernelShape | undefined
+        readonly installation: CliInstallationShape | undefined
+      }) => {
+        const command = options.command.run({ ...options.input, prepared: prepared?.value }).pipe(
           Effect.mapError(cliErrors.renderError),
           Effect.provideService(Scope.Scope, scope),
           Effect.provideService(Caller, services.caller),
@@ -114,6 +159,8 @@ export const runContribution = (options: {
           Effect.provideService(CliKernel, services.kernel),
           Effect.provideService(Confirm, question => confirm(question).pipe(Effect.provideContext(context), Effect.mapError(cliErrors.renderError))),
         )
+        return services.installation === undefined ? command : command.pipe(Effect.provideService(CliInstallation, services.installation))
+      }
       /**
        * A booted command's services: this process's or the server's caller, the installation's running `mao serve`, and —
        * when the profile booted here — the profile itself, which a command that serves a program on its own stdio reads
@@ -122,7 +169,7 @@ export const runContribution = (options: {
       const booted = (caller: typeof Caller.Service, kernel: CliKernelShape | undefined) =>
         Effect.gen(function* () {
           const server = yield* serverService
-          return yield* run({ caller, server, kernel })
+          return yield* run({ caller, server, kernel, installation: yield* installationHere({ remote: caller.remote }) })
         })
       /** This process's profile as a command reads it: its kernel, the project it resolved and the participant it calls as. */
       const kernelHere = (services: CliServices): CliKernelShape => ({
@@ -136,7 +183,7 @@ export const runContribution = (options: {
       if (prepared?.pluginLoad !== undefined) boot.pluginLoad = prepared.pluginLoad
       const start: Effect.Effect<void, CliFailure, CliRequirements> = Effect.gen(function* () {
         // A command that owns its own process (a worker daemon) boots nothing: no kernel, no storage, no recovery.
-        if (prepared?.boot === 'none') return yield* run({ caller: bootlessCaller, server: bootlessServer, kernel: undefined })
+        if (prepared?.boot === 'none') return yield* run({ caller: bootlessCaller, server: bootlessServer, kernel: undefined, installation: undefined })
         if (wanted !== undefined && !wanted.every(isCapability))
           return yield* cliErrors.failure(
             `${options.entry.plugin} declares an unknown CLI capability`,
