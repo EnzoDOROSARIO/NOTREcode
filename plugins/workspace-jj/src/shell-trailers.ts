@@ -155,13 +155,17 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
     return Option.map(decoded, value => value.did)
   })
 
-  /** The file for one thread, written before the shell starts and reused while it is there: jj reads it on every command. */
+  /**
+   * The file for one thread, written before the shell starts and left alone while it still says the same thing: jj
+   * reads it on every command. What it names can change inside one generation (a re-keyed installation), so a file
+   * whose contents differ is rewritten rather than reused.
+   */
   const fileFor = (thread: string, contents: string) => {
     if (options.directory === undefined) return Effect.succeed(Option.none<string>())
     const file = options.path.join(options.directory, fileName(thread))
     return Effect.gen(function* () {
-      const there = yield* options.fs.exists(file).pipe(Effect.orElseSucceed(() => false))
-      if (there) return Option.some(file)
+      const current = yield* options.fs.readFileString(file).pipe(Effect.option)
+      if (Option.isSome(current) && current.value === contents) return Option.some(file)
       return yield* options.fs.writeFileString(file, contents).pipe(
         Effect.as(Option.some(file)),
         Effect.orElseSucceed(() => Option.none<string>()),
