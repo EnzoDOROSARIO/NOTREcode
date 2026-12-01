@@ -126,7 +126,12 @@ const removeGroup = (layout: Layout, group: GroupId): Layout => {
   const root = layout.root === null ? null : normalize(mapLeaf(layout.root, group, () => null))
   const side = dockOf(layout, group)
   const docked = side === undefined ? layout : withDock(layout, side, { group: null })
-  const remaining = [...leaves(root), ...layout.floating.filter(entry => entry.group !== group).map(entry => entry.group)]
+  const remaining = [
+    ...leaves(root),
+    ...layout.floating.filter(entry => entry.group !== group).map(entry => entry.group),
+    ...dockGroup_(docked, 'left'),
+    ...dockGroup_(docked, 'right'),
+  ]
   return {
     ...docked,
     root,
