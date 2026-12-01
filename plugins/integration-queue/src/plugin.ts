@@ -16,7 +16,7 @@ import { type CheckRun, checksDone, checksList, checksRun, NoChecksDeclared } fr
 import { activity, type RunControl, RunScope, runKind } from '@maocode/runs/authoring'
 import { type ActivityTimedOut, runsCancel, runsGet, runsStart, type RunSummary, type SkipRejected } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage'
-import { messagesSend, type ParticipantRef } from '@maocode/threads/contracts'
+import { messagesSend, type ParticipantRef, threadsGet } from '@maocode/threads/contracts'
 import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
 import { Cause, Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -624,6 +624,15 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           const existing = yield* store.active(input.thread)
           if (existing !== undefined) return existing
           const workspace = yield* workspaceOf(kernel, input.thread)
+          // An executor has no VCS on the worker, so it cannot describe: an enqueue that names no description lands under the
+          // thread's title, and a title the queue cannot read falls back to a line that still names the thread.
+          const title = Option.isNone(yield* Effect.option(kernel.operation(threadsGet.id)))
+            ? ''
+            : yield* kernel.invoke(threadsGet, { thread: input.thread }).pipe(
+                Effect.map(thread => thread.title.trim().slice(0, 2_000)),
+                Effect.orElseSucceed(() => ''),
+              )
+          const description = input.description ?? (title === '' ? `Land thread ${input.thread}` : title)
           const entry: IntegrationEntry = {
             id: crypto.randomUUID(),
             thread: input.thread,
@@ -633,7 +642,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             status: 'queued',
             attempts: 0,
             runId: null,
-            description: input.description ?? null,
+            description,
             requestedBy: personBehind(invocation.participant),
             enqueuedAt: yield* Clock.currentTimeMillis,
             startedAt: null,

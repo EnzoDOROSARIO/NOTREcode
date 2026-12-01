@@ -39,7 +39,9 @@ export const IntegrationEntry = Schema.Struct({
   attempts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The durable run that works this entry (`integrations.entry`). */
   runId: Schema.NullOr(Schema.String),
-  /** Given to the revisions the rebase and the landing describe. */
+  /**
+   * Given to the revisions the rebase and the landing describe: the enqueue's `description`, else the thread title.
+   */
   description: Schema.NullOr(Schema.String),
   /** Who asked for the landing: the person the result is reported to. */
   requestedBy: ParticipantRef,
@@ -154,7 +156,7 @@ export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
 
 const EnqueueDescription = Schema.optionalKey(
   Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000)).annotate({
-    description: 'Given to the revisions being landed that have no description yet.',
+    description: 'Given to the revisions being landed that have no description yet. Default: the thread title.',
   }),
 )
 
