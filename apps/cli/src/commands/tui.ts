@@ -1,14 +1,13 @@
-import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { titleProcess } from '@maocode/host'
 import { loadInstallation, localInvocation, runtimePaths, Secrets } from '@maocode/runtime'
 import { sameAddress } from '@maocode/runtime-contracts/servers'
 import { hotSource, kernelConnection, mouseEnabled, parseArguments, processEditor, processInput, runTui, usage, type HotCandidate } from '@maocode/tui'
 import type { Connection } from '@maocode/sdk/client'
-import { Config, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
-import * as Terminal from 'effect/Terminal'
+import { Config, Effect, Option, Redacted, Schema, Stream } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { longLived } from '../long-lived.ts'
 import { Output } from '../output.ts'
+import { rawTerminal } from '../raw-terminal.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { serversOf } from '../servers-config.ts'
 
@@ -21,12 +20,6 @@ export interface TuiOptions {
   /** `--hot`: serve this checkout's screen modules through Vite, so a save swaps into the running TUI. */
   readonly hot: boolean | undefined
 }
-
-// Esc, Ctrl+C and Ctrl+D are keys the TUI handles, so the terminal's input never ends on them.
-const terminalLayer = Layer.effect(
-  Terminal.Terminal,
-  NodeTerminal.make(() => false),
-)
 
 /** The environment the TUI reads: the token variable `--token-env` names, the color hints, and the editor `ctrl+g` opens. */
 const environment = (tokenEnv: string) =>
@@ -161,14 +154,14 @@ export const tui = (options: TuiOptions) =>
       })
       return yield* runTui({ connection: client.effect, color: settings.color, mouse, input: processInput, editor: processEditor(env) }).pipe(
         Effect.ensuring(client.effect.close),
-        Effect.provide(terminalLayer),
+        Effect.provide(rawTerminal),
       )
     }
     return yield* withCliRuntime(({ kernel, runtime, project }) => {
       const participant = runtime.config.participant
       const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
       const base = { connection, color: settings.color, mouse, input: processInput, editor: processEditor(env) }
-      const run = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot }).pipe(Effect.provide(terminalLayer))
+      const run = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot }).pipe(Effect.provide(rawTerminal))
       // The Vite server and its watcher live as long as the TUI: `hotSource` is scoped, so the swap loop wraps it.
       if (settings.hot !== true) return run(undefined)
       return Effect.scoped(

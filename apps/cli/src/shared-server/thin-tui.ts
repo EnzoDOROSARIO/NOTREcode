@@ -1,12 +1,11 @@
-import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { Host, titleProcess } from '@maocode/host'
 import { connect, type Connection } from '@maocode/sdk/client'
 import { lazyConnection, mouseEnabled, parseArguments, processInput, rememberFrames, runTui } from '@maocode/tui'
 import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Path, Schema, Stream } from 'effect'
-import * as Terminal from 'effect/Terminal'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { bufferedOutput, Output } from '../output.ts'
 import { projectPath } from '../project.ts'
+import { rawTerminal } from '../raw-terminal.ts'
 import type { CliRequirements } from '../runtime.ts'
 import { buildKey } from './build-id.ts'
 import { sharedServer, sharedServerSlots } from './attach.ts'
@@ -28,12 +27,6 @@ export interface ThinTuiOptions {
   readonly color: string | undefined
   readonly mouse: boolean | undefined
 }
-
-// Esc, Ctrl+C and Ctrl+D are keys the TUI handles, so the terminal's input never ends on them.
-const terminalLayer = Layer.effect(
-  Terminal.Terminal,
-  NodeTerminal.make(() => false),
-)
 
 /** The environment the TUI's argument parser reads: the token variable `--token-env` names, plus the colour hints. */
 const environment = (tokenEnv: string) =>
@@ -96,7 +89,7 @@ const attach = (options: {
           'server_unreachable',
         ),
     })
-    const close = Effect.promise(() => client.close()).pipe(Effect.ignore)
+    const close = Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
     yield* Effect.addFinalizer(() => close)
     const project = chosen.project
     yield* client.effect
@@ -162,7 +155,7 @@ export const runThinTui = (options: ThinTuiOptions & { readonly url: string }): 
           mouse: settings.value.mouse,
           input: processInput,
         })
-        yield* tui.pipe(Effect.provide(terminalLayer))
+        yield* tui.pipe(Effect.provide(rawTerminal))
         return true
       }),
     )
@@ -225,7 +218,7 @@ export const runLocalTui = (
         mouse: settings.value.mouse,
         input: processInput,
         onFrame: (frame, model) => Effect.andThen(Deferred.succeed(drew, undefined), remember(frame, model)),
-      }).pipe(Effect.provide(terminalLayer))
+      }).pipe(Effect.provide(rawTerminal))
       const bootFailed = Effect.andThen(Deferred.await(booted), Effect.never)
       const release = Effect.gen(function* () {
         yield* out.write(yield* held.stdout)

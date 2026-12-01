@@ -1,11 +1,11 @@
-import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { localInvocation } from '@maocode/runtime'
 import { detectColorDepth, kernelConnection, openTuiReplay, processInput, runTui, startTuiRecording, tuiReplayProjectors } from '@maocode/tui'
 import type { ColorDepth } from '@maocode/tui'
-import { Config, Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
+import { rawTerminal } from '../raw-terminal.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { version } from '../version.ts'
 
@@ -19,12 +19,6 @@ import { version } from '../version.ts'
  * everything else is dropped and named as a gap, and a value that is not plain JSON is a gap rather than a redacted
  * marker. A `.maoreplay` is a data artifact, never executable, and nothing here can reach a network.
  */
-
-// Esc, ctrl+c and ctrl+d are keys the players handle, so the terminal's input never ends on them.
-const terminalLayer = Layer.effect(
-  Terminal.Terminal,
-  NodeTerminal.make(() => false),
-)
 
 /** The depth a bare `--color` or no flag resolves to: `NO_COLOR`, `COLORTERM` and `TERM`, read like `mao tui` does. */
 const sourceColor: Effect.Effect<ColorDepth> = Effect.gen(function* () {
@@ -93,7 +87,7 @@ export const record = (options: ReplayRecordOptions) =>
         input: processInput,
         onMessage: recording.onMessage,
         onFrame: (frame, model, bytes) => recording.onFrame(frame, model, bytes),
-      }).pipe(Effect.provide(terminalLayer))
+      }).pipe(Effect.provide(rawTerminal))
       // A session that stopped between a message and the call it starts cannot be closed: the recorder reports it, and
       // the archive it writes carries that gap instead of pretending the last call has an answer.
       const settled = yield* recording.settled({ timeoutMs: 5_000 }).pipe(Effect.exit)
@@ -148,7 +142,7 @@ export const play = (options: ReplayPlayOptions) =>
     yield* out.status(`${path.basename(file)}: space play/pause, ← → step, home/end first/last, q quit`)
     const player = { archive, name: path.basename(file), color }
     const viewer = yield* openTuiReplay(options.frameMillis === undefined ? player : { ...player, frameMillis: options.frameMillis }).pipe(
-      Effect.provide(terminalLayer),
+      Effect.provide(rawTerminal),
     )
     yield* out.line(`${path.basename(file)}: ${viewer.frames.length} frame${viewer.frames.length === 1 ? '' : 's'} replayed offline`)
     return viewer

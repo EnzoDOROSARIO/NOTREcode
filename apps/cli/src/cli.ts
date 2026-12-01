@@ -11,6 +11,7 @@ import { generatedFor, leadingSettings, needsCurrent } from './exposed/load.ts'
 import { helpTiers } from './help-tiers.ts'
 import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
+import { rawTerminal } from './raw-terminal.ts'
 import { remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
 import { SharedRuntime } from './shared-runtime.ts'
@@ -616,16 +617,11 @@ const tuiCommand = (options: {
       ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
     ]
     const env = yield* Effect.flatMap(Host, host => host.env)
-    // Esc, Ctrl+C and Ctrl+D are keys the TUI handles, so this terminal's input never ends on them (`main.ts`, `tui.ts`).
-    const terminalLayer = Layer.effect(
-      Terminal.Terminal,
-      (yield* Effect.promise(() => import('@effect/platform-node/NodeTerminal'))).make(() => false),
-    )
     const painted = yield* Effect.flatMap(
       Effect.promise(() => import('@maocode/tui/first-paint')),
       module =>
         module.firstPaint({ argv, env }).pipe(
-          Effect.provide(terminalLayer),
+          Effect.provide(rawTerminal),
           Effect.map(frame => (frame === false ? false : { mouse: frame.mouse, exit: module.Paint.exit })),
         ),
     )
@@ -667,7 +663,7 @@ const tuiCommand = (options: {
           if (yield* Ref.get(loopOwnsScreen)) return
           const terminal = yield* Terminal.Terminal
           yield* terminal.display(exit)
-        }).pipe(Effect.provide(terminalLayer), Effect.ignore),
+        }).pipe(Effect.provide(rawTerminal), Effect.ignore),
       ),
     )
   })
