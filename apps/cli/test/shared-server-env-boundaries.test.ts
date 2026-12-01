@@ -1,0 +1,15 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { envKey } from '../src/shared-server/environment.ts'
+
+const key = new Uint8Array(32).fill(7)
+
+describe('shared server slot key boundaries', () => {
+  it.effect('a value holding a newline and name=value is not the same slot as two entries', () =>
+    Effect.gen(function* () {
+      const forged = yield* envKey({ key, env: { MAOCODE_A: 'x\nMAOCODE_B=y' } })
+      const split = yield* envKey({ key, env: { MAOCODE_A: 'x', MAOCODE_B: 'y' } })
+      assert.notStrictEqual(forged, split)
+    }),
+  )
+})
