@@ -20,6 +20,19 @@ const describeInfo = (options: DockerComputeOptions, configured: boolean, hint: 
 
 const containerName = (machineId: string) => `maocode-compute-${machineId}`
 
+/** What `Shell.run` answers: the exit code and the two streams. A non-zero exit is a result, not an error. */
+type CliOutcome = Effect.Success<ReturnType<typeof Shell.run>>
+
+/**
+ * The docker CLI's own answer when the container named on the command line does not exist, with or without the daemon's
+ * `Error response from daemon: ` prefix. Nothing else counts: an unreachable daemon, a permission error or a timeout
+ * leaves the container's fate unknown, so it is a failed removal.
+ */
+const absentAnswer = (outcome: CliOutcome, name: string) => {
+  const diagnostic = outcome.stderr.trim()
+  return diagnostic === `No such container: ${name}` || diagnostic === `Error response from daemon: No such container: ${name}`
+}
+
 /** Rewrites a loopback coordinator URL to the alias containers resolve to this host. */
 const containerUrl = (url: string, alias: string | null) =>
   alias === null ? url : url.replace(/^(wss?:\/\/)(127\.0\.0\.1|0\.0\.0\.0|localhost|\[::1\])(?=[:/]|$)/, `$1${alias}`)
@@ -80,7 +93,21 @@ export const dockerComputePlugin = (options: DockerComputeOptions = {}) =>
           what: `docker ${what}`,
           hint: `Check that \`${dockerPath} info\` reaches the daemon (start Docker or OrbStack), then retry.`,
         }).pipe(Effect.provideContext(services))
-      const remove = (machineId: string) => Effect.asVoid(docker(['rm', '--force', containerName(machineId)], `remove ${containerName(machineId)}`))
+      const remove = (machineId: string) =>
+        Effect.gen(function* () {
+          const name = containerName(machineId)
+          const outcome = yield* docker(['rm', '--force', name], `remove ${name}`)
+          if (outcome.exitCode === 0 || absentAnswer(outcome, name)) return
+          // A removal that failed says nothing about the container: `start` must not run a replacement over it, and
+          // `destroy` must not report the machine gone while its container may still be up.
+          yield* Effect.asVoid(
+            Shell.requireSuccess(
+              outcome,
+              `docker rm --force ${name}`,
+              `Check that \`${dockerPath} info\` reaches the daemon (start Docker or OrbStack) and that \`${dockerPath} inspect ${name}\` finds the container with exactly that name, then retry.`,
+            ),
+          )
+        })
 
       const adapter: ComputeAdapter = {
         info: describeInfo(options, true, null),
