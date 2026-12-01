@@ -40,6 +40,8 @@ export const events = IslandEvents
 export const DiscoverMessage = UiSchema.TaggedEnum({
   LoadedPlugins: { plugins: Schema.Array(PluginSummary) },
   LoadedSteps: { steps: Schema.Array(OnboardingStepStatus) },
+  /** `onboarding.status` refused: the steps' own failure, which leaves the plugin list standing. */
+  StepsFailed: { message: Schema.String },
   /** The page's `catalog.json`, as it read it: decoded here, once, at this boundary. */
   CatalogAnswered: { json: Schema.String },
   /** The page serves no catalog: why, and the one thing to do about it. */
@@ -80,7 +82,7 @@ export class LoadSteps extends Command.Service<LoadSteps>()('discover/LoadSteps'
         client.invoke(onboardingStatus, {}).pipe(
           Effect.match({
             onSuccess: report => DiscoverMessage.LoadedSteps({ steps: report.steps }),
-            onFailure: error => DiscoverMessage.Failed({ message: describeError(error) }),
+            onFailure: error => DiscoverMessage.StepsFailed({ message: describeError(error) }),
           }),
         )
     }),
@@ -152,6 +154,10 @@ const DiscoverModel = Schema.Struct({
   catalogRead: Schema.Boolean,
   /** False until `plugins.list` answered. */
   loaded: Schema.Boolean,
+  /** False until `onboarding.status` answered, so a plugin's page says it is reading instead of claiming no step. */
+  stepsLoaded: Schema.Boolean,
+  /** Why `onboarding.status` refused, in its own words: the steps' failure, never the whole panel's. */
+  stepsError: Schema.String,
   /** What the last write did, in the operation's own words. */
   notice: Schema.NullOr(Schema.Struct({ tone: Schema.Literals(['info', 'error']), message: Schema.String })),
   error: Schema.String,
@@ -203,8 +209,25 @@ const entryView = (h: Html.H<DiscoverMessage>, entry: DiscoverEntry) =>
   // The panel draws this page above its list, on the same document: the shared page's back link points at it.
   render(h, CatalogView.detail(entry, { backHref: '#discover-plugins' }))
 
+/** What the steps read has to say so far: still out, its own refusal, or the answer the plugin's steps come from. */
+interface StepsState {
+  readonly loaded: boolean
+  readonly error: string
+}
+
+/**
+ * The steps' answer, told apart from the two reads around it: still being read, the read's own refusal, or what it
+ * answered (this plugin's steps, or none left). A refusal is the steps read's, not a failure of the whole panel.
+ */
+const stepsView = (h: Html.H<DiscoverMessage>, steps: ReadonlyArray<OnboardingStepStatus>, state: StepsState) => {
+  if (state.error !== '') return h.p.attrs({ id: 'discover-steps', role: 'alert' }).class(settingsNote).children(state.error)
+  if (state.loaded === false) return h.p.attrs({ id: 'discover-steps', role: 'status' }).class(settingsNote).children('Reading setup steps…')
+  if (steps.length === 0) return h.p.attr('id', 'discover-steps').class(settingsNote).children('no setup step left for this plugin')
+  return h.div.attr('id', 'discover-steps').children(render(h, CatalogView.guidedSteps(DiscoverRows.guidedSteps(steps))))
+}
+
 /** The plugin's page: its switch, what its requirements are missing, the catalog's sections and its setup steps. */
-const detailView = (h: Html.H<DiscoverMessage>, row: DiscoverRow, steps: ReadonlyArray<OnboardingStepStatus>) =>
+const detailView = (h: Html.H<DiscoverMessage>, row: DiscoverRow, steps: ReadonlyArray<OnboardingStepStatus>, stepsState: StepsState) =>
   h.section
     .attr('id', 'discover-detail')
     .attr('data-view', 'detail')
@@ -247,9 +270,7 @@ const detailView = (h: Html.H<DiscoverMessage>, row: DiscoverRow, steps: Readonl
                 ),
             ),
       row.entry === undefined ? [] : entryView(h, row.entry),
-      steps.length === 0
-        ? h.p.attr('id', 'discover-steps').class(settingsNote).children('no setup step left for this plugin')
-        : h.div.attr('id', 'discover-steps').children(render(h, CatalogView.guidedSteps(DiscoverRows.guidedSteps(steps)))),
+      stepsView(h, steps, stepsState),
     )
 
 const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, message: DiscoverMessage, events })
@@ -264,12 +285,15 @@ export const DiscoverNoDeps = DiscoverDef.make({
       catalogNote: null,
       catalogRead: false,
       loaded: false,
+      stepsLoaded: false,
+      stepsError: '',
       notice: null,
       error: '',
     }).run(LoadPlugins.make(), LoadSteps.make(), LoadCatalog.make()),
   update: {
     LoadedPlugins: ($, { plugins }) => $.evolve({ plugins, loaded: true, error: '' }),
-    LoadedSteps: ($, { steps }) => $.evolve({ steps }),
+    LoadedSteps: ($, { steps }) => $.evolve({ steps, stepsLoaded: true, stepsError: '' }),
+    StepsFailed: ($, { message }) => $.evolve({ stepsLoaded: true, stepsError: message }),
     CatalogAnswered: ($, { json }) => $.evolve({ ...catalogOf(json), catalogRead: true }),
     CatalogUnreachable: ($, { hint }) => $.evolve({ entries: null, catalogNote: { message: 'no catalog in this build', hint }, catalogRead: true }),
     Selected: ($, { id }) => {
@@ -299,7 +323,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
         model.loaded ? [] : h.p.attr('id', 'discover-loading').class(settingsNote).attr('role', 'status').children('Reading the plugins…'),
         selected === undefined
           ? h.p.attr('id', 'discover-empty').class(settingsNote).children('Choose a plugin to see its catalog page and setup steps.')
-          : detailView(h, selected, DiscoverRows.stepsOf(model.steps, selected.id)),
+          : detailView(h, selected, DiscoverRows.stepsOf(model.steps, selected.id), { loaded: model.stepsLoaded, error: model.stepsError }),
         h.ul
           .attr('id', 'discover-plugins')
           .class(styles.list)

@@ -215,6 +215,51 @@ describe('Discover panel', () => {
     }),
   )
 
+  it.effect('says the setup steps are still being read, then shows the refusal onboarding.status answers with', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app: `node --run docs:build` writes it.' }))
+        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [plugin('goals')] }))
+        .click(rowButton('goals'))
+        // `onboarding.status` has not answered: the detail's steps say they are being read, and claim no absence yet.
+        .expect(Locator.inside(Locator.attr('id', 'discover-detail'), HtmlLocator.role('status')))
+        .toHaveText('Reading setup steps…')
+        .expect(Locator.attr('id', 'discover-steps'))
+        .toHaveText('Reading setup steps…')
+        .expect(Locator.text('no setup step left for this plugin'))
+        .toBeAbsent()
+        // A refusal is the steps read's own: the list it shares the page with still stands.
+        .resolve(LoadSteps, DiscoverMessage.StepsFailed({ message: 'onboarding.status answered no report: run `mao doctor`' }))
+        .expect(Locator.inside(Locator.attr('id', 'discover-detail'), HtmlLocator.role('alert')))
+        .toHaveText('onboarding.status answered no report: run `mao doctor`')
+        .expect(Locator.attr('id', 'discover-steps'))
+        .toHaveText('onboarding.status answered no report: run `mao doctor`')
+        .expect(Locator.text('no setup step left for this plugin'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-plugin', 'goals'))
+        .toExist()
+        // The plugins read answered: a steps refusal is not a plugin-list failure.
+        .expect(Locator.attr('id', 'discover-loading'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'discover-error'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('says a selected plugin has no setup step left only once onboarding.status answered an empty list', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app: `node --run docs:build` writes it.' }))
+        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [plugin('goals')] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .click(rowButton('goals'))
+        .expect(Locator.text('no setup step left for this plugin'))
+        .toExist()
+        .expect(Locator.text('Reading setup steps…'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('the setup steps of the selected plugin come from onboarding.status', () =>
     Effect.gen(function* () {
       const s = yield* scene()
