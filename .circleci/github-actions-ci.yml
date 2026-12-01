@@ -878,6 +878,15 @@ jobs:
             echo "MAOCODE_TEST_NETWORK_SANDBOX=refused" >> "$GITHUB_ENV"
           fi
 
+      # `headless.system.test.ts` checks the zsh completion script with `zsh -n`; Ubuntu runner images ship bash only.
+      - name: Install zsh
+        run: |
+          if ! command -v zsh >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq zsh
+          fi
+          zsh --version
+
       # The web, docs and dock-layout system tests launch Chromium through Playwright, and the composer suite's second
       # engine launches WebKit (`webkit-composer.system.test.ts`); neither browser is on the image.
       - name: Install Playwright Chromium and WebKit
