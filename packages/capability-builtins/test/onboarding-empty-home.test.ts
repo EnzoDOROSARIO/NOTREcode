@@ -42,11 +42,22 @@ const isDone = (step: OnboardingStep, output: Schema.Json) => {
 }
 
 /** An operation's encoded output as JSON: what an onboarding check reads at its path. */
-const invokeJson = (id: string) =>
+const invokeJson = (id: string, input: Schema.Json = {}) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    return Schema.decodeUnknownSync(Schema.Json)(yield* kernel.invokeEncoded(id, {}))
+    return Schema.decodeUnknownSync(Schema.Json)(yield* kernel.invokeEncoded(id, input))
   })
+
+/** Every profile variable pinned under a scratch home: an inherited one would adopt the developer's logins. */
+const scratchEnv = (path: Path.Path, root: string, home: string) => ({
+  MAOCODE_HOME: path.join(root, 'maocode'),
+  HOME: home,
+  CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+  CODEX_HOME: path.join(home, '.codex'),
+  COPILOT_HOME: path.join(home, '.copilot'),
+  VIBE_HOME: path.join(home, '.vibe'),
+  XDG_DATA_HOME: path.join(home, '.local', 'share'),
+})
 
 /** A runtime on `env`, keeping only the entry the step belongs to: the check runs on what this machine really has. */
 const installation = (env: Readonly<Record<string, string>>) =>
@@ -80,21 +91,13 @@ describe('the adopt-logins onboarding step on a home with no CLI login', () => {
           const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-adopt-logins-' })
           const home = path.join(root, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
-          // Every profile variable is pinned under the scratch home: an inherited one would adopt the developer's logins.
-          const env = {
-            MAOCODE_HOME: path.join(root, 'maocode'),
-            HOME: home,
-            CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
-            CODEX_HOME: path.join(home, '.codex'),
-            COPILOT_HOME: path.join(home, '.copilot'),
-            VIBE_HOME: path.join(home, '.vibe'),
-            XDG_DATA_HOME: path.join(home, '.local', 'share'),
-          }
+          const env = scratchEnv(path, root, home)
           const step = adoptLoginsStep()
-          // The hint is shown in both states, so it may never claim a login exists before one is found.
+          // The hint is shown in both states, so it may never claim a login exists before one is found, nor a state
+          // nobody checked: it says what the step does and what to do when nothing is listed.
           assert.notInclude(step.hint, 'were found', 'the hint does not claim a profile was found before anything looked')
-          assert.include(step.hint, 'No CLI login found', 'the hint names the state with no login to adopt')
-          assert.include(step.hint, 'not needed', 'and says the step is not needed on such a machine')
+          assert.notInclude(step.hint, 'not needed', 'the hint never claims the step is not needed')
+          assert.notInclude(step.hint, 'No CLI login found', 'the hint never claims nothing was found before anything looked')
 
           yield* Effect.gen(function* () {
             const empty = yield* invokeJson('accounts.detect')
@@ -115,6 +118,34 @@ describe('the adopt-logins onboarding step on a home with no CLI login', () => {
             assert.deepInclude(adopted, { pending: 0, settled: true })
             assert.strictEqual(valueAt(adopted, 'logins.0.account'), 'claude-default', 'the login has its account')
             assert.isTrue(isDone(step, adopted), 'an adopted login ✓s the step')
+          }).pipe(Effect.provide(installation(env)))
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+    // A boot of the runtime (SQLite, the built-ins) on a scratch home: seconds, not milliseconds.
+    30_000,
+  )
+
+  it.live(
+    'two detected logins, the second adopted: the step is done',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-adopt-logins-second-' })
+          const home = path.join(root, 'home')
+          yield* fs.makeDirectory(home, { recursive: true })
+          const env = scratchEnv(path, root, home)
+          const step = adoptLoginsStep()
+
+          yield* Effect.gen(function* () {
+            // Two CLIs sign in; only the second login is adopted.
+            yield* fs.makeDirectory(path.join(home, '.claude'), { recursive: true })
+            yield* fs.makeDirectory(path.join(home, '.codex'), { recursive: true })
+            yield* invokeJson('accounts.adopt', { kinds: ['codex'] })
+            const detected = yield* invokeJson('accounts.detect')
+            assert.isNull(valueAt(detected, 'logins.0.account'), 'the first detected login has no account')
+            assert.isTrue(isDone(step, detected), 'any adopted login ticks the step')
           }).pipe(Effect.provide(installation(env)))
         }).pipe(Effect.provide(NodeServices.layer)),
       ),

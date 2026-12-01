@@ -113,7 +113,7 @@ describe('accounts.detect and accounts.adopt', () => {
       const home = yield* fakeHome([])
       yield* Effect.gen(function* () {
         const { kernel } = yield* accountsKernel()
-        assert.deepStrictEqual(yield* kernel.invoke(accountsDetect, {}), { logins: [], pending: 0, settled: true })
+        assert.deepStrictEqual(yield* kernel.invoke(accountsDetect, {}), { logins: [], pending: 0, adopted: 0, settled: true })
       }).pipe(withEnv({ HOME: home }), Effect.provide(NodeServices.layer))
     }),
   )
