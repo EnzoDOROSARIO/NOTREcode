@@ -109,6 +109,9 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "keepAwake.status",
   "leftovers.list",
   "leftovers.remove",
+  "mcp.approvals.grant",
+  "mcp.approvals.list",
+  "mcp.approvals.revoke",
   "mcp.servers.add",
   "mcp.servers.config",
   "mcp.servers.list",
@@ -410,6 +413,7 @@ export type Imported = { readonly _tag: "Imported"; readonly by: string; readonl
 export type Matched = { readonly pattern: string; readonly path: string }
 export type JoinedItem = { readonly participant: string; readonly name: string | null; readonly at: number }
 export type Invite = { readonly id: string; readonly thread: string; readonly role: "viewer" | "member"; readonly target: "person" | "anyone"; readonly name: string | null; readonly rights: ReadonlyArray<"read" | "queue" | "steer" | "approve">; readonly createdBy: string; readonly createdAt: number; readonly expiresAt: number; readonly maxUses: number; readonly uses: number; readonly revokedAt: number | null; readonly status: "pending" | "joined" | "revoked" | "expired"; readonly joined: ReadonlyArray<JoinedItem> }
+export type McpApprovalsGrantOutput = { readonly id: string; readonly client: string; readonly operations: string; readonly grantedBy: string; readonly grantedAt: number | "Infinity" | "-Infinity" | "NaN" }
 export type Stdio = { readonly _tag: "Stdio"; readonly command: string; readonly args?: ReadonlyArray<string>; readonly env?: { readonly [key: string]: string }; readonly cwd?: string }
 export type Http = { readonly _tag: "Http"; readonly url: string; readonly headers?: { readonly [key: string]: string } }
 export type Server = { readonly name: string; readonly transport: Stdio | Http; readonly subscribe?: ReadonlyArray<string>; readonly tools?: ReadonlyArray<string> }
@@ -679,6 +683,9 @@ export interface ExposedOperations {
   readonly "keepAwake.status": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly enabled: boolean; readonly inhibited: boolean; readonly inhibitor: "caffeinate" | "systemd-inhibit" | "powershell" | "none"; readonly keepDisplayAwake: boolean; readonly unavailable: string | null; readonly holders: ReadonlyArray<{ readonly key: string; readonly label: string; readonly operation: string; readonly subject: string | null; readonly since: number }> } }
   readonly "leftovers.list": { readonly kind: "query"; readonly input: { readonly kinds?: ReadonlyArray<string>; readonly olderThanDays?: number; readonly project?: string }; readonly output: { readonly items: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly title: string; readonly detail: string; readonly since: number | null; readonly removable: boolean; readonly blocker: string | null; readonly owner: { readonly thread: string | null; readonly by: { readonly id: string; readonly kind: string } | null; readonly test: boolean; readonly pid: number | null; readonly since: number } | null; readonly ownerGone: boolean }>; readonly kinds: ReadonlyArray<{ readonly kind: string; readonly state: "ok" | "unavailable" | "failed"; readonly count: number; readonly message: string | null }> } }
   readonly "leftovers.remove": { readonly kind: "mutation"; readonly input: { readonly ids: ReadonlyArray<string>; readonly confirm: true; readonly olderThanDays?: number; readonly project?: string }; readonly output: { readonly outcomes: ReadonlyArray<{ readonly id: string; readonly removed: boolean; readonly message: string }> } }
+  readonly "mcp.approvals.grant": { readonly kind: "mutation"; readonly input: { readonly client: string; readonly operations: string }; readonly output: McpApprovalsGrantOutput }
+  readonly "mcp.approvals.list": { readonly kind: "query"; readonly input: { readonly client?: string }; readonly output: ReadonlyArray<McpApprovalsGrantOutput> }
+  readonly "mcp.approvals.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly revoked: boolean } }
   readonly "mcp.servers.add": { readonly kind: "mutation"; readonly input: { readonly server: Server; readonly replace?: boolean }; readonly output: McpServersAddOutput }
   readonly "mcp.servers.config": { readonly kind: "query"; readonly input: { readonly name?: string }; readonly output: ReadonlyArray<{ readonly server: Server; readonly redacted: ReadonlyArray<string> }> }
   readonly "mcp.servers.list": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<McpServersAddOutput> }

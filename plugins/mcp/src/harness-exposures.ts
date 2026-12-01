@@ -1621,6 +1621,36 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       empty: mcpNoServers,
     },
   },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.approvals.list',
+    cli: { capabilities: [], path: ['mcp', 'approvals'] },
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'CLIENT', value: '{client}' },
+        { label: 'OPERATIONS', value: '{operations}' },
+        { label: 'GRANTED BY', value: '{grantedBy}' },
+        { label: 'ID', value: '{id}' },
+      ],
+      empty: 'no standing approvals; next: mao mcp approvals grant <client> <operation or prefix.*>',
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.approvals.grant',
+    cli: { capabilities: [], path: ['mcp', 'approvals', 'grant'], positional: ['client', 'operations'] },
+    render: {
+      _tag: 'Text',
+      lines: ['✓ {client} runs {operations} without asking; destructive calls still ask; undo: mao mcp approvals revoke {id}'],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.approvals.revoke',
+    cli: { capabilities: [], path: ['mcp', 'approvals', 'revoke'], positional: ['id'] },
+    render: { _tag: 'Text', lines: ['{revoked|map:true=revoked,*=no such approval} {id}; list: mao mcp approvals'] },
+  },
   { _tag: 'Tool', operation: 'events.publish' },
   {
     _tag: 'Tool',

@@ -320,6 +320,26 @@ export class McpStorageFailure extends Schema.TaggedError<McpStorageFailure>()('
   ),
 }) {}
 
+/**
+ * A standing approval: one MCP client may run the mutations an operation pattern selects without asking each time.
+ * `client` is the caller's participant id (`mcp:<the name the client reports>`), so a row never widens to another caller.
+ */
+export const StandingApproval = Schema.Struct({
+  id: Schema.String,
+  client: Schema.String,
+  operations: Schema.String,
+  grantedBy: Schema.String,
+  grantedAt: Schema.Number,
+})
+export type StandingApproval = typeof StandingApproval.Type
+
+export class McpApprovalInvalid extends Schema.TaggedError<McpApprovalInvalid>()('McpApprovalInvalid', {
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Pass an operation id (threads.create) or a prefix pattern (threads.*); mao ops list shows the ids.')),
+  ),
+}) {}
+
 export class McpToolFailed extends Schema.TaggedError<McpToolFailed>()('McpToolFailed', {
   server: Schema.String,
   tool: Schema.String,
@@ -391,6 +411,48 @@ export const mcpServersRefresh = defineOperation({
   error: ServersError,
 })
 
+export const mcpApprovalsGrant = defineOperation({
+  id: 'mcp.approvals.grant',
+  kind: 'mutation',
+  description:
+    'Let one MCP client run the mutations matching a pattern without asking each time, until revoked. Destructive operations still ask. Only a person may grant it; runs only when the user asked; mcp.approvals.revoke reverses it.',
+  input: Schema.Struct({
+    client: Schema.String.annotate({
+      description:
+        'The name the MCP client reports (`clientInfo.name`), as `mao mcp approvals` prints it: exact, without the `mcp:` prefix of its participant id.',
+    }),
+    operations: Schema.String.annotate({
+      description: 'An operation id (`threads.create`, as `mao ops list` prints it), or a pattern ending in `.*` (`threads.*`).',
+    }),
+  }),
+  output: StandingApproval,
+  error: Schema.Union([McpApprovalInvalid, McpStorageFailure]),
+})
+
+export const mcpApprovalsList = defineOperation({
+  id: 'mcp.approvals.list',
+  kind: 'query',
+  description: 'Standing approvals MCP clients hold: which client, which operations, who granted them and when.',
+  input: Schema.Struct({
+    client: Schema.optionalKey(Schema.String).annotate({
+      description: 'Only the standing approvals this client holds. Default: every client.',
+    }),
+  }),
+  output: Schema.Array(StandingApproval),
+  error: McpStorageFailure,
+})
+
+export const mcpApprovalsRevoke = defineOperation({
+  id: 'mcp.approvals.revoke',
+  kind: 'mutation',
+  description: 'Withdraw a standing approval: that MCP client asks again before those mutations. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Schema.String.annotate({ description: 'The approval id `mao mcp approvals` prints.' }),
+  }),
+  output: Schema.Struct({ id: Schema.String, revoked: Schema.Boolean }),
+  error: McpStorageFailure,
+})
+
 /** Something happened that automations may react to. MCP notifications are one source; any plugin may publish. */
 export const HarnessEvent = Schema.Struct({
   /** Monotonic per process; pass it back as `after` to resume. */
@@ -460,6 +522,9 @@ export const operations = [
   mcpServersRemove,
   mcpServersRefresh,
   mcpServersConfig,
+  mcpApprovalsGrant,
+  mcpApprovalsList,
+  mcpApprovalsRevoke,
   eventsWatch,
   eventsRecent,
   eventsPublish,

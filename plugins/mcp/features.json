@@ -63,6 +63,20 @@
       ]
     },
     {
+      "id": "standing-approvals",
+      "title": "A person lets one client run a pattern unasked",
+      "summary": "A middle ground between asking for every write and turning full access on for everything: a person grants one MCP client an operation id or a `prefix.*` pattern with mcp.approvals.grant, reads the rows with mcp.approvals.list and withdraws one by id with mcp.approvals.revoke, as `mao mcp approvals [grant|revoke]`. The rows live in the plugin's own table, so a grant is listed and revoked by the id it was written under. The caller-writes guard consults the approval of the calling client before it asks, and still asks for a destructive operation — one whose input takes `confirm: true`, or whose exposure says destructive — because a standing approval covers the calls that can be taken back. Only a person may grant: an MCP caller or an agent asking for itself is denied.",
+      "surfaces": ["mcp", "server"],
+      "operations": ["mcp.approvals.grant", "mcp.approvals.list", "mcp.approvals.revoke"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/mcp/test/standing-approval.test.ts",
+          "test": "lets that client skip the ask, never on a destructive call"
+        }
+      ]
+    },
+    {
       "id": "client-servers",
       "title": "An MCP server's tools become operations",
       "summary": "The same plugin is an MCP client: mcp.servers.add registers a stdio command or an HTTP URL (header and env values may be secret:ALIAS references), and each remote tool becomes mcp.<server>.<tool>, so agents and plugins call it like any operation. A server that cannot start is reported with a hint and does not block the others; refresh reconnects and re-lists, remove disconnects with an explicit confirm, and config shows credential-looking values only as secret references.",

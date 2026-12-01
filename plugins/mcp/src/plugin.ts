@@ -1,4 +1,4 @@
-import { type AnyOperation, contribute, type Contribution, contributeEach, Kernel, type Plugin, Verdict } from '@maocode/kernel'
+import { type AnyOperation, contribute, type Contribution, contributeEach, CurrentInvocation, Kernel, type Plugin, Verdict } from '@maocode/kernel'
 import { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import type { Secrets } from '@maocode/runtime-contracts/secrets'
@@ -10,6 +10,7 @@ import { recordApprovalIssuer } from './approval-issuer.ts'
 import { defaultExposures, listTools, ToolCatalog } from './catalog.ts'
 import { harnessExposures } from './harness-exposures.ts'
 import { searchCatalog } from './search.ts'
+import { confirmsInput, makeStandingApprovals, SqlFailure, type StandingApprovals, standingApprovalMigration, validPattern } from './standing-approvals.ts'
 import { ToolSurfaces } from './surface.ts'
 import type { ConnectionPool, Lease } from './client.ts'
 import {
@@ -20,6 +21,10 @@ import {
   mcpServersConfig,
   mcpServersList,
   mcpServersRefresh,
+  mcpApprovalsGrant,
+  mcpApprovalsList,
+  mcpApprovalsRevoke,
+  McpApprovalInvalid,
   mcpServersRemove,
   McpServerConflict,
   McpServerNotFound,
@@ -56,6 +61,9 @@ export interface McpPluginOptions {
   readonly surfaces?: Partial<Record<SurfaceChannel, ToolSurface>>
 }
 
+/** The name the MCP client reports (`clientInfo.name`): its participant id without the `mcp:` prefix. */
+const clientNameOf = (participantId: string) => participantId.replace(/^mcp:/u, '')
+
 const ApprovalModeOutput = Schema.Struct({ mode: Schema.String })
 const decodeMode = Schema.decodeUnknownEffect(ApprovalModeOutput)
 
@@ -71,24 +79,53 @@ const effectiveMode = Effect.gen(function* () {
   return (yield* decodeMode(output)).mode
 }).pipe(Effect.orElseSucceed(() => 'ask'))
 
-/** Asks before every mutation an MCP caller runs, unless the effective approval mode is full access. */
-const callerWritesAsk = contributeEach({
-  // `tools.call` runs another tool, whose own admission asks when that tool changes state.
-  select: operation => operation.kind === 'mutation' && operation.id !== toolsCall.id,
-  build: operation => ({
-    phase: 'admit',
-    name: `caller-writes:${operation.id}`,
-    match: { participant: 'mcp' },
-    guard: () =>
-      Effect.map(effectiveMode, mode =>
-        ApprovalModes.isFullAccess(mode)
-          ? Verdict.allow
-          : Verdict.ask(
-              `${operation.id} changes state and MCP callers ask first (approval mode ${mode}). Approve it, or set full access with \`mao config set approvals.mode full-access\`.`,
-            ),
-      ),
-  }),
-})
+/** Whether the exposure of one operation marks it destructive (`tools.exposed`); read only where an approval covers it. */
+const markedDestructive = (id: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.invoke(toolsExposed, {}).pipe(
+      Effect.map(exposed => exposed.some(entry => entry._tag === 'Tool' && entry.operation === id && entry.destructive === true)),
+      Effect.orElseSucceed(() => false),
+    ),
+  )
+
+/**
+ * Asks before every mutation an MCP caller runs, unless the effective approval mode is full access or a person granted
+ * that one client a standing approval for the operation. A destructive operation always asks: what a person approved
+ * once, they approved for the calls that could be taken back.
+ */
+const callerWritesAsk = (standing: StandingApprovals) =>
+  contributeEach({
+    // `tools.call` runs another tool, whose own admission asks when that tool changes state.
+    select: operation => operation.kind === 'mutation' && operation.id !== toolsCall.id,
+    build: operation => {
+      // Read once, at contribution time: the input schema never changes for a given operation.
+      const confirms = confirmsInput(operation)
+      return {
+        phase: 'admit' as const,
+        name: `caller-writes:${operation.id}`,
+        match: { participant: 'mcp' as const },
+        guard: () =>
+          Effect.gen(function* () {
+            const mode = yield* effectiveMode
+            if (ApprovalModes.isFullAccess(mode)) return Verdict.allow
+            const invocation = yield* CurrentInvocation
+            const name = clientNameOf(invocation.participant.id)
+            const covering = yield* standing
+              .covering({ client: invocation.participant.id, operation: operation.id })
+              .pipe(Effect.orElseSucceed(() => undefined))
+            if (covering === undefined)
+              return Verdict.ask(
+                `${operation.id} changes state and MCP callers ask first (approval mode ${mode}). Approve it, let ${name} run it from now on with \`mao mcp approvals grant ${name} ${operation.id}\`, or set full access with \`mao config set approvals.mode full-access\`.`,
+              )
+            if (confirms || (yield* markedDestructive(operation.id)))
+              return Verdict.ask(
+                `${operation.id} is destructive, so MCP callers always ask, even under standing approval ${covering.id} (${covering.operations}). Approve this call.`,
+              )
+            return Verdict.allow
+          }),
+      }
+    },
+  })
 
 const migrations = [
   {
@@ -98,35 +135,33 @@ const migrations = [
       yield* sql`CREATE TABLE IF NOT EXISTS mcp_servers (name TEXT PRIMARY KEY, config TEXT NOT NULL, updated_at INTEGER NOT NULL)`
     }),
   },
+  standingApprovalMigration,
 ]
 
 const ConfigJson = Schema.fromJsonString(ServerConfig)
 const decodeConfig = Schema.decodeUnknownEffect(ConfigJson)
 const encodeConfig = Schema.encodeEffect(ConfigJson)
 
-const storageFailure = (error: { readonly message: string }) =>
-  new McpStorageFailure({ message: `${error.message}; check the database file and its permissions` })
-
 const makeStore = (sql: SqlClient.SqlClient) => ({
   all: sql<{ readonly config: string }>`SELECT config FROM mcp_servers ORDER BY name`.pipe(
     Effect.flatMap(rows => Effect.forEach(rows, row => decodeConfig(row.config))),
-    Effect.mapError(storageFailure),
+    Effect.mapError(SqlFailure.of),
   ),
   has: (name: string) =>
     sql<{ readonly name: string }>`SELECT name FROM mcp_servers WHERE name = ${name}`.pipe(
       Effect.map(rows => rows.length > 0),
-      Effect.mapError(storageFailure),
+      Effect.mapError(SqlFailure.of),
     ),
   put: (config: ServerConfig) =>
-    Effect.flatMap(Effect.mapError(encodeConfig(config), storageFailure), text =>
+    Effect.flatMap(Effect.mapError(encodeConfig(config), SqlFailure.of), text =>
       sql`INSERT INTO mcp_servers (name, config, updated_at) VALUES (${config.name}, ${text}, ${Date.now()})
-          ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+          ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`.pipe(Effect.asVoid, Effect.mapError(SqlFailure.of)),
     ),
   remove: (name: string) =>
     sql`DELETE FROM mcp_servers WHERE name = ${name}`.pipe(
       Effect.flatMap(() => sql<{ readonly changes: number }>`SELECT changes() AS changes`),
       Effect.map(rows => (rows[0]?.changes ?? 0) > 0),
-      Effect.mapError(storageFailure),
+      Effect.mapError(SqlFailure.of),
     ),
 })
 
@@ -208,6 +243,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       yield* migrate({ plugin: 'mcp', migrations })
       yield* recordApprovalIssuer
       const store = makeStore(sql)
+      const standing = makeStandingApprovals(sql)
       const configs = yield* store.all
       const leased =
         configs.length === 0 ? [] : yield* Effect.flatMap(poolFor, connections => Effect.forEach(configs, connections.lease, { concurrency: 'unbounded' }))
@@ -290,12 +326,47 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               return yield* statuses
             }),
         }),
+        contribute(mcpApprovalsGrant).impl({
+          name: 'store',
+          run: input =>
+            validPattern.test(input.operations)
+              ? Effect.flatMap(CurrentInvocation, invocation =>
+                  Effect.map(
+                    standing.grant({ client: `mcp:${input.client}`, operations: input.operations, by: invocation.participant.id }),
+                    // The row is stored against the participant id; both surfaces name the client the way its grant is written.
+                    row => ({ ...row, client: clientNameOf(row.client) }),
+                  ),
+                )
+              : Effect.fail(new McpApprovalInvalid({ message: `${input.operations} is not an operation id or a prefix.* pattern` })),
+        }),
+        // A person alone widens what an MCP client may run unasked: an MCP caller or an agent asking for itself is denied
+        // outright, which beats the approval it might otherwise elicit.
+        contribute(mcpApprovalsGrant).admit({
+          name: 'person-only',
+          guard: () =>
+            Effect.map(Effect.service(CurrentInvocation), invocation =>
+              invocation.participant.kind === 'human'
+                ? Verdict.allow
+                : Verdict.deny('only a person may grant an MCP client standing approval; ask the user to run mao mcp approvals grant'),
+            ),
+        }),
+        contribute(mcpApprovalsList).impl({
+          name: 'store',
+          run: input =>
+            Effect.map(standing.list(input.client === undefined ? {} : { client: `mcp:${input.client}` }), rows =>
+              rows.map(row => ({ ...row, client: clientNameOf(row.client) })),
+            ),
+        }),
+        contribute(mcpApprovalsRevoke).impl({
+          name: 'store',
+          run: input => Effect.map(standing.revoke(input.id), revoked => ({ id: input.id, revoked })),
+        }),
         contribute(eventsWatch).impl({ name: 'hub', run: events.watch }),
         contribute(eventsRecent).impl({ name: 'hub', run: events.recent }),
         contribute(eventsPublish).impl({ name: 'hub', run: events.publish }),
         ...bindings.map(binding => binding.contribution),
       ]
-      return options.callerWrites === 'guards' ? contributions : [...contributions, callerWritesAsk]
+      return options.callerWrites === 'guards' ? contributions : [...contributions, callerWritesAsk(standing)]
     }),
   }
 }
