@@ -1152,6 +1152,14 @@ const refuseBarePrompt = (text: string) => {
 /** A word that is neither a command nor a -p prompt: say what was probably meant instead of starting a turn. */
 const unknownCommand = (word: string) => refuseBarePrompt(word)
 
+/**
+ * `--detach` is a one-shot flag, so both sites that meet it where it does not apply say the same thing: the root command
+ * when no `-p` is given, and a subcommand that never declared it (`mao chat --detach`, which used to be answered with
+ * "Did you mean --attach" — CLI dogfood 2026-12-01, 4). Only the tail names what that command does instead.
+ */
+const detachRefusal = (tail: string, code: ErrorCode) =>
+  cliErrors.failure('--detach only applies to a one-shot prompt', `Run \`mao -p "<prompt>" --detach\`; ${tail}`, code)
+
 /** `cli.defaultInterface` from the installation's config.json, read without booting; anything unreadable means the REPL. */
 const defaultInterface = Effect.gen(function* () {
   const env = yield* Effect.flatMap(Host, host => host.env)
@@ -1182,12 +1190,7 @@ const rootHandler = (config: {
         'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
         'invalid_value',
       )
-    if (config.detach && !config.print)
-      return yield* cliErrors.failure(
-        '--detach only applies to a one-shot prompt',
-        'Run `mao -p "<prompt>" --detach`; `mao` on its own opens the REPL.',
-        'invalid_value',
-      )
+    if (config.detach && !config.print) return yield* detachRefusal('`mao` on its own opens the REPL.', 'invalid_value')
     if (config.print)
       return yield* run(
         () => import('./commands/headless.ts'),
@@ -1370,6 +1373,10 @@ const fromParseError = (error: CliError.ShowHelp) =>
     const formatter = yield* CliOutput.Formatter
     const [first] = error.errors
     const path = error.commandPath.join(' ')
+    // `--detach` is the root command's one-shot flag: anywhere else it is not a mistyped flag of that command, and the
+    // nearest local flag (`mao chat --attach`) does something else entirely.
+    if (first?._tag === 'UnrecognizedOption' && first.option === '--detach')
+      return yield* detachRefusal(`\`${path}\` runs the turn in this process.`, 'unknown_option')
     const formatted = error.errors.map(each =>
       formatter
         .formatCliError(each)
