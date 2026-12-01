@@ -60,6 +60,7 @@ const services = Layer.mergeAll(
     accounts: [
       { id: 'work', provider: 'anthropic', apiKey: 'secret:ANTHROPIC_API_KEY' },
       { id: 'cheap', provider: 'deepseek', apiKey: 'secret:DEEPSEEK_API_KEY' },
+      { id: 'local', provider: 'ollama', apiKey: 'secret:OLLAMA', baseUrl: 'http://127.0.0.1:11434/v1', models: ['llama3.1:8b'] },
     ],
     fallbacks: [['anthropic/claude-sonnet-4-5', 'deepseek/deepseek-chat']],
   }),
@@ -68,6 +69,8 @@ const app = kernelLayer(plugins).pipe(Layer.provideMerge(services))
 
 // Anywhere with the Kernel: kernel.stream(modelsInvoke, { model: 'anthropic/claude-sonnet-4-5', messages: [{ role: 'user', content: 'hi' }] })
 ```
+
+A provider this package does not ship (Ollama, vLLM, a gateway) lists the `models` its accounts name as `<provider>/<name>` in `models.list`; every account naming that provider adds to the same list, and a known provider ignores `models` and keeps its own catalog.
 
 Tests and agent-loop tests use the scripted provider:
 

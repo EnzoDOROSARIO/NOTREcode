@@ -26,10 +26,14 @@ const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.La
 
 /** One provider plugin per configured account provider, plus the providers whose catalogs show while no account exists. */
 export const modelProviderPlugins = (settings: ModelsSettings, fetchClient: Layer.Layer<HttpClient>): ReadonlyArray<Plugin<never>> => {
-  const custom = new Map<string, { readonly baseUrl: string }>()
+  // A custom server has no catalog to read: each account names the models it serves, unioned per provider in first-seen
+  // order. The first account's `baseUrl` wins, as before.
+  const custom = new Map<string, { readonly baseUrl: string; readonly models: Set<string> }>()
   for (const account of settings.accounts ?? []) {
-    if (knownProviderIds.has(account.provider) || custom.has(account.provider)) continue
-    custom.set(account.provider, { baseUrl: account.baseUrl ?? 'http://127.0.0.1:11434/v1' })
+    if (knownProviderIds.has(account.provider)) continue
+    const target = custom.get(account.provider) ?? { baseUrl: account.baseUrl ?? 'http://127.0.0.1:11434/v1', models: new Set<string>() }
+    custom.set(account.provider, target)
+    for (const model of account.models ?? []) target.models.add(model)
   }
   // Each provider reads `currentSettings` (ModelsConfig) in its own setup to flag a catalog entry `available`, and its
   // `prices` overrides: provide the same value the models plugin gets, or `models list` reports every model unavailable.
@@ -39,7 +43,7 @@ export const modelProviderPlugins = (settings: ModelsSettings, fetchClient: Laye
     deepseekProvider(),
     openRouterProvider(),
     opencodeGoProvider(),
-    ...[...custom].map(([id, account]) => openAiCompatibleProvider({ id, baseUrl: account.baseUrl, catalog: [] })),
+    ...[...custom].map(([id, account]) => openAiCompatibleProvider({ id, baseUrl: account.baseUrl, catalog: [...account.models].map(name => ({ name })) })),
   ].map(provider => withSetupServices<never, HttpClient | ModelsConfig>(provider, Layer.merge(fetchClient, Layer.succeed(ModelsConfig, settings))))
 }
 

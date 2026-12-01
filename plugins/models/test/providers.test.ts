@@ -29,6 +29,30 @@ describe('model providers from settings', () => {
     expect(ids).toContain('models-opencode-go')
   })
 
+  // A custom OpenAI-compatible server (Ollama, vLLM) has no catalog to read: the account names the models it serves, and
+  // every account naming that provider contributes to the same list, in first-seen order.
+  it.effect('lists the models a custom OpenAI-compatible account names', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([
+        usagePlugin,
+        ...modelsPlugins(
+          {
+            accounts: [
+              { id: 'local', provider: 'ollama', apiKey: 'secret:TEST_KEY', models: ['llama3.1:8b'] },
+              { id: 'box', provider: 'ollama', apiKey: 'secret:TEST_KEY', models: ['qwen3:4b', 'llama3.1:8b'] },
+            ],
+          },
+          FetchHttpClient.layer,
+        ),
+      ]).pipe(Effect.provide(memoryUsageStore))
+      const listed = yield* kernel.invoke(modelsList, { provider: 'ollama' })
+      expect(listed.map(model => [model.id, model.available])).toEqual([
+        ['ollama/llama3.1:8b', true],
+        ['ollama/qwen3:4b', true],
+      ])
+    }),
+  )
+
   // The providers read `currentSettings` in their own setup: without ModelsConfig there, every model is unavailable and
   // `mao models list` answers "no account" for an account that a turn then uses (the CLI wires providers through here).
   it.effect('a configured account marks its models available through the plugins this function wires', () =>

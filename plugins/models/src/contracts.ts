@@ -69,6 +69,8 @@ export const Account = Schema.Struct({
   /** A `secret:ALIAS` reference, resolved by the `Secrets` service on use. Never the key itself. */
   apiKey: Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/)),
   baseUrl: Schema.optionalKey(Schema.String),
+  /** Model names a custom OpenAI-compatible server serves (`llama3.1:8b`); `models.list` lists them as `<provider>/<name>`. Ignored for the providers this package ships. */
+  models: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 })
 export type Account = typeof Account.Type
 
