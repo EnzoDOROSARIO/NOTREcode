@@ -18,6 +18,9 @@ export const settledStatuses: ReadonlyArray<IntegrationStatus> = ['landed', 'con
 
 export const isSettled = (status: IntegrationStatus) => settledStatuses.includes(status)
 
+/** Whether a cancel still has something to call off: an entry past `queued` and `running` is a record. */
+export const isCancellable = (status: IntegrationStatus) => !isSettled(status)
+
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** One queued integration: the thread, its target (`project#base`), where it stands and what it produced. */

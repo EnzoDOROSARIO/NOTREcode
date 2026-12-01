@@ -1,5 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { IntegrationStatus, isCancellable } from '../contracts.ts'
 
 /**
  * The Landing queue screen (work order NN1, the TUI half of the Landing queue panel): what `integrations.list` holds,
@@ -16,16 +17,12 @@ import { Schema } from 'effect'
  * points at.
  */
 
-/** The states an entry is in; the row's own mark and wording, and whether a cancel still has something to call off. */
-const Status = Schema.Literals(['queued', 'running', 'landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled'])
-type Status = Schema.Schema.Type<typeof Status>
-
 /** The fields a row and its detail read; `integrations.list` answers the whole entry, and this subset is what shows. */
 const QueueEntry = Schema.Struct({
   id: Schema.String,
   thread: Schema.String,
   target: Schema.String,
-  status: Status,
+  status: IntegrationStatus,
   attempts: Schema.Int,
   enqueuedAt: Schema.Int,
   failedChecks: Schema.Array(Schema.String),
@@ -34,10 +31,7 @@ const QueueEntry = Schema.Struct({
 type QueueEntry = Schema.Schema.Type<typeof QueueEntry>
 
 /** What a row's key reads: the entry it cancels, the thread Enter opens, and the state a refusal names. */
-const RowKey = Schema.Struct({ id: Schema.String, thread: Schema.String, status: Status })
-
-/** Whether a cancel still has something to call off: past these two the entry settled, and the queue moved on. */
-const cancellable = (status: Status): boolean => status === 'queued' || status === 'running'
+const RowKey = Schema.Struct({ id: Schema.String, thread: Schema.String, status: IntegrationStatus })
 
 const threadOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).thread
 
@@ -132,7 +126,7 @@ const cancelledText = (output: Schema.Json) => {
  */
 const cancelInput = (row: ScreenRow): Schema.Json => {
   const key = ScreenSpecs.decode(RowKey, row.data)
-  if (!cancellable(key.status)) throw new Error(`already ${key.status}: mao integrations enqueue ${key.thread}`)
+  if (!isCancellable(key.status)) throw new Error(`already ${key.status}: mao integrations enqueue ${key.thread}`)
   return { id: key.id }
 }
 

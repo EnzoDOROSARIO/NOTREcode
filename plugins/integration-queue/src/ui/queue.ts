@@ -8,7 +8,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema, Stream } from 'effect'
-import { IntegrationEntry, integrationsCancel, integrationsList, integrationsWatch } from '../contracts.ts'
+import { IntegrationEntry, integrationsCancel, integrationsList, integrationsWatch, isCancellable } from '../contracts.ts'
 
 /**
  * The Landing queue panel (work order NN1): until now the integration queue was a set of generated commands with no
@@ -116,9 +116,6 @@ type QueueEntry = typeof IntegrationEntry.Type
 /** Whether the entry parked instead of landing: its note is then a failure, drawn as one. */
 const parked = (entry: QueueEntry): boolean => entry.status === 'conflicted' || entry.status === 'refused' || entry.status === 'failed'
 
-/** Whether a person can still cancel this entry: a settled one is a record, and enqueueing the thread is the way back. */
-const cancellable = (entry: QueueEntry): boolean => entry.status === 'queued' || entry.status === 'running'
-
 /**
  * One entry's state, in the words a person reads. The status is the contract's (`queued`, `running`, `landed` …), and
  * the two derived phrases come from the entry itself: a running entry says how big the batch it is gated with, and a
@@ -204,7 +201,7 @@ const rowView = QueueDef.fragment((h, model: QueueModel, entry: QueueEntry, batc
             .attr('data-queue-reason', String(parked(entry)))
             .class(parked(entry) ? styles.reason : settingsNote)
             .children(entry.note),
-      cancellable(entry)
+      isCancellable(entry.status)
         ? model.confirming === entry.id
           ? h.div
               .attr('data-queue-confirm', entry.id)

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { type IntegrationEntry, IntegrationNotCancellable, integrationsCancel, integrationsList, isSettled } from '@maocode/integration-queue/contracts'
+import { contribute, definePlugin } from '@maocode/kernel'
 import { localConnection } from '@maocode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -26,27 +27,8 @@ interface Call {
   readonly input: Schema.Json
 }
 
-/** One entry as `integrations.list` answers it: the whole entry, of which the row reads a subset. */
-const Entry = Schema.Struct({
-  id: Schema.String,
-  thread: Schema.String,
-  project: Schema.String,
-  base: Schema.String,
-  target: Schema.String,
-  status: Schema.Literals(['queued', 'running', 'landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled']),
-  attempts: Schema.Int,
-  runId: Schema.NullOr(Schema.String),
-  description: Schema.NullOr(Schema.String),
-  requestedBy: Schema.Struct({ id: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) }),
-  enqueuedAt: Schema.Int,
-  startedAt: Schema.NullOr(Schema.Int),
-  settledAt: Schema.NullOr(Schema.Int),
-  checkRunId: Schema.NullOr(Schema.String),
-  conflicts: Schema.Array(Schema.String),
-  failedChecks: Schema.Array(Schema.String),
-  note: Schema.NullOr(Schema.String),
-})
-type Entry = Schema.Schema.Type<typeof Entry>
+/** An entry as `integrations.list` answers it: the plugin's own `IntegrationEntry`, not this test's copy of it. */
+type Entry = IntegrationEntry
 
 /** Fixed, so the frames read the same on any day this suite runs: a row older than a day prints that date. */
 const queuedAt = 1_767_225_600_000
@@ -88,16 +70,10 @@ const waiting: Entry = {
 
 const entries = [landed, waiting]
 
-/** The entry a cancel answered for, settled cancelled: the store answers the id it was given, never a neighbour's. */
-const cancelledOf = (id: string): Entry => ({
-  ...(entries.find(entry => entry.id === id) ?? waiting),
-  status: 'cancelled',
-  settledAt: queuedAt + 3_600_000,
-})
-
 /**
- * The real contracts over the entries a store holds, every call recorded, so the test reads the calls the screen made and
- * a row can settle between the screen's two presses: the store is the queue, not the snapshot the screen loaded.
+ * The plugin's own two contracts over the entries a store holds, every call recorded: what the test asserts is the calls
+ * the screen made, so the fixture answers a cancel the way the plugin does — a settled entry is refused with the state it
+ * settled in — rather than the way the screen's answer would read if the store agreed with the row it loaded.
  */
 const queueFixture = (calls: Ref.Ref<ReadonlyArray<Call>>, store: Ref.Ref<ReadonlyArray<Entry>>) => {
   const record = (operation: string, input: Schema.Json) => Ref.update(calls, all => [...all, { operation, input }])
@@ -112,32 +88,26 @@ const queueFixture = (calls: Ref.Ref<ReadonlyArray<Call>>, store: Ref.Ref<Readon
       }),
       contribute(integrationsCancel).impl({
         name: 'queue-fixture',
-        run: input => Effect.andThen(record('integrations.cancel', input), Effect.succeed(cancelledOf(input.id))),
+        run: input =>
+          Effect.gen(function* () {
+            yield* record('integrations.cancel', input)
+            const held = yield* Ref.get(store)
+            const entry = held.find(entry => entry.id === input.id) ?? waiting
+            if (isSettled(entry.status))
+              return yield* new IntegrationNotCancellable({
+                id: entry.id,
+                status: entry.status,
+                message: `integration ${input.id} is already ${entry.status}`,
+                hint: 'A settled entry is final; enqueue the thread again to try once more.',
+              })
+            const cancelled: Entry = { ...entry, status: 'cancelled', settledAt: queuedAt + 3_600_000 }
+            yield* Ref.update(store, all => all.map(entry => (entry.id === cancelled.id ? cancelled : entry)))
+            return cancelled
+          }),
       }),
     ]),
   })
 }
-
-const integrationsList = defineOperation({
-  id: 'integrations.list',
-  kind: 'query',
-  description: 'Queued and settled integrations in queue order. Read-only.',
-  input: Schema.Struct({
-    thread: Schema.optionalKey(Schema.String),
-    target: Schema.optionalKey(Schema.String),
-    status: Schema.optionalKey(Schema.Array(Schema.String)),
-    limit: Schema.optionalKey(Schema.Int),
-  }),
-  output: Schema.Array(Entry),
-})
-
-const integrationsCancel = defineOperation({
-  id: 'integrations.cancel',
-  kind: 'mutation',
-  description: 'Cancels one queued or running integration. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.String }),
-  output: Entry,
-})
 
 /** The cancels among the calls: the one thing `/queue` writes, so a count of reads never stands in for it. */
 const cancels = (all: ReadonlyArray<Call>) => all.filter(call => call.operation === 'integrations.cancel')
@@ -307,21 +277,22 @@ describe('the landing queue screen’s cancel key', () => {
 
         // The row settles while the confirmation is open: the screen's rows are the list it loaded, and the store has
         // moved on since. The second press asks anyway, and the operation's own guard is the answer a person gets.
-        yield* Ref.set(store, all => all.map(entry => (entry.id === waiting.id ? { ...entry, status: 'landed', settledAt: queuedAt + 1_800_000 } : entry)))
+        yield* Ref.update(store, all => all.map(entry => (entry.id === waiting.id ? { ...entry, status: 'landed', settledAt: queuedAt + 1_800_000 } : entry)))
         yield* term.type('t')
         const refused = yield* frameMatching(
           frames,
-          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('is already landed'),
+          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('integrations.cancel failed'),
           'the store’s refusal of the cancel',
         )
-        assert.include(
-          refused.text,
-          `integration ${waiting.id} is already landed`,
-          'the answer is the operation’s own: the entry settled, so there was nothing to call off',
-        )
+        assert.include(refused.text, 'A settled entry is final', 'the answer is the operation’s own: the entry settled, so there was nothing to call off')
         assert.include(refused.text, 'enqueue the thread again', 'and it names the way back into the line')
         assert.strictEqual(cancels(yield* Ref.get(calls)).length, 1, 'the second press sent exactly one cancel, and the store turned it down')
 
+        // Closing the result returns to the list, and closing that leaves the keys to the composer.
+        yield* term.press('escape')
+        yield* frameMatching(frames, inScreen, 'the list behind the refusal')
+        yield* term.press('escape')
+        yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None', 'the closed screen')
         yield* term.press('ctrl+q')
         yield* Fiber.join(tui)
       }),
