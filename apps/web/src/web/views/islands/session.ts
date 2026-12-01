@@ -128,6 +128,8 @@ const SessionModel = Schema.Struct({
   expiresAt: Schema.Int,
   /** The idle window this session lives under, read back from its own row; `null` when this server configured none. */
   idle: Schema.NullOr(SessionIdle),
+  /** True until `LoadSession` answers: an empty expiry then means "not read yet", not "not known here". */
+  reading: Schema.Boolean,
   busy: Schema.Boolean,
   notice: Schema.String,
   error: Schema.String,
@@ -158,10 +160,10 @@ const lastActivity = (idle: SessionIdle): string =>
     : `Last activity from this browser: ${moment(idle.lastSeenAt)} UTC.`
 
 export const SessionNoDeps = SessionDef.make({
-  init: $ => $.set({ id: '', who: '', expiresAt: 0, idle: null, busy: false, notice: '', error: '' }).run(LoadSession.make({})),
+  init: $ => $.set({ id: '', who: '', expiresAt: 0, idle: null, reading: true, busy: false, notice: '', error: '' }).run(LoadSession.make({})),
   update: {
     // A page signed in before it kept a session id has no row to read a window from, so the date is the only ending.
-    Loaded: ($, { id, who, expiresAt, idle }) => $.evolve({ id, who, expiresAt, idle: idle ?? null }),
+    Loaded: ($, { id, who, expiresAt, idle }) => $.evolve({ id, who, expiresAt, idle: idle ?? null, reading: false }),
     ClickedExtend: ($, { days }) => $.evolve({ busy: true, notice: '', error: '' }).run(ExtendSession.make({ id: $.model.id, days })),
     Extended: ($, { expiresAt }) => $.evolve({ busy: false, expiresAt, notice: `This browser now signs out at ${moment(expiresAt)} UTC.` }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
@@ -174,26 +176,28 @@ export const SessionNoDeps = SessionDef.make({
       .children(
         model.error === '' ? h.p.attr('id', 'session-error') : h.p.attr('id', 'session-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'session-notice').attr('role', 'status').class(settingsNote).children(model.notice),
-        model.expiresAt === 0
-          ? h.p
-              .attr('id', 'session-unknown')
-              .class(settingsNote)
-              .children(`This browser’s session expiry is not known here, so it cannot be extended from this page. ${staleSignInHint}`)
-          : h.div.children(
-              h.p
-                .attr('id', 'session-expiry')
-                .attr('data-session-expires', String(model.expiresAt))
-                .attr('data-session-idle-hours', model.idle === null ? 'none' : String(model.idle.hours))
-                .class(styles.expiry)
-                .children(`Signed in as ${model.who}. ${ending(model)}`),
-              model.idle === null ? [] : h.p.attr('id', 'session-last-activity').class(styles.lastActivity).children(lastActivity(model.idle)),
-              h.div.class(styles.actions).children(extendButton(h, model, 1), extendButton(h, model, 7)),
-            ),
+        model.reading
+          ? h.p.attr('id', 'session-reading').attr('role', 'status').class(settingsNote).children('Reading this browser’s session…')
+          : model.expiresAt === 0
+            ? h.p
+                .attr('id', 'session-unknown')
+                .class(settingsNote)
+                .children(`This browser’s session expiry is not known here, so it cannot be extended from this page. ${staleSignInHint}`)
+            : h.div.children(
+                h.p
+                  .attr('id', 'session-expiry')
+                  .attr('data-session-expires', String(model.expiresAt))
+                  .attr('data-session-idle-hours', model.idle === null ? 'none' : String(model.idle.hours))
+                  .class(styles.expiry)
+                  .children(`Signed in as ${model.who}. ${ending(model)}`),
+                model.idle === null ? [] : h.p.attr('id', 'session-last-activity').class(styles.lastActivity).children(lastActivity(model.idle)),
+                h.div.class(styles.actions).children(extendButton(h, model, 1), extendButton(h, model, 7)),
+              ),
         h.p
           .attr('id', 'session-note')
           .class(settingsNote)
           .children(
-            'Extending keeps this browser signed in from now on. Past `plugins.builtin.web-app.config.sessionMaxDays` — 30 days unless this server set it — the extension waits for a person on the server to approve it, and a session that already ended cannot be extended.',
+            'Extending keeps this browser signed in from now on. Past the longest session this server allows (`plugins.builtin.web-app.config.sessionMaxDays`), the extension waits for a person on the server to approve it, and a session that already ended cannot be extended.',
           ),
       ),
 })
