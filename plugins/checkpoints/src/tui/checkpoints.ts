@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 
 const Checkpoint = Schema.Struct({
   id: Schema.String,
@@ -103,7 +103,7 @@ const rewindText = (output: Schema.Json): string => {
 }
 
 /** One thread's rewind points: what changed since one with `d`, and back to it with `r` twice. */
-export const checkpointsScreen: ScreenSpec = {
+const checkpointsScreen: ScreenSpec = {
   id: 'checkpoints',
   title: 'Checkpoints',
   slash: 'checkpoints',
@@ -131,3 +131,5 @@ export const checkpointsScreen: ScreenSpec = {
     },
   ],
 }
+
+export default checkpointsScreen

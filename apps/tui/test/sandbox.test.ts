@@ -91,7 +91,7 @@ describe('the TUI scene picker', () => {
   it('draws one header per screen, the selected scene marked, and the keys', () => {
     const frame = picker({ selected: 3 })
     const drawn = lines(frame)
-    assert.strictEqual(drawn[0], 'maocode TUI scenes · 8 screens · 5 scenes')
+    assert.strictEqual(drawn[0], 'maocode TUI scenes · 7 screens · 5 scenes')
     assert.include(frame, '  Health  /health')
     assert.include(frame, '    › health-populated  populated  Background failures, one of them recovered')
     assert.include(frame, '    (no scenes declared)')
@@ -152,7 +152,7 @@ describe('the terminal scene browser', () => {
 
         // The first frame is the whole list: every screen, with the Health scenes under it and the first one selected.
         const first = yield* nextPicker(pickers)
-        assert.include(first, 'maocode TUI scenes · 6 screens · ')
+        assert.include(first, 'maocode TUI scenes · 5 screens · ')
         assert.include(first, '› health-empty', 'the first scene starts selected')
 
         // Three rows down: health-empty, loading, error, then populated. The arrows move scene rows, never screens.
@@ -182,7 +182,7 @@ describe('the terminal scene browser', () => {
         // Esc closes the screen; the picker takes the terminal back and draws the same list, still on that scene.
         yield* Queue.offerAll(chunks, ['\u001b'])
         const back = yield* nextPicker(pickers)
-        assert.include(back, 'maocode TUI scenes · 6 screens · ')
+        assert.include(back, 'maocode TUI scenes · 5 screens · ')
         assert.include(back, '› health-populated', 'the picker kept the selection across the preview')
 
         yield* Queue.offerAll(chunks, ['q'])

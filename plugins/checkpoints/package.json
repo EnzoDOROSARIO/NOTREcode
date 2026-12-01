@@ -9,6 +9,7 @@
     "./cli/checkpoints": "./src/cli/checkpoints.ts",
     "./contracts": "./src/contracts.ts",
     "./rewind-lines": "./src/rewind-lines.ts",
+    "./tui/checkpoints": "./src/tui/checkpoints.ts",
     "./ui/checkpoints": "./src/ui/checkpoints.ts"
   },
   "dependencies": {
@@ -52,6 +53,19 @@
           "checkpoints"
         ],
         "json": "RewindResult {checkpointId, files, conversation}"
+      }
+    ],
+    "tui": [
+      {
+        "screen": "checkpoints",
+        "title": "Checkpoints",
+        "slash": "checkpoints",
+        "module": "./tui/checkpoints",
+        "operations": [
+          "checkpoints.list",
+          "checkpoints.diff",
+          "checkpoints.rewind"
+        ]
       }
     ]
   }

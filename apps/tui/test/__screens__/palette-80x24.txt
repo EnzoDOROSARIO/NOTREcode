@@ -14,8 +14,8 @@
 │ │   Keys                  f1                                               │ │
 │ │   Quit                  ctrl+q                                           │ │
 │ │   Open Health           /health · health.list                            │ │
-│ │   Open Checkpoints      /checkpoints · checkpoints.list                  │ │
 │ │   Open Processes        /processes · processes.list                      │ │
+│ │   Open Usage            /usage · usage.report                            │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

@@ -12,10 +12,10 @@
 │ │   Keys                        f1                                         │ │
 │ │   Quit                        ctrl+q                                     │ │
 │ │   Open Health                 /health · health.list                      │ │
-│ │   Open Checkpoints            /checkpoints · checkpoints.list            │ │
 │ │   Open Processes              /processes · processes.list                │ │
 │ │   Open Usage                  /usage · usage.report                      │ │
 │ │   Open Plugins                /plugins · plugins.list                    │ │
+│ │   Open Portals                /portals · portals.list                    │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐
