@@ -166,6 +166,12 @@ export const makePipeline = (options: {
     })
 
   /**
+   * What one action of a fire fails with: a step's own failures (`actStep` declares them, so none is erased to
+   * `unknown`), or the sentence the `Steps` branch stops on — that sentence is the fire's reason verbatim.
+   */
+  type StepFailure = Effect.Error<ReturnType<typeof actStep>> | string
+
+  /**
    * One action of a fire. `Steps` runs its steps in order within that fire: each step sees the earlier outputs as
    * `{{steps.<n>.<field>}}` (0-based), and a failing step names itself and what already ran. Each step's outcome is
    * journaled per firing, so the retry of a failed firing skips the steps that succeeded and resumes at the first
@@ -177,7 +183,7 @@ export const makePipeline = (options: {
     context: Json,
     produced: (subject: string) => Effect.Effect<void>,
     journal: StepJournal,
-  ): Effect.Effect<StepOutcome, unknown, Kernel> =>
+  ): Effect.Effect<StepOutcome, StepFailure, Kernel> =>
     action._tag !== 'Steps'
       ? Effect.map(actStep(trigger, action, context, produced), result => ({ result, skipped: [] }))
       : Effect.gen(function* () {

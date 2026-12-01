@@ -5,6 +5,7 @@ import { runWorker } from '@maocode/fleet'
 import { Host } from '@maocode/host'
 import { definePlugin } from '@maocode/kernel'
 import { Config, Effect, Exit, FileSystem, Path, Redacted, Scope, Stream } from 'effect'
+import type { PlatformError } from 'effect/PlatformError'
 import type { Digest } from 'effect/crypto'
 import type { Socket } from 'effect/socket'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
@@ -49,7 +50,7 @@ const makeLocal = Effect.fn('compute-local setup')(function* (
     readonly spec: ComputeSpec
     readonly url: string
     readonly token: Redacted.Redacted<string>
-  }) => Effect.Effect<void, unknown, Scope.Scope>,
+  }) => Effect.Effect<void, PlatformError, Scope.Scope>,
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

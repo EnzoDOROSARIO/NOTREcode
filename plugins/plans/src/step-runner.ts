@@ -1,5 +1,5 @@
 import { agentRun } from '@maocode/agent-loop/contracts'
-import { type KernelShape, Kernel } from '@maocode/kernel'
+import { type InvokeError, type KernelShape, Kernel, type OperationDef, type WireError } from '@maocode/kernel'
 import { runsSignal, runsStart } from '@maocode/runs'
 import { activity, awaitEvent, StepRecords } from '@maocode/runs/authoring'
 import { messagesList, messagesSend } from '@maocode/threads/contracts'
@@ -330,11 +330,27 @@ const runActions = (input: {
     return { ran, error: null }
   })
 
+/** The failure an operation declares, before the kernel adds its own `InvokeError` to the call. */
+type OperationFailure<O> = O extends OperationDef<infer _Input, infer _Output, infer Failure, infer _Kind> ? Failure : never
+
+/**
+ * What one declared action or rollback step can fail with: the refusals the operations it calls declare, plus the
+ * kernel's. Naming them keeps a plan step's error honest; the caller describes it into the step's `error`.
+ */
+type ActionFailure =
+  | InvokeError
+  | WireError
+  | OperationFailure<typeof runsSignal>
+  | OperationFailure<typeof runsStart>
+  | OperationFailure<typeof messagesSend>
+  | OperationFailure<typeof agentRun>
+
+/** One declared action or rollback step. */
 const runAction = (input: {
   readonly plan: PlanRunInput
   readonly action: TriggerAction
   readonly context: typeof Schema.Json.Type
-}): Effect.Effect<void, unknown, Kernel> =>
+}): Effect.Effect<void, ActionFailure, Kernel> =>
   Effect.gen(function* () {
     const kernel: KernelShape = yield* Kernel
     const action = input.action

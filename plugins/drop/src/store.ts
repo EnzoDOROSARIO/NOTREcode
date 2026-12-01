@@ -1,6 +1,6 @@
 import { type Migration, migrate } from '@maocode/storage'
 import { Effect, Option, Schema } from 'effect'
-import { SqlClient } from 'effect/sql'
+import { SqlClient, type SqlError } from 'effect/sql'
 import {
   type Drop,
   DropEventKind,
@@ -141,22 +141,6 @@ const decodeExpired = Schema.decodeUnknownOption(
   Schema.Array(Schema.Struct({ id: Schema.String, artifact: Schema.NullOr(Schema.String), recipient: Schema.String, target_kind: TargetKind })),
 )
 
-const MessageField = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }))
-const DropFailureTag = Schema.decodeUnknownOption(
-  Schema.Struct({ _tag: Schema.Literal('DropFailure'), message: Schema.String, reason: Schema.String, hint: Schema.String }),
-)
-
-const messageOf = (error: unknown): string => {
-  const decoded = MessageField(error)
-  return Option.isSome(decoded) ? decoded.value.message : 'an error without a message'
-}
-
-const asDropFailure = (error: unknown): DropFailure | undefined => {
-  const decoded = DropFailureTag(error)
-  // SAFETY: the decoded fields are exactly DropFailure's declared struct, so the class instance is the same contract.
-  return Option.isSome(decoded) ? (error as DropFailure) : undefined
-}
-
 const storage = (message: string) =>
   new DropFailureClass({
     reason: 'storage',
@@ -227,14 +211,11 @@ export const makeDropStore = Effect.fn('drop store open')(function* (sql: SqlCli
       Effect.mapError(error => storage(error.message)),
     ),
   )
-  const run = <A>(effect: Effect.Effect<A, unknown>): Effect.Effect<A, DropFailure> =>
+  const run = <A>(effect: Effect.Effect<A, SqlError.SqlError | DropFailure>): Effect.Effect<A, DropFailure> =>
     Effect.flatMap(ready, () =>
-      effect.pipe(
-        Effect.mapError(error => {
-          const known = asDropFailure(error)
-          return known ?? storage(messageOf(error))
-        }),
-      ),
+      // The only two failures that reach here are the SQL layer's and this store's own: a drop failure keeps its reason
+      // and hint, a SQL failure becomes `storage` with the recovery hint a locked or unwritable database needs.
+      effect.pipe(Effect.mapError(error => (Schema.is(DropFailureClass)(error) ? error : storage(error.message)))),
     )
 
   const firstOf = (rows: ReadonlyArray<RawDrop>): Effect.Effect<StoredDrop | undefined, DropFailure> =>

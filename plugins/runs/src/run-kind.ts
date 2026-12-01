@@ -2,7 +2,7 @@ import { contribute, type Contribution, type Kernel } from '@maocode/kernel'
 import { Duration, Effect, Schema } from 'effect'
 import { type JournaledStep, RunBodyFailed, RunKindInfo, runsBody, runsForkInput, runsKinds } from './contracts.ts'
 import { describe, isRunControl } from './run-control.ts'
-import { CurrentRunScope, RunScope } from './run-scope.ts'
+import { CurrentRunScope, type NamedFailure, RunScope } from './run-scope.ts'
 
 interface KindInfoFields {
   kind: string
@@ -65,7 +65,7 @@ export const runKind = <I, O, E>(definition: {
     readonly threadId: string | null
     readonly kept: ReadonlyArray<JournaledStep>
     readonly journal: ReadonlyArray<JournaledStep>
-  }) => Effect.Effect<{ readonly input: I; readonly threadId: string | null }, unknown, Kernel>
+  }) => Effect.Effect<{ readonly input: I; readonly threadId: string | null }, NamedFailure, Kernel>
 }): ReadonlyArray<Contribution> => {
   const decodeInput = Schema.decodeUnknownEffect(Schema.toCodecJson(definition.input))
   const encodeOutput = Schema.encodeUnknownEffect(Schema.toCodecJson(definition.output))

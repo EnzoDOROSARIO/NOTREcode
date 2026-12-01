@@ -5,6 +5,13 @@ import { ActivityTimedOut, type ChildRunFailed, type JournalError, RunSuspended,
 import { describe, isRunControl, type RunControl } from './run-control.ts'
 import type { RunState } from './run-schemas.ts'
 
+/**
+ * An error a run's seam can carry across the journal. Only its tag survives a settlement or a saga step (`describe`
+ * writes `Tag: message [— hint]`), so a seam typed as any error would let a bare string or a shapeless object become a
+ * run's failure reason with nothing in it to branch on.
+ */
+export type NamedFailure = { readonly _tag: string }
+
 /** Where a child run stands when the parent looks: settled (with its output or reason) or still going. */
 export interface ChildStatus {
   readonly state: RunState
@@ -42,7 +49,7 @@ export interface RunScopeShape {
   readonly failed: (name: string, idempotencyKey: string, error: string, attempt: number) => Effect.Effect<void, JournalError>
   readonly commit: (name: string, idempotencyKey: string, result: string, compensable: boolean) => Effect.Effect<void, JournalError | StaleEpoch>
   /** Compensate mode only: remembers the undo of a committed activity; the engine runs them newest first after the replay. */
-  readonly registerCompensation: (name: string, compensation: Effect.Effect<void, unknown>) => Effect.Effect<void>
+  readonly registerCompensation: (name: string, compensation: Effect.Effect<void, NamedFailure>) => Effect.Effect<void>
   /** The `runs.skip` value waiting for this activity, if any. */
   readonly pendingSkip: (name: string) => Effect.Effect<Option.Option<{ readonly signalId: string; readonly value: typeof Schema.Json.Type }>, JournalError>
   /** Commits a skip value as the activity's result (`skipped`), or consumes a rejected one so the run fails once. */
@@ -81,7 +88,7 @@ export interface RunScopeShape {
   /** Parks this run until the child settles; returns at once when it already has. */
   readonly awaitChild: (childRunId: string) => Effect.Effect<void, RunControl>
   /** A completed child's saga, run as part of the parent's compensation. */
-  readonly compensateChild: (childRunId: string) => Effect.Effect<void, unknown>
+  readonly compensateChild: (childRunId: string) => Effect.Effect<void, NamedFailure>
 }
 
 export class RunScope extends Context.Service<RunScope, RunScopeShape>()('maocode/runs/RunScope') {}
@@ -111,13 +118,13 @@ export interface ActivityOptions<A, E = never, RC = never> {
    * `compensateOn`) or `runs.compensate` runs the compensations of committed activities, newest first, each once.
    * It receives `<idempotencyKey>/compensate` so the undo can reconcile too.
    */
-  readonly compensate?: (result: A, context: { readonly idempotencyKey: string }) => Effect.Effect<unknown, unknown, RC>
+  readonly compensate?: (result: A, context: { readonly idempotencyKey: string }) => Effect.Effect<unknown, NamedFailure, RC>
   /**
    * `runs.replay` only: recomputes from the committed result what this step depended on (its prompt, tool definitions,
    * model), in the shape the effect stored with `recordStep(name, …)`; only the keys it returns are compared. It must
    * only read. Never runs in a forward drive, so it costs nothing there.
    */
-  readonly replayCheck?: (committed: A) => Effect.Effect<typeof Schema.Json.Type, unknown, RC>
+  readonly replayCheck?: (committed: A) => Effect.Effect<typeof Schema.Json.Type, NamedFailure, RC>
 }
 
 /** The effect, or a function of the idempotency key for effects that need it (tool calls, payments, appends). */

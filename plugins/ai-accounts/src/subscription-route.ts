@@ -49,10 +49,12 @@ const answersNoStatus = (kind: AccountKind) => kind !== 'api' && drivers[kind].s
  * setup can turn the runtimes on first. A login never checked (just adopted) is checked once through its CLI's own status
  * command, unless that kind has no status command to run.
  */
-export const subscriptionRoute = (options: {
+export const subscriptionRoute = <ListFailure extends { readonly _tag: string }, StatusFailure extends { readonly _tag: string }>(options: {
   readonly agents: Readonly<Record<string, Exclude<AccountKind, 'api'>>>
-  readonly list: Effect.Effect<ReadonlyArray<AccountView>, unknown>
-  readonly status: (account: string) => Effect.Effect<{ readonly state: AuthState }, unknown, Kernel>
+  /** The account list's failure: read best effort, so a failure answers `[]` and the recommendation says nothing about it. */
+  readonly list: Effect.Effect<ReadonlyArray<AccountView>, ListFailure>
+  /** One account's status probe: a failure is "could not ask", never "signed out". */
+  readonly status: (account: string) => Effect.Effect<{ readonly state: AuthState }, StatusFailure, Kernel>
 }) =>
   whenLoaded(
     contribute(modelsRecommend).finalize({

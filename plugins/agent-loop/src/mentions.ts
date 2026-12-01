@@ -1,6 +1,6 @@
-import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
-import { type Message, messagesList, threadsGet } from '@maocode/threads/contracts'
-import { fsRead, workspaceRoot } from '@maocode/tools-core/contracts'
+import { CurrentInvocation, type InvokeError, Kernel, type WireError, withInvocation } from '@maocode/kernel'
+import { type Message, messagesList, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@maocode/threads/contracts'
+import { type FsFailure, fsRead, workspaceRoot } from '@maocode/tools-core/contracts'
 import { Effect, Predicate } from 'effect'
 import { agentsList } from './contracts.ts'
 import { type Mention, Mentions } from '@maocode/runtime-contracts/mention-tokens'
@@ -73,9 +73,15 @@ const agentBlock = (target: string) =>
     return `${token} "${agent.description}"${model} — not a participant of this thread. To hand it work, call agent.delegate with agent: "${agent.id}".`
   })
 
+/**
+ * Every failure a mention reader can raise: the file tools' own, the thread's, the agent list's, and the kernel's.
+ * Naming them keeps the resolution's error honest instead of erasing it to `unknown`.
+ */
+type MentionFailure = FsFailure | ThreadNotFound | ThreadsStorageFailure | WireError | InvokeError
+
 /** A block, or one line saying why it could not be resolved: a mention never fails the turn that holds it. */
 const blockOf = (mention: Mention): Effect.Effect<string, never, Kernel> => {
-  const block: Effect.Effect<string, unknown, Kernel> =
+  const block: Effect.Effect<string, MentionFailure, Kernel> =
     mention.kind === 'file' ? fileBlock(mention.target) : mention.kind === 'thread' ? threadBlock(mention.target) : agentBlock(mention.target)
   return block.pipe(Effect.catch(error => Effect.succeed(`${Mentions.token(mention)} — could not be resolved. ${failureText(error)}`)))
 }
