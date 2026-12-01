@@ -27,7 +27,14 @@ const headerOf = (reason: AiError.AiErrorReason, name: string): string | undefin
   return raw === undefined ? undefined : typeof raw === 'string' ? raw : Redacted.value(raw)
 }
 
-const millisOf = (duration: Duration.Duration): number => Math.max(0, Math.round(Duration.toMillis(duration)))
+/** A delay a caller can wait, or `undefined`: an infinite or `NaN` one is a broken header, not a wait. */
+const millisOf = (duration: Duration.Duration): number | undefined => {
+  const millis = Math.round(Duration.toMillis(duration))
+  return Number.isFinite(millis) ? Math.max(0, millis) : undefined
+}
+
+/** A provider-side failure: the gateway or the provider itself, not the request. */
+const isServerStatus = (status: number | undefined): status is number => status !== undefined && status >= 500 && status <= 599
 
 /**
  * A Schema error's message is a type expression (`Expected { readonly "~effect/ai/Response/Part"?: …}`), not a
@@ -41,18 +48,17 @@ const causeInWords = (text: string): string | undefined => {
 }
 
 /**
- * What the provider asked to wait. A `RateLimitError` already carries the parsed delay; a 503/529 keeps the raw header
- * on its HTTP context, so it is parsed here against the failure instant.
+ * What the provider asked to wait. A `RateLimitError` already carries the parsed delay; every server failure (a 5xx,
+ * including the 502 an HTML gateway page arrives as) keeps the raw header on its HTTP context, so it is parsed here
+ * against the failure instant. A malformed or non-finite value is treated as absent, as the provider SDKs do.
  */
 const retryAfterOf = (reason: AiError.AiErrorReason, target: Target): number | undefined => {
   if (reason._tag === 'RateLimitError') return reason.retryAfter === undefined ? undefined : millisOf(reason.retryAfter)
   if (reason._tag !== 'InternalProviderError') return undefined
-  const status = statusOf(reason)
-  if (status !== 503 && status !== 529) return undefined
+  if (!isServerStatus(statusOf(reason))) return undefined
   const raw = headerOf(reason, 'retry-after')
   if (raw === undefined) return undefined
   const parsed = Headers.parseRetryAfter(raw)
-  // An unparseable Retry-After is treated as absent, as the provider SDKs do.
   return Result.isSuccess(parsed) ? millisOf(Headers.retryAfterDelay(parsed.success, target.now)) : undefined
 }
 
@@ -69,7 +75,14 @@ const classify = (reason: AiError.AiErrorReason, target: Target): Classified => 
       return { kind: 'rate-limited', message: `${target.provider} rate-limited the request`, hint: `Retry later or ${fallbackHint}.` }
     case 'InternalProviderError': {
       const status = statusOf(reason)
-      const overloaded = status === 529 || status === 503 || /overload/i.test(reason.description)
+      // A 5xx body is not ours to repeat: a gateway answers with an HTML page, a proxy with its own markup. Say what the
+      // status means and stop there. Any other status here is the provider's own error object, which a person can read.
+      if (isServerStatus(status)) {
+        return status === 503 || status === 529
+          ? { kind: 'overloaded', message: `${target.provider} is overloaded (${status})`, hint: `Retry or ${fallbackHint}.` }
+          : { kind: 'server', message: `${target.provider} failed (${status}: temporary server failure)`, hint: `Retry or ${fallbackHint}.` }
+      }
+      const overloaded = /overload/i.test(reason.description)
       return {
         kind: overloaded ? 'overloaded' : 'server',
         message: `${target.provider} failed (${status ?? 'no status'}: ${reason.description})`,
