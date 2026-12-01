@@ -92,20 +92,33 @@ const CachedRemoteThread = Schema.Struct({
   run: Schema.NullOr(CachedThreadRun),
   /** The team whose feed listed the row; `null` when it came from `threads.get` instead. */
   team: Schema.NullOr(Schema.String),
+  /**
+   * The installation a signed host record names for the resource, when this installation holds one: a did, never a url
+   * and never a credential. Only a probe target carries it, because only a target is something to dial.
+   */
+  host: Schema.optionalKey(Did).annotate({ description: 'The installation the resource’s newest owner-signed host record names. Probe targets only.' }),
 })
 
 /**
  * The threads this installation already knows, read from its own cache: what a caller can name while the owner is
  * unreachable, since a cached title is enough to open or cite a thread. It never refreshes — asking an owner is
  * `threads.list`'s job — and it carries titles only, never messages.
+ *
+ * `probeTargets` answers a different question from the same tables: what a check may dial, enumerated from the grants
+ * this installation accepted rather than from what a cache happens to hold, so a thread shared here and never listed is
+ * still a target. It asks no peer either, and a feed row nobody granted stays out.
  */
 export const remoteThreadsCached = defineOperation({
   id: 'federation.remoteThreads.cached',
   kind: 'query',
   description:
-    "The threads other installations shared with the calling participant and the rows a team feed already listed, read from this installation's own cache: resource id, title, owner, when the owner last answered, the run a teammate reported and the team whose feed listed it. Never asks an owner, so it answers the same with the peer unreachable, and it holds titles only, never messages.",
+    "The threads other installations shared with the calling participant and the rows a team feed already listed, read from this installation's own cache: resource id, title, owner, when the owner last answered, the run a teammate reported and the team whose feed listed it. Never asks an owner, so it answers the same with the peer unreachable, and it holds titles only, never messages. With `probeTargets` it answers instead the threads the calling participant holds an unexpired, unrevoked grant on — one row per thread, the ones no cache names included — which is what a check may dial; a feed row nobody granted is never one of them.",
   input: Schema.Struct({
     team: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Only the rows one team’s feed listed; every cached row when omitted.' }),
+    probeTargets: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'Answer the threads this participant holds a live grant on instead of the cache, one row per thread, titled by a cached title or by the resource id. The team filter does not apply.',
+    }),
   }),
   output: Schema.Array(CachedRemoteThread),
   error: FederationStorageFailure,

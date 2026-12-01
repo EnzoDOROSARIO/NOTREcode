@@ -606,6 +606,59 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           }),
         )
 
+      /**
+       * The threads this installation may ask an owner about, enumerated from the grants it accepted rather than from its
+       * cache: a thread shared here and never listed is exactly the target a check must not miss, while a feed row nobody
+       * granted is not a target at all. The checks are the ones the signed read makes (`peers.thread.read` rides the
+       * `messages.list` grant, and a revocation this installation holds still forbids it); the owner enforces them again
+       * when the check dials it. A matching cached row only lends the target its title, run, team and fetch time, so the
+       * answer stays local and an uncached target is named by its resource id.
+       */
+      const probeTargetsOf = (options: {
+        readonly grantee: string
+        readonly at: number
+      }): Effect.Effect<ReadonlyArray<(typeof remoteThreadsCached.output.Type)[number]>, FederationStorageFailure> =>
+        Effect.gen(function* () {
+          // One row per resource: two grants can name the same thread, and a target is dialled once. `parse` is thread
+          // only, so an agent or worker grant never becomes a target to dial.
+          const granted = new Map(
+            (yield* store.heldCapabilities())
+              .filter(capacity => capacity.capability.grantee === options.grantee && ResourceIds.parse(capacity.capability.resource) !== undefined)
+              .map(capacity => [capacity.capability.resource, capacity] as const),
+          )
+          const cached = new Map((yield* store.remoteThreads(options.grantee)).map(row => [row.resource, row] as const))
+          return yield* Effect.forEach([...granted], ([resource, signed]) =>
+            Effect.gen(function* () {
+              const parsed = ResourceIds.parse(resource)
+              if (parsed === undefined) return Option.none<(typeof remoteThreadsCached.output.Type)[number]>()
+              const denial = yield* Records.capabilityDenial({
+                identities,
+                signed,
+                resource,
+                grantee: options.grantee,
+                operation: 'messages.list',
+                now: options.at,
+              })
+              if (denial !== undefined) return Option.none()
+              const revoked = yield* store.isRevoked(signed.capability.id).pipe(Effect.orElseSucceed(() => true))
+              if (revoked) return Option.none()
+              const row = cached.get(resource)
+              const host = yield* store.hostRecord(resource)
+              const cachedTitle = row === undefined ? Option.none<string>() : Option.map(decodeCachedTitle(row.thread), each => each.title)
+              const answer: (typeof remoteThreadsCached.output.Type)[number] = {
+                resource,
+                title: Option.getOrElse(cachedTitle, () => resource),
+                owner: parsed.owner,
+                fetchedAt: row?.fetchedAt ?? options.at,
+                run: row?.run ?? null,
+                team: row?.team ?? null,
+              }
+              // A host record is a did to name, never an address to dial: the peer client resolves the url itself.
+              return Option.some(host === undefined ? answer : { ...answer, host: host.record.installation })
+            }),
+          ).pipe(Effect.map(answers => answers.flatMap(Option.toArray)))
+        })
+
       return [
         contribute(identitiesEnsure).impl({
           name: 'store',
@@ -647,6 +700,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               const signer = yield* PeerClient.resolveSigner(deps, invocation.participant)
               if (signer === undefined) return []
               const at = yield* now
+              if (input.probeTargets === true) return yield* probeTargetsOf({ grantee: signer.key.did, at })
               const held = new Set(
                 (yield* store.heldCapabilities())
                   .filter(
