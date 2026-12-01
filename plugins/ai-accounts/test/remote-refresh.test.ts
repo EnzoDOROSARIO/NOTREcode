@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { accountsAdd, accountsList, accountsRefresh } from '../src/contracts.ts'
+import { accountsAdd, accountsList, accountsRefresh, localHost } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
 
 /**
@@ -171,6 +171,72 @@ const brokenWorker = definePlugin({
   ]),
 })
 
+/** What `answersOnEof` prints: OpenCode's workspace envelope with its three Go windows. */
+const opencodeGoUsage = `${JSON.stringify({
+  location: 'workspace',
+  data: {
+    workspace: { id: 'fake-workspace' },
+    go: {
+      rolling: { percent: 25, limited: false, resetsAt: null },
+      weekly: { percent: 50, limited: false, resetsAt: null },
+      monthly: { percent: 10, limited: false, resetsAt: null },
+    },
+    budgets: [],
+  },
+})}\n`
+
+/** What a test learns from the worker: the exchange happened, how often, and a sweep on a host has finished. */
+interface WorkerSignals {
+  /** Completes when `fleet.exec` is called: a background sweep reached the worker. */
+  readonly asked: Deferred.Deferred<void>
+  /** Completes when `accounts.refresh` returns for a remote host, so its reading is stored. */
+  readonly remoteSettled: Deferred.Deferred<void>
+  /** Completes when `accounts.refresh` returns for `localHost`. */
+  readonly localSettled: Deferred.Deferred<void>
+  /** How many exchanges the worker was asked for. */
+  readonly calls: Ref.Ref<number>
+}
+
+/**
+ * A worker in this process that answers one quota exchange instead of spawning a CLI: `fleet.exec` counts the call,
+ * completes `asked` and prints the Go windows the reading parses, while `fleet.run` only reports the profile directory
+ * it was asked to create. The refresh hooks say when a sweep has landed, so no test sleeps to find out.
+ */
+const answeringWorker = (signals: WorkerSignals) =>
+  definePlugin({
+    id: 'answering-worker',
+    version: '1.0.0',
+    operations: [fleetRun, fleetExec],
+    setup: Effect.succeed([
+      contribute(fleetRun).impl({
+        name: 'answering',
+        run: input => Effect.succeed({ placement: { workerId: input.workerId ?? 'here' }, result: { exitCode: 0, stdout: '', stderr: '' } }),
+      }),
+      contribute(fleetExec).impl({
+        name: 'answering',
+        run: () =>
+          Stream.unwrap(
+            Ref.update(signals.calls, count => count + 1).pipe(
+              Effect.andThen(Deferred.succeed(signals.asked, undefined)),
+              Effect.as(
+                Stream.fromIterable<FleetExecEvent>([
+                  { _tag: 'Stdout', text: opencodeGoUsage },
+                  { _tag: 'Exited', exitCode: 0, signal: null, timedOut: false, ranOn: 'worker-1' },
+                ]),
+              ),
+            ),
+          ),
+      }),
+      contribute(accountsRefresh).around({
+        name: 'settled',
+        wrap: next => input =>
+          next(input).pipe(
+            Effect.tap(() => Deferred.succeed(input.host === undefined || input.host === localHost ? signals.localSettled : signals.remoteSettled, undefined)),
+          ),
+      }),
+    ]),
+  })
+
 /** The quota windows a view holds, as `[id, usedPercent]` pairs; none when no reading is recorded. */
 const windowsOf = (quota: { readonly windows: ReadonlyArray<{ readonly id: string; readonly usedPercent: number }> } | null | undefined) =>
   (quota?.windows ?? []).map(window => [window.id, window.usedPercent])
@@ -204,6 +270,48 @@ describe('the background refresh', () => {
       assert.isNull(refreshed?.quota, 'a read that never answered records no quota')
       assert.strictEqual(refreshed?.auth?.state, 'unknown', 'a worker that cannot answer never signs the account out')
       assert.match(refreshed?.auth?.detail ?? '', /exit 127/)
+    }),
+  )
+
+  it.live('reads a remote account in the background sweep when refreshRemote is on', () =>
+    Effect.gen(function* () {
+      const signals: WorkerSignals = {
+        asked: yield* Deferred.make<void>(),
+        remoteSettled: yield* Deferred.make<void>(),
+        localSettled: yield* Deferred.make<void>(),
+        calls: yield* Ref.make(0),
+      }
+      const { kernel, profilesRoot } = yield* accountsKernel({
+        accounts: { cliTimeoutMs: 10_000, refreshIntervalMs: 20, refreshRemote: true },
+        plugins: [answeringWorker(signals)],
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'opencode-r', kind: 'opencode', host: 'worker-1', profileDir: `${profilesRoot}-worker/opencode-r` })
+      // The test never calls accounts.refresh: only the sweep can reach the worker, and a timeout fails the case.
+      yield* Deferred.await(signals.asked).pipe(Effect.timeout('5 seconds'))
+      yield* Deferred.await(signals.remoteSettled).pipe(Effect.timeout('5 seconds'))
+      const [stored] = yield* kernel.invoke(accountsList, {})
+      assert.strictEqual(stored?.quota?.state, 'known', "the background sweep reads a remote account's quota, not only a local one")
+      assert.deepStrictEqual(windowsOf(stored?.quota), [
+        ['rolling', 25],
+        ['weekly', 50],
+        ['monthly', 10],
+      ])
+    }),
+  )
+
+  it.live('never reaches a remote worker from the background sweep by default', () =>
+    Effect.gen(function* () {
+      const signals: WorkerSignals = {
+        asked: yield* Deferred.make<void>(),
+        remoteSettled: yield* Deferred.make<void>(),
+        localSettled: yield* Deferred.make<void>(),
+        calls: yield* Ref.make(0),
+      }
+      const { kernel, profilesRoot } = yield* accountsKernel({ accounts: { cliTimeoutMs: 10_000, refreshIntervalMs: 20 }, plugins: [answeringWorker(signals)] })
+      yield* kernel.invoke(accountsAdd, { id: 'opencode-r', kind: 'opencode', host: 'worker-1', profileDir: `${profilesRoot}-worker/opencode-r` })
+      // Wait for the first sweep, which runs on this machine: the remote account must not be read by it.
+      yield* Deferred.await(signals.localSettled).pipe(Effect.timeout('5 seconds'))
+      assert.strictEqual(yield* Ref.get(signals.calls), 0, 'a sweep that did not opt in never spends a worker round trip')
     }),
   )
 })
