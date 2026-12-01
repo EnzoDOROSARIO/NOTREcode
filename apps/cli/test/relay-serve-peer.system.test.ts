@@ -252,7 +252,7 @@ const session = (options: {
 
     const listed = yield* run('B', b, ['devices', 'list'])
     assert.strictEqual(listed.exitCode, 0, listed.stderr)
-    assert.include(listed.stdout, '\tlaptop-a\t')
+    assert.include(listed.stdout, '  name      laptop-a\n')
 
     // B's own record names what it published, and nothing else: no second address a peer could fall back to.
     const identityB = yield* run('B', b, ['federation', 'id'])

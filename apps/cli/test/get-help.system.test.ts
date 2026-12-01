@@ -120,7 +120,7 @@ describe('mao get-help: the host side of a help session', () => {
         yield* awaitStatus(help, 'pairing code ready for read')
         // Nothing is paired before the helper asks, and nothing exists once it does: the owner's decision creates it.
         const before = yield* settle(dirs.home, dirs.project, ['devices', 'list'])
-        assert.include(before.output, 'No paired devices')
+        assert.include(before.output, 'no paired device on this installation')
 
         const joining = yield* startCli({ home: helper.home, project: helper.project, args: ['join', code, '--name', 'laptop'] })
         yield* awaitStatus(help, 'helper laptop is joining')
@@ -131,7 +131,7 @@ describe('mao get-help: the host side of a help session', () => {
         assert.match(helperCode, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u, 'the joiner printed its match code before the owner answered')
         // The owner has a code to compare but has not compared it: still no device to reach anything.
         const pending = yield* settle(dirs.home, dirs.project, ['devices', 'list'])
-        assert.include(pending.output, 'No paired devices', 'unapproved: the code admitted nothing')
+        assert.include(pending.output, 'no paired device on this installation', 'unapproved: the code admitted nothing')
 
         const hostScreen = yield* help.stderr
         const shown = /shows code ([0-9A-Z]{4}-[0-9A-Z]{4})/u.exec(hostScreen)?.[1] ?? ''
@@ -149,13 +149,13 @@ describe('mao get-help: the host side of a help session', () => {
         yield* joining.stop
 
         const listed = yield* settle(dirs.home, dirs.project, ['devices', 'list'])
-        assert.include(listed.stdout, '\tlaptop\t')
-        assert.include(listed.stdout, '\tconfirmed')
+        assert.include(listed.stdout, '  name      laptop\n')
+        assert.include(listed.stdout, ' · ✓ confirmed')
         yield* help.send('q')
         yield* awaitStatus(help, 'session ended; audit written to')
         yield* help.stop
         const after = yield* settle(dirs.home, dirs.project, ['devices', 'list', '--all'])
-        assert.include(after.stdout, '\trevoked ')
+        assert.include(after.stdout, ' · revoked ')
       }),
     // Two installations boot a runtime each (config writes and the commands), a relay, a door and a decision.
     120_000,
@@ -187,7 +187,7 @@ describe('mao get-help over a relay: one session, end to end', () => {
         yield* help.stop
         const listed = yield* settle(dirs.home, dirs.project, ['devices', 'list', '--all'])
         assert.include(listed.stdout, 'helper laptop')
-        assert.include(listed.stdout, '\trevoked ')
+        assert.include(listed.stdout, ' · revoked ')
       }),
     40_000,
   )
@@ -212,7 +212,7 @@ describe('mao get-help over a relay: one session, end to end', () => {
         assert.include(screen, 'the terminal closed', 'the host is told why the session ended')
         yield* help.stop
         const listed = yield* settle(dirs.home, dirs.project, ['devices', 'list', '--all'])
-        assert.include(listed.stdout, '\trevoked ')
+        assert.include(listed.stdout, ' · revoked ')
       }),
     // Boots the CLI runtime twice (the config writes and the session), a relay, and a pairing handshake.
     60_000,
@@ -266,8 +266,8 @@ describe('mao get-help over a relay: one session, end to end', () => {
         yield* awaitStatus(help, 'session ended; audit written to')
         yield* help.stop
         const listed = yield* settle(dirs.home, dirs.project, ['devices', 'list', '--all'])
-        assert.include(listed.stdout, '\tlaptop\t')
-        assert.include(listed.stdout, '\trevoked ')
+        assert.include(listed.stdout, '  name      laptop\n')
+        assert.include(listed.stdout, ' · revoked ')
 
         // The installation comes back through `mao serve` (it serves the relay built-in, and needs a server token to
         // start), so the helper's next connection is refused by the device row instead of being left hanging.

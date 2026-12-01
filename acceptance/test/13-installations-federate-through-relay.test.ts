@@ -71,7 +71,7 @@ describe('criterion 13: two installations without a public URL federate through 
         const link = /"link":\s*"([^"]+)"/u.exec(pairing.stdout)?.[1] ?? ''
         const paired = yield* maoOk(cli, a, ['relay', 'pair', '--link', link, '--name', 'laptop-a'])
         assert.include(paired.stdout, peerUrl)
-        assert.include((yield* maoOk(cli, b, ['devices', 'list'], secretB)).stdout, '\tlaptop-a\t')
+        assert.include((yield* maoOk(cli, b, ['devices', 'list'], secretB)).stdout, '  name      laptop-a\n')
 
         // Sharing as usual: B's invitation names its relays:// URL, A accepts it.
         const thread = (yield* maoOk(cli, b, ['threads', 'new', 'behind two NATs'], secretB)).stdout.trim().split('\n')[0] ?? ''
