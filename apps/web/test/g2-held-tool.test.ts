@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
-import { Cause, ConfigProvider, Effect, Exit, FileSystem, Path } from 'effect'
+import { Cause, ConfigProvider, Effect, Exit, Fiber, FileSystem, Path } from 'effect'
 import fixture, { held } from './fixtures/g2-held-tool.ts'
 
 /**
@@ -51,9 +51,10 @@ describe('the held tool’s gate', () => {
       const file = path.join(scratch, 'released')
       const kernel = yield* kernelFor({ [gateVariable]: file, [timeoutVariable]: '60000' })
 
-      // The write lands after the call started waiting, so the watcher, not the one `exists` check, releases it.
-      yield* Effect.forkScoped(Effect.sleep('50 millis').pipe(Effect.andThen(fs.writeFileString(file, 'released')), Effect.orDie))
-      assert.deepEqual(yield* kernel.invoke(held, {}), { released: true })
+      // The write lands after the call started waiting, so the watcher releases it: no budget is waited out.
+      const waiting = yield* Effect.forkScoped(kernel.invoke(held, {}))
+      yield* fs.writeFileString(file, 'released')
+      assert.deepEqual(yield* Fiber.join(waiting), { released: true })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

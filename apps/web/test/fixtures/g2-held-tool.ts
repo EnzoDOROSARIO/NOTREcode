@@ -2,25 +2,50 @@ import { contribute, defineOperation, definePlugin, whenLoaded } from '@maocode/
 import type { UiContribution } from '@maocode/docklayout/contracts'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { Config, Effect, FileSystem, Option, Schedule, Schema } from 'effect'
+import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 
 /**
  * A scratch tool that answers only once a file exists, loaded by the dev app through `MAOCODE_WEB_PLUGINS`: it is how a
  * browser test watches a call that is still running, and then watches it finish, without a sleep and without a test hook
  * in the product. Two switches, both read from the dev process's environment:
  *
- * - `MAOCODE_G2_GATE` (`/tmp/…/released`): the file the call waits for. The test writes it to release the call.
+ * - `MAOCODE_G2_GATE` (`/tmp/…/released`): the file the call waits for. The test writes it to release the call, and
+ *   `MAOCODE_G2_GATE_TIMEOUT_MS` (a minute by default) is how long the call waits before it fails loudly.
  * - `MAOCODE_G2_HIDE_TIMING=1`: the negative control. This plugin filters the timing slot item
  *   (`turn-summary.tool-meta`) out of `ui.contributions`, so the same fixture draws the row with no timing beside it and
  *   the running assertion has nothing to find. It uses the product's own contribution seam, so no product code changes.
  */
 
 const gateVariable = 'MAOCODE_G2_GATE'
+const timeoutVariable = 'MAOCODE_G2_GATE_TIMEOUT_MS'
 const hideTimingVariable = 'MAOCODE_G2_HIDE_TIMING'
 
-/** How often the held call looks for its gate, and how many looks before it gives up (a minute, then it answers). */
-const pollMillis = 100
-const polls = 600
+/** A gate nobody writes must not hold a turn for good: a minute, then the call fails instead of answering. */
+const gateTimeoutMillis = 60_000
+
+/**
+ * Wait for the gate: its directory is watched, and one `exists` check runs once the watcher is installed, so a gate the
+ * test wrote before that moment is still seen and every later write arrives as an event -- no moment lies between the
+ * two. `Effect.timeoutOrElse` turns a gate nobody writes into a loud failure rather than a call the run leaves hanging.
+ */
+const waitForGate = (fileSystem: FileSystem.FileSystem, path: Path.Path, file: string) =>
+  Effect.gen(function* () {
+    const name = path.basename(file)
+    const ready = yield* Deferred.make<void>()
+    const watching = fileSystem.watch(path.dirname(file), { onReady: () => Deferred.doneUnsafe(ready, Effect.void) }).pipe(
+      Stream.filter(event => path.basename(event.path) === name),
+      Stream.take(1),
+      Stream.runDrain,
+    )
+    const alreadyThere = Deferred.await(ready).pipe(
+      Effect.andThen(fileSystem.exists(file)),
+      Effect.flatMap(found => (found ? Effect.void : Effect.never)),
+    )
+    yield* Effect.raceFirst(watching, alreadyThere).pipe(
+      // A gate directory the test never created is the fixture's misconfiguration, not a refusal a turn can answer.
+      Effect.orDie,
+    )
+  })
 
 /**
  * One read-only tool the agent may call: a query, so the loop runs it without an approval card. Its answer says whether
@@ -54,7 +79,9 @@ export default definePlugin({
   operations: [held],
   setup: Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
     const gate = yield* Config.option(Config.String(gateVariable))
+    const timeout = yield* Config.option(Config.Int(timeoutVariable))
     const hidden = yield* Config.option(Config.String(hideTimingVariable))
     return [
       contribute(held).impl({
@@ -63,11 +90,14 @@ export default definePlugin({
           Effect.gen(function* () {
             const file = Option.getOrUndefined(gate)
             if (file === undefined) return yield* Effect.die(new Error(`${gateVariable} is unset: the fixture has no file to wait for`))
-            return yield* fileSystem.exists(file).pipe(
-              Effect.orDie,
-              Effect.repeat({ until: (found: boolean) => found, schedule: Schedule.spaced(`${pollMillis} millis`), times: polls }),
-              Effect.map(released => ({ released })),
+            const millis = Option.getOrElse(timeout, () => gateTimeoutMillis)
+            yield* waitForGate(fileSystem, path, file).pipe(
+              Effect.timeoutOrElse({
+                duration: millis,
+                orElse: () => Effect.die(new Error(`${gateVariable} file ${file} was not written within ${millis} ms`)),
+              }),
             )
+            return { released: true }
           }),
       }),
       exposeTools({ name: 'g2', entries: [{ _tag: 'Tool', operation: held.id }] }),
