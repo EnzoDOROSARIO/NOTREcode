@@ -162,6 +162,16 @@ export const runThinTui = (options: ThinTuiOptions & { readonly url: string }): 
   })
 
 /**
+ * The connection the local loop draws on before the boot answers. Its first screen call loads the target, so the loop
+ * paints and takes keys while the shared server starts or the kernel boots in this process.
+ */
+const localConnection = (booted: Deferred.Deferred<Connection, CliFailure>): Connection =>
+  lazyConnection({ channel: 'local', load: Deferred.await(booted).pipe(Effect.catchCause(() => Effect.never)) })
+
+/** `runLocalTui`'s connection, exported as one seam: the boot-failure test drives the connection the loop draws on. */
+export const localLoop = { connection: localConnection }
+
+/**
  * `mao tui` on this installation: the loop starts at once, on a connection that resolves later, so the terminal draws and
  * takes keys while the shared server starts or the kernel boots in this process. Behind it, the slot this project may
  * attach to (`cli.sharedServer`), else an in-process runtime — both in this command's scope, so leaving the loop stops
@@ -210,7 +220,7 @@ export const runLocalTui = (
         Effect.forkScoped,
       )
       const remember = yield* rememberFrames({ home: settings.value.options.home, env, target: undefined })
-      const connection = lazyConnection({ channel: 'local', load: Deferred.await(booted).pipe(Effect.catchCause(() => Effect.never)) })
+      const connection = localLoop.connection(booted)
       const loop = runTui({
         connection,
         place: 'local',
