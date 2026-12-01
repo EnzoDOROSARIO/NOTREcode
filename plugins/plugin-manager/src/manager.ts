@@ -702,8 +702,18 @@ export const makeManager = (options: ManagerOptions) =>
       })
 
     /** Fetches a source, copies its content to its content-addressed directory and returns the lock entry and shim. */
-    const parse = (request: { readonly source: string; readonly path?: string | undefined }) =>
-      Sources.parseSource({ source: request.source, path: request.path, cwd: options.cwd })
+    const parse = (request: {
+      readonly source: string
+      readonly path?: string | undefined
+      /** `install`'s: the lockfile read that turns a bare word naming an installed plugin id into the command that acts on it. */
+      readonly installedHint?: ((id: string) => Effect.Effect<boolean, PluginOperationFailed, FileSystem.FileSystem>) | undefined
+    }) => Sources.parseSource({ source: request.source, path: request.path, cwd: options.cwd, installedHint: request.installedHint })
+
+    /** Reads the lockfile only when `parse` asks, and matches the id as an own key: nothing inherited, nothing fuzzy. */
+    const installedIdHint = (id: string) =>
+      Store.orFail('Check the permissions of the maocode home directory and that plugins.lock.json is readable.')(
+        Effect.map(Store.readLock(lockFile), lock => Object.hasOwn(lock.plugins, id)),
+      )
 
     const stage = (request: { readonly source: PluginSource; readonly pin?: LockEntry | undefined }) =>
       Effect.scoped(
@@ -851,7 +861,7 @@ export const makeManager = (options: ManagerOptions) =>
       readonly grant?: ReadonlyArray<string> | undefined
     }) =>
       Effect.gen(function* () {
-        const staged = yield* stage({ source: yield* parse(input) })
+        const staged = yield* stage({ source: yield* parse({ source: input.source, path: input.path, installedHint: installedIdHint }) })
         const id = staged.manifest.id
         if (builtinIds.has(id))
           return yield* Store.failed(

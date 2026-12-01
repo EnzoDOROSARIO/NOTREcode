@@ -1,7 +1,7 @@
 import { PluginManifest } from '@maocode/runtime'
 import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import type { PluginSource, Resolved } from './contracts.ts'
+import type { PluginOperationFailed, PluginSource, Resolved } from './contracts.ts'
 import { Store } from './store.ts'
 
 const decoder = new TextDecoder()
@@ -49,16 +49,28 @@ const runCommand = (options: {
 const gitHint = 'Check the URL and ref (`git ls-remote <url>`), that git is installed, and your access to the repository.'
 const npmHint = 'Check the package name and version (`npm view <spec> version`), that npm is installed, and the registry you are logged in to.'
 
+/** The bare word an install takes as a plugin id, when no directory, git URL or npm package answered. */
+const installedId = /^[a-z0-9][a-z0-9-]*$/u
+
 /**
  * Parses what a person types: `npm:<spec>`, a git URL (`git+…`, `github:owner/repo`, `git@…`, `….git`, `file://…`
- * pointing at a repository) with `#ref`, or a local directory (relative to `cwd`).
+ * pointing at a repository) with `#ref`, or a local directory (relative to `cwd`). A bare word that is none of those is
+ * refused; `installedHint` says whether it names an already-installed plugin id, so the refusal can point at what acts
+ * on that installation instead of the forms an install takes.
  */
-const parseSource = (options: { readonly source: string; readonly path?: string | undefined; readonly cwd: string }) =>
+const parseSource = (options: {
+  readonly source: string
+  readonly path?: string | undefined
+  readonly cwd: string
+  /** Asked only after npm, git and the directory check, and only for a bare id with no subpath. */
+  readonly installedHint?: ((id: string) => Effect.Effect<boolean, PluginOperationFailed, FileSystem.FileSystem>) | undefined
+}) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
     const text = options.source.trim()
-    const subpath = options.path === undefined || options.path === '' ? {} : { path: options.path }
+    const noSubpath = options.path === undefined || options.path === ''
+    const subpath = noSubpath ? {} : { path: options.path }
     if (text.startsWith('npm:')) return { _tag: 'Npm', spec: text.slice(4) } satisfies PluginSource
     const [base = '', ref] = text.split('#')
     const withRef = ref === undefined || ref === '' ? {} : { ref }
@@ -70,6 +82,12 @@ const parseSource = (options: { readonly source: string; readonly path?: string 
     if (yield* fs.exists(path.join(directory, '.git'))) return { _tag: 'Git', url: directory, ...withRef, ...subpath } satisfies PluginSource
     if (yield* fs.exists(directory))
       return { _tag: 'Local', path: options.path === undefined ? directory : path.join(directory, options.path) } satisfies PluginSource
+    const hint = options.installedHint
+    if (noSubpath && installedId.test(text) && hint !== undefined && (yield* hint(text)))
+      return yield* Store.failed(
+        `${text} is already installed`,
+        `Run mao plugins onboarding ${text} to see its setup, or mao plugins update ${text} to update it.`,
+      )
     return yield* Store.failed(
       `${text} is neither a directory, a git URL nor an npm package`,
       'Pass a local directory, a git URL (git+https://…, github:owner/repo, …/repo.git, with #ref for a branch, tag or commit) or npm:<package>.',
