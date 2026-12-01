@@ -1,4 +1,8 @@
 import { Caller, CliSettings, Confirm, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
+import { toolsList } from '@maocode/mcp/contracts'
+import { renderOutput } from '@maocode/runtime-contracts/render'
+import { secretsList } from '@maocode/runtime-contracts/secrets'
 import { secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { Effect, Redacted, Schema, Stdio, Stream } from 'effect'
 import { Prompt } from 'effect/cli'
@@ -104,5 +108,42 @@ export const remove = defineCliCommand({
       const input: Schema.Schema.Type<typeof secretsRemove.input> = { alias: args.alias, confirm: true }
       const removed = yield* caller.invoke(secretsRemove, input)
       yield* render(removed, out.line(`Removed ${removed.alias} from ${removed.store}.`))
+    }),
+})
+
+/**
+ * `mao secrets`: the aliases this installation references, whether each is set and where it is used. The text is the
+ * exposure's own rendering for `secrets.list` (read from the cached command manifest, never a second format), and
+ * `--json` prints the report. It stays on this machine (`capabilities: []`, `localOnly`): the report names this
+ * installation's configuration and the stores it keeps values in, so `mao secrets set --remote` stores a key on a
+ * server while the list beside it never leaves here.
+ */
+export const list = defineCliCommand({
+  args: Schema.Struct({}),
+  flags: Schema.Struct({}),
+  run: () =>
+    Effect.gen(function* () {
+      const caller = yield* Caller
+      const out = yield* Output
+      const report = yield* caller.invoke(secretsList, {})
+      // The exposure's own rendering for `secrets.list`, from the generation that just answered: one declaration, one
+      // rendering, the same text the generated command printed. No rendering means the row count, and --json has rows.
+      const listed = yield* caller.invoke(toolsList, {})
+      const rendered = listed.tools.find(tool => tool.operation === secretsList.id)?.render
+      // Nothing to list: what is empty and the one command that fills it, rather than a sentence explaining where a
+      // `secret:ALIAS` reads its value — that is `mao help secrets`'s to say.
+      const empty = report.secrets.length === 0 && report.problems.length === 0
+      const spec = empty || rendered === undefined ? undefined : renderOutput({ spec: rendered, output: report })
+      const lines = spec?.lines
+      const human = empty
+        ? Effect.forEach(
+            presentation.emptyState({ subject: 'no secret references', next: { command: 'mao config set <key> secret:ALIAS' } }),
+            text => out.line(text),
+            { discard: true },
+          )
+        : lines === undefined
+          ? out.line(`${report.secrets.length} secret references, ${report.problems.length} problems; \`--json\` prints every row.`)
+          : Effect.forEach(lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true })
+      yield* render(report, human)
     }),
 })

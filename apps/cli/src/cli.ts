@@ -343,139 +343,12 @@ const server = (generated: Generated) =>
     generatedCommands.withGenerated(generated, 'server', [serverRun, serverStatus, serverStop, serverRestart, serverReload, serverUnload]),
   )
 
-const pluginIdArgument = Argument.String('id').pipe(Argument.withDescription('Plugin id (`mao plugins list`).'))
-const projectScopeFlag = Flag.Boolean('project').pipe(
-  Flag.withDefault(false),
-  Flag.withDescription("Write this project's .maocode/config.json instead of the installation's."),
-)
-const sourceArgument = Argument.String('source').pipe(
-  Argument.withDescription('A local directory, a git URL (git+https://…, github:owner/repo, …/repo.git; #ref for a branch, tag or commit) or npm:<package>.'),
-)
-const subpathFlag = Flag.optional(Flag.String('path')).pipe(Flag.withDescription('Subdirectory of the source that holds the plugin.'))
+const pluginsModule = () => import('./commands/plugin-history.ts')
 
-const pluginsModule = () => import('./commands/plugins.ts')
-
-/** What the user accepts for an installed plugin; the command asks for anything the plugin requests beyond it. */
-const grantFlags = {
-  grant: Flag.String('grant').pipe(
-    Flag.atLeast(0),
-    Flag.withDescription('Accept one permission (fs.read:<path>, fs.write:<path>, process, net, secret:<ALIAS>, operation:<id>, trusted); repeatable.'),
-  ),
-  yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Accept every permission the plugin requests without asking.')),
-}
-
-const pluginManagerCommands = [
-  Command.make(
-    'list',
-    { query: Argument.optional(Argument.String('query')).pipe(Argument.withDescription('Filter by id, name or description.')), ...remoteFlags },
-    config => run(pluginsModule, module => module.plugins.list({ query: Option.getOrUndefined(config.query), target: targetOf(config) })),
-  ).pipe(described('plugins list')),
-  Command.make(
-    'install',
-    {
-      source: sourceArgument,
-      path: subpathFlag,
-      disabled: Flag.Boolean('disabled').pipe(Flag.withDefault(false), Flag.withDescription('Install without enabling it.')),
-      ...grantFlags,
-      ...remoteFlags,
-    },
-    config =>
-      run(pluginsModule, module =>
-        module.plugins.install({
-          source: config.source,
-          path: Option.getOrUndefined(config.path),
-          disabled: config.disabled,
-          onboard: false,
-          grant: config.grant,
-          yes: config.yes,
-          target: targetOf(config),
-        }),
-      ),
-  ).pipe(described('plugins install')),
-  Command.make('add', { source: sourceArgument, path: subpathFlag, ...grantFlags, ...remoteFlags }, config =>
-    run(pluginsModule, module =>
-      module.plugins.install({
-        source: config.source,
-        path: Option.getOrUndefined(config.path),
-        disabled: false,
-        onboard: true,
-        grant: config.grant,
-        yes: config.yes,
-        target: targetOf(config),
-      }),
-    ),
-  ).pipe(described('plugins add')),
-  Command.make(
-    'update',
-    {
-      id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every installed plugin.')),
-      ...grantFlags,
-      ...remoteFlags,
-    },
-    config =>
-      run(pluginsModule, module =>
-        module.plugins.update({ id: Option.getOrUndefined(config.id), grant: config.grant, yes: config.yes, target: targetOf(config) }),
-      ),
-  ).pipe(described('plugins update')),
-  Command.make('info', { id: pluginIdArgument, ...remoteFlags }, config =>
-    run(pluginsModule, module => module.plugins.info({ id: config.id, target: targetOf(config) })),
-  ).pipe(described('plugins info')),
-  Command.make(
-    'permissions',
-    { id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every plugin.')), ...remoteFlags },
-    config => run(pluginsModule, module => module.plugins.permissions({ id: Option.getOrUndefined(config.id), target: targetOf(config) })),
-  ).pipe(described('plugins permissions')),
-  Command.make(
-    'remove',
-    {
-      id: pluginIdArgument,
-      yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Remove without asking.')),
-      ...remoteFlags,
-    },
-    config => run(pluginsModule, module => module.plugins.remove({ id: config.id, yes: config.yes, target: targetOf(config) })),
-  ).pipe(described('plugins remove')),
-  Command.make('enable', { id: pluginIdArgument, project: projectScopeFlag, ...grantFlags, ...remoteFlags }, config =>
-    run(pluginsModule, module =>
-      module.plugins.toggle({
-        id: config.id,
-        project: config.project,
-        enabled: true,
-        grant: config.grant,
-        yes: config.yes,
-        target: targetOf(config),
-      }),
-    ),
-  ).pipe(described('plugins enable')),
-  Command.make('disable', { id: pluginIdArgument, project: projectScopeFlag, ...remoteFlags }, config =>
-    run(pluginsModule, module =>
-      module.plugins.toggle({ id: config.id, project: config.project, enabled: false, grant: [], yes: false, target: targetOf(config) }),
-    ),
-  ).pipe(described('plugins disable')),
-  Command.make(
-    'configure',
-    {
-      id: pluginIdArgument,
-      config: Argument.optional(Argument.String('config')).pipe(Argument.withDescription('The config as JSON, or - to read it from stdin.')),
-      project: projectScopeFlag,
-      reset: Flag.Boolean('reset').pipe(Flag.withDefault(false), Flag.withDescription("Remove the config: the plugin's defaults apply.")),
-      ...remoteFlags,
-    },
-    config =>
-      run(pluginsModule, module =>
-        module.plugins.configure({
-          id: config.id,
-          config: Option.getOrUndefined(config.config),
-          project: config.project,
-          reset: config.reset,
-          target: targetOf(config),
-        }),
-      ),
-  ).pipe(described('plugins configure')),
-  Command.make('onboarding', { id: pluginIdArgument, ...remoteFlags }, config =>
-    run(pluginsModule, module => module.plugins.onboarding({ id: config.id, target: targetOf(config) })),
-  ).pipe(described('plugins onboarding')),
-]
-
+/**
+ * The `plugins` group: the two verbs that call the plugin host (`revert`, `forget`) are the CLI's, and every other one
+ * — `list`, `install`, `enable`, … — is the plugin manager's contribution, merged here beside them.
+ */
 const plugins = (generated: Generated) =>
   Command.make('plugins').pipe(
     described('plugins'),
@@ -493,128 +366,14 @@ const plugins = (generated: Generated) =>
             ),
             ...remoteFlags,
           },
-          config =>
-            run(
-              () => import('./commands/plugins.ts'),
-              module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles, target: targetOf(config) }),
-            ),
+          config => run(pluginsModule, module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles, target: targetOf(config) })),
         ).pipe(described('plugins revert')),
         Command.make('forget', { ...remoteFlags }, config => run(pluginsModule, module => module.runPluginsForget(targetOf(config)))).pipe(
           described('plugins forget'),
         ),
-        ...pluginManagerCommands,
       ],
       contributedTree.children({ path: 'plugins', generated, parsers: buildingParsers }),
     ),
-  )
-
-const packsModule = () => import('./commands/packs.ts')
-const commaList = (value: string) =>
-  value
-    .split(',')
-    .map(item => item.trim())
-    .filter(item => item.length > 0)
-const optionalList = (value: Option.Option<string>) => Option.match(value, { onNone: () => [], onSome: commaList })
-const packArgument = Argument.String('pack').pipe(
-  Argument.withDescription(
-    'A pack name (`mao packs list`), a pack .json file, - for stdin, a directory (maocode.pack.json, a Claude Code plugin or marketplace) or a git URL.',
-  ),
-)
-const marketplacePluginFlag = Flag.optional(Flag.String('plugin')).pipe(Flag.withDescription('The plugin to take from a Claude Code marketplace.'))
-const packSubpathFlag = Flag.optional(Flag.String('path')).pipe(Flag.withDescription('Subdirectory of a git source that holds the pack.'))
-const packGrantFlag = Flag.String('grant').pipe(
-  Flag.atLeast(0),
-  Flag.withDescription(
-    'Grant one permission to the plugins the pack installs (fs.read:<path>, process, net, secret:<ALIAS>, operation:<id>, trusted); repeatable.',
-  ),
-)
-
-const packs = (generated: Generated) =>
-  Command.make('packs').pipe(
-    described('packs'),
-    generatedCommands.withGenerated(generated, 'packs', [
-      Command.make('preview', { pack: packArgument, plugin: marketplacePluginFlag, path: packSubpathFlag, project: projectScopeFlag, ...remoteFlags }, config =>
-        run(packsModule, module =>
-          module.packs.preview({
-            pack: config.pack,
-            plugin: Option.getOrUndefined(config.plugin),
-            path: Option.getOrUndefined(config.path),
-            project: config.project,
-            target: targetOf(config),
-          }),
-        ),
-      ).pipe(described('packs preview')),
-      Command.make(
-        'install',
-        {
-          pack: packArgument,
-          plugin: marketplacePluginFlag,
-          path: packSubpathFlag,
-          yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Install without showing the preview and asking.')),
-          project: projectScopeFlag,
-          grant: packGrantFlag,
-          ...remoteFlags,
-        },
-        config =>
-          run(packsModule, module =>
-            module.packs.install({
-              pack: config.pack,
-              plugin: Option.getOrUndefined(config.plugin),
-              path: Option.getOrUndefined(config.path),
-              yes: config.yes,
-              project: config.project,
-              grant: config.grant,
-              target: targetOf(config),
-            }),
-          ),
-      ).pipe(described('packs install')),
-      Command.make(
-        'update',
-        {
-          name: Argument.String('name').pipe(Argument.withDescription('An installed pack (`mao packs list`).')),
-          from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('Read the new version from here instead of where it was installed from.')),
-          plugin: marketplacePluginFlag,
-          yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Update without showing the diff and asking.')),
-          grant: packGrantFlag,
-          ...remoteFlags,
-        },
-        config =>
-          run(packsModule, module =>
-            module.packs.update({
-              name: config.name,
-              from: Option.getOrUndefined(config.from),
-              plugin: Option.getOrUndefined(config.plugin),
-              yes: config.yes,
-              grant: config.grant,
-              target: targetOf(config),
-            }),
-          ),
-      ).pipe(described('packs update')),
-      Command.make(
-        'export',
-        {
-          name: Argument.String('name').pipe(Argument.withDescription('Name of the pack (lower-case letters, digits, ".", "_", "-").')),
-          plugins: Flag.optional(Flag.String('plugins')).pipe(Flag.withDescription('Comma-separated plugin ids; default: every enabled plugin.')),
-          include: Flag.optional(Flag.String('include')).pipe(
-            Flag.withDescription('Comma-separated parts: plugins, agents, skills, triggers, mcpServers, prompts; default: all.'),
-          ),
-          version: Flag.optional(Flag.String('version')).pipe(Flag.withDescription("The pack's own version, e.g. 1.0.0.")),
-          save: Flag.Boolean('save').pipe(Flag.withDefault(false), Flag.withDescription('Write it to <home>/packs/<name>.json instead of stdout.')),
-          ...remoteFlags,
-        },
-        config =>
-          run(packsModule, module =>
-            module.packs.export({
-              name: config.name,
-              plugins: optionalList(config.plugins),
-              include: optionalList(config.include),
-              version: Option.getOrUndefined(config.version),
-              save: config.save,
-              target: targetOf(config),
-            }),
-          ),
-      ).pipe(described('packs export')),
-    ]),
   )
 
 const setup = Command.make(
@@ -656,21 +415,6 @@ const trust = (generated: Generated) =>
       module => module.trust.grant(targetOf(config), { yes: config.yes }),
     ),
   ).pipe(described('trust'), generatedCommands.withGenerated(generated, 'trust', []))
-
-/**
- * `mao secrets` lists the aliases this installation references; `set` and `remove` are the secret-stores plugin's
- * commands, and `backends` is generated from the @admin exposure.
- */
-const secrets = (generated: Generated) =>
-  Command.make('secrets', {}, () =>
-    run(
-      () => import('./commands/secrets.ts'),
-      module => module.secrets.list(),
-    ),
-  ).pipe(
-    described('secrets'),
-    generatedCommands.withGenerated(generated, 'secrets', [], contributedTree.children({ path: 'secrets', generated, parsers: buildingParsers })),
-  )
 
 const repeated = (name: string, description: string) => Flag.String(name).pipe(Flag.atLeast(0), Flag.withDescription(description))
 
@@ -1250,10 +994,8 @@ const builders = [
   ['serve', (generated: Generated) => generatedCommands.attach(generated, serve)],
   ['server', (generated: Generated) => server(generated)],
   ['plugins', (generated: Generated) => plugins(generated)],
-  ['packs', (generated: Generated) => packs(generated)],
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['trust', (generated: Generated) => trust(generated)],
-  ['secrets', (generated: Generated) => secrets(generated)],
   ['logs', () => logs],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['lkg', (generated: Generated) => lkg(generated)],

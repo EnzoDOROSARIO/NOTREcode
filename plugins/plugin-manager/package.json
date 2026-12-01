@@ -8,11 +8,14 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./cli/discover": "./src/cli/discover.ts",
+    "./cli/packs": "./src/cli/packs.ts",
+    "./cli/plugins": "./src/cli/plugins.ts",
+    "./cli/setup-walk": "./src/cli/setup-walk.ts",
     "./contracts": "./src/contracts.ts",
+    "./tui/setup": "./src/tui/setup.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/packs": "./src/ui/packs.ts",
-    "./ui/whats-new": "./src/ui/whats-new.ts",
-    "./tui/setup": "./src/tui/setup.ts"
+    "./ui/whats-new": "./src/ui/whats-new.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -53,6 +56,213 @@
         "remote": {
           "localOnly": "reads this checkout's catalog projection and this installation's own config switches"
         }
+      },
+      {
+        "path": [
+          "plugins",
+          "list"
+        ],
+        "alias": "l",
+        "summary": "Every plugin (built-in, installed, hot) with its status, version, source and what it exposes; a query filters.",
+        "module": "./cli/plugins",
+        "export": "list",
+        "operations": [
+          "plugins.list"
+        ],
+        "json": "PluginSummary[] {id, name, description, kind, status, version, source, exposes, calls, permissions, missing, configurable, onboarding, diagnostics}"
+      },
+      {
+        "path": [
+          "plugins",
+          "info"
+        ],
+        "alias": "i",
+        "summary": "One plugin: config and its JSON Schema, settings per config file, requirements, lock entry, onboarding steps.",
+        "module": "./cli/plugins",
+        "export": "info",
+        "operations": [
+          "plugins.info"
+        ],
+        "json": "PluginDetail"
+      },
+      {
+        "path": [
+          "plugins",
+          "permissions"
+        ],
+        "summary": "What each plugin may do: trust tier (in-process or isolated), requested, granted and missing permissions.",
+        "module": "./cli/plugins",
+        "export": "permissions",
+        "operations": [
+          "plugins.permissions"
+        ],
+        "json": "PluginPermissions[] {id, kind, tier, requested, granted, missing, note}"
+      },
+      {
+        "path": [
+          "plugins",
+          "install"
+        ],
+        "summary": "Install a plugin from a directory, a git URL (#ref, --path) or npm:<package>, lock it and load it now.",
+        "module": "./cli/plugins",
+        "export": "install",
+        "operations": [
+          "plugins.install"
+        ],
+        "json": "InstallResult {id, version, lock, files, generation, onboarding}"
+      },
+      {
+        "path": [
+          "plugins",
+          "add"
+        ],
+        "summary": "Install a plugin, then walk through its onboarding steps (accounts, keys, settings) on a terminal.",
+        "module": "./cli/plugins",
+        "export": "add",
+        "operations": [
+          "plugins.install",
+          "onboarding.status"
+        ],
+        "json": "InstallResult"
+      },
+      {
+        "path": [
+          "plugins",
+          "update"
+        ],
+        "alias": "u",
+        "summary": "Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load them.",
+        "module": "./cli/plugins",
+        "export": "update",
+        "operations": [
+          "plugins.update"
+        ],
+        "json": "{id, from, to, changed}[]"
+      },
+      {
+        "path": [
+          "plugins",
+          "remove"
+        ],
+        "alias": "r",
+        "summary": "Remove an installed plugin: files, lock entry and settings (asks first; --yes skips).",
+        "module": "./cli/plugins",
+        "export": "remove",
+        "operations": [
+          "plugins.remove"
+        ],
+        "json": "ChangeResult {id, files, generation}"
+      },
+      {
+        "path": [
+          "plugins",
+          "enable"
+        ],
+        "alias": "e",
+        "summary": "Enable a plugin (installation, or --project) and load it now; missing requirements say how to fix them.",
+        "module": "./cli/plugins",
+        "export": "enable",
+        "operations": [
+          "plugins.enable"
+        ],
+        "json": "ChangeResult {id, files, generation}"
+      },
+      {
+        "path": [
+          "plugins",
+          "disable"
+        ],
+        "alias": "d",
+        "summary": "Disable a plugin (installation, or --project) and unload it now.",
+        "module": "./cli/plugins",
+        "export": "disable",
+        "operations": [
+          "plugins.disable"
+        ],
+        "json": "ChangeResult {id, files, generation}"
+      },
+      {
+        "path": [
+          "plugins",
+          "configure"
+        ],
+        "summary": "Validate a plugin's config against its Schema, write it (installation, or --project) and reload; --reset restores defaults.",
+        "module": "./cli/plugins",
+        "export": "configure",
+        "operations": [
+          "plugins.configure"
+        ],
+        "json": "ChangeResult & {config}"
+      },
+      {
+        "path": [
+          "plugins",
+          "onboarding"
+        ],
+        "summary": "One plugin's onboarding steps and whether each is done.",
+        "module": "./cli/plugins",
+        "export": "onboarding",
+        "operations": [
+          "onboarding.status"
+        ],
+        "json": "OnboardingReport {complete, steps}",
+        "replaces": [
+          "onboarding.status"
+        ]
+      },
+      {
+        "path": [
+          "packs",
+          "preview"
+        ],
+        "summary": "What installing or updating a pack (name, .json, directory, Claude Code plugin or marketplace, git URL) would add, change, remove or skip.",
+        "module": "./cli/packs",
+        "export": "preview",
+        "operations": [
+          "packs.preview"
+        ],
+        "json": "PackPlan {pack, origin, installed, items: [{kind, id, action, detail, operation, reason}], unmapped, warnings}"
+      },
+      {
+        "path": [
+          "packs",
+          "install"
+        ],
+        "summary": "Install a pack (name, .json, directory, Claude Code plugin or marketplace, git URL): shows the preview, then applies each item through its operation.",
+        "module": "./cli/packs",
+        "export": "install",
+        "operations": [
+          "packs.preview",
+          "packs.install"
+        ],
+        "json": "PackApplyResult {pack, installed, enabled, configured, items, unmapped, files, generation, record}"
+      },
+      {
+        "path": [
+          "packs",
+          "update"
+        ],
+        "summary": "Bring an installed pack to its new version (from where it was installed, or --from): shows the diff, then applies it.",
+        "module": "./cli/packs",
+        "export": "update",
+        "operations": [
+          "packs.preview",
+          "packs.update"
+        ],
+        "json": "PackApplyResult {pack, installed, enabled, configured, items, unmapped, files, generation, record}"
+      },
+      {
+        "path": [
+          "packs",
+          "export"
+        ],
+        "summary": "The current setup as a pack document (schema 2: plugins, agents, skills, triggers, MCP servers, prompts), to stdout or --save.",
+        "module": "./cli/packs",
+        "export": "exportPack",
+        "operations": [
+          "packs.export"
+        ],
+        "json": "PackDocument {format, schema, name, description, plugins, agents, skills, triggers, mcpServers, prompts}"
       }
     ],
     "tui": [

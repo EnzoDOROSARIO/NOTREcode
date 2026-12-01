@@ -21,11 +21,9 @@ const coreCommands = {
   'lkg.ts': 'keep: last-known-good recovery must run without a kernel',
   'logs.ts': 'keep: reads this CLI’s own shared-server log slot',
   'ops.ts': 'keep: registry introspection (`mao ops *`)',
-  'packs.ts': 'keep: pack management is plugin management',
-  'plugins.ts': 'keep: plugin management',
+  'plugin-history.ts': 'keep: `plugins revert` and `plugins forget` call the hot-plugin host, which is the boot a plugin cannot reach',
   'repl.ts': 'keep: the REPL entry',
   'replay.ts': 'keep: `mao replay` records and plays a session offline, with no kernel reached',
-  'secrets.ts': 'keep: `mao secrets` reads the runtime’s own catalog (`secrets.list` in packages/runtime), which no plugin owns',
   'serve-install.ts': 'keep: `mao serve install` writes the service unit',
   'serve-restart.ts':
     'keep: the managed-service restart an update owes is a module the update path calls, not a command (`mao serve install` keeps its own beside it)',
@@ -33,7 +31,8 @@ const coreCommands = {
   'setup-bridge-assets.ts': 'keep: the setup app embedded in the release binary is read before plugin loading',
   'setup-bridge.ts': 'keep: the loopback session guard for `mao setup --web` runs before any plugin loads',
   'setup-web.ts': 'keep: web setup runs before plugin loading',
-  'setup.ts': 'keep: guided onboarding runs before any plugin',
+  'setup.ts':
+    'keep: guided onboarding routes the walk before any plugin loads; the walk engine is the plugin manager’s (`@maocode/plugin-manager/cli/setup-walk`)',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
   'tools.ts': 'keep: the generic any-operation call (`mao tool`)',
   'trust.ts': 'keep: trust gates plugin loading itself',

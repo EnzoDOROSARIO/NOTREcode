@@ -1,4 +1,17 @@
-import { pluginsForget, pluginsRevert } from '@maocode/plugin-host'
+import {
+  cellWidth,
+  Caller,
+  Confirm,
+  defineCliCommand,
+  failure,
+  installationOf,
+  Output,
+  padToWidth,
+  readInput,
+  render,
+  truncateToWidth,
+} from '@maocode/cli-plugin'
+import { Effect, Schema, Terminal } from 'effect'
 import {
   type FileChange,
   type GenerationChange,
@@ -16,81 +29,14 @@ import {
   pluginsRemove,
   pluginsUpdate,
   type Requirement,
-} from '@maocode/plugin-manager/contracts'
-import { Kernel } from '@maocode/kernel'
-import { cellWidth, padToWidth, truncateToWidth } from '@maocode/cli-plugin'
-import { Effect, Schema, Terminal } from 'effect'
-import { type Caller, withCaller } from '../caller.ts'
-import { confirm } from '../confirm.ts'
-import { exposedManifest } from '../exposed/manifest.ts'
-import { exposedPlan } from '../exposed/plan.ts'
-import { cliErrors, type CliFailure } from '../errors.ts'
-import { Output, render } from '../output.ts'
-import type { RemoteTarget } from '../remote-flags.ts'
-import { type CliEnvironment } from '../runtime.ts'
-import { readInput } from '../stdin.ts'
-import { runSteps } from './setup.ts'
-
-/** `plugins.revert` needs the hot-plugin host, so this command loads plugins once instead of `off`. */
-const pluginHostProfile = { capabilities: [] as const, pluginLoad: 'once' as const }
+} from '../contracts.ts'
+import { runSteps } from './setup-walk.ts'
 
 /**
- * The manager sees every built-in this CLI ships (each capability on, as `chat` would load it) and the plugin files,
- * so `list` shows what a working session serves and `enable`/`disable` apply to a complete plugin set.
+ * The plugin manager's own commands: the plugin group's verbs (`list`, `info`, `install`, …, `onboarding`). What they
+ * read about this installation — its command manifest — comes from `CliInstallation`, so nothing here imports the app.
+ * `revert` and `forget` are not here: they call the plugin host directly, which is the boot the CLI owns.
  */
-const managerProfile = { pluginLoad: 'once' as const }
-
-/**
- * The history entry a revert goes back to, as `mao plugins history` prints it (`#4`) or as its bare number (`4`).
- * Anything else names the command that lists them: the argument used to be an integer, so the plugin id a person
- * reaches for first failed with the parse error rather than a sentence.
- */
-const historyEntryId = (printed: string) =>
-  Effect.gen(function* () {
-    const digits = printed.startsWith('#') ? printed.slice(1) : printed
-    const id = /^\d+$/u.test(digits) ? Number(digits) : Number.NaN
-    if (Number.isSafeInteger(id) && id > 0) return id
-    return yield* cliErrors.failure(
-      `${printed} is not a history entry id`,
-      'Run `mao plugins history` and pass the number it prints beside the version: `#4` or `4`.',
-      'invalid_value',
-    )
-  })
-
-export const runPluginsRevert = (options: { readonly id: string; readonly restoreFiles: boolean; readonly target: RemoteTarget }) =>
-  Effect.gen(function* () {
-    const id = yield* historyEntryId(options.id)
-    yield* withCaller(options.target, pluginHostProfile, caller =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const outcome = yield* caller.invoke(pluginsRevert, { to: id, restoreFiles: options.restoreFiles })
-        yield* render(
-          outcome,
-          outcome._tag === 'Reverted'
-            ? out.line(
-                `reverted to version ${outcome.target ?? 'an earlier one'} (now version ${outcome.entry}, generation ${outcome.generation}): ${
-                  outcome.plugins.length === 0 ? 'nothing changed' : outcome.plugins.join(', ')
-                }`,
-              )
-            : out.line(outcome.reason),
-        )
-      }),
-    )
-  })
-
-export const runPluginsForget = (target: RemoteTarget) =>
-  withCaller(target, pluginHostProfile, caller =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const result = yield* caller.invoke(pluginsForget, {})
-      yield* render(
-        result,
-        result.forgotten === 0
-          ? out.line('no rejected plugin version to forget')
-          : out.line(`forgot ${result.forgotten} rejected plugin version(s); ${result.kept} version(s) left`),
-      )
-    }),
-  )
 
 const glyphs = {
   enabled: '●',
@@ -177,38 +123,33 @@ const describeChanges = (files: ReadonlyArray<FileChange>, generation: Generatio
     yield* out.line(`  ${describeGeneration(generation)}`)
   })
 
-/** A hand-written command that can make its calls on the installation's server (`--remote` / `--remote-url`). */
-const managedRemote = <A, E = never>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>) =>
-  withCaller(target, managerProfile, use)
-
 /**
  * A plugin change boots the runtime anyway, so it also refreshes the generated-command manifest: the next `mao --help`
  * lists what the plugin added or removed, and help itself never has to boot (or write) again. A remote change runs on
  * another installation's server, whose own manifest follows there; this one is left alone.
  */
-const managedRemoteChange = <A, E = never>(target: RemoteTarget, use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>) =>
-  target._tag === 'Remote'
-    ? managedRemote(target, use)
-    : managedRemote(target, caller =>
-        Effect.flatMap(use(caller), value =>
-          Effect.flatMap(Kernel, kernel =>
-            exposedManifest.refresh(kernel).pipe(
-              Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next command rebuilds it', cause)),
-              Effect.as(value),
-            ),
-          ),
-        ),
-      )
+/** A plugin or pack change boots the runtime anyway, so each of these loads the installation's plugins once. */
+const bootedProfile = () => Effect.succeed({ pluginLoad: 'once' as const, value: undefined })
 
-const list = (options: { readonly query: string | undefined; readonly target: RemoteTarget }) =>
-  managedRemote(options.target, caller =>
+const changed = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(body, value => Effect.as(installationOf.pipe(Effect.flatMap(installation => installation.refreshManifest)), value))
+
+/** `plugins list` flags: none. */
+export const list = defineCliCommand({
+  args: Schema.Struct({
+    query: Schema.optionalKey(Schema.String.annotate({ description: 'Filter by id, name or description.' })),
+  }),
+  flags: Schema.Struct({}),
+  prepare: bootedProfile,
+  run: ({ args }) =>
     Effect.gen(function* () {
+      const caller = yield* Caller
       const out = yield* Output
-      const plugins = yield* caller.invoke(pluginsList, options.query === undefined ? {} : { query: options.query })
+      const plugins = yield* caller.invoke(pluginsList, args.query === undefined ? {} : { query: args.query })
       yield* render(
         plugins,
         Effect.gen(function* () {
-          if (plugins.length === 0) return yield* out.line(`no plugin matches ${options.query ?? ''}`)
+          if (plugins.length === 0) return yield* out.line(`no plugin matches ${args.query ?? ''}`)
           const frame = yield* frameWidth
           const columns: RowColumns = {
             id: widest(plugins.map(plugin => plugin.id)),
@@ -235,7 +176,7 @@ const list = (options: { readonly query: string | undefined; readonly target: Re
         }),
       )
     }),
-  )
+})
 
 /** `greeter: wants ^2.0.0, found 1.0.0 → fix`, or `greeter: fix` when the requirement has no version or resource amount. */
 const describeRequirement = (requirement: Requirement) =>
@@ -250,17 +191,19 @@ const stepLine = (step: OnboardingStepStatus) =>
  * One plugin. The clash-policy lines (`mao <path> dropped: …`) come from this CLI's own manifest, so they stay local:
  * over `--remote` they describe what this installation generates, which is also what the caller reads.
  */
-const info = (options: { readonly id: string; readonly target: RemoteTarget }) =>
-  managedRemote(options.target, caller =>
+export const info = defineCliCommand({
+  args: Schema.Struct({
+    id: Schema.String.annotate({ description: 'Plugin id (`mao plugins list`).' }),
+  }),
+  flags: Schema.Struct({}),
+  prepare: bootedProfile,
+  run: ({ args }) =>
     Effect.gen(function* () {
+      const caller = yield* Caller
       const out = yield* Output
-      const kernel = yield* Kernel
-      const info = yield* caller.invoke(pluginsInfo, { id: options.id })
-      const operations = yield* exposedManifest.write(kernel).pipe(Effect.orElseSucceed(() => []))
-      const dropped = exposedPlan
-        .dropped({ operations })
-        .filter(each => info.exposes.includes(each.operation))
-        .map(each => `mao ${each.path} (${each.operation}${each.alias ? ', alias' : ''}) dropped: ${each.reason}; run it with ${each.fallback}`)
+      const installation = yield* installationOf
+      const info = yield* caller.invoke(pluginsInfo, { id: args.id })
+      const dropped = yield* installation.manifestDiagnostics(info.exposes)
       const detail = dropped.length === 0 ? info : { ...info, diagnostics: [...info.diagnostics, ...dropped] }
       yield* render(
         detail,
@@ -277,13 +220,15 @@ const info = (options: { readonly id: string; readonly target: RemoteTarget }) =
           if (detail.permissions.length > 0) yield* out.line(`uses      ${detail.permissions.join(', ')}`)
           if (detail.requires.length > 0) yield* out.line(`requires  ${detail.requires.join(', ')}`)
           for (const requirement of detail.missing) yield* out.line(`missing   ${describeRequirement(requirement)}`)
-          const installation = detail.settings.installation
+          const settings = detail.settings.installation
           yield* out.line(
-            `installation config: enabled ${installation.enabled ?? 'default'}${installation.config === null ? '' : `, config ${JSON.stringify(installation.config)}`}`,
+            `installation config: enabled ${settings.enabled ?? 'default'}${settings.config === null ? '' : `, config ${JSON.stringify(settings.config)}`}`,
           )
           if (detail.settings.project !== null)
             yield* out.line(
-              `project config: enabled ${detail.settings.project.enabled ?? 'default'}${detail.settings.project.config === null ? '' : `, config ${JSON.stringify(detail.settings.project.config)}`}`,
+              `project config: enabled ${detail.settings.project.enabled ?? 'default'}${
+                detail.settings.project.config === null ? '' : `, config ${JSON.stringify(detail.settings.project.config)}`
+              }`,
             )
           if (detail.configSchema !== null)
             yield* out.line(`config    ${detail.config === null ? '(defaults)' : JSON.stringify(detail.config)}; schema: mao plugins info ${detail.id} --json`)
@@ -292,7 +237,7 @@ const info = (options: { readonly id: string; readonly target: RemoteTarget }) =
         }),
       )
     }),
-  )
+})
 
 interface GrantOptions {
   /** `--grant`, repeatable. */
@@ -312,6 +257,7 @@ const withGrant = <A, E extends { readonly _tag: string }, R>(options: GrantOpti
       missing =>
         Effect.gen(function* () {
           const out = yield* Output
+          const confirm = yield* Confirm
           yield* out.line(`${missing.id} asks for:`)
           for (const token of missing.missing) yield* out.line(`  ${token}`)
           const flags = missing.missing.map(token => `--grant '${token}'`).join(' ')
@@ -323,21 +269,27 @@ const withGrant = <A, E extends { readonly _tag: string }, R>(options: GrantOpti
               hint: `Re-run with ${flags}, or --yes to accept them.`,
             },
           })
-          if (!accepted) return yield* cliErrors.failure(`${missing.id} was not changed`, `Re-run with ${flags} once you accept them.`)
+          if (!accepted) return yield* failure(`${missing.id} was not changed`, `Re-run with ${flags} once you accept them.`)
           return yield* change([...options.grant, ...missing.missing])
         }),
     ),
   )
 
-const permissions = (options: { readonly id: string | undefined; readonly target: RemoteTarget }) =>
-  managedRemote(options.target, caller =>
+export const permissions = defineCliCommand({
+  args: Schema.Struct({
+    id: Schema.optionalKey(Schema.String.annotate({ description: 'Plugin id; default: every plugin.' })),
+  }),
+  flags: Schema.Struct({}),
+  prepare: bootedProfile,
+  run: ({ args }) =>
     Effect.gen(function* () {
+      const caller = yield* Caller
       const out = yield* Output
-      const rows = yield* caller.invoke(pluginsPermissions, options.id === undefined ? {} : { id: options.id })
+      const rows = yield* caller.invoke(pluginsPermissions, args.id === undefined ? {} : { id: args.id })
       yield* render(
         rows,
         Effect.gen(function* () {
-          const shown = options.id === undefined ? rows.filter(row => row.kind !== 'builtin') : rows
+          const shown = args.id === undefined ? rows.filter(row => row.kind !== 'builtin') : rows
           if (shown.length === 0) return yield* out.line('no installed plugins or plugin files; built-ins run in-process (mao plugins permissions <id>)')
           for (const row of shown) {
             yield* out.line(`${row.id}\t${row.tier}\t${row.kind}`)
@@ -348,7 +300,7 @@ const permissions = (options: { readonly id: string | undefined; readonly target
         }),
       )
     }),
-  )
+})
 
 const nextSteps = (steps: ReadonlyArray<OnboardingStepStatus>) =>
   Effect.gen(function* () {
@@ -360,13 +312,17 @@ const nextSteps = (steps: ReadonlyArray<OnboardingStepStatus>) =>
     yield* out.status('run `mao setup` to go through them')
   })
 
-const install = (
-  options: { readonly source: string; readonly path: string | undefined; readonly disabled: boolean; readonly onboard: boolean } & GrantOptions & {
-      readonly target: RemoteTarget
-    },
-) =>
-  managedRemoteChange(options.target, caller =>
+const installWith = (options: {
+  readonly source: string
+  readonly path: string | undefined
+  readonly disabled: boolean
+  readonly onboard: boolean
+  readonly grant: ReadonlyArray<string>
+  readonly yes: boolean
+}) =>
+  changed(
     Effect.gen(function* () {
+      const caller = yield* Caller
       const out = yield* Output
       const result = yield* withGrant(options, grant =>
         caller.invokeTyped(pluginsInstall, {
@@ -392,11 +348,56 @@ const install = (
  * The steps after an install: the prompts and answers stay on the terminal's side, and each step's operation runs where
  * `--remote` pointed (the caller's own kernel here, the installation's server there).
  */
-const walkOnboarding = (caller: Caller, plugin: string) => runSteps({ calls: caller, plugin })
+const walkOnboarding = (caller: typeof Caller.Service, plugin: string) => runSteps({ calls: caller, plugin })
 
-const update = (options: { readonly id: string | undefined; readonly target: RemoteTarget } & GrantOptions) =>
-  managedRemoteChange(options.target, caller =>
+const sourceArgument = Schema.String.annotate({
+  description: 'A local directory, a git URL (git+https://…, github:owner/repo, …/repo.git; #ref for a branch, tag or commit) or npm:<package>.',
+})
+
+const grantFlag = Schema.optionalKey(
+  Schema.Array(Schema.String).annotate({
+    description: 'Accept one permission (fs.read:<path>, fs.write:<path>, process, net, secret:<ALIAS>, operation:<id>, trusted); repeatable.',
+  }),
+)
+
+const yesFlag = Schema.optionalKey(Schema.Boolean.annotate({ description: 'Accept every permission the plugin requests without asking.' }))
+
+export const install = defineCliCommand({
+  args: Schema.Struct({ source: sourceArgument }),
+  flags: Schema.Struct({
+    path: Schema.optionalKey(Schema.String.annotate({ description: 'Subdirectory of the source that holds the plugin.' })),
+    disabled: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Install without enabling it.' })),
+    grant: grantFlag,
+    yes: yesFlag,
+  }),
+  prepare: bootedProfile,
+  run: ({ args, flags }) =>
+    installWith({
+      source: args.source,
+      path: flags.path,
+      disabled: flags.disabled === true,
+      onboard: false,
+      grant: flags.grant ?? [],
+      yes: flags.yes === true,
+    }),
+})
+
+export const add = defineCliCommand({
+  args: Schema.Struct({ source: sourceArgument }),
+  flags: Schema.Struct({
+    path: Schema.optionalKey(Schema.String.annotate({ description: 'Subdirectory of the source that holds the plugin.' })),
+    grant: grantFlag,
+    yes: yesFlag,
+  }),
+  prepare: bootedProfile,
+  run: ({ args, flags }) =>
+    installWith({ source: args.source, path: flags.path, disabled: false, onboard: true, grant: flags.grant ?? [], yes: flags.yes === true }),
+})
+
+const updateWith = (options: { readonly id: string | undefined; readonly grant: ReadonlyArray<string>; readonly yes: boolean }) =>
+  changed(
     Effect.gen(function* () {
+      const caller = yield* Caller
       const out = yield* Output
       const results = yield* withGrant(options, grant =>
         caller.invokeTyped(pluginsUpdate, { ...(options.id === undefined ? {} : { id: options.id }), ...(grant.length === 0 ? {} : { grant }) }),
@@ -412,43 +413,68 @@ const update = (options: { readonly id: string | undefined; readonly target: Rem
     }),
   )
 
-const remove = (options: { readonly id: string; readonly yes: boolean; readonly target: RemoteTarget }) =>
-  managedRemoteChange(options.target, caller =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      // Ask whether the plugin exists before asking to confirm: a failed install rolls its files back, and answering
-      // "removing hello needs a confirmation" for something `plugins list` does not show was two answers that disagreed.
-      yield* caller.invoke(pluginsInfo, { id: options.id })
-      const accepted = yield* confirm({
-        yes: options.yes,
-        question: `Remove ${options.id}? Its files, lock entry and settings are deleted.`,
-        unattended: { message: `removing ${options.id} needs a confirmation`, hint: `Re-run \`mao plugins remove ${options.id} --yes\`.` },
-      })
-      if (!accepted) return yield* cliErrors.failure(`${options.id} stays installed`, `Run \`mao plugins disable ${options.id}\` to keep it but unload it.`)
-      const result = yield* caller.invoke(pluginsRemove, { id: options.id, confirm: true } as const)
-      yield* render(
-        result,
-        Effect.gen(function* () {
-          yield* out.line(`removed ${result.id}`)
-          yield* describeChanges(result.files, result.generation)
-        }),
-      )
-    }),
-  )
+export const update = defineCliCommand({
+  args: Schema.Struct({
+    id: Schema.optionalKey(Schema.String.annotate({ description: 'Plugin id; default: every installed plugin.' })),
+  }),
+  flags: Schema.Struct({ grant: grantFlag, yes: yesFlag }),
+  prepare: bootedProfile,
+  run: ({ args, flags }) => updateWith({ id: args.id, grant: flags.grant ?? [], yes: flags.yes === true }),
+})
 
-const projectTrustHint = (target: RemoteTarget) =>
+export const remove = defineCliCommand({
+  args: Schema.Struct({
+    id: Schema.String.annotate({ description: 'Plugin id (`mao plugins list`).' }),
+  }),
+  flags: Schema.Struct({ yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Remove without asking.' })) }),
+  prepare: bootedProfile,
+  run: ({ args, flags }) =>
+    changed(
+      Effect.gen(function* () {
+        const caller = yield* Caller
+        const confirm = yield* Confirm
+        const out = yield* Output
+        // Ask whether the plugin exists before asking to confirm: a failed install rolls its files back, and answering
+        // "removing hello needs a confirmation" for something `plugins list` does not show was two answers that disagreed.
+        yield* caller.invoke(pluginsInfo, { id: args.id })
+        const accepted = yield* confirm({
+          yes: flags.yes === true,
+          question: `Remove ${args.id}? Its files, lock entry and settings are deleted.`,
+          unattended: { message: `removing ${args.id} needs a confirmation`, hint: `Re-run \`mao plugins remove ${args.id} --yes\`.` },
+        })
+        if (!accepted) return yield* failure(`${args.id} stays installed`, `Run \`mao plugins disable ${args.id}\` to keep it but unload it.`)
+        const result = yield* caller.invoke(pluginsRemove, { id: args.id, confirm: true } as const)
+        yield* render(
+          result,
+          Effect.gen(function* () {
+            yield* out.line(`removed ${result.id}`)
+            yield* describeChanges(result.files, result.generation)
+          }),
+        )
+      }),
+    ),
+})
+
+const projectTrustHint = (remote: boolean) =>
   Effect.gen(function* () {
     const out = yield* Output
     yield* out.line(
-      target._tag === 'Local'
-        ? 'If the next command still shows the old value, run mao trust status, then mao trust in this project to review and load the changed config.'
-        : 'If the next command still shows the old value, run mao trust status, then mao trust on the server in its project to review and load the changed config.',
+      remote
+        ? 'If the next command still shows the old value, run mao trust status, then mao trust on the server in its project to review and load the changed config.'
+        : 'If the next command still shows the old value, run mao trust status, then mao trust in this project to review and load the changed config.',
     )
   })
 
-const toggle = (options: { readonly id: string; readonly project: boolean; readonly enabled: boolean } & GrantOptions & { readonly target: RemoteTarget }) =>
-  managedRemoteChange(options.target, caller =>
+const toggle = (options: {
+  readonly id: string
+  readonly project: boolean
+  readonly enabled: boolean
+  readonly grant: ReadonlyArray<string>
+  readonly yes: boolean
+}) =>
+  changed(
     Effect.gen(function* () {
+      const caller = yield* Caller
       const out = yield* Output
       const input = { id: options.id, ...(options.project ? { scope: 'project' as const } : {}) }
       const result = options.enabled
@@ -459,57 +485,81 @@ const toggle = (options: { readonly id: string; readonly project: boolean; reado
         Effect.gen(function* () {
           yield* out.line(`${options.enabled ? 'enabled' : 'disabled'} ${result.id}${options.project ? ' for this project' : ''}`)
           yield* describeChanges(result.files, result.generation)
-          if (options.project) yield* projectTrustHint(options.target)
+          if (options.project) yield* projectTrustHint(caller.remote)
         }),
       )
     }),
   )
 
-const configure = (options: {
-  readonly id: string
-  readonly config: string | undefined
-  readonly project: boolean
-  readonly reset: boolean
-  readonly target: RemoteTarget
-}) =>
-  managedRemote(options.target, caller =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      if (!options.reset && options.config === undefined)
-        return yield* cliErrors.failure(
-          `no config given for ${options.id}`,
-          `Pass the config as JSON (or - for stdin), or --reset for the defaults; \`mao plugins info ${options.id} --json\` shows its configSchema.`,
-          'missing_required',
-        )
-      const text = options.reset ? 'null' : yield* readInput(options.config ?? '')
-      const config = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.NullOr(Schema.Json)))(text).pipe(
-        Effect.mapError(error =>
-          cliErrors.failure(
-            `the config is not JSON: ${error.message}`,
-            'Quote it for the shell: mao plugins configure <id> \'{"key":"value"}\'.',
-            'invalid_value',
+const projectScopeFlag = Schema.optionalKey(
+  Schema.Boolean.annotate({ description: "Write this project's .maocode/config.json instead of the installation's." }),
+)
+
+const pluginIdArgument = Schema.String.annotate({ description: 'Plugin id (`mao plugins list`).' })
+
+export const enable = defineCliCommand({
+  args: Schema.Struct({ id: pluginIdArgument }),
+  flags: Schema.Struct({ project: projectScopeFlag, grant: grantFlag, yes: yesFlag }),
+  prepare: bootedProfile,
+  run: ({ args, flags }) => toggle({ id: args.id, project: flags.project === true, enabled: true, grant: flags.grant ?? [], yes: flags.yes === true }),
+})
+
+export const disable = defineCliCommand({
+  args: Schema.Struct({ id: pluginIdArgument }),
+  flags: Schema.Struct({ project: projectScopeFlag }),
+  prepare: bootedProfile,
+  run: ({ args, flags }) => toggle({ id: args.id, project: flags.project === true, enabled: false, grant: [], yes: false }),
+})
+
+export const configure = defineCliCommand({
+  args: Schema.Struct({
+    id: pluginIdArgument,
+    config: Schema.optionalKey(Schema.String.annotate({ description: 'The config as JSON, or - to read it from stdin.' })),
+  }),
+  flags: Schema.Struct({
+    project: projectScopeFlag,
+    reset: Schema.optionalKey(Schema.Boolean.annotate({ description: "Remove the config: the plugin's defaults apply." })),
+  }),
+  prepare: bootedProfile,
+  run: ({ args, flags }) =>
+    changed(
+      Effect.gen(function* () {
+        const caller = yield* Caller
+        const out = yield* Output
+        if (flags.reset !== true && args.config === undefined)
+          return yield* failure(
+            `no config given for ${args.id}`,
+            `Pass the config as JSON (or - for stdin), or --reset for the defaults; \`mao plugins info ${args.id} --json\` shows its configSchema.`,
+            'missing_required',
+          )
+        const text = flags.reset === true ? 'null' : yield* readInput(args.config ?? '')
+        const config = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.NullOr(Schema.Json)))(text).pipe(
+          Effect.mapError(error =>
+            failure(`the config is not JSON: ${error.message}`, 'Quote it for the shell: mao plugins configure <id> \'{"key":"value"}\'.', 'invalid_value'),
           ),
-        ),
-      )
-      const result = yield* caller.invoke(pluginsConfigure, { id: options.id, config, ...(options.project ? { scope: 'project' as const } : {}) })
-      yield* render(
-        result,
-        Effect.gen(function* () {
-          yield* out.line(`configured ${result.id}${options.project ? ' for this project' : ''}`)
-          yield* describeChanges(result.files, result.generation)
-          if (options.project) yield* projectTrustHint(options.target)
-        }),
-      )
-    }),
-  )
+        )
+        const result = yield* caller.invoke(pluginsConfigure, { id: args.id, config, ...(flags.project === true ? { scope: 'project' as const } : {}) })
+        yield* render(
+          result,
+          Effect.gen(function* () {
+            yield* out.line(`configured ${result.id}${flags.project === true ? ' for this project' : ''}`)
+            yield* describeChanges(result.files, result.generation)
+            if (flags.project === true) yield* projectTrustHint(caller.remote)
+          }),
+        )
+      }),
+    ),
+})
 
-const onboarding = (options: { readonly id: string; readonly target: RemoteTarget }) =>
-  managedRemote(options.target, caller =>
+export const onboarding = defineCliCommand({
+  args: Schema.Struct({ id: pluginIdArgument }),
+  flags: Schema.Struct({}),
+  prepare: bootedProfile,
+  run: ({ args }) =>
     Effect.gen(function* () {
-      const report = yield* caller.invoke(onboardingStatus, { plugin: options.id })
+      const caller = yield* Caller
+      const report = yield* caller.invoke(onboardingStatus, { plugin: args.id })
       const out = yield* Output
-      yield* render(report, report.steps.length === 0 ? out.line(`No onboarding steps for ${options.id}.`) : nextSteps(report.steps))
+      yield* render(report, report.steps.length === 0 ? out.line(`No onboarding steps for ${args.id}.`) : nextSteps(report.steps))
     }),
-  )
-
-export const plugins = { list, info, permissions, install, update, remove, toggle, configure, onboarding }
+})

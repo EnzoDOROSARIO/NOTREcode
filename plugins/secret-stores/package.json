@@ -25,6 +25,25 @@
     "cli": [
       {
         "path": [
+          "secrets"
+        ],
+        "summary": "The secret references this installation has: each alias, whether it is set and where it is used; store or delete one beside it.",
+        "module": "./cli/secrets",
+        "export": "list",
+        "operations": [
+          "secrets.list"
+        ],
+        "capabilities": [],
+        "replaces": [
+          "secrets.list"
+        ],
+        "json": "SecretsReport {secrets[] {alias, variable, state, store, uses[]}, problems[]}",
+        "remote": {
+          "localOnly": "lists this machine's configuration and stores; `mao secrets set --remote` stores a key on a server"
+        }
+      },
+      {
+        "path": [
           "secrets",
           "set"
         ],

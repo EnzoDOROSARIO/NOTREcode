@@ -34,21 +34,6 @@
       "command": "commands/headless.ts",
       "plugin": "@maocode/tools-core",
       "split": true
-    },
-    {
-      "command": "commands/packs.ts",
-      "plugin": "@maocode/plugin-manager",
-      "split": false
-    },
-    {
-      "command": "commands/plugins.ts",
-      "plugin": "@maocode/plugin-manager",
-      "split": false
-    },
-    {
-      "command": "commands/secrets.ts",
-      "plugin": "@maocode/mcp",
-      "split": false
     }
   ]
 }
