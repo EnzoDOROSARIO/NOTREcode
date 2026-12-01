@@ -26,7 +26,7 @@ const polls = 600
  * One read-only tool the agent may call: a query, so the loop runs it without an approval card. Its answer says whether
  * the gate opened, so a gate the test forgot to open finishes the turn instead of hanging it.
  */
-const held = defineOperation({
+export const held = defineOperation({
   id: 'g2.hold',
   kind: 'query',
   description: 'Holds its answer until the file named by MAOCODE_G2_GATE exists, then says whether it opened. A scratch tool, loaded only by a web test.',
