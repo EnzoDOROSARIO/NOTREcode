@@ -150,7 +150,8 @@ describe('mao secrets', () => {
       // The stores in one column each, the ones that take a write, where they keep values, and the paste target.
       const backends = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['secrets', 'backends'] })
       assert.isTrue(backends.success, everything(backends))
-      assert.match(backends.stdout, /^BACKEND {6}WRITES {2}STATE {4}WHERE$/mu, backends.stdout)
+      // One literal space after the id column, so an id that fills the column never runs into the writes cell.
+      assert.match(backends.stdout, /^BACKEND {7}WRITES {2}STATE {4}WHERE$/mu, backends.stdout)
       assert.match(backends.stdout, /^file +yes +ready +.*store\.json \(plain text, 0600\)$/mu, backends.stdout)
       assert.include(backends.stdout, 'a new key is written to file')
       assert.notInclude(backends.stdout, '\t')

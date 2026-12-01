@@ -510,10 +510,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        'BACKEND      WRITES  STATE    WHERE',
+        // The id column keeps one literal space after its padding: `pad` stops at the column, so a 14-character backend
+        // (`secret-service`) would otherwise run into the writes cell and read `secret-serviceyes`.
+        'BACKEND       WRITES  STATE    WHERE',
         {
           each: 'backends',
-          lines: ['{id|pad:13}{writable|yes:yes|default:-|pad:8}{state|pad:9}{location}', '[[  next: {next}]]'],
+          lines: ['{id|pad:13} {writable|yes:yes|default:-|pad:8}{state|pad:9}{location}', '[[  next: {next}]]'],
         },
         '',
         'a new key is written to {writeTo|default:nothing: no store takes a write}',
