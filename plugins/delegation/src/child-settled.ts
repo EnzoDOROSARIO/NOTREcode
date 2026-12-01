@@ -33,7 +33,7 @@ interface InjectStep {
 /** The states a run never leaves: what `child-settled` reports. */
 const settledStates: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled'])
 
-/** The most a `child-settled` entry says: a status and one line, never a transcript. */
+/** The most a `child-settled` entry says, a status and one line, never a transcript: `maxEntryChars` code points. */
 const maxEntryChars = 300
 
 const Row = Schema.Struct({ child_thread: Schema.String, run_id: Schema.String, title: Schema.String })
@@ -45,9 +45,12 @@ export interface ChildSettledDeps {
   readonly result: (threadId: string) => Effect.Effect<string | null, never, Kernel>
 }
 
+// Code points, not UTF-16 code units: this text becomes prompt bytes, and a cut through a surrogate pair would leave a
+// lone surrogate in the coordinator's context.
 const oneLine = (text: string, max: number) => {
   const flat = text.replaceAll(/\s+/g, ' ').trim()
-  return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 1))}…`
+  const points = Array.from(flat)
+  return points.length <= max ? flat : `${points.slice(0, Math.max(0, max - 1)).join('')}…`
 }
 
 /** `apples — completed: apples: 3`, bounded: the whole entry stays one line of at most `maxEntryChars`. */
