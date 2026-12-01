@@ -43,6 +43,11 @@ interface PanelKind<R = never> {
   /** `false`: at most one instance; opening it again focuses the open one. Default true. */
   readonly multiple?: boolean
   /**
+   * `true`: the shell offers the panel a tab in the left sidebar's rail once per device; the person can close or move
+   * it like any tab. Default false.
+   */
+  readonly rail?: boolean
+  /**
    * Instances with the same key are the same panel (a thread by its id): opening it again focuses the open one.
    * `undefined`: this instance has no key, so opening it always makes a new panel.
    */

@@ -61,6 +61,11 @@ export const UiContribution = Schema.Union([
     icon: Schema.optionalKey(Schema.String),
     /** `false`: one instance at most; opening it again focuses the open one. Default true. */
     multiple: Schema.optionalKey(Schema.Boolean),
+    /**
+     * `true`: the shell offers the panel a tab in the left sidebar's rail once per device; the person can close or move
+     * it like any tab. Default false.
+     */
+    rail: Schema.optionalKey(Schema.Boolean),
     source: UiSource,
   }),
   Schema.TaggedStruct('SlotItem', {

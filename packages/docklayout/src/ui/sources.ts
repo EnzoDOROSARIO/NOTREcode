@@ -380,6 +380,7 @@ const registerContributions = <R>(options: {
     const icon = iconOf(entry.icon)
     if (icon !== undefined) kind.icon = icon
     if (entry.multiple !== undefined) kind.multiple = entry.multiple
+    if (entry.rail !== undefined) kind.rail = entry.rail
     return kind
   }
   const itemOf = (entry: Extract<UiContribution, { readonly _tag: 'SlotItem' }>) => {
