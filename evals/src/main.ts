@@ -7,7 +7,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Config, Console, Effect, Option, Schema, Stdio } from 'effect'
-import { type EvalMode, evalModes, type EvalOptions, runEval } from './runner.ts'
+import { type EvalMode, evalModes, type EvalOptions, priceWarnings, runEval } from './runner.ts'
 
 /** DeepSeek's own API id for the cheap vision model, which `@maocode/models` prices: no `--price` needed. */
 export const defaultModel = 'deepseek/deepseek-flash'
@@ -84,6 +84,7 @@ const main = Effect.gen(function* () {
       message: `${options.keyEnv} is not set. Export it with the provider's API key, pass --key-env NAME for another variable, or add --dry for the scripted run.`,
     })
   yield* Console.log(`eval ${options.dry ? 'dry run (scripted model)' : options.model} · modes ${modes.join(', ')} · key secret:${options.keyEnv}`)
+  for (const warning of priceWarnings(options)) yield* Console.error(warning)
   const outcome = yield* runEval(options)
   yield* Console.log(outcome.summary)
   yield* Console.log(`results: ${outcome.json}\nsummary: ${outcome.markdown}`)

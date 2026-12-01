@@ -49,7 +49,7 @@ Every task has a deterministic check on the workspace afterwards (file contents,
 
 ## Results
 
-`evals/results/<timestamp>-<model>.json` (Schema `EvalReport`: one `EvalResult` per task and mode: success, detail, final run state, model calls, input/cached/output tokens, cost in micro-dollars, whether usage was measured, wall ms, model tool calls, workspace operations that ran) and a markdown summary next to it: per-mode totals, then every task side by side. Tokens and cost come from the models plugin's `Finish` parts (`models.invoke` observe), tool calls from the `ToolCall` parts, operations from an observe on the workspace operations, so a program's inner calls are counted the same as direct ones.
+`evals/results/<timestamp>-<model>.json` (Schema `EvalReport`: `warnings` for what the run cannot price, and one `EvalResult` per task and mode: success, detail, final run state, model calls, input/cached/output tokens, cost in micro-dollars, whether usage was measured, wall ms, model tool calls, workspace operations that ran) and a markdown summary next to it: the `warnings` as `> …` lines, per-mode totals, then every task side by side. Tokens and cost come from the models plugin's `Finish` parts (`models.invoke` observe), tool calls from the `ToolCall` parts, operations from an observe on the workspace operations, so a program's inner calls are counted the same as direct ones.
 
 The committed `2026-11-24T09-31-03-525Z-scripted_dry-run-dry.md` is a dry run: it proves the pipeline, not a model. Its token numbers are estimates from scripted transcripts (codemode: 2 model calls and 1 tool call per task instead of 3–5 and 2–33, about 40% fewer estimated input tokens); only a real run says whether a model writes working programs.
 
@@ -59,7 +59,6 @@ The committed `2026-11-24T09-31-03-525Z-scripted_dry-run-dry.md` is a dry run: i
 
 ## Open
 
-1. No real-model numbers yet: run `pnpm run eval` with a key and commit the summary. `@maocode/models` prices both DeepSeek direct ids now, so the default needs no `--price`; the cost column still reads $0.0000 on a real run because `providerFor` in `src/runner.ts` replaces the provider catalog with a one-entry catalog that carries no price unless `--price` is given, so it never sees the catalog prices. Keep the provider catalog when `--price` is absent.
-2. One attempt per task and mode; model variance needs `--repeat N` and a mean/spread.
-3. The failure detail says the run state and the check result, not the model's last message or the run's error; add them from `runs.get`/`messages.list` when a real run fails for an unclear reason.
-4. `both` mode and a prompt-only variant (code mode with `code.api` instead of the inline declarations) are not benchmarked.
+1. No real-model numbers yet: run `pnpm run eval` with a key and commit the summary.
+2. The failure detail says the run state and the check result, not the model's last message or the run's error; add them from `runs.get`/`messages.list` when a real run fails for an unclear reason.
+3. `both` mode and a prompt-only variant (code mode with `code.api` instead of the inline declarations) are not benchmarked.

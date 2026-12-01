@@ -1,3 +1,4 @@
+/* oxlint-disable antislop/no-export-bag -- one eval seam: `main.ts` builds the provider and prints the price warnings before the run, the system test builds the same provider from the same options, and both also call `runEval`; the package has one source directory, and a second module would only split one wiring. */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
 import { codemodePlugin, codemodeToolModePlugin, type ToolMode } from '@maocode/codemode'
@@ -77,6 +78,8 @@ export const EvalReport = Schema.Struct({
   startedAt: Schema.String,
   model: Schema.String,
   dry: Schema.Boolean,
+  /** What the run cannot price, said before it starts: empty when the provider catalog prices the model. */
+  warnings: Schema.Array(Schema.String),
   results: Schema.Array(EvalResult),
 })
 export type EvalReport = typeof EvalReport.Type
@@ -163,24 +166,33 @@ const dryStep =
     return { ...answer, usage }
   }
 
-const providerFor = (options: EvalOptions): Plugin<never> => {
+/** The providers whose own catalog prices the models they serve: `--price` is only needed past them. */
+const providerPrefixes: ReadonlySet<string> = new Set(['deepseek', 'openrouter', 'openai', 'anthropic'])
+
+/**
+ * The provider `runEval` calls the model through. Without `--price` a provider maocode knows keeps its own catalog, so
+ * the model it prices is costed; only an OpenAI-compatible server (`--base-url`, or a prefix no provider serves) needs a
+ * one-entry catalog, and it carries the price when one is given.
+ */
+export const providerFor = (options: EvalOptions): Plugin<never> => {
   const prefix = providerOf(options.model)
   const price: Price | undefined =
     options.price === undefined ? undefined : dollarsPerMillion(options.price.input, options.price.output, options.price.cachedInput)
-  const catalog = [{ name: modelNameOf(options.model), price }]
+  const catalog = price === undefined ? undefined : [{ name: modelNameOf(options.model), price }]
   const provider = (() => {
-    if (options.baseUrl !== undefined) return openAiCompatibleProvider({ id: prefix, baseUrl: options.baseUrl, catalog })
+    if (options.baseUrl !== undefined)
+      return openAiCompatibleProvider({ id: prefix, baseUrl: options.baseUrl, catalog: catalog ?? [{ name: modelNameOf(options.model) }] })
     switch (prefix) {
       case 'deepseek':
-        return deepseekProvider({ catalog })
+        return deepseekProvider(catalog === undefined ? {} : { catalog })
       case 'openrouter':
-        return openRouterProvider({ catalog })
+        return openRouterProvider(catalog === undefined ? {} : { catalog })
       case 'openai':
-        return openAiProvider({ catalog })
+        return openAiProvider(catalog === undefined ? {} : { catalog })
       case 'anthropic':
-        return anthropicProvider({ catalog })
+        return anthropicProvider(catalog === undefined ? {} : { catalog })
       default:
-        return openAiCompatibleProvider({ id: prefix, baseUrl: 'http://127.0.0.1:11434/v1', catalog })
+        return openAiCompatibleProvider({ id: prefix, baseUrl: 'http://127.0.0.1:11434/v1', catalog: catalog ?? [{ name: modelNameOf(options.model) }] })
     }
   })()
   const settings = { accounts: [{ id: 'eval', provider: prefix, apiKey: `secret:${options.keyEnv}` }] }
@@ -188,6 +200,17 @@ const providerFor = (options: EvalOptions): Plugin<never> => {
     provider,
     Layer.mergeAll(Layer.succeed(ModelsConfig, settings), envSecrets, FetchHttpClient.layer),
   )
+}
+
+/**
+ * What the cost column cannot show, decided before the first task so the message precedes the run (no kernel exists
+ * yet). A dry run is costed at the scripted price, so it never warns.
+ */
+export const priceWarnings = (options: EvalOptions): ReadonlyArray<string> => {
+  if (options.dry || options.price !== undefined) return []
+  const prefix = providerOf(options.model)
+  if (options.baseUrl === undefined && providerPrefixes.has(prefix)) return []
+  return [`No price for ${options.model}: the cost column reads 0. Pass --price in,out[,cached] in dollars per million tokens.`]
 }
 
 /** Runs one task in one mode on a fresh installation home and workspace. */
@@ -292,6 +315,7 @@ const summarize = (report: EvalReport) => {
     `# Eval: ${report.model}${report.dry ? ' (dry run)' : ''}`,
     '',
     `Started ${report.startedAt}. ${report.dry ? 'Dry run: scripted model, tokens estimated at 4 characters per token, costed at DeepSeek chat prices; it checks the pipeline, not a model.' : 'Tokens and cost as reported by the provider.'}`,
+    ...report.warnings.map(warning => `> ${warning}`),
     '',
     '| mode | success | avg input tokens | avg output tokens | total cost | avg wall ms | avg model calls | avg tool calls | avg operations |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
@@ -322,7 +346,7 @@ export const runEval = (options: EvalOptions) =>
     const pairs = selected.flatMap(task => options.modes.map(mode => ({ task, mode })))
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- runs share one model account; sequential runs keep wall times comparable
     const results = yield* Effect.forEach(pairs, pair => runOne(pair.task, pair.mode, options))
-    const report: EvalReport = { startedAt, model: options.dry ? dryModel : options.model, dry: options.dry, results }
+    const report: EvalReport = { startedAt, model: options.dry ? dryModel : options.model, dry: options.dry, warnings: priceWarnings(options), results }
     const stamp = startedAt.replaceAll(/[:.]/gu, '-')
     const name = `${stamp}-${report.model.replaceAll(/[^A-Za-z0-9.-]+/gu, '_')}${options.dry ? '-dry' : ''}`
     yield* fs.makeDirectory(options.outDir, { recursive: true })
