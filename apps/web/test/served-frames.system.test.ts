@@ -1,22 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
-import { pageTools } from '@maocode/webmcp/driver'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform } from './dev-session.ts'
+import { platform, type Viewport } from './dev-session.ts'
+import { servedPairedTools } from './paired-page.ts'
 
 /**
- * Every plugin frame on the real `mao serve`, from the built bundle in a directory that holds no checkout. The page's
+ * Every plugin panel on the real `mao serve`, from the built bundle in a directory that holds no checkout. The page's
  * CSP applies to `srcdoc` frames, so a frame drawn that way runs no script and renders blank; this test opens each of the
- * five views (Tasks, Operations, Ready work, Agent messages and Settings › Members) at 1280 and 390 px, waits for the
- * content its script draws, and requires zero console CSP refusals on the way.
+ * five views (Tasks, Operations, Ready work, Agent messages and Settings › Members) at 1280 and 390 px, pairs each tab so
+ * `page.layout.open` can drive it, waits for the content each body draws, and requires zero console CSP refusals.
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/served-frames-<viewport>-<view>.png`.
  */
 
 const viewports = [
   { name: 'desktop', width: 1280, height: 800, touch: false },
   { name: 'phone', width: 390, height: 844, touch: true },
-] as const
+] as const satisfies ReadonlyArray<Viewport>
 
 const cliBuild = `${import.meta.dirname}/../../cli/build.ts`
 const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
@@ -103,21 +103,27 @@ const shoot = (page: Page, name: string) =>
     yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled' }))
   })
 
-/** The views whose body is drawn by a plugin frame's own script. */
-const frames = [
-  { kind: 'task-collab.tasks', title: 'Tasks', text: 'No tasks published.' },
-  { kind: 'compositions.operations', title: 'Operations', text: 'operations' },
-  { kind: 'backlog.ready', title: 'Ready work', text: 'Nothing ready.' },
-  { kind: 'agent-mail.messages', title: 'Agent messages', text: 'No messages.' },
+/**
+ * The views a plugin draws, and where its body lands: three sandboxed frames (a document of their own) and Ready work,
+ * an island in the page's own tree since 2026-11-30, whose body has no iframe to look into.
+ */
+const views = [
+  { kind: 'task-collab.tasks', title: 'Tasks', body: { _tag: 'Frame', text: 'No tasks published.' } },
+  { kind: 'compositions.operations', title: 'Operations', body: { _tag: 'Frame', text: 'operations' } },
+  { kind: 'backlog.ready', title: 'Ready work', body: { _tag: 'Island', selector: '#backlog-ready', text: 'Nothing ready.' } },
+  { kind: 'agent-mail.messages', title: 'Agent messages', body: { _tag: 'Frame', text: 'No messages.' } },
 ] as const
 
-/** Opens a panel through the page's `page.layout.open` tool, as an agent would, and returns its frame's body. */
-const openFrame = (page: Page, frame: (typeof frames)[number]) =>
-  Effect.promise(async () => {
-    const tools = pageTools(page)
-    await tools.ready(['page.layout.open'])
-    await tools.call('page.layout.open', { kind: frame.kind })
-    await page.frameLocator(`iframe[data-wb-frame="${frame.title}"]`).locator('body', { hasText: frame.text }).waitFor({ timeout: 20_000 })
+/** Opens a panel through the paired tab's `page.layout.open` tool, as an agent would, and waits on the body it draws. */
+const openView = (page: Page, tools: Effect.Success<ReturnType<typeof servedPairedTools>>, view: (typeof views)[number]) =>
+  Effect.gen(function* () {
+    yield* tools.call('page.layout.open', { kind: view.kind })
+    const body = view.body
+    yield* Effect.promise(() =>
+      body._tag === 'Frame'
+        ? page.frameLocator(`iframe[data-wb-frame="${view.title}"]`).locator('body', { hasText: body.text }).waitFor({ timeout: 20_000 })
+        : page.locator(body.selector, { hasText: body.text }).waitFor({ timeout: 20_000 }),
+    )
   })
 
 const openSettings = (page: Page, viewport: (typeof viewports)[number]) =>
@@ -195,10 +201,13 @@ describe('web: plugin frames on the served UI', () => {
               yield* Effect.promise(() => page.goto(link))
             }
             yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
+            // A tab registers no tool until a person pairs it, and a served page carries no dev-server metadata: the tab
+            // shows its id on the strip, and the caller posts to this origin with the owner token the test holds.
+            const tools = yield* servedPairedTools(page, viewport, { url: serve.url, token: ownerToken })
 
-            for (const frame of frames) {
-              yield* openFrame(page, frame)
-              yield* shoot(page, `served-frames-${viewport.name}-${frame.kind.replaceAll('.', '-')}.png`)
+            for (const view of views) {
+              yield* openView(page, tools, view)
+              yield* shoot(page, `served-frames-${viewport.name}-${view.kind.replaceAll('.', '-')}.png`)
             }
 
             // Settings › Members: a shared island, not a frame, so it draws its empty state with the app's own buttons.
