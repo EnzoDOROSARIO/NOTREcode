@@ -10,7 +10,7 @@ import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { distributionProfile, invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig, SecretRef } from './config.ts'
 import { resolveSetting } from './config-resolve.ts'
-import type { ConfigStore } from './config-store.ts'
+import { ConfigStore } from './config-store.ts'
 import type { LiveConfig } from './live-config.ts'
 import type { WebAppMount } from './web-mount.ts'
 import type { FederationMount } from './federation-mount.ts'
@@ -476,7 +476,31 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     enabledByDefault: true,
     config: RunsConfig,
     // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
-    load: async config => [(await loadPlugin('@maocode/runs')).runsPlugin(runsOptionsOf(config))],
+    load: async config => {
+      const { runsPlugin } = await loadPlugin('@maocode/runs')
+      const options = runsOptionsOf(config)
+      // Built once for its metadata: the run engine only exists inside a setup, which is where the probe's stores are.
+      const built = runsPlugin(options)
+      const { pairedServerProbe } = await import('./elsewhere-server.ts')
+      return [
+        definePlugin({
+          id: built.id,
+          version: built.version,
+          operations: built.operations ?? [],
+          setup: Effect.gen(function* () {
+            // `runs.elsewhere` asks, the runtime answers: the paired servers' tokens are this composition's credential, and
+            // the probe reads the installation-scope setting itself, so no caller and no project can redirect one.
+            const probes = {
+              read: pairedServerProbe({
+                store: yield* ConfigStore,
+                secrets: yield* Secrets,
+              }),
+            }
+            return yield* runsPlugin({ ...options, probes }).setup
+          }),
+        }),
+      ]
+    },
   }),
   // After threads and runs: the inbox observes runs.* and messages.send, so both must be in the same generation.
   builtin({
