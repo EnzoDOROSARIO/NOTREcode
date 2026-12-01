@@ -5,7 +5,7 @@ import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Redacte
 import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
-import type { CommandResult } from './contracts.ts'
+import type { CollectedFile, CommandResult } from './contracts.ts'
 import {
   type ChangedFile,
   type CoordinatorMessage,
@@ -310,8 +310,11 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   /** Caps on the patch a run sends back: past them the list is cut and says so, so an apply is never silently partial. */
   const changedLimits = { files: 200, bytes: 2 * 1024 * 1024 }
 
+  /** The cap on one `collect` file: a report, never a payload, so a path past it comes back as null. */
+  const collectedBytesLimit = 1024 * 1024
+
   /** Every file in a materialized snapshot, `/`-separated, skipping the names a snapshot never carries either. */
-  const listRunFiles = Effect.fn('worker list-run-files')(function* (directory: string) {
+  const listRunFiles = Effect.fn('worker list-run-files')(function* (directory: string, excluded: ReadonlySet<string>) {
     const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, WorkerError> =>
       fs.readDirectoryEntries(relative === '' ? directory : path.join(directory, relative)).pipe(
         Effect.mapError(toWorkerError),
@@ -320,6 +323,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             entries,
             entry => {
               const child = relative === '' ? entry.name : `${relative}/${entry.name}`
+              // A collected path is the caller's own file, read once and sent back as `Collected`: never an edit to apply.
+              if (relative === '' && excluded.has(entry.name)) return Effect.succeed<ReadonlyArray<string>>([])
               if (entry.type === 'Directory') return deniedDirectory(entry.name) ? Effect.succeed<ReadonlyArray<string>>([]) : walk(child)
               return Effect.succeed(entry.type === 'File' && !deniedFile(entry.name) ? [child] : [])
             },
@@ -334,12 +339,13 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   /**
    * What the program changed in its snapshot, compared with the manifest it was materialized from: new content for a
    * path that is new or whose hash moved, `null` for a path it deleted. Unchanged files are not read into the frame.
+   * `excluded` holds the top directories a `collect` list asked for, which the caller already has.
    */
-  const reportChanges = Effect.fn('worker report-changes')(function* (snapshotId: string, requestId: string, directory: string) {
+  const reportChanges = Effect.fn('worker report-changes')(function* (snapshotId: string, requestId: string, directory: string, excluded: ReadonlySet<string>) {
     const manifest = manifests.get(snapshotId)
     if (manifest === undefined) return
     const known = new Map(manifest.map(entry => [entry.path, entry.hash]))
-    const paths = yield* listRunFiles(directory)
+    const paths = yield* listRunFiles(directory, excluded)
     const present = new Set(paths)
     const current = yield* Effect.forEach(
       paths,
@@ -456,6 +462,23 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const gcIntervalMs = options.cache?.gcIntervalMs ?? defaultWorkerCacheGcIntervalMs
   // A pass that fails leaves the cache as it was and the session serving frames: the next tick tries again.
   if (gcIntervalMs > 0) yield* Effect.forkScoped(cachePass().pipe(Effect.ignore, Effect.repeat(Schedule.spaced(gcIntervalMs))))
+  /**
+   * The files a `RunStream` named in its `collect` list, read under the run directory after the program ended: a path
+   * that is missing, not a file, or past the cap comes back as null. A report nobody wrote is an answer, not a failure.
+   */
+  const collectFiles = (root: string, paths: ReadonlyArray<string>) =>
+    Effect.forEach(paths, relative => {
+      const target = resolveInside(root, relative)
+      if (target === undefined) return Effect.succeed<CollectedFile>({ path: relative, content: null })
+      return fs.readFile(target).pipe(
+        Effect.map((content): CollectedFile => ({
+          path: relative,
+          content: content.byteLength > collectedBytesLimit ? null : new TextDecoder().decode(content),
+        })),
+        Effect.orElseSucceed((): CollectedFile => ({ path: relative, content: null })),
+      )
+    })
+
   /**
    * One `RunStream` program in `ownDirectory`, the private copy of its snapshot: streams its output, then answers its
    * exit, or sends `Failed` and answers nothing. An opt-in `setup` program runs once in the same snapshot first, with the
@@ -591,9 +614,21 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         return undefined
       }
       const outcome = { exitCode: program.exitCode, timedOut: program.timedOut }
+      const collect = message.collect ?? []
+      // The named files go back before the patch, while the run directory still exists here: the caller saves them
+      // before the edits land. A program the timeout killed may still be writing, so it collects nothing.
+      if (!outcome.timedOut && collect.length > 0) {
+        const files = yield* collectFiles(ownDirectory, collect)
+        yield* send({ _tag: 'Collected', requestId, files })
+        yield* Effect.annotateCurrentSpan({ collected: files.filter(file => file.content !== null).length })
+      }
       // The program's edits go back before its exit, while the run directory still exists here. A program the timeout
       // killed may still be writing, so only a run that ended on its own reports what it changed.
-      if (!outcome.timedOut) yield* reportChanges(message.snapshotId, requestId, ownDirectory)
+      if (!outcome.timedOut) {
+        // A collected path is the caller's own file: its top directory is never part of the patch.
+        const excluded = new Set(collect.map(relative => relative.split('/')[0] ?? relative))
+        yield* reportChanges(message.snapshotId, requestId, ownDirectory, excluded)
+      }
       return outcome
     })
 

@@ -46,6 +46,12 @@ const accountOf = (account: string | null) => (account === null ? {} : { account
 /** A CLI's report file, decoded once at the boundary: JSON first, then the protocol's own shape. */
 const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
+/**
+ * Where a turn on a worker asks its CLI to write its report, relative to the CLI's own working directory: `fleet.exec`
+ * reads that path back from the run directory once the program ended, and the turn saves it here.
+ */
+const remoteReportDirectory = '.maocode-report'
+
 const partOf = (event: ExternalEvent): MessagePart | undefined => {
   switch (event._tag) {
     case 'Text':
@@ -532,6 +538,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
             // after every pre-dispatch refusal and before the process exists.
             yield* dispatch
+            // The report a CLI writes in its own directory on the worker: asked for by a relative path, and saved where
+            // this turn reads a local one, so a remote turn keeps the session and usage its report names.
+            const saved =
+              report === undefined || exportDir === null
+                ? undefined
+                : {
+                    path: `${remoteReportDirectory}/${report.file}`,
+                    save: (text: string) => {
+                      const file = deps.path.join(exportDir, report.file)
+                      return deps.fileSystem.writeFileString(file, text).pipe(
+                        Effect.catch(error =>
+                          Effect.logWarning('the report a worker sent back could not be saved here; this turn keeps no session or usage', {
+                            file,
+                            error: String(error),
+                          }),
+                        ),
+                      )
+                    },
+                  }
             const outcome = yield* local
               ? Effect.map(run(deps.spawner, request), ran => ({ ...ran, ranOn: 'local' }))
               : runRemoteExternalProcess({
@@ -540,10 +565,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   workspace: root.root,
                   setup: deps.remoteSetup,
                   timeoutMs: deps.remoteTurnTimeoutMs,
+                  // Absent when this protocol reports nothing in a file, or when no directory was made for one.
+                  report: saved,
                 })
             // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
-            if (report !== undefined && exportDir !== null && (host === undefined || host === 'local'))
-              yield* readReport(exportDir, report, outcome.signal !== null)
+            // A remote turn's report was saved into the same directory by `fleet.exec`'s `Collected`, and read the same way.
+            if (report !== undefined && exportDir !== null) yield* readReport(exportDir, report, outcome.signal !== null)
             return outcome
           })
         const ran = yield* withReportDir(attempt).pipe(

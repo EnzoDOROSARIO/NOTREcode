@@ -297,10 +297,19 @@ export const fleetRun = defineOperation({
   error: FleetError,
 })
 
+/** One file a program left behind for its caller to keep, or null when it wrote nothing there. */
+export const CollectedFile = Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.String) })
+export type CollectedFile = typeof CollectedFile.Type
+
 /** One frame of `fleet.exec`: the program's live output, the files it changed here, then exactly one `Exited` with the worker it ran on. */
 export const FleetExecEvent = Schema.Union([
   Schema.TaggedStruct('Stdout', { text: Schema.String }),
   Schema.TaggedStruct('Stderr', { text: Schema.String }),
+  /**
+   * The `collect` paths, read on the worker once the program ended on its own: `content` is null for a path that is
+   * missing or past the size cap. Sent before `Applied`, and never part of the patch.
+   */
+  Schema.TaggedStruct('Collected', { files: Schema.Array(CollectedFile) }),
   /**
    * The files the program changed, applied into the workspace it was snapshotted from before this event: `changed` counts
    * the paths written or deleted, and `conflicts` names the paths left exactly as they were because the workspace changed
@@ -347,6 +356,12 @@ export const FleetExecInput = Schema.Struct({
     Schema.Boolean.annotate({
       description:
         'Apply the files the program changed back into the workspace, as one `Applied` event before the exit. Default true: an edit that never comes back is the bug this fixes. False returns the transcript only.',
+    }),
+  ),
+  collect: Schema.optionalKey(
+    Schema.Array(Schema.String).check(Schema.isMaxLength(4)).annotate({
+      description:
+        'Relative paths read from the run directory after the program ends on its own, each up to 1 MiB, sent back as one Collected event before Applied and never part of the patch.',
     }),
   ),
 })

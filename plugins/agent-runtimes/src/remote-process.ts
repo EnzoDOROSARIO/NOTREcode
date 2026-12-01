@@ -14,6 +14,8 @@ const stderrLines = 20
 const FleetExecEvent = Schema.Union([
   Schema.TaggedStruct('Stdout', { text: Schema.String }),
   Schema.TaggedStruct('Stderr', { text: Schema.String }),
+  /** The `collect` paths read on the worker after the CLI exited: this turn's report file, or null when it wrote none. */
+  Schema.TaggedStruct('Collected', { files: Schema.Array(Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.String) })) }),
   /**
    * The files the turn changed, applied into this workspace by `fleet.exec` before the exit. `conflicts` names the paths
    * left as they were because this side had changed them during the turn.
@@ -40,6 +42,12 @@ export interface RemoteProcessRequest<E> extends ProcessRequest<E> {
   readonly setup?: ReadonlyArray<string> | undefined
   /** Kill the turn's process group on the worker after this long; the outcome then names the limit it hit. */
   readonly timeoutMs: number
+  /**
+   * The report file the CLI writes inside its working directory on the worker (`protocol.report`): `path` is relative to
+   * that directory and sent back through `fleet.exec`'s `collect`, and `save` stores its text here, where the turn reads
+   * it exactly as it reads a local turn's report. Absent for a protocol that reports everything on its stream.
+   */
+  readonly report?: { readonly path: string; readonly save: (text: string) => Effect.Effect<void> } | undefined
 }
 
 const tail = (lines: ReadonlyArray<string>) => lines.slice(-stderrLines).join('\n')
@@ -117,13 +125,10 @@ export const runRemoteExternalProcess = <E>(
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const stdin = request.protocol.stdin(request.prompt)
-      // A report file is a path on the machine this process runs on: a worker cannot hand one back, so a protocol that
-      // needs it (Vibe) keeps no session or usage for a remote turn.
-      if (request.protocol.report !== undefined)
-        yield* Effect.logWarning('this CLI reports its session and usage in a file, which a fleet worker cannot return; this turn keeps neither', {
-          binary: request.binary,
-          worker: request.workerId,
-        })
+      const report = request.report
+      // A report file is written in the CLI's own working directory, which is the worker's snapshot: it is asked for by
+      // a relative path and travels back through `collect`, so a remote turn keeps the session and usage it names.
+      const reportDirectory = report === undefined ? null : report.path.split('/').slice(0, -1).join('/') || null
       const args = [
         ...request.extraArgs,
         ...request.protocol.args({
@@ -131,7 +136,7 @@ export const runRemoteExternalProcess = <E>(
           sessionId: request.sessionId,
           fullAccess: request.fullAccess,
           model: request.model,
-          exportDir: null,
+          exportDir: reportDirectory,
           // The run directory on the worker is a folder no trust list here knows, so a CLI that reads project
           // instructions only in trusted folders reads this project's AGENTS.md anyway.
           trustWorkspace: true,
@@ -185,6 +190,14 @@ export const runRemoteExternalProcess = <E>(
             yield* Ref.set(stopped, { exitCode: frame.exitCode, signal: frame.signal, timedOut: frame.timedOut })
             return
           }
+          if (frame._tag === 'Collected') {
+            // The report the CLI wrote on the worker: saved where this turn reads a local one, so the session it names
+            // resumes and the tokens it spent are counted. A worker that could not read it sends null, and the turn
+            // reports the missing report itself.
+            const file = frame.files.find(candidate => candidate.path === report?.path)
+            if (report !== undefined && file?.content != null) yield* report.save(file.content)
+            return
+          }
           if (frame._tag === 'Applied') {
             // The turn's edits are already in the workspace here; a conflict is one this side changed meanwhile.
             yield* Ref.set(applied, { changed: frame.changed, conflicts: [...frame.conflicts], truncated: frame.truncated })
@@ -219,8 +232,11 @@ export const runRemoteExternalProcess = <E>(
       }
       // Absent, not null: a turn with no `remoteSetup` sends no setup at all, and a worker from before it ignores the key.
       const withSetup = request.setup === undefined ? exec : { ...exec, setup: [...request.setup] }
+      // Only a protocol that reports in a file asks for one, and the worker then reads it back as `Collected`.
+      const withReport = report === undefined ? withSetup : { ...withSetup, collect: [report.path] }
       // Absent, not null: no stdin at all, as for a local spawn with stdin: 'ignore'.
-      const collect = kernel.streamEncoded('fleet.exec', stdin === null ? withSetup : { ...withSetup, stdin }).pipe(
+      const asked = stdin === null ? withReport : { ...withReport, stdin }
+      const collect = kernel.streamEncoded('fleet.exec', asked).pipe(
         Stream.mapError(failureOf),
         Stream.mapEffect(frame => decodeEvent(frame).pipe(Effect.mapError(() => frameUnderstood))),
         Stream.runForEach(handle),

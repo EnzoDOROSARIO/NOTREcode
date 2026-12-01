@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { CommandResult, TestResult } from './contracts.ts'
+import { CommandResult, CollectedFile, TestResult } from './contracts.ts'
 import { HostReading } from './host-reading.ts'
 
 export const FileEntry = Schema.Struct({ path: Schema.String, hash: Schema.String, size: Schema.Number })
@@ -144,6 +144,12 @@ export const WorkerMessage = Schema.Union([
    * `fleet.exec` applies to the caller's workspace. `content` is null for a path the program deleted.
    */
   Schema.TaggedStruct('Changed', { requestId: Schema.String, files: Schema.Array(ChangedFile), truncated: Schema.Boolean }),
+  /**
+   * The files a `RunStream` program named in its `collect` list, read from the run directory after it ended: sent once,
+   * before `Changed`. `content` is null for a path that is missing or past the size cap. Absent on a worker from before
+   * `collect`, which then sends none: the caller reports the missing report itself.
+   */
+  Schema.TaggedStruct('Collected', { requestId: Schema.String, files: Schema.Array(CollectedFile) }),
   /** What this worker already holds of a staged workspace: the next chunk to send, and the files already in place. */
   Schema.TaggedStruct('StageState', { requestId: Schema.String, nextChunk: Schema.Number, files: Schema.Number }),
   /** One upload chunk of a staged workspace was verified and written. A repeated index writes nothing. */
@@ -216,6 +222,12 @@ export const CoordinatorMessage = Schema.Union([
     stdin: Schema.NullOr(Schema.String),
     cwd: Schema.String,
     timeoutMs: Schema.optional(Schema.Number),
+    /**
+     * Relative paths read from the run directory once the program ended on its own and sent back as one `Collected`
+     * frame. Absent means collect nothing; a worker from before it ignores the key, which costs the caller its report
+     * and nothing else.
+     */
+    collect: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   /** Interrupts a `RunStream` request; closing its scope kills the process group. */
   Schema.TaggedStruct('Cancel', { requestId: Schema.String }),

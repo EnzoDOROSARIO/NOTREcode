@@ -400,4 +400,54 @@ describe('fleet.exec', () => {
       ),
     deadline,
   )
+
+  // 15 s: a real worker over a loopback WebSocket plus a real `node` process that writes a report file.
+  it.live(
+    'collect reads named files from the run directory and keeps them out of the patch',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* makeWorkspace([])
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const collected = Array.from(
+            yield* Stream.runCollect(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                workspace: workspace.root,
+                binary: process.execPath,
+                args: [
+                  '-e',
+                  "const fs = require('fs'); fs.mkdirSync('.maocode-report'); fs.writeFileSync('.maocode-report/r.json', '{\"a\":1}'); fs.writeFileSync('b.txt', 'x')",
+                ],
+                collect: ['.maocode-report/r.json', 'missing.json'],
+                timeoutMs: 10_000,
+              }),
+            ),
+          )
+          assert.deepStrictEqual(
+            collected.flatMap(event => (event._tag === 'Collected' ? [event.files] : [])),
+            [
+              [
+                { path: '.maocode-report/r.json', content: '{"a":1}' },
+                { path: 'missing.json', content: null },
+              ],
+            ],
+            'one Collected frame carries every named file, in the order it was asked for, a missing one as null',
+          )
+          // Before the patch: a caller saves the report before the turn's edits land in its workspace.
+          const tags = collected.map(event => event._tag)
+          assert.isBelow(tags.indexOf('Collected'), tags.indexOf('Applied'))
+          // A collected directory is the report's own: it is never an edit of the program.
+          assert.deepStrictEqual(
+            collected.find(event => event._tag === 'Applied'),
+            { _tag: 'Applied', changed: 1, conflicts: [], truncated: false },
+          )
+          assert.isFalse(yield* fs.exists(path.join(workspace.root, '.maocode-report')), 'a collected path never reaches the workspace')
+          assert.strictEqual(yield* fs.readFileString(path.join(workspace.root, 'b.txt')), 'x')
+        }),
+      ),
+    deadline,
+  )
 })

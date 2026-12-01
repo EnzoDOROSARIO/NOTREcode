@@ -97,8 +97,8 @@ interface Connection {
   readonly close: (code: number, reason: string) => Effect.Effect<void>
 }
 
-/** Frames a streamed request produces: live output, the program's changes, then its end, or a failure. A worker sends nothing else for its id. */
-export type StreamFrame = Extract<WorkerMessage, { _tag: 'Output' | 'Changed' | 'StreamDone' | 'Failed' }>
+/** Frames a streamed request produces: live output, the collected files, the program's changes, then its end, or a failure. A worker sends nothing else for its id. */
+export type StreamFrame = Extract<WorkerMessage, { _tag: 'Output' | 'Collected' | 'Changed' | 'StreamDone' | 'Failed' }>
 
 interface WorkerSession {
   readonly id: string
@@ -533,9 +533,12 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         return Effect.succeed(session)
       }
       const stream = session.streams.get(message.requestId)
-      if (stream !== undefined && (message._tag === 'Output' || message._tag === 'Changed' || message._tag === 'StreamDone' || message._tag === 'Failed')) {
+      if (
+        stream !== undefined &&
+        (message._tag === 'Output' || message._tag === 'Collected' || message._tag === 'Changed' || message._tag === 'StreamDone' || message._tag === 'Failed')
+      ) {
         Queue.offerUnsafe(stream, message)
-        if (message._tag !== 'Output' && message._tag !== 'Changed') {
+        if (message._tag !== 'Output' && message._tag !== 'Collected' && message._tag !== 'Changed') {
           Queue.endUnsafe(stream)
           session.streams.delete(message.requestId)
           publish({ _tag: 'RequestSettled', workerId: session.id, requestId: message.requestId })
@@ -723,6 +726,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readonly stdin: string | null
     readonly cwd: string
     readonly timeoutMs: number | undefined
+    readonly collect?: ReadonlyArray<string> | undefined
   }) =>
     Stream.unwrap(
       Effect.gen(function* () {
@@ -732,7 +736,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const requestId = yield* random.uuidV4()
         const queue = yield* Queue.unbounded<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>()
         session.streams.set(requestId, queue)
-        const frame: CoordinatorMessage = {
+        let frame: Extract<CoordinatorMessage, { _tag: 'RunStream' }> = {
           _tag: 'RunStream',
           requestId,
           snapshotId: input.snapshotId,
@@ -743,7 +747,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
           cwd: input.cwd,
           timeoutMs: input.timeoutMs,
         }
-        yield* session.connection.send(input.setup === undefined ? frame : { ...frame, setup: [...input.setup] })
+        // Absent stays absent: a worker from before either key ignores it instead of failing the frame.
+        if (input.setup !== undefined) frame = { ...frame, setup: [...input.setup] }
+        if (input.collect !== undefined) frame = { ...frame, collect: [...input.collect] }
+        yield* session.connection.send(frame)
         const finished = yield* Ref.make(false)
         const watcher = yield* Effect.forkDetach(watchLease(session).pipe(Effect.catch(error => Queue.failCause(queue, Cause.fail(error)))))
         return Stream.fromQueue(queue).pipe(

@@ -577,6 +577,8 @@ export const fleetPlugin = (options: FleetOptions) =>
                 stdin: input.stdin ?? null,
                 cwd,
                 timeoutMs: input.timeoutMs ?? commandTimeoutMs,
+                // Absent stays absent: no caller but a turn that needs a report file collects anything.
+                collect: input.collect,
               })
               .pipe(
                 Stream.mapEffect((frame): Effect.Effect<FleetExecEvent, FleetFailure> => {
@@ -591,6 +593,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                         hint: 'Fix what the program needs on the worker (its cwd, binary, arguments); `fleet.workers` shows who is connected.',
                       }),
                     )
+                  if (frame._tag === 'Collected') return Effect.succeed<FleetExecEvent>({ _tag: 'Collected', files: frame.files })
                   if (frame._tag === 'Changed')
                     return Effect.map(
                       // The patch goes into the workspace it was snapshotted from, never into a caller-chosen directory:

@@ -5,12 +5,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentInterrupt, agentRun } from '@maocode/agent-loop'
 import { fleetEnroll, hostedFleetPlugin, runWorker } from '@maocode/fleet'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { usageReport } from '@maocode/observability'
 import type { Runtime } from '@maocode/runtime'
 import { runsGet, runsWatch } from '@maocode/runs'
 import { messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
-import { agentExternalAccount } from '../src/index.ts'
-import { scratch, session, type RuntimeMode } from './harness.ts'
+import { agentExternalAccount, vibeDefaultModel } from '../src/index.ts'
+import { scratch, session, sessionMarkers, type RuntimeMode } from './harness.ts'
 
 /**
  * A worker runs the fake CLI on this machine through a real loopback WebSocket and a real snapshot, so a loaded machine
@@ -30,7 +31,7 @@ const accountOnWorker = definePlugin({
     contribute(agentExternalAccount).impl({
       name: 'account-on-worker',
       strength: 'normal',
-      run: () => Effect.succeed({ account: 'claude-w1', environment: { CLAUDE_CONFIG_DIR: workerProfile }, host: 'w1' }),
+      run: () => Effect.succeed({ account: 'claude-w1', environment: { CLAUDE_CONFIG_DIR: workerProfile, VIBE_HOME: workerProfile }, host: 'w1' }),
     }),
   ]),
 })
@@ -214,6 +215,49 @@ describe.concurrent('turns on the worker that holds the account', () => {
             }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
           }),
         { remoteTurnTimeoutMs: 1_000 },
+      ),
+    deadline,
+  )
+
+  live(
+    'a remote vibe turn keeps the session and usage its report names',
+    () =>
+      withWorker('vibe', dirs =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const worker = yield* joinWorker(dirs.home)
+          yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.writeFileString(`${dirs.workspace}/README.md`, '# fixture\n')))
+          yield* Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'remote vibe' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'read the readme' }] })
+            const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe', wait: true })
+            const detail = yield* kernel.invoke(runsGet, { runId: started.runId })
+            assert.strictEqual(started.state, 'completed', detail.reason ?? '')
+            const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 200 })
+            // The report wrote on the worker came back: the marker a follow-up turn resumes from, exactly as a local turn's.
+            assert.deepStrictEqual(sessionMarkers(page.messages), ['vibe-sess-1'])
+            assert.include(
+              page.messages
+                .flatMap(message => message.parts)
+                .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
+                .join('\n'),
+              `profile:${workerProfile}`,
+            )
+            // ...and the tokens it spent were recorded, so budgets count a worker turn too.
+            const usage = yield* kernel.invoke(usageReport, { groupBy: 'model' })
+            assert.deepInclude(
+              usage.groups.find(entry => entry.key === vibeDefaultModel),
+              {
+                calls: 1,
+                inputTokens: 100,
+                cachedTokens: 10,
+                outputTokens: 20,
+                costMicros: 1200,
+              },
+            )
+            assert.deepInclude(detail.output, { ranOn: 'w1' })
+          }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
+        }),
       ),
     deadline,
   )

@@ -37,6 +37,9 @@ const adapters = [
   // dependency is what a setup program exists to produce; `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/exec.test.ts: require('fs",
   "plugins/fleet/test/exec.test.ts: require('fs",
+  // The collect test's `-e` program writes the report and an ordinary file into its run directory: the files it writes
+  // are what the collect list reads back, so `require('fs')` is the child's import, not this file's.
+  "plugins/fleet/test/exec.test.ts: require('fs",
   // The stream-isolation turn writes `a.txt` and reads it back in its own copy of the snapshot, held open until the test
   // releases it: `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/stream-isolation.test.ts: require('fs",

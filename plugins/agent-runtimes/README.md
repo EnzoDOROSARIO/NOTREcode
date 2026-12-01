@@ -243,6 +243,14 @@ on the worker that no trust list there can name, so a remote turn sets `External
 `--trust` for it (otherwise it ignores the project's `AGENTS.md` and `.agents/`), and a local turn keeps the user's own
 trust decision.
 
+**A remote turn keeps the session and usage its report names.** A protocol that reports in a file rather than on its stream
+(Vibe writes `export.json` under `--output-dir`) is asked for one here too: the runtime passes a relative
+`.maocode-report` as `ExternalProtocolArgs.exportDir`, `fleet.exec`'s `collect` reads that file back from the run
+directory once the CLI ended on its own, and the turn saves it beside a local turn's report and reads it the same way —
+so a worker turn resumes its CLI session and is counted against budgets. A worker built before `collect` sends nothing
+back, and the turn reports the missing report through `agent.external.report` instead of failing. A cancelled or
+timed-out turn collects nothing.
+
 **The edits come back.** When the CLI exits, the worker compares its snapshot with the manifest it was materialized from
 and sends the paths it changed (new content, or a deletion), and `fleet.exec` applies them into the workspace the run was
 snapshotted from as a three-way decision: a path this side did not touch takes the turn's content, a path that already
@@ -303,7 +311,9 @@ on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` 
 3. `test/remote.system.test.ts` (system, real worker and processes): a hosted fleet coordinator with a real worker joined
    over loopback, and a stand-in account plugin leasing a profile on that worker. One turn runs the fake CLI in the
    worker's materialized snapshot (its `cwd` is under the worker's `runs/`, its `profile:` is the leased directory) and the
-   run's output says `ranOn: 'w1'`; `agent.interrupt` cancels a hanging remote turn.
+   run's output says `ranOn: 'w1'`; a remote turn's edits land in the local workspace; a `vibe` turn's report file comes
+   back through `collect`, so its stored session is `vibe-sess-1` and its usage is recorded; `agent.interrupt` cancels a
+   hanging remote turn, and one past `remoteTurnTimeoutMs` fails as a timeout that names the setting.
 4. `test/third-party.protocol.test.ts` (unit project, real processes): a protocol this repository does not ship, registered
    through `withProtocols` and driven by `fakeProtocol`'s CLI
    (`packages/agent-runtime-contracts/test/fixtures/fake-protocol-cli.mjs`). One thread runs one turn through it — the
