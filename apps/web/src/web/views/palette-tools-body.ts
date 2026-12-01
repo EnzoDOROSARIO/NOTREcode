@@ -1,6 +1,5 @@
 import { agentInterrupt } from '@maocode/agent-loop/contracts'
 import { budgetsResume } from '@maocode/budgets/contracts'
-import { cliCommand } from '@maocode/runtime-contracts/cli-naming'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/runtime-contracts/render'
 import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
@@ -160,7 +159,8 @@ const TransportRefusal = Schema.Struct({
 const refusalOf = (error: unknown): string | undefined =>
   Option.match(Schema.decodeUnknownOption(TransportRefusal)(error), {
     onNone: () => undefined,
-    onSome: refusal => `${refusal.operationId} — this browser session may not run it. Run \`${cliCommand(refusal.operationId)}\` on the host.`,
+    onSome: refusal =>
+      `${refusal.operationId} — this browser session may not run it. Run \`mao tool ${refusal.operationId} '<json>'\` on the host, supplying the tool input.`,
   })
 
 /** The one line a failed call shows: a refusal for lack of grant names the command, every other failure describes itself. */

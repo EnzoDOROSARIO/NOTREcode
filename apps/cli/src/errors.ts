@@ -1,30 +1,16 @@
 import { GenerationRejected, InvalidInput, WireError } from '@maocode/kernel'
-import { cliCommand } from '@maocode/runtime-contracts/cli-naming'
 import { Cause, Option, Schema } from 'effect'
 import { commandTable } from './command-table.ts'
 
 import { CliFailure, type ErrorCode, errorCodes, failure } from '@maocode/cli-plugin'
 export { CliFailure, type ErrorCode, errorCodes } from '@maocode/cli-plugin'
 
-/**
- * The command a person types for one operation, so a hint never names the operation id: the hand-written command that
- * stands in for it (`threads.get` → `mao threads show`), else the path the CLI generates from the id (`runs.retry` →
- * `mao runs retry`).
- */
-const commandForOperation = (operationId: string): string => {
-  const replaced = commandTable.find(entry => entry.replaces?.includes(operationId) === true)
-  if (replaced !== undefined) return `mao ${replaced.path}`.trim()
-  const handWritten = commandTable.find(entry => entry.target.kind === 'operations' && entry.target.operations.includes(operationId))
-  if (handWritten !== undefined) return `mao ${handWritten.path}`.trim()
-  return cliCommand(operationId)
+const inputHint = (error: InvalidInput): string => {
+  const replaced = commandTable.find(entry => entry.replaces?.includes(error.operationId) === true)
+  const description = `\`mao ops describe ${error.operationId}\` prints the exact input.`
+  if (replaced === undefined) return `Run ${description}`
+  return `Run \`mao ${replaced.path} --help\` for the flags it takes; ${description}`
 }
-
-/**
- * A person's recovery path for input the call could not decode: the command with its flags, then the schema for the
- * JSON form. The operation id alone is the registry's spelling, not something to type.
- */
-const inputHint = (error: InvalidInput): string =>
-  `Run \`${commandForOperation(error.operationId)} --help\` for the flags it takes; \`mao ops describe ${error.operationId}\` prints the exact input.`
 
 /** Typed operation errors cross the kernel boundary as `OperationFailed`; their hint and message are plain fields. */
 const ErrorDetail = Schema.Struct({

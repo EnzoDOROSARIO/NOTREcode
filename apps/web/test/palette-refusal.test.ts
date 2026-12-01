@@ -13,13 +13,13 @@ import { loadPaletteTools } from '../src/web/views/palette-tools.ts'
 
 /** The refusal the transport sends for an operation outside this credential's grant, as `ensureExposed` builds it. */
 const refused = new OperationDenied({
-  operationId: 'accounts.list',
+  operationId: 'threads.create',
   by: 'transport',
-  reason: 'accounts.list is not exposed by this server',
-  hint: `Add accounts.list to server.expose with \`mao config set server.expose '["@default","accounts.list"]'\`, or call it in-process.`,
+  reason: 'threads.create is not exposed by this server',
+  hint: `Add threads.create to server.expose with \`mao config set server.expose '["@default","threads.create"]'\`, or call it in-process.`,
 })
 
-const message = 'accounts.list — this browser session may not run it. Run `mao accounts list` on the host.'
+const message = "threads.create — this browser session may not run it. Run `mao tool threads.create '<json>'` on the host, supplying the tool input."
 
 describe('a palette action this browser session may not run', () => {
   it.effect('is presented with the operation, the refusal and the command that can run it', () =>

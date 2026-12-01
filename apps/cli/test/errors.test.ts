@@ -41,15 +41,19 @@ describe('a rejected plugin generation', () => {
 describe('an input failure names the command, not the operation', () => {
   const render = (error: InvalidInput) => cliErrors.renderError(error)
 
-  it('names the generated command for an operation the CLI generates', () => {
-    const failure = render(new InvalidInput({ operationId: 'runs.retry', by: 'boundary', message: 'Expected string' }))
-    assert.include(failure.hint, 'mao runs retry')
-    assert.notInclude(failure.hint, 'Pass JSON matching the')
+  it('uses the operation description instead of guessing a command', () => {
+    for (const operationId of ['runs.retry', 'threads.create']) {
+      const failure = render(new InvalidInput({ operationId, by: 'boundary', message: 'Expected string' }))
+      assert.include(failure.hint, `mao ops describe ${operationId}`)
+      assert.notInclude(failure.hint, 'mao chat')
+      assert.notInclude(failure.hint, 'mao threads create')
+      assert.notInclude(failure.hint, 'mao runs retry')
+    }
   })
 
   it('names the hand-written command that stands in for the operation', () => {
-    const failure = render(new InvalidInput({ operationId: 'threads.get', by: 'boundary', message: 'Expected string' }))
-    assert.include(failure.hint, 'mao threads show')
+    const failure = render(new InvalidInput({ operationId: 'runtime.info', by: 'boundary', message: 'Expected string' }))
+    assert.include(failure.hint, 'mao status --help')
   })
 
   it('keeps a hint the operation wrote itself', () => {
