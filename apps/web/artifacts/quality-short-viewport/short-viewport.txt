@@ -1,0 +1,39 @@
+Q88 short-viewport session — measured transcript
+=================================================
+
+Host:        Linux cachyos-x8664-alex 6.18.65-1-cachyos-lts (x86_64)
+Commit:      gq88-quality-short-viewport @ 46f4e9ed2 (main@origin) + apps/web/test/quality-short-viewport.system.test.ts
+Browser:     Chromium 1.65.1 headless, isMobile + hasTouch, reducedMotion: reduce, light unless said
+App:         apps/web/src/dev.ts (Vite + kernel + web) on a scratch MAOCODE_HOME, --port 0
+Seed:        none — a fresh scratch home; the scripted model answers [{text:["Done."]},{text:["Again."]}] only
+Setting:     MAOCODE_SCREENSHOTS=1 node_modules/.bin/vitest run --project system apps/web/test/quality-short-viewport.system.test.ts
+
+# A window that boots at 390 × 480 (the healthy case)
+fresh 390×480: [data-wb-root][data-phone] 1, #sidebar 1, #open-sidebar 1
+fresh 390×480: composer top 250 bottom 294 height 44 of 480 (focused true)
+fresh 390×480: #messages clientHeight 0 (empty new-thread page), pan 0
+
+# A window that boots at 390 × 844 and then loses half its height (the session's step 2)
+open the drawer at 390 × 844, then page.setViewportSize(390, 480) — the width never changes
+after setViewportSize(390, 844): [data-wb-root][data-phone] 0, #sidebar 0, #open-sidebar 1
+after setViewportSize(390, 480): [data-wb-root][data-phone] 0, #sidebar 0, #open-sidebar 1
+after setViewportSize(390, 480) +500 ms: unchanged ([data-wb-root][data-phone] 0, #sidebar 0)
+390×480: composer top 222 bottom 414 height 192 of 480 (focused true)
+390×480: #messages top -888 bottom 153 clientHeight 1041
+390×480: documentElement.scrollWidth − clientWidth = 0
+390×844 again: composer top 373 bottom 711 height 338 of 844 (focused true)
+390×480, keys only: composer top 222 bottom 414 height 192 of 480 (focused true)
+390×844, keys only: composer top 373 bottom 711 height 338 of 844 (focused true)
+390×844 after Back + Forward: composer top 571 bottom 711 height 140 of 844 (focused true)
+
+# The drawer and the page keys after that resize
+#open-sidebar click: [data-sidebar] = open, #sidebar count 0 (nothing draws a drawer)
+Escape (1st press): [data-sidebar] = open, focus = #new-thread, keydown seen at document
+Escape (2nd press): [data-sidebar] = open, focus = #new-thread
+Control+K:          #palette-input count 0, focus = #new-thread, keydown seen at document ("Control,k,")
+                    — a document-level keydown listener installed by the test saw both keys, and the page
+                    ran no command for either.
+
+# The probe's mutation control (apps/web/test/quality-short-viewport.system.test.ts, case 3)
+injected: textarea[aria-label="Message"]{position:fixed;top:2000px}
+mutated: composer top 2000 bottom 2044 height 44 of 844 (focused true) → outside the viewport
