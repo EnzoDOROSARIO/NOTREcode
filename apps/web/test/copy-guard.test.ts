@@ -8,8 +8,8 @@ import { Effect, FileSystem, Path } from 'effect'
  * names an internal module or id, a shouted label, and a raw caught error rendered where a described one belongs.
  *
  * The guard reads only *static labels* — the text a module renders, never an id, an authored value (a thread title, a
- * question body) or protocol text (a command id, a tool name). Its scope starts with the surfaces this batch ports and
- * a shared status module that does not exist yet, listed here so it is counted from the day it lands, with no edit.
+ * question body) or protocol text (a command id, a tool name). Its scope is every view and shell module, found by walking
+ * `src/web/views` and `src/web/shell`, so a module that lands tomorrow is counted from its first label with no edit here.
  *
  * The recorded debt is finite and only goes down: fix the label and lower its row in the same change, and a finding
  * added on top fails.
@@ -79,10 +79,18 @@ const internalScaffolding = /@[a-z0-9][\w.-]*\/|\/[A-Z]\w+|^[a-z][\w$]*(?:-[a-z]
 
 const words = (label: string): string => label.replace(/[^\p{L}]+/gu, ' ').trim()
 
-/** A label shouted in full: every letter a capital, and not an acronym that is written that way anyway. */
+/**
+ * A placeholder that names an environment variable (`ANTHROPIC_API_KEY`): a person types a variable name, not a label,
+ * so the capitals are the name's and not shouted copy.
+ */
+const envVarName = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/u
+
+/** A label shouted in full: every letter a capital, and not an acronym or a variable name that is written that way anyway. */
 const isShouted = (label: string): boolean => {
   const letters = words(label).replaceAll(' ', '')
-  return letters.length >= 3 && letters === letters.toUpperCase() && letters !== letters.toLowerCase() && !acronyms.has(letters)
+  return (
+    letters.length >= 3 && letters === letters.toUpperCase() && letters !== letters.toLowerCase() && !acronyms.has(letters) && !envVarName.test(label.trim())
+  )
 }
 
 /** A rendered expression interpolating the caught error itself, instead of what `describeError` says about it. */
@@ -132,18 +140,34 @@ const copyDebtOf = (files: ReadonlyArray<{ readonly path: string; readonly text:
   Object.fromEntries(surfaces.map(surface => [surface, copyDebtOfText(files.find(candidate => candidate.path === surface)?.text ?? '')]))
 
 /**
- * The surfaces the guard covers first: the inbox, the thread header, and the shared status grammar they both draw
- * (indigo Needs you, red Failed, green result, muted Done, ink ring Working), listed on creation so the day its module
- * exists its labels are counted too.
+ * Every module a pane renders from: a view, a view's island, a part of the shell. Walked rather than listed, so a module
+ * added by the next batch is counted from its first label with no edit here — and a module that is renamed or deleted
+ * leaves a baseline row that no longer names a surface, which fails.
  */
-const copySurfaces: ReadonlyArray<string> = ['src/web/views/islands/notification-inbox.ts', 'src/web/thread-panel.ts', 'src/web/views/status-marks.ts']
+const copyRoots: ReadonlyArray<string> = ['src/web/views', 'src/web/shell']
 
-/** Measured on the tree this guard landed against, per surface: only the ported surfaces are scanned. */
+/** A generated module is not written by a person, so it carries no copy to fix. */
+const generated = '.gen.ts'
+
+/**
+ * Measured on the tree this guard widened against, per module: only a module with debt has a row, and every module the
+ * walk reaches without one must have none. A row goes down when the label is fixed and never up.
+ */
 const copyBaseline = {
-  'src/web/thread-panel.ts': noDebt(),
-  'src/web/views/islands/notification-inbox.ts': noDebt(),
-  'src/web/views/status-marks.ts': noDebt(),
-}
+  // A setting's example value, not a label: `your-name` is what a person types into the field.
+  'src/web/views/profiles-component.ts': { ...noDebt(), 'internal-scaffolding': 1 },
+  // `ALIAS` names the credential reference a person writes (`secret:ALIAS`) in a placeholder.
+  'src/web/views/setting-controls.ts': { ...noDebt(), 'all-caps': 1 },
+  // `${model.error}` is the `Failed` message, which every answer already runs through `describeError`: nothing raw here.
+  'src/web/views/goal-chip-component.ts': { ...noDebt(), 'raw-error': 1 },
+  'src/web/views/islands/portals-component.ts': { ...noDebt(), 'raw-error': 6 },
+  // `Extend by ${String(days)} days` is a count in the button's words, not a caught error: the guard reads the `String(` tell.
+  'src/web/views/islands/session.ts': { ...noDebt(), 'raw-error': 1 },
+  'src/web/views/thread-holds-component.ts': { ...noDebt(), 'raw-error': 1 },
+} satisfies Record<string, ReturnType<typeof noDebt>>
+
+/** A surface's measured row, or none: every module without a row must have no debt. */
+const baselineRow = (surface: string) => Object.entries(copyBaseline).find(([key]) => key === surface)?.[1] ?? noDebt()
 
 describe('the copy a pane shows the person', () => {
   it('flags a Host label, an internal name and a shouted one, and leaves ids, contract paths and acronyms alone', () => {
@@ -155,6 +179,9 @@ describe('the copy a pane shows the person', () => {
     assert.deepStrictEqual(rulesForLabel('thread-panel'), ['internal-scaffolding'])
     assert.deepStrictEqual(rulesForLabel('NEEDS ATTENTION'), ['all-caps'])
     assert.deepStrictEqual(rulesForLabel('MCP servers'), [])
+    // A placeholder that names a variable is a name, not shouted copy; a bare word in capitals still is.
+    assert.deepStrictEqual(rulesForLabel('ANTHROPIC_API_KEY'), [])
+    assert.deepStrictEqual(rulesForLabel('ALIAS'), ['all-caps'])
     assert.deepStrictEqual(rulesForLabel('Needs approval'), [])
     assert.deepStrictEqual(rulesForLabel('No unread notifications.'), [])
   })
@@ -191,20 +218,28 @@ describe('the copy a pane shows the person', () => {
   })
 
   it.layer(NodeServices.layer)(it => {
-    it.effect('the ported surfaces hold at their measured copy debt', () =>
+    it.effect('every view and shell module holds at its measured copy debt', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(import.meta.dirname, '..')
-        const files: Array<{ path: string; text: string }> = []
-        for (const surface of copySurfaces) {
-          const full = path.join(root, surface)
-          if (yield* fs.exists(full)) files.push({ path: surface, text: yield* fs.readFileString(full) })
+        const surfaces: Array<string> = []
+        for (const directory of copyRoots) {
+          for (const name of (yield* fs.readDirectory(path.join(root, directory), { recursive: true })).sort()) {
+            if (name.endsWith('.ts') && !name.endsWith(generated)) surfaces.push(path.join(directory, name))
+          }
         }
+        const files: Array<{ path: string; text: string }> = []
+        for (const surface of surfaces) files.push({ path: surface, text: yield* fs.readFileString(path.join(root, surface)) })
         assert.deepStrictEqual(
-          copyDebtOf(files, copySurfaces),
-          copyBaseline,
-          'a ported surface labels in the harness’s words: say what the person is looking at (server, not Host), name no module or id, drop the shouting, and render a described error — or lower its row here when the debt goes away',
+          Object.keys(copyBaseline).filter(surface => !surfaces.includes(surface)),
+          [],
+          'a baseline row names a module the walk no longer reaches: rename its row with the module, or drop it with the module',
+        )
+        assert.deepStrictEqual(
+          copyDebtOf(files, surfaces),
+          Object.fromEntries(surfaces.map(surface => [surface, baselineRow(surface)])),
+          'a pane labels in the harness’s words: say what the person is looking at (server, not Host), name no module or id, drop the shouting, and render a described error — or lower its row here when the debt goes away',
         )
       }),
     )
