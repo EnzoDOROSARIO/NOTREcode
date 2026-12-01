@@ -74,6 +74,17 @@ const needBubblewrap = Effect.gen(function* () {
     return yield* Effect.die(new Error(`bubblewrap does not run on this Linux box, so its write denial cannot be proven: check ${sysctls}`))
 })
 
+/**
+ * The errno a plugin not granted `net` gets when it connects to the host's loopback listener. `confinementFor` takes the
+ * network with bubblewrap when it finds one, else with `unshare --net`. `unshare` leaves the fresh namespace's loopback
+ * down, so the connect never leaves it (ENETUNREACH, 101); bubblewrap brings that loopback up, so the connect finds a
+ * loopback with no listener on it (ECONNREFUSED, 111). Either way the host's listener, which would answer, is not reached.
+ */
+const deniedConnect = Effect.gen(function* () {
+  for (const candidate of bwrapCandidates) if (yield* exists(candidate)) return /^denied: 111$/u
+  return /^denied: 101$/u
+})
+
 const probeRoot = Effect.flatMap(Path.Path, path => Effect.orDie(path.fromFileUrl(new URL('./fixtures', import.meta.url))))
 
 /** A loopback server the plugin's `probe.connect` tries to reach; the same port is offered to a granted plugin below. */
@@ -109,8 +120,7 @@ describe.skipIf(globalThis.process.platform !== 'linux')('stdio plugins in a Lin
         })
         // The namespace takes the network only: the filesystem stays as it was, so the granted path is still writable.
         assert.strictEqual(yield* kernel.invokeEncoded('probe.write', { path: path.join(writable, 'ok.txt') }), 'written')
-        // A fresh network namespace holds a downed loopback: the connect never leaves it (ENETUNREACH, errno 101).
-        assert.match(String(yield* kernel.invokeEncoded('probe.connect', { port })), /^denied: 101$/u)
+        assert.match(String(yield* kernel.invokeEncoded('probe.connect', { port })), yield* deniedConnect)
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // One Python start (~0.5 s) plus the wrapper probe.
     20_000,
