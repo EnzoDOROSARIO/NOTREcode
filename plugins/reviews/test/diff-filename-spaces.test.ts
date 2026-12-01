@@ -17,4 +17,33 @@ describe('parseGitPatch file names', () => {
     if (file === undefined) return
     assert.isTrue(anchorExists(file, 2, 'new'))
   })
+
+  it('decodes a git-quoted non-ASCII path', () => {
+    const patch = [
+      'diff --git "a/caf\\303\\251.md" "b/caf\\303\\251.md"',
+      'index 1111111..2222222 100644',
+      '--- "a/caf\\303\\251.md"',
+      '+++ "b/caf\\303\\251.md"',
+      '@@ -1 +1 @@',
+      '-a',
+      '+b',
+    ].join('\n')
+    const [file] = parseGitPatch(patch)
+    assert.strictEqual(file?.path, 'café.md')
+    assert.strictEqual(file?.oldPath, null)
+  })
+
+  it('keeps the old name of a file deleted with a /dev/null marker', () => {
+    const patch = [
+      'diff --git a/old notes.md b/old notes.md',
+      'deleted file mode 100644',
+      '--- a/old notes.md\t',
+      '+++ /dev/null',
+      '@@ -1 +0,0 @@',
+      '-bye',
+    ].join('\n')
+    const [file] = parseGitPatch(patch)
+    assert.strictEqual(file?.path, 'old notes.md')
+    assert.strictEqual(file?.status, 'deleted')
+  })
 })
