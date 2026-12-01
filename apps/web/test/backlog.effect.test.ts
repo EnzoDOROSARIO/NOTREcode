@@ -6,7 +6,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Column, Item, type ItemDetail } from '@maocode/backlog/contracts'
 import { Effect, Schema } from 'effect'
 import scenes from '../../../plugins/backlog/ui/scenes.ts'
-import { BacklogEvents, BacklogMessage, BacklogNoDeps, CreateItem, EnableBacklog, LoadBoard, LoadItem, MoveItem } from '../src/web/views/backlog-component.ts'
+import { BacklogEvents, BacklogMessage, BacklogNoDeps, boardFailure, CreateItem, EnableBacklog, LoadBoard, LoadItem, MoveItem } from '../src/web/views/backlog-component.ts'
 import { BacklogMessage as ShellMessage } from '../src/web/shell/chrome-parts.ts'
 
 /**
@@ -89,6 +89,28 @@ const refsAsked = (scene: { readonly pending: ReadonlyArray<{ readonly command: 
   scene.pending.map(entry => (entry.command.args as { readonly ref: { readonly key: string } }).ref.key)
 
 describe('the backlog board on Effect UI', () => {
+  it('a store failure that names backlog.list is a failure, not the plugin off', () => {
+    const reply = boardFailure({ _tag: 'BacklogStoreError', message: 'backlog.list: database is locked' })
+    assert.strictEqual(reply._tag, 'Failed')
+  })
+
+  it('a resolution error is still the plugin off', () => {
+    assert.strictEqual(boardFailure({ _tag: 'ResolutionError', message: 'no impl for backlog.list' })._tag, 'Off')
+  })
+
+  it.effect('scene: a failed first read shows why and a Retry that reloads the board', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, BacklogMessage.Failed({ message: 'BacklogStoreError: database is locked' }))
+        .expect(Locator.attr('id', 'backlog-error'))
+        .toHaveAttribute('role', 'alert')
+        .expect(Locator.attr('id', 'backlog-retry'))
+        .toExist()
+        .click(Locator.attr('id', 'backlog-retry'))
+        .expectExact(LoadBoard.make())
+    }),
+  )
+
   it.effect('scene: the plugin off offers its switch, and turning it on adds the board', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
