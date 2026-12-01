@@ -10,11 +10,26 @@ export interface Remote {
  */
 const caseFoldingHosts: ReadonlySet<string> = new Set(['github.com', 'gitlab.com', 'bitbucket.org'])
 
+/** The port a scheme dials when the remote does not name one: an explicit default port is not part of the identity. */
+const defaultPorts = new Map<string, string>([
+  ['ssh', '22'],
+  ['git+ssh', '22'],
+  ['https', '443'],
+  ['http', '80'],
+  ['git', '9418'],
+])
+
 const schemePattern = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//u
 /** scp-style `user@host:path` (or `host:path`): the authority before `:` holds no `/`. */
 const scpPattern = /^(?<authority>[^/:]+):(?<path>.*)$/u
 
 const withoutUser = (authority: string) => authority.replace(/^[^@/]*@/u, '')
+/** `host:22` becomes `host` when `22` is the port the scheme already dials; a custom port stays. */
+const withoutDefaultPort = (host: string, scheme: string): string => {
+  const defaultPort = defaultPorts.get(scheme)
+  if (defaultPort === undefined) return host
+  return host.endsWith(`:${defaultPort}`) ? host.slice(0, -defaultPort.length - 1) : host
+}
 const withoutTrailingSlashes = (path: string) => path.replace(/^\/+/u, '').replace(/\/+$/u, '')
 const withoutDotGit = (path: string) => (path.endsWith('.git') ? path.slice(0, -'.git'.length) : path)
 
@@ -24,7 +39,8 @@ const splitRemote = (remote: string): { readonly host: string; readonly path: st
     const rest = remote.slice(scheme[0].length)
     const slash = rest.indexOf('/')
     if (slash < 0) return undefined
-    return { host: withoutUser(rest.slice(0, slash)), path: rest.slice(slash + 1) }
+    const host = withoutDefaultPort(withoutUser(rest.slice(0, slash)), (scheme[1] ?? '').toLowerCase())
+    return { host, path: rest.slice(slash + 1) }
   }
   const scp = scpPattern.exec(remote)
   if (scp?.groups === undefined) return undefined
