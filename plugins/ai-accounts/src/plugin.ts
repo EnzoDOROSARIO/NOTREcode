@@ -48,6 +48,7 @@ import { CliRunners } from './cli-runner.ts'
 import { Logins } from './detect.ts'
 import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
+import { strictAccount, strictQuota } from './strict-quota.ts'
 import { rankBy } from './strategies.ts'
 import { makeProvision } from './provision.ts'
 import { ProvisionCryptoLayer } from './provision-seal.ts'
@@ -291,6 +292,142 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ),
       )
 
+      /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
+      const leaseFor = (account: Account, host: string): ExternalAccountLease =>
+        host === localHost
+          ? { account: account.id, environment: accounts.environmentOf(account) }
+          : { account: account.id, environment: accounts.environmentOf(account), host }
+
+      interface StrictLeaseInput {
+        readonly threadId: string
+        readonly exclude: ReadonlyArray<string>
+        readonly requiredAccount?: string | undefined
+      }
+
+      /** The hosts a strict lease may use: this machine, then the workers holding an account of this kind (opt-in). */
+      const strictHosts = (kind: CliKind) =>
+        Effect.gen(function* () {
+          if (remoteTurns !== true) return [localHost]
+          const stored = yield* store.list({ kind })
+          return [localHost, ...new Set(stored.map(entry => entry.account.host).filter(host => host !== localHost))]
+        })
+
+      /** What a strict refusal says: every account it skipped, and the one reset a caller may wait for. */
+      const strictRefusal = (agent: string, kind: CliKind, skipped: ReadonlyArray<Skipped>, resetAt: number | null, elsewhere: ReadonlyArray<string>) => {
+        const refused = {
+          agent,
+          message: `no ${kind} account can take a strict ${agent} turn: ${skipped.length === 0 ? 'there is none' : skipped.map(entry => `${entry.account} (${entry.reason})`).join('; ')}`,
+          hint:
+            resetAt !== null
+              ? `Every otherwise eligible ${kind} account is spent; the earliest resets at ${new Date(resetAt).toISOString()}. Wait for it, or add another account with accounts.add.`
+              : elsewhere.length > 0
+                ? `Its profile lives on ${elsewhere.join(', ')}, and turns on workers are off: set this plugin's remoteTurns option, or add a local account with accounts.add.`
+                : `Add a ${kind} account (accounts.add), sign it in (accounts.login), enable it (accounts.enable), then read it once (accounts.quota) and retry.`,
+        }
+        // Only a confirmed finite quota hold names a reset: every other refusal omits the field rather than sending null.
+        return resetAt === null ? new ExternalAccountUnavailable(refused) : new ExternalAccountUnavailable({ ...refused, resetAt })
+      }
+
+      type StrictAnswer =
+        | { readonly _tag: 'Lease'; readonly lease: ExternalAccountLease }
+        | { readonly _tag: 'None'; readonly skipped: ReadonlyArray<Skipped>; readonly resetAt: number | null }
+
+      const noStrictAnswer = (skipped: ReadonlyArray<Skipped>, resetAt: number | null): StrictAnswer => ({ _tag: 'None', skipped, resetAt })
+
+      /**
+       * One host's strict answer. The readings that are stale here are re-read through the official CLIs first (bounded,
+       * and only for this kind and host); what a read could not refresh stays as recorded and is refused below rather
+       * than trusted. Only the eligible accounts reach `accounts.select`, and the account it returns is checked again
+       * before it becomes a lease.
+       */
+      const strictAt = (agent: string, kind: CliKind, host: string, input: StrictLeaseInput) =>
+        Effect.gen(function* () {
+          // Bounded: past the probe deadline the recorded readings decide, so a slow CLI never holds the lease.
+          yield* accounts.refresh({ kind, host }).pipe(Effect.timeoutOption(settings.probeDeadline), Effect.ignore)
+          const views = yield* accounts.list({ kind, host })
+          const now = yield* Clock.currentTimeMillis
+          const readings = views.map(view => ({ view, now, quotaTtlMs: settings.quotaTtlMs }))
+          const verdict = strictQuota(readings)
+          /** The others are what `select` must not pick: a strategy never sees them as candidates. */
+          const excluding = (allowed: ReadonlyArray<string>) => [
+            ...new Set([...input.exclude, ...views.map(view => view.account.id).filter(id => !allowed.includes(id))]),
+          ]
+          /** Rank the one candidate set and keep the reasons a refusal lists: a strict turn never hides its answer. */
+          const choose = (allowed: ReadonlyArray<string>): Effect.Effect<StrictAnswer, ExternalAccountUnavailable, Kernel> =>
+            accounts.select({ kind, host, thread: input.threadId, exclude: excluding(allowed) }).pipe(
+              Effect.map((selection): StrictAnswer => ({ _tag: 'Lease', lease: leaseFor(selection.account, host) })),
+              Effect.catch(error =>
+                error._tag === 'NoAccountAvailable'
+                  ? Effect.succeed(noStrictAnswer(error.skipped, null))
+                  : Effect.fail(
+                      new ExternalAccountUnavailable({
+                        agent,
+                        message: `could not rank the ${kind} accounts: ${error.message === '' ? error._tag : error.message}`,
+                        hint: error.hint ?? 'Fix the routing settings (the accounts.select strategy) or the accounts table, then retry.',
+                      }),
+                    ),
+              ),
+            )
+          const required = input.requiredAccount
+          if (required !== undefined) {
+            const wanted = readings.find(reading => reading.view.account.id === required)
+            // An id this host does not hold is answered by the caller, which knows the kind and the host it lives on.
+            if (wanted === undefined) return noStrictAnswer([], null)
+            const state = strictAccount(wanted)
+            if (state._tag === 'Held') return noStrictAnswer([{ account: required, reason: state.reason }], state.resetAt)
+            if (state._tag === 'Ineligible') return noStrictAnswer([state.skipped], null)
+            const answer = yield* choose([required])
+            if (answer._tag === 'None') return answer
+            // The ranking may not hand back another account: a required account is leased as itself or not at all.
+            return answer.lease.account === required ? answer : noStrictAnswer([{ account: required, reason: 'the ranking returned another account' }], null)
+          }
+          if (verdict.eligible.length === 0) return noStrictAnswer(verdict.skipped, verdict.resetAt)
+          const answer = yield* choose(verdict.eligible)
+          if (answer._tag === 'None') return noStrictAnswer([...verdict.skipped, ...answer.skipped], verdict.resetAt)
+          // Recheck what routing returned: a strict turn never runs on an account this check would refuse.
+          const again = (yield* accounts.list({ kind, host })).find(view => view.account.id === answer.lease.account)
+          const checked = again === undefined ? null : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, quotaTtlMs: settings.quotaTtlMs })
+          if (checked === null || checked._tag !== 'Eligible') return noStrictAnswer(verdict.skipped, verdict.resetAt)
+          return answer
+        })
+
+      /**
+       * A strict lease: no ambient login, no paid overage, and no account whose own reading does not prove headroom now.
+       * An exact `requiredAccount` is answered as itself, or refused with the reason and its own reset.
+       */
+      const strictLease = (agent: string, kind: CliKind, input: StrictLeaseInput) =>
+        Effect.gen(function* () {
+          const refuse = (skipped: ReadonlyArray<Skipped>, resetAt: number | null, elsewhere: ReadonlyArray<string> = []) =>
+            Effect.fail(strictRefusal(agent, kind, skipped, resetAt, elsewhere))
+          const required = input.requiredAccount
+          if (required !== undefined) {
+            const entry = (yield* store.list({})).find(stored => stored.account.id === required)
+            if (entry === undefined) return yield* refuse([{ account: required, reason: 'no such account; list them with accounts.list' }], null)
+            if (entry.account.kind !== kind)
+              return yield* refuse([{ account: required, reason: `it is a ${entry.account.kind} account, and ${agent} runs a ${kind} CLI` }], null)
+            if (entry.account.host !== localHost && remoteTurns !== true)
+              return yield* refuse([{ account: required, reason: `its profile lives on ${entry.account.host}, and turns on workers are off` }], null, [
+                entry.account.host,
+              ])
+            const answer = yield* strictAt(agent, kind, entry.account.host, input)
+            return answer._tag === 'Lease' ? answer.lease : yield* refuse(answer.skipped, answer.resetAt)
+          }
+          const hosts = yield* strictHosts(kind)
+          const skipped: Array<Skipped> = []
+          const holds: Array<number> = []
+          // Sequential and early-exit on purpose: the first host with an eligible account answers the turn.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+          for (const host of hosts) {
+            const answer = yield* strictAt(agent, kind, host, input)
+            if (answer._tag === 'Lease') return answer.lease
+            skipped.push(...answer.skipped)
+            if (answer.resetAt !== null) holds.push(answer.resetAt)
+          }
+          const elsewhere =
+            remoteTurns === true ? [] : [...new Set((yield* store.list({ kind })).map(stored => stored.account.host))].filter(host => host !== localHost)
+          return yield* refuse(skipped, holds.length === 0 ? null : Math.min(...holds), elsewhere)
+        })
+
       const strategies = [
         contribute(harnessVersionTargets).impl({ name: 'runtime-targets', run: () => Effect.succeed([]) }),
         contribute(harnessVersions).impl({ name: 'local-inventory', run: input => inventory.read({ refresh: input.refresh }) }),
@@ -459,6 +596,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           match: { keys: [agent] },
           run: input =>
             Effect.gen(function* () {
+              // A strict caller froze its quota: an account whose own reading proves headroom, or a refusal naming the
+              // reset that makes one ready. Never the ambient login, which would spend a quota nobody checked.
+              if (input.strictQuota === true)
+                return yield* strictLease(agent, kind, {
+                  threadId: input.threadId,
+                  exclude: input.exclude,
+                  requiredAccount: input.requiredAccount,
+                })
               const configured = yield* store.list({ kind, host: localHost })
               // No local account of that kind: the CLI keeps its own default login, as without this plugin (a remote one
               // only when the installation opted in, since the turn then runs on that worker).
@@ -478,11 +623,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               /** The lease for `host`, which is `local` here or the worker whose CLI profile the account uses. */
               const leaseAt = (host: string) =>
                 accounts.select({ kind, host, thread: input.threadId, exclude: excluded }).pipe(
-                  Effect.map((selection): ExternalAccountLease =>
-                    host === localHost
-                      ? { account: selection.account.id, environment: accounts.environmentOf(selection.account) }
-                      : { account: selection.account.id, environment: accounts.environmentOf(selection.account), host },
-                  ),
+                  Effect.map((selection): ExternalAccountLease => leaseFor(selection.account, host)),
                   Effect.result,
                 )
               const local = yield* leaseAt(localHost)
@@ -569,7 +710,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const unmapped = contribute(agentExternalAccount).impl({
         name: 'account-unmapped',
         strength: 'default',
-        run: () => Effect.succeed({ account: null, environment: {} }),
+        run: input =>
+          // Strict quota has no account to prove headroom here, and the CLI's own login is exactly what it forbids.
+          input.strictQuota === true
+            ? Effect.fail(
+                new ExternalAccountUnavailable({
+                  agent: input.agent,
+                  message: `${input.agent} maps to no subscription CLI account of this plugin, so a strict quota turn has nothing to lease.`,
+                  hint: "Map the agent to one of this plugin's agents (claude-code, codex, opencode, copilot, vibe) in its agents option, or turn strict quota off for this turn.",
+                }),
+              )
+            : Effect.succeed({ account: null, environment: {} }),
       })
 
       return [

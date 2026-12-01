@@ -178,6 +178,11 @@ export const ExternalTurnInput = Schema.Struct({
    * not the next turn's: it stands in when the caller selected none.
    */
   selectedModel: Schema.optionalKey(Schema.String),
+  /**
+   * Strict quota for this turn, frozen when it was claimed: the account lease may only be one whose own fresh, known
+   * reading shows plan headroom, and a turn that cannot get one is refused instead of running the CLI's ambient login.
+   */
+  strictQuota: Schema.optionalKey(Schema.Boolean),
 })
 export type ExternalTurnInput = typeof ExternalTurnInput.Type
 
@@ -310,6 +315,12 @@ export class ExternalAccountUnavailable extends Schema.TaggedError<ExternalAccou
   agent: Schema.String,
   message: Schema.String,
   hint: Schema.String,
+  /**
+   * A strict lease whose every otherwise eligible account is spent names the earliest moment one is ready again. A
+   * refusal with no confirmed finite quota hold (no account, a sign-out, a reading nobody could refresh) leaves it out:
+   * the caller waits only on a reset the CLI actually reported.
+   */
+  resetAt: Schema.optionalKey(Schema.Number),
 }) {}
 
 /** The account a turn runs as and the environment that selects its CLI profile: a string sets a variable, null removes it. */
@@ -342,6 +353,17 @@ export const agentExternalAccount = defineOperation({
      * catalog lists it, so a chosen model never lands on a login that cannot serve it. Absent: every eligible account.
      */
     model: Schema.optionalKey(Schema.String),
+    /**
+     * Strict quota: lease only an account whose own reading is known, fresh and positive on its plan windows, and
+     * refuse the turn (with the reset that makes one ready) instead of running the CLI's ambient login. Absent keeps
+     * the recorded-reading routing.
+     */
+    strictQuota: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The exact account this turn must run as (its own plan, a replay): it is leased as itself or the turn is refused,
+     * never swapped for another account. A wrong kind, an unknown id or a spent account is a refusal.
+     */
+    requiredAccount: Schema.optionalKey(Schema.String),
   }),
   output: ExternalAccountLease,
   error: ExternalAccountUnavailable,
