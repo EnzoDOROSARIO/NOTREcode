@@ -43,7 +43,15 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
   [plans/work/os-sandbox.md](../../plans/work/os-sandbox.md).
 - `approvalsPlugin(options?)`: admit guards on the mutating tools. Options: `defaultMode` (`ask`), `projects` / `threads`
   (configured modes), `exempt` participant kinds (`['human']`), `edits` / `commands` (operation ids each mode covers;
-  add other plugins' tools here).
+  add other plugins' tools here), `riskAdvice` (`off`: see below).
+- `riskAdvice`, a second opinion on `decide.ask` (the judge is reached by operation id, so no judge package is a
+  dependency): `off` (default) parks exactly as the mode decided; `decide` asks whether the described call is low risk
+  and appends the answer to the reason a person reads (`advisor: looks routine`, or `advisor: risky, <why>`); `gate` also
+  asks about every call the mode would let run — `auto-edit` edits, `full-access` commands and edits — and parks the ones
+  it finds risky, with the advisor's reason. A gate only ever adds a park: `pass`, an abstain, a missing judge or the
+  20-second timeout let the call run as the mode said, and a human caller is never judged. Every ask is one judge call,
+  and `decide.ask`'s own budget guard applies, so `gate` costs one judge call per guarded call and stays off until
+  someone asks for it.
 - `Workspace` service, `Workspace.layer(root)`: the installation's default root.
 - `ShellJobs` service, `ShellJobs.layer`: the background job table and the scope jobs run in.
 
