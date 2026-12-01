@@ -60,3 +60,36 @@ describe('a unary call and a stream interleaved', () => {
     }),
   )
 })
+
+describe('a stream delivery is the only thing a unary answer steps over', () => {
+  it.effect('a recorded cancel steps over too', () =>
+    Effect.gen(function* () {
+      const replay = yield* connect([
+        call(0, 'call:0', { id: 't1' }, 'threads.watch'),
+        call(1, 'call:1', { limit: 5 }),
+        cancel(2, 'call:0'),
+        result(3, 'call:1', { threads: ['a'] }),
+      ])
+      const items = yield* replay.connection.stream(watchThread, { id: 't1' }).pipe(Stream.runCollect)
+      assert.deepStrictEqual([...items], [])
+      const output = yield* replay.connection.invoke(listThreads, { limit: 5 })
+      assert.deepStrictEqual(output, { threads: ['a'] })
+    }),
+  )
+
+  it.effect('a result recorded for another call still diverges', () =>
+    Effect.gen(function* () {
+      const replay = yield* connect([
+        call(0, 'call:0', { id: 't1' }, 'threads.watch'),
+        call(1, 'call:1', { limit: 5 }),
+        end(2, 'call:0'),
+        result(3, 'call:9', { threads: ['a'] }),
+      ])
+      yield* replay.connection.stream(watchThread, { id: 't1' }).pipe(Stream.runCollect)
+      const error = yield* Effect.flip(replay.connection.invoke(listThreads, { limit: 5 }))
+      assert.strictEqual(error._tag === 'ReplayDivergence' ? error.kind : undefined, 'mismatch')
+      assert.strictEqual(error._tag === 'ReplayDivergence' ? error.path : undefined, 'call')
+      assert.strictEqual(error._tag === 'ReplayDivergence' ? error.seq : undefined, 3)
+    }),
+  )
+})
