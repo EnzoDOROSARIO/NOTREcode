@@ -410,25 +410,43 @@ const startSearch = (model: Model): Model => ({
 })
 
 /**
- * Find in this thread: the query reads the rows the frame draws, one literal match at a time, and the reader keeps the
- * place they came from. The palette row and `/` in the transcript open the same bar; neither touches the draft.
+ * Find in this thread: the query reads the rows the frame draws and the payloads it has loaded but folded, one literal
+ * match at a time, and the reader keeps the place they came from. The palette row and `/` in the transcript open the same
+ * bar; neither touches the draft.
  */
+const findProjection = (model: Model) => {
+  const frame = Layout.of(model)
+  return Timeline.searchable(model, Math.max(1, frame.timeline.width - 2), darkTheme)
+}
+
 const findMatches = (model: Model): ReadonlyArray<FindMatch> => {
   if (model.find.query.text === '') return TranscriptFind.none
-  const { transcript } = transcriptOfModel(model)
-  return TranscriptFind.matches(Timeline.findable(transcript.rows, transcript.blocks), model.find.query.text)
+  const projection = findProjection(model)
+  return TranscriptFind.matches(Timeline.findable(projection.rows, projection.blocks), model.find.query.text)
+}
+
+/** The body of a match, as the search view draws it: one where the picked card is open, so the payload is on screen. */
+const searchView = (model: Model, match: FindMatch, calls: ReadonlyMap<string, string>): Model => {
+  const callId = calls.get(match.itemKey)
+  if (callId === undefined || model.timeline.expanded.includes(callId)) return model
+  return { ...model, timeline: { ...model.timeline, expanded: [...model.timeline.expanded, callId] } }
 }
 
 /** Puts the window on one match and nothing else: a query marks rows, it never hides one. */
 const revealFind = (model: Model, index: number): Model => {
-  const { transcript, room } = transcriptOfModel(model)
-  const matches = TranscriptFind.matches(Timeline.findable(transcript.rows, transcript.blocks), model.find.query.text)
+  if (model.find.query.text === '') return { ...model, find: { ...model.find, index: -1 } }
+  const projection = findProjection(model)
+  const matches = TranscriptFind.matches(Timeline.findable(projection.rows, projection.blocks), model.find.query.text)
   const match = TranscriptFind.current(matches, index)
   if (match === undefined) return { ...model, find: { ...model.find, index: -1 } }
+  // A match inside a folded tool card opens that card in this view, and the anchor is then resolved against the rows the
+  // frame draws now: the projection's offsets name the payload the reader picked, not the fold they left behind.
+  const shown = searchView(model, match, projection.calls)
+  const { transcript, room } = transcriptOfModel(shown)
   return {
-    ...model,
-    find: { ...model.find, index },
-    timeline: { ...model.timeline, view: TranscriptViewport.at(model.timeline.view, room, transcript.blocks, match) },
+    ...shown,
+    find: { ...shown.find, index },
+    timeline: { ...shown.timeline, view: TranscriptViewport.at(shown.timeline.view, room, transcript.blocks, match) },
   }
 }
 
@@ -436,18 +454,23 @@ const openFind = (model: Model): Next =>
   stay({
     ...model,
     focus: 'timeline',
-    find: { searching: true, query: emptyField, index: -1, restore: { view: model.timeline.view, focus: model.focus } },
+    find: {
+      searching: true,
+      query: emptyField,
+      index: -1,
+      restore: { view: model.timeline.view, focus: model.focus, expanded: model.timeline.expanded },
+    },
     overlay: { _tag: 'None' },
   })
 
-/** Esc leaves find the way it found the reader: same rows, same focus, same draft, no query left behind. */
+/** Esc leaves find the way it found the reader: same rows, same folds, same focus, same draft, no query left behind. */
 const closeFind = (model: Model): Next => {
   const restore = model.find.restore
   return stay({
     ...model,
     focus: restore?.focus ?? model.focus,
     find: { searching: false, query: emptyField, index: -1, restore: null },
-    timeline: restore === null ? model.timeline : { ...model.timeline, view: restore.view },
+    timeline: restore === null ? model.timeline : { ...model.timeline, view: restore.view, expanded: restore.expanded },
   })
 }
 

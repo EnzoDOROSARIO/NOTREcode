@@ -23,14 +23,14 @@ export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
 
 /**
  * Find in this thread: `searching` while the bar owns the keys, the query it holds, the match the reader landed on
- * (`-1` before the query matched anything), and the reading place and focus Esc puts back. It is presentation state, not
- * an operation: nothing leaves the process.
+ * (`-1` before the query matched anything), and the reading place, the focus and the folds Esc puts back. It is
+ * presentation state, not an operation: nothing leaves the process.
  */
 interface FindState {
   readonly searching: boolean
   readonly query: Field
   readonly index: number
-  readonly restore: { readonly view: ViewportState; readonly focus: Focus } | null
+  readonly restore: { readonly view: ViewportState; readonly focus: Focus; readonly expanded: ReadonlyArray<string> } | null
 }
 
 export type SteerMode = 'next-step' | 'now'

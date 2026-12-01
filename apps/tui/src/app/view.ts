@@ -96,7 +96,11 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   const window = drawn.rows
   const selected = model.timeline.selected
   const finding = model.find.query.text !== ''
-  const matches = finding ? TranscriptFind.matches(Timeline.findable(transcript.rows, transcript.blocks), model.find.query.text) : TranscriptFind.none
+  // The count and the highlights come from the one projection find walks (`Timeline.searchable`): the frame keeps drawing
+  // the folds the reader chose, and a payload a card holds folded is still a match on a row that is not drawn yet.
+  const projection = finding ? Timeline.searchable(model, inner.width, theme) : undefined
+  const matches =
+    projection === undefined ? TranscriptFind.none : TranscriptFind.matches(Timeline.findable(projection.rows, projection.blocks), model.find.query.text)
   const currentMatch = TranscriptFind.current(matches, model.find.index)
   banner.forEach((line, row) => drawSpans(screen, inner.x, inner.y + row, line.spans, inner.x + inner.width))
   lines.slice(start, start + room).forEach((line, row) => {

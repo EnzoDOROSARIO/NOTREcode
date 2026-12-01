@@ -621,6 +621,24 @@ export class Timeline {
   /** Every row at one width, with one block per item carrying its stable key. */
   static readonly of = transcriptOf
 
+  /**
+   * The transcript a find query reads while it is open: the same rows with every loaded tool card open, so a payload the
+   * frame folds is still a match, plus the call id each item's key belongs to — the card a picked match must open. The
+   * frame keeps drawing the folds the reader chose: this projection is counted and walked, never drawn. It covers what is
+   * loaded, never more history, and it is built only while a query is typed.
+   */
+  static readonly searchable = (model: Model, width: number, theme: Theme) => {
+    const calls = new Map<string, string>()
+    const expanded: Array<string> = []
+    for (const item of Timeline.items(model))
+      if (item._tag === 'Tool') {
+        calls.set(item.key, item.callId)
+        expanded.push(item.callId)
+      }
+    const transcript = transcriptOf({ ...model, timeline: { ...model.timeline, expanded } }, width, theme)
+    return { rows: transcript.rows, blocks: transcript.blocks, calls }
+  }
+
   /** Whether the card (a waiting approval, question or review) falls inside the window. */
   static readonly drawn = cardDrawn
 
