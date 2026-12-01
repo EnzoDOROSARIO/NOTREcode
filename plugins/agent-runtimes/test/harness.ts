@@ -15,6 +15,7 @@ import {
   copilotRuntime,
   externalAgentPlugin,
   opencodeRuntime,
+  piRuntime,
   sessionMarkerKind,
   vibeRuntime,
   withProtocols,
@@ -71,6 +72,7 @@ export const scratch = Effect.gen(function* () {
     fakeCli: yield* path.fromFileUrl(new URL('./fixtures/fake-cli.mjs', import.meta.url)),
     fakeCopilot: yield* path.fromFileUrl(new URL('./fixtures/fake-copilot.mjs', import.meta.url)),
     fakeOpencode: yield* path.fromFileUrl(new URL('./fixtures/fake-opencode.mjs', import.meta.url)),
+    fakePi: yield* path.fromFileUrl(new URL('./fixtures/fake-pi.mjs', import.meta.url)),
     fakeVibe: yield* path.fromFileUrl(new URL('./fixtures/fake-vibe.mjs', import.meta.url)),
     // The executable `fakeProtocol` stands for: the CLI of a provider whose protocol this repository does not ship.
     protocolCli: yield* path.fromFileUrl(fakeProtocolCli),
@@ -93,6 +95,8 @@ const runtimeModes = [
   'copilot-hang',
   'vibe',
   'vibe-hang',
+  'pi',
+  'pi-hang',
 ] as const
 
 export type RuntimeMode = (typeof runtimeModes)[number]
@@ -103,6 +107,7 @@ export interface SessionOptions {
   readonly fakeCli: string
   readonly fakeCopilot: string
   readonly fakeOpencode: string
+  readonly fakePi: string
   readonly fakeVibe: string
   readonly protocolCli: string
   readonly mode: RuntimeMode | 'protocols'
@@ -149,6 +154,10 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   if (options.mode === 'vibe' || options.mode === 'vibe-hang') {
     const vibe = { binary: process.execPath, args: [options.fakeVibe, ...(options.mode === 'vibe-hang' ? ['--fake-hang'] : [])] }
     runtimes.push(withSpawner(vibeRuntime({ ...vibe, auth: options.vibeAuth ?? 'cli' }), NodeServices.layer))
+  }
+  if (options.mode === 'pi' || options.mode === 'pi-hang') {
+    const pi = { binary: process.execPath, args: [options.fakePi, ...(options.mode === 'pi-hang' ? ['--fake-hang'] : [])] }
+    runtimes.push(withSpawner(piRuntime(pi), NodeServices.layer))
   }
   // A protocol this repository does not ship: the provider's definition, and the protocols its boot resolves from the
   // `Protocols` layer rather than from an argument to one runtime.
