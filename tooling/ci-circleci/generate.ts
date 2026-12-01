@@ -71,6 +71,10 @@ export const circleProblems = (input: { readonly file: string; readonly text: st
     if (rejectedInputs.test(line)) problems.push(`${at}: CircleCI rejects the ${line.trim().split(':')[0]} input`)
     if (/^\s+(?:- )?uses: \.\//u.test(line))
       problems.push(`${at}: local actions are resolved before actions/checkout, so a ./ path is never found; inline its steps`)
+    if (/^\s+(?:- )?uses: oven-sh\/setup-bun@/u.test(line))
+      problems.push(
+        `${at}: CircleCI cannot parse oven-sh/setup-bun's action.yml (an input with type:, pipeline #565: field type not found in type action.Input); download the release binary in a run step`,
+      )
     if (/^\s+[^#].*\$HOME\/\.local\/bin/u.test(line))
       problems.push(
         `${at}: a CircleCI step cannot write ~/.local/bin (pipeline #565: Permission denied); install into a mktemp -d directory and add it to GITHUB_PATH`,

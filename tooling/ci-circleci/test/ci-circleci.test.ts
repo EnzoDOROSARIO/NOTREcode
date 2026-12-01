@@ -49,6 +49,19 @@ describe('the CircleCI copy of ci.yml', () => {
     )
   })
 
+  it('refuses oven-sh/setup-bun, whose action.yml CircleCI cannot parse', () => {
+    const problems = circleProblems({
+      file: sourceWorkflowFile,
+      text: ['jobs:', '  system:', '    steps:', '      - name: Set up Bun', '        uses: oven-sh/setup-bun@v2', ''].join('\n'),
+    })
+    assert.deepStrictEqual(
+      problems.map(problem => problem.slice(problem.indexOf(': ') + 2)),
+      [
+        "CircleCI cannot parse oven-sh/setup-bun's action.yml (an input with type:, pipeline #565: field type not found in type action.Input); download the release binary in a run step",
+      ],
+    )
+  })
+
   it.effect('keeps every workflow step on a public action or a run step, never a local ./ action', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
