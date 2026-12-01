@@ -272,6 +272,40 @@ describe('render specs', () => {
     ])
   })
 
+  it('secrets backends keeps a gap between the id and the writes column, however long the id is', () => {
+    const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'secrets.backends')
+    const spec = entry?._tag === 'Tool' ? entry.render : undefined
+    if (spec === undefined) return assert.fail('secrets.backends declares a render spec')
+    const row = (id: string, next: string | null = null) => ({
+      id,
+      label: id,
+      kind: 'file' as const,
+      state: 'ready' as const,
+      writable: true,
+      location: `/home/me/.maocode/secrets/${id}.json`,
+      next,
+      order: 1,
+    })
+    const rendered = text(spec, {
+      order: ['file'],
+      writeTo: 'secret-service',
+      backends: [row('file'), row('secret-service', 'run mao secrets set --for openai'), row('long-backend-name')],
+    })
+    const report = rendered.join('\n')
+    // `pad:13` stops padding once an id reaches the column, so a 14-character id used to run into the writes cell and the
+    // remote transcript read `secret-serviceyes`: the column gap is a literal space, not the padding.
+    assert.match(report, /^secret-service +yes\b/m)
+    assert.match(report, /^long-backend-name +yes\b/m)
+    assert.match(report, /^file +yes\b/m)
+    // A long id is printed whole, never cut to fit the column, and its own line still carries state and location.
+    assert.include(report, 'long-backend-name')
+    assert.match(report, /^long-backend-name +yes +ready +\S/m)
+    // The header keeps the same one-column gap and the rest of the report is unchanged.
+    assert.match(report, /^BACKEND +WRITES +STATE +WHERE$/m)
+    assert.include(report, '  next: run mao secrets set --for openai')
+    assert.include(report, 'a new key is written to secret-service')
+  })
+
   it('every built-in exposure entry decodes, and an operation is never both a tool and internal', () => {
     for (const entry of harnessExposures) if (entry._tag === 'Tool') Schema.decodeUnknownSync(ToolExposure)(entry)
     const tools = new Set(harnessExposures.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))
