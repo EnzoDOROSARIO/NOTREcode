@@ -1,21 +1,9 @@
 import { Kernel, Notices, type Plugin } from '@maocode/kernel'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import {
-  Runtime,
-  Secrets,
-  builtinPlugins,
-  type BuiltinPlugin,
-  loadConfig,
-  loadInstallation,
-  local,
-  makeProjectTrust,
-  runtimePaths,
-  withLocalParticipant,
-  type RuntimeServices,
-} from '@maocode/runtime'
+import { Runtime, Secrets, builtinPlugins, type BuiltinPlugin, local, withLocalParticipant, type RuntimeServices } from '@maocode/runtime'
 import { Cause, Config, Context, Effect, Exit, FileSystem, Option, Ref, Stdio, type Terminal } from 'effect'
-import * as Digest from 'effect/crypto/Digest'
 import { cliErrors } from './errors.ts'
+import { diskConfig } from './disk-config.ts'
 import { type CliServices, SharedRuntime } from './shared-runtime.ts'
 import { commandBuiltins, invokedCommand } from './exposed/command-boot.ts'
 import { watchedKernel } from './exposed/watched-kernel.ts'
@@ -73,14 +61,7 @@ const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: 
     // `mao --safe` / `MAOCODE_SAFE=1`: no plugin files at all, so a broken one cannot stop the recovery command.
     if (Option.getOrElse(yield* Config.option(Config.String('MAOCODE_SAFE')), () => '') !== '') return 'off' as const
     const fs = yield* FileSystem.FileSystem
-    const paths = yield* runtimePaths({ project })
-    const installation = yield* loadInstallation({ home: paths.home })
-    const trust = yield* makeProjectTrust({
-      home: paths.home,
-      policy: { default: installation.value.trust?.default ?? 'ask', reaskOnChange: installation.value.trust?.reaskOnChange ?? true },
-    }).pipe(Effect.provide(Digest.layerWebCrypto))
-    const report = paths.project === null ? null : yield* trust.status(paths.project)
-    const config = yield* loadConfig({ project, installation, includeProject: report === null || report.status === 'trusted' })
+    const { config } = yield* diskConfig({ project })
     if (config.plugins.load === 'off') return 'off' as const
     const holdsPlugins = yield* Effect.forEach(
       config.plugins.sources,
