@@ -21,6 +21,47 @@ export interface IsolationTarget {
   readonly options?: IsolationOptions
 }
 
+/** How much of a cause one report line holds: what a terminal line shows. Longer text is cut and marked with `…`. */
+const causeGraphemes = 160
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+/** A text as the characters a person sees, so a cut never splits an emoji or an accent from its letter. */
+const graphemesOf = (text: string): ReadonlyArray<string> => Array.from(segmenter.segment(text), part => part.segment)
+
+/** A sentence ends on `.`, `!` or `?` followed by whitespace or the end of the text; a dot in `plugin.ts` is not one. */
+const endsSentence = (parts: ReadonlyArray<string>, index: number) =>
+  /[.!?]/u.test(parts[index] ?? '') && (index + 1 === parts.length || /\s/u.test(parts[index + 1] ?? ''))
+
+/**
+ * A failed load's cause as one line a person can act on: the first non-empty line of `reason`, ended at its first
+ * sentence, so the lines a child's error carries behind it (its own second line, a stack) never reach the report.
+ *
+ * A sentence longer than a report line keeps its end and drops its start behind a leading `…`: the start is the host's
+ * scaffolding (`setup failed for …; Cause([Fail(…): …:`) and the end is where the plugin names what is wrong. A line
+ * with no sentence end is cut on a word at the width and marked with a trailing `…`.
+ */
+export const compactCause = (reason: string): string => {
+  const line = (reason.split('\n').find(each => each.trim() !== '') ?? '').trim()
+  const parts = graphemesOf(line)
+  const sentence = parts.findIndex((_, index) => endsSentence(parts, index))
+  if (sentence >= 0 && sentence + 1 <= causeGraphemes) return parts.slice(0, sentence + 1).join('')
+  if (sentence < 0) {
+    if (parts.length <= causeGraphemes) return line
+    let cut = causeGraphemes
+    while (cut > 0 && (parts[cut - 1] ?? '').trim() !== '') cut -= 1
+    const kept = cut === 0 ? parts.slice(0, causeGraphemes) : parts.slice(0, cut)
+    return `${kept.join('').trimEnd()}…`
+  }
+  // The `…` that marks where the kept part starts takes the last seat of the line.
+  let from = sentence + 2 - causeGraphemes
+  while (from < sentence && (parts[from] ?? '').trim() !== '') from += 1
+  return `…${parts
+    .slice(from, sentence + 1)
+    .join('')
+    .trimStart()}`
+}
+
 /**
  * `isolated-grants`: the plugin loads as an installed plugin does without `trusted` — a `node --permission` child with
  * only `grant` — through the plugin host's generated-shim path, its operations register on the host kernel, and each
@@ -60,8 +101,8 @@ export const checkIsolatedGrants = (options: {
         return Results.of('isolated-grants', findings)
       }
       if (outcome.value._tag !== 'Reloaded') {
-        const reason = 'reason' in outcome.value ? String(outcome.value.reason) : outcome.value._tag
-        findings.push({ severity: 'error', message: `the isolated load ended ${outcome.value._tag}: ${reason.slice(0, 600)}`, fix })
+        const reason = 'reason' in outcome.value ? compactCause(String(outcome.value.reason)) : outcome.value._tag
+        findings.push({ severity: 'error', message: `the isolated load ended ${outcome.value._tag}: ${reason}`, fix })
         return Results.of('isolated-grants', findings)
       }
       const registered = new Set((yield* kernel.operations).map(operation => operation.id))
