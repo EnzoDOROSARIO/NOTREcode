@@ -114,6 +114,12 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '005-messages-chain',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE messages ADD COLUMN chain TEXT`),
   },
+  {
+    id: '006-messages-by-correlation',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX messages_by_correlation ON messages (thread_id, correlation_id)`),
+    ),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
@@ -272,6 +278,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const threadFields = sql.literal(threadColumns)
   const joinedThreadFields = sql.literal(qualifiedThreadColumns)
   const messageFields = sql.literal(messageColumns)
+  /** The extra `AND` a page filtered by correlation id adds, or nothing when it asks for the whole thread. */
+  const correlationKey = (correlationId: string | undefined) => (correlationId === undefined ? sql.literal('') : sql`AND correlation_id = ${correlationId}`)
   const oneThread = (thread: string) => (rows: ReadonlyArray<Thread>) => {
     const [first] = rows
     return first ? Effect.succeed(first) : Effect.fail(threadNotFound(thread))
@@ -599,11 +607,18 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     latestMessages: (input: { readonly thread: string; readonly after: number; readonly limit: number }) =>
       messages(sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.after} ORDER BY seq DESC LIMIT ${input.limit}`),
 
-    listMessages: (input: { readonly thread: string; readonly cursor: number | undefined; readonly order: 'asc' | 'desc'; readonly limit: number }) =>
+    listMessages: (input: {
+      readonly thread: string
+      readonly cursor: number | undefined
+      readonly order: 'asc' | 'desc'
+      readonly limit: number
+      /** Set only by a page that asks for one idempotency key (`messages.list`); every other read takes the thread. */
+      readonly correlationId?: string | undefined
+    }) =>
       messages(
         input.order === 'asc'
-          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.cursor ?? 0} ORDER BY seq ASC LIMIT ${input.limit}`
-          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ORDER BY seq DESC LIMIT ${input.limit}`,
+          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ORDER BY seq ASC LIMIT ${input.limit}`
+          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ORDER BY seq DESC LIMIT ${input.limit}`,
       ),
   }
 }

@@ -1,0 +1,46 @@
+import { assert, describe, it } from '@effect/vitest'
+import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { type Message, messagesList, messagesSend } from '../src/contracts.ts'
+import { threadsPlugin } from '../src/index.ts'
+import { alice, createThread, database, send, text } from './harness.ts'
+
+/** Posts one message under a correlation id, as a re-runnable step does with its idempotency key. */
+const postUnder = (kernel: KernelShape, thread: string, correlationId: string, value: string) =>
+  kernel.invoke(messagesSend, { thread, parts: [text(value)] }).pipe(withInvocation({ ...alice, correlationId }))
+
+const bodies = (page: { readonly messages: ReadonlyArray<Message> }) =>
+  page.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+
+describe('messages.list by correlation id', () => {
+  it.effect('filters a page to the messages posted under one id, however many newer messages arrived', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const first = yield* postUnder(kernel, thread.id, 'step:1', 'first')
+      yield* Effect.forEach(
+        Array.from({ length: 60 }, (_, index) => `filler ${index}`),
+        value => send(kernel, thread.id, value),
+      )
+      yield* postUnder(kernel, thread.id, 'step:2', 'last')
+
+      const page = yield* kernel.invoke(messagesList, { thread: thread.id, correlationId: 'step:1' })
+      assert.deepStrictEqual(
+        page.messages.map(message => message.id),
+        [first.id],
+        'the key behind 60 newer messages is still found',
+      )
+      assert.isNull(page.next, 'one message is the whole page')
+
+      const newest = yield* kernel.invoke(messagesList, { thread: thread.id, correlationId: 'step:2', order: 'desc', limit: 1 })
+      assert.deepStrictEqual(bodies(newest), ['last'])
+
+      const none = yield* kernel.invoke(messagesList, { thread: thread.id, correlationId: 'nope' })
+      assert.deepStrictEqual(none, { messages: [], next: null })
+
+      const all = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 2 })
+      assert.deepStrictEqual(bodies(all), ['first', 'filler 0'], 'without a correlation id the page is unchanged')
+      assert.strictEqual(all.next, all.messages.at(-1)?.seq, 'and its next cursor still points at the following page')
+    }).pipe(Effect.provide(database)),
+  )
+})

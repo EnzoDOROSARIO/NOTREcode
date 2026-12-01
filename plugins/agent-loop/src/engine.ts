@@ -5,7 +5,8 @@ import { Deferred, Effect, type Schema, Stream } from 'effect'
 
 /**
  * Posts a message once per `key`: the key is the message's correlation id, so a step re-run after a crash finds the
- * message it already posted instead of posting it twice.
+ * message it already posted instead of posting it twice. The store looks the key up, so a step finds its message however
+ * many newer ones arrived since (a busy thread, a long tool loop).
  */
 export const postOnce = (input: {
   readonly threadId: string
@@ -15,8 +16,8 @@ export const postOnce = (input: {
 }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const recent = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 50 })
-    const existing = recent.messages.find(message => message.correlationId === input.key)
+    const posted = yield* kernel.invoke(messagesList, { thread: input.threadId, correlationId: input.key, order: 'desc', limit: 1 })
+    const existing = posted.messages[0]
     if (existing) return existing
     return yield* kernel.invoke(messagesSend, { thread: input.threadId, parts: input.parts }).pipe(withInvocation({ ...input.as, correlationId: input.key }))
   })

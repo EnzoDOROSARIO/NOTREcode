@@ -437,7 +437,13 @@ export const makePortableThreadsPlugin = (
               yield* store.getThread(input.thread)
               const limit = input.limit ?? defaultPageSize
               // One extra row says whether another page exists without a COUNT.
-              const rows = yield* store.listMessages({ thread: input.thread, cursor: input.cursor, order: input.order ?? 'asc', limit: limit + 1 })
+              const rows = yield* store.listMessages({
+                thread: input.thread,
+                cursor: input.cursor,
+                order: input.order ?? 'asc',
+                limit: limit + 1,
+                correlationId: input.correlationId,
+              })
               const messages = rows.slice(0, limit)
               const last = messages.at(-1)
               return { messages, next: rows.length > limit && last ? last.seq : null }

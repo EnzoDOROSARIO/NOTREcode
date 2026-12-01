@@ -553,12 +553,15 @@ export const messagesList = defineOperation({
   id: 'messages.list',
   kind: 'query',
   description:
-    'One page of a thread. `order: "desc"` (default "asc") reads newest first; `cursor` is the last `seq` of the previous page. `next` is the cursor of the following page, null on the last one.',
+    'One page of a thread. `order: "desc"` (default "asc") reads newest first; `cursor` is the last `seq` of the previous page. `next` is the cursor of the following page, null on the last one. `correlationId` keeps only the messages posted under that id.',
   input: Schema.Struct({
     thread: Schema.String,
     cursor: Schema.optionalKey(Seq),
     order: Schema.optionalKey(Schema.Literals(['asc', 'desc'])),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+    correlationId: Schema.optionalKey(Schema.String).annotate({
+      description: 'Only the messages posted under this correlation id (an idempotency key).',
+    }),
   }),
   output: Schema.Struct({ messages: Schema.Array(Message), next: Schema.NullOr(Seq) }),
   error: ReadError,
