@@ -73,6 +73,8 @@ describe('Settings › Config on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        // A group starts closed: its head is what a person presses first.
+        .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.attr('id', 'config-count'))
         .toHaveText('1 of 1 settings')
         .expect(row('runs.pollIntervalMillis'))
@@ -94,6 +96,7 @@ describe('Settings › Config on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
+        .click(Locator.attr('id', 'config-group-x'))
         .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '1')
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'runs.pollIntervalMillis', message: 'Expected an integer ≥ 100' }))
         .expect(HtmlLocator.role('alert'))
@@ -162,6 +165,7 @@ describe('Settings › Config on Effect UI', () => {
       const columns = info({ key: 'x.columns', jsonSchema: jsonOf(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))) })
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded({ infos: [columns], values: [setting({ key: 'x.columns', value: [{ id: 'todo', name: 'Todo' }] })] }))
+        .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.inside(row('x.columns'), Locator.tag('fieldset')))
         .toExist()
         .expect(Locator.inside(row('x.columns'), Locator.tag('textarea')))
@@ -193,6 +197,7 @@ describe('Settings › Config on Effect UI', () => {
       })
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded({ infos: [provider], values: [setting({ key: 'x.provider', value: { id: 'brave', key: 'secret:BRAVE' } })] }))
+        .click(Locator.attr('id', 'config-group-x'))
         .expect(HtmlLocator.label('x.provider kind'))
         .toHaveValue('brave')
         .expect(HtmlLocator.label('x.provider id'))
@@ -208,6 +213,7 @@ describe('Settings › Config on Effect UI', () => {
       const prefs = info({ key: 'x.prefs', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['short', 'long'])) })) })
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.prefs', value: { mode: 'long' } })] }))
+        .click(Locator.attr('id', 'config-group-x'))
         .expect(HtmlLocator.label('x.prefs mode'))
         .toHaveValue('long')
         .change(HtmlLocator.label('x.prefs mode'), '')
@@ -226,6 +232,7 @@ describe('Settings › Config on Effect UI', () => {
       })
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded({ infos: [deprecated], values: [setting({ key: 'x.poll', value: 1000 })] }))
+        .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.attr('data-setting-deprecated', 'x.poll'))
         .toHaveText('Deprecated since 2026-11-01, removed after 2027-03-01. Leases replaced polling. Use runs.leaseMillis instead.')
     }),

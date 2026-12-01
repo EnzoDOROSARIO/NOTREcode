@@ -37,6 +37,8 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Typed: { value: Schema.String },
   ToggledModified: {},
+  /** A group's head was pressed: its rows are shown, or hidden again. */
+  ToggledGroup: { plugin: Schema.String },
   /** The address bar moved (Back or Forward): this search and this filter are the ones it names now. */
   FilteredByUrl: { query: Schema.String, modifiedOnly: Schema.Boolean },
   Drafted: { key: Schema.String, value: Schema.String },
@@ -162,6 +164,8 @@ const ConfigModel = Schema.Struct({
   settings: Schema.Array(EffectiveSetting),
   query: Schema.String,
   modifiedOnly: Schema.Boolean,
+  /** The groups a person opened, by plugin id: presentation only, so it stays out of the address bar. */
+  expanded: Schema.Array(Schema.String),
   /** Text a field holds while it is edited, by key; committed on change (Enter or leaving the field). */
   drafts: Schema.Record(Schema.String, Schema.String),
   /** A refused value's reason, under its row. */
@@ -297,6 +301,23 @@ const styles = {
   }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   groupHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0 }),
+  // The title and its count on one line; the description and the id below, as before.
+  groupHeadRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 1 }),
+  groupToggle: css.class({
+    paddingBlock: 0.25,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    minHeight: '32px',
+    _hover: { color: 'accent' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    phone: { minHeight: '44px' },
+  }),
+  groupCount: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   groupTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   groupDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   groupKey: css.class({ margin: 0, color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
@@ -493,6 +514,7 @@ export const ConfigNoDeps = ConfigDef.make({
       settings: [],
       query: PageUrl.read().configQ,
       modifiedOnly: PageUrl.read().configOnly,
+      expanded: [],
       drafts: {},
       errors: {},
       pending: {},
@@ -521,6 +543,10 @@ export const ConfigNoDeps = ConfigDef.make({
       return $.evolve({ modifiedOnly })
     },
     FilteredByUrl: ($, { query, modifiedOnly }) => $.evolve({ query, modifiedOnly }),
+    ToggledGroup: ($, { plugin }) =>
+      $.evolve({
+        expanded: $.model.expanded.includes(plugin) ? $.model.expanded.filter(id => id !== plugin) : [...$.model.expanded, plugin],
+      }),
     Drafted: ($, { key, value }) => $.evolve({ drafts: { ...$.model.drafts, [key]: value } }),
     Committed: ($, { key, value }) => step($, commitAt($.model, key, [], value)),
     EditedAt: ($, { key, path, text }) => $.evolve({ drafts: { ...$.model.drafts, [draftKey(key, path)]: text } }),
@@ -602,26 +628,44 @@ export const ConfigNoDeps = ConfigDef.make({
         model.notice === ''
           ? h.p.attr('id', 'config-notice')
           : h.p.attr('id', 'config-notice').class(settingsNote).attr('role', 'status').children(model.notice),
-        groups.map(group =>
-          h.section
+        groups.map(group => {
+          // A group draws its rows once somebody opens it, or while a search or the Modified switch asks for what matches.
+          const open = model.query !== '' || model.modifiedOnly || model.expanded.includes(group.plugin.id)
+          return h.section
             .class(styles.group)
             .attr('data-plugin', group.plugin.id)
             .children(
-              h.div
-                .class(styles.groupHead)
-                .children(
-                  h.h3.class(styles.groupTitle).children(group.plugin.title ?? group.plugin.id),
-                  group.plugin.description === '' ? [] : h.p.class(styles.groupDescription).children(group.plugin.description),
-                  h.p.class(styles.groupKey).children(group.plugin.id),
+              h.div.class(styles.groupHead).children(
+                h.div.class(styles.groupHeadRow).children(
+                  h.h3
+                    .class(styles.groupTitle)
+                    .attr('id', `config-group-${group.plugin.id}-title`)
+                    .children(
+                      h.button
+                        .attr('type', 'button')
+                        .attr('id', `config-group-${group.plugin.id}`)
+                        .attr('aria-expanded', String(open))
+                        // The press shows the rows, so the count beside the title is part of what it is called.
+                        .attr('aria-labelledby', `config-group-${group.plugin.id}-title config-group-${group.plugin.id}-count`)
+                        .class(styles.groupToggle)
+                        .on('click', () => ConfigMessage.ToggledGroup({ plugin: group.plugin.id }))
+                        .children(group.plugin.title ?? group.plugin.id),
+                    ),
+                  h.span.class(styles.groupCount).attr('id', `config-group-${group.plugin.id}-count`).children(`${group.rows.length} settings`),
                 ),
-              h.ul.class(styles.list).children(
-                group.rows.flatMap(setting => {
-                  const info = byKey.get(setting.key)
-                  return info === undefined ? [] : [rowView(h, model, info, setting)]
-                }),
+                group.plugin.description === '' ? [] : h.p.class(styles.groupDescription).children(group.plugin.description),
+                h.p.class(styles.groupKey).children(group.plugin.id),
               ),
-            ),
-        ),
+              open
+                ? h.ul.class(styles.list).children(
+                    group.rows.flatMap(setting => {
+                      const info = byKey.get(setting.key)
+                      return info === undefined ? [] : [rowView(h, model, info, setting)]
+                    }),
+                  )
+                : [],
+            )
+        }),
         groups.length === 0 && model.settings.length > 0 ? h.p.attr('id', 'config-empty').class(settingsNote).children('No setting matches.') : [],
         portableView(h, model),
         model.error === '' ? h.p.attr('id', 'config-error') : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),

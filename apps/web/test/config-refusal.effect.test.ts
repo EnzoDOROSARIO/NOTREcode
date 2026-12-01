@@ -54,6 +54,8 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
 
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded(data))
+        // A group starts closed: its head is what a person presses to reach the fields.
+        .click(Locator.attr('id', 'config-group-runs'))
         .change(field, '250')
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
         .resolve(LoadConfig, loaded({ ...data, settings: data.saved(250) }))
@@ -77,6 +79,8 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       const data = yield* panel
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded(data))
+        // A group starts closed: its head is what a person presses to reach the fields.
+        .click(Locator.attr('id', 'config-group-runs'))
         .change(field, '250')
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'runs.pollIntervalMillis', notice: 'Saved runs.pollIntervalMillis.' }))
         .resolve(LoadConfig, loaded({ ...data, settings: data.saved(250) }))

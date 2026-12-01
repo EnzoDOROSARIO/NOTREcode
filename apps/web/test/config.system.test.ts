@@ -52,6 +52,10 @@ describe('Settings > General', () => {
             // A phone opens Settings on its full-screen section list; General is the section this test edits.
             yield* settingsTab(page, 'General')
             yield* seeText(page, '#config-count', 'settings')
+            // A group opens on a press: until then it is its head, with how many settings it holds.
+            yield* seeAttached(page, '#config-group-runs[aria-expanded="false"]')
+            yield* Effect.promise(() => page.locator('#config-group-runs').click())
+            yield* seeAttached(page, '#config-group-runs[aria-expanded="true"]')
             yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="false"]`)
             yield* shoot('01-general')
 
