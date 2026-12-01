@@ -340,8 +340,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       })
       const config = withOverrides(loaded, activeSources)
       const catalog = options.builtins ?? builtinPlugins
-      const only = options.onlyBuiltins === undefined ? {} : { only: options.onlyBuiltins }
-      const builtins = yield* BootTrace.phase('plugin resolution', resolveBuiltins({ builtins: catalog, config, ...only }))
+      // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
+      // (`onlyBuiltins`): a plugin file may target any built-in's operations — the guide's `exposeTools` targets mcp's
+      // `tools.exposed` — so a narrowed base rejects the whole file with `contributions target unknown operation`.
+      const narrowing = load === 'off' && options.onlyBuiltins !== undefined ? { only: options.onlyBuiltins } : {}
+      const builtins = yield* BootTrace.phase('plugin resolution', resolveBuiltins({ builtins: catalog, config, ...narrowing }))
       const hostedRef = yield* Ref.make(yield* loadHostedExtras({ profile, config }))
       const federationMount = yield* makeFederationMount
       const webAppMount = yield* makeWebAppMount
@@ -645,7 +648,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ...LiveConfigRules.changedRuntimeKeys(previous.file, read.fresh.config),
               ...LiveConfigRules.changedBuiltins(previous.file, read.fresh.config).map(id => `plugins.builtin.${id}`),
             ]
-            const resolved = yield* resolveBuiltins({ builtins: catalog, config: next, ...only }).pipe(Effect.mapError(applyFailed))
+            const resolved = yield* resolveBuiltins({ builtins: catalog, config: next, ...narrowing }).pipe(Effect.mapError(applyFailed))
             const previousHosted = yield* Ref.get(hostedRef)
             const hostedChanged = !sameJson(previous.config.fleet, next.fleet) || !sameJson(previous.config.federation, next.federation)
             const hosted = hostedChanged ? yield* loadHostedExtras({ profile, config: next }) : previousHosted
