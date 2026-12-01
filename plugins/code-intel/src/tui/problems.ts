@@ -133,7 +133,7 @@ const diagnosisRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const unchecked = diagnosis.unchecked.map(entry => ({
     key: `unchecked:${entry.file}`,
     label: `? ${entry.file} ${entry.reason}`,
-    detail: 'not read · `code-intel` servers names one',
+    detail: 'no language server answered · install one, or set it in `mao config get code-intel.servers`, then Enter reads it again',
     section: entry.file,
     data: { file: entry.file },
   }))
