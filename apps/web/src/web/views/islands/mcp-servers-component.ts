@@ -1,7 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { ServerStatus, mcpServersList, mcpServersRefresh } from '@maocode/mcp/contracts'
+import { ServerStatus, mcpServersList, mcpServersRefresh, mcpServersRemove } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -14,11 +14,13 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * The MCP servers section (`plans/ui-parity.md` §4.7, `plans/work/ui-parity.md` W4): `mcp.servers.list` names every
  * configured server with its transport, its state, the operations its tools registered and the last connection error,
  * and `mcp.servers.refresh` reconnects the failed ones and lists their tools again — one server, or all of them.
+ * `mcp.servers.remove` removes one, from this section: the operation demands `confirm: true`, so the row asks the
+ * question in place and only the second press invokes it.
  *
- * Read-first, and no configuration editor: a server is a command or a URL with headers and environment values, so
- * adding and removing one stays the CLI's `mao mcp add` / `mao mcp remove`, which the section names. A half-typed JSON
- * blob in a settings tab is how a credential ends up in a screenshot. An Effect UI island (`effect-ui/island.ts`)
- * opened as a Settings tab.
+ * Read, reconnect and remove only, and no configuration editor: a server is a command or a URL with headers and
+ * environment values, so adding one stays the CLI's `mao mcp add`, which the section names. A half-typed JSON blob in a
+ * settings tab is how a credential ends up in a screenshot. An Effect UI island (`effect-ui/island.ts`) opened as a
+ * Settings tab.
  */
 
 export const McpServersMessage = UiSchema.TaggedEnum({
@@ -26,6 +28,10 @@ export const McpServersMessage = UiSchema.TaggedEnum({
   Refreshed: { servers: Schema.Array(ServerStatus) },
   ClickedReconnect: { name: Schema.String },
   ClickedRefresh: {},
+  ClickedRemove: { name: Schema.String },
+  CancelledRemove: {},
+  ConfirmedRemove: { name: Schema.String },
+  Removed: { name: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -87,6 +93,28 @@ export class RefreshServers extends Command.Service<RefreshServers>()('mcp-serve
   )
 }
 
+/**
+ * `mcp.servers.remove`: disconnect one server and unregister its tools' operations. The operation refuses a call
+ * without `confirm: true`, and the row only sends this one after its question is answered.
+ */
+export class RemoveServer extends Command.Service<RemoveServer>()('mcp-servers-island/RemoveServer', {
+  args: { name: Schema.String },
+  success: McpServersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ name }: { readonly name: string }) =>
+        client.invoke(mcpServersRemove, { name, confirm: true }).pipe(
+          Effect.match({
+            onSuccess: () => McpServersMessage.Removed({ name }),
+            onFailure: error => McpServersMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 const styles = {
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
@@ -104,6 +132,8 @@ const styles = {
   /** A failed connection is the one thing worth the reader's eye: the server's tools are not there. */
   failure: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm', overflowWrap: 'anywhere' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  /** The removal question: a sentence beside its two buttons, not an error. */
+  question: css.class({ margin: 0, fontSize: 'sm', overflowWrap: 'anywhere' }),
   loading: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
 }
 
@@ -114,6 +144,8 @@ const McpServersModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** The server whose row is asking whether to remove it: one press never removes a server. */
+  confirming: Schema.NullOr(Schema.String),
 })
 
 type McpServersModel = typeof McpServersModel.Type
@@ -140,12 +172,28 @@ const serverRow = McpServersDef.fragment((h, model: McpServersModel, row: Server
           row.serverInfo === null ? [] : h.span.class(styles.facts).children(`${row.serverInfo.name} ${row.serverInfo.version}`),
         ),
       row.error === null ? [] : h.p.attr('data-mcp-error', '').class(styles.failure).children(row.error),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedReconnect({ name: row.name }) })
-          .attr('data-mcp-action', 'reconnect')
-          .class(buttonClasses.secondarySm)
-          .children('Reconnect'),
-      ),
+      model.confirming === row.name
+        ? h.div.class(styles.actions).children(
+            h.p.class(styles.question).children(`Remove ${row.name}? Its tools go away; mao mcp add brings it back.`),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ConfirmedRemove({ name: row.name }) })
+              .attr('data-mcp-action', 'remove-confirm')
+              .class(buttonClasses.primarySm)
+              .children(`Remove ${row.name}`),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.CancelledRemove() })
+              .attr('data-mcp-action', 'remove-cancel')
+              .class(buttonClasses.secondarySm)
+              .children('Cancel'),
+          )
+        : h.div.class(styles.actions).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedReconnect({ name: row.name }) })
+              .attr('data-mcp-action', 'reconnect')
+              .class(buttonClasses.secondarySm)
+              .children('Reconnect'),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: McpServersMessage.ClickedRemove({ name: row.name }) })
+              .attr('data-mcp-action', 'remove')
+              .class(buttonClasses.secondarySm)
+              .children('Remove'),
+          ),
     ),
 )
 
@@ -165,7 +213,7 @@ const listView = McpServersDef.fragment((h, model: McpServersModel) => {
 })
 
 export const McpServersNoDeps = McpServersDef.make({
-  init: $ => $.set({ servers: [], loading: true, notice: '', error: '', busy: false }).run(LoadServers.make()),
+  init: $ => $.set({ servers: [], loading: true, notice: '', error: '', busy: false, confirming: null }).run(LoadServers.make()),
   update: {
     Loaded: ($, { servers }) => $.evolve({ servers, loading: false, busy: false, error: '' }),
     // The refresh answers every server's state: the rows are what the pool reports now, never what was asked for.
@@ -178,7 +226,13 @@ export const McpServersNoDeps = McpServersDef.make({
       }),
     ClickedReconnect: ($, { name }) => $.evolve({ busy: true, notice: '', error: '' }).run(ReconnectServer.make({ name })),
     ClickedRefresh: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RefreshServers.make({})),
-    Failed: ($, { message }) => $.evolve({ busy: false, loading: false, error: message }),
+    ClickedRemove: ($, { name }) => $.evolve({ confirming: name, notice: '', error: '' }),
+    CancelledRemove: $ => $.evolve({ confirming: null }),
+    ConfirmedRemove: ($, { name }) => $.evolve({ confirming: null, busy: true, notice: '', error: '' }).run(RemoveServer.make({ name })),
+    // The removal answered: the row leaves the list at once, and the notice names what is gone.
+    Removed: ($, { name }) =>
+      $.evolve({ busy: false, confirming: null, error: '', servers: $.model.servers.filter(server => server.name !== name), notice: `Removed ${name}.` }),
+    Failed: ($, { message }) => $.evolve({ busy: false, loading: false, confirming: null, error: message }),
   },
   view: (h, model) =>
     h.section
@@ -200,13 +254,11 @@ export const McpServersNoDeps = McpServersDef.make({
         h.p
           .attr('data-mcp-hint', '')
           .class(settingsNote)
-          .children(
-            'This section reads and reconnects only: add a server with `mao mcp add <name> -- <command…>` (`--url <url>` for HTTP), and remove one with `mao mcp remove <name>`.',
-          ),
+          .children('This section reads, reconnects and removes: add a server with `mao mcp add <name> -- <command…>` (`--url <url>` for HTTP).'),
       ),
 })
 
 /** The island module (`effect-ui/islands.ts` `load`): the section with its Commands and the one upward event. */
-export const component = McpServersNoDeps.pipe(Component.provide([LoadServers.layer, ReconnectServer.layer, RefreshServers.layer]))
+export const component = McpServersNoDeps.pipe(Component.provide([LoadServers.layer, ReconnectServer.layer, RefreshServers.layer, RemoveServer.layer]))
 
 export const events = IslandEvents
