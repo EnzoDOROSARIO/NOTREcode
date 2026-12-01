@@ -163,7 +163,14 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
   if (options.profile === 'server' && options.config.fleet.enabled) {
     const fleet: FleetModule = yield* Effect.promise(() => loadPlugin('@maocode/fleet'))
     const settings = options.config.fleet
-    plugins.push(fleet.hostedFleetPlugin({ listen: settings.listen, leaseTtlMs: settings.leaseTtlMs, heartbeatMs: settings.heartbeatMs }))
+    plugins.push(
+      fleet.hostedFleetPlugin({
+        listen: settings.listen,
+        leaseTtlMs: settings.leaseTtlMs,
+        heartbeatMs: settings.heartbeatMs,
+        testCommand: settings.testCommand,
+      }),
+    )
     ids.push('fleet')
     expose.push(...fleet.fleetOperationIds)
     // On-demand workers ride on the coordinator: `fleet.compute.enabled` adds compute and its enabled adapters.

@@ -117,6 +117,18 @@ export const FleetSettings = Schema.Struct({
   leaseTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 3_600_000 }))),
   /** How often workers heartbeat. Default 1 s; keep it well under the lease. */
   heartbeatMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
+  /**
+   * How `tests.run` starts each test file, here and on a worker: the program, then its arguments, where every element's
+   * `{file}` becomes the test path relative to the workspace snapshot root. No shell. Unset runs `node <file>`.
+   */
+  testCommand: Schema.optionalKey(
+    Schema.NonEmptyArray(Schema.String).check(
+      Schema.makeFilter(
+        (command: ReadonlyArray<string>) =>
+          command.some(part => part.includes('{file}')) || 'a test command needs a "{file}" element, for example ["pnpm", "exec", "vitest", "run", "{file}"]',
+      ),
+    ),
+  ),
   compute: Schema.optionalKey(ComputeSettings),
 })
 export type FleetSettings = typeof FleetSettings.Type
@@ -359,6 +371,8 @@ export const MaocodeConfig = Schema.Struct({
     listen: Schema.Struct({ host: Schema.String, port: Schema.Int }),
     leaseTtlMs: Schema.Int,
     heartbeatMs: Schema.Int,
+    /** The installation's per-file test argv template; absent runs `node <file>`. */
+    testCommand: Schema.optionalKey(Schema.Array(Schema.String)),
     compute: Schema.optionalKey(ComputeSettings),
   }),
   federation: Schema.Struct({
@@ -451,6 +465,16 @@ export const mergeConfig = (options: {
   const builtin = perPlugin('builtin')
   const installationMode = installation.approvals?.mode ?? 'ask'
   const projectMode = project.approvals?.mode ?? installationMode
+  // The test command stays absent when no file set one: an absent key is the default, `undefined` is not a value.
+  const fleetBase = {
+    enabled: installation.fleet?.enabled ?? false,
+    listen: { host: installation.fleet?.listen?.host ?? '127.0.0.1', port: installation.fleet?.listen?.port ?? 0 },
+    leaseTtlMs: installation.fleet?.leaseTtlMs ?? 10_000,
+    heartbeatMs: installation.fleet?.heartbeatMs ?? 1_000,
+    ...(installation.fleet?.compute === undefined ? {} : { compute: installation.fleet.compute }),
+  }
+  const testCommand = installation.fleet?.testCommand
+  const fleet = testCommand === undefined ? fleetBase : { ...fleetBase, testCommand }
   return {
     home: options.home,
     project: options.project,
@@ -480,13 +504,7 @@ export const mergeConfig = (options: {
       ...(installation.server?.maxFrameBytes === undefined ? {} : { maxFrameBytes: installation.server.maxFrameBytes }),
       ...(installation.server?.maxInFlight === undefined ? {} : { maxInFlight: installation.server.maxInFlight }),
     },
-    fleet: {
-      enabled: installation.fleet?.enabled ?? false,
-      listen: { host: installation.fleet?.listen?.host ?? '127.0.0.1', port: installation.fleet?.listen?.port ?? 0 },
-      leaseTtlMs: installation.fleet?.leaseTtlMs ?? 10_000,
-      heartbeatMs: installation.fleet?.heartbeatMs ?? 1_000,
-      ...(installation.fleet?.compute === undefined ? {} : { compute: installation.fleet.compute }),
-    },
+    fleet,
     federation: {
       enabled: installation.federation?.enabled ?? false,
       publicUrl: installation.federation?.publicUrl ?? null,
