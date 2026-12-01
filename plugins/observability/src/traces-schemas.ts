@@ -79,6 +79,26 @@ export const RunInspection = Schema.Struct({
   decisions: Schema.Array(DecisionEntry),
   /** Usage in the run's thread while it ran, by model; `null` when the run has no thread. */
   usage: Schema.NullOr(Schema.Array(UsageGroup)),
+  /** The model the run answered on and why, from `threads.model`; null without a thread or without a recorded answer. */
+  model: Schema.NullOr(
+    Schema.Struct({
+      model: Schema.String,
+      effort: Schema.NullOr(Schema.String),
+      /** Preformatted: the first answer, a pick, an effort change, a failover with its reason. */
+      why: Schema.String,
+    }),
+  ),
+  /** Every model change this run caused, oldest first (a failover and its way back included). */
+  modelChanges: Schema.Array(
+    Schema.Struct({
+      from: Schema.NullOr(Schema.String),
+      to: Schema.String,
+      reason: Schema.String,
+      detail: Schema.NullOr(Schema.String),
+      by: Schema.NullOr(Schema.String),
+      at: Count,
+    }),
+  ),
   /** What could not be joined and why (a plugin not loaded, a store that failed). */
   missing: Schema.Array(Schema.String),
 })

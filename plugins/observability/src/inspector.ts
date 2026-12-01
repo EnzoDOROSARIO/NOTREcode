@@ -18,8 +18,57 @@ const RunFields = Schema.Struct({
 
 const Timeline = Schema.Struct({ duration: Schema.String, entries: Schema.Array(InspectorEvent) })
 
+/**
+ * `threads.model` as the threads plugin answers it, decoded structurally: observability never imports threads, so a
+ * peer that answers more fields than this still decodes.
+ */
+const ThreadModelAnswer = Schema.Struct({
+  changes: Schema.Array(
+    Schema.Struct({
+      from: Schema.NullOr(Schema.Struct({ model: Schema.String, effort: Schema.NullOr(Schema.String) })),
+      to: Schema.Struct({ model: Schema.String, effort: Schema.NullOr(Schema.String) }),
+      reason: Schema.String,
+      detail: Schema.NullOr(Schema.String),
+      by: Schema.NullOr(Schema.String),
+      /** The run whose model call answered on `to`; null for a change no run caused. */
+      runId: Schema.NullOr(Schema.String),
+      at: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    }),
+  ),
+})
+type ThreadChange = (typeof ThreadModelAnswer.Type)['changes'][number]
+
 const decodeRun = Schema.decodeUnknownEffect(RunFields)
 const decodeTimeline = Schema.decodeUnknownEffect(Timeline)
+const decodeThreadModel = Schema.decodeUnknownEffect(ThreadModelAnswer)
+
+/**
+ * Why the thread runs on this model, in words a person reads next to the cost. `own` is false for a change an earlier
+ * run caused, which the answer says rather than passing another run's choice off as this one's.
+ */
+export const whyOf = (change: { readonly reason: string; readonly detail: string | null; readonly by: string | null }, own: boolean): string => {
+  let why: string
+  switch (change.reason) {
+    case 'initial':
+      why = "the thread's first answer"
+      break
+    case 'selected':
+      why = `picked by ${change.by ?? 'a setting'}`
+      break
+    case 'effort':
+      why = 'reasoning effort changed'
+      break
+    case 'failover':
+      why = `failover from the requested model: ${change.detail ?? 'no reason recorded'}`
+      break
+    case 'restored':
+      why = 'back on the requested model after a failover'
+      break
+    default:
+      why = change.reason
+  }
+  return own ? why : `${why} (earlier in the thread)`
+}
 
 const why = (what: string) => (error: { readonly message: string }) => Effect.succeed({ ok: false as const, missing: `${what}: ${error.message}` })
 
@@ -88,6 +137,22 @@ export const inspectRun = (options: {
               ),
             ),
           )
+    const changes: ReadonlyArray<ThreadChange> =
+      !run.ok || thread === null
+        ? []
+        : yield* kernel.invokeEncoded('threads.model', { thread }).pipe(
+            Effect.flatMap(decodeThreadModel),
+            Effect.map(answer => answer.changes),
+            Effect.catch(error =>
+              Effect.as(
+                Effect.sync(() => missing.push(unavailable({ operation: 'threads.model', plugin: 'threads', error }))),
+                [],
+              ),
+            ),
+          )
+    // The change whose model call answered for this run, else the thread's model as it stood when the run settled.
+    const own = changes.filter(change => change.runId === options.runId)
+    const picked = own.at(-1) ?? (run.ok ? changes.filter(change => change.at <= run.value.updatedAt).at(-1) : undefined)
     return {
       run: run.ok
         ? {
@@ -106,6 +171,15 @@ export const inspectRun = (options: {
       traces,
       decisions,
       usage,
+      model: picked === undefined ? null : { model: picked.to.model, effort: picked.to.effort, why: whyOf(picked, own.length > 0) },
+      modelChanges: own.map(change => ({
+        from: change.from?.model ?? null,
+        to: change.to.model,
+        reason: change.reason,
+        detail: change.detail,
+        by: change.by,
+        at: change.at,
+      })),
       missing,
     }
   })

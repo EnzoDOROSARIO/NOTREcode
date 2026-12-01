@@ -59,7 +59,7 @@ export const runsInspect = defineOperation({
   id: 'runs.inspect',
   kind: 'query',
   description:
-    'Everything known about one run in one place: its journal timeline, the span trees of the calls that drove it, the guard verdicts they met and the usage they recorded. Needs the tracing plugin.',
+    'Everything known about one run in one place: its journal timeline, the span trees of the calls that drove it, the guard verdicts they met and the usage they recorded, and the model it answered on with why (first answer, pick, effort, failover with its reason). Needs the tracing plugin.',
   input: Schema.Struct({ runId: Schema.NonEmptyString }),
   output: RunInspection,
   error: TraceStoreError,

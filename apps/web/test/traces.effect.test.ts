@@ -42,6 +42,8 @@ const inspection = {
   traces: [],
   decisions: [],
   usage: null,
+  model: null,
+  modelChanges: [],
   missing: [],
 } satisfies typeof RunInspection.Type
 
