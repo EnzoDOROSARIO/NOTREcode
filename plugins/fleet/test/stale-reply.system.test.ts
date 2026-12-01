@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Option, PubSub, Schedule, Stream } from 'effect'
+import { Effect, Fiber, Option, PubSub, Stream } from 'effect'
 import type { CoordinatorEvent } from '../src/coordinator.ts'
 import { testsRun } from '../src/index.ts'
 import { expectedOutput, type FixtureTest, live, makeWorkspace, startCluster, testPath } from './cluster.ts'
@@ -43,13 +43,9 @@ const firstEvent = <T extends CoordinatorEvent['_tag']>(
  */
 const signal = (pid: number, name: 'SIGSTOP' | 'SIGCONT') => Effect.try(() => process.kill(pid, name)).pipe(Effect.ignore)
 
-/** Signal 0 asks the kernel whether the pid exists: a process that is gone answers ESRCH, so this waits on the exit itself. */
-const waitForExit = (pid: number) =>
-  Effect.retry(Effect.try(() => process.kill(pid, 0)).pipe(Effect.flip, Effect.asVoid), Schedule.spaced('25 millis')).pipe(Effect.timeout('10 seconds'))
-
 describe('fleet stale reply', () => {
   // 15 s: the only test that boots a worker as its own OS process (~0.5 s, more under load), waits out a 400 ms lease,
-  // runs the shard's 800 ms fixture twice and then waits for the resumed worker to end.
+  // runs the shard's 800 ms fixture twice and then waits for the resumed worker to rejoin.
   it.live(
     'SIGSTOP a worker mid-shard, another worker finishes the shard after the lease expires, SIGCONT: exactly one result, committed by the live worker',
     () =>
@@ -64,6 +60,7 @@ describe('fleet stale reply', () => {
           const lost = yield* PubSub.subscribe(cluster.coordinator.events)
           const dispatched = yield* PubSub.subscribe(cluster.coordinator.events)
           const log = yield* PubSub.subscribe(cluster.coordinator.events)
+          const rejoined = yield* PubSub.subscribe(cluster.coordinator.events)
 
           const running = yield* Effect.forkChild(
             cluster.kernel.invoke(testsRun, { workspace: workspace.root, files: workspace.files, localSlots: 1, placement: 'remote' }),
@@ -87,20 +84,20 @@ describe('fleet stale reply', () => {
               assert.deepStrictEqual(outcomes(run.results), yield* expectedOutcomes)
 
               // Resuming the frozen worker cannot bring back the generation it was fenced from: its connection is gone, so
-              // the daemon ends here rather than answering anything. Its exit is that event, so nothing below waits on time.
+              // the daemon joins again as a new session (`mao worker join` reconnects, 0878a0eb1) rather than answering
+              // anything on the old one. That rejoin is the event, so nothing below waits on time.
               yield* signal(victim.pid, 'SIGCONT')
-              yield* waitForExit(victim.pid)
+              yield* firstEvent(rejoined, 'WorkerJoined', event => event.workerId === victim.workerId)
 
-              // Fencing: the resumed worker settles nothing, so the coordinator records nothing more for it. The frame is
-              // dropped at the coordinator's lost-session guard, which is why this asserts the fence and not the
-              // `StaleReplyRejected` event the README promises for this case (plans/17 F4).
+              // Fencing: between its loss and its rejoin the resumed worker settles nothing, so the coordinator records
+              // nothing for it but the rejoin. The frame is dropped at the coordinator's lost-session guard, which is why
+              // this asserts the fence and not the `StaleReplyRejected` event the README promises for this case (plans/17 F4).
               const received = yield* PubSub.takeUpTo(log, 1_024)
               const lostAt = received.findIndex(event => event._tag === 'WorkerLost' && event.workerId === victim.workerId)
               assert.isAtLeast(lostAt, 0)
-              assert.deepStrictEqual(
-                received.slice(lostAt + 1).filter(event => 'workerId' in event && event.workerId === victim.workerId),
-                [],
-              )
+              const afterLoss = received.slice(lostAt + 1).filter(event => 'workerId' in event && event.workerId === victim.workerId)
+              const rejoinedAt = afterLoss.findIndex(event => event._tag === 'WorkerJoined')
+              assert.deepStrictEqual(afterLoss.slice(0, rejoinedAt + 1), [{ _tag: 'WorkerJoined', workerId: victim.workerId }])
             }),
             signal(victim.pid, 'SIGCONT'),
           )
