@@ -17,6 +17,10 @@ const failure = (reason: TeamFailure['reason'], message: string, hint: string) =
 
 const httpLink = /^https?:\/\//u
 const trailerLine = /^Maocode-Thread:[ \t]*(.*)$/iu
+/** One Git trailer: a token, a colon, then a space or a tab. Anything else in the block means it is prose. */
+const trailerToken = /^[A-Za-z0-9][A-Za-z0-9-]*:[ \t]/u
+/** A trailer's continuation line: indented, and not empty. */
+const trailerContinuation = /^[ \t]+\S/u
 
 interface CommandResult {
   readonly stdout: string
@@ -45,14 +49,28 @@ export class Resolve {
     return parsed === undefined ? Option.none() : Option.some(ResourceIds.of({ owner: parsed.owner, thread: parsed.thread }))
   }
 
-  /** The `Maocode-Thread` trailer value in a commit description, last line first: Git trailers keep the last one. */
+  /**
+   * The `Maocode-Thread` trailer value in a commit description, read from the final trailer block only: a description
+   * whose prose quotes the key resolves to nothing rather than to the thread it quotes. The block is the last
+   * paragraph — there is none when the description is one paragraph, because that paragraph is then the subject — and
+   * every line of it is a trailer or a continuation line. Git keeps the last trailer, and so does this.
+   */
   static readonly trailerOf = (description: string): Option.Option<string> => {
-    const lines = description.split('\n')
-    for (let index = lines.length - 1; index >= 0; index -= 1) {
-      const value = trailerLine.exec(lines[index] ?? '')?.[1]?.trim()
-      if (value !== undefined && value.length > 0) return Option.some(value)
+    const lines = description.replaceAll('\r\n', '\n').split('\n')
+    let last = lines.length - 1
+    while (last >= 0 && (lines[last] ?? '').trim().length === 0) last -= 1
+    let first = last
+    while (first >= 0 && (lines[first] ?? '').trim().length > 0) first -= 1
+    // No blank line before the last paragraph: it is the subject line, which is never a trailer block.
+    if (first < 0) return Option.none()
+    let found = Option.none<string>()
+    for (let index = first + 1; index <= last; index += 1) {
+      const line = lines[index] ?? ''
+      if (!trailerToken.test(line) && !trailerContinuation.test(line)) return Option.none()
+      const value = trailerLine.exec(line)?.[1]?.trim()
+      if (value !== undefined && value.length > 0) found = Option.some(value)
     }
-    return Option.none()
+    return found
   }
 
   /** Reads one commit's description: jj first, git when the project is not a jj repository or has no such revision. */
