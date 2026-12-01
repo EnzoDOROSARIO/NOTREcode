@@ -460,6 +460,8 @@ describe('export and import', () => {
           ['runs.enabled', 'unset'],
         ],
       )
+      // The hint names a command that runs: `mao plugins install acme` is refused (`acme is neither a directory, a git
+      // URL nor an npm package`), so it names the forms an install takes, or the source the document itself carries.
       assert.deepStrictEqual(replaced.unknownPlugins, [
         {
           id: 'acme',
@@ -467,6 +469,21 @@ describe('export and import', () => {
           hint: 'acme is not installed here: install it (`mao plugins install <its directory, a git URL or npm:package>`), then import again; its settings are skipped until then.',
         },
       ])
+      const sourced = {
+        ...document,
+        plugins: {
+          builtin: [],
+          directories: [],
+          installed: [{ id: 'acme', name: 'Acme', version: '1.0.0', kind: 'installed', source: 'npm:@acme/plugin' }],
+        },
+      }
+      const withSource = yield* target.service.import({ document: sourced, plugins: ['acme'] })
+      assert.deepStrictEqual(
+        withSource.unknownPlugins.map(plugin => plugin.hint),
+        [
+          "acme is not installed here: install it from the document's own source (`mao plugins install npm:@acme/plugin`), then import again; its settings are skipped until then.",
+        ],
+      )
       assert.deepStrictEqual(
         yield* target.readJson(target.installationFile),
         { server: { port: 9999 }, plugins: { builtin: { runs: { config: { pollIntervalMillis: 250 } } } } },

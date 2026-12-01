@@ -126,6 +126,7 @@ const rowsOf = (installed: Schema.Json | null): ReadonlyArray<Schema.Json> =>
 const pluginIdsOf = (installed: Schema.Json | null): ReadonlyArray<string> =>
   rowsOf(installed).flatMap(row => (isObject(row) && typeof row['id'] === 'string' ? [row['id']] : []))
 
+/** The source each row was installed from, so an import can name the install command that plugin needs. */
 const sourcesOf = (installed: Schema.Json | null): ReadonlyMap<string, string> =>
   new Map(
     rowsOf(installed).flatMap(row =>
@@ -133,6 +134,7 @@ const sourcesOf = (installed: Schema.Json | null): ReadonlyMap<string, string> =
     ),
   )
 
+/** `mao plugins install acme` is refused (`acme is neither a directory, a git URL nor an npm package`): say which forms it takes. */
 const notInstalledHint = (id: string, source: string | undefined): string =>
   source === undefined
     ? `${id} is not installed here: install it (\`mao plugins install <its directory, a git URL or npm:package>\`), then import again; its settings are skipped until then.`
