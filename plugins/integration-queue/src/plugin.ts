@@ -20,6 +20,7 @@ import { migrate } from '@maocode/storage'
 import { messagesSend, type ParticipantRef, threadsGet } from '@maocode/threads/contracts'
 import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
 import { Cause, Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
   type IntegrationEntry,
@@ -40,6 +41,7 @@ import {
 import { type TrustedPassKey, consultChecks, readTrustedPassKeys } from './cache-consult.ts'
 import { exposures } from './exposures.ts'
 import { failureLine } from './failure-line.ts'
+import { withHostLock } from './host-lock.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
@@ -227,6 +229,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(IntegrationQueueOptions)(options)
       const sql = yield* SqlClient.SqlClient
+      // The host lock is a `flock` child: taken once at setup, provided to the one call site that spawns it.
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       yield* migrate({ plugin: 'integration-queue', migrations })
       const store = makeEntryStore(sql)
       // Watchers only need the current entries: a slow one loses old changes, never the newest.
@@ -242,6 +246,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const batchSize = settings.batchSize ?? 4
       // Whether an accepted flake is put to a judge: off by default, since the advice spends tokens per flake.
       const flakeAdvice = settings.flakeAdvice ?? 'off'
+      // The path every participating installation on this host holds while it lands: off by default, which serializes
+      // one host's targets on nothing.
+      const hostLockPath = settings.hostLockPath
       // The remote the base comes from and goes back to: off by default, which is a queue that only touches local bookmarks.
       const remote = settings.remote
       const remoteName = remote?.name ?? 'origin'
@@ -1280,7 +1287,25 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                       ).pipe(Effect.ignore),
                 ),
               )
-              yield* body
+              /**
+               * The batch body, held under this host's landing lock when one is configured: the lock covers staging, the
+               * gates, the publish and the scratch drop, and a body that cannot take it stages nothing. A resumed run
+               * takes it too, because the body is what resumes.
+               */
+              const holdOnHost = (guarded: BatchStep): BatchStep =>
+                hostLockPath === undefined
+                  ? guarded
+                  : withHostLock(hostLockPath, guarded).pipe(
+                      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+                      // Fail closed, with the recovery: nothing is stacked, gated or landed without the lock.
+                      Effect.catchTag('HostLockUnavailable', error =>
+                        Effect.gen(function* () {
+                          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                          for (const unit of units) yield* record(unit.entry, { status: 'refused', note: `${error.message}. ${error.hint}` })
+                        }),
+                      ),
+                    )
+              yield* holdOnHost(body)
               const output: BatchRunOutput = { results: [...results.values()] }
               return output
             }).pipe(

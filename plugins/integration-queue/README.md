@@ -37,14 +37,15 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 
 ## Configuration (`integration-queue.*`, `plugins.builtin.integration-queue.config`)
 
-| Key             | Default | Meaning                                                                                                          |
-| --------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
-| `requireChecks` | `false` | `true`: refuse to land a thread whose project declares no checks. With `false` such an entry lands with a note.  |
-| `checks`        | all     | The check ids passed to `checks.run` before landing.                                                             |
-| `notify`        | `true`  | Post the recovery to the thread and notify the person who asked.                                                 |
-| `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                    |
-| `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.             |
-| `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced. |
+| Key             | Default | Meaning                                                                                                                                                                                                               |
+| --------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requireChecks` | `false` | `true`: refuse to land a thread whose project declares no checks. With `false` such an entry lands with a note.                                                                                                       |
+| `checks`        | all     | The check ids passed to `checks.run` before landing.                                                                                                                                                                  |
+| `notify`        | `true`  | Post the recovery to the thread and notify the person who asked.                                                                                                                                                      |
+| `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                                                                                                                         |
+| `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.                                                                                                                  |
+| `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced.                                                                                                      |
+| `hostLockPath`  | off     | An absolute path on this host's local disk that every landing holds under an exclusive `flock`, across targets and installations. Operator-provisioned: one same path per host, never inside a workspace or `TMPDIR`. |
 
 ## Design
 
@@ -53,13 +54,24 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
    row first and then claims up to `size` queued entries in one statement; an insert that conflicts reads as "another
    process won the target", not as an error. The row is deleted when the batch ends, and a boot deletes the rows a dead
    process left with no running entry.
-2. **A durable run per batch.** The pump claims the batch, sets one run id on every entry, and starts
+2. **One host, one lander.** `integration-queue.hostLockPath` names one absolute path on the host's local disk that every
+   participating installation sets to the same file, and a batch holds an exclusive `flock` on it from its first staging
+   step to its scratch drop — so two targets of one host never stack, gate or push at the same time, which the per-target
+   claim cannot do. The holder is `flock -x -w 30 <path> /bin/sh -c 'printf "held\n"; read _'`: one ready line proves the
+   lock, stdin stays open for as long as the body runs, and the body races the holder's exit, so a holder that goes away
+   mid-landing fails the landing instead of letting two run. Closing the scope — a pass, a red, a cancellation, the
+   process dying — kills the child and releases the path; the file is never unlinked, so the next lander opens the same
+   one. A path that cannot be taken (no parent, no `flock`, another lander past the 30 s wait) refuses the entries with
+   the setting to fix and stages nothing: the resumed batch body takes the lock too, because the body is what resumes.
+   The claim and the base CAS still do their work — a lander on another host is outside what one file can order.
+
+3. **A durable run per batch.** The pump claims the batch, sets one run id on every entry, and starts
    `integrations.batch` with the service participant (`service:integrations`, on behalf of the first requester,
    correlated as `integration:<id>`). Its activities are journaled under a deterministic sequence (`stack:1`, `gate:2`,
    `land:3`, `drop:4`, …), so a crash resumes at the step it stopped at instead of rebasing twice or notifying twice.
    `runs.start` drives synchronously, which is why `enqueue` forks the pump instead of running it on the caller's fiber:
    a one-shot `mao integrations enqueue` would otherwise exit first.
-3. **Stack, gate once, land.** `workspaces.stack` stacks the entries in queue order on `merge-queue/staging-<run id>`
+4. **Stack, gate once, land.** `workspaces.stack` stacks the entries in queue order on `merge-queue/staging-<run id>`
    (local, never pushed) and reports each one's conflicts; `checks.run` + `checks.done` then run once, in the last
    entry's workspace, which holds the whole stack. On a pass, `workspaces.stackLand` moves the base to the stack tip with
    `expectedBaseCommit` — a base that moved under it requeues the entries while their attempts last. With `remote.push`
@@ -73,18 +85,18 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
    entry's note says `cached from <machine>`. A pass for another tree, one signed by a key the project does not enrol, a
    tree the stack did not report (`topCommit: ''`), a cache that cannot answer and a queue without a cache plugin all run
    the checks; a partial hit does too, because a receipt of a subset is not a landing's proof.
-4. **Bisection finds the culprit in O(log N) gate runs.** A red batch is probed by prefix: gate the first half; pass, and
+5. **Bisection finds the culprit in O(log N) gate runs.** A red batch is probed by prefix: gate the first half; pass, and
    that half lands and the search moves right; fail, and it moves left. Three probes name one bad entry in a batch of
    four, and its verdict carries the failing gate, the batch size and the first line the check printed. The entries after
    the culprit are then restacked on what landed (`from` names where each one sits) and gated again, so they still land.
-5. **Parking is a recovery, not a dead end.** A conflict, a failing required check or a moved base settles the entry and
+6. **Parking is a recovery, not a dead end.** A conflict, a failing required check or a moved base settles the entry and
    posts, as the service in the thread, what to do next: resolve and re-enqueue for a conflict, `mao checks get <id>` for
    a failing check, enqueue again otherwise. The person behind the requester also gets an inbox notification
    (`source: { kind: 'integration', id }`). It also publishes `integration.parked` on `events.watch` (source
    `plugin:integration-queue`), whatever `notify` says, so one trigger can wake the thread's agent to fix the entry and
    enqueue again (the recipe below). Notification is best effort: a missing threads, inbox or `events.publish` plugin, or
    a local failure, is logged and never fails the run.
-6. **Restart recovery.** Setup releases the batch rows a dead process left with no running entry, settles every
+7. **Restart recovery.** Setup releases the batch rows a dead process left with no running entry, settles every
    `running` entry whose run already ended (or whose journal is gone) from the run's output, then drains every target
    that still has a queued entry. A `paused` queue does none of it.
 
@@ -151,3 +163,7 @@ thread refuse (two claims of one target), skipping the rebase makes its check fi
    ([plans/14-gap-audit.md](../../plans/14-gap-audit.md) row 5.6).
 4. One target is one `project#base` pair: two bases of the same project (a release branch next to `main`) land in
    parallel, on purpose.
+5. `hostLockPath` orders the landers that name it, on one host, and nothing else: another tool that pushes to the same
+   base, or a coordinator landing on a second host, is outside what one file can see. It also never infers liveness from
+   a PID — `flock` owns that — so nothing must delete the file, and an operator who removes it while a landing holds it
+   lets a second lander in.

@@ -152,6 +152,18 @@ export const IntegrationQueueOptions = Schema.Struct({
       'Ask a judge (`decide.ask`) whether a flake the gate accepted was really a flake: `decide` records the verdict on the settled entry, `off` never asks. The gate’s verdict stands either way. Default `off`, because it spends model tokens per accepted flake.',
   }),
   /**
+   * An absolute path on this host's local filesystem that serializes every landing on the machine, across targets and
+   * across installations: an exclusive `flock` on it is held from the first staging step to the scratch drop. The
+   * operator provisions the file and its parent (one same path for every installation that lands here) and makes sure
+   * `flock` is installed. Off by default, and never a `TMPDIR` or project-supplied path.
+   */
+  hostLockPath: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*$/u)).annotate({
+      description:
+        'Absolute path of the host lock file, one same path per host across participating installations: held across staging, gates, publish and scratch drop. Off by default, and never inside the workspace or TMPDIR.',
+    }),
+  ),
+  /**
    * The remote the base comes from and goes back to. Off by default: a queue that fetched and pushed would need a
    * network and a writable remote, which an installation without one does not have.
    */
