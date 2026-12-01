@@ -3,9 +3,9 @@ import './base.css'
 import { BrowserSocket } from '@effect/platform-browser'
 import { BrowserHost } from '@effect/ui/html'
 import type { LayoutStore } from '@maocode/docklayout'
-import { type Context, Deferred, Effect, Layer, Option, type Scope, Stream } from 'effect'
+import { type Context, Effect, Layer, Option, type Scope, Stream } from 'effect'
 import { islandDevtools } from './effect-ui/island.ts'
-import { type KernelClient, kernelClientLayer, pageClient } from './kernel-client.ts'
+import { KernelClient, kernelClientLayer } from './kernel-client.ts'
 import { connectionOf } from './connection-choice.ts'
 import { registerServiceWorker } from './install.ts'
 import { layoutStoreLayer } from './shell/layout-store.ts'
@@ -68,11 +68,6 @@ const devConnection = () => {
       'this browser is not paired and the page has no maocode-ws/maocode-token meta tags: open a pairing link from `mao pair`, or run the dev server with `pnpm run dev`.',
     )
   return kernelClientLayer({ url, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie)
-}
-
-/** The one connection the shell shares, once the transport authenticated the page's identity. */
-const adoptViewer = () => {
-  Effect.runFork(Effect.flatMap(Deferred.await(pageClient), client => Effect.sync(() => void (viewer.participant = Option.some(client.participant.id)))))
 }
 
 const showLogin = async (props: { readonly mode: 'signin' | 'expired' | 'exposure'; readonly error?: string; readonly hint?: string }) => {
@@ -168,10 +163,19 @@ const mountShell = (resources: Layer.Layer<KernelClient>) => {
   })
   // Built once in the page's scope: a layer provided to the mount alone would close the connection once mounted.
   const services = (devtools: Layer.Layer<never>) => Layer.build(Layer.merge(Layer.provideMerge(layoutStoreLayer, resources), devtools))
+  // The page's own identity, from the one connection the shell shares, before the shell draws with it.
+  const adoptViewer = Effect.flatMap(KernelClient, client => Effect.sync(() => void (viewer.participant = Option.some(client.participant.id))))
   // Some children infer their requirements as `any`; the root needs the connection and the layout store, given here.
   const mounted = (context: Context.Context<KernelClient | LayoutStore>): Effect.Effect<unknown, never, Scope.Scope> =>
     BrowserHost.mountEffect(ShellRoot, {}, container).pipe(Effect.provide(context))
-  Effect.runFork(Effect.scoped(islandDevtools().pipe(Effect.flatMap(services), Effect.flatMap(mounted), Effect.andThen(Effect.never))))
+  Effect.runFork(
+    Effect.scoped(
+      islandDevtools().pipe(
+        Effect.flatMap(services),
+        Effect.flatMap(context => adoptViewer.pipe(Effect.provide(context), Effect.andThen(mounted(context)), Effect.andThen(Effect.never))),
+      ),
+    ),
+  )
 }
 
 const start = async () => {
@@ -196,7 +200,6 @@ const start = async () => {
   }
   const relay = connection() === 'relay' ? await relayConnection() : Option.none()
   const resources = Option.getOrElse(relay, devConnection)
-  adoptViewer()
   mountShell(resources)
 }
 

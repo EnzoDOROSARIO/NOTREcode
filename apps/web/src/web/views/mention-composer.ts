@@ -14,9 +14,9 @@
  * draft asks for no mention at all — it must not flicker shut and open on every keystroke.
  */
 import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
-import { Deferred, Effect, Fiber, Queue, Stream } from 'effect'
+import { Effect, Fiber, Queue, Stream } from 'effect'
 import { css } from '../design/css.ts'
-import { KernelClient, pageClient } from '../kernel-client.ts'
+import { KernelClient } from '../kernel-client.ts'
 import { type MentionRow, MentionRows } from './mention-rows.ts'
 
 /** The open list: the rows for the mention being typed, the active one, and what could not be listed. */
@@ -202,7 +202,7 @@ export interface Host {
  * Nothing here talks to the page: the mount sends no message at all.
  */
 export const compose = (host: Host) =>
-  Stream.callback<never>(() =>
+  Stream.callback<never, never, KernelClient>(() =>
     Effect.gen(function* () {
       const column = host.element.parentElement
       const form = column?.querySelector('form') ?? null
@@ -312,11 +312,8 @@ export const compose = (host: Host) =>
         }),
       )
 
-      /** The rows the draft's mention asks for: the same sources every other view reads, through the page's client. */
-      const read = (draft: string) =>
-        Deferred.await(pageClient).pipe(
-          Effect.flatMap(client => MentionRows.load({ draft, threadId: mode.dataset.thread ?? '' }).pipe(Effect.provideService(KernelClient, client))),
-        )
+      /** The rows the draft's mention asks for: the same sources every other view reads, on the page's one connection. */
+      const read = (draft: string) => MentionRows.load({ draft, threadId: mode.dataset.thread ?? '' })
 
       /**
        * Writes a picked token into the field and closes the list. The new draft is reported as a real `input` event, the

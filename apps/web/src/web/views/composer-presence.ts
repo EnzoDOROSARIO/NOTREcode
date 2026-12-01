@@ -1,5 +1,5 @@
-import { Deferred, Effect, Queue, Schema, Stream } from 'effect'
-import { pageClient } from '../kernel-client.ts'
+import { Effect, Queue, Schema, Stream } from 'effect'
+import { KernelClient } from '../kernel-client.ts'
 import { shouldShare, type SharedPresence } from './composer-cursors.ts'
 import type { SharedComposerClient } from './shared-composer.ts'
 
@@ -73,13 +73,13 @@ export const compose = <Message>(options: {
   readonly threadId: string
   readonly updated: (value: { readonly value: string }) => Message
 }) =>
-  Stream.callback<Message>(queue =>
+  Stream.callback<Message, never, KernelClient>(queue =>
     Effect.gen(function* () {
       // The element is the shell's caret container inside the composer form; without a field there is nothing to share.
       const container = options.element instanceof HTMLElement ? options.element : null
       const field = container?.closest('form')?.querySelector('textarea')
       if (container === null || field === null || field === undefined) return yield* Effect.never
-      const client = yield* Deferred.await(pageClient)
+      const client = yield* KernelClient
       return yield* bindWhenShared({
         client,
         threadId: options.threadId,

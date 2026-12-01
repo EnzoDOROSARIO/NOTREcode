@@ -4,9 +4,9 @@
  * rows. Picking a task writes the prompt into the composer and tells the page the new draft; it never sends, and the rows
  * wait while the first-run card is on screen, so the empty page keeps to one prompt at a time (§2.13).
  */
-import { Deferred, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { css } from '../design/css.ts'
-import { pageClient } from '../kernel-client.ts'
+import { KernelClient } from '../kernel-client.ts'
 
 /** The fields of `starters.list` a row draws; the source and the prompt ride along, only the title and the prompt show. */
 const StarterRow = Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })
@@ -56,13 +56,13 @@ export interface StarterHost<Message> {
  * failure. Reading the answer costs the page one operation nobody else calls.
  */
 export const tasks = <Message>(host: StarterHost<Message>) =>
-  Stream.callback<Message>(emit =>
+  Stream.callback<Message, never, KernelClient>(emit =>
     Effect.gen(function* () {
       if (!(host.element instanceof HTMLElement)) return yield* Effect.never
       const element = host.element
       const column = element.parentElement
       const field = column?.querySelector('textarea') ?? null
-      const client = yield* Deferred.await(pageClient)
+      const client = yield* KernelClient
       const answer = yield* client.invokeById('starters.list', {}).pipe(Effect.orElseSucceed(() => null))
       const decoded = Option.getOrNull(Schema.decodeUnknownOption(StarterAnswer)(answer))
       if (decoded === null || decoded.tasks.length === 0) return yield* Effect.never
