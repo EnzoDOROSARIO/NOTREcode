@@ -8,7 +8,8 @@ import { type Selection, select, TestSelectFailed } from '../../plugins/project-
 /**
  * `node --run test:select [--base <rev>] [--json] [--run]`: the `unit` test files a change has to run, answered from
  * Vitest's record of what each file loaded. `--run` hands them to `vitest run`; a change no record can carry (a
- * toolchain file, a file added or deleted, no record) runs the whole `unit` project instead.
+ * toolchain file, a file added, deleted or renamed, a modified input no record names, no record) runs the whole `unit`
+ * project instead, and a change that selects no file starts nothing at all.
  */
 
 const usage = [
@@ -21,14 +22,17 @@ const usage = [
   '--base <rev>  the revision the change is read against (default: `@-` in a jj workspace, `HEAD` in a git checkout;',
   '              the environment variable MAOCODE_TEST_SELECT_BASE wins over that default)',
   '--json        print the selection as JSON instead of one line per test file',
-  '--run         run what it selected with `vitest run` (or the whole unit project when it selected a full run)',
+  '--run         run what it selected with `vitest run`, which records the map again (or the whole unit project when it',
+  '              selected a full run); no file selected starts no Vitest at all, and `0` exits mean that',
   '--help        print this',
   '',
   'A full run is the answer when the change touches a toolchain file (vitest.config.ts, a package.json, pnpm-lock.yaml,',
   'pnpm-workspace.yaml, tsconfig*.json, .node-version, tooling/vitest/, or a module the record lists as the unit',
-  "project's config or global-setup input), adds a file other than a unit test file, deletes a file, or when this checkout",
-  'has no record: no import graph can see those, so nothing may be carried. A unit test file the record does not know (an',
-  'added one included) runs, and is listed as one without a record.',
+  "project's config or global-setup input), adds a file other than a unit test file, renames or deletes a file, modifies a",
+  'file no record names as a module (a data file a test file reads at run time), or when this checkout has no record: no',
+  'import graph can see those, so nothing may be carried. A unit test file the record does not know (an added one',
+  'included) runs, and is listed as one without a record. Nothing to run is a different answer from a full run, and the',
+  'two read differently below.',
 ].join('\n')
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
@@ -78,6 +82,8 @@ const reason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
       return `${selection.paths.join(', ')} is new: no record can name a test file that loaded it.`
     case 'deleted':
       return `${selection.paths.join(', ')} is gone, and every record that read it is stale.`
+    case 'unrecorded-input':
+      return `${selection.paths.join(', ')} is not a module any record names, and a test file may read it without importing it.`
     case 'no-record':
       return 'this checkout has no record yet (node_modules/.vitest), so nothing can answer for it.'
   }
@@ -92,29 +98,42 @@ const summary = (selection: Selection) =>
           ? 'Record the map once with `node --run test:record`, or run `node --run test:select --run`.'
           : 'Run the whole project: `node --run test:select --run`.',
       ].join('\n')
-    : [
-        `test-select: ${String(selection.files.length)} unit test file(s) from the records (${String(selection.recorded)} recorded, ${String(selection.unrecorded.length)} without a record)`,
-        ...selection.files,
-      ].join('\n')
+    : selection.files.length === 0
+      ? [
+          'test-select: nothing to run — the change touches no unit test file and no module one loaded.',
+          'No Vitest process starts; a change that decides nothing is not the same answer as a full run.',
+        ].join('\n')
+      : [
+          `test-select: ${String(selection.files.length)} unit test file(s) from the records (${String(selection.recorded)} recorded, ${String(selection.unrecorded.length)} without a record)`,
+          ...selection.files,
+        ].join('\n')
 
-/** `vitest run` over what was selected, inheriting the terminal, so a reader sees the run itself. */
+/**
+ * `vitest run` over what was selected, inheriting the terminal, so a reader sees the run itself: the selected files, or
+ * the whole `unit` project for a full run. `--experimental.recordDependencies` is passed explicitly, because a run is
+ * what refreshes the map the next selection reads — the checkout's config turning it on is a default, not a promise. A
+ * selection with no file starts nothing: `vitest run` without a filter is the whole project, which is the one answer an
+ * empty selection must never become.
+ */
 const run = (input: { readonly root: string; readonly selection: Selection }) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const path = yield* Path.Path
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const files = input.selection._tag === 'Selected' ? [...input.selection.files] : []
-      const handle = yield* spawner.spawn(
-        ChildProcess.make('node', [path.join(input.root, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit', ...files], {
-          cwd: input.root,
-          stdin: 'inherit',
-          stdout: 'inherit',
-          stderr: 'inherit',
-        }),
-      )
-      return Number(yield* handle.exitCode)
-    }),
-  )
+  Effect.gen(function* () {
+    if (input.selection._tag === 'Selected' && input.selection.files.length === 0) return 0
+    const path = yield* Path.Path
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const files = input.selection._tag === 'Selected' ? [...input.selection.files] : []
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(
+            'node',
+            [path.join(input.root, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit', '--experimental.recordDependencies', ...files],
+            { cwd: input.root, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' },
+          ),
+        )
+        return Number(yield* handle.exitCode)
+      }),
+    )
+  })
 
 const program = Effect.gen(function* () {
   const path = yield* Path.Path

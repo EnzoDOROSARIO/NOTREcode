@@ -212,7 +212,8 @@ const ChecksError = Schema.Union([NoChecksDeclared, CheckRunNotFound, CheckRunId
  * Which unit test files a change has to run, or why the records cannot answer it.
  *
  * `Selected.files` are the files to run; `recorded` counts the ones the record knows, and `unrecorded` names the ones
- * that run only because no record exists for them (Vitest's own rule: a test file without a record always runs).
+ * that run only because no record exists for them (Vitest's own rule: a test file without a record always runs). An
+ * empty `files` is the one answer that runs nothing: the change touches no unit test file and no module one loaded.
  * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
  */
 export const Selection = Schema.Union([
@@ -222,7 +223,7 @@ export const Selection = Schema.Union([
     unrecorded: Schema.Array(Schema.String),
   }),
   Schema.TaggedStruct('Full', {
-    reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record']),
+    reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record', 'unrecorded-input']),
     paths: Schema.Array(Schema.String),
   }),
 ])
@@ -342,7 +343,7 @@ export const checksSelect = defineOperation({
   id: 'checks.select',
   kind: 'query',
   description:
-    "Which unit test files the workspace change must run, answered from Vitest's record of what each test file loaded (experimental.recordDependencies), or why the whole unit project must run: a toolchain or recorded config/setup input changed, a non-test file was added or deleted, or the checkout has no record. Read-only; run the files with the project's test command.",
+    "Which unit test files the workspace change must run, answered from Vitest's record of what each test file loaded (experimental.recordDependencies), or why the whole unit project must run: a toolchain or recorded config/setup input changed, a non-test file was added or deleted, a modified file no record names as a module (a data file a test reads at run time), or the checkout has no record. Read-only; run the files with the project's test command.",
   input: Schema.Struct({
     threadId: ThreadId,
     base: Schema.optionalKey(

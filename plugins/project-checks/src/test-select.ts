@@ -12,14 +12,16 @@ export { type Selection, TestSelectFailed, type TestSelection }
  * scored five selectors against single-file-verified ground truth. Vitest's record caught all 8 catchable bugs with no
  * false-safe, picked a median of 116 files against the static walk's 296, and answered in under a second. The static walk
  * and `@astahmer/module-graph` added nothing over it, so this tool adds only the cases Vitest cannot see: a toolchain file
- * (or a module the unit project's config or global setup imports) that decides which files run, a file added or deleted,
- * no record at all — and every unit test file the record does not know, which always runs.
+ * (or a module the unit project's config or global setup imports) that decides which files run, a file added, deleted or
+ * renamed, a modified file no record names as a module, no record at all — and every unit test file the record does not
+ * know, which always runs.
  *
  * Two things this tool does that a bare `vitest list --changed <base>` cannot:
  *
  * 1. **It reads the change from jj.** Vitest's default `git` provider runs `git diff` in the working copy, which a jj
  *    workspace does not have (`VITEST_GIT_COMMAND_FAILED`), so the change comes from `jj diff --summary --from <base>`
- *    (`git diff --name-status` and `git ls-files --others` when the checkout has no `.jj`).
+ *    (`git diff --name-status -z --no-renames` and `git ls-files -z --others` when the checkout has no `.jj`, because a
+ *    git path is only a whole path with `-z`).
  * 2. **It compares the change itself to the record, rather than asking Vitest what moved since its last run.**
  *    `--sinceLastRun` compares the record's timestamps against the checkout's files, so any run — including the one this
  *    tool hands over — refreshes the record and the next selection of the same unlanded change answers nothing. The
@@ -122,10 +124,11 @@ const renameTarget = (named: string) => {
 }
 
 /**
- * The status letters one command printed. jj `--summary` and git `--name-status` agree on the letter (`M`, `A`, `D`,
- * `R`) and differ only in the separator, so one parser reads both.
+ * The change `jj diff --summary` prints: one status letter and a path per line, with a rename naming both paths. A
+ * renamed file is answered as an addition of its target, because the target is what is new to the tree; a record that
+ * read the source says nothing about what the destination loads.
  */
-const parse = (output: string): ReadonlyArray<Change> =>
+const parseJj = (output: string): ReadonlyArray<Change> =>
   output
     .split('\n')
     .map(line => line.trim())
@@ -135,28 +138,60 @@ const parse = (output: string): ReadonlyArray<Change> =>
       const status = code.charAt(0)
       const named = rest.join(' ')
       if (named === '' || !'AMDR'.includes(status)) return []
-      // A rename names two paths: the new one is what the change added to the tree.
-      return [{ path: status === 'R' ? renameTarget(named) : named, status }]
+      return [{ path: status === 'R' ? renameTarget(named) : named, status: status === 'R' ? 'A' : status }]
     })
 
 /**
- * The files a change touched, as the VCS names them. The status letter is what the added/deleted rule needs, which is
- * why this reads jj's `--summary` rather than `--name-only`: the same one process, with the letter in front of the path.
+ * The change `git diff --name-status -z --no-renames` prints: a status field, then a path field, each terminated by a
+ * NUL. `-z` is what makes a name with a space in it one path instead of two fields of a line, and `--no-renames` is what
+ * keeps a rename out of the answer: it arrives as the addition and the deletion it is, so the addition rule sees it.
+ */
+const parseGit = (output: string): ReadonlyArray<Change> => {
+  const fields = output.split('\0')
+  const changes: Array<Change> = []
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const named = fields[index + 1] ?? ''
+    if (named === '') continue
+    const code = (fields[index] ?? '').charAt(0)
+    // A modification and a typechange are both a path whose content a record can still answer for; anything else is a
+    // path the tree gained, which no record can.
+    changes.push({ path: named, status: code === 'D' ? 'D' : code === 'M' || code === 'T' ? 'M' : 'A' })
+  }
+  return changes
+}
+
+/** `git ls-files -z --others --exclude-standard`: every file the change created and no commit holds, one NUL each. */
+const parseUntracked = (output: string): ReadonlyArray<Change> =>
+  output
+    .split('\0')
+    .filter(name => name !== '')
+    .map(path => ({ path, status: 'A' }))
+
+/** One command that names part of the change, and the reader of its output. */
+interface ChangeCommand {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+  readonly decode: (stdout: string) => ReadonlyArray<Change>
+}
+
+/**
+ * The files a change touched, as the VCS names them. The status letter is what the added/deleted/renamed rules need,
+ * which is why this reads jj's `--summary` rather than `--name-only`: the same one process, with the letter in front of
+ * the path. A git checkout needs two commands, because `git diff` cannot see a file no commit holds.
  */
 const changed = (input: { readonly cwd: string; readonly base: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const commands: ReadonlyArray<ReadonlyArray<string>> = (yield* fs.exists(path.join(input.cwd, '.jj')))
-      ? [['jj', 'diff', '--summary', '--from', input.base]]
+    const commands: ReadonlyArray<ChangeCommand> = (yield* fs.exists(path.join(input.cwd, '.jj')))
+      ? [{ command: 'jj', args: ['diff', '--summary', '--from', input.base], decode: parseJj }]
       : [
-          ['git', 'diff', '--name-status', input.base],
-          // A file the change created is in no commit yet: `git diff` cannot see it, and it forces a full run.
-          ['git', 'ls-files', '--others', '--exclude-standard'],
+          { command: 'git', args: ['diff', '--name-status', '-z', '--no-renames', input.base, '--'], decode: parseGit },
+          { command: 'git', args: ['ls-files', '-z', '--others', '--exclude-standard'], decode: parseUntracked },
         ]
     // In order, and the first one that cannot name the change is the answer: a later command would only name a
     // different failure. `Effect.forEach` runs these sequentially and stops at the first error.
-    const outputs = yield* Effect.forEach(commands, ([command = '', ...args]) =>
+    const outputs = yield* Effect.forEach(commands, ({ command, args, decode }) =>
       Effect.gen(function* () {
         const result = yield* runCommand({ command, args, cwd: input.cwd, timeout: '60 seconds' })
         const spelled = [command, ...args].join(' ')
@@ -165,10 +200,10 @@ const changed = (input: { readonly cwd: string; readonly base: string }) =>
             message: `\`${spelled}\` could not name the change: ${result.stderr.trim() || `exit ${result.code}`}`,
             hint: `Run \`${spelled}\` in this checkout; \`--base\` must name a revision the VCS knows (for example \`@-\`, \`origin/main\` or \`HEAD\`).`,
           })
-        return result.stdout
+        return decode(result.stdout)
       }),
     )
-    return outputs.flatMap(parse)
+    return outputs.flat()
   })
 
 /**
@@ -278,6 +313,21 @@ const selectionFull = (reason: Extract<Selection, { _tag: 'Full' }>['reason'], p
  */
 const decides = (change: Change) => change.status === 'M' || change.status === 'R'
 
+/**
+ * Every path any record names: the test files it recorded, and the modules each one loaded, absolute. A modified path
+ * outside this set is an input no record saw — the data file a test file reads at run time, the fixture it parses — and
+ * a record lists imports, never reads, so no import edge can stand in for it.
+ */
+const namedBy = (records: RecordedFiles, cwd: string): ReadonlySet<string> => {
+  const named = new Set<string>()
+  for (const [file, loaded] of records.files) {
+    named.add(absolute(cwd, file))
+    for (const module of loaded) named.add(module)
+  }
+  for (const input of records.inputs) named.add(input)
+  return named
+}
+
 /** Whether a path is a `unit` test file, by the names its project collects: `*.test.ts`, never a `*.system.test.ts`. */
 const testFile = (file: string) => file.endsWith('.test.ts') && !file.endsWith('.system.test.ts')
 
@@ -349,8 +399,9 @@ const checkoutOf = (directory: string) =>
  * The records are read before any rule answers, because they name the two inputs no path shape can: a module the unit
  * project's config or global setup imports decides which files run and what they load, so an edit there is a toolchain
  * edit. Then the rules apply in the order a reader needs them: a toolchain path names the file's role, a non-test
- * addition is in no record, and a deletion makes every record that read the file stale — and only then is a selection
- * answered, from the files the record knows plus the ones it does not.
+ * addition or a rename is in no record, a deletion makes every record that read the file stale, a checkout with no record
+ * can answer nothing, and a modified path the record does not name is an input it never saw — and only then is a
+ * selection answered, from the files the record knows plus the ones it does not.
  */
 export const select = (input: {
   readonly base?: string | undefined
@@ -375,6 +426,16 @@ export const select = (input: {
       const deleted = changes.filter(change => change.status === 'D').map(change => change.path)
       if (deleted.length > 0) return selectionFull('deleted', deleted)
       if (Option.isNone(records)) return selectionFull('no-record', [])
+      // Only the inputs the record names can be answered for, and it names imports. A modified file it names from nowhere
+      // is an input it never saw — a data file a test file reads, a fixture it parses — and a test file that imports it
+      // says nothing about the other readers: an import does not record every read.
+      const named = namedBy(records.value, root)
+      const unknown = changes.filter(decides).filter(change => !testFile(change.path) && !named.has(absolute(root, change.path)))
+      if (unknown.length > 0)
+        return selectionFull(
+          'unrecorded-input',
+          unknown.map(change => change.path),
+        )
       const universe = yield* unitFiles(root)
       const { files, unrecorded } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root })
       return { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
