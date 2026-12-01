@@ -8,13 +8,14 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 /**
  * A plugin that stands in for the peer probe while this test runs (`plans/work/team-space.md`, batch T): the runs plugin
- * ships the contract, but nothing in this installation scans a peer yet, so the only way to prove what `mao status`
- * renders for a live answer is to answer for it.
+ * ships the contract, but a scratch installation pairs no server and holds no share, so the only way to prove what
+ * `mao status` renders for a live answer is to answer for it.
  *
  * It wraps `runs.elsewhere` (no impl of its own, so the built-in contract and its errors stay the runs plugin's) and
  * writes every input it was called with to `MAOCODE_ELSEWHERE_RECORD`, one JSON object per line: that file is what proves
- * the default call sends `{}` and `--probe` sends `{probe: true}`. `MAOCODE_ELSEWHERE_FIXTURE=quiet` makes the probe
- * report no active run, which is an installation whose peers all answered.
+ * the default call sends `{}` and `--probe` sends `{probe: true}`. `MAOCODE_ELSEWHERE_FIXTURE` picks what it holds:
+ * `quiet` answers every peer and reports no active run, `places` pairs servers and machines and answers per place in
+ * `probes`, and `unwired` takes `probe` and still answers from its own records, which is a scan nobody ran.
  */
 const fixtureFiles = {
   'maocode.plugin.json': JSON.stringify({
@@ -46,18 +47,52 @@ const Thread = Schema.Struct({
 
 const at = 1_764_000_000_000
 
-const report = (options: { readonly probe: boolean; readonly quiet: boolean }) => ({
+const share = { owner: 'peer-a', threadId: 'th-shared', title: 'Fix the flaky test', state: 'running', updatedAt: at }
+const live = { owner: 'peer-a', threadId: 'th-live', title: 'Run the migration', state: 'waitingApproval', updatedAt: at }
+
+/**
+ * The places this installation pairs and the machines it coordinates, with what one check answered about each: a running
+ * server, an idle peer, a peer that did not answer and one that refused, each keyed by the id the report's own rows use
+ * (\`server:<name>\`, \`machine:<peerId>\`). Nothing runs in a thread here, so the check found places and no work.
+ */
+const places = {
   servers: [{ name: 'linux' }],
-  machines: [],
-  workers: [],
-  shared: [
-    { owner: 'peer-a', threadId: 'th-shared', title: 'Fix the flaky test', state: 'running', updatedAt: at },
+  machines: [
+    { peerId: 'peer-a', kind: 'worker', machineId: 'machine-a' },
+    { peerId: 'peer-b', kind: 'worker', machineId: 'machine-b' },
+    { peerId: 'peer-c', kind: 'server', machineId: 'machine-c' },
   ],
+  workers: [],
+  shared: [],
   team: null,
-  // A cached share arrives without asking anyone; what runs elsewhere only arrives after a probe answers.
-  runs: options.probe ? (options.quiet ? [] : [{ owner: 'peer-a', threadId: 'th-live', title: 'Run the migration', state: 'waitingApproval', updatedAt: at }]) : null,
-  unreachable: options.probe && !options.quiet ? [{ name: 'peer-b', reason: 'timed out after 2 s' }] : [],
-})
+  runs: [],
+  probes: {
+    'server:linux': { state: 'running' },
+    'machine:peer-a': { state: 'idle' },
+    'machine:peer-b': { state: 'unreachable', hint: 'timed out after 2 s' },
+    'machine:peer-c': { state: 'refused', hint: 'run mao harness trust' },
+  },
+  unreachable: [],
+}
+
+const report = (options: { readonly probe: boolean; readonly mode: string | undefined }) => {
+  if (options.mode === 'places')
+    return options.probe
+      ? places
+      : { servers: places.servers, machines: places.machines, workers: [], shared: [], team: null, runs: null, unreachable: [] }
+  // A plugin that takes \`probe\` and still answers from its own records: no scan happened, and the report says so.
+  if (options.mode === 'unwired') return { servers: [], machines: [], workers: [], shared: [], team: null, runs: null, unreachable: [] }
+  return {
+    servers: [{ name: 'linux' }],
+    machines: [],
+    workers: [],
+    // A cached share arrives without asking anyone; what runs elsewhere only arrives after a probe answers.
+    shared: [share],
+    team: null,
+    runs: options.probe ? (options.mode === 'quiet' ? [] : [live]) : null,
+    unreachable: options.probe && options.mode !== 'quiet' ? [{ name: 'peer-b', reason: 'timed out after 2 s' }] : [],
+  }
+}
 
 /** One line per call, so the test reads the inputs the command really sent, in order. */
 const append = (file: string, line: string) =>
@@ -72,7 +107,7 @@ export default definePlugin({
   version: '1.0.0',
   setup: Effect.gen(function* () {
     const record = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_ELSEWHERE_RECORD')))
-    const quiet = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_ELSEWHERE_FIXTURE'))) === 'quiet'
+    const mode = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_ELSEWHERE_FIXTURE')))
     return [
       contribute(runsElsewhere).around({
         name: 'fixture',
@@ -80,7 +115,7 @@ export default definePlugin({
           Effect.gen(function* () {
             const probe = input.probe === true
             if (record !== undefined) yield* append(record, JSON.stringify(probe ? { probe: true } : {}))
-            return report({ probe, quiet })
+            return report({ probe, mode })
           }),
       }),
     ]
@@ -166,18 +201,6 @@ describe('mao status --probe', () => {
         assert.deepStrictEqual(yield* sent, ['{}', '{"probe":true}', '{}', '{"probe":true}'])
         assert.match(remoteProbe.stdout, /^ {2}live “Run the migration” waiting for you · peer-a · mao threads remote list$/mu)
         assert.match(remoteProbe.stdout, /^ {2}unreachable peer-b: timed out after 2 s · mao harness peers$/mu)
-        yield* recordOutput({
-          name: 'status-elsewhere-probe',
-          command: 'mao status --remote-url <url>',
-          // The two answers a person compares: the cached places it already knows, and the same screen after asking.
-          text: `${remote.stdout}\n$ mao status --probe --remote-url <url>\n${remoteProbe.stdout}\n# The rows are the fixture’s (status-elsewhere-probe.test.ts answers for runs.elsewhere): this installation’s\n# runs plugin takes probe and still reads its own data, so its block ends “probe unavailable” instead.\n`,
-          replace: [
-            [dirs.home, '<home>'],
-            [dirs.project, '<project>'],
-            [url, '<url>'],
-          ],
-        })
-
         // `--json` is the operation's own answer, unchanged and without a line of the block: a script never parses text.
         const json = yield* mao(['status', '--probe', '--json'])
         assert.isTrue(json.success, json.output)
@@ -207,26 +230,132 @@ describe('mao status --probe', () => {
   )
 
   live(
-    'an installation whose probe is not wired says so instead of claiming nobody else runs anything',
+    'status renders the current probes map: each place once, with its answer or the hint that unblocks it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const source = path.join(dirs.root, 'fixture')
+        for (const [name, text] of Object.entries(fixtureFiles)) {
+          yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
+          yield* fs.writeFileString(path.join(source, name), text)
+        }
+        // Written before the install, like every case here: a second write would drop the plugin's enabled flag.
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({
+            server: {
+              tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }],
+              expose: ['@default', '@admin', '@ui'],
+            },
+          }),
+        )
+        const env = { MAOCODE_SECRET_ME: 'me-token', MAOCODE_ELSEWHERE_FIXTURE: 'places' }
+        const mao = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args, env: { ...env, ...extra } })
+        const installed = yield* mao(['plugins', 'install', source, '--grant', 'trusted'])
+        assert.isTrue(installed.success, installed.output)
+
+        /** How often a word appears: a place named twice is a place a person has to reconcile with itself. */
+        const count = (text: string, word: string) => text.split(word).length - 1
+
+        // Nothing asked: the places this installation knows and the command that shows more of each, with no state word,
+        // because nothing answered for them.
+        const cached = yield* mao(['status'])
+        assert.isTrue(cached.success, cached.output)
+        assert.match(cached.stdout, /^ {2}server linux · mao servers list$/mu)
+        assert.match(cached.stdout, /^ {2}machine peer-a \(worker\) · mao harness peers$/mu)
+        assert.match(cached.stdout, /^ {2}not probed: cached places only · mao status --probe$/mu)
+        assert.notInclude(cached.stdout, 'idle')
+
+        // Asked: each row is that place's own answer — running and idle are answers, and a refusal or a host that stayed
+        // silent says so with the hint that unblocks it, once.
+        const probed = yield* mao(['status', '--probe'])
+        assert.isTrue(probed.success, probed.output)
+        assert.match(probed.stdout, /^ {2}server linux running · mao servers list$/mu)
+        assert.match(probed.stdout, /^ {2}machine peer-a \(worker\) idle · mao harness peers$/mu)
+        assert.match(probed.stdout, /^ {2}machine peer-b \(worker\) unreachable: timed out after 2 s · mao harness peers$/mu)
+        assert.match(probed.stdout, /^ {2}machine peer-c \(server\) refused: run mao harness trust · mao harness peers$/mu)
+        for (const name of ['linux', 'peer-a', 'peer-b', 'peer-c']) assert.strictEqual(count(probed.stdout, name), 1, probed.stdout)
+        // A check that says a server runs something never ends by saying nobody reported work.
+        assert.notInclude(probed.stdout, 'no active runs reported elsewhere')
+        assert.notInclude(probed.stdout, 'not probed')
+
+        // An installation whose plugin takes `probe` and still answers from its own records: no scan ran, so the block
+        // names that instead of reading a local answer as an answer from every peer.
+        const unwired = yield* mao(['status', '--probe'], { MAOCODE_ELSEWHERE_FIXTURE: 'unwired' })
+        assert.isTrue(unwired.success, unwired.output)
+        assert.match(unwired.stdout, /^ {2}probe unavailable: no live scan \(mao ops describe runs.elsewhere\)$/mu)
+        assert.notInclude(unwired.stdout, 'no active runs reported elsewhere')
+        assert.notInclude(unwired.stdout, 'elsewhere not checked')
+
+        // An installation pointed at its own server asks the same question there: the probe is a fact about the
+        // installation, not about this shell.
+        const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
+        const url = yield* server.nextLine
+        yield* Effect.addFinalizer(() => Effect.asVoid(server.stop))
+
+        const remote = yield* mao(['status', '--remote-url', url])
+        assert.isTrue(remote.success, remote.output)
+        assert.match(remote.stdout, /^ {2}machine peer-b \(worker\) · mao harness peers$/mu)
+        const remoteProbe = yield* mao(['status', '--probe', '--remote-url', url])
+        assert.isTrue(remoteProbe.success, remoteProbe.output)
+        assert.match(remoteProbe.stdout, /^ {2}machine peer-b \(worker\) unreachable: timed out after 2 s · mao harness peers$/mu)
+        yield* recordOutput({
+          name: 'status-elsewhere-probe',
+          command: 'mao status',
+          // The four answers a person compares: the places this installation knows, what asking them said, an
+          // installation whose plugin scans nothing, and the same screen asked of a server.
+          text: `${cached.stdout}\n$ mao status --probe\n${probed.stdout}\n$ mao status --probe   # a plugin that takes probe and answers from its own records\n${unwired.stdout}\n$ mao status --remote-url <url>\n${remote.stdout}\n$ mao status --probe --remote-url <url>\n${remoteProbe.stdout}\n# The rows are the fixture’s (status-elsewhere-probe.test.ts answers for runs.elsewhere): \`probes\` is keyed by the\n# place id each row prints — \`server:<name>\`, \`machine:<peerId>\`, \`shared:<owner>:<threadId>\` — so a row can only\n# report the answer to a check that place really got.\n`,
+          replace: [
+            [dirs.home, '<home>'],
+            [dirs.project, '<project>'],
+            [url, '<url>'],
+          ],
+        })
+
+        // `--json` is the operation's own answer, the probes map included, and not one line of the block.
+        const json = yield* mao(['status', '--probe', '--json'])
+        assert.isTrue(json.success, json.output)
+        const answer: unknown = JSON.parse(json.stdout)
+        const elsewhere = Schema.is(Schema.Struct({ elsewhere: Schema.Struct({ probes: Schema.Json, runs: Schema.Json, unreachable: Schema.Json }) }))(answer)
+          ? answer.elsewhere
+          : undefined
+        assert.deepStrictEqual(elsewhere?.probes, {
+          'server:linux': { state: 'running' },
+          'machine:peer-a': { state: 'idle' },
+          'machine:peer-b': { state: 'unreachable', hint: 'timed out after 2 s' },
+          'machine:peer-c': { state: 'refused', hint: 'run mao harness trust' },
+        })
+        assert.deepStrictEqual(elsewhere?.runs, [])
+        assert.deepStrictEqual(elsewhere?.unreachable, [])
+        assert.notInclude(json.stdout, 'Elsewhere')
+      }),
+    180_000,
+  )
+
+  live(
+    'an installation whose probe answers from its own records says what it found, not that the peers are quiet',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        // The real runs plugin: `runs.elsewhere` takes `probe` and answers from this installation only, so the screen
-        // must not dress a local read up as a live scan of every peer.
+        // The real runs plugin: a scratch installation pairs no server and holds no share, so its probe asks nobody and
+        // answers an empty `runs` — which is an answer about the places it has, never a claim that the peers are idle.
         const probed = yield* mao(['status', '--probe'])
         assert.isTrue(probed.success, probed.output)
         assert.match(probed.stdout, /^· nothing runs here$/mu)
         assert.match(probed.stdout, /^Elsewhere$/mu)
-        assert.match(probed.stdout, /^ {2}probe unavailable: no live scan \(mao ops describe runs.elsewhere\)$/mu)
+        assert.match(probed.stdout, /^ {2}no active runs reported elsewhere$/mu)
         assert.notInclude(probed.stdout, 'elsewhere not checked')
 
         const answer: unknown = JSON.parse((yield* mao(['status', '--probe', '--json'])).stdout)
         const elsewhere = Schema.is(Schema.Struct({ elsewhere: Schema.Struct({ runs: Schema.Json, unreachable: Schema.Json }) }))(answer)
           ? answer.elsewhere
           : undefined
-        // The "not checked" of the wire is preserved: nothing here invents a scan the operation did not do.
-        assert.isNull(elsewhere?.runs)
+        // The probe ran here: the wire says so with an empty list, which is not the `null` of a check nobody made.
+        assert.deepStrictEqual(elsewhere?.runs, [])
         assert.deepStrictEqual(elsewhere?.unreachable, [])
       }),
     40_000,
