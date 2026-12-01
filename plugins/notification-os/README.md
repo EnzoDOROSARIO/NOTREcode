@@ -17,6 +17,27 @@ participant. It adds no operation and no hook on any other one.
 | Linux    | older `notify-send`                            | none: a plain notification    |
 | macOS    | `terminal-notifier` 3+ (`-action`, `-timeout`) | Approve / Deny (Options menu) |
 | macOS    | `osascript display notification`               | none: a plain notification    |
+| Any      | a `forward` command you configure              | none: approve from the inbox  |
+
+## Forward to a phone or a mailbox
+
+A headless `mao serve` (a VPS, an ssh session) has no desktop notifier to talk to. Set `forward` instead and the plugin
+runs that command on any platform, in place of the desktop notifier:
+
+```sh
+# a phone, through ntfy
+mao config set plugins.builtin.notification-os.config.forward '["ntfy","publish","my-topic","{title} · {message}"]'
+# a mailbox, through the local mailer
+mao config set plugins.builtin.notification-os.config.forward '["mail","-s","{title} · {message}","me@example.com"]'
+```
+
+`{title}` and `{message}` (the match code) are replaced inside each argument, in one pass, and the argv runs directly:
+never through a shell, and a `{message}` that appears inside the title stays literal. The privacy rule is unchanged, so
+the body, the payload and the browser's request id are never passed.
+
+There are no buttons: approve from `mao approve <code>` or the web inbox, and the request stays there until then. A
+command that exits non-zero logs one warning naming the setting and the request stays in the inbox. Secrets stay in the
+tool's own configuration (ntfy's `client.yml`, your mail client), never in this setting.
 
 ## What a click does
 

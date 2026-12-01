@@ -47,6 +47,15 @@ describe('OS notification adapters', () => {
     assert.deepStrictEqual(call.args, ['-e', 'display notification "c\\\\d e" with title "a \\"b\\""'])
   })
 
+  it('a forward command gets the title and the message as whole arguments, substituted once', () => {
+    const call = invocationOf(
+      { _tag: 'Command', argv: ['ntfy', 'publish', 'topic', '{title} · {message}', '{message}'] },
+      { title: '{message} -rf', message: 'work-jazz', actions: event.actions },
+    )
+    assert.deepStrictEqual(call, { command: 'ntfy', args: ['publish', 'topic', '{message} -rf · work-jazz', 'work-jazz'] })
+    assert.isUndefined(clickedAction({ _tag: 'Command', argv: ['ntfy'] }, 'approve', event.actions), 'a forward command has no buttons')
+  })
+
   it('notify-send ends options before the title and escapes body markup', () => {
     const call = invocationOf(
       { _tag: 'NotifySend', command: 'notify-send', actions: false },

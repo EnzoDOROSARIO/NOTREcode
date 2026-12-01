@@ -12,6 +12,8 @@ interface OsNotificationsOptions {
   readonly kinds?: ReadonlyArray<string> | undefined
   /** The programs to run, by name (looked up on PATH) or path. */
   readonly commands?: { readonly notifySend?: string; readonly terminalNotifier?: string; readonly osascript?: string } | undefined
+  /** Run this argv instead of the desktop notifier, on any platform: `{title}` and `{message}` are replaced, never through a shell. */
+  readonly forward?: ReadonlyArray<string> | undefined
   /** Test seam: what each delivery ended with. */
   readonly onOutcome?: ((outcome: OsNotificationOutcome) => Effect.Effect<void>) | undefined
 }
@@ -28,6 +30,8 @@ const linuxHint =
   'notify-send (libnotify) must be installed and reach the desktop session: `mao serve` needs that session’s DBUS_SESSION_BUS_ADDRESS, which a systemd user service in a graphical login has and an ssh shell or a system service does not. Meanwhile approve from `mao web requests` or the web inbox.'
 const macHint =
   'Notifications need a logged-in GUI session (not ssh or a root launchd daemon) and permission in System Settings → Notifications; install terminal-notifier 3 or later for Approve and Deny buttons. Meanwhile approve from `mao web requests` or the web inbox.'
+const forwardHint =
+  'The forward command (plugins.builtin.notification-os.config.forward) failed: run it by hand with a test title to see why. Meanwhile approve from `mao web requests` or the web inbox.'
 
 const keyOf = (input: { readonly producer: string; readonly kind: string; readonly dedupeKey?: string | undefined; readonly eventId?: string | undefined }) =>
   JSON.stringify([input.producer, input.kind, input.dedupeKey ?? input.eventId ?? ''])
@@ -39,8 +43,10 @@ export const deliverable = (event: NotificationEvent, recipient: Participant, ki
 /**
  * OS notifications for the person at this machine, with one-click actions where the platform reports the clicked
  * button: notify-send with `--action` on Linux, terminal-notifier 3+ on macOS; otherwise a plain notification whose
- * click runs nothing (osascript, or notify-send without `--action`). It observes the neutral `notify.publish` and acts
- * only on events the receiver accepted, so only a registered kind from its own producer reaches the screen.
+ * click runs nothing (osascript, or notify-send without `--action`). A configured `forward` command replaces all of
+ * them on any platform, so a headless server can reach a phone or a mailbox instead of nobody. It observes the neutral
+ * `notify.publish` and acts only on events the receiver accepted, so only a registered kind from its own producer
+ * reaches the screen.
  *
  * A click asks the selected receiver to re-authorize that exact event as `recipient`; it never dispatches the preview's
  * operation directly. Nothing secret is shown:
@@ -83,6 +89,9 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
 
       /** Which notifier this machine has, probed once: its help text says whether it can report a clicked button. */
       const probe = Effect.gen(function* () {
+        const [first, ...rest] = options.forward ?? []
+        // A configured forward command replaces the desktop notifier everywhere: a headless machine has no session.
+        if (first !== undefined) return { _tag: 'Command' as const, argv: [first, ...rest] as const }
         const helpOf = (command: string, flag: string) =>
           run(command, [flag]).pipe(
             Effect.map(result => result.stdout),
@@ -110,13 +119,10 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
         return found
       })
 
-      const unavailable = (reason: string) =>
+      const unavailable = (reason: string, hint: string) =>
         Effect.gen(function* () {
           if (!(yield* Ref.getAndSet(warned, true)))
-            yield* Effect.logWarning('OS notification not shown; the request still waits in the inbox', {
-              reason,
-              hint: host.platform === 'darwin' ? macHint : linuxHint,
-            })
+            yield* Effect.logWarning('OS notification not shown; the request still waits in the inbox', { reason, hint })
           yield* report({ _tag: 'Unavailable', reason })
         })
 
@@ -124,6 +130,9 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
         const call = invocationOf(chosen, notice)
         return run(call.command, call.args)
       }
+
+      /** The program a backend runs, for a message a person reads: a forward command names itself by its argv[0]. */
+      const commandName = (chosen: Backend) => (chosen._tag === 'Command' ? chosen.argv[0] : chosen.command)
 
       /** Runs the clicked action as the recipient, then says how it went in a plain follow-up notice. */
       const act = (kernel: KernelShape, chosen: Backend, event: NotificationEvent, actionId: string) =>
@@ -157,7 +166,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
       const deliver = (kernel: KernelShape, event: NotificationEvent) =>
         Effect.gen(function* () {
           const chosen = yield* resolveBackend
-          if (chosen === null) return yield* unavailable(`no notifier for ${host.platform}`)
+          if (chosen === null) return yield* unavailable(`no notifier for ${host.platform}`, host.platform === 'darwin' ? macHint : linuxHint)
           const now = yield* Clock.currentTimeMillis
           const timeoutMillis = event.expiresAt === undefined ? 300_000 : event.expiresAt - now
           if (timeoutMillis <= 0) return
@@ -170,7 +179,10 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           const result = response.value
           // terminal-notifier exits 6 when its -timeout passed: the notice was shown and nobody clicked.
           if (result.code !== 0 && !(chosen._tag === 'TerminalNotifier' && result.code === 6))
-            return yield* unavailable(`${chosen.command} exited with ${String(result.code)}`)
+            return yield* unavailable(
+              `${commandName(chosen)} exited with ${String(result.code)}`,
+              chosen._tag === 'Command' ? forwardHint : host.platform === 'darwin' ? macHint : linuxHint,
+            )
           const clicked = clickedAction(chosen, result.stdout, actions)
           if (clicked === undefined) return yield* report({ _tag: 'Shown', backend: chosen._tag })
           // Clicked: the decision now runs to its end, even when it resolves this very notification.

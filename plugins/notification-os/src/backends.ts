@@ -17,6 +17,7 @@ export type Backend =
   | { readonly _tag: 'NotifySend'; readonly command: string; readonly actions: boolean }
   | { readonly _tag: 'TerminalNotifier'; readonly command: string }
   | { readonly _tag: 'Osascript'; readonly command: string }
+  | { readonly _tag: 'Command'; readonly argv: readonly [string, ...Array<string>] }
 
 interface Invocation {
   readonly command: string
@@ -59,12 +60,21 @@ export const invocationOf = (backend: Backend, notice: OsNotice): Invocation => 
     }
     case 'Osascript':
       return { command: backend.command, args: ['-e', `display notification "${appleScriptText(message)}" with title "${appleScriptText(title)}"`] }
+    case 'Command': {
+      // One pass over the arguments: a title that itself contains `{message}` stays literal.
+      const [command, ...rest] = backend.argv
+      return {
+        command,
+        args: rest.map(arg => arg.replace(/\{(title|message)\}/gu, (_, key: string) => (key === 'title' ? title : message))),
+      }
+    }
   }
 }
 
 /**
  * The action a backend's stdout names: notify-send prints the action id, terminal-notifier the button label. A dismissed,
- * timed-out or body click (`@CLOSED`, `@TIMEOUT`, `@ACTIONCLICKED`, empty) runs nothing.
+ * timed-out or body click (`@CLOSED`, `@TIMEOUT`, `@ACTIONCLICKED`, empty) runs nothing, and neither osascript nor a
+ * forward command has a button to name.
  */
 export const clickedAction = (backend: Backend, stdout: string, actions: ReadonlyArray<NotificationAction>): NotificationAction | undefined => {
   const answer = stdout.trim()

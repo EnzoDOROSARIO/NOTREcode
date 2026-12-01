@@ -17,6 +17,11 @@ const OsNotificationsConfig = Schema.Struct({
       osascript: Schema.optionalKey(Schema.NonEmptyString),
     }),
   ).annotate({ description: 'The notifier to run instead of the one on PATH: `notifySend` (Linux), `terminalNotifier` or `osascript` (macOS).' }),
+  /** Send each notification through this command instead of the desktop notifier, as argv with `{title}` and `{message}` replaced. */
+  forward: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)).annotate({
+    description:
+      'Send each notification through this command instead of the desktop notifier, as arguments with {title} and {message} (the match code) replaced and no shell: ["ntfy", "publish", "my-topic", "{title} · {message}"] reaches a phone, ["mail", "-s", "{title} · {message}", "me@example.com"] a mailbox. Keep tokens in the tool’s own config, never here.',
+  }),
 })
 
 /**
@@ -27,7 +32,8 @@ const OsNotificationsConfig = Schema.Struct({
 export const osNotificationsBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'notification-os',
-    description: 'OS notifications with one-click Approve / Deny for sign-in requests, through notify-send (Linux) or terminal-notifier / osascript (macOS).',
+    description:
+      'OS notifications with one-click Approve / Deny for sign-in requests, through notify-send (Linux) or terminal-notifier / osascript (macOS), or forwarded to a phone or a mailbox through a command you configure.',
     enabledByDefault: false,
     config: OsNotificationsConfig,
     manifest: { name: 'OS notifications', requires: { plugins: ['inbox', 'threads', 'runs'] }, capabilities: { permissions: ['process'] } },
@@ -39,7 +45,12 @@ export const osNotificationsBuiltin = (): BuiltinPlugin =>
           version: '0.1.0',
           setup: Effect.gen(function* () {
             const runtimeConfig = yield* RuntimeConfig
-            return yield* os.osNotificationsPlugin({ recipient: runtimeConfig.participant, kinds: config.kinds, commands: config.commands }).setup
+            return yield* os.osNotificationsPlugin({
+              recipient: runtimeConfig.participant,
+              kinds: config.kinds,
+              commands: config.commands,
+              forward: config.forward,
+            }).setup
           }),
         }),
       ]

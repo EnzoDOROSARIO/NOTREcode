@@ -29,6 +29,25 @@
           "test": "terminal-notifier gets escaped values and comma-free buttons, and its stdout names the button"
         }
       ]
+    },
+    {
+      "id": "forward-command",
+      "title": "Forward a sign-in request to a phone or a mailbox",
+      "summary": "A headless `mao serve` (a VPS, an ssh session) has no desktop notifier. Set `plugins.builtin.notification-os.config.forward` and that argv runs instead, on any platform: `{title}` and `{message}` (the match code) are replaced inside each argument in one pass and the argv runs directly, never through a shell, so `ntfy publish <topic> …` reaches a phone and `mail -s …` a mailbox. The privacy rule is unchanged: the title and the subject label only, never the body, the payload, the request id or a token. There are no buttons: the request stays in the inbox and is approved from `mao approve <code>` or the web inbox. A command that exits non-zero logs one warning naming the setting and the request stays in the inbox. Delivery is the person's own tool, so no SMTP or push client ships here and tokens stay in that tool's configuration.",
+      "surfaces": ["server"],
+      "operations": ["notify.publish"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/notification-os/test/forward.system.test.ts",
+          "test": "a forward command receives the title and the match code as argv, and the request stays pending"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/notification-os/test/forward.system.test.ts",
+          "test": "a forward command that fails names itself and the request stays in the inbox"
+        }
+      ]
     }
   ]
 }
