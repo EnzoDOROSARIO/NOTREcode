@@ -198,10 +198,7 @@ export interface Follower {
  * That position is the snapshot's own `seq`: the stream always opens on the whole state at the head, so a caller's
  * `after` never moves where it resumes.
  */
-export const makeFollower = (options: {
-  readonly id: string
-  readonly store: DraftStore
-}): Effect.Effect<Follower, DraftNotFound | DraftStorageFailure> =>
+export const makeFollower = (options: { readonly id: string; readonly store: DraftStore }): Effect.Effect<Follower, DraftNotFound | DraftStorageFailure> =>
   Effect.gen(function* () {
     const crdt = yield* DraftDocuments.load()
     const initial = yield* options.store.get(options.id)

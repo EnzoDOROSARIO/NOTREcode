@@ -41,4 +41,34 @@ describe('the log position a follower resumes from', () => {
       editor.close()
     }).pipe(Effect.provide(database)),
   )
+
+  it.effect('a cursor behind the snapshot re-emits no history', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const kernel = yield* makeKernel([makeDraftsPlugin({ maxLogUpdates: 64 })])
+      const created = yield* createDraft(kernel, { text: 'v0' })
+      const editor = clientFrom(created.state)
+
+      const follower = yield* makeFollower({ id: created.draft.id, store: makeStore({ sql, bounds: boundsWith(64) }) })
+      assert.strictEqual(follower.opened._tag, 'Snapshot')
+      assert.strictEqual(follower.opened._tag === 'Snapshot' ? follower.opened.seq : -1, 0, 'the follower opened at the head')
+
+      // Two edits land while the follower holds the state it opened on.
+      editor.append(' one')
+      yield* push(kernel, created.draft.id, editor)
+      editor.append(' two')
+      yield* push(kernel, created.draft.id, editor)
+
+      const caught = yield* follower.catchUp()
+      assert.deepStrictEqual(
+        caught.map(event => event._tag),
+        ['Updated', 'Updated'],
+        'exactly the rows since the snapshot, nothing the snapshot already held',
+      )
+      const last = caught.at(-1)
+      assert.strictEqual(last?._tag === 'Updated' ? last.text : '', 'v0 one two')
+      assert.deepStrictEqual(yield* follower.catchUp(), [], 'a second catch-up repeats nothing')
+      editor.close()
+    }).pipe(Effect.provide(database)),
+  )
 })
