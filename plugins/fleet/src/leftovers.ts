@@ -1,0 +1,74 @@
+import { contribute, whenLoaded } from '@maocode/kernel'
+import { leftoverFailure, leftoversReap, leftoversScan } from '@maocode/leftovers/contracts'
+import type { Leftover, Outcome } from '@maocode/leftovers/contracts'
+import { Clock, Effect } from 'effect'
+import type { Coordinator } from './coordinator.ts'
+
+const dayMillis = 86_400_000
+
+/** `<kind>:<workerId>/<snapshotId>`: the worker that holds the directory, and the snapshot it was materialized from. */
+const idPrefix = 'worker-run:'
+
+type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+
+/**
+ * The fleet's side of the leftovers seam: a run directory a worker reported holding with nothing running in it. A
+ * `tests.run` releases its snapshot when the shards end, so a directory that stays idle is what a lost coordinator or a
+ * `Release` that never arrived left behind. Only live workers are listed: nobody here can delete a directory on a
+ * disconnected machine, and its next start prunes it. A running shard or command is never listed.
+ */
+const scan = (coordinator: Coordinator) => (criteria: Criteria) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const cutoff = now - criteria.olderThanDays * dayMillis
+    const workers = yield* coordinator.liveWorkers
+    return workers.flatMap((worker): ReadonlyArray<Leftover> =>
+      worker.runs
+        .filter(run => !run.active && run.mtimeMs <= cutoff)
+        .map(run => ({
+          id: `${idPrefix}${worker.id}/${run.snapshotId}`,
+          kind: 'worker-run',
+          title: `run directory ${run.snapshotId} on ${worker.id}`,
+          detail: 'no shard or command runs in it; removing asks the worker to delete it',
+          since: run.mtimeMs,
+          removable: true,
+          blocker: null,
+          owner: { thread: null, by: null, test: false, pid: null, since: run.mtimeMs },
+          ownerGone: true,
+        })),
+    )
+  }).pipe(Effect.withSpan('leftovers scan worker runs'), Effect.mapError(leftoverFailure))
+
+/**
+ * Re-scans with the same criteria and asks the worker to delete what a fresh scan still lists: `releaseSnapshot` is the
+ * frame `tests.run` sends when its shards end, so the worker deletes the directory through the same path, and its next
+ * cache report says whether it did.
+ */
+const reap = (coordinator: Coordinator) => (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
+  Effect.gen(function* () {
+    const fresh = yield* scan(coordinator)(input)
+    const byId = new Map(fresh.map(item => [item.id, item]))
+    return yield* Effect.forEach(
+      input.ids,
+      (id): Effect.Effect<Outcome> => {
+        const item = byId.get(id)
+        if (item === undefined || !item.removable) return Effect.succeed({ id, removed: false, message: 'Not a current leftover: run leftovers.list again.' })
+        const key = id.slice(idPrefix.length)
+        const slash = key.indexOf('/')
+        const workerId = key.slice(0, slash)
+        const snapshotId = key.slice(slash + 1)
+        return Effect.map(coordinator.releaseSnapshot(workerId, snapshotId), (): Outcome => ({
+          id,
+          removed: true,
+          message: `Asked ${workerId} to delete it; its next cache report confirms.`,
+        }))
+      },
+      { concurrency: 2 },
+    )
+  }).pipe(Effect.withSpan('leftovers reap worker runs'), Effect.mapError(leftoverFailure))
+
+/** Contributed by the fleet plugin under kind `worker-run`, only when the leftovers plugin is loaded too. */
+export const workerRunLeftovers = (coordinator: Coordinator) => [
+  whenLoaded(contribute(leftoversScan).impl({ name: 'fleet', match: { keys: ['worker-run'] }, run: scan(coordinator) })),
+  whenLoaded(contribute(leftoversReap).impl({ name: 'fleet', match: { keys: ['worker-run'] }, run: reap(coordinator) })),
+]

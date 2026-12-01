@@ -18,22 +18,24 @@ is the one place this package ends a process or deletes a folder itself, and onl
 | `leftovers.disown`    | mutation | Internal seam: the owner stopped what it started, so the record goes                                                                                  |
 | `leftovers.ownerGone` | query    | Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid); an unanswered key is unknown |
 
-The default kinds are `process`, `workspace`, `jj-workspace`, `run`, `artifact` and `owned`. Each is contributed by the plugin
+The default kinds are `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned` and `worker-run`. Each is contributed by the plugin
 that owns it, only when that plugin is loaded; a kind with no owner shows `unavailable` and hides no other kind. Every item
 names the `owner` it was started for (thread, participant, test run, pid, since) and `ownerGone`, judged in one place by
 `leftovers.ownerGone`: an owner nobody can judge is a doubt, so the item is listed without claiming it is an orphan.
 
 ## Kinds
 
-| Kind           | Owner          | What it lists                                                                                 | Removal goes through                   |
-| -------------- | -------------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `process`      | `processes`    | A process the supervisor recorded `orphaned`: alive, its output no longer captured            | `processes.stop`                       |
-| `workspace`    | `workspace-jj` | A recorded thread workspace whose thread is archived, or whose thread record is gone (purged) | `workspaces.remove` (without `force`)  |
-| `jj-workspace` | `workspace-jj` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold       | `jj workspace forget`, then its folder |
-| `run`          | `runs`         | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold            | `runs.cancel`                          |
-| `artifact`     | `artifacts`    | An unpinned artifact past its `expiresAt`                                                     | `artifacts.remove`                     |
+| Kind           | Owner          | What it lists                                                                                             | Removal goes through                   |
+| -------------- | -------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `process`      | `processes`    | A process the supervisor recorded `orphaned`: alive, its output no longer captured                        | `processes.stop`                       |
+| `workspace`    | `workspace-jj` | A recorded thread workspace whose thread is archived, or whose thread record is gone (purged)             | `workspaces.remove` (without `force`)  |
+| `jj-workspace` | `workspace-jj` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                   | `jj workspace forget`, then its folder |
+| `run`          | `runs`         | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                        | `runs.cancel`                          |
+| `artifact`     | `artifacts`    | An unpinned artifact past its `expiresAt`                                                                 | `artifacts.remove`                     |
+| `worker-run`   | `fleet`        | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold | the worker's Release                   |
 
-`process` ignores the age: an orphaned process is a leftover as soon as its output is lost. `artifact` ignores it too (its own
+`worker-run` lists only directories on a worker connected right now: nobody here can delete one on a disconnected
+machine, and its next start prunes it. `process` ignores the age: an orphaned process is a leftover as soon as its output is lost. `artifact` ignores it too (its own
 `expiresAt` is the grace period), and `jj-workspace` keeps a workspace whose `@` still carries changes nothing else keeps (the
 blocker says to land or abandon them), or whose folder holds files `.gitignore` ignores that are not a regenerable cache, such
 as a copied `.env` or a local config: deleting the folder would lose them, so the blocker names up to five and says to move or
@@ -65,10 +67,10 @@ read are refusals naming the next step, never a guess.
 
 `plugins.builtin.leftovers.config`:
 
-| Field           | Default                                                            | Meaning                                        |
-| --------------- | ------------------------------------------------------------------ | ---------------------------------------------- |
-| `kinds`         | `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned` | The kinds to fan out over                      |
-| `olderThanDays` | `7`                                                                | Grace period: a younger leftover is left alone |
+| Field           | Default                                                                          | Meaning                                        |
+| --------------- | -------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `kinds`         | `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                      |
+| `olderThanDays` | `7`                                                                              | Grace period: a younger leftover is left alone |
 
 Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only.
 

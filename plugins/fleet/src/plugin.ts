@@ -44,6 +44,7 @@ import {
   type WorkerUnavailable,
 } from './coordinator.ts'
 import { type AppliedEdits, applyEdits } from './apply-edits.ts'
+import { workerRunLeftovers } from './leftovers.ts'
 import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
@@ -634,6 +635,8 @@ export const fleetPlugin = (options: FleetOptions) =>
         // A placed workspace's file and shell tools run on the worker holding its staged root; unplaced calls take the
         // local implementation untouched, which is every call until a home moves one.
         ...workspaceMounts(placements),
+        // A run directory a worker kept idle is a leftover only where the leftovers plugin asks for that kind.
+        ...workerRunLeftovers(coordinator),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin.
         ...[
           exposeTools({ name: 'fleet', entries: fleetExposures }),
