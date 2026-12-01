@@ -7,6 +7,22 @@ import { defaultRelayLimits, makeRelayHub, Rendezvous, type RelayHub, type Relay
 /** Frames queued for one slow peer before the relay drops it instead of buffering more. */
 const peerOutbox = 1_024
 
+/**
+ * A normal end, which nobody needs to hear about: the relay closed the peer (an interruption), or the outbox ended with
+ * `Cause.Done`, which is how `peer.close` finishes the writer.
+ */
+const endedNormally = (cause: Cause.Cause<unknown>): boolean =>
+  Cause.hasInterruptsOnly(cause) || cause.reasons.every(reason => Cause.isFailReason(reason) && Cause.isDone(reason.error))
+
+/**
+ * What the peer's writer does with the cause that ended it. A normal end stays quiet; anything else is a peer whose
+ * frames stopped leaving, which the hub would otherwise keep queueing to as if it were reachable.
+ */
+const logUnlessNormalEnd =
+  (what: string) =>
+  <E>(cause: Cause.Cause<E>): Effect.Effect<void> =>
+    endedNormally(cause) ? Effect.void : Effect.logWarning(what, cause)
+
 /** A `RelayPeer` over an Effect socket: sends go through a bounded outbox drained by one writer fiber. */
 const peerOf = Effect.fn('relay peer')(function* (socket: Socket.Socket) {
   const writer = yield* socket.writer
@@ -14,7 +30,7 @@ const peerOf = Effect.fn('relay peer')(function* (socket: Socket.Socket) {
   yield* Queue.take(outbox).pipe(
     Effect.flatMap(item => writer.write(item)),
     Effect.forever,
-    Effect.catchCause(() => Effect.void),
+    Effect.catchCause(logUnlessNormalEnd('the relay peer writer stopped; its frames no longer leave')),
     Effect.forkScoped,
   )
   const peer: RelayPeer = {

@@ -193,7 +193,10 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const read = Option.flatten(yield* Effect.raceFirst(watched, nothingToFollow).pipe(Effect.timeoutOption(followFor)))
           if (Option.isNone(read)) return
           yield* store.read({ id: input.mailId, runId: 'runId' in read.value ? read.value.runId : null, at: yield* Clock.currentTimeMillis })
-        }).pipe(Effect.ignore, Effect.withSpan('agent mail follow', { attributes: { mail: input.mailId } }))
+        }).pipe(
+          Effect.ignore({ log: 'Warn', message: `agent mail could not follow mail ${input.mailId}; it stays posted until read or answered` }),
+          Effect.withSpan('agent mail follow', { attributes: { mail: input.mailId } }),
+        )
 
       /** This installation's did, when federation is loaded: a resource it owns is a local address. */
       const selfDid = Effect.flatMap(Effect.service(Kernel), kernel =>
@@ -451,7 +454,10 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                   { id: input.mail.to, kind: 'agent' },
                   { ...input.invocation, scope: { thread: threadId } },
                 )
-            }).pipe(Effect.ignore, Effect.withSpan('agent mail remote run', { attributes: { mail: input.mail.id } })),
+            }).pipe(
+              Effect.ignore({ log: 'Warn', message: `agent mail could not record the remote run for ${input.mail.id}; its state stays posted` }),
+              Effect.withSpan('agent mail remote run', { attributes: { mail: input.mail.id } }),
+            ),
           )
           return delivered
         })

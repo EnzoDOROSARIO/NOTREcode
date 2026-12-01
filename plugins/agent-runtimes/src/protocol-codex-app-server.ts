@@ -1,6 +1,6 @@
 import { codexProtocolId, ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from '@maocode/agent-runtime-contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { Cause, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import type { ProcessRequest } from './process.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 
@@ -116,6 +116,28 @@ const decodeThreadStarted = Schema.decodeUnknownOption(ThreadStarted)
 const decodeTurnCompleted = Schema.decodeUnknownOption(TurnCompleted)
 const decodeTurnError = Schema.decodeUnknownOption(TurnError)
 const decodeThreadReply = Schema.decodeUnknownOption(ThreadReply)
+
+/**
+ * A normal end, which nobody needs to hear about: the owner closed the fiber (an interruption), or a producer finished
+ * its stream and signaled `Cause.Done`, which is how an ended queue reads.
+ */
+const endedNormally = (cause: Cause.Cause<unknown>): boolean =>
+  Cause.hasInterruptsOnly(cause) || cause.reasons.every(reason => Cause.isFailReason(reason) && Cause.isDone(reason.error))
+
+/**
+ * What a reader fiber of this session does with the cause that ended it. An end that is normal stays quiet; anything
+ * else — a defect in a line handler, a stream that stopped, a failure carrying what the server said — would otherwise
+ * vanish with the fiber, and the turn would wait on a reader that is gone for a reason nothing recorded. Logging is
+ * best effort and never a new exit: the fiber's owner still decides whether the session ends.
+ *
+ * `Debug` is for the fiber whose failure is expected on every close: reading the exit code of a session the scope just
+ * SIGTERMed fails as a `PlatformError`, and that is not a fact worth a warning on each turn.
+ */
+// oxlint-disable-next-line antislop/no-export-bag -- the one reader-cause seam: five session fibers end through it, and the test drives this guard, not a copy.
+export const logUnlessNormalEnd =
+  (what: string, level: 'Warn' | 'Debug' = 'Warn') =>
+  <E>(cause: Cause.Cause<E>): Effect.Effect<void> =>
+    endedNormally(cause) ? Effect.void : level === 'Debug' ? Effect.logDebug(what, cause) : Effect.logWarning(what, cause)
 
 /** A completed item as the events it publishes: a call and its result together, never a call without an answer. */
 const itemEvents = (item: typeof CodexItem.Type): ReadonlyArray<ExternalEvent> => {
@@ -299,7 +321,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       yield* Effect.forkScoped(
         Stream.run(Stream.fromQueue(writes).pipe(Stream.map(line => encoder.encode(line))), handle.stdin).pipe(
           // A server that closed its input is already gone: its exit code and stderr decide the failure.
-          Effect.catchCause(() => Effect.void),
+          Effect.catchCause(logUnlessNormalEnd('the codex app-server stopped reading its input')),
         ),
       )
       yield* Effect.forkScoped(
@@ -317,7 +339,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
               yield* Queue.offer(messages, message)
             }),
           ),
-          Effect.catchCause(() => Effect.void),
+          Effect.catchCause(logUnlessNormalEnd('the codex app-server reader stopped; the turn waits on it no longer')),
         ),
       )
       yield* Effect.forkScoped(
@@ -325,14 +347,19 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
           Stream.decodeText(),
           Stream.splitLines,
           Stream.runForEach(line => Ref.update(stderr, lines => [...lines, line].slice(-stderrLines))),
-          Effect.catchCause(() => Effect.void),
+          Effect.catchCause(logUnlessNormalEnd('the codex app-server stderr reader stopped; a failure reason misses it')),
         ),
       )
       // The exit code first, then the queue's failure: a reader woken by the server's death finds the reason recorded.
       yield* Effect.forkScoped(
         handle.exitCode.pipe(
           Effect.map(code => Number(code)),
-          Effect.catchCause(() => Effect.succeed<number | null>(null)),
+          Effect.catchCause(cause =>
+            Effect.andThen(
+              logUnlessNormalEnd('the codex app-server exit code could not be read; the failure names it as unknown', 'Debug')(cause),
+              Effect.succeed<number | null>(null),
+            ),
+          ),
           Effect.flatMap(code =>
             Effect.andThen(
               Ref.set(exitCode, code),
@@ -346,7 +373,9 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       /** One line from the server, or none once it is gone. */
       const takeMessage = Queue.take(messages).pipe(
         Effect.map(Option.some<ServerMessage>),
-        Effect.catchCause(() => Effect.succeed(Option.none<ServerMessage>())),
+        Effect.catchCause(cause =>
+          Effect.andThen(logUnlessNormalEnd('the codex app-server queue ended; no line answers the turn')(cause), Effect.succeed(Option.none<ServerMessage>())),
+        ),
       )
 
       /** The reply to `id`, skipping notifications that arrive before it. */

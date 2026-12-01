@@ -66,6 +66,23 @@ const unexpectedRecord = (record: PortalWireRecord, where: 'owner' | 'viewer') =
     hint: 'Reconnect the portal so both installations speak the same wire format.',
   })
 
+/**
+ * A normal end, which nobody needs to hear about: the owner closed the fiber (an interruption), or a producer finished
+ * its stream and signaled `Cause.Done`, which is how an ended queue reads.
+ */
+const endedNormally = (cause: Cause.Cause<unknown>): boolean =>
+  Cause.hasInterruptsOnly(cause) || cause.reasons.every(reason => Cause.isFailReason(reason) && Cause.isDone(reason.error))
+
+/**
+ * What a best-effort write does with the cause that ended it. A normal end stays quiet; anything else is a record that
+ * never reached the other side — the reset a viewer reads as its error, or the reason a channel ended — and it would
+ * otherwise vanish with the fiber.
+ */
+const logUnlessNormalEnd =
+  (what: string) =>
+  <E>(cause: Cause.Cause<E>): Effect.Effect<void> =>
+    endedNormally(cause) ? Effect.void : Effect.logWarning(what, cause)
+
 /** One HTTP request as it travels a portal stream: the head, and a body the mux sends as `Body` records. */
 interface PortalHttpRequest {
   readonly method: string
@@ -287,7 +304,9 @@ export const serveMux = <E, R = never>(options: ServeMuxOptions<E, R>): Effect.E
         if (Option.isNone(failure)) return Effect.void
         const reason = failure.value instanceof PortalWireInvalid ? short(failure.value.message) : reasonOf(failure.value)
         // Best effort: when the channel itself is gone, the reset has nowhere to go.
-        return write({ _tag: 'Reset', stream: streamId, reason }).pipe(Effect.catchCause(() => Effect.void))
+        return write({ _tag: 'Reset', stream: streamId, reason }).pipe(
+          Effect.catchCause(logUnlessNormalEnd(`the portal reset for stream ${streamId} never reached the other side`)),
+        )
       }).pipe(Effect.ensuring(cleanup(streamId)))
 
     /** Resets every stream this side still holds: a viewer waiting on one reads the reason, not a silent channel. */
@@ -296,7 +315,10 @@ export const serveMux = <E, R = never>(options: ServeMuxOptions<E, R>): Effect.E
         const held = yield* Ref.getAndSet(streams, new Map())
         yield* Effect.forEach(
           [...held.keys()],
-          streamId => write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(Effect.catchCause(() => Effect.void)),
+          streamId =>
+            write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(
+              Effect.catchCause(logUnlessNormalEnd(`the portal reset for stream ${streamId} never reached the other side`)),
+            ),
           { discard: true },
         )
       })
@@ -532,7 +554,9 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
         yield* Deferred.done(stream.head, Exit.fail(refusal))
         yield* Queue.fail(stream.body, refusal)
         yield* Queue.fail(stream.frames, refusal)
-        yield* write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(Effect.catchCause(() => Effect.void))
+        yield* write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(
+          Effect.catchCause(logUnlessNormalEnd(`the portal reset for stream ${streamId} never reached the other side`)),
+        )
       })
 
     const upload = (streamId: number, stream: ClientStream, body: Stream.Stream<Uint8Array, unknown> | undefined) =>

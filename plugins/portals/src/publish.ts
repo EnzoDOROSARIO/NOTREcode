@@ -1,4 +1,4 @@
-import { Duration, Effect, Exit, Option, Queue, Ref, Scope, Stream } from 'effect'
+import { Cause, Duration, Effect, Exit, Option, Queue, Ref, Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { PortalRefused } from './contracts.ts'
 
@@ -20,6 +20,22 @@ const startTimeout = Duration.seconds(30)
 const refusal = (message: string, hint: string) => new PortalRefused({ reason: 'invalid', message, hint })
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/**
+ * A normal end, which nobody needs to hear about: the publish scope closed the fiber (an interruption), or a producer
+ * finished its stream and signaled `Cause.Done`, which is how an ended queue reads.
+ */
+const endedNormally = (cause: Cause.Cause<unknown>): boolean =>
+  Cause.hasInterruptsOnly(cause) || cause.reasons.every(reason => Cause.isFailReason(reason) && Cause.isDone(reason.error))
+
+/**
+ * What a reader of the tunnel's own output does with the cause that ended it. A normal end stays quiet; anything else
+ * is a line that stopped arriving, and a tunnel whose output went quiet looks exactly like one that never printed a URL.
+ */
+const logUnlessNormalEnd =
+  (what: string) =>
+  <E>(cause: Cause.Cause<E>): Effect.Effect<void> =>
+    endedNormally(cause) ? Effect.void : Effect.logWarning(what, cause)
 
 export interface PortalTunnelInput {
   readonly portal: string
@@ -103,7 +119,9 @@ export const makePortalTunnels = Effect.gen(function* () {
           Queue.take(printed).pipe(Effect.map(url => ({ _tag: 'url' as const, url }))),
           handle.exitCode.pipe(
             Effect.as({ _tag: 'exit' as const }),
-            Effect.catchCause(() => Effect.succeed({ _tag: 'exit' as const })),
+            Effect.catchCause(cause =>
+              Effect.andThen(logUnlessNormalEnd('the tunnel process exit code could not be read')(cause), Effect.succeed({ _tag: 'exit' as const })),
+            ),
           ),
         ).pipe(Effect.timeoutOption(startTimeout))
         if (Option.isNone(first))

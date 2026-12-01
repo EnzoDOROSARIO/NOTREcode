@@ -266,9 +266,13 @@ export const computePlugin = (options: ComputeOptions = {}) =>
         if (machine.state === 'released' || machine.state === 'failed') return machine
         yield* step(machine.id, { type: 'drain', reason: input.reason })
         if (machine.state === 'ready' && machine.workerId !== null)
-          yield* invoke(fleetDrain, { workerId: machine.workerId, timeoutMs: drainTimeoutMs, confirm: true }).pipe(Effect.ignore)
+          yield* invoke(fleetDrain, { workerId: machine.workerId, timeoutMs: drainTimeoutMs, confirm: true }).pipe(
+            Effect.ignore({ log: 'Warn', message: `compute could not drain the worker of ${machine.id}; the release destroys it anyway` }),
+          )
         if (machine.state !== 'ready' && machine.state !== 'draining' && machine.runId !== null)
-          yield* invoke(runsCancel, { runId: machine.runId, reason: input.reason }).pipe(Effect.ignore)
+          yield* invoke(runsCancel, { runId: machine.runId, reason: input.reason }).pipe(
+            Effect.ignore({ log: 'Warn', message: `compute could not cancel run ${machine.runId} of ${machine.id}; the release destroys it anyway` }),
+          )
         yield* destroy(machine.id, machine.provider, (yield* machineOf(machine.id)).handle).pipe(
           Effect.tapError(error => Effect.ignore(step(machine.id, { type: 'fail', reason: `destroy failed: ${describe(error)}` }))),
           Effect.mapError(
@@ -309,7 +313,10 @@ export const computePlugin = (options: ComputeOptions = {}) =>
         const draining = yield* store.list({ states: ['draining'] }, yield* Clock.currentTimeMillis)
         yield* Effect.forEach(
           draining,
-          entry => release({ machineId: entry.machine.id, reason: entry.machine.reason ?? 'release resumed after a restart' }).pipe(Effect.ignore),
+          entry =>
+            release({ machineId: entry.machine.id, reason: entry.machine.reason ?? 'release resumed after a restart' }).pipe(
+              Effect.ignore({ log: 'Warn', message: `compute could not finish releasing ${entry.machine.id}; release it with mao compute release` }),
+            ),
           {
             discard: true,
           },
