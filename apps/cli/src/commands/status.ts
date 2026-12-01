@@ -27,8 +27,16 @@ const loadValue = (load: string) =>
 const approvalValue = (mode: string) =>
   mode === 'ask' ? 'ask: a change waits for you' : mode === 'auto-edit' ? 'auto-edit: file edits run, commands wait for you' : `${mode}: nothing asks`
 
-/** The model a turn would use, and whether anything answers: the verdict above says which command fixes it. */
-const modelValue = (model: ModelState | null) => (model === null ? null : model.usable ? model.id : `${model.id} — nothing answers yet`)
+/**
+ * The model a turn would use, and what answers: the fallback is a real answer (the offline demo replies to a prompt, it
+ * just cannot be asked anything about a provider), so a screen that called it "nothing answers yet" contradicted the
+ * `mao -p` in the next terminal. The verdict above names the one command that changes it.
+ */
+const modelValue = (model: ModelState | null) => {
+  if (model === null) return null
+  if (model.usable) return model.id
+  return model.fallback ? `${model.id} — the offline demo answers` : `${model.id} — nothing answers yet`
+}
 
 /** The same fact as `--json` carries it, unchanged since before the block was redesigned: the id, and the next step. */
 const modelJson = (model: ModelState | null) => (model === null ? null : model.usable ? model.id : `${model.id} (nothing answers yet: mao setup)`)
@@ -49,8 +57,11 @@ const tildify = (value: string, home: string | undefined) => {
 const InboxCounts = Schema.Struct({ unread: Schema.Int, needsYou: Schema.Int })
 type InboxCounts = typeof InboxCounts.Type
 
-/** What `models.recommend` answers, in the two facts the verdict and the model row read: read by id, like the inbox. */
-const Recommendation = Schema.Struct({ recommended: Schema.String, usable: Schema.Boolean })
+/**
+ * What `models.recommend` answers, in the facts the verdict and the model row read: read by id, like the inbox.
+ * `fallback` says the recommended id is a demo that answers without an account, which is what a fresh install has.
+ */
+const Recommendation = Schema.Struct({ recommended: Schema.String, usable: Schema.Boolean, fallback: Schema.Boolean })
 
 /**
  * What `onboarding.status` answers in the one fact the verdict reads: whether a required step is still `todo`. A step
@@ -61,10 +72,11 @@ const OnboardingBlocking = Schema.Struct({
   steps: Schema.Array(Schema.Struct({ status: Schema.String, optional: Schema.Boolean })),
 })
 
-/** What a turn can reach, in the two facts the verdict and the model row read. */
+/** What a turn can reach: the id, whether a provider answers it, and whether a fallback answers instead. */
 interface ModelState {
   readonly id: string
   readonly usable: boolean
+  readonly fallback: boolean
 }
 
 /**
@@ -75,6 +87,11 @@ interface ModelState {
  * setup step still waiting, setup is what the person owes; once none does, they picked a model nobody can answer through,
  * and `mao setup` would only offer to pick another one. `blocking` is `null` when onboarding is not readable here (its
  * plugin is off, or the server does not serve it): a line that cannot tell the two apart keeps the older one.
+ *
+ * A fallback is a real answer, not "needs setup": the guided run finishes with no account, the model is picked, and the
+ * demo replies to a prompt (QA 2026-12-01: `mao setup` reported `"complete": true` while the first line said `! needs
+ * setup — run mao setup to pick a model`, a loop for the one reader who just walked it, and a `mao -p` in the next
+ * terminal contradicted the row). What is missing once setup is done is the account.
  */
 const verdictLine = (options: {
   readonly model: ModelState | null
@@ -85,7 +102,9 @@ const verdictLine = (options: {
   const label = (role: 'ok' | 'warning', word: string) => presentation.statusLabel(role, { color: options.color, word })
   if (options.model !== null && !options.model.usable) {
     if (options.blocking === 0)
-      return `${label('warning', 'needs an account')} — the model ${options.model.id} has no account: run mao accounts adopt, or mao setup to pick another`
+      return options.model.fallback
+        ? `${label('warning', 'needs an account')} — the offline demo answers; run mao accounts adopt to add one, or mao setup to pick another`
+        : `${label('warning', 'needs an account')} — the model ${options.model.id} has no account: run mao accounts adopt, or mao setup to pick another`
     return `${label('warning', 'needs setup')} — run mao setup to pick a model`
   }
   if (options.untrusted) return `${label('warning', 'needs you')} — run mao trust to load this project`
@@ -328,7 +347,10 @@ export const runStatus = (target: RemoteTarget) =>
         { concurrency: 'unbounded' },
       )
       // The recommendation is the id a turn would call; the row says itself whether anything answers.
-      const model: ModelState | null = recommendation === null ? null : { id: recommendation.decoded.recommended, usable: recommendation.decoded.usable }
+      const model: ModelState | null =
+        recommendation === null
+          ? null
+          : { id: recommendation.decoded.recommended, usable: recommendation.decoded.usable, fallback: recommendation.decoded.fallback }
       // The steps setup still owes a required answer for; `null` when onboarding answered nothing.
       const blocking = onboarding === null ? null : onboarding.decoded.steps.filter(step => !step.optional && step.status === 'todo').length
       const now = yield* Clock.currentTimeMillis

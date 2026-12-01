@@ -66,8 +66,9 @@ describe('mao status', () => {
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'] })
         assert.isTrue(status.success, status.output)
         const lines = status.stdout.split('\n')
-        // The verdict comes first, not a header: a fresh installation has no account, and the command that fixes it is
-        // the first thing a person reads instead of the middle of a list.
+        // The verdict comes first, not a header: a fresh installation has setup steps still owed, so the first thing a
+        // person reads is the one command that answers them instead of the middle of a list. What is missing here is
+        // the setup, not the account: the step that picks a model is still `todo`.
         assert.strictEqual(lines[0], '! needs setup — run mao setup to pick a model')
         assert.strictEqual(lines[1], '')
         assert.strictEqual(lines[2], 'Installation')
@@ -88,7 +89,8 @@ describe('mao status', () => {
         assert.notMatch(status.stdout, /^ {2}builtins +[a-z-]+, /mu)
         // The one section naming what a turn depends on; the model row states it without repeating the verdict's command.
         assert.match(status.stdout, /^Model & approvals$/mu)
-        assert.match(status.stdout, /^ {2}model +offline\/default — nothing answers yet$/mu)
+        // `offline/default` is the demo that answers a prompt, so the row cannot say nothing answers.
+        assert.match(status.stdout, /^ {2}model +offline\/default — the offline demo answers$/mu)
         assert.match(status.stdout, /^ {2}approvals +ask: \S.*$/mu)
         // Nothing runs here: no empty section, one line, so an installation doing nothing still fits a screen. The
         // line says what it did not check: this installation names nowhere else, and nothing else was probed.
@@ -115,8 +117,12 @@ describe('mao status', () => {
         const lines = status.stdout.split('\n')
         assert.match(lines[0] ?? '', /^! needs an account/u)
         assert.include(lines[0] ?? '', 'mao accounts adopt')
-        // The model row still says the fact the verdict no longer repeats: nothing answers through that model yet.
-        assert.match(status.stdout, /^ {2}model +offline\/default — nothing answers yet$/mu)
+        // It also says what answers meanwhile: `offline/default` is the fallback demo, which replies to a prompt, so
+        // telling a person who just walked `mao setup` to run it again is the loop the 2026-12-01 dogfood walked into.
+        assert.include(lines[0] ?? '', 'the offline demo answers')
+        assert.notInclude(status.stdout, 'needs setup', 'setup finished: nothing asks for it again')
+        // The model row states the same fact without repeating the verdict's command.
+        assert.match(status.stdout, /^ {2}model +offline\/default — the offline demo answers$/mu)
       }),
     20_000,
   )
