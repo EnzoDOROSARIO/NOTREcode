@@ -71,11 +71,13 @@ Then call the normal contract, with `agent: 'claude-code'` or `agent: 'codex'`:
 const { runId } = yield * kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
 kernel.stream(runsWatch, { runId }) // follow the durable run
 kernel.invoke(agentInterrupt, { runId }) // kills the CLI process group, run ends cancelled
+kernel.invoke(agentRun, { threadId, agent: 'claude-code', freshSession: true }) // the stored CLI session is gone: start a new one
 ```
 
 Options (all optional): `binary` (default `claude`/`codex` on PATH), `args` (extra args before the protocol's own),
 `model` (usage label when the CLI reports none, shown by `agents.list`), `resume` (default true; false always starts a new
-CLI session).
+CLI session). `resume` is the per-runtime switch; to start one new session without changing the runtime, pass
+`freshSession: true` to `agent.run`.
 
 Vibe's `auth` option defaults to `cli`, which preserves the CLI's existing login and environment; an API key may consume API credit. Set `agent-runtimes.auth` to `oidc` (or `vibeRuntime({ auth: 'oidc' })`) to force the subscription's OIDC login for turns. Sign in first with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` and choose browser sign-in.
 
@@ -108,7 +110,8 @@ Vibe's `auth` option defaults to `cli`, which preserves the CLI's existing login
 5. The process activity commits its outcome (exit code, signal, bounded stderr, unhandled-line count). A following
    `settle` activity is the cancellation boundary: a cancel that arrived while the CLI ran applies here, so the run ends
    `cancelled` instead of `failed`. A CLI failure (non-zero exit, `is_error`, `turn.failed`, `error`) fails the run with
-   the CLI's own error and a hint to authenticate it or load the runtime with `{ resume: false }`.
+   the CLI's own error and a hint to authenticate it, or — when the CLI says its session is gone — to run the turn again
+   with `freshSession: true`.
 
 The session marker is the only extra thread state: no new storage. A thread moved between processes keeps resuming the
 same CLI session.
@@ -195,6 +198,9 @@ on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` 
    (`packages/agent-runtime-contracts/test/fixtures/fake-protocol-cli.mjs`). One thread runs one turn through it — the
    fixture's answer is a thread message and the session it named is stored — and an id nothing registered is refused at
    boot with `UnknownProtocol`, naming that id and the protocols this boot did load.
+5. `test/fresh-session.system.test.ts` (system, real processes): a turn whose stored CLI session is gone starts a new one
+   with `agent.run { freshSession: true }` (the CLI gets no `--resume`), and the turn after it resumes the session the fresh
+   turn created.
 
 Opt-in smoke test, never run by vitest:
 
@@ -221,7 +227,8 @@ state and the thread's text.
 3. **No live `agent.events`.** Deltas are not forwarded; the thread has the committed messages. The CLI's partial output
    before a crash is lost (streamed stdout lines could be forwarded to a live feed).
 4. **Resume failure is manual.** If the stored CLI session was deleted/expired, the turn fails with the CLI's stderr;
-   there is no automatic fresh-session retry (which could duplicate work). Reload the runtime with `{ resume: false }`.
+   there is no automatic fresh-session retry (which could duplicate work). Run the turn again with `freshSession: true`
+   (`mao ops run agent.run '{"threadId":"<id>","freshSession":true}'`) and the next turn resumes the session it created.
 5. **Remote edits come back as a patch, not a merge.** The worker reports the files it changed (compared with the
    snapshot's manifest), and `fleet.exec` applies them three-way, with the manifest hash as the base: untouched paths are
    written, paths that changed here meanwhile are reported as conflicts and left alone. A merge is deliberately not
