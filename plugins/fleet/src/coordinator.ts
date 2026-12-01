@@ -692,7 +692,11 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         yield* markLost(session, 'drained')
         return left
       }),
-    /** The least loaded live worker advertising `tool` (and every label in `labels`): fewest outstanding requests, then most slots, then lowest id. */
+    /**
+     * The least loaded live worker advertising `tool` (and every label in `labels`) that still has a free slot: fewest
+     * requests in flight, then most slots, then lowest id. `slots` is a hard cap, so a worker already holding as many
+     * requests and streams as it advertised is never picked — a stream holds a slot until it ends.
+     */
     pickWorker: (input: { readonly tool: string; readonly labels?: ReadonlyArray<string> | undefined }): Effect.Effect<Option.Option<WorkerInfo>> =>
       Effect.sync(() =>
         Option.fromUndefinedOr(
@@ -701,12 +705,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
               session =>
                 !session.draining &&
                 session.capabilities.tools.includes(input.tool) &&
-                session.capabilities.slots > 0 &&
+                inFlight(session) < session.capabilities.slots &&
                 hasLabels(session.capabilities.labels, input.labels ?? []),
             )
-            .sort(
-              (left, right) => left.pending.size - right.pending.size || right.capabilities.slots - left.capabilities.slots || left.id.localeCompare(right.id),
-            )
+            .sort((left, right) => inFlight(left) - inFlight(right) || right.capabilities.slots - left.capabilities.slots || left.id.localeCompare(right.id))
             .map(infoOf)[0],
         ),
       ),

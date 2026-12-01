@@ -122,7 +122,7 @@ const fleetExposures: ReadonlyArray<Exposure> = [
         { label: 'slots', value: '{slots}' },
         { label: 'tools', value: '{tools|join:,}' },
         { label: 'labels', value: '{labels|join:,|default:-}' },
-        { label: 'busy', value: '{outstanding}{draining|yes: draining}' },
+        { label: 'busy', value: '{outstanding}/{slots}{draining|yes: draining}' },
       ],
       empty: 'no workers connected; `mao fleet enroll` prints the join command for another machine',
     },
@@ -341,6 +341,19 @@ export const fleetPlugin = (options: FleetOptions) =>
         const live = yield* coordinator.liveWorkers
         const picked = Option.getOrUndefined(yield* coordinator.pickWorker({ tool: requiredTool, labels }))
         const wanted = labels.length === 0 ? requiredTool : `${requiredTool} and labels ${labels.join(', ')}`
+        // A worker that matches but holds no free slot is why nothing was picked: name it and how full it is, so the
+        // person sees a saturated fleet instead of a fleet that does not exist.
+        const capped = live
+          .filter(
+            worker =>
+              !worker.draining &&
+              worker.capabilities.tools.includes(requiredTool) &&
+              worker.capabilities.slots > 0 &&
+              worker.outstanding >= worker.capabilities.slots &&
+              hasLabels(worker.capabilities.labels, labels),
+          )
+          .map(worker => `${worker.id} ${worker.outstanding}/${worker.capabilities.slots}`)
+          .join(', ')
 
         const placement = yield* Effect.gen(function* () {
           if (mode === 'local') return { chosen: 'local', reason: 'forced', summary: 'caller asked for local placement' } satisfies CommandPlacement
@@ -376,20 +389,29 @@ export const fleetPlugin = (options: FleetOptions) =>
                   workerId: acquired.workerId,
                 } satisfies CommandPlacement
               return yield* new PlacementFailed({
-                message: `no connected worker advertises ${wanted}; ${acquired.summary}`,
-                hint: 'Join a worker with those labels (`mao worker join <url> --token <token> --labels …`), turn on on-demand provisioning (fleet.compute.onDemand.enabled), or drop the labels.',
+                message:
+                  capped === ''
+                    ? `no connected worker advertises ${wanted}; ${acquired.summary}`
+                    : `every worker advertising ${wanted} is at its slot cap (${capped}); ${acquired.summary}`,
+                hint:
+                  capped === ''
+                    ? 'Join a worker with those labels (`mao worker join <url> --token <token> --labels …`), turn on on-demand provisioning (fleet.compute.onDemand.enabled), or drop the labels.'
+                    : 'Wait for one to finish (`mao fleet workers` shows busy), join another worker, or start this worker with more --slots.',
               })
             }
             return {
               chosen: 'local',
               reason: 'no-eligible-workers',
-              summary: `no connected worker advertises ${requiredTool}; running here`,
+              summary:
+                capped === ''
+                  ? `no connected worker advertises ${requiredTool}; running here`
+                  : `every worker advertising ${wanted} is at its slot cap (${capped}); running here`,
             } satisfies CommandPlacement
           }
           return {
             chosen: 'remote',
             reason: 'auto-picked-worker',
-            summary: `picked ${picked.id} of ${live.length} connected workers (fewest outstanding requests first)`,
+            summary: `picked ${picked.id} of ${live.length} connected workers (fewest requests in flight first)`,
             workerId: picked.id,
           } satisfies CommandPlacement
         })
