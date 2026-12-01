@@ -224,7 +224,9 @@ export class WebCommands {
   /**
    * The keys the shell answers, bound to commands: ⌘K opens the palette and closes it while it is the open overlay, `?`
    * the shortcut sheet, Escape closes what is open (or the phone drawer, which Escape reaches from the button that opened
-   * it). Everything else the page does is a click or a palette row, and each of those carries its command already.
+   * it). `G N` and `G S` are sequences -- `shell/key-sequence.ts` reads the two keys one after the other and sends the
+   * joined name the shell looks up here, so a sequence is a binding like any other. Everything else the page does is a
+   * click or a palette row, and each of those carries its command already.
    */
   static readonly keys: ReadonlyArray<WebKeyBinding> = [
     // The palette's own ⌘K closes it, as the key did when the shell held the toggle: a command that opens an open palette
@@ -240,6 +242,9 @@ export class WebCommands {
       command: WebCommands.id('overlays.dismiss'),
     },
     { keys: 'Escape', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.drawer), command: WebCommands.id('menu.toggle') },
+    // Go to: two keys in turn, not a chord (`shell/key-sequence.ts` folds them and sends `G N`).
+    { keys: 'G N', command: WebCommands.id('thread.new') },
+    { keys: 'G S', command: WebCommands.id('settings.open') },
   ]
 
   /** The command a key press runs on this frame: the first binding for the key whose `when` holds, as the page answers it. */

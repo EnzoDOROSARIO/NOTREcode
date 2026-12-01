@@ -5,6 +5,7 @@ import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl } from '../url-state.ts'
+import { editable } from './key-sequence.ts'
 
 /**
  * The shell's small children as parts of the Effect UI root (`plans/work/effect-ui-phase4.md` §6): the Foldkit wrappers
@@ -64,10 +65,6 @@ const shortcutsUpdate = (model: ShortcutsModel, message: ShortcutsMessage): Shor
       return { open: false }
   }
 }
-
-const editable = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)
 
 /** `?` anywhere outside a field, and Escape while the sheet is open (also from its own search field). */
 const shortcutsSubscriptions = <M>(model: ShortcutsModel, wrap: (message: ShortcutsMessage) => M): ReadonlyArray<Subscription.Subscription<M>> => [

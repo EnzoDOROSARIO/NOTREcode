@@ -1,3 +1,4 @@
+/* oxlint-disable antislop/no-export-bag -- the sheet's one seam: the rows, the binding one row prints and the two checks over them are read together by `shortcuts-component.ts` and by the two sheet tests, and folding a data list into a class would nest every reader one level deeper for no gain. */
 /**
  * The keyboard shortcuts the shell answers (`plans/onboarding.md`, chunk G), as data: the sheet lists these, and
  * `test/shortcuts.effect.test.ts` reads `main.ts`, the composer and the palette and fails when a real binding is missing
@@ -11,6 +12,8 @@
 export interface Shortcut {
   /** The keys pressed together, in the shell's own grammar: `Mod` is ⌘ on Apple and Ctrl elsewhere. */
   readonly keys: ReadonlyArray<string>
+  /** The keys are pressed one after the other, not together. */
+  readonly sequence?: true
   readonly action: string
   /**
    * The page commands the key runs, in order, by the id the controller registers. Empty when the page registers no
@@ -32,6 +35,14 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { keys: ['Mod', 'K'], action: 'Open the command palette', commands: ['page.palette.open'] },
       { keys: ['Escape'], action: 'Close the palette, the picker or the app menu', commands: ['page.overlays.dismiss'] },
       { keys: ['?'], action: 'Show this sheet', commands: ['page.shortcuts.open'] },
+    ],
+  },
+  {
+    title: 'Go to',
+    shortcuts: [
+      // Two keys in turn (`shell/key-sequence.ts`), both of them page commands like every other key.
+      { keys: ['G', 'N'], sequence: true, action: 'Start a new thread', commands: ['page.thread.new'] },
+      { keys: ['G', 'S'], sequence: true, action: 'Open Settings', commands: ['page.settings.open'] },
     ],
   },
   {
@@ -58,8 +69,14 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
   },
 ]
 
+/**
+ * One row's binding in the shell's grammar: `Mod+K` for keys held together, `G N` for a sequence, whose keys are pressed
+ * one after the other. The shell sends exactly this string, so the sheet and the key table compare equal.
+ */
+export const bindingOf = (shortcut: Shortcut): string => shortcut.keys.join(shortcut.sequence === true ? ' ' : '+')
+
 /** Whether the sheet already names a binding the shell hands it, in the shell's `Mod+K` grammar. */
-export const listsBinding = (binding: string): boolean => shortcutGroups.some(group => group.shortcuts.some(shortcut => shortcut.keys.join('+') === binding))
+export const listsBinding = (binding: string): boolean => shortcutGroups.some(group => group.shortcuts.some(shortcut => bindingOf(shortcut) === binding))
 
 /** One row the sheet may not ship: a scope that binds a key twice, or a row naming a command the page does not register. */
 export interface ShortcutClash {
@@ -71,8 +88,6 @@ export interface ShortcutClash {
   readonly message: string
 }
 
-const key = (shortcut: Shortcut): string => shortcut.keys.join('+')
-
 /**
  * What is wrong with a sheet's rows, given the command ids the page registers: two rows in one scope sharing a key, or a
  * row naming an id no command has. Empty is the only value the real list may have (`test/shortcuts-commands.test.ts`).
@@ -81,7 +96,7 @@ export const shortcutClashes = (groups: ReadonlyArray<ShortcutGroup>, registered
   const findings: Array<ShortcutClash> = []
   for (const group of groups) {
     const byKey = new Map<string, Array<Shortcut>>()
-    for (const shortcut of group.shortcuts) byKey.set(key(shortcut), [...(byKey.get(key(shortcut)) ?? []), shortcut])
+    for (const shortcut of group.shortcuts) byKey.set(bindingOf(shortcut), [...(byKey.get(bindingOf(shortcut)) ?? []), shortcut])
     for (const [binding, shortcuts] of byKey)
       if (shortcuts.length > 1)
         findings.push({
@@ -94,8 +109,8 @@ export const shortcutClashes = (groups: ReadonlyArray<ShortcutGroup>, registered
         if (!registered.has(command))
           findings.push({
             group: group.title,
-            keys: key(shortcut),
-            message: `${group.title} ${key(shortcut)} (${shortcut.action}) names the command ${command}, which the page does not register. Name an id the controller declares, or none when the key acts inside the field.`,
+            keys: bindingOf(shortcut),
+            message: `${group.title} ${bindingOf(shortcut)} (${shortcut.action}) names the command ${command}, which the page does not register. Name an id the controller declares, or none when the key acts inside the field.`,
           })
   }
   return findings

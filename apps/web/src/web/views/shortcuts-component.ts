@@ -6,7 +6,7 @@ import { Schema } from 'effect'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { overlayStyles } from './overlay-styles.ts'
-import { shortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
+import { bindingOf, shortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
 
 /**
  * The keyboard shortcut sheet (`plans/onboarding.md`, chunk G) as an Effect UI component: the bindings the shell really
@@ -36,12 +36,14 @@ const keyLabel = (key: string, apple: boolean): string => {
   return key
 }
 
-const keysLabel = (shortcut: Shortcut, apple: boolean): string => shortcut.keys.map(key => keyLabel(key, apple)).join('+')
+// A sequence reads as the two keys in turn: "G then N", never "G+N", which would name a chord nobody presses.
+const keysLabel = (shortcut: Shortcut, apple: boolean): string =>
+  shortcut.keys.map(key => keyLabel(key, apple)).join(shortcut.sequence === true ? ' then ' : '+')
 
 const matches = (shortcut: Shortcut, query: string, apple: boolean): boolean => {
   if (query === '') return true
   // The command ids are searchable too: a person who knows the id a script calls finds the key that runs it.
-  const text = `${shortcut.action} ${keysLabel(shortcut, apple)} ${shortcut.keys.join('+')} ${shortcut.commands.join(' ')}`
+  const text = `${shortcut.action} ${keysLabel(shortcut, apple)} ${bindingOf(shortcut)} ${shortcut.commands.join(' ')}`
   return text.toLowerCase().includes(query.toLowerCase())
 }
 
@@ -139,7 +141,7 @@ const ShortcutsDef = Html.component({
  * no command has.
  */
 const shortcutRows = (h: Html.Tags<ShortcutsMessage>, group: ShortcutGroup, shortcut: Shortcut, apple: boolean) => {
-  const binding = shortcut.keys.join('+')
+  const binding = bindingOf(shortcut)
   const commands = shortcut.commands
   return [
     h.tr

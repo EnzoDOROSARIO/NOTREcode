@@ -10,6 +10,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { PageUrl } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
 import { ChromeParts } from './chrome-parts.ts'
+import { editable, sequenceIdle, sequenceStep } from './key-sequence.ts'
 import { ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
@@ -90,6 +91,30 @@ const keys = (open: { readonly palette: boolean; readonly picker: boolean; reado
       return Stream.empty
     }),
   )
+
+/**
+ * `G` then `N` / `G` then `S` anywhere outside a field: a sequence, folded by `key-sequence.ts` on the events' own
+ * timestamps, then answered as the key it is -- `PressedShortcut` runs whatever `WebCommands.keys` binds `G N` to. Only
+ * the second key is the page's, so the first `G` stays a key the focused field or list may still want.
+ */
+const sequences: Stream.Stream<ShellMessage> = Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
+  Stream.mapAccum(
+    () => sequenceIdle,
+    (state, event) => {
+      const next = sequenceStep({
+        state,
+        key: event.key,
+        at: event.timeStamp,
+        plain: !event.metaKey && !event.ctrlKey && !event.altKey && !editable(event.target),
+      })
+      if (next.keys === undefined) return [next.state, []] as const
+      // The key that completes a sequence is the page's: no caret, no list cursor, no browser shortcut.
+      event.preventDefault()
+      return [next.state, [next.keys]] as const
+    },
+  ),
+  Stream.map(keys => ShellMessage.PressedShortcut({ keys, from: '' })),
+)
 
 /** An internal link the person followed: same origin, a plain click, no new tab or download. */
 const internalLink = (event: MouseEvent): URL | undefined => {
@@ -175,6 +200,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('url', urlChanges),
       Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
       Subscription.make('keys', keys(overlays)),
+      Subscription.make('key-sequences', sequences),
       // Plugin UI registers once connected, after a reconnect and with every generation (a plugin turned on or off).
       Subscription.make('plugin-ui', connected, on =>
         on
