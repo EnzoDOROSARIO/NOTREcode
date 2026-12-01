@@ -42,7 +42,16 @@ const onSharedRuntime = <A, E>(use: (services: CliServices) => Effect.Effect<A, 
 export interface CoreRuntimeOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  /**
+   * Keep the entry that serves `secrets.lookup`, narrowed or not. A `--server` call resolves the token a pairing stored
+   * in this profile, and that token lives in a backend store: without the entry the profile answers
+   * `secret:SERVER_<NAME> is not set` while the same command without `--server` works (QA remote 2026-12-01).
+   */
+  readonly secrets?: boolean
 }
+
+/** The built-in entries a boot that resolves a `secret:` reference cannot do without, named once. */
+const keptForSecrets: ReadonlyArray<string> = ['secret-stores']
 
 /**
  * A one-shot command loads plugin files once (never watches), so an installation or project plugin that replaces or
@@ -157,9 +166,12 @@ export const withCoreRuntime = <A, E>(
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const only = yield* ProfileBuiltins
     const pluginLoad = options.pluginLoad ?? 'off'
+    const keep = options.secrets === true ? keptForSecrets : []
     const coreOptions = {
       project,
-      builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityPlaceholders].filter(entry => only === undefined || only.includes(entry.id)),
+      builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityPlaceholders].filter(
+        entry => only === undefined || only.includes(entry.id) || keep.includes(entry.id),
+      ),
       pluginLoad,
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     }
@@ -167,9 +179,9 @@ export const withCoreRuntime = <A, E>(
     const layerOf = (narrowed: ReadonlyArray<string> | undefined): Effect.Effect<ProfileLayer> =>
       Effect.succeed(narrowed === undefined ? local(coreOptions) : local({ ...coreOptions, onlyBuiltins: narrowed, recoverRuns: false }))
     // Only a one-shot boot that loads no plugin file may narrow: a plugin file can extend any operation.
-    const derived = pluginLoad === 'off' ? yield* commandOnlyBuiltins : Option.none()
-    if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use)
-    return yield* bootNarrowed({ only: derived.value, narrowed: layerOf(derived.value), full: layerOf(undefined), project, use })
+    const widened = Option.map(pluginLoad === 'off' ? yield* commandOnlyBuiltins : Option.none(), narrowed => [...new Set([...narrowed, ...keep])])
+    if (Option.isNone(widened)) return yield* boot(yield* layerOf(undefined), project, use)
+    return yield* bootNarrowed({ only: widened.value, narrowed: layerOf(widened.value), full: layerOf(undefined), project, use })
   })
 
 export interface CliRuntimeOptions {

@@ -192,7 +192,8 @@ const onServer = <A>(
             Effect.promise(() => import('../remote.ts')),
             remote => Effect.flatMap(remote.serverTarget({ url: target.url, server: target.server }), use),
           ),
-        { pluginLoad: 'off' },
+        // The server target resolves a `secret:` reference, which only this profile's store can answer.
+        { pluginLoad: 'off', secrets: true },
       ),
   )
   return Effect.flatMap(

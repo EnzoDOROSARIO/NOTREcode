@@ -61,6 +61,7 @@ export const withCaller = <A, E = never>(
               streamEncoded: (operationId, input) => ServerCalls.streamEncoded(server, operationId, input),
             }),
           ),
-        { pluginLoad: 'off' },
+        // The paired token is a `secret:` reference: this profile resolves it, so it needs the store behind it.
+        { pluginLoad: 'off', secrets: true },
       )
     : withCliRuntime(({ kernel }) => use(callerOf(kernel)), profile)
