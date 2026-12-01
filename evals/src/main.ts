@@ -1,6 +1,6 @@
 /**
  * `pnpm run eval -- [--dry] [--model provider/name] [--modes tools,codemode] [--tasks a,b] [--key-env NAME]
- * [--base-url URL] [--price in,out[,cached]] [--max-steps N] [--timeout-ms N] [--out DIR]`
+ * [--base-url URL] [--price in,out[,cached]] [--repeat N] [--max-steps N] [--timeout-ms N] [--out DIR]`
  *
  * Never part of `pnpm test`: a real run spends tokens. See evals/README.md.
  */
@@ -20,6 +20,7 @@ const Flags = Schema.Struct({
   keyEnv: Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/u)),
   baseUrl: Schema.optionalKey(Schema.String),
   price: Schema.optionalKey(Schema.Struct({ input: Schema.Finite, output: Schema.Finite, cachedInput: Schema.Finite })),
+  repeat: Schema.Finite,
   maxSteps: Schema.Int.check(Schema.isGreaterThan(0)),
   timeoutMs: Schema.Int.check(Schema.isGreaterThan(0)),
   outDir: Schema.String,
@@ -57,6 +58,7 @@ const parse = (args: ReadonlyArray<string>) => {
         .slice(0, Math.max(0, model.indexOf('/')))
         .toUpperCase()
         .replaceAll('-', '_')}_API_KEY`,
+    repeat: Number(values.get('repeat') ?? 1),
     maxSteps: Number(values.get('max-steps') ?? 30),
     timeoutMs: Number(values.get('timeout-ms') ?? 300_000),
     outDir: values.get('out') ?? 'evals/results',
@@ -74,10 +76,15 @@ const parse = (args: ReadonlyArray<string>) => {
 
 class MissingKey extends Schema.TaggedError<MissingKey>()('MissingKey', { message: Schema.String }) {}
 
+/** `--repeat` is a small whole number; a Schema bound would report the number, not the flag to fix. */
+class BadRepeat extends Schema.TaggedError<BadRepeat>()('BadRepeat', { message: Schema.String }) {}
+
 const main = Effect.gen(function* () {
   const flags = yield* Schema.decodeUnknownEffect(Flags)(parse(yield* (yield* Stdio.Stdio).args))
   const modes: ReadonlyArray<EvalMode> = flags.modes
   const options: EvalOptions = { ...flags, modes }
+  if (!Number.isInteger(flags.repeat) || flags.repeat < 1 || flags.repeat > 20)
+    return yield* new BadRepeat({ message: '--repeat takes a whole number from 1 to 20.' })
   // Without the key every model call fails as missing-account; stop before spending a run on that.
   if (!options.dry && Option.isNone(yield* Effect.option(Config.Redacted(options.keyEnv))))
     return yield* new MissingKey({

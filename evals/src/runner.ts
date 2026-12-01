@@ -45,6 +45,8 @@ export interface EvalOptions {
   readonly baseUrl?: string
   /** Price per million tokens, for cost when the provider's catalog has none. */
   readonly price?: { readonly input: number; readonly output: number; readonly cachedInput: number }
+  /** Attempts per task and mode, for the model's own variance. Default 1. */
+  readonly repeat?: number
   readonly maxSteps: number
   readonly timeoutMs: number
 }
@@ -53,6 +55,8 @@ const EvalResult = Schema.Struct({
   task: Schema.String,
   category: Schema.String,
   mode: Schema.Literals(evalModes),
+  /** Which attempt this is for the task and mode, 1-based (`--repeat`). */
+  attempt: Schema.Int,
   model: Schema.String,
   success: Schema.Boolean,
   detail: Schema.String,
@@ -214,7 +218,7 @@ export const priceWarnings = (options: EvalOptions): ReadonlyArray<string> => {
 }
 
 /** Runs one task in one mode on a fresh installation home and workspace. */
-const runOne = (task: EvalTask, mode: EvalMode, options: EvalOptions) =>
+const runOne = (task: EvalTask, mode: EvalMode, attempt: number, options: EvalOptions) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -278,6 +282,7 @@ const runOne = (task: EvalTask, mode: EvalMode, options: EvalOptions) =>
         task: task.id,
         category: task.category,
         mode,
+        attempt,
         model,
         success: state === 'completed' && check.ok,
         detail: state === 'completed' ? check.detail : `${state}; ${check.detail}`,
@@ -294,22 +299,29 @@ const runOne = (task: EvalTask, mode: EvalMode, options: EvalOptions) =>
       }
       return result
     }),
-  ).pipe(Effect.withSpan('eval task run', { attributes: { task: task.id, mode } }))
+  ).pipe(Effect.withSpan('eval task run', { attributes: { task: task.id, mode, attempt } }))
 
 const average = (values: ReadonlyArray<number>) => (values.length === 0 ? 0 : values.reduce((total, value) => total + value, 0) / values.length)
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 const round = (value: number) => Math.round(value).toLocaleString('en-US')
+/** One cell: the mean, or `mean (min–max)` when a task ran more than once (a spread of one is noise). */
+const cell = (values: ReadonlyArray<number>, repeated: boolean) =>
+  repeated ? `${round(average(values))} (${round(Math.min(...values))}–${round(Math.max(...values))})` : round(average(values))
 
 /** The markdown summary: totals per mode, then every task side by side. */
 const summarize = (report: EvalReport) => {
   const modes = evalModes.filter(mode => report.results.some(result => result.mode === mode))
   const perMode = modes.map(mode => {
     const results = report.results.filter(result => result.mode === mode)
-    return `| ${mode} | ${results.filter(result => result.success).length}/${results.length} | ${round(average(results.map(result => result.inputTokens)))} | ${round(average(results.map(result => result.outputTokens)))} | ${dollars(results.reduce((total, result) => total + result.costMicros, 0))} | ${round(average(results.map(result => result.wallMs)))} | ${average(results.map(result => result.modelCalls)).toFixed(1)} | ${average(results.map(result => result.modelToolCalls)).toFixed(1)} | ${average(results.map(result => result.operationCalls)).toFixed(1)} |`
+    const repeated = new Set(results.map(result => result.task)).size < results.length
+    const spread = (pick: (result: EvalResult) => number) => cell(results.map(pick), repeated)
+    const mean = (pick: (result: EvalResult) => number) => average(results.map(pick)).toFixed(1)
+    const cost = dollars(results.reduce((total, result) => total + result.costMicros, 0))
+    return `| ${mode} | ${results.filter(result => result.success).length}/${results.length} | ${spread(result => result.inputTokens)} | ${spread(result => result.outputTokens)} | ${cost} | ${spread(result => result.wallMs)} | ${mean(result => result.modelCalls)} | ${mean(result => result.modelToolCalls)} | ${mean(result => result.operationCalls)} |`
   })
   const perTask = report.results.map(
     result =>
-      `| ${result.task} | ${result.mode} | ${result.success ? 'pass' : 'FAIL'} | ${round(result.inputTokens)} | ${round(result.outputTokens)} | ${dollars(result.costMicros)} | ${round(result.wallMs)} | ${result.modelCalls} | ${result.modelToolCalls} | ${result.operationCalls} | ${result.detail.replaceAll('|', '/')} |`,
+      `| ${result.task} | ${result.mode} | ${result.attempt} | ${result.success ? 'pass' : 'FAIL'} | ${round(result.inputTokens)} | ${round(result.outputTokens)} | ${dollars(result.costMicros)} | ${round(result.wallMs)} | ${result.modelCalls} | ${result.modelToolCalls} | ${result.operationCalls} | ${result.detail.replaceAll('|', '/')} |`,
   )
   return [
     `# Eval: ${report.model}${report.dry ? ' (dry run)' : ''}`,
@@ -321,8 +333,8 @@ const summarize = (report: EvalReport) => {
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...perMode,
     '',
-    '| task | mode | result | input tokens | output tokens | cost | wall ms | model calls | tool calls | operations | detail |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| task | mode | attempt | result | input tokens | output tokens | cost | wall ms | model calls | tool calls | operations | detail |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...perTask,
     '',
   ].join('\n')
@@ -331,8 +343,8 @@ const summarize = (report: EvalReport) => {
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(EvalReport))
 
 /**
- * Runs every selected task in every mode, sequentially (one model account, comparable wall times), then writes
- * `<outDir>/<stamp>-<model>.json` and the markdown summary next to it.
+ * Runs every selected task, in every mode, `repeat` times each, sequentially (one model account, comparable wall
+ * times), then writes `<outDir>/<stamp>-<model>.json` and the markdown summary next to it.
  */
 export const runEval = (options: EvalOptions) =>
   Effect.gen(function* () {
@@ -343,9 +355,10 @@ export const runEval = (options: EvalOptions) =>
     if (unknown.length > 0) return yield* new UnknownTask({ tasks: unknown, hint: `Pick from ${allTasks.map(task => task.id).join(', ')} (--tasks a,b).` })
     const now = yield* DateTime.now
     const startedAt = DateTime.formatIso(now)
-    const pairs = selected.flatMap(task => options.modes.map(mode => ({ task, mode })))
+    const attempts = Array.from({ length: options.repeat ?? 1 }, (_each, index) => index + 1)
+    const runs = selected.flatMap(task => options.modes.flatMap(mode => attempts.map(attempt => ({ task, mode, attempt }))))
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- runs share one model account; sequential runs keep wall times comparable
-    const results = yield* Effect.forEach(pairs, pair => runOne(pair.task, pair.mode, options))
+    const results = yield* Effect.forEach(runs, run => runOne(run.task, run.mode, run.attempt, options))
     const report: EvalReport = { startedAt, model: options.dry ? dryModel : options.model, dry: options.dry, warnings: priceWarnings(options), results }
     const stamp = startedAt.replaceAll(/[:.]/gu, '-')
     const name = `${stamp}-${report.model.replaceAll(/[^A-Za-z0-9.-]+/gu, '_')}${options.dry ? '-dry' : ''}`
