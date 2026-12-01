@@ -16,4 +16,28 @@ describe('sdk:gen $ref', () => {
     }
     assert.include(generateOperations({ tools: [tool] }), 'readonly output: { readonly slash: string; readonly tilde: number; readonly spaced: boolean }')
   })
+
+  it('keeps malformed, external, inherited and recursive refs unknown', () => {
+    const tool = {
+      operation: 'refs.tree',
+      kind: 'query' as const,
+      inputSchema: { type: 'object', properties: {}, required: [] },
+      outputSchema: {
+        $defs: { Tree: { type: 'object', properties: { child: { $ref: '#/$defs/Tree' } }, required: [] } },
+        type: 'object',
+        properties: {
+          bad: { $ref: '#/$defs/a~2b' },
+          pct: { $ref: '#/$defs/%E0%A4%A' },
+          ext: { $ref: 'other.json#/$defs/Foo~1Bar' },
+          proto: { $ref: '#/$defs/constructor' },
+          tree: { $ref: '#/$defs/Tree' },
+        },
+        required: ['bad', 'pct', 'ext', 'proto', 'tree'],
+      },
+    }
+    const source = generateOperations({ tools: [tool] })
+    for (const unknown of ['readonly bad: unknown', 'readonly pct: unknown', 'readonly ext: unknown', 'readonly proto: unknown'])
+      assert.include(source, unknown)
+    assert.include(source, 'readonly child?: unknown')
+  })
 })
