@@ -259,7 +259,9 @@ const makePresence = (options: {
           ageMillis: Math.max(0, now - run.updatedAt),
           stale: false,
         }))
-      const leased = new Set(leases.map(lease => lease.participant))
+      const subscribedIds = new Set(subscribed.map(ref => ref.id))
+      // Only a fresh lease outranks a subscription: a stale one is a view that stopped heartbeating, not a view that left.
+      const leased = new Set(leases.filter(lease => !lease.stale).map(lease => lease.participant))
       // A subscriber that also heartbeats is listed once, by its lease (which knows how and since when).
       const fromSubscriptions = [...new Map(subscribed.filter(ref => !leased.has(ref.id)).map(ref => [ref.id, ref])).values()].map((ref): Watcher => ({
         participant: ref.id,
@@ -274,7 +276,9 @@ const makePresence = (options: {
         ageMillis: 0,
         stale: false,
       }))
-      const all = yield* withNames([...leases, ...fromSubscriptions, ...fromRuns])
+      // A stale lease whose holder still has the view open is shown once, as that subscription.
+      const shownLeases = leases.filter(lease => !lease.stale || !subscribedIds.has(lease.participant))
+      const all = yield* withNames([...shownLeases, ...fromSubscriptions, ...fromRuns])
       return {
         thread,
         state: all.some(watcher => !watcher.stale && peopleKinds.has(watcher.kind)) ? 'attended' : 'unattended',
