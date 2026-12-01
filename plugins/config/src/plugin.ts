@@ -53,6 +53,15 @@ const listFrom = (handle: KernelHandleShape, operation: 'plugins.list' | 'packs.
 
 const installedFrom = (handle: KernelHandleShape) => listFrom(handle, 'plugins.list', 'the export carries no installed plugin list')
 
+const grantsFrom = (handle: KernelHandleShape) =>
+  Effect.gen(function* () {
+    const kernel = yield* handle.current
+    const operations = yield* kernel.operations
+    if (!operations.some(each => each.id === 'plugins.permissions')) return null
+    const listed = yield* kernel.invokeEncoded('plugins.permissions', {})
+    return yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, granted: Schema.Array(Schema.String) })))(listed)
+  }).pipe(Effect.catchCause(() => Effect.succeed(null)))
+
 /**
  * Settings as operations (`config.*`) over a `ConfigStore`. Reads what the runtime reads at boot, through the same
  * rules, so `config.get` names where every effective value came from.
@@ -112,6 +121,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
                 Effect.orElseSucceed(() => false),
               ),
             installedPlugins: installedFrom(handle),
+            installedGrants: grantsFrom(handle),
             ...(Option.isSome(applyLive) ? { applyLive: applyLive.value } : {}),
           })
           const profiles = makeProfileService({

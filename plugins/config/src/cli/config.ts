@@ -490,7 +490,7 @@ const importDocument = (options: {
     const preview = yield* caller.invoke(configImport, base)
     if (!options.apply) return yield* render(preview, describeImport(preview))
     const pending = preview.changes.filter(change => change.action !== 'unchanged').length
-    if (pending === 0) return yield* render(preview, describeImport(preview))
+    if (pending === 0) return yield* render(preview, describeImport({ ...preview, hint: 'Nothing was written: no applicable changes.' }))
     if (!options.yes) {
       const out = yield* Output
       yield* describeImport(preview, { hint: false }).pipe(Effect.provideService(Output, { ...out, line: line => out.status(line) }))

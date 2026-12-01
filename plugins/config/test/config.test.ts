@@ -43,6 +43,7 @@ interface Fixture {
   readonly trusted?: boolean
   readonly env?: Readonly<Record<string, string>>
   readonly secrets?: ReadonlyArray<string>
+  readonly grants?: ReadonlyArray<{ readonly id: string; readonly granted: ReadonlyArray<string> }>
   readonly installed?: Schema.Json
   /** A registry with a fixture built-in, when the test needs a setting the real one does not carry. */
   readonly registry?: ReturnType<typeof SettingsCatalog.make>
@@ -69,6 +70,7 @@ const setup = (fixture: Fixture = {}) =>
       env: name => fixture.env?.[name],
       secretExists: alias => Effect.succeed((fixture.secrets ?? []).includes(alias)),
       installedPlugins: Effect.succeed(fixture.installed ?? null),
+      installedGrants: Effect.succeed(fixture.grants ?? null),
     })
     const readJson = (file: string) => Effect.flatMap(fs.readFileString(file), text => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text))
     return {
@@ -313,6 +315,50 @@ describe('diff and search', () => {
 })
 
 describe('export and import', () => {
+  live('installed plugin settings are portable and equal defaults do not appear in the diff', () =>
+    Effect.gen(function* () {
+      const source = yield* setup({
+        installation: {
+          plugins: {
+            builtin: { tracing: { enabled: false } },
+            installed: { 'acme-tools': { config: { greeting: 'hello', token: 'secret:TEST_ALIAS', password: 'fake-credential' } } },
+          },
+        },
+        grants: [{ id: 'acme-tools', granted: ['fs.read'] }],
+        project: { plugins: { installed: { 'acme-tools': { config: { greeting: 'untrusted' } } } } },
+        trusted: false,
+        installed: [{ id: 'acme-tools', kind: 'installed', status: 'enabled' }],
+      })
+      const exported = yield* source.service.export({})
+      const rows = exported.document.plugins?.installed
+      assert.isTrue(Array.isArray(rows))
+      if (!Array.isArray(rows)) return assert.fail('installed rows missing')
+      assert.deepInclude(rows[0], {
+        config: { greeting: 'hello', token: 'secret:TEST_ALIAS', password: 'secret:REDACTED_PASSWORD' },
+        grant: ['fs.read'],
+      })
+      assert.notInclude(JSON.stringify(exported.document), 'fake-credential')
+      assert.isDefined(exported.share)
+      assert.include(exported.document.secrets, 'TEST_ALIAS')
+      assert.strictEqual((yield* source.service.diff({})).count, 0)
+      const inactive = yield* setup({ project: { plugins: { builtin: { tracing: { enabled: true } } } }, trusted: false })
+      assert.strictEqual((yield* inactive.service.diff({})).count, 1)
+      const trusted = yield* setup({
+        installation: { plugins: { installed: { 'acme-tools': { config: { greeting: 'installation' } } } } },
+        project: { plugins: { installed: { 'acme-tools': { config: { greeting: 'project' } } } } },
+        installed: [{ id: 'acme-tools', kind: 'installed' }],
+      })
+      const projectRows = (yield* trusted.service.export({})).document.plugins?.installed
+      assert.isTrue(Array.isArray(projectRows))
+      if (!Array.isArray(projectRows)) return assert.fail('installed rows missing')
+      assert.deepInclude(projectRows[0], { config: { greeting: 'project' } })
+      const installationRows = (yield* trusted.service.export({ scopes: ['installation'] })).document.plugins?.installed
+      assert.isTrue(Array.isArray(installationRows))
+      if (!Array.isArray(installationRows)) return assert.fail('installed rows missing')
+      assert.deepInclude(installationRows[0], { config: { greeting: 'installation' } })
+    }),
+  )
+
   live('a default export names only what differs and non-built-in plugins; full: true lists everything', () =>
     Effect.gen(function* () {
       const installed = [
@@ -418,7 +464,7 @@ describe('export and import', () => {
         {
           id: 'acme',
           keys: ['acme.colour'],
-          hint: 'acme is not installed here: install it (`mao plugins install acme`), then import again; its settings are skipped until then.',
+          hint: 'acme is not installed here: install it (`mao plugins install <its directory, a git URL or npm:package>`), then import again; its settings are skipped until then.',
         },
       ])
       assert.deepStrictEqual(

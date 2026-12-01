@@ -36,6 +36,7 @@ export interface ConfigServiceOptions {
   readonly secretExists: (alias: string) => Effect.Effect<boolean>
   /** The plugin manager's installed list (`plugins.list`), when one serves it. */
   readonly installedPlugins: Effect.Effect<Schema.Json | null>
+  readonly installedGrants?: Effect.Effect<ReadonlyArray<{ readonly id: string; readonly granted: ReadonlyArray<string> }> | null>
   /**
    * Applies what was just written to the running runtime (`LiveConfig.apply`). Without it (a store outside a runtime)
    * writes are only saved.
@@ -124,6 +125,18 @@ const rowsOf = (installed: Schema.Json | null): ReadonlyArray<Schema.Json> =>
 
 const pluginIdsOf = (installed: Schema.Json | null): ReadonlyArray<string> =>
   rowsOf(installed).flatMap(row => (isObject(row) && typeof row['id'] === 'string' ? [row['id']] : []))
+
+const sourcesOf = (installed: Schema.Json | null): ReadonlyMap<string, string> =>
+  new Map(
+    rowsOf(installed).flatMap(row =>
+      isObject(row) && typeof row['id'] === 'string' && typeof row['source'] === 'string' ? [[row['id'], row['source']] as const] : [],
+    ),
+  )
+
+const notInstalledHint = (id: string, source: string | undefined): string =>
+  source === undefined
+    ? `${id} is not installed here: install it (\`mao plugins install <its directory, a git URL or npm:package>\`), then import again; its settings are skipped until then.`
+    : `${id} is not installed here: install it from the document's own source (\`mao plugins install ${source}\`), then import again; its settings are skipped until then.`
 
 /** The list without `kind: 'builtin'` rows: the built-ins ship with every installation, so a share names only what to install. */
 const nonBuiltinRows = (installed: Schema.Json | null): Schema.Json | null => {
@@ -333,7 +346,10 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         .filter(definition => wanted === null || wanted.has(definition.info.plugin))
         .map(definition => resolveSetting(definition, layers))
         .filter(setting => setting.modified)
-      const plugins = [...new Set(modified.map(setting => setting.plugin))]
+      const meaningful = modified.filter(
+        setting => !setting.hasDefault || !ConfigDocument.sameJson(setting.value, setting.default) || setting.layers.some(layer => !layer.active),
+      )
+      const plugins = [...new Set(meaningful.map(setting => setting.plugin))]
       const now = yield* Clock.currentTimeMillis
       const today = new Date(now).toISOString().slice(0, 10)
       const stale = modified.flatMap(setting => {
@@ -352,7 +368,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       return {
         groups: plugins.map(plugin => ({
           plugin,
-          settings: modified
+          settings: meaningful
             .filter(setting => setting.plugin === plugin)
             .map(setting =>
               withDeprecation(
@@ -369,7 +385,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
               ),
             ),
         })),
-        count: modified.length,
+        count: meaningful.length,
         stale,
       }
     })
@@ -424,6 +440,25 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
             value: SecretReferences.redact(layer.value, `${layer.source}:${definition.info.key}`, redacted),
           })),
       )
+      const listed = input.includePlugins === false ? null : yield* options.installedPlugins
+      const grants = input.includePlugins === false ? null : yield* options.installedGrants ?? Effect.succeed(null)
+      const selectedRows = full ? listed : nonBuiltinRows(listed)
+      const installed =
+        selectedRows === null
+          ? null
+          : rowsOf(selectedRows).map(row => {
+              if (!isObject(row) || row['kind'] !== 'installed' || typeof row['id'] !== 'string') return row
+              const id = row['id']
+              const path = ['plugins', 'installed', id, 'config']
+              const installation = scopes.has('installation') ? ConfigDocument.getAt(layers.installation.document, path) : undefined
+              const project = scopes.has('project') && layers.project?.active ? ConfigDocument.getAt(layers.project.document, path) : undefined
+              const config = project ?? installation
+              const grant = grants?.find(entry => entry.id === id)?.granted
+              const entries: Array<[string, Schema.Json]> = Object.entries(row).filter(([key]) => key !== 'config' && key !== 'grant')
+              if (config !== undefined) entries.push(['config', SecretReferences.redact(config, `installed:${id}.config`, redacted)])
+              if (grant !== undefined) entries.push(['grant', [...grant]])
+              return Object.fromEntries(entries)
+            })
       const plugins: ExportedPlugins | null =
         input.includePlugins === false
           ? null
@@ -438,7 +473,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
                 const directories = effectiveValue(layers, 'plugins.directories')
                 return Array.isArray(directories) ? directories.filter(item => typeof item === 'string') : []
               })(),
-              installed: full ? yield* options.installedPlugins : nonBuiltinRows(yield* options.installedPlugins),
+              installed,
             }
       const document: ConfigExport = {
         format: 'maocode.config',
@@ -447,7 +482,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         selection: { plugins: input.plugins ?? null, keys: input.keys ?? null },
         settings,
         plugins,
-        secrets: SecretReferences.aliases(settings.map(setting => setting.value)),
+        secrets: SecretReferences.aliases([...settings.map(setting => setting.value), ...(installed ?? [])]),
       }
       const share = yield* ConfigShare.encode(document)
       const limit = effectiveValue(layers, 'config.shareMaxBytes')
@@ -491,10 +526,11 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       const unknownKeys = entries.filter(entry => !registry.byKey.has(entry.key))
       const remoteInstalled = pluginIdsOf(document.plugins?.installed ?? null).filter(id => wanted === null || wanted.has(id))
       const unknownIds = [...new Set([...unknownKeys.map(entry => pluginOfKey(entry.key)), ...remoteInstalled.filter(id => !localIds.has(id))])]
+      const documentSources = sourcesOf(document.plugins?.installed ?? null)
       const unknownPlugins = unknownIds.map(id => ({
         id,
         keys: unknownKeys.filter(entry => pluginOfKey(entry.key) === id).map(entry => entry.key),
-        hint: `${id} is not installed here: install it (\`mao plugins install ${id}\`), then import again; its settings are skipped until then.`,
+        hint: notInstalledHint(id, documentSources.get(id)),
       }))
 
       // Documents per target scope, read once; every change applies to them in memory before anything is validated.
