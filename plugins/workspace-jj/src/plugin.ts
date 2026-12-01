@@ -6,6 +6,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { workspaceOperations } from './contracts.ts'
 import { makeGit } from './git.ts'
+import { gitGuardContributions } from './git-guard.ts'
 import { makeJj } from './jj.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { workspaceLeftovers } from './leftovers.ts'
@@ -123,6 +124,8 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         }),
         // A command an agent runs itself gets the environment that makes jj stamp its own commit trailer.
         ...shellTrailerContributions({ store, jj, fs, path, directory: trailerConfigs }),
+        // A destructive git command in a colocated checkout is refused before it runs: jj could not undo it.
+        ...gitGuardContributions({ fs, path }),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...workspaceLeftovers,
         ...jjWorkspaceLeftovers({ jj, fs, path }),

@@ -74,6 +74,45 @@ with a jj workspace.
 - The files live in one temporary directory per plugin generation, outside every workspace so no commit snapshots them,
   and are removed with the generation.
 
+## Destructive git in a colocated checkout
+
+A colocated checkout (`jj git init --colocate`) keeps `.git` beside `.jj`, both writing one working copy. Git writes it
+behind jj's back, so what jj recorded as the parent of the working copy is no longer what is on disk, and `jj undo` —
+which walks jj's own operation log — cannot bring the content back. This plugin therefore contributes an `admit` guard
+on `shell.run` (`src/git-guard.ts`): a command that changes files or the index in such a checkout is refused before
+anything spawns, and the refusal names the jj command that is reversible.
+
+| Verb            | Refused when                                                                    |
+| --------------- | ------------------------------------------------------------------------------- |
+| `git reset`     | without `--soft` (which moves the branch only)                                  |
+| `git checkout`  | any `--`, `.`, `-f`, `--force` or `-p` argument (`-b` creates a branch instead) |
+| `git restore`   | always                                                                          |
+| `git clean`     | a `-f…` cluster or `--force` (`-n` only lists)                                  |
+| `git stash`     | unless the next token is `list` or `show`                                       |
+| `git switch`    | `-f`, `--force` or `--discard-changes`                                          |
+| `git rm`        | always                                                                          |
+| `git read-tree` | `-u` or `--reset`                                                               |
+
+The refusal is one line naming the segment and the way out — `jj restore <paths>` or `jj abandon` to drop changes,
+`jj new <rev>` to move, `jj undo` to step back, each reversible with `jj op log` — and it is not configurable: a setting
+that lets an agent lose work jj cannot recover has no safe default. A read-only or reversible git command
+(`git status`, `git log -p`, `git reset --soft`, `git stash list`, `git checkout -b`) runs as before, and so does every
+command in a plain git repository or a secondary jj workspace, which has no `.git` beside its `.jj` and where git fails
+on its own.
+
+The reading is textual and deliberately small — no shell parser and no dependency. The command line is split on `&&`,
+`||`, `;`, `|` and newlines, each segment on whitespace, with the leading `NAME=value` tokens and the
+`sudo`/`command`/`exec`/`env` wrappers dropped, then git's global options (`-C <arg>`, `-c <arg>`, `--git-dir=…`, …
+`--no-pager`, `-P`, `--literal-pathspecs`) skipped before the subcommand. So the limits are:
+
+- A segment that reaches another directory through `cd other && git reset --hard`, or names one with `git -C other`,
+  is judged by where the segment itself runs: the guard resolves the call's directory (`workspace.root` joined with
+  `input.cwd`) and never follows a `cd` earlier in the line.
+- Quoting is not parsed: `echo "git reset --hard"` is not guarded because its program is `echo`, and
+  `bash -c "git reset --hard"` is not guarded either.
+- A guard that cannot read the directory or the workspace root denies instead of allowing, with the reason that
+  nothing ran and the same jj equivalents.
+
 ## Multi-repo projects
 
 `workspaces.project` resolves a project into the repositories a thread workspace branches. Resolution is explicit and
@@ -332,6 +371,13 @@ program.pipe(
   `config.resolve`): a `jj commit` run in a thread workspace's shell carries the `Maocode-Thread` trailer and the user's
   own `JJ_CONFIG` settings stay loaded beside the plugin's file; `MAOCODE_NO_TRAILERS=1` and `team.commitTrailers` off for
   the thread each leave it untagged; a git workspace's shell environment is untouched.
+- `test/git-guard.test.ts` (in-process, pure): which command-line segments count as destructive, through environment
+  assignments, git's global options, `sudo`/`env` wrappers and command chains, and which spellings are left alone
+  (`git status`, `git reset --soft`, `git stash list`, `git checkout -b`, `echo "git reset --hard"`, `legit`, `gitk`).
+- `test/git-guard.system.test.ts` (real `jj` and real git, `shell.run` through a kernel whose installation root is the
+  checkout): `git checkout -- a.txt` in a colocated checkout is refused as `OperationDenied` with the jj alternative and
+  the file keeps its working-copy content, `git status --short` still runs, and the same checkout in a plain git
+  repository runs and restores the file.
 - `test/workspaces.system.test.ts` (real `jj` in a temporary repository, `JJ_USER`/`JJ_EMAIL` set for the children):
   create beside the project, snapshot, status, `workspace.root`; a clean integrate that advances `main` and then
   reports "up to date"; a conflicting rebase that reports conflicts, leaves `main` alone, blocks unforced removal and
