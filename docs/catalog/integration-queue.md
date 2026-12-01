@@ -9,6 +9,7 @@ An opt-in queue that lands thread workspaces one at a time per target: each entr
 1. **Land two threads without a race**: enqueue both; the second rebases onto the first's landing and its checks see the first's files.
 2. **Catch a break before the base moves**: a failing declared check refuses the landing and leaves the base untouched, with the receipt id in the recovery message.
 3. **A conflict is not a dead end**: a conflicted rebase parks the entry and the thread gets the resolve, snapshot, re-enqueue steps; the other entries keep landing.
+4. **Wake the thread to fix it**: a parked entry also publishes `integration.parked` on `events.watch` (source `plugin:integration-queue`), so one trigger — `source: { type: 'event', config: { sources: ['plugin:integration-queue'], types: ['integration.parked'] } }`, `where: [{ path: 'data.data.status', in: ['refused', 'conflicted'] }]`, a `Wake` action on `{{event.data.data.threadId}}` — posts the entry id, the status and the first line of the note into the thread and runs its agent to fix it, snapshot and enqueue again. `maxAttempts` and the trigger's 30-per-hour rate limit bound the loop, and the recipe is not created for you: a wake spends model tokens. See the recipe in the plugin README.
 
 ## Key settings
 

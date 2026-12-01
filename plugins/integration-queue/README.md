@@ -76,11 +76,42 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 5. **Parking is a recovery, not a dead end.** A conflict, a failing required check or a moved base settles the entry and
    posts, as the service in the thread, what to do next: resolve and re-enqueue for a conflict, `mao checks get <id>` for
    a failing check, enqueue again otherwise. The person behind the requester also gets an inbox notification
-   (`source: { kind: 'integration', id }`). Notification is best effort: a missing threads or inbox plugin, or a local
-   failure, is logged and never fails the run.
+   (`source: { kind: 'integration', id }`). It also publishes `integration.parked` on `events.watch` (source
+   `plugin:integration-queue`), whatever `notify` says, so one trigger can wake the thread's agent to fix the entry and
+   enqueue again (the recipe below). Notification is best effort: a missing threads, inbox or `events.publish` plugin, or
+   a local failure, is logged and never fails the run.
 6. **Restart recovery.** Setup releases the batch rows a dead process left with no running entry, settles every
    `running` entry whose run already ended (or whose journal is gone) from the run's output, then drains every target
    that still has a queued entry. A `paused` queue does none of it.
+
+## Recipe: fix a parked landing
+
+A parked entry is a thread whose workspace needs an edit: resolve the conflict or break the check, snapshot, enqueue
+again. The event carries the entry id, the thread, the status and one bounded line (the first line of the entry's note),
+so a trigger can hand an agent exactly that and nothing more:
+
+```json
+{
+  "name": "fix a parked landing",
+  "source": { "type": "event", "config": { "sources": ["plugin:integration-queue"], "types": ["integration.parked"] } },
+  "where": [{ "path": "data.data.status", "in": ["refused", "conflicted"] }],
+  "action": {
+    "_tag": "Wake",
+    "threadId": "{{event.data.data.threadId}}",
+    "message": "Your landing {{event.data.data.entryId}} parked ({{event.data.data.status}}): {{event.data.data.firstLine}}. Fix it in this workspace, snapshot with `mao workspaces snapshot {{event.data.data.threadId}}`, then run `mao integrations enqueue {{event.data.data.threadId}}`."
+  }
+}
+```
+
+```sh
+mao triggers create --input '<the JSON above>'
+mao triggers history <id>     # fired, filtered by where, or rateLimited
+```
+
+The recipe is not created for you: a wake spends model tokens, so it is yours to add. A loop is bounded twice:
+`maxAttempts` (default 2) stops the queue re-enqueuing the same entry, and the trigger's rate limit (30 fires per hour
+unless you set `rateLimit`) stops the waking. Leave `firstLine` in the message: it is the one line that answers "what do
+I fix", and the full check output stays in the thread and `mao checks get <id>`.
 
 ## Tests
 
