@@ -70,19 +70,21 @@ const input = Locator.attr('id', 'palette-input')
 
 /** The rows of a palette at rest, as its own view ranks them. */
 const restingRows = () =>
-  paletteRows({
-    query: '',
-    active: '',
-    hits: [],
-    loading: false,
-    error: '',
-    tools: [notesAdd],
-    actionsReady: true,
-    form: null,
-    result: null,
-    running: false,
+  paletteRows(
+    {
+      query: '',
+      active: '',
+      hits: [],
+      loading: false,
+      error: '',
+      tools: [notesAdd],
+      actionsReady: true,
+      form: null,
+      result: null,
+      running: false,
+    },
     context,
-  })
+  )
 
 /** A scene whose `tools.list` answered and whose query field took the focus: what a person sees after ⌘K. */
 const opened = (seed: Partial<PaletteProps> = {}) =>
@@ -104,7 +106,7 @@ describe('the palette lists and runs', () => {
         .resolve(HtmlCommand.Focus, { found: true })
         .resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [notesAdd] }))
         .check(current => {
-          const rows = paletteRows(current.model)
+          const rows = paletteRows(current.model, context)
           assert.isAbove(rows.length, 0)
           assert.isTrue(
             rows.every(row => row.key.startsWith('action:')),

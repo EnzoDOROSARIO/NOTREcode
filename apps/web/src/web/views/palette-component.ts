@@ -230,7 +230,6 @@ const PaletteModel = Schema.Struct({
   form: Schema.NullOr(ToolForm),
   result: Schema.NullOr(ToolResult),
   running: Schema.Boolean,
-  context: PaletteContext,
 })
 type PaletteModel = typeof PaletteModel.Type
 
@@ -242,9 +241,13 @@ const PaletteDef = Html.component({
   events: PaletteEvents,
 })
 
-/** What the palette lists for its model: the same ranking the shell's rows always had (`Palette.rows`). */
-export const paletteRows = (model: PaletteModel): ReadonlyArray<BoundPaletteRow> =>
-  WebCommands.rows(Palette.rows({ query: model.query, hits: model.hits, context: model.context, tools: model.tools, actions: loadedShellActions() ?? [] }))
+/**
+ * What the palette lists for its model and the shell's current context: the same ranking the shell's rows always had
+ * (`Palette.rows`). The context is the live prop, never a copy taken at open: a plugin panel that registers while the
+ * palette is open (the plugins' UI loads after boot) gets its row without the query changing.
+ */
+export const paletteRows = (model: PaletteModel, context: PaletteContext): ReadonlyArray<BoundPaletteRow> =>
+  WebCommands.rows(Palette.rows({ query: model.query, hits: model.hits, context, tools: model.tools, actions: loadedShellActions() ?? [] }))
 
 const activeKey = (model: PaletteModel, rows: ReadonlyArray<BoundPaletteRow>) =>
   rows.some(row => row.key === model.active) ? model.active : (rows[0]?.key ?? '')
@@ -265,7 +268,6 @@ export const PaletteNoDeps = PaletteDef.make({
       form: $.props.tool === '' ? null : toolFormFor($.props.tool),
       result: null,
       running: false,
-      context: $.props.context,
     })
     const reads = [LoadTools.make(), ...(loadedShellActions() === undefined ? [LoadActions.make()] : [])]
     const search = query.trim() === '' ? [] : [SearchThreads.make({ query: query.trim() })]
@@ -315,7 +317,7 @@ export const PaletteNoDeps = PaletteDef.make({
     Focused: $ => $,
   },
   view: (h, model) => {
-    const rows = paletteRows(model)
+    const rows = paletteRows(model, h.props.context)
     const active = activeKey(model, rows)
     const move = (delta: number) => {
       const key = Palette.nextKey(rows, active, delta)
