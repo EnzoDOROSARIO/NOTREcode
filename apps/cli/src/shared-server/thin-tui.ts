@@ -164,9 +164,14 @@ export const runThinTui = (options: ThinTuiOptions & { readonly url: string }): 
 /**
  * The connection the local loop draws on before the boot answers. Its first screen call loads the target, so the loop
  * paints and takes keys while the shared server starts or the kernel boots in this process.
+ *
+ * A boot that failed ends every screen call at once instead of leaving it waiting for a connection that never comes: an
+ * `Effect.never` here made each screen's spinner hang until `runLocalTui`'s race ended the command. A `Connection`'s
+ * error channel is `SdkError`, which no `CliFailure` belongs to, so the failure rides the cause — the loop's own
+ * `catchCause` renders it with its message and hint, and the same `CliFailure` fails the command below.
  */
 const localConnection = (booted: Deferred.Deferred<Connection, CliFailure>): Connection =>
-  lazyConnection({ channel: 'local', load: Deferred.await(booted).pipe(Effect.catchCause(() => Effect.never)) })
+  lazyConnection({ channel: 'local', load: Deferred.await(booted).pipe(Effect.orDie) })
 
 /** `runLocalTui`'s connection, exported as one seam: the boot-failure test drives the connection the loop draws on. */
 export const localLoop = { connection: localConnection }
