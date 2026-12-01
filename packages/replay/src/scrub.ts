@@ -54,6 +54,16 @@ export interface ReplayProjectors {
 }
 
 /**
+ * Two projectors for one operation: a capture would record one payload two ways, so the registry refuses at build time.
+ * A local invariant, thrown where a plugin's projectors are registered rather than travelling the Effect channel.
+ */
+class ReplayProjectorConflict extends Schema.TaggedError<ReplayProjectorConflict>()('ReplayProjectorConflict', {
+  operation: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
  * The registry a capture starts from. Two projectors may not cover one operation (that is an ambiguity at capture
  * time, refused when the registry is built), and an input that is not a JSON object is a gap, never a redacted guess.
  */
@@ -62,7 +72,12 @@ const makeProjectors = (projectors: ReadonlyArray<Projector>): ReplayProjectors 
   for (const projector of projectors)
     for (const operation of projector.operations) {
       const existing = byOperation.get(operation)
-      if (existing !== undefined) throw new Error(`two replay projectors cover ${operation}: one operation records its payloads one way, so name it once`)
+      if (existing !== undefined)
+        throw new ReplayProjectorConflict({
+          operation,
+          message: `two replay projectors cover ${operation}: one operation records its payloads one way`,
+          hint: `Name ${operation} in one projector, and list every field that projector may record.`,
+        })
       byOperation.set(operation, projector)
     }
   return {

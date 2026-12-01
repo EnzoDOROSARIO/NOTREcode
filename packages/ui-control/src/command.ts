@@ -12,10 +12,14 @@ const commandIdPattern = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/u
 /** The state paths `affects` names: `route`, `items.threads`, `composer.length`. */
 const statePathPattern = /^[a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9]+)*$/u
 
-/** A definition that no controller could honor: a missing id, a path typo. It throws where the plugin is declared. */
-export class UiCommandDefinitionError extends Error {
-  override readonly name = 'UiCommandDefinitionError'
-}
+/**
+ * A definition no controller could honor: a missing id, a path typo. It throws where the plugin is declared, carrying the
+ * `hint` that names the fix, so the load failure a plugin author reads says what to write instead of what parsed wrong.
+ */
+export class UiCommandDefinitionError extends Schema.TaggedError<UiCommandDefinitionError>()('UiCommandDefinitionError', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 /**
  * Who may run a command. `any` runs for a person and for an agent; `human` refuses an agent caller, for the action whose
@@ -80,7 +84,7 @@ export interface UiCommand<Input = Schema.Json> extends UiCommandDefinition<Inpu
   readonly allows: (snapshot: UiSnapshot) => boolean
 }
 
-const defined = (message: string, hint: string) => new UiCommandDefinitionError(`${message} ${hint}`)
+const defined = (message: string, hint: string) => new UiCommandDefinitionError({ message, hint })
 
 /**
  * Declare a UI command. It validates the id, every affected path and the authority here, at load, so a plugin with a typo

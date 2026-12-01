@@ -136,12 +136,29 @@ export interface ContributedScreen {
 
 const sectionOf = (row: ScreenRow | undefined) => row?.section ?? ''
 
+/**
+ * A screen read an operation answer whose shape it does not declare, which on a screen boundary means one thing: the
+ * client and the server are on different versions. It says so with the upgrade rather than a Schema dump, and stays
+ * `Error`-shaped so the one TUI row that prints `message` shows the sentence its people read.
+ */
+export class ScreenOutputMismatch extends Schema.TaggedError<ScreenOutputMismatch>()('ScreenOutputMismatch', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** Decoding a screen's operation output once, and moving through its rows' sections. */
 export class ScreenSpecs {
-  /** Decodes an operation's output at the screen boundary into the shape the screen declares. */
+  /**
+   * Decodes an operation's output at the screen boundary into the shape the screen declares. Synchronous, because every
+   * screen spec calls it from its own `rows`; a drifted answer throws a {@link ScreenOutputMismatch}.
+   */
   static readonly decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, output: Schema.Json): S['Type'] => {
     const decoded = Schema.decodeUnknownResult(schema)(output)
-    if (Result.isFailure(decoded)) throw new Error(`the operation output does not match the screen: ${String(decoded.failure)}`)
+    if (Result.isFailure(decoded))
+      throw new ScreenOutputMismatch({
+        message: `the operation output does not match the screen: ${String(decoded.failure)}`,
+        hint: 'upgrade the client and the server to the same version',
+      })
     return decoded.success
   }
 

@@ -71,6 +71,27 @@ const resultText = (format: ((output: Schema.Json) => string) | undefined, outpu
   }
 }
 
+/**
+ * A contributed screen decodes its answer against the shape it shipped with, and a server on another version drifts it.
+ * The host runs that read first, so the mismatch reaches the screen as its error line with the upgrade (`describe`
+ * appends the `hint`) rather than as the Schema dump the reducer's own catch would print.
+ */
+const driftedScreen = (command: Extract<Command, { _tag: 'LoadScreen' }>, output: Schema.Json, also: Schema.Json | undefined): Msg | undefined => {
+  // Core screens ship with the client; only a plugin's screen can read an answer this client never shaped.
+  if (ScreenRegistry.loader(command.id) === undefined) return undefined
+  const spec = ScreenRegistry.of(command.id)
+  if (spec === undefined) return undefined
+  try {
+    // The same read the reducer makes of this answer: a filter's own rows replace the load's while a query narrows it.
+    const { filter } = spec
+    if (filter !== undefined && command.query !== '' && also !== undefined) filter.rows(also)
+    else spec.rows(output, also)
+    return undefined
+  } catch (error) {
+    return { _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(error) }
+  }
+}
+
 /** A missing plugin (not loaded locally, not exposed remotely) hides the feature; anything else is a banner with the hint. */
 const isMissing = (error: unknown) => error instanceof ResolutionError || (error instanceof OperationDenied && error.by === 'transport')
 const failure = (error: unknown, feature: Feature | undefined): Msg =>
@@ -350,18 +371,15 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         if (result._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(result.failure) })
         const output = yield* Schema.decodeUnknownEffect(Schema.Json)(result.success)
         const also = command.also
-        if (also === undefined) return yield* emit({ _tag: 'ScreenLoaded', id: command.id, query: command.query, output })
+        if (also === undefined)
+          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, output })
         // A second read that the first's output rules out (no team, so no feed) is skipped, not failed.
-        if (also.when !== undefined && !also.when(output)) return yield* emit({ _tag: 'ScreenLoaded', id: command.id, query: command.query, output })
+        if (also.when !== undefined && !also.when(output))
+          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, output })
         const second = yield* connection.invokeEncoded(also.operation, also.input).pipe(Effect.result)
         if (second._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(second.failure) })
-        yield* emit({
-          _tag: 'ScreenLoaded',
-          id: command.id,
-          query: command.query,
-          output,
-          extra: yield* Schema.decodeUnknownEffect(Schema.Json)(second.success),
-        })
+        const extra = yield* Schema.decodeUnknownEffect(Schema.Json)(second.success)
+        yield* emit(driftedScreen(command, output, extra) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, output, extra })
       })
     case 'ScreenAction':
       return Effect.gen(function* () {
