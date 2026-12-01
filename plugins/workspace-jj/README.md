@@ -165,6 +165,44 @@ then moves the base to one revision of it — the whole stack when the gate pass
 is rebased back onto the base and reported, so the batch can land it on its own afterwards. The operation is
 deliberately jj-only: a git base has no scratch bookmark to stack on, so the queue lands one entry at a time there.
 
+#### Repairing the two conflicts a stack can prove
+
+A stack meets exactly the conflicts the regen table predicts, and both have one right answer: a generated file is never
+merged by hand, and an append-only ledger only grows. `MAOCODE_STACK_REPAIR_ROOT` opts in — it names one absolute,
+canonical checkout, it must be the repository the stack lands in, and the runtime must report that directory
+`trust.status: trusted`; unset, missing, unreadable or untrusted all leave the stack exactly as it was. Off by default,
+because a repair runs that checkout's own generator.
+
+With it set, a conflicted unit is repaired when, and only when, all of this holds:
+
+1. **One revision, one conflict.** The unit has a single nonempty revision and the conflict sits in it (an empty
+   working-copy child inherits it, which is the same conflict). Earlier revisions of a unit are never rewritten.
+2. **The exact paths.** `jj diff --from <rebased-parent> --to <rebased-tip> --template 'if(target.conflict(), json(path) ++ "\n")'`
+   names them; every path is decoded, refused if it is absolute or holds `.`/`..`/backslash/empty segments, and every
+   one of them has a version on the merge base, on the unit's own side and on the rebased parent. A deletion, an
+   addition, a rename or a symlink has no such triple and parks the unit.
+3. **One class.** Either the ledger `plans/work/README.md` alone, or generated files (`*.gen.ts`) alone. Mixed classes,
+   and any path a generator does not own, park the unit.
+
+The append-only ledger is merged as data: both sides must be the base bytes plus a nonempty block of Markdown table
+rows, and the answer is the base followed by the first side's rows, then the second's, an identical row added twice
+kept once. A side that edited a byte before its own block, or added a different row under a row number the other side
+also used, parks the unit.
+
+A generated file is regenerated, never merged: the rebased parent's bytes are seeded into a scratch
+`jj workspace add -r <rebased-tip>` workspace, the checkout's `node tooling/regen/main.ts --only <file> --root <scratch>`
+rewrites it from the merged sources, and `--check --no-cache` proves the result is what the generator writes. The
+scratch installs a pinned checkout's dependencies (`pnpm install --frozen-lockfile --ignore-scripts`) when the checkout
+has a `pnpm-lock.yaml`; a checkout without one has nothing to install. Nothing runs in the project's own working copy or
+in the thread's.
+
+The repair then snapshots the scratch, refuses a diff outside the allowed paths or a tree that still holds a conflict,
+and squashes exactly those paths into the unit with one `jj squash --from <scratch> --into <rebased-tip>
+--use-destination-message -- <paths>`, after checking the unit still sits on the parent it was rebased onto. The unit's
+tree must then equal the tree the scratch verified. Any failure drops the scratch workspace and its name, leaves the
+unit conflicted, and reports it exactly as before: no partially applied repair survives, and the base never moves. One
+attempt per unit per stack.
+
 ### Rebase only, and a base that moved
 
 `land: false` stops after the rebase and leaves the base where it is; for a JJ workspace it also runs
