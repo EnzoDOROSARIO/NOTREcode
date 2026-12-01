@@ -1,7 +1,7 @@
 import { AgentLoopFailure, agentEvents, agentInterrupt, agentSteer } from '@maocode/agent-loop/contracts'
 import { type Contribution, CurrentInvocation, type Invocation, type InvokeError, Kernel, OperationDenied, type WireError, contribute } from '@maocode/kernel'
 import { JournalError, type RunSummary, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs'
-import { ThreadArchived, ThreadNotFound, ThreadsStorageFailure, threadsRename } from '@maocode/threads/contracts'
+import { ThreadArchived, ThreadNotFound, ThreadsStorageFailure, threadsArchive, threadsRename, threadsUnarchive } from '@maocode/threads/contracts'
 import { Effect, Option, Result, Schema, Stream } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
@@ -27,7 +27,7 @@ import type { FederationStore } from './store.ts'
 const threadKeyedOperations = new Set([runsList.id, agentEvents.id])
 
 /** Operations whose input names the thread in its own `thread` field, so the host rewrites it and runs the call as-is. */
-const threadFieldOperations = new Set([threadsRename.id])
+const threadFieldOperations = new Set([threadsRename.id, threadsArchive.id, threadsUnarchive.id])
 
 /** The runs journal's own page size when a caller names none (`runs.list`). */
 const defaultRunsPageSize = 100
@@ -118,13 +118,22 @@ const asAgentFailure =
           hint: 'check that the owner installation runs with the agent loop loaded and shares this thread with you, then retry',
         }))
 
+/** The thread operations a peer manages on the host: each names its own thread failures. */
+type ManagedThreadOperation = typeof threadsRename | typeof threadsArchive | typeof threadsUnarchive
+
+/** The failures one managed thread operation's own contract names. */
+type ManagedThreadFailure<O extends ManagedThreadOperation> = NonNullable<O['error']>['Type']
+
 /**
- * The same, for `threads.rename`: its error channel names thread failures, so a host that cannot answer reads as a
- * storage failure of the thread it hosts.
+ * The same, for the thread management operations (`threads.rename`, `threads.archive`, `threads.unarchive`): their
+ * error channel names thread failures, so a host that cannot answer reads as a storage failure of the thread it hosts.
  */
 const asThreadFailure =
-  (options: { readonly operation: string; readonly error?: Schema.Codec<ThreadNotFound | ThreadArchived | ThreadsStorageFailure, unknown> | undefined }) =>
-  (error: PeerError | OperationDenied): ThreadNotFound | ThreadArchived | ThreadsStorageFailure | OperationDenied =>
+  <E extends ThreadNotFound | ThreadArchived | ThreadsStorageFailure>(options: {
+    readonly operation: string
+    readonly error?: Schema.Codec<E, unknown> | undefined
+  }) =>
+  (error: PeerError | OperationDenied): E | ThreadsStorageFailure | OperationDenied =>
     error._tag === 'OperationDenied'
       ? error
       : ((error._tag === 'PeerCallFailed' ? decodedFailure(options.error, error) : undefined) ??
@@ -134,9 +143,10 @@ const asThreadFailure =
         }))
 
 /**
- * Runs, approvals, steering, renaming and agent events of a shared thread, answered by the installation that hosts it:
- * the caller forwards each call to the owner's internal `peers.thread.*` operations and reads the answer in resource
- * terms. The run and its journal stay on the owner, so its membership, budget and approval guards decide.
+ * Runs, approvals, steering, managing (rename, archive, restore) and agent events of a shared thread, answered by the
+ * installation that hosts it: the caller forwards each call to the owner's internal `peers.thread.*` operations and
+ * reads the answer in resource terms. The run and its journal stay on the owner, so its membership, budget and
+ * approval guards decide.
  */
 export const remoteThreadContributions = (options: {
   readonly self: KeyIdentity
@@ -251,6 +261,8 @@ export const remoteThreadContributions = (options: {
       case runsReject.id:
         return peersThreadApprove.id
       case threadsRename.id:
+      case threadsArchive.id:
+      case threadsUnarchive.id:
         return peersThreadManage.id
       case agentSteer.id:
       case agentInterrupt.id:
@@ -317,22 +329,29 @@ export const remoteThreadContributions = (options: {
   const runsApproveRemote = routed(runsApprove)
   const runsRejectRemote = routed(runsReject)
 
-  /** One routed rename: the host renames its own row and answers it, read here under the resource id the caller lists. */
-  const renameRemote = (args: { readonly resource: string; readonly input: typeof threadsRename.input.Type }) =>
+  /**
+   * One routed thread management call (rename, archive, unarchive): the host changes its own row and answers it, read
+   * here under the resource id the caller lists.
+   */
+  const manageRemote = <O extends ManagedThreadOperation>(args: {
+    readonly operation: O
+    readonly resource: string
+    readonly input: O['input']['Type']
+  }): Effect.Effect<O['output']['Type'] & { readonly id: string }, ManagedThreadFailure<O> | ThreadsStorageFailure | OperationDenied, Kernel> =>
     Effect.gen(function* () {
-      const answer = yield* callPeer({ thread: args.resource, operation: threadsRename.id, input: encodeInput(threadsRename.input, args.input) }).pipe(
-        Effect.mapError(asThreadFailure({ operation: threadsRename.id, error: threadsRename.error })),
+      const answer = yield* callPeer({ thread: args.resource, operation: args.operation.id, input: encodeInput(args.operation.input, args.input) }).pipe(
+        Effect.mapError(asThreadFailure({ operation: args.operation.id, error: args.operation.error })),
       )
-      const renamed = yield* decodeAnswer(threadsRename.output, answer).pipe(
+      const managed = yield* decodeAnswer(args.operation.output, answer).pipe(
         Effect.mapError(
           message =>
             new ThreadsStorageFailure({
-              message: `the installation hosting the thread answered ${threadsRename.id} with a value this installation cannot read: ${message}`,
+              message: `the installation hosting the thread answered ${args.operation.id} with a value this installation cannot read: ${message}`,
               hint: 'both installations must run the same threads contracts; update the lagging one and retry',
             }),
         ),
       )
-      return { ...renamed, id: args.resource }
+      return { ...managed, id: args.resource }
     })
 
   const runsWatchRemote = (args: { readonly resource: string; readonly input: typeof runsWatch.input.Type }) =>
@@ -518,7 +537,27 @@ export const remoteThreadContributions = (options: {
       wrap: next => input =>
         Effect.gen(function* () {
           if ((yield* routeOf(input.thread)) !== 'remote') return yield* next(input)
-          return yield* renameRemote({ resource: input.thread, input })
+          return yield* manageRemote({ operation: threadsRename, resource: input.thread, input })
+        }),
+    }),
+
+    contribute(threadsArchive).around({
+      name: 'remote-threads.archive',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          if ((yield* routeOf(input.thread)) !== 'remote') return yield* next(input)
+          return yield* manageRemote({ operation: threadsArchive, resource: input.thread, input })
+        }),
+    }),
+
+    contribute(threadsUnarchive).around({
+      name: 'remote-threads.unarchive',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          if ((yield* routeOf(input.thread)) !== 'remote') return yield* next(input)
+          return yield* manageRemote({ operation: threadsUnarchive, resource: input.thread, input })
         }),
     }),
   ]

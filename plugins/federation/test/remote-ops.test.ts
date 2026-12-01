@@ -4,7 +4,16 @@ import { CurrentInvocation, OperationDenied } from '@maocode/kernel'
 import { membersPlugin, orgsCreate } from '@maocode/members'
 import { builtin } from '@maocode/runtime'
 import { type RunSummary, runsApprove, runsGet, runsList, runsWatch } from '@maocode/runs'
-import { messagesList, messagesSend, threadsCreate, threadsGet, threadsModel, threadsRename } from '@maocode/threads/contracts'
+import {
+  messagesList,
+  messagesSend,
+  threadsArchive,
+  threadsCreate,
+  threadsGet,
+  threadsModel,
+  threadsRename,
+  threadsUnarchive,
+} from '@maocode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
@@ -288,6 +297,43 @@ describe('federation: runs, approvals, steering and agent events routed to the t
         assert.strictEqual(onHost.title, 'Renamed by bob', 'the rename landed on the installation that hosts the thread')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Two full installations, a refused peer call and a rename that lands on the host.
+    15_000,
+  )
+
+  it.live(
+    'archiving a shared thread needs peers.thread.manage; without it the owner refuses, with it the host archives and restores it',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared({})
+        const refused = expectDenied(yield* Effect.flip(shared.b.kernel.invoke(threadsArchive, { thread: shared.resource }).pipe(as(shared.bob))))
+        assert.include(refused.by, 'federation', 'the owner refused the archive before it ran anything')
+        assert.include(refused.reason, 'peers.thread.manage')
+        const open = yield* shared.a.kernel.invoke(threadsGet, { thread: shared.localThread })
+        assert.isNull(open.archivedAt, 'the host thread is still open')
+
+        // The owner grants managing on its own: sharing a thread never includes it.
+        const generous = yield* shared.a.kernel
+          .invoke(capabilitiesGrant, {
+            resource: shared.resource,
+            grantee: shared.bob.id,
+            operations: [...managingOperations],
+            ttlMs: 3_600_000,
+          })
+          .pipe(as(shared.alice))
+        yield* shared.b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, generous))
+
+        const archived = yield* shared.b.kernel.invoke(threadsArchive, { thread: shared.resource }).pipe(as(shared.bob))
+        assert.strictEqual(archived.id, shared.resource, 'the caller reads the resource id it listed')
+        assert.isNotNull(archived.archivedAt)
+        const onHost = yield* shared.a.kernel.invoke(threadsGet, { thread: shared.localThread })
+        assert.isNotNull(onHost.archivedAt, 'the archive landed on the installation that hosts the thread')
+
+        const restored = yield* shared.b.kernel.invoke(threadsUnarchive, { thread: shared.resource }).pipe(as(shared.bob))
+        assert.strictEqual(restored.id, shared.resource)
+        assert.isNull(restored.archivedAt)
+        assert.isNull((yield* shared.a.kernel.invoke(threadsGet, { thread: shared.localThread })).archivedAt)
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // Two full installations, a refused peer call, an archive and a restore that land on the host.
     15_000,
   )
 

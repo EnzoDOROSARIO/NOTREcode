@@ -69,8 +69,8 @@ export const peersThreadManage = defineOperation({
   id: 'peers.thread.manage',
   kind: 'mutation',
   description:
-    'Renames a shared thread on the installation hosting it (threads.rename), as the peer participant, so the host’s own membership, budget and approval guards decide. Internal: a peer calls it, and it needs its own grant (peers.thread.manage), which sharing a thread does not include. Runs only when a peer participant asked.',
-  input: forward(['threads.rename']),
+    'Renames, archives or restores a shared thread on the installation hosting it (threads.rename, threads.archive, threads.unarchive), as the peer participant, so the host’s own membership, budget and approval guards decide. Internal: a peer calls it, and it needs its own grant (peers.thread.manage), which sharing a thread does not include. Runs only when a peer participant asked.',
+  input: forward(['threads.rename', 'threads.archive', 'threads.unarchive']),
   output: Schema.Json,
   error: PeerError,
 })
