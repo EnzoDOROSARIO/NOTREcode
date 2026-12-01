@@ -1,0 +1,86 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from '@effect/vitest'
+import { createRegistry } from '@maocode/docklayout/ui/body'
+import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { Effect } from 'effect'
+import { railOfferedKey, railToOffer, readRailOffered, RememberRailOffered } from '../src/web/shell/rail-offers.ts'
+import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
+import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
+import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
+
+/**
+ * A plugin's panel kind asking for a place in the left rail (`PanelKind.rail`): the shell offers such a kind one tab per
+ * device, and a tab the person closed is not put back.
+ */
+
+const forget = (): void => {
+  globalThis.localStorage.clear()
+}
+
+/** The kinds the layout draws, by panel id, so the test names what landed where. */
+const kindsIn = (model: ShellModel, group: string): ReadonlyArray<string> => {
+  const panels = model.panels.layout.groups[group]?.panels ?? []
+  return panels.map(id => model.panels.layout.panels[id]?.kind ?? '')
+}
+
+describe('a panel kind asking for the rail', () => {
+  it('is offered when it asks, when the layout does not draw it and when this device never offered it', () => {
+    expect(railToOffer({ kinds: [{ id: 'x', rail: true }, { id: 'y' }], open: [], offered: [] })).toEqual(['x'])
+    expect(railToOffer({ kinds: [{ id: 'x', rail: true }], open: ['x'], offered: [] })).toEqual([])
+    expect(railToOffer({ kinds: [{ id: 'x', rail: true }], open: [], offered: ['x'] })).toEqual([])
+    expect(railToOffer({ kinds: [{ id: 'y' }, { id: 'x', rail: true }], open: [], offered: [] })).toEqual(['x'])
+  })
+
+  it('remembers the offered kinds in storage, and reads only what it wrote', () => {
+    forget()
+    expect(readRailOffered()).toEqual([])
+    globalThis.localStorage.setItem(railOfferedKey, '{not json')
+    expect(readRailOffered()).toEqual([])
+    globalThis.localStorage.setItem(railOfferedKey, JSON.stringify(['x', 3]))
+    expect(readRailOffered()).toEqual([])
+    Effect.runSync(RememberRailOffered.make({ kinds: ['x', 'y'] }).effect)
+    expect(readRailOffered()).toEqual(['x', 'y'])
+    forget()
+  })
+
+  it('lands in the left dock once, and a closed one is not put back', () => {
+    forget()
+    const registry = createRegistry<ShellBodyRequirements>()
+    ShellLayout.registerKinds(registry)
+    const dispose = registry.registerKind({ id: 'graph.rail', title: 'Rail', rail: true })
+    const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed([])) })
+    const booted = shell.init('')
+    const left = booted.model.panels.layout.docks?.left.group ?? ''
+
+    const loaded = shell.update(booted.model, ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['graph'] }))
+    expect(kindsIn(loaded.model, left)).toContain('graph.rail')
+    expect(loaded.model.railOffered).toEqual(['graph.rail'])
+    expect(loaded.commands.map(command => command.name)).toContain('RememberRailOffered')
+
+    const panel = Object.values(loaded.model.panels.layout.panels).find(candidate => candidate.kind === 'graph.rail')
+    expect(panel).toBeDefined()
+    if (panel === undefined) return
+    const closed = shell.update(loaded.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ClosedTab({ panel: panel.id }) }))
+    expect(kindsIn(closed.model, left)).not.toContain('graph.rail')
+
+    const again = shell.update(closed.model, ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['graph'] }))
+    expect(kindsIn(again.model, left)).not.toContain('graph.rail')
+    expect(again.commands.map(command => command.name)).not.toContain('RememberRailOffered')
+    dispose()
+    forget()
+  })
+
+  it('offers nothing when the kind is not asking for the rail', () => {
+    forget()
+    const registry = createRegistry<ShellBodyRequirements>()
+    ShellLayout.registerKinds(registry)
+    const dispose = registry.registerKind({ id: 'graph.plain', title: 'Plain' })
+    const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed([])) })
+    const booted = shell.init('')
+    const loaded = shell.update(booted.model, ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['graph'] }))
+    const left = booted.model.panels.layout.docks?.left.group ?? ''
+    expect(kindsIn(loaded.model, left)).not.toContain('graph.plain')
+    expect(loaded.model.railOffered).toEqual([])
+    dispose()
+  })
+})

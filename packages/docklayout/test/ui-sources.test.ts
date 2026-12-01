@@ -151,6 +151,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
                 title: 'Clicks',
                 icon: 'panel',
                 multiple: false,
+                rail: true,
                 source: { _tag: 'Module', path: 'ui/clicks.js' },
               },
               {
@@ -190,9 +191,10 @@ describe('plugin UI sources on the Effect UI registry', () => {
         },
         icons: name => (name === 'panel' ? 'mask-panel' : undefined),
       })
-      expect(registry.kind('graph.clicks')).toMatchObject({ title: 'Clicks', multiple: false, plugin: 'graph', icon: 'mask-panel' })
+      expect(registry.kind('graph.clicks')).toMatchObject({ title: 'Clicks', multiple: false, plugin: 'graph', icon: 'mask-panel', rail: true })
       expect(registry.kind('graph.loader')).not.toHaveProperty('icon')
       expect(registry.kind('graph.loader')).not.toHaveProperty('multiple')
+      expect(registry.kind('graph.loader')).not.toHaveProperty('rail')
       const [status] = registry.slotItems('statusbar.items')
       expect(status).toMatchObject({ id: 'graph.status', plugin: 'graph', title: 'Status', after: ['clock'], before: ['zeta'], rank: 2 })
       expect(status).not.toHaveProperty('icon')
