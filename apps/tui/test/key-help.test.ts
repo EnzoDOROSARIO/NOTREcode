@@ -239,7 +239,10 @@ describe('the footer hints of the context the user is in', () => {
     const browsing = base({ focus: 'sidebar' })
     assert.include(texts(KeyHelp.footer(browsing, 80)), '/ search')
     assert.include(texts(KeyHelp.footer(browsing, 80)), 'esc composer')
-    const searching = base({ focus: 'sidebar', sidebar: { index: 0, searching: true, query: { text: 'inb', caret: 3 }, hits: [], archived: false } })
+    const searching = base({
+      focus: 'sidebar',
+      sidebar: { index: 0, searching: true, query: { text: 'inb', caret: 3 }, hits: [], archived: false, purging: null },
+    })
     assert.include(texts(KeyHelp.footer(searching, 80)), 'esc clear search')
     const cleared = press(searching, 'escape')
     assert.isFalse(cleared.sidebar.searching)
@@ -255,7 +258,7 @@ describe('a hint only names a key its context takes', () => {
     ['composer', base({ composer: { text: '/', caret: 1 } })],
     ['timeline', base({ focus: 'timeline' })],
     ['sidebar', base({ focus: 'sidebar' })],
-    ['sidebar', base({ focus: 'sidebar', sidebar: { index: 0, searching: true, query: { text: 'inb', caret: 3 }, hits: [], archived: false } })],
+    ['sidebar', base({ focus: 'sidebar', sidebar: { index: 0, searching: true, query: { text: 'inb', caret: 3 }, hits: [], archived: false, purging: null } })],
     ['card', base({ focus: 'card', pending: { runId: 'r1', key: 'k', reason: 'r' } })],
     ['card', base({ focus: 'card', review })],
     ['card', base({ focus: 'card', question: question(['a.ts']) })],

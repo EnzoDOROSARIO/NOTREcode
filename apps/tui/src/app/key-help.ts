@@ -195,6 +195,7 @@ const sidebarHints = (model: Model): ReadonlyArray<KeyHint> =>
         hint('/', 'search'),
         hint('r', 'rename'),
         hint(model.sidebar.archived ? 'u' : 'a', model.sidebar.archived ? 'restore' : 'archive'),
+        ...(model.sidebar.archived ? [hint('P', 'purge')] : []),
         hint('v', model.sidebar.archived ? 'live' : 'archived'),
       ]
 

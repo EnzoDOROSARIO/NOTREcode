@@ -1001,6 +1001,32 @@ const scrolled = (model: Model, back: number): Next => {
 const updateSidebar = (model: Model, key: KeyPress): Next => {
   const threads = Lists.sidebarThreads(model)
   const sidebar = model.sidebar
+  // A purge takes the thread, its messages and its lineage for good, so it is two presses by a person and never a typed
+  // command an agent can call: the first `P` asks on that row, the second runs it. A search keeps the letter for its query.
+  if (!sidebar.searching && key.id === 'char' && key.text === 'P') {
+    const row = threads[sidebar.index]
+    if (row === undefined) return stay({ ...model, notice: 'no thread under the cursor' })
+    if (row.archivedAt === null) return stay({ ...model, notice: 'only an archived thread can be purged: archive it with a first' })
+    if (sidebar.purging !== row.id)
+      return stay({
+        ...model,
+        sidebar: { ...sidebar, purging: row.id },
+        notice: `press P again to delete ${row.title === '' ? row.id : row.title} for good; any other key keeps it`,
+      })
+    const tool = toolNamed(model, 'threads.purge')
+    const cleared: Model = { ...model, sidebar: { ...sidebar, purging: null } }
+    return tool === undefined
+      ? stay({ ...cleared, notice: notExposed('threads.purge') })
+      : run(cleared, {
+          _tag: 'Invoke',
+          operation: 'threads.purge',
+          input: JSON.stringify({ threads: [row.id], confirm: true }),
+          render: tool.render,
+        })
+  }
+  // The ask a first `P` made belongs to that row and to nothing else: any other key keeps the row, so it disarms here and
+  // the handler runs again on the model without it.
+  if (sidebar.purging !== null) return updateSidebar({ ...model, sidebar: { ...sidebar, purging: null } }, key)
   if (key.id === 'up' || key.id === 'down' || (!sidebar.searching && key.id === 'char' && (key.text === 'k' || key.text === 'j'))) {
     const delta = key.id === 'up' || key.text === 'k' ? -1 : 1
     return stay({ ...model, sidebar: { ...sidebar, index: Math.min(Math.max(0, sidebar.index + delta), Math.max(0, threads.length - 1)) } })
@@ -1846,8 +1872,9 @@ const update = (model: Model, msg: Msg): Next => {
           patch: false,
         },
       }
-      // The archived rows are a read of their own, so a row that just moved in or out of the archive is read again.
-      const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive'
+      // The archived rows are a read of their own, so a row that just moved in or out of the archive, or left it for
+      // good, is read again.
+      const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive' || msg.operation === 'threads.purge'
       return !msg.isError && model.sidebar.archived && moved ? run(next, { _tag: 'LoadThreads' }) : stay(next)
     }
     case 'Notice':

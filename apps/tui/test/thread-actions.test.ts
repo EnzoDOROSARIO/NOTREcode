@@ -70,7 +70,7 @@ const base = (change: Partial<Model> = {}): Model => ({
   archivedThreads: [thread('a1', 'Old spike', 1, 9)],
   selected: 't1',
   focus: 'sidebar',
-  sidebar: { index: 1, searching: false, query: { text: '', caret: 0 }, hits: [], archived: false },
+  sidebar: { index: 1, searching: false, query: { text: '', caret: 0 }, hits: [], archived: false, purging: null },
   tools,
   ...change,
 })
@@ -178,7 +178,7 @@ describe('a sidebar row’s thread commands', () => {
     live.type('u')
     assert.include(live.model.notice, 'not archived')
 
-    const archived = drive(base({ sidebar: { index: 0, searching: false, query: { text: '', caret: 0 }, hits: [], archived: true } }))
+    const archived = drive(base({ sidebar: { index: 0, searching: false, query: { text: '', caret: 0 }, hits: [], archived: true, purging: null } }))
     assert.deepEqual(
       Lists.sidebarThreads(archived.model).map(row => row.id),
       ['a1'],
@@ -213,7 +213,10 @@ describe('a sidebar row’s thread commands', () => {
 
   it('turns the archived filter on as a typed command, so a restore follows without a key press', () => {
     // A terminal nobody pressed `v` in: the archive was never read, so the only row restore could name is not there.
-    const fresh = base({ archivedThreads: [], sidebar: { index: 0, searching: false, query: { text: '', caret: 0 }, hits: [], archived: false } })
+    const fresh = base({
+      archivedThreads: [],
+      sidebar: { index: 0, searching: false, query: { text: '', caret: 0 }, hits: [], archived: false, purging: null },
+    })
     assert.include(String(messagesOf('tui.thread.restore', { thread: 'a1' }, fresh)), 'unknown thread a1')
     assert.isTrue(
       Lists.palette(fresh, '').some(row => row.key === 'archived'),
@@ -309,7 +312,7 @@ describe('the archived filter against a full page of newer threads', () => {
           yield* runCommand(connection, { _tag: 'LoadThreads' }, msg => Effect.sync(() => void listed.push(msg)))
           const emitted = listed.flatMap(msg => (msg._tag === 'ThreadsListed' ? msg.threads : []))
 
-          const browsing = base({ sidebar: { index: 0, searching: false, query: { text: '', caret: 0 }, hits: [], archived: true } })
+          const browsing = base({ sidebar: { index: 0, searching: false, query: { text: '', caret: 0 }, hits: [], archived: true, purging: null } })
           const shown = applied(browsing, listed)
           assert.deepStrictEqual(
             Lists.sidebarThreads(shown.model).map(row => row.id),

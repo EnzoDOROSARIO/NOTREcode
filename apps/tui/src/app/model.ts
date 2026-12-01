@@ -198,6 +198,8 @@ export interface Model {
     readonly hits: ReadonlyArray<ThreadSearchHit>
     /** The row filter: false lists the live threads, true the archived ones, where a row is restored with `u`. */
     readonly archived: boolean
+    /** The archived row a first `P` asked to delete for good, so the next `P` runs it and any other key keeps it. */
+    readonly purging: string | null
   }
   /** Which panes the size allows and which one the user widened (`pane-policy.ts`); `auto` follows the width. */
   readonly panes: { readonly intent: PaneIntent }
@@ -284,7 +286,7 @@ const initialModel = (options: {
   me: '',
   threads: [],
   archivedThreads: [],
-  sidebar: { index: 0, searching: false, query: emptyField, hits: [], archived: false },
+  sidebar: { index: 0, searching: false, query: emptyField, hits: [], archived: false, purging: null },
   panes: { intent: 'auto' },
   selected: null,
   messages: [],
