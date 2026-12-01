@@ -267,6 +267,61 @@ describe('the ownership ledger', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('preview marks an unproved leftover blocked, and removal refuses it', () =>
+    Effect.gen(function* () {
+      const { home, dir, fs } = yield* fixture()
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const kernel = yield* kernelWith(home)
+          // The owner of both records: a test run whose pid is dead, so both are leftovers nobody will come back for.
+          const owner = { thread: null, by: null, test: true, pid: 999_995, since: 0 }
+          // Positive control: a record that kept the command line it started is what removal can act on.
+          yield* kernel.invoke(leftoversOwn, {
+            kind: 'server',
+            key: 'dev-server',
+            title: 'dev server',
+            detail: 'a dev server this test started',
+            owner,
+            pid: 999_994,
+            command: 'next dev --port 3000',
+          })
+          // A job is recorded by name only: no pid, no marked folder, so nothing proves what removing it would end.
+          yield* kernel.invoke(leftoversOwn, {
+            kind: 'job',
+            key: 'shell-1',
+            title: 'shell job',
+            detail: 'a background job this test started',
+            owner,
+          })
+
+          const listed = yield* kernel.invoke(leftoversList, { kinds: ['owned'] })
+          assert.deepStrictEqual(
+            listed.items.map(entry => [entry.id, entry.removable, entry.blocker]).sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
+            [
+              ['owned:job/shell-1', false, 'No recorded command line or marked folder proves what to remove.'],
+              ['owned:server/dev-server', true, null],
+            ],
+          )
+
+          const removed = yield* kernel.invoke(leftoversRemove, { ids: ['owned:job/shell-1'], confirm: true })
+          assert.deepStrictEqual(removed.outcomes, [
+            {
+              id: 'owned:job/shell-1',
+              removed: false,
+              message: 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.',
+            },
+          ])
+          // Nothing was removed, so the preview still holds both rows.
+          assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['owned'] })).items.map(entry => entry.id).sort(), [
+            'owned:job/shell-1',
+            'owned:server/dev-server',
+          ])
+        }),
+        fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a ledger the preview cannot read fails that kind instead of reading as empty', () =>
     Effect.gen(function* () {
       const { home, dir, fs, path } = yield* fixture()
