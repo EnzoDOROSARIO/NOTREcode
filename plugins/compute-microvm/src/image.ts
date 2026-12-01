@@ -151,7 +151,13 @@ const build = (input: {
     '/bin/ln -s /opt/maocode/node "$r/usr/local/bin/node"',
     'base64 -d > "$r/opt/maocode/worker.mjs"',
     ...files.flatMap(writeFile),
-    `SOURCE_DATE_EPOCH=1 E2FSPROGS_FAKE_TIME=1 ${q(input.inspected.mke2fs ?? 'mke2fs')} -q -t ext4 -U ${uuid} -E root_owner=0:0,hash_seed=${uuid} -d "$r" "$work/image.ext4" ${input.recipe.sizeMb ?? 512}M`,
+    `mkfs=${q(input.inspected.mke2fs ?? 'mke2fs')}`,
+    `SOURCE_DATE_EPOCH=1 E2FSPROGS_FAKE_TIME=1 "$mkfs" -q -t ext4 -U ${uuid} -E root_owner=0:0,hash_seed=${uuid} -d "$r" "$work/image.ext4" ${input.recipe.sizeMb ?? 512}M`,
+    // mke2fs 1.47.0 (Ubuntu 24.04's) copies every inode's atime, ctime and mtime from the staging tree, so a rebuild one
+    // second later wrote another image. Its own debugfs pins them to the epoch the filesystem times use.
+    'debugfs="$(dirname "$(command -v "$mkfs")")/debugfs"',
+    '(cd "$r" && find . | while IFS= read -r p; do p="${p#.}"; for f in atime ctime mtime; do printf \'sif "%s" %s @1\\n\' "${p:-/}" "$f"; done; done) > "$work/times"',
+    'E2FSPROGS_FAKE_TIME=1 "$debugfs" -w -f "$work/times" "$work/image.ext4" > /dev/null',
     `/bin/mv "$work/image.ext4" "$images/"${q(`${input.hash}.ext4`)}`,
     `image="$images/"${q(`${input.hash}.ext4`)}`,
     'if command -v sha256sum >/dev/null 2>&1; then sha=$(sha256sum "$image" | cut -d " " -f 1); else sha=$(shasum -a 256 "$image" | cut -d " " -f 1); fi',
