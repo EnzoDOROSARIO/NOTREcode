@@ -1,0 +1,56 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { CurrentInvocation, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { makePresencePlugin, presenceList, presenceWatch } from '@maocode/presence'
+import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
+import { messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, FileSystem, Layer, Path, Queue, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
+
+const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
+const alice = as('alice')
+
+const database = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence.db') })
+  }),
+).pipe(Layer.provideMerge(NodeServices.layer))
+
+/** Opens a `messages.watch` as `who` until the scope closes; resolves once the snapshot arrived, so it is registered. */
+const watchThread = (kernel: KernelShape, thread: string, who: Invocation) =>
+  Effect.gen(function* () {
+    const events = yield* Queue.unbounded<unknown>()
+    yield* kernel.stream(messagesWatch, { thread }).pipe(
+      Stream.provideService(CurrentInvocation, who),
+      Stream.runForEach(event => Queue.offer(events, event)),
+      Effect.forkScoped,
+    )
+    yield* Queue.take(events)
+  })
+
+describe('presence.list with a stale lease and a live view', () => {
+  it.effect('an open messages.watch keeps alice attended after her lease turns stale', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(0)
+      const kernel = yield* makeKernel([threadsPlugin, makePresencePlugin({ ttlMillis: 10_000, staleAfterMillis: 1_500, heartbeatMillis: 1_000 })])
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Live' })
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* watchThread(kernel, thread.id, alice)
+          yield* kernel.invoke(presenceWatch, { thread: thread.id, via: 'web' }).pipe(withInvocation(alice))
+          yield* TestClock.adjust(2_000)
+          const view = yield* kernel.invoke(presenceList, { thread: thread.id }).pipe(withInvocation(alice))
+          assert.strictEqual(view.state, 'attended')
+          assert.strictEqual(view.watching, 1)
+          assert.deepStrictEqual(
+            view.watchers.map(watcher => [watcher.participant, watcher.source, watcher.stale]),
+            [['alice', 'subscription', false]],
+          )
+        }),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+})
