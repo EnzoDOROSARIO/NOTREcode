@@ -51,6 +51,8 @@ describe('web: attachments', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${viewport.name}-attachments-${name}.png`)
 
+            // The paste goes to the focused field: dispatched before the composer mounts, it reaches no listener.
+            yield* seeAttached(page, '#message-draft')
             yield* pasteChart(page)
             yield* seeAttached(page, '#attachment-tray [data-part="pending-file"] img')
             const chooser = page.waitForEvent('filechooser')
