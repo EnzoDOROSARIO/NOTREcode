@@ -2,6 +2,7 @@ import { defineOperation } from '@maocode/kernel'
 import { ModelId, ModelMessage, ToolSpec } from '@maocode/models/contracts'
 import { Schema } from 'effect'
 import { AgentLoopFailure, AgentMode, AgentModelMissing, AgentNotFound, ThreadErrors } from './contracts.ts'
+import { CacheBreakSection } from './history.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
@@ -63,6 +64,11 @@ export const ContextReport = Schema.Struct({
    * into it for the next call to read. Null without usage records.
    */
   cache: Schema.NullOr(Schema.Struct({ calls: Count, inputTokens: Count, cachedTokens: Count, cacheWriteTokens: Count, hitPercent: Schema.Number })),
+  /**
+   * The newest step whose request did not start with the previous step's bytes, and which part moved first; null when
+   * every recorded step kept its prefix.
+   */
+  cacheBreak: Schema.NullOr(Schema.Struct({ runId: Schema.String, step: Schema.Int, seq: Schema.Int, section: CacheBreakSection })),
   /** What `context.compact` would do now: prune old large tool results, then summarize everything before the kept turns. */
   compaction: Schema.Struct({
     enabled: Schema.Boolean,
@@ -77,7 +83,7 @@ export const agentContext = defineOperation({
   id: 'agent.context',
   kind: 'query',
   description:
-    "The exact prompt the agent's next model call on a thread would send (system prompt with instructions and memory, messages after compaction, tools), with a breakdown of its estimated tokens by section, the share of the context window, the frozen prefix the provider cache serves, the thread's cache hit rate and what compaction would drop. Read-only.",
+    "The exact prompt the agent's next model call on a thread would send (system prompt with instructions and memory, messages after compaction, tools), with a breakdown of its estimated tokens by section, the share of the context window, the frozen prefix the provider cache serves, the thread's cache hit rate, the newest step that broke that prefix and which section moved first, and what compaction would drop. Read-only.",
   input: Schema.Struct({ threadId: Schema.String, agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(ModelId) }),
   output: ContextReport,
   error: Schema.Union([AgentNotFound, AgentModelMissing, AgentLoopFailure, ...ThreadErrors]),

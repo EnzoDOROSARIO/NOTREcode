@@ -13,12 +13,33 @@ export const partKinds = {
   compaction: 'agent.compaction',
 } as const
 
+/** Which part of a request moved first, in the order a provider cache reads it. */
+export const CacheBreakSection = Schema.Literals(['tools', 'system', 'compaction', 'history'])
+export type CacheBreakSection = typeof CacheBreakSection.Type
+
+/**
+ * The bytes a step sent, hashed per section with `PromptPrefix.hash`: the next step compares its own request against
+ * them to tell whether the provider cache served its prefix. Absent on steps recorded before this stamp.
+ */
+export const StepPrefix = Schema.Struct({
+  tools: Schema.String,
+  system: Schema.String,
+  /** The hash of every message the step sent; `messages` says how many to compare. */
+  history: Schema.String,
+  messages: Schema.Int,
+})
+export type StepPrefix = typeof StepPrefix.Type
+
 export const StepMeta = Schema.Struct({
   runId: Schema.String,
   step: Schema.Int,
   promptThrough: Schema.Int,
   /** The model that answered this step, so a page of the thread names the model without its older change part. */
   model: Schema.optionalKey(ModelRef),
+  /** This step's request fingerprint; absent means unknown, so the next step records no break against it. */
+  prefix: Schema.optionalKey(StepPrefix),
+  /** The section that moved first since the previous stamped step, when this step's request did not extend it. */
+  cacheBreak: Schema.optionalKey(CacheBreakSection),
 })
 export type StepMeta = typeof StepMeta.Type
 
@@ -406,6 +427,7 @@ export class Conversation {
   static readonly latestText = latestText
   static readonly of = historyOf
   static readonly markerOf = markerOf
+  static readonly stepOf = stepOf
   static readonly toModelMessages = toModelMessages
   static readonly estimateTokens = estimateTokens
   static readonly split = splitForCompaction

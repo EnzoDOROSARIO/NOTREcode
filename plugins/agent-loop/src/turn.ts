@@ -23,7 +23,8 @@ import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact } fro
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { ModelRecord } from './model-record.ts'
-import { Conversation, partKinds, type StepMeta } from './history.ts'
+import { CacheBreak } from './cache-break.ts'
+import { Conversation, partKinds, type StepMeta, type StepPrefix } from './history.ts'
 import { memoryForPrompt } from './memory.ts'
 import type { FrozenPrefixes } from './prompt-prefix.ts'
 import { AgentPresets } from './presets.ts'
@@ -408,6 +409,19 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           tools: prompt.tools,
           ...(cache.enabled ? { cache: cache.ttl === undefined ? { key: input.threadId } : { key: input.threadId, ttl: cache.ttl } } : {}),
         }
+        // What this step sends, hashed per section, and which section moved since the newest stamped step: recorded on
+        // the step's own message, never in `stepRequest`, or the bytes being measured would move.
+        const prefix = CacheBreak.fingerprint({ system: prompt.system, tools: prompt.tools, messages: prompt.messages })
+        let previousPrefix: StepPrefix | undefined
+        let previousSeq = -1
+        for (const message of assembled.messages) {
+          const previousStep = Conversation.stepOf(message)
+          if (previousStep?.prefix === undefined) continue
+          previousPrefix = previousStep.prefix
+          previousSeq = message.seq
+        }
+        const compactedSince = previousSeq >= 0 && assembled.messages.some(message => message.seq > previousSeq && Conversation.markerOf(message) !== undefined)
+        const section = CacheBreak.sectionOf({ previous: previousPrefix, request: stepRequest, compactedSince })
         const answer = yield* callModel({
           // An effort nothing set sends no field at all, so the provider keeps its own default.
           request: reasoningEffort === undefined ? stepRequest : { ...stepRequest, reasoningEffort },
@@ -428,7 +442,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
                 operationId: toolset.operationOf.get(call.name)?.id ?? null,
                 input: call.params,
               }))
-        const stamp: StepMeta = { runId, step, promptThrough: prompt.through }
+        // Only a step that missed carries a section: a stamp without one is a step the provider cache served.
+        const stepStamp: StepMeta = { runId, step, promptThrough: prompt.through, prefix }
+        const stamp: StepMeta = section === undefined ? stepStamp : { ...stepStamp, cacheBreak: section }
         const answered = answer.finish
         const meta: StepMeta =
           answered === undefined ? stamp : { ...stamp, model: { model: answered.model, provider: answered.provider, effort: answered.reasoningEffort ?? null } }

@@ -22,6 +22,16 @@ const attachmentTokens = (messages: ReadonlyArray<Message>, prompt: Prompt) => {
     .reduce((total, part) => (part._tag === 'AttachmentRef' ? total + tokensOf(JSON.stringify(part)) : total), 0)
 }
 
+/** The newest step whose request did not extend the one before it: a stamp without `prefix` is unknown, never a break. */
+const cacheBreakOf = (messages: ReadonlyArray<Message>): ContextReport['cacheBreak'] => {
+  for (const message of messages.toReversed()) {
+    const step = Conversation.stepOf(message)
+    if (step?.cacheBreak === undefined) continue
+    return { runId: step.runId, step: step.step, seq: message.seq, section: step.cacheBreak }
+  }
+  return null
+}
+
 /** The thread's recorded calls, when a usage plugin records them: the provider's own cache numbers, not an estimate. */
 const cacheOf = (threadId: string) =>
   Effect.gen(function* () {
@@ -101,6 +111,7 @@ export const contextReport = (input: {
         ancestors: prompt.ancestors,
       },
       cache: yield* cacheOf(input.threadId),
+      cacheBreak: cacheBreakOf(input.messages),
       compaction: {
         enabled: compaction.enabled,
         wouldRun: compaction.enabled && prompt.estimatedTokens > compactAt,

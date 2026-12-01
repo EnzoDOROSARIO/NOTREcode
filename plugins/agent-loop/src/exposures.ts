@@ -27,6 +27,7 @@ export const agentLoopExposures: ReadonlyArray<Exposure> = [
         'prefix  {prefix.tokens} tokens frozen · hash {prefix.hash}',
         '[[cache   {cache.hitPercent}% of {cache.inputTokens} prompt tokens served from the provider cache over {cache.calls} calls]]',
         '{cache|missing:cache   no model calls recorded on this thread yet}',
+        '[[miss    step {cacheBreak.step} of run {cacheBreak.runId}: the {cacheBreak.section} changed]]',
         '',
         { each: 'breakdown', lines: ['{section|pad:13}{tokens|padStart:8} tokens{percent|padStart:7}%  {prefix|yes:frozen}{prefix|no:grows}'] },
         '',
