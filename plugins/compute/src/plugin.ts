@@ -102,12 +102,26 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           yield* Effect.annotateCurrentSpan({ machineId, costMicros: stored.machine.costMicros })
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`compute did not record the cost of ${machineId}; usage.report misses it`, cause)))
 
+      /**
+       * Destroys the provider's side of a machine. A refusal keeps the machine draining with the provider's answer as its
+       * reason: the receipt stays open (no `released_at`, no settled cost), so `compute.release` or the next boot retries
+       * the same teardown instead of writing off a machine that may still be running.
+       */
+      const destroyResource = (machineId: string, provider: string, handle: string | null) =>
+        invoke(computeAdapterDestroy, { provider, machineId, handle }).pipe(
+          Effect.tapError(error => Effect.ignore(step(machineId, { type: 'destroyFailed', reason: `destroy failed: ${describe(error)}` }))),
+          Effect.mapError(
+            error =>
+              new ComputeFailure({
+                message: `could not destroy ${machineId}: ${describe(error)}`,
+                hint: `The machine stays draining and its cost is not settled: run \`mao compute release ${machineId} --confirm\` again once ${provider} answers, or remove it by hand on the ${provider} side (its handle is in compute.get).`,
+              }),
+          ),
+        )
+
+      /** A confirmed destroy ends the machine once (`released`) and settles its cost once. */
       const destroy = (machineId: string, provider: string, handle: string | null) =>
-        Effect.gen(function* () {
-          yield* invoke(computeAdapterDestroy, { provider, machineId, handle })
-          yield* step(machineId, { type: 'destroyed' })
-          yield* settleCost(machineId)
-        })
+        Effect.andThen(destroyResource(machineId, provider, handle), Effect.andThen(step(machineId, { type: 'destroyed' }), settleCost(machineId)))
 
       /** Starts the worker with a fresh one-time token unless it is already connected (a resume after the worker joined). */
       const enroll = (input: typeof ProvisionInput.Type, handle: string) =>
@@ -128,8 +142,18 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           return { workerId: worker.id }
         })
 
-      const provisionBody = (input: typeof ProvisionInput.Type) =>
-        Effect.gen(function* () {
+      /**
+       * Records why provisioning failed. A failure with no machine yet has nothing to undo and is terminal; one after the
+       * create keeps the record live (`draining`), so the saga's destroy can end it — and a refused destroy stays
+       * retryable instead of writing the machine off while the provider may still be billing for it.
+       */
+      const recordProvisionFailure = (machineId: string, created: boolean, error: unknown) =>
+        Effect.ignore(step(machineId, created ? { type: 'drain', reason: describe(error) } : { type: 'fail', reason: describe(error) }))
+
+      const provisionBody = (input: typeof ProvisionInput.Type) => {
+        // Set once the adapter answered: from then on a failure has a resource to undo.
+        let createdHandle: string | null = null
+        return Effect.gen(function* () {
           yield* step(input.machineId, { type: 'boot' })
           const from = input.from
           const createOrFork =
@@ -138,13 +162,26 @@ export const computePlugin = (options: ComputeOptions = {}) =>
               : invoke(computeAdapterFork, { provider: input.provider, machineId: input.machineId, from, spec: input.spec })
           const created = yield* activity('create', createOrFork, {
             output: Created,
-            // The saga undo of a failed or cancelled provisioning: the machine must not outlive the run.
+            // The saga undo of a failed or cancelled provisioning: the machine must not outlive the run, and its record
+            // stays live until the provider confirms the destroy.
             compensate: result =>
-              Effect.andThen(
-                step(input.machineId, { type: 'drain', reason: 'provisioning did not finish' }),
-                destroy(input.machineId, input.provider, result.handle),
-              ),
+              Effect.gen(function* () {
+                const before = yield* Effect.flatMap(Clock.currentTimeMillis, now => store.find(input.machineId, now))
+                // A failed provisioning already drained the machine and kept the reason; the undo of a live machine did not.
+                const failure = Option.flatMap(before, stored =>
+                  stored.machine.state === 'draining' && stored.machine.reason !== null ? Option.some(stored.machine.reason) : Option.none(),
+                )
+                if (Option.isNone(failure)) {
+                  yield* step(input.machineId, { type: 'drain', reason: 'provisioning did not finish' })
+                  yield* destroy(input.machineId, input.provider, result.handle)
+                  return
+                }
+                yield* destroyResource(input.machineId, input.provider, result.handle)
+                yield* step(input.machineId, { type: 'fail', reason: failure.value })
+                yield* settleCost(input.machineId)
+              }),
           })
+          createdHandle = created.handle
           if (created.isolation !== undefined) yield* store.setIsolation(input.machineId, created.isolation)
           yield* step(input.machineId, { type: 'booted', handle: created.handle })
           const joined = yield* activity('enroll', enroll(input, created.handle), { output: Joined })
@@ -156,11 +193,12 @@ export const computePlugin = (options: ComputeOptions = {}) =>
             error !== null &&
             '_tag' in error &&
             (error._tag === 'ComputeFailure' || error._tag === 'ComputeNotConfigured' || error._tag === 'FleetFailure')
-              ? Effect.ignore(step(input.machineId, { type: 'fail', reason: describe(error) }))
+              ? recordProvisionFailure(input.machineId, createdHandle !== null, error)
               : Effect.void,
           ),
           Effect.withSpan('compute provision', { attributes: { machineId: input.machineId, provider: input.provider } }),
         )
+      }
 
       /** Records the machine, runs its durable provisioning to the end, and answers it ready or fails with the reason. */
       const runProvisioning = Effect.fn('compute provisioning')(function* (input: {
@@ -273,16 +311,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           yield* invoke(runsCancel, { runId: machine.runId, reason: input.reason }).pipe(
             Effect.ignore({ log: 'Warn', message: `compute could not cancel run ${machine.runId} of ${machine.id}; the release destroys it anyway` }),
           )
-        yield* destroy(machine.id, machine.provider, (yield* machineOf(machine.id)).handle).pipe(
-          Effect.tapError(error => Effect.ignore(step(machine.id, { type: 'fail', reason: `destroy failed: ${describe(error)}` }))),
-          Effect.mapError(
-            error =>
-              new ComputeFailure({
-                message: `could not destroy ${machine.id}: ${describe(error)}`,
-                hint: `Remove it by hand on the ${machine.provider} side (its handle is in compute.get), then check \`mao compute providers\` for a configuration problem.`,
-              }),
-          ),
-        )
+        yield* destroy(machine.id, machine.provider, (yield* machineOf(machine.id)).handle)
         return (yield* machineOf(machine.id)).machine
       })
 

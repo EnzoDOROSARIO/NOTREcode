@@ -20,7 +20,8 @@ const withReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.Stri
  * accept is rejected, so `booted` after `joined` changes nothing.
  *
  * requested → booting → enrolling → ready → draining → released, and failed from any live state. `drain` is accepted
- * before ready too: releasing a machine that is still provisioning cleans it up.
+ * before ready too: releasing a machine that is still provisioning cleans it up. `destroyFailed` records a teardown the
+ * provider did not confirm: it only rewrites the reason, so the machine stays draining and `destroyed` can still arrive.
  */
 const computeMachine = setup({
   schemas: {
@@ -31,6 +32,7 @@ const computeMachine = setup({
       booted: Schema.toStandardSchemaV1(Schema.Struct({ handle: Schema.String })),
       joined: Schema.toStandardSchemaV1(Schema.Struct({ workerId: Schema.String })),
       drain: withReason,
+      destroyFailed: withReason,
       destroyed: noPayload,
       fail: withReason,
     },
@@ -70,6 +72,8 @@ const computeMachine = setup({
     },
     draining: {
       on: {
+        // A teardown the provider refused: the machine may still exist, so only the reason changes.
+        destroyFailed: ({ context, event }) => ({ context: { ...context, reason: event.reason } }),
         destroyed: { target: 'released' },
         fail: ({ context, event }) => ({ target: 'failed', context: { ...context, reason: event.reason } }),
       },
