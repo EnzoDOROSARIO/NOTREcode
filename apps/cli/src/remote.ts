@@ -1,12 +1,17 @@
+/* oxlint-disable antislop/no-export-bag -- this module is the one remote-call seam: `ServerCalls` groups the HTTP and socket
+   surface, but `serverTarget`, `thinServerTarget` and `invokeServer` are the pre-boot target resolution `../caller.ts`, the
+   contributed runtime and the tests import by name, both from the booted runtime and from the thin path's dynamic import. */
 import { type AnyOperation, type OperationDef, type StreamKind, type UnaryKind, WireError } from '@maocode/kernel'
-import { Runtime, Secrets } from '@maocode/runtime'
+import { layerEnvSecrets, type MaocodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime'
 import type { Connection } from '@maocode/sdk/client'
 import { ClientInfo } from '@maocode/transport'
-import { Config, Effect, Option, Redacted, Schema, Stream } from 'effect'
+import { Config, Effect, type FileSystem, Option, type Path, Redacted, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
+import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
+import { projectPath } from './project.ts'
 import { serversOf } from './servers-config.ts'
 import { version } from './version.ts'
 
@@ -72,7 +77,19 @@ export const serverTarget = (options: {
 }): Effect.Effect<ServerTarget, CliFailure, Runtime | Secrets | ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const runtime = yield* Runtime
-    const config = runtime.config
+    const secrets = yield* Secrets
+    return yield* targetFrom({ url: options.url, server: options.server, config: runtime.config, secrets })
+  }).pipe(Effect.mapError(error => (cliErrors.isCliFailure(error) ? error : cliErrors.renderError(error))))
+
+/** The address and the token for one target, from a configuration and a secret store the caller already holds. */
+const targetFrom = (options: {
+  readonly url?: string | undefined
+  readonly server?: string | undefined
+  readonly config: MaocodeConfig
+  readonly secrets: SecretsShape
+}): Effect.Effect<ServerTarget, CliFailure | SecretNotFound, ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    const config = options.config
     if (options.server !== undefined && options.url !== undefined)
       return yield* Effect.fail(
         cliErrors.failure(
@@ -81,7 +98,6 @@ export const serverTarget = (options: {
           'invalid_value',
         ),
       )
-    const secrets = yield* Secrets
     if (options.server !== undefined) {
       const paired = (yield* serversOf(config)).find(entry => entry.name === options.server)
       if (paired === undefined) {
@@ -96,7 +112,7 @@ export const serverTarget = (options: {
           ),
         )
       }
-      const token = yield* secrets.resolve(paired.token)
+      const token = yield* options.secrets.resolve(paired.token)
       return { url: paired.url.replace(/\/$/, ''), token: Redacted.value(token), client: yield* clientIdentity }
     }
     const first = config.server.tokens[0]
@@ -108,9 +124,26 @@ export const serverTarget = (options: {
         ),
       )
     const url = options.url ?? `http://${localHost(config.server.host)}:${config.server.port}`
-    const token = yield* secrets.resolve(first.token)
+    const token = yield* options.secrets.resolve(first.token)
     return { url: url.replace(/\/$/, ''), token: Redacted.value(token), client: yield* clientIdentity }
-  }).pipe(Effect.mapError(error => (cliErrors.isCliFailure(error) ? error : cliErrors.renderError(error))))
+  })
+
+/**
+ * `serverTarget` without a runtime: the configuration the files on disk hold and a secret store over the environment and
+ * `<home>/secrets`. `None` when that is not enough — the token lives only in a backend store (keychain, 1Password),
+ * which only a booted runtime reaches, or the configuration cannot be read — so the caller boots and gets the same
+ * answer or the same error it always did. A failure that names the fix (`--server` and `--remote-url` together, an
+ * unknown server name, no token at all) is final either way and fails here.
+ */
+export const thinServerTarget = (options: {
+  readonly url?: string | undefined
+  readonly server?: string | undefined
+}): Effect.Effect<Option.Option<ServerTarget>, CliFailure, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    const disk = yield* diskConfig({ project: yield* projectPath })
+    const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layerEnvSecrets({ mapping: disk.config.secrets, homeSecrets: `${disk.home}/secrets` })))
+    return Option.some(yield* targetFrom({ url: options.url, server: options.server, config: disk.config, secrets }))
+  }).pipe(Effect.catch(error => (cliErrors.isCliFailure(error) ? Effect.fail(error) : Effect.succeed(Option.none<ServerTarget>()))))
 
 const unreachable = (target: ServerTarget) => (error: { readonly message: string }) =>
   cliErrors.failure(
@@ -184,7 +217,7 @@ const exchange = <I, O, E>(target: ServerTarget, operation: OperationDef<I, O, E
   )
 
 /**
- * The installation's HTTP surface, grouped so this module keeps two callable exports (`serverTarget`, `invokeServer`).
+ * The installation's HTTP surface, grouped so this module keeps three callable exports (`serverTarget`, `thinServerTarget`, `invokeServer`).
  * `wire` and `rendered` take the operation contract, so the input Schema validates a typed value before it crosses.
  */
 export class ServerCalls {

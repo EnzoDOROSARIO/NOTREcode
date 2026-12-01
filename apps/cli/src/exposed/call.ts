@@ -173,28 +173,33 @@ const explicitServer = (target: { readonly url: string; readonly token: string }
 })
 
 /**
- * Runs `use` against the installation's running server: only its address and token are read locally (no capability boots).
- * Everything it needs lives in `../remote.ts` and `../runtime.ts`, which are imported here so that a thin client's bundle
- * never contains a project runtime: its own target branch below reads no configuration at all.
+ * Runs `use` against the installation's running server. Its address and token come from the config files and the secret
+ * store (`thinServerTarget`), with no runtime; only a token a backend store keeps (keychain, 1Password) boots the core
+ * profile to reach it. `../remote.ts` and `../runtime.ts` are imported on demand so that a thin client's bundle never
+ * contains a project runtime: its own target branch below reads no configuration at all.
  */
 const onServer = <A>(
   target: RemoteCallTarget,
   use: (server: ServerTarget) => Effect.Effect<A, CliFailure, CliRequirements>,
-): Effect.Effect<A, CliFailure, CliRequirements> =>
-  target.token === undefined
-    ? Effect.flatMap(
-        Effect.promise(() => import('../runtime.ts')),
-        runtime =>
-          runtime.withCoreRuntime(
-            () =>
-              Effect.flatMap(
-                Effect.promise(() => import('../remote.ts')),
-                remote => Effect.flatMap(remote.serverTarget({ url: target.url, server: target.server }), use),
-              ),
-            { pluginLoad: 'off' },
+): Effect.Effect<A, CliFailure, CliRequirements> => {
+  if (target.token !== undefined) return use(explicitServer({ url: target.url ?? '', token: target.token }))
+  const booted = Effect.flatMap(
+    Effect.promise(() => import('../runtime.ts')),
+    runtime =>
+      runtime.withCoreRuntime(
+        () =>
+          Effect.flatMap(
+            Effect.promise(() => import('../remote.ts')),
+            remote => Effect.flatMap(remote.serverTarget({ url: target.url, server: target.server }), use),
           ),
-      )
-    : use(explicitServer({ url: target.url ?? '', token: target.token }))
+        { pluginLoad: 'off' },
+      ),
+  )
+  return Effect.flatMap(
+    Effect.promise(() => import('../remote.ts')),
+    remote => Effect.flatMap(remote.thinServerTarget({ url: target.url, server: target.server }), thin => (Option.isSome(thin) ? use(thin.value) : booted)),
+  )
+}
 
 /**
  * Runs `use` in this process's runtime. Imported on demand for the same reason as `onServer`: the profile and the runtime
