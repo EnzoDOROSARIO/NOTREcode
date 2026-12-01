@@ -79,7 +79,11 @@ Options (all optional): `binary` (default `claude`/`codex` on PATH), `args` (ext
 CLI session). `resume` is the per-runtime switch; to start one new session without changing the runtime, pass
 `freshSession: true` to `agent.run`.
 
-Vibe's `auth` option defaults to `cli`, which preserves the CLI's existing login and environment; an API key may consume API credit. Set `agent-runtimes.auth` to `oidc` (or `vibeRuntime({ auth: 'oidc' })`) to force the subscription's OIDC login for turns. Sign in first with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` and choose browser sign-in.
+Vibe's `auth` is `oidc` through the built-in (`agent-runtimes`), the subscription's browser login, which drops
+`MISTRAL_API_KEY` from the turn; `vibeRuntime()` called directly defaults to `cli`, which preserves the CLI's existing
+login and environment. An API-key login needs `cli`: `mao config set agent-runtimes.auth cli` (or
+`vibeRuntime({ auth: 'cli' })`). For the subscription, sign in first with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` and
+choose browser sign-in.
 
 ## How one turn works
 
