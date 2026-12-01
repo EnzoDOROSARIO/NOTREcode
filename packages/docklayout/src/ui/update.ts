@@ -5,7 +5,7 @@ import { type GestureState, idleGesture } from '../gesture-schema.ts'
 import { documentVersion, LayoutDocument } from '../layout/document.ts'
 import { Layouts } from '../layout/ops.ts'
 import { type DockSide, type DropTarget, emptyLayout, type Layout, minimumFraction, type Panel, type SplitNode } from '../layout/schema.ts'
-import { LayoutStore } from '../store.ts'
+import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import { panelRequestOf, type Registry } from './body.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel } from './model.ts'
 
@@ -70,6 +70,19 @@ const RevealSelector = Command.make('RevealSelector', { args: { selector: Schema
   }),
 )
 
+/**
+ * The words for a store failure, per command: what failed, in the store's own words, then what the layout does now. A
+ * store fails with a typed error, not prose, so a caller can `catchTag` one and the sentence lives here once instead of
+ * in each store (`store.ts`, `browser-store.ts`); the two share it, so a dropped connection and a full quota read alike.
+ */
+export const storeNotices = {
+  load: (error: LayoutStoreFailure) => `${describe(error)}. Showing the default layout.`,
+  save: (error: LayoutStoreFailure) => `The layout was not saved: ${describe(error)}. It saves again with your next change.`,
+  presetList: (error: LayoutStoreFailure) => `Presets are unavailable: ${describe(error)}. Reopen the menu.`,
+  presetGet: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not applied: ${describe(error)}. Nothing moved.`,
+  presetSave: (error: LayoutStoreFailure, name: string) => `The layout was not saved as ${name}: ${describe(error)}. Try another name.`,
+}
+
 export class LoadLayout extends Command.Service<LoadLayout>()('maocode/docklayout/LoadLayout', { args: {}, success: LayoutMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -77,7 +90,7 @@ export class LoadLayout extends Command.Service<LoadLayout>()('maocode/docklayou
       return () =>
         store.load.pipe(
           Effect.map(document => LayoutMessage.Restored({ document, notice: '' })),
-          Effect.catch(notice => Effect.succeed(LayoutMessage.Restored({ document: null, notice }))),
+          Effect.catch(error => Effect.succeed(LayoutMessage.Restored({ document: null, notice: storeNotices.load(error) }))),
         )
     }),
   )
@@ -93,7 +106,7 @@ export class SaveLayout extends Command.Service<SaveLayout>()('maocode/docklayou
       return ({ revision, document }: { readonly revision: number; readonly document: LayoutDocument }) =>
         store.save(document).pipe(
           Effect.as(LayoutMessage.Saved({ revision })),
-          Effect.catch(message => Effect.succeed(LayoutMessage.SaveFailed({ message }))),
+          Effect.catch(error => Effect.succeed(LayoutMessage.SaveFailed({ message: storeNotices.save(error) }))),
         )
     }),
   )
@@ -109,7 +122,7 @@ export class LoadPresets extends Command.Service<LoadPresets>()('maocode/docklay
         if (store.presets === undefined) return Effect.succeed(LayoutMessage.LoadedPresets({ presets: [] }))
         return store.presets.list.pipe(
           Effect.map(presets => LayoutMessage.LoadedPresets({ presets: presets.map(preset => ({ name: preset.name, panels: preset.panels })) })),
-          Effect.catch(notice => Effect.succeed(LayoutMessage.PresetDone({ notice }))),
+          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetList(error) }))),
         )
       }
     }),
@@ -127,7 +140,7 @@ export class SavePreset extends Command.Service<SavePreset>()('maocode/docklayou
         if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
         return store.presets.save(name, document).pipe(
           Effect.as(LayoutMessage.PresetDone({ notice: '' })),
-          Effect.catch(notice => Effect.succeed(LayoutMessage.PresetDone({ notice }))),
+          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetSave(error, name) }))),
         )
       }
     }),
@@ -145,7 +158,7 @@ export class ApplyPreset extends Command.Service<ApplyPreset>()('maocode/docklay
         if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
         return store.presets.get(name).pipe(
           Effect.map(document => LayoutMessage.AppliedDocument({ document })),
-          Effect.catch(notice => Effect.succeed(LayoutMessage.PresetDone({ notice }))),
+          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetGet(error, name) }))),
         )
       }
     }),
