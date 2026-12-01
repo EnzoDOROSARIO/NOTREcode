@@ -545,7 +545,8 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
       const issueLease = (pool: Pool, input: (typeof poolsLease)['input']['Type']) =>
         Effect.gen(function* () {
           const holder = yield* requireMember(pool)
-          const allowance = pool.reciprocity === null ? undefined : ((yield* ledgerOf(pool)).rows.find(row => row.member === holder.id)?.allowance ?? 0)
+          const ledger = yield* ledgerOf(pool)
+          const allowance = pool.reciprocity === null ? undefined : (ledger.rows.find(row => row.member === holder.id)?.allowance ?? 0)
           return yield* sql
             .withTransaction(
               Effect.gen(function* () {
@@ -565,6 +566,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                   policy: pool.policy,
                   holder: holder.id,
                   candidates: candidates.map(offer => ({ offer, load: offer.active / offer.concurrency })),
+                  given: Object.fromEntries(ledger.rows.map(row => [row.member, row.given])),
                 })
                 const chosen = candidates.find(offer => offer.id === ranked[0]) ?? candidates[0]
                 if (chosen === undefined)
@@ -1000,6 +1002,11 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
           name: 'owner-first',
           match: { keys: ['owner-first'] },
           run: input => Effect.succeed(PoolPolicy.rankOwnerFirst(input.holder, input.candidates)),
+        }),
+        contribute(poolsRank).impl({
+          name: 'fair-share',
+          match: { keys: ['fair-share'] },
+          run: input => Effect.succeed(PoolPolicy.rankFairShare(input.candidates, input.given)),
         }),
         // Reciprocity is a replaceable admit guard (`pools/reciprocity`): a member takes at most k × given + grace units.
         contribute(poolsLease).admit({

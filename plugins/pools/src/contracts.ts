@@ -14,7 +14,7 @@ export const PoolName = Schema.String.check(
 export const PoolRef = Schema.NonEmptyString
 
 /** Which offer a lease picks among those that match: one `pools.rank` impl per policy, plugins add more. */
-export const builtinPolicies = ['cheapest', 'least-loaded', 'owner-first'] as const
+export const builtinPolicies = ['cheapest', 'least-loaded', 'owner-first', 'fair-share'] as const
 export const PolicyName = Schema.NonEmptyString
 
 /**
@@ -425,8 +425,16 @@ export const RankCandidate = Schema.Struct({ offer: Offer, load: Schema.Number }
 export const poolsRank = defineOperation({
   id: 'pools.rank',
   kind: 'query',
-  description: 'Orders candidate offers for a lease by a policy (cheapest, least-loaded, owner-first). Plugins add policies with another matched impl.',
-  input: Schema.Struct({ policy: PolicyName, holder: Schema.String, candidates: Schema.Array(RankCandidate) }),
+  description:
+    'Orders candidate offers for a lease by a policy (cheapest, least-loaded, owner-first, fair-share). Plugins add policies with another matched impl.',
+  input: Schema.Struct({
+    policy: PolicyName,
+    holder: Schema.String,
+    candidates: Schema.Array(RankCandidate),
+    given: Schema.Record(Schema.String, Count).annotate({
+      description: 'Normalized units each member has given in this pool so far (pools.ledger), keyed by member.',
+    }),
+  }),
   output: Schema.Array(Schema.String),
   matchKey: input => input.policy,
 })

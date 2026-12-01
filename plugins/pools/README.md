@@ -16,22 +16,22 @@ specs), a generated `mao pools …` command and a web palette action. Every oper
 or the pool's resource id `mao://<coordinator key>/pool/<id>`; on a member's installation the call is forwarded to the
 coordinator through federation's `peers.call` and the answer comes back unchanged.
 
-| Operation                                         | Kind     | What                                                                                                                                                                                                       |
-| ------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pools.create { id, policy?, share?, … }`         | mutation | A pool on this installation (its coordinator); the caller becomes its owner and first member. With federation it creates the coordinator's participant (`pools`). `share` is `always` (default) or `idle`. |
-| `pools.invite { pool, grantee }`                  | mutation | Owner only: a federation invitation (capability over the pool resource for the pool operations) for a peer's `did:key`.                                                                                    |
-| `pools.join { pool }`                             | mutation | Local id, or a peer's resource id after `capabilities.accept`.                                                                                                                                             |
-| `pools.leave { pool, confirm: true }`             | mutation | Withdraws the caller's offers, releases its leases; the ledger keeps the history.                                                                                                                          |
-| `pools.list`                                      | query    | Pools coordinated here (with members) and pools joined elsewhere.                                                                                                                                          |
-| `pools.offer { pool, offer }`                     | mutation | `Compute { labels, slots }` or `Model { provider, model, account?, billing, quota? }`, `concurrency` (the semaphore; 1 for a model), `price`, `acceptTermsRisk`.                                           |
-| `pools.withdraw { pool, offer, confirm: true }`   | mutation | No new lease picks it; running leases finish.                                                                                                                                                              |
-| `pools.offers { pool }`                           | query    | Offers with load (`active/concurrency`).                                                                                                                                                                   |
-| `pools.lease { pool, need, ttlMs?, limits?, … }`  | mutation | Picks an open offer that serves the need and has a free slot by the pool's policy (`pools.rank`), caps it by reciprocity, signs it with the coordinator's key.                                             |
-| `pools.leases { pool, holder? }`, `pools.release` | q / m    | Leases with what each used; end one early.                                                                                                                                                                 |
-| `pools.use { pool, lease, use }`                  | mutation | `Model { request }` (`models.invoke` on the owner, account pinned) or `Command { command }` (`fleet.run` on the owner). Returns the result, the signed receipt, the lease.                                 |
-| `pools.receipts { pool, lease? }`, `pools.ledger` | query    | Signed receipts (verified flag); given / taken / balance / allowance per member.                                                                                                                           |
-| `pools.execute` (internal)                        | mutation | Coordinator → owner hop of `pools.use`; checks the lease signature, runs, signs the receipt.                                                                                                               |
-| `pools.rank` (internal, matched by policy name)   | query    | `cheapest`, `least-loaded`, `owner-first`; another plugin adds a policy with one matched `impl`.                                                                                                           |
+| Operation                                         | Kind     | What                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pools.create { id, policy?, share?, … }`         | mutation | A pool on this installation (its coordinator); the caller becomes its owner and first member. With federation it creates the coordinator's participant (`pools`). `policy` is `cheapest` (default), `least-loaded`, `owner-first` or `fair-share`; `share` is `always` (default) or `idle`. |
+| `pools.invite { pool, grantee }`                  | mutation | Owner only: a federation invitation (capability over the pool resource for the pool operations) for a peer's `did:key`.                                                                                                                                                                     |
+| `pools.join { pool }`                             | mutation | Local id, or a peer's resource id after `capabilities.accept`.                                                                                                                                                                                                                              |
+| `pools.leave { pool, confirm: true }`             | mutation | Withdraws the caller's offers, releases its leases; the ledger keeps the history.                                                                                                                                                                                                           |
+| `pools.list`                                      | query    | Pools coordinated here (with members) and pools joined elsewhere.                                                                                                                                                                                                                           |
+| `pools.offer { pool, offer }`                     | mutation | `Compute { labels, slots }` or `Model { provider, model, account?, billing, quota? }`, `concurrency` (the semaphore; 1 for a model), `price`, `acceptTermsRisk`.                                                                                                                            |
+| `pools.withdraw { pool, offer, confirm: true }`   | mutation | No new lease picks it; running leases finish.                                                                                                                                                                                                                                               |
+| `pools.offers { pool }`                           | query    | Offers with load (`active/concurrency`).                                                                                                                                                                                                                                                    |
+| `pools.lease { pool, need, ttlMs?, limits?, … }`  | mutation | Picks an open offer that serves the need and has a free slot by the pool's policy (`pools.rank`), caps it by reciprocity, signs it with the coordinator's key.                                                                                                                              |
+| `pools.leases { pool, holder? }`, `pools.release` | q / m    | Leases with what each used; end one early.                                                                                                                                                                                                                                                  |
+| `pools.use { pool, lease, use }`                  | mutation | `Model { request }` (`models.invoke` on the owner, account pinned) or `Command { command }` (`fleet.run` on the owner). Returns the result, the signed receipt, the lease.                                                                                                                  |
+| `pools.receipts { pool, lease? }`, `pools.ledger` | query    | Signed receipts (verified flag); given / taken / balance / allowance per member.                                                                                                                                                                                                            |
+| `pools.execute` (internal)                        | mutation | Coordinator → owner hop of `pools.use`; checks the lease signature, runs, signs the receipt.                                                                                                                                                                                                |
+| `pools.rank` (internal, matched by policy name)   | query    | `cheapest`, `least-loaded`, `owner-first`, `fair-share`; another plugin adds a policy with one matched `impl`.                                                                                                                                                                              |
 
 Config: `plugins.builtin.pools` — off by default (nothing is shared until someone asks: axiom 4); `mao plugins enable
 pools`. `config.rates` (`token` 1, `slotSecond` 1000), `config.boundedOperations` (`models.invoke`, `fleet.run`),
@@ -93,12 +93,14 @@ owner's own runs, an `idle` pool stays below).
    domain-neutral; a `Context.Reference` gives every in-process call the slot with no kernel change. Cross-process
    propagation is explicit (in the input), which is also where a signature can protect it.
 4. **Policies and reciprocity are contributions.** `pools.rank` is matched by name like `accounts.rank`; reciprocity is a
-   named admit guard (mechanism over policy).
+   named admit guard (mechanism over policy). `fair-share` is read, not stored: `pools.lease` hands `pools.rank` the
+   `given` column of the pool's ledger (the same read reciprocity caps a lease with), so the member who has given the
+   fewest units lends next and no one carries the pool; equal `given` falls back to load, then price, then offer id.
 5. **Off by default.** Pools shares nothing and costs nothing until enabled.
 
 ## Tests
 
-`pnpm exec vitest run plugins/pools` (26 tests: the three below, plus `test/ui.effect.test.ts`; real SQLite, real kernels,
+`pnpm exec vitest run plugins/pools` (28 tests: the four below, plus `test/ui.effect.test.ts`; real SQLite, real kernels,
 scripted model, no mocks):
 
 1. `test/pools.test.ts` — offer → lease → use → receipt measured from `usage.record`, the receipt verifies against the
@@ -110,14 +112,18 @@ scripted model, no mocks):
    how to join; the three policies' order; a compute lease runs `echo` through the owner's real `fleet.run` (tools-core
    workspace, local fallback) and the receipt charges its duration (`measuredBy: fleet.run`); an offer's `quota` limit
    refuses the next call once an ai-accounts reading (`accounts.observeRateLimits`, no CLI started) passes it.
-2. `test/idle.test.ts` — idle-only sharing and owner preemption over a fake `HostReadings`: an `idle` pool refuses a
+2. `test/fair-share.test.ts` — `fair-share` orders candidates by what each member has given in the pool, then by load,
+   then price, then id (a member nobody has heard of has given nothing); end to end, two members offer the same capacity
+   with alice's cheaper and carol uses and releases alice's offer, after which `fair-share` hands the next lease to bob
+   while `cheapest` takes alice's cheaper offer again.
+3. `test/idle.test.ts` — idle-only sharing and owner preemption over a fake `HostReadings`: an `idle` pool refuses a
    lease while the owner runs on the machine (`owner-running`, with the way back) and while the host's load per core is
    past the threshold (`busy`), admits below it at the default and at a wider threshold, and an `always` pool never reads
    the machine at all (the reading dies if it is asked). An owner run preempts a running lease: it ends `released` with a
    `preempted` receipt that charges nothing, and its holder gets the requeue hint; an ended lease, an `always` pool and a
    quiet machine preempt nothing. The share mode defaults to `always` and the threshold to 1, and only the policy's two
    numbers decide — one function behind both the lease and the preemption, so they cannot disagree.
-3. `test/federated.test.ts` — two installations (own SQLite, key, loopback port, kernel): invite, accept, join; B's offer
+4. `test/federated.test.ts` — two installations (own SQLite, key, loopback port, kernel): invite, accept, join; B's offer
    is used by A's participant, the call runs on B (B's usage has it, A's has none), the receipt is signed by B and
    verified by A; B reads the ledger and receipts through the coordinator; the other way round runs on A; reciprocity
    refuses B's participant across the wire with the reason.

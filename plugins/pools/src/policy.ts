@@ -62,6 +62,18 @@ export class PoolPolicy {
     return [...cheapest.filter(id => own.has(id)), ...cheapest.filter(id => !own.has(id))]
   }
 
+  /** The member who has given the fewest units lends next, so no one carries the pool; ties break as `least-loaded`. */
+  static readonly rankFairShare = (candidates: ReadonlyArray<{ readonly offer: Offer; readonly load: number }>, given: Readonly<Record<string, number>>) =>
+    [...candidates]
+      .sort(
+        (left, right) =>
+          (given[left.offer.owner] ?? 0) - (given[right.offer.owner] ?? 0) ||
+          left.load - right.load ||
+          left.offer.price - right.offer.price ||
+          PoolPolicy.byId(left.offer, right.offer),
+      )
+      .map(entry => entry.offer.id)
+
   /**
    * Why an `idle` pool may not lend a slot right now, or `undefined` when it may. The owner's own work comes first: a
    * machine the owner is using is not idle, whatever its load says. `always` never looks at the machine.

@@ -184,7 +184,7 @@ describe('pools', () => {
         load: active / 2,
       })
       const candidates = [offerOf('a', 'alice', 2, 0), offerOf('b', 'bob', 1, 1), offerOf('c', 'carol', 3, 0)]
-      const rank = (policy: string) => kernel.invoke(poolsRank, { policy, holder: 'carol', candidates })
+      const rank = (policy: string, given: Record<string, number> = {}) => kernel.invoke(poolsRank, { policy, holder: 'carol', candidates, given })
       assert.deepStrictEqual(yield* rank('cheapest'), ['b', 'a', 'c'])
       assert.deepStrictEqual(yield* rank('least-loaded'), ['a', 'c', 'b'])
       assert.deepStrictEqual(yield* rank('owner-first'), ['c', 'b', 'a'])
