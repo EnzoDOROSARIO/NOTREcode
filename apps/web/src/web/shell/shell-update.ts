@@ -381,11 +381,17 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'RequestedUrl':
         return message.external ? step(model) : appliedUrl(model, PageUrl.decode(message.search))
       case 'WebMcpPairRequested':
-        return step({ ...model, webmcpRequested: true, webmcpError: '' })
+        return step({ ...model, webmcpRequested: true, webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false })
       case 'WebMcpPaired':
         return step(model.webmcpRequested ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant } } : model)
       case 'WebMcpPairEnded':
-        return step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpError: message.error })
+        return step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpError: message.error, webmcpHidden: false, webmcpMenuOpen: false })
+      case 'WebMcpHid':
+        return step({ ...model, webmcpHidden: true, webmcpMenuOpen: false })
+      case 'WebMcpShown':
+        return step({ ...model, webmcpHidden: false, webmcpMenuOpen: false })
+      case 'WebMcpMenuToggled':
+        return step({ ...model, webmcpMenuOpen: !model.webmcpMenuOpen })
       case 'ToggledSidebar':
         return step({ ...model, sidebarOpen: !model.sidebarOpen }, [
           MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
@@ -596,6 +602,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       webmcpRequested: false,
       webmcpPairing: null,
       webmcpError: '',
+      webmcpHidden: false,
+      webmcpMenuOpen: false,
       sidebarOpen: false,
       settingsTab: state.settings === '' ? 'general' : state.settings,
       agentChoices: {},

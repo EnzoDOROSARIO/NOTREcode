@@ -51,6 +51,10 @@ export const ShellModel = Schema.Struct({
   webmcpRequested: Schema.Boolean,
   webmcpPairing: Schema.NullOr(Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String })),
   webmcpError: Schema.String,
+  /** The person folded the WebMCP strip into its chip: the pairing continues, the row is out of the way. */
+  webmcpHidden: Schema.Boolean,
+  /** The hidden strip's menu, which is where Revoke lives. */
+  webmcpMenuOpen: Schema.Boolean,
   /** The app menu drawer on a phone. */
   sidebarOpen: Schema.Boolean,
   settingsTab: Schema.String,
@@ -116,6 +120,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ReceivedStatus: { status: Schema.String },
   WebMcpPairRequested: {},
   WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String },
+  /** The strip's own controls: they move shell state so a page command, a click and a driver reach the same update. */
+  WebMcpHid: {},
+  WebMcpShown: {},
+  WebMcpMenuToggled: {},
   WebMcpPairEnded: { error: Schema.String },
   ToggledSidebar: {},
   ClosedSidebar: {},

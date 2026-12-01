@@ -18,6 +18,11 @@ export interface WebShellFace {
   readonly settings: { readonly isOpen: boolean }
   /** Whether the Settings dialog fills the window: its Expand button's state (`page.settings.expand`). */
   readonly settingsExpanded: boolean
+  /** The tab asked for a WebMCP pairing, or holds one: the strip is drawn, and its rows are addressable. */
+  readonly webmcpRequested: boolean
+  /** Whether the strip is folded into its chip, and whether that chip's menu is open (`page.webmcp.hide` / `.menu`). */
+  readonly webmcpHidden: boolean
+  readonly webmcpMenuOpen: boolean
   /** The `?` sheet. */
   readonly shortcuts: { readonly open: boolean }
   /** The thread drawer, drawn on a phone only. */
@@ -66,6 +71,8 @@ export class WebItems {
   static readonly timeline = 'timeline'
   /** The Settings dialog's rows: `expand`, whose `selected` is the dialog's size. */
   static readonly settings = 'settings'
+  /** The WebMCP strip's rows: `hidden` while it is folded into its chip, `menu` while the chip's menu is open. */
+  static readonly webmcp = 'webmcp'
 }
 
 /** The timeline row that reads the page before the loaded ones (`page.timeline.earlier`). */
@@ -145,6 +152,8 @@ export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: nu
     overlays: overlaysOf(model),
     focus: model.currentPanel === '' ? null : model.currentPanel,
     items: [
+      // The strip above the layout: `hidden` and `menu` are its state, and a command moves them without a click on it.
+      ...(model.webmcpRequested ? [marked(WebItems.webmcp, 'hidden', model.webmcpHidden), marked(WebItems.webmcp, 'menu', model.webmcpMenuOpen)] : []),
       ...rows(WebItems.tabs, tabIds, model.currentPanel),
       ...threadRows(focused),
       // The dialog's Expand button: `selected` when it fills the window, so a driver reads the size and asks for the other.

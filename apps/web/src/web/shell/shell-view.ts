@@ -438,8 +438,26 @@ export const makeShellView = (options: ShellViewOptions) => {
     model.webmcpRequested || model.webmcpError !== ''
       ? WebMcpStripChild(h, {
           key: 'webmcp-strip',
-          props: { requested: model.webmcpRequested, error: model.webmcpError, pairing: model.webmcpPairing, phone: model.panels.phone },
-          onEmit: event => ShellMessage.WebMcpPairEnded({ error: event.error }),
+          props: {
+            requested: model.webmcpRequested,
+            error: model.webmcpError,
+            pairing: model.webmcpPairing,
+            phone: model.panels.phone,
+            hidden: model.webmcpHidden,
+            menuOpen: model.webmcpMenuOpen,
+          },
+          onEmit: event => {
+            switch (event._tag) {
+              case 'Ended':
+                return ShellMessage.WebMcpPairEnded({ error: event.error })
+              case 'Hid':
+                return ShellMessage.WebMcpHid()
+              case 'Shown':
+                return ShellMessage.WebMcpShown()
+              case 'MenuToggled':
+                return ShellMessage.WebMcpMenuToggled()
+            }
+          },
         })
       : null
 

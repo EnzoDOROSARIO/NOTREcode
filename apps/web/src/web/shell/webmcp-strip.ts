@@ -25,14 +25,14 @@ const WebMcpStripProps = Schema.Struct({
   pairing: Schema.NullOr(Pairing),
   /** A phone draws the compact row; a wide screen keeps the full line and its Revoke. */
   phone: Schema.Boolean,
-})
-export type WebMcpStripProps = typeof WebMcpStripProps.Type
-
-const WebMcpStripModel = Schema.Struct({
   /** The person folded the strip into a chip: the pairing continues, the row is out of the way. */
   hidden: Schema.Boolean,
   /** The chip's menu, which is where Revoke lives once the strip is hidden. */
   menuOpen: Schema.Boolean,
+})
+export type WebMcpStripProps = typeof WebMcpStripProps.Type
+
+const WebMcpStripModel = Schema.Struct({
   copied: Schema.Boolean,
   /** A copy the browser refused: the row prints the id instead of keeping a control that cannot work. */
   revealId: Schema.Boolean,
@@ -52,6 +52,12 @@ export type WebMcpStripMessage = typeof WebMcpStripMessage.Type
 export const WebMcpStripEvents = UiSchema.TaggedEnum({
   /** The person ended the pairing, or dismissed the failure it reported. */
   Ended: { error: Schema.String },
+  /** The person folded the strip into a chip: the pairing continues, the row is out of the way. */
+  Hid: {},
+  /** The person asked for the full row again, from the chip's menu. */
+  Shown: {},
+  /** The person opened or closed the chip's menu. */
+  MenuToggled: {},
 })
 export type WebMcpStripEvents = typeof WebMcpStripEvents.Type
 
@@ -119,11 +125,11 @@ const WebMcpStripDef = Html.component({
 })
 
 export const WebMcpStrip = WebMcpStripDef.make({
-  init: () => ({ hidden: false, menuOpen: false, copied: false, revealId: false }),
+  init: () => ({ copied: false, revealId: false }),
   update: {
-    HidePressed: $ => $.evolve({ hidden: true, menuOpen: false }),
-    ChipPressed: $ => $.evolve({ menuOpen: !$.model.menuOpen }),
-    ShowPressed: $ => $.evolve({ hidden: false, menuOpen: false }),
+    HidePressed: $ => $.emit(WebMcpStripEvents.Hid()),
+    ChipPressed: $ => $.emit(WebMcpStripEvents.MenuToggled()),
+    ShowPressed: $ => $.emit(WebMcpStripEvents.Shown()),
     CopyPressed: $ => ($.props.pairing === null ? $ : $.run(CopyId.make({ id: $.props.pairing.id }))),
     Copied: ($, { copied }) => (copied ? $.evolve({ copied: true }) : $.evolve({ copied: false, revealId: true })),
     EndPressed: $ => $.emit(WebMcpStripEvents.Ended({ error: '' })),
@@ -156,7 +162,7 @@ export const WebMcpStrip = WebMcpStripDef.make({
           ShellChrome.button(h, { label: 'Dismiss', variant: 'secondary', onClick: WebMcpStripMessage.EndPressed() }),
         )
     // Hidden: the chip keeps saying the tab is paired, and its menu is where Revoke went.
-    if (model.hidden)
+    if (props.hidden)
       return h.div
         .class(styles.stack)
         .attr('data-webmcp-pairing', '')
@@ -170,10 +176,10 @@ export const WebMcpStrip = WebMcpStripDef.make({
               onClick: WebMcpStripMessage.ChipPressed(),
             })
               .attr('data-webmcp-chip', '')
-              .attr('aria-expanded', String(model.menuOpen))
+              .attr('aria-expanded', String(props.menuOpen))
               .attr('title', 'The strip is hidden; this tab stays paired for 5 minutes.'),
           ),
-          model.menuOpen
+          props.menuOpen
             ? h.div
                 .class(styles.menu)
                 .attr('data-webmcp-chip-menu', '')

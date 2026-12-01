@@ -95,6 +95,10 @@ const empty = {}
 const currentThread = (model: ShellModel): ThreadPanelModel | string =>
   model.threads[model.currentPanel] ?? 'No thread tab is open: run page.thread.new or page.thread.open first.'
 
+/** The strip's controls answer only while this tab is paired: the strip draws no Hide or chip before that. */
+const pairedOnly = (call: ActionCall, message: ShellMessage): ReadonlyArray<ShellMessage> | string =>
+  call.model.webmcpRequested ? [message] : 'The tab is not paired for WebMCP: run page.webmcp… after pairing.'
+
 const toThreadView = (call: ActionCall, messages: ReadonlyArray<ThreadViewMessage>): ReadonlyArray<ShellMessage> =>
   messages.map(message => call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.GotThreadViewMessage({ message }) }))
 
@@ -617,6 +621,39 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.GotShortcutsMessage({ message: ShortcutsMessage.Opened() })],
     palette: () => [{ label: 'Keyboard shortcuts', keywords: 'keys help sheet bindings ?', input: empty }],
   }),
+  action({
+    name: 'webmcp.hide',
+    webmcpLocal: true,
+    title: 'Hide the WebMCP strip',
+    description: 'Folds the paired WebMCP strip into a chip: this tab stays paired, and page.webmcp.show brings the row back.',
+    input: noInput,
+    run: call => pairedOnly(call, call.m.WebMcpHid()),
+  }),
+  action({
+    name: 'webmcp.show',
+    webmcpLocal: true,
+    title: 'Show the WebMCP strip',
+    description: 'Brings the paired WebMCP strip back from its chip, as the chip’s “Show the pairing” button does.',
+    input: noInput,
+    run: call => pairedOnly(call, call.m.WebMcpShown()),
+  }),
+  action({
+    name: 'webmcp.menu',
+    webmcpLocal: true,
+    title: 'Open or close the WebMCP chip’s menu',
+    description:
+      'Opens or closes the menu of the hidden WebMCP strip, as its chip does: Revoke and Show the pairing live there. The frame reads the menu as the `webmcp` row `menu`.',
+    input: noInput,
+    run: call => pairedOnly(call, call.m.WebMcpMenuToggled()),
+  }),
+  action({
+    name: 'webmcp.end',
+    title: 'Revoke the WebMCP pairing',
+    description:
+      "Ends this tab's WebMCP pairing, as the strip's Revoke button does: the page stops being a driver's tool surface. Run only when the user asked.",
+    input: noInput,
+    run: call => pairedOnly(call, call.m.WebMcpPairEnded({ error: '' })),
+  }),
   ...islandActions(islands.slice(0, 1)),
   action({
     name: `island.${processesPanel.id}`,
@@ -662,4 +699,8 @@ export const paletteless = {
   'timeline.earlier': 'the timeline lists its own Show earlier messages row',
   'settings.expand': 'the Settings dialog has its own Expand button',
   'settings.section': 'the palette lists each island’s Settings row, which runs it',
+  'webmcp.hide': 'the strip has its own Hide button, and a palette row would fold a row the person is already looking at',
+  'webmcp.show': 'the chip’s own Show the pairing button brings the row back',
+  'webmcp.menu': 'the chip opens and closes its own menu',
+  'webmcp.end': 'Revoke is the strip’s own button, one press behind the chip',
 }

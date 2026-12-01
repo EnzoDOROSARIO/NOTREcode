@@ -85,6 +85,11 @@ const specs = {
   'overlays.dismiss': { affects: [Overlays], when: snapshot => snapshot.overlays.length > 0 },
   'menu.toggle': { affects: [Overlays] },
   'shortcuts.open': { affects: [Overlays] },
+  // The WebMCP strip's own controls: the frame lists the strip's `hidden` and `menu` rows while a tab is paired.
+  'webmcp.hide': { affects: [`items.${WebItems.webmcp}`] },
+  'webmcp.show': { affects: [`items.${WebItems.webmcp}`] },
+  'webmcp.menu': { affects: [`items.${WebItems.webmcp}`] },
+  'webmcp.end': { affects: [`items.${WebItems.webmcp}`] },
 } satisfies Record<string, WebCommandSpec>
 
 /** A declared action no spec covers: it throws where the page loads, naming the row to add. */

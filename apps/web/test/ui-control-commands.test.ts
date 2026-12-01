@@ -149,6 +149,9 @@ describe('the web command catalog', () => {
       'thread.open',
       'timeline.earlier',
       'timeline.tool.toggle',
+      'webmcp.hide',
+      'webmcp.menu',
+      'webmcp.show',
       'zen.toggle',
     ]
     const layoutTools = [
