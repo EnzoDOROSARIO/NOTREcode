@@ -507,7 +507,8 @@ const onboarding = (options: { readonly id: string; readonly target: RemoteTarge
   managedRemote(options.target, caller =>
     Effect.gen(function* () {
       const report = yield* caller.invoke(onboardingStatus, { plugin: options.id })
-      yield* render(report, nextSteps(report.steps))
+      const out = yield* Output
+      yield* render(report, report.steps.length === 0 ? out.line(`No onboarding steps for ${options.id}.`) : nextSteps(report.steps))
     }),
   )
 
