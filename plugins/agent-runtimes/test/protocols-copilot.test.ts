@@ -20,6 +20,20 @@ const toolComplete = (data: typeof Schema.Json.Type) => ({ type: 'tool.execution
 
 const failureTextOf = (events: ReadonlyArray<ExternalEvent>) => events.flatMap(event => (event._tag === 'Failure' ? [event.message] : [])).join('')
 
+describe('copilot arguments', () => {
+  it('names the model the thread selected, after the output format', () => {
+    assert.deepStrictEqual(copilotProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: 'claude-sonnet-4.5' }).slice(0, 6), [
+      '-p',
+      'hi',
+      '--output-format',
+      'json',
+      '--model',
+      'claude-sonnet-4.5',
+    ])
+    assert.notInclude(copilotProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--model', 'no model selected adds no flag')
+  })
+})
+
 describe('copilot --output-format json', () => {
   it('reads the session id from session.start', () => {
     assert.deepStrictEqual(

@@ -93,6 +93,8 @@ const opencodeArgs = (input: ExternalProtocolArgs) => [
   'run',
   '--format',
   'json',
+  // OpenCode names a model `provider/model` (`opencode-go/<model>`), `#variant` included: the id goes through whole.
+  ...(input.model == null ? [] : ['--model', input.model]),
   // A private server inside the account profile's XDG directories: the shared background service would answer for
   // another profile. `--auto` only in a full-access thread: otherwise a turn needing a permission it was not granted
   // is refused, which is this runtime's default: a CLI never auto-approves work on the user's machine.
@@ -101,7 +103,7 @@ const opencodeArgs = (input: ExternalProtocolArgs) => [
   ...(input.sessionId === null ? [] : ['--session', input.sessionId]),
 ]
 
-/** `opencode run --format json --standalone [--session <id>]`, prompt on stdin. */
+/** `opencode run --format json [--model <provider/model>] --standalone [--session <id>]`, prompt on stdin. */
 export const opencodeProtocol: ExternalProtocol = {
   id: opencodeProtocolId,
   binary: 'opencode',

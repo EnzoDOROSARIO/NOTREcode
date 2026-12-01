@@ -104,6 +104,18 @@ describe('opencode run --format json', () => {
     assert.strictEqual(opencodeProtocol.stdin('hi'), 'hi')
   })
 
+  it('names the model as `provider/model`, the full id with any variant, before its own flags', () => {
+    assert.deepStrictEqual(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: 'opencode-go/kimi-k2#fast' }).slice(0, 6), [
+      'run',
+      '--format',
+      'json',
+      '--model',
+      'opencode-go/kimi-k2#fast',
+      '--standalone',
+    ])
+    assert.notInclude(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--model')
+  })
+
   it('auto-approves permission asks only when the thread approval mode is full-access', () => {
     assert.notInclude(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--auto')
     assert.include(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: true }), '--auto')

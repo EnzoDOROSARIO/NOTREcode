@@ -98,6 +98,7 @@ const copilotArgs = (input: ExternalProtocolArgs) => [
   input.prompt,
   '--output-format',
   'json',
+  ...(input.model == null ? [] : ['--model', input.model]),
   // A prompt-mode turn has no user to ask, so an unapproved tool is refused. Only a full-access thread permits every
   // tool up front; without the flag a turn that needs one fails (and the run hint names the approval-mode switch).
   ...(input.fullAccess ? ['--allow-all-tools'] : []),
@@ -108,7 +109,7 @@ const copilotArgs = (input: ExternalProtocolArgs) => [
   ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
 ]
 
-/** `copilot -p <prompt> --output-format json [--allow-all-tools] [--resume <session>]`, no stdin. */
+/** `copilot -p <prompt> --output-format json [--model <id>] [--allow-all-tools] [--resume <session>]`, no stdin. */
 export const copilotProtocol: ExternalProtocol = {
   id: copilotProtocolId,
   binary: 'copilot',
