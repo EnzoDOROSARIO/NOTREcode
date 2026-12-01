@@ -22,6 +22,7 @@ export {
   PluginPlacement,
   requiredPlugins,
 } from './manifest.ts'
+export { OnboardingEvaluation } from './onboarding-evaluation.ts'
 export { satisfiesRange } from './version-range.ts'
 export { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 export {

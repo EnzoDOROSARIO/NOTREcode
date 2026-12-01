@@ -1,5 +1,5 @@
 import { Kernel } from '@maocode/kernel'
-import type { OnboardingStep } from '@maocode/runtime'
+import { OnboardingEvaluation, type OnboardingStep } from '@maocode/runtime'
 import { Context, Effect, Option, Schema } from 'effect'
 import type { OnboardingStepStatus } from './contracts.ts'
 
@@ -139,36 +139,6 @@ export const harnessSteps = { lead: harnessLead, tail: harnessTail }
 const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json))
 const isArray = Schema.is(Schema.Array(Schema.Json))
 
-/** The value at a dotted path (`trust.status`, `threads.0`); a missing segment is `null`. */
-const valueAt = (value: Schema.Json, path: string | undefined): Schema.Json => {
-  if (path === undefined || path === '') return value
-  let current: Schema.Json = value
-  for (const segment of path.split('.')) {
-    if (isArray(current)) current = current[Number(segment)] ?? null
-    else if (isRecord(current)) current = current[segment] ?? null
-    else return null
-  }
-  return current
-}
-
-/** Present: not null, false, 0, "", [] or {}. */
-const isPresent = (value: Schema.Json) =>
-  !(
-    value === null ||
-    value === false ||
-    value === 0 ||
-    value === '' ||
-    (isArray(value) && value.length === 0) ||
-    (isRecord(value) && Object.keys(value).length === 0)
-  )
-
-const sameJson = (left: Schema.Json, right: Schema.Json) => JSON.stringify(left) === JSON.stringify(right)
-
-const isDone = (step: OnboardingStep, output: Schema.Json) => {
-  const value = valueAt(output, step.check.path)
-  return step.check.anyOf === undefined ? isPresent(value) : step.check.anyOf.some(expected => sameJson(expected, value))
-}
-
 /** A `choicesFrom` output: strings as they are, objects by their `id`. */
 const choicesOf = (value: Schema.Json): ReadonlyArray<string> =>
   isArray(value) ? value.flatMap(item => (typeof item === 'string' ? [item] : isRecord(item) && typeof item['id'] === 'string' ? [item['id']] : [])) : []
@@ -202,7 +172,10 @@ const actionOf = (step: OnboardingStep): Effect.Effect<ResolvedAction | null, ne
             ? undefined
             : yield* Effect.option(kernel.invokeEncoded(source.operation, source.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)))
         const decoded = read === undefined ? undefined : Option.flatMap(read, Schema.decodeUnknownOption(Schema.Json))
-        const dynamic = decoded === undefined || Option.isNone(decoded) || source === undefined ? undefined : choicesOf(valueAt(decoded.value, source.path))
+        const dynamic =
+          decoded === undefined || Option.isNone(decoded) || source === undefined
+            ? undefined
+            : choicesOf(OnboardingEvaluation.valueAt(decoded.value, source.path))
         const choices = dynamic ?? prompt.choices ?? []
         return { key: prompt.key, label: prompt.label, default: prompt.default ?? choices[0] ?? null, choices }
       }),
@@ -324,7 +297,7 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
       kernel.invokeEncoded(step.check.operation, step.check.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)),
     )
     const json = output._tag === 'Failure' ? Option.none() : Schema.decodeUnknownOption(Schema.Json)(output.success)
-    const done = Option.isSome(json) && isDone(step, json.value)
+    const done = Option.isSome(json) && OnboardingEvaluation.isDone(step, json.value)
     if (done) return { ...base, command: commandOf(plugin, step, null), action: null, status: 'done', hint: step.hint } satisfies OnboardingStepStatus
     const action = yield* actionOf(step)
     const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
@@ -333,15 +306,12 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
     if (Option.isNone(json)) return reported satisfies OnboardingStepStatus
     return {
       ...reported,
-      observed: { operation: step.check.operation, path: step.check.path ?? null, value: valueAt(json.value, step.check.path) },
+      observed: { operation: step.check.operation, path: step.check.path ?? null, value: OnboardingEvaluation.valueAt(json.value, step.check.path) },
     } satisfies OnboardingStepStatus
   })
 
 /** Onboarding checks: evaluate a step through the kernel, and fill an action input from prompt answers. */
 export class Onboarding {
-  static readonly valueAt = valueAt
-  static readonly isPresent = isPresent
-  static readonly isDone = isDone
   static readonly evaluateStep = evaluateStep
   static readonly stepKey = stepKey
   static readonly essentialFirst = essentialFirst
