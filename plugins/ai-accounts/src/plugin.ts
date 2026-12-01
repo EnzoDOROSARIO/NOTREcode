@@ -9,6 +9,7 @@ import {
   harnessVersionTargets,
 } from '@maocode/agent-runtime-contracts'
 import { contribute, definePlugin, Kernel, KernelHandle, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
 import { Secrets } from '@maocode/models'
 import { RuntimeProfile } from '@maocode/runtime-contracts/profile'
 import { migrate } from '@maocode/storage'
@@ -17,6 +18,7 @@ import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { accountModelsExposures, makeAccountModels, modelsCaller } from './account-models.ts'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
 import {
   type Account,
@@ -30,6 +32,7 @@ import {
   accountsList,
   accountsLogin,
   accountsMarkRefused,
+  accountsModels,
   accountsObserveRateLimits,
   accountsOperations,
   accountsQuota,
@@ -214,6 +217,15 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         secrets: yield* Effect.serviceOption(Secrets),
         http: yield* Effect.serviceOption(HttpClient.HttpClient),
         scope: yield* Scope.Scope,
+      })
+      // One enabled account's model catalogue, read by its own CLI inside its profile: the same environment selection and
+      // configured binary the status and quota reads use, bounded like them.
+      const models = makeAccountModels({
+        store,
+        spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+        environmentOf: accounts.environmentOf,
+        cli: settings.cli.opencode,
+        timeout: decoded.probeTimeoutMs ?? 5_000,
       })
       // Provisioning seals with these, built once here so a receipt digest and a derived key are the same on every run of
       // this process. The transport is a different plugin's: without one `accounts.provision.send` refuses and the
@@ -733,6 +745,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsDeclare).impl({ name: 'sqlite', run: input => accounts.declare(input) }),
         contribute(accountsLogin).impl({ name: 'cli', run: input => accounts.login(input) }),
         contribute(accountsStatus).impl({ name: 'cli', run: input => accounts.status(input.account) }),
+        contribute(accountsModels).admit({ name: 'person-or-granted', guard: () => modelsCaller }),
+        contribute(accountsModels).impl({ name: 'opencode-cli', run: input => models.models(input.account) }),
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
         contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.setEnabled(true)(input.account) }),
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
@@ -750,6 +764,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ...strategies,
         ...harnessInstallContributions(install),
         ...agentIntegration,
+        whenLoaded(exposeTools({ name: 'ai-accounts', entries: accountModelsExposures })),
         subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
         ...accountQuotaSource.map(whenLoaded),
       ]

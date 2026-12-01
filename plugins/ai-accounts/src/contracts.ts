@@ -225,6 +225,24 @@ export const accountsStatus = defineOperation({
   error: AccountsError,
 })
 
+/** One model an account may run, as its official CLI spells it (`opencode-go/kimi-k2-0905`, `opencode/deepseek-v4.1-flash-free`). */
+export const AccountModel = Schema.Struct({
+  id: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(160)),
+  /** The agent the identifier runs on, from the account's own kind, so a picker groups rows per CLI. */
+  agent: Schema.Literal('opencode'),
+})
+export type AccountModel = typeof AccountModel.Type
+
+export const accountsModels = defineOperation({
+  id: 'accounts.models',
+  kind: 'query',
+  description:
+    "The models one enabled account may run, as its official CLI names them: OpenCode's `models --standalone` inside that account's own profile, so the OpenCode Go and free identifiers that profile is entitled to come back and no other profile's do. Bounded, sorted and unique. A listing the CLI cannot answer is a refusal with the command to run by hand, never an empty catalogue. Starts that CLI (it spends no tokens) only for a person at this machine or a caller granted accounts.models.",
+  input: AccountRef,
+  output: Schema.Array(AccountModel),
+  error: AccountsError,
+})
+
 export const accountsQuota = defineOperation({
   id: 'accounts.quota',
   kind: 'query',
@@ -463,6 +481,7 @@ export const accountsOperations = [
   accountsAdd,
   accountsLogin,
   accountsStatus,
+  accountsModels,
   accountsQuota,
   accountsEnable,
   accountsDisable,

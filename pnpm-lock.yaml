@@ -2531,6 +2531,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@maocode/models':
         specifier: workspace:*
         version: link:../models

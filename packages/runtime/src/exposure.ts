@@ -585,6 +585,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'accounts.list',
   'accounts.status',
   'accounts.quota',
+  // One enabled account's own model catalogue, read by that account's CLI in its profile: a Settings › Accounts read.
+  'accounts.models',
   // Settings › Profile: the profiles in effect here and one profile's detail (the theme and layout the page applies).
   // Switching is `profiles.use`, an installation write that stays @admin.
   'profiles.list',
