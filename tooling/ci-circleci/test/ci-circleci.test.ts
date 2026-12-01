@@ -38,6 +38,17 @@ describe('the CircleCI copy of ci.yml', () => {
     )
   })
 
+  it('refuses an install into ~/.local/bin, which a CircleCI step cannot write', () => {
+    const problems = circleProblems({
+      file: sourceWorkflowFile,
+      text: ['jobs:', '  unit:', '    steps:', '      - run: |', '          install -m 755 "$work/jj" "$HOME/.local/bin/jj"', ''].join('\n'),
+    })
+    assert.deepStrictEqual(
+      problems.map(problem => problem.slice(problem.indexOf(': ') + 2)),
+      ['a CircleCI step cannot write ~/.local/bin (pipeline #565: Permission denied); install into a mktemp -d directory and add it to GITHUB_PATH'],
+    )
+  })
+
   it.effect('keeps every workflow step on a public action or a run step, never a local ./ action', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

@@ -71,6 +71,10 @@ export const circleProblems = (input: { readonly file: string; readonly text: st
     if (rejectedInputs.test(line)) problems.push(`${at}: CircleCI rejects the ${line.trim().split(':')[0]} input`)
     if (/^\s+(?:- )?uses: \.\//u.test(line))
       problems.push(`${at}: local actions are resolved before actions/checkout, so a ./ path is never found; inline its steps`)
+    if (/^\s+[^#].*\$HOME\/\.local\/bin/u.test(line))
+      problems.push(
+        `${at}: a CircleCI step cannot write ~/.local/bin (pipeline #565: Permission denied); install into a mktemp -d directory and add it to GITHUB_PATH`,
+      )
     if (/^\s+secrets: inherit\b/u.test(line)) problems.push(`${at}: secrets: inherit is not supported; pass secrets explicitly`)
     if (/^\s+(- )?(background|wait|wait-all|cancel|parallel):/u.test(line)) problems.push(`${at}: ${line.trim()} is not implemented`)
     if (/::(set-env|add-path)\b/u.test(line))
