@@ -58,12 +58,12 @@ describe('web: every exposed operation is a palette action', () => {
             yield* Effect.promise(() => page.locator('#tool-result').scrollIntoViewIfNeeded())
             yield* shoot('03-form-result')
 
-            // A text render spec: the same lines `mao runs kinds` prints.
+            // A text render spec: the same lines `mao tools list` prints (`runs.kinds` renders a table since e98d80a5f).
             yield* Effect.promise(() => page.locator('#tool-back').click())
-            yield* fill(page, '#palette-input', 'runs.kinds')
-            yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:runs.kinds"]').click())
+            yield* fill(page, '#palette-input', 'tools.list')
+            yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:tools.list"]').click())
             yield* Effect.promise(() => page.locator('#tool-run').click())
-            yield* seeText(page, '#tool-result pre', 'agent.turn\tOne native agent turn')
+            yield* seeText(page, '#tool-result pre', 'runs.kinds\tread\t')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
