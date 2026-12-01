@@ -209,7 +209,9 @@ describe("the palette's generated forms", () => {
       const { failureOf } = yield* loadPaletteTools
       const refusal = failureOf(new OperationDenied({ operationId: 'notes.add', by: 'transport', reason: 'not exposed' }))
       s.resolve(RunTool, PaletteMessage.ToolFailed({ message: refusal }))
-      s.expect(HtmlLocator.role('alert')).toHaveText('notes.add — this browser session may not run it. Run `mao notes add` on the host.')
+      s.expect(HtmlLocator.role('alert')).toHaveText(
+        "notes.add — this browser session may not run it. Run `mao tool notes.add '<json>'` on the host, supplying the tool input.",
+      )
       s.expect(Locator.attr('id', 'palette-error')).toHaveText('')
     }),
   )
