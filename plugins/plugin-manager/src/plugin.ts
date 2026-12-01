@@ -136,7 +136,7 @@ const exposures = exposeTools({
     {
       _tag: 'Tool' as const,
       operation: pluginsConformance.id,
-      cli: { positional: ['plugin'] },
+      cli: { positional: ['plugin'], verdict: { field: 'passed', fail: ['false'] } },
       render: {
         _tag: 'Text' as const,
         lines: [
