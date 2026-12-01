@@ -1,3 +1,73 @@
+$ mao status
+! needs setup — run mao setup to pick a model
+
+Installation
+  mode      local
+  home      ~
+  project   <project>
+  who       local (human)
+  plugins   once: plugin files load at boot
+  builtins  57 (--verbose lists them)
+  trust     trusted
+
+Model & approvals
+  model     offline/default — the offline demo answers
+  approvals ask: a change waits for you
+
+· nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
+
+Elsewhere
+  server linux · mao servers list
+  machine peer-a (worker) · mao harness peers
+  machine peer-b (worker) · mao harness peers
+  machine peer-c (server) · mao harness peers
+  not probed: cached places only · mao status --probe
+
+$ mao status --probe
+! needs setup — run mao setup to pick a model
+
+Installation
+  mode      local
+  home      ~
+  project   <project>
+  who       local (human)
+  plugins   once: plugin files load at boot
+  builtins  57 (--verbose lists them)
+  trust     trusted
+
+Model & approvals
+  model     offline/default — the offline demo answers
+  approvals ask: a change waits for you
+
+· nothing runs here
+
+Elsewhere
+  server linux running · mao servers list
+  machine peer-a (worker) idle · mao harness peers
+  machine peer-b (worker) unreachable: timed out after 2 s · mao harness peers
+  machine peer-c (server) refused: run mao harness trust · mao harness peers
+
+$ mao status --probe   # a plugin that takes probe and answers from its own records
+! needs setup — run mao setup to pick a model
+
+Installation
+  mode      local
+  home      ~
+  project   <project>
+  who       local (human)
+  plugins   once: plugin files load at boot
+  builtins  57 (--verbose lists them)
+  trust     trusted
+
+Model & approvals
+  model     offline/default — the offline demo answers
+  approvals ask: a change waits for you
+
+· nothing runs here
+
+Elsewhere
+  probe unavailable: no live scan (mao ops describe runs.elsewhere)
+
 $ mao status --remote-url <url>
 ! needs setup — run mao setup to pick a model
 
@@ -19,7 +89,9 @@ Model & approvals
 
 Elsewhere
   server linux · mao servers list
-  shared “Fix the flaky test” running · peer-a · mao threads remote list
+  machine peer-a (worker) · mao harness peers
+  machine peer-b (worker) · mao harness peers
+  machine peer-c (server) · mao harness peers
   not probed: cached places only · mao status --probe
 
 $ mao status --probe --remote-url <url>
@@ -42,10 +114,11 @@ Model & approvals
 · nothing runs here
 
 Elsewhere
-  server linux · mao servers list
-  unreachable peer-b: timed out after 2 s · mao harness peers
-  shared “Fix the flaky test” running · peer-a · mao threads remote list
-  live “Run the migration” waiting for you · peer-a · mao threads remote list
+  server linux running · mao servers list
+  machine peer-a (worker) idle · mao harness peers
+  machine peer-b (worker) unreachable: timed out after 2 s · mao harness peers
+  machine peer-c (server) refused: run mao harness trust · mao harness peers
 
-# The rows are the fixture’s (status-elsewhere-probe.test.ts answers for runs.elsewhere): this installation’s
-# runs plugin takes probe and still reads its own data, so its block ends “probe unavailable” instead.
+# The rows are the fixture’s (status-elsewhere-probe.test.ts answers for runs.elsewhere): `probes` is keyed by the
+# place id each row prints — `server:<name>`, `machine:<peerId>`, `shared:<owner>:<threadId>` — so a row can only
+# report the answer to a check that place really got.

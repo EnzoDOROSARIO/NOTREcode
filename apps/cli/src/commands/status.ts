@@ -283,6 +283,13 @@ const ElsewhereThread = Schema.Struct({
 type ElsewhereThread = typeof ElsewhereThread.Type
 
 /**
+ * What one check found about one place (`probes`), in the fields a row prints: the state, and the fix it carried. A
+ * refusal, a host that did not answer and a check that stopped early are different answers, and none of them is `idle`.
+ */
+const ProbeAnswer = Schema.Struct({ state: Schema.String, hint: Schema.optionalKey(Schema.NullOr(Schema.String)) })
+type ProbeAnswer = typeof ProbeAnswer.Type
+
+/**
  * What runs elsewhere, and where it could run (`runs.elsewhere`), in the fields this block prints: read by operation
  * id, so a status screen names no plugin's contract (`--json` prints the operation's own answer). One field per source,
  * each `null` when that source does not answer — never that nothing runs there.
@@ -301,10 +308,38 @@ const ElsewhereReport = Schema.Struct({
   team: Schema.NullOr(Schema.Array(ElsewhereThread)),
   /** What a probe found running elsewhere: `null` until one asks, which is not the same answer as an empty list. */
   runs: Schema.NullOr(Schema.Array(ElsewhereThread)),
+  /**
+   * What one check found, keyed by the `server:<name>`, `machine:<peerId>`, `shared:<owner>:<id>` and
+   * `team:<owner>:<id>` place it is about — the ids `elsewherePlaces` builds on the plugin side. Absent while nothing
+   * was checked.
+   */
+  probes: Schema.optionalKey(Schema.Record(Schema.String, ProbeAnswer)),
   /** A peer that did not answer, with what to check: empty while nothing was probed. */
   unreachable: Schema.Array(Schema.Struct({ name: Schema.String, reason: Schema.String })),
 })
 type ElsewhereReport = typeof ElsewhereReport.Type
+
+/**
+ * What a check found about a place, in the words a person reads: `running` and `idle` are answers, and every other state
+ * says why there is none, with the hint it carried — a place nothing answered is not an idle one. A state this screen
+ * does not know keeps its own word: better an unfamiliar one than a guess about someone's machine.
+ */
+const probeWord = (probe: ProbeAnswer) => {
+  const hint = probe.hint ?? null
+  switch (probe.state) {
+    case 'running':
+    case 'idle':
+      return probe.state
+    case 'refused':
+      return hint === null ? 'refused to answer' : `refused: ${hint}`
+    case 'unreachable':
+      return hint === null ? 'unreachable' : `unreachable: ${hint}`
+    case 'pending':
+      return hint === null ? 'not checked yet' : `not checked yet: ${hint}`
+    default:
+      return hint === null ? probe.state : `${probe.state}: ${hint}`
+  }
+}
 
 /**
  * What the Activity block says when this machine is idle and no probe asked: it keeps "nothing runs here" meaning
@@ -313,43 +348,70 @@ type ElsewhereReport = typeof ElsewhereReport.Type
 const notChecked = 'nothing runs here · elsewhere not checked (mao servers list, mao harness peers)'
 
 /**
- * One row per thread a cache holds or a probe answered for: its title (or its id when nobody titled it), what it does,
- * whose it is, and the command that lists the rest. A state this block does not know keeps the plugin's own word.
+ * One row per thread a check found running: its title (or its id when nobody titled it), what it does, whose it is, and
+ * the command that lists the rest. A state this block does not know keeps the plugin's own word.
  */
-const elsewhereThreadRow = (label: 'shared' | 'team' | 'live', row: ElsewhereThread) =>
-  `  ${label} “${row.title ?? row.threadId}” ${stateLine(row.state ?? 'unknown')} · ${row.owner} · ${label === 'team' ? 'mao team feed' : 'mao threads remote list'}`
+const liveRow = (row: ElsewhereThread) => `  live “${row.title ?? row.threadId}” ${stateLine(row.state ?? 'unknown')} · ${row.owner} · mao threads remote list`
 
 /**
- * How the live check ended, when it is not what the rows already say: an installation whose `runs.elsewhere` takes
- * `probe` and answers from its own data reports no scan at all, which is neither "nothing runs there" nor a failure —
- * and a probe that reached every peer and found nothing to report says exactly that. `null` once the rows are the answer.
+ * How the live check ended, when the rows do not already say it: an installation whose `runs.elsewhere` takes `probe`
+ * and answers from its own data reports no scan at all, which is neither "nothing runs there" nor a failure — and a
+ * probe that reached every peer and found nothing to report says exactly that. `null` once the rows are the answer,
+ * which they are as soon as one place reported running or a refusal: "nobody reported work" would contradict a row.
  */
-const probeOutcome = (report: ElsewhereReport) =>
-  report.runs === null
-    ? '  probe unavailable: no live scan (mao ops describe runs.elsewhere)'
-    : report.runs.length === 0
-      ? '  no active runs reported elsewhere'
-      : null
+const probeOutcome = (report: ElsewhereReport) => {
+  if (report.runs === null) return '  probe unavailable: no live scan (mao ops describe runs.elsewhere)'
+  const states = Object.values(report.probes ?? {}).map(probe => probe.state)
+  // A place that answered `running`, or a thread a check found, is one of the rows above: saying nobody reported work
+  // would contradict it.
+  if (states.includes('running') || report.runs.length > 0) return null
+  // A place that refused, stayed silent or was never reached is a row too, with its own hint: its silence is that
+  // place's answer, not a quiet world.
+  if (states.some(state => state !== 'idle')) return null
+  return '  no active runs reported elsewhere'
+}
 
 /**
  * One line per place that could hold work, each naming the command that lists the rest of it: what `runs.elsewhere`
  * reports as names, counts and thread titles. A place this installation names is not a claim that anything runs there —
  * that is the `runs` field, which stays `null` until something is asked, so an unprobed block closes by saying what it
- * did not check and how to ask.
+ * did not check and how to ask. When a check ran, a row says what that place answered: `running` and `idle` are answers,
+ * and a refusal, an unanswered host or a check that stopped early carries the hint that unblocks it.
  */
 const elsewhereLines = (report: ElsewhereReport, probed: boolean) => {
+  const probes = report.probes ?? {}
+  /** What the check said about one place, or `null` when it answered for no such place. */
+  const answerOf = (id: string) => {
+    const probe = probes[id]
+    return probe === undefined ? null : probeWord(probe)
+  }
+  /** The same answer as the tail of a row, which prints without one when nothing checked that place. */
+  const word = (id: string) => {
+    const answer = answerOf(id)
+    return answer === null ? '' : ` ${answer}`
+  }
+  /** The thread row's own state, unless a check answered for it: a fresh answer beats the cache's last one. */
+  const threadWord = (id: string, state: string | null) => answerOf(id) ?? stateLine(state ?? 'unknown')
+  const machines = report.machines ?? []
   const places = [
-    ...(report.servers ?? []).map(server => `  server ${server.name} · mao servers list`),
-    ...(report.machines ?? []).map(machine => `  machine ${machine.peerId} (${machine.kind}) · mao harness peers`),
+    ...(report.servers ?? []).map(server => `  server ${server.name}${word(`server:${server.name}`)} · mao servers list`),
+    ...machines.map(machine => `  machine ${machine.peerId} (${machine.kind})${word(`machine:${machine.peerId}`)} · mao harness peers`),
     ...(report.workers ?? []).map(
       worker =>
         `  worker ${worker.id} ${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
     ),
-    // A peer that did not answer is a reason and its fix, never a row that claims that peer holds nothing.
-    ...report.unreachable.map(peer => `  unreachable ${peer.name}: ${peer.reason} · mao harness peers`),
-    ...(report.shared ?? []).map(row => elsewhereThreadRow('shared', row)),
-    ...(report.team ?? []).map(row => elsewhereThreadRow('team', row)),
-    ...(report.runs ?? []).map(row => elsewhereThreadRow('live', row)),
+    // A peer that did not answer is a reason and its fix, never a row that claims that peer holds nothing — and never a
+    // second row for a machine already listed, whose own check said why.
+    ...report.unreachable
+      .filter(peer => !machines.some(machine => machine.peerId === peer.name))
+      .map(peer => `  unreachable ${peer.name}: ${peer.reason} · mao harness peers`),
+    ...(report.shared ?? []).map(
+      row => `  shared “${row.title ?? row.threadId}” ${threadWord(`shared:${row.owner}:${row.threadId}`, row.state)} · ${row.owner} · mao threads remote list`,
+    ),
+    ...(report.team ?? []).map(
+      row => `  team “${row.title ?? row.threadId}” ${threadWord(`team:${row.owner}:${row.threadId}`, row.state)} · ${row.owner} · mao team feed`,
+    ),
+    ...(report.runs ?? []).map(liveRow),
   ]
   // Nothing to list and nothing was asked: the idle line already named the check nobody ran, so an empty section adds
   // nothing. Nothing to list *after* asking is an answer, and it prints.
