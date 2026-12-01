@@ -33,10 +33,14 @@ export interface ShareReport {
 
 const failure = (reason: TeamFailure['reason'], message: string, hint: string) => new TeamFailure({ reason, message, hint })
 
-/** A failed share or revocation, mapped at the call so its own meaning and recovery path stay. */
+/**
+ * A failed share or revocation, mapped at the call so its own meaning and recovery path stay. `plugin` names the
+ * built-in that owns `operation`: `shares.list` belongs to federation, `threads.share` and `threads.unshare` to members.
+ */
 const asShareFailure =
-  (operation: string) =>
+  (options: { readonly operation: string; readonly plugin: string }) =>
   (error: WireError): TeamFailure => {
+    const operation = options.operation
     switch (error._tag) {
       case 'OperationDenied':
         return failure('forbidden', `${operation} was refused: ${error.reason}`, error.hint ?? 'Ask the owner of this installation for the right, then retry.')
@@ -47,8 +51,8 @@ const asShareFailure =
       case 'ResolutionError':
         return failure(
           'forbidden',
-          `${operation} needs the members plugin on this installation: ${error.message}`,
-          error.hint ?? 'Enable it (`mao plugins enable members`), then set the visibility again.',
+          `${operation} needs the ${options.plugin} plugin on this installation: ${error.message}`,
+          `Enable it (\`mao plugins enable ${options.plugin}\`), then set the visibility again.`,
         )
       case 'PlanDrift':
         return failure(
@@ -81,7 +85,9 @@ export type IssuedShareRow = typeof IssuedShare.Type
 /** Every share this installation signed for a thread, revoked and expired ones included, as `shares.list` answers them. */
 export const issuedShares = (kernel: KernelShape): Effect.Effect<ReadonlyArray<IssuedShareRow>, TeamFailure> =>
   Effect.gen(function* () {
-    const answer = yield* kernel.invokeEncoded('shares.list', { kind: 'thread' }).pipe(Effect.mapError(asShareFailure('shares.list')))
+    const answer = yield* kernel
+      .invokeEncoded('shares.list', { kind: 'thread' })
+      .pipe(Effect.mapError(asShareFailure({ operation: 'shares.list', plugin: 'federation' })))
     return yield* Schema.decodeUnknownEffect(Schema.Array(IssuedShare))(answer).pipe(
       Effect.mapError(error =>
         failure(
@@ -131,7 +137,9 @@ export const reconcile = (options: {
         kept.add(key({ thread: share.resource, participant: share.grantee }))
         continue
       }
-      yield* kernel.invokeEncoded('threads.unshare', { thread: share.resource, with: share.grantee }).pipe(Effect.mapError(asShareFailure('threads.unshare')))
+      yield* kernel
+        .invokeEncoded('threads.unshare', { thread: share.resource, with: share.grantee })
+        .pipe(Effect.mapError(asShareFailure({ operation: 'threads.unshare', plugin: 'members' })))
       revoked += 1
     }
     let granted = 0
@@ -143,7 +151,7 @@ export const reconcile = (options: {
       if (!Visibility.visible(want.level)) continue
       yield* kernel
         .invokeEncoded('threads.share', { thread: want.thread, with: want.participant, rights: [...want.rights] })
-        .pipe(Effect.mapError(asShareFailure('threads.share')))
+        .pipe(Effect.mapError(asShareFailure({ operation: 'threads.share', plugin: 'members' })))
       if (had.has(key(want))) renewed += 1
       else granted += 1
     }
