@@ -147,7 +147,7 @@ describe('the bounded update log', () => {
 
       // Opened before the edits, so it holds the oldest possible cursor. The stream wraps this same follower; driving it
       // directly keeps the folded-range branch deterministic instead of racing the bus.
-      const follower = yield* makeFollower({ id: created.draft.id, after: 0, store: makeStore({ sql, bounds: boundsWith(8) }) })
+      const follower = yield* makeFollower({ id: created.draft.id, store: makeStore({ sql, bounds: boundsWith(8) }) })
       assert.strictEqual(follower.opened._tag, 'Snapshot')
 
       for (let edit = 1; edit <= 12; edit += 1) {

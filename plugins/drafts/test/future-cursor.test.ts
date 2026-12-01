@@ -22,8 +22,8 @@ describe('the log position a follower resumes from', () => {
       const created = yield* createDraft(kernel, { text: 'v0' })
       const editor = clientFrom(created.state)
 
-      // A caller that kept a position from a future generation, or a stale counter, asks for rows past the head.
-      const follower = yield* makeFollower({ id: created.draft.id, after: 1_000, store: makeStore({ sql, bounds: boundsWith(64) }) })
+      // The snapshot is the whole state, so the position it opens on is the only one worth resuming from.
+      const follower = yield* makeFollower({ id: created.draft.id, store: makeStore({ sql, bounds: boundsWith(64) }) })
       assert.strictEqual(follower.opened._tag, 'Snapshot')
       assert.strictEqual(follower.opened._tag === 'Snapshot' ? follower.opened.text : '', 'v0')
 

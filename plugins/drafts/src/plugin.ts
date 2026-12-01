@@ -195,12 +195,11 @@ export interface Follower {
 
 /**
  * Opens a follower: reads the draft, mirrors it into a local document and remembers the log position to resume from.
- * `after` resumes from a caller's cursor; the snapshot is still the whole state, so the caller's view is replaced, not
- * replayed.
+ * That position is the snapshot's own `seq`: the stream always opens on the whole state at the head, so a caller's
+ * `after` never moves where it resumes.
  */
 export const makeFollower = (options: {
   readonly id: string
-  readonly after: number | undefined
   readonly store: DraftStore
 }): Effect.Effect<Follower, DraftNotFound | DraftStorageFailure> =>
   Effect.gen(function* () {
@@ -208,7 +207,7 @@ export const makeFollower = (options: {
     const initial = yield* options.store.get(options.id)
     const state = crdt.state(initial.doc)
     const opened: DraftEvent = { _tag: 'Snapshot', draft: initial.summary, text: crdt.text(initial.doc), state, seq: initial.summary.seq }
-    let cursor = Math.max(options.after ?? 0, initial.summary.seq)
+    let cursor = initial.summary.seq
     let local = crdt.empty()
     const restored = crdt.apply(local, state)
     if (Result.isFailure(restored)) return yield* Effect.fail(corrupt('snapshot'))
@@ -268,7 +267,6 @@ export const makeFollower = (options: {
  * carets of the other participants. */
 const follow = (options: {
   readonly id: string
-  readonly after: number | undefined
   readonly session: string | undefined
   readonly store: DraftStore
   readonly bus: EventBusShape
@@ -280,7 +278,7 @@ const follow = (options: {
       // Subscribe before the snapshot: a write committed in between is in the snapshot or has a later log position.
       const subscription = yield* options.bus.subscribe(draftsTopic)
       const cursorSubscription = yield* options.bus.subscribe(draftsCursorsTopic)
-      const follower = yield* makeFollower({ id: options.id, after: options.after, store: options.store })
+      const follower = yield* makeFollower({ id: options.id, store: options.store })
       const notices = subscription.pipe(
         Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.draft === options.id),
         Stream.mapEffect(() => follower.catchUp()),
@@ -502,7 +500,6 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
           run: input =>
             follow({
               id: input.draftId,
-              after: input.after,
               session: input.session,
               store,
               bus,
