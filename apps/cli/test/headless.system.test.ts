@@ -121,7 +121,7 @@ describe('mao as a process', () => {
         assert.isTrue(yield* Deferred.isDone(sent), ran.stdout)
         assert.strictEqual(ran.exitCode, 130, ran.stderr)
         const runId = /"runId":"([^"]+)"/.exec(ran.stdout)?.[1] ?? ''
-        const shown = yield* mao({ args: ['runs', 'show', runId], env })
+        const shown = yield* mao({ args: ['runs', 'show', runId, '--json'], env })
         assert.strictEqual(
           Schema.decodeUnknownSync(Schema.fromJsonString(RunState))(shown.stdout).state,
           'cancelled',

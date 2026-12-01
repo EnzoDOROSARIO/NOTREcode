@@ -240,7 +240,6 @@ const pendingRows = {
   'presets.preview': { shows: 'one row per item the preset would add, change, leave as is or skip, with the reason it skips' },
   'processes.shutdown': { shows: 'how many processes stopped, and that the supervisor answered once it was gone' },
   'reviews.submit': { shows: 'the verdict recorded, the review it closes, and what the reviewer’s comments will change' },
-  'runs.get': { shows: 'one run as a report: state, pending approval, input, output, pin, and the activities it committed' },
   'runs.signal': { shows: 'how many parked runs received the event, and which ones are still waiting' },
   'runs.start': { shows: 'the run id it started, its kind, and its state once the drive returns' },
   'sessions.importRecent': { shows: 'one row per imported session: the thread it became, and how many files were read' },
@@ -263,7 +262,7 @@ export const pendingReports: ReadonlyMap<string, PendingReport> = new Map(Object
  * report deletes its row and lowers this number in the same change; a new verb that needs one pushes the ledger over and
  * fails, so the gap cannot grow by adding a command that prints JSON.
  */
-export const pendingCeiling = 70
+export const pendingCeiling = 69
 
 /** One hand-written command that prints JSON on purpose, with the recording that proves what it prints. */
 export interface HandWrittenRaw {

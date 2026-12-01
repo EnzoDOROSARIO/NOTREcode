@@ -324,7 +324,7 @@ describe.concurrent('runs list, kinds and control', () => {
         assert.isTrue(retried.success, retried.output)
         const summary = parse<{ runId: string; state: string }>(retried.stdout)
         assert.deepStrictEqual([summary.runId, summary.state], [failed?.runId, 'completed'])
-        assert.include((yield* run(['runs', 'show', failed?.runId ?? ''], {})).stdout, '"state": "completed"')
+        assert.include((yield* run(['runs', 'show', failed?.runId ?? '', '--json'], {})).stdout, '"state": "completed"')
 
         const human = yield* run(['runs', 'retry', failed?.runId ?? ''], { MAOCODE_SCRIPTED_MODEL: recovering })
         assert.isFalse(human.success, 'a completed run cannot be retried')

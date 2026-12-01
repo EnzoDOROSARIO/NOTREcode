@@ -242,8 +242,26 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       after: ['[[{@count|map:0=next: mao runs start --kind <kind> — `mao runs kinds` names the kinds this home registers,*=}]]'],
     },
   },
-  // The run detail is long and nested: pretty JSON is its rendering.
-  { _tag: 'Tool', operation: 'runs.get', cli: { capabilities: [], path: ['runs', 'show'], aliases: [['runs', 'get']], positional: [runArgument] } },
+  {
+    _tag: 'Tool',
+    operation: 'runs.get',
+    cli: { capabilities: [], path: ['runs', 'show'], aliases: [['runs', 'get']], positional: [runArgument] },
+    // The report a person reads: what the run is, where it stands, and the input and output cut to one screen. The rest of
+    // the detail (the pin's plugin list, the committed activities) is what `runs timeline` and `--json` are for.
+    render: {
+      _tag: 'Text',
+      lines: [
+        'run {runId} · {kind} · {state}[[: {reason}]][[ · thread {threadId|head:8}]]',
+        '[[waiting for approval: {pendingApproval.key}]]',
+        'input  {input|json|head:120}',
+        '[[output {output|json|head:120}]]',
+        // `fingerprint` is the word the parity recorder masks: the identity is a content hash of the plugins a run is
+        // pinned to, so a baseline that spelled it out would move whenever any built-in's code changed.
+        '[[plan fingerprint {pin.identity}]]',
+        { status: 'next: mao runs timeline {runId}' },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'runs.start' },
   {
     _tag: 'Tool',

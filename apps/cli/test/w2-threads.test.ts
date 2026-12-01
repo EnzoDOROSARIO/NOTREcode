@@ -152,7 +152,7 @@ describe.concurrent('threads steer and interrupt', () => {
         const interrupted = yield* run(['threads', 'interrupt', threadId])
         assert.isTrue(interrupted.success, interrupted.output)
         assert.include(interrupted.stdout, `interrupted run ${waiting?.runId}: cancelled`)
-        assert.strictEqual(parse<{ state: string }>((yield* run(['runs', 'show', waiting?.runId ?? ''])).stdout).state, 'cancelled')
+        assert.strictEqual(parse<{ state: string }>((yield* run(['runs', 'show', waiting?.runId ?? '', '--json'])).stdout).state, 'cancelled')
 
         for (const args of [
           ['threads', 'interrupt', threadId, '--json'],

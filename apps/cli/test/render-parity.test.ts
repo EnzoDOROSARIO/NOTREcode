@@ -158,6 +158,7 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('runs-list', ['runs', 'list'])
         yield* check('runs-list-waiting', ['runs', 'list', '--state', 'waitingApproval', '--thread', waitingRun?.threadId ?? '<none>'])
         yield* check('runs-list-none', ['runs', 'list', '--kind', 'nope'])
+        // Not parity: `runs show` prints the `runs.get` Text report every channel draws now (recorded after the switch).
         yield* check('runs-show', ['runs', 'show', turn.runId])
         yield* check('runs-show-env', ['runs', 'show'], { MAO_RUN_ID: turn.runId })
         yield* check('runs-pause', ['runs', 'pause', waiting])

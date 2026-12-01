@@ -167,13 +167,13 @@ describe('the CLI output inventory', () => {
       'a verb nobody decided about is uncovered, and the failure names its operation id',
     )
     // Declared either way, the same verb is covered: a raw row when the JSON is the answer, the pending ledger otherwise.
-    const pending: VerbRow = { path: 'runs show', operation: 'runs.get', category: 'show', render: undefined }
+    const pending: VerbRow = { path: 'triggers show', operation: 'triggers.get', category: 'show', render: undefined }
     const raw: VerbRow = { path: 'threads export', operation: 'threads.export', category: 'show', render: undefined }
     assert.deepStrictEqual(coverageOf([pending]).uncovered, [])
     assert.deepStrictEqual(coverageOf([raw]).uncovered, [])
     assert.deepStrictEqual(
       coverageOf([pending]).pending.map(row => row.operation),
-      ['runs.get'],
+      ['triggers.get'],
     )
     assert.deepStrictEqual(
       coverageOf([raw]).raw.map(row => row.operation),
@@ -182,7 +182,7 @@ describe('the CLI output inventory', () => {
     // A verb that declares a formatter needs no ledger row: the formatter is the decision.
     assert.deepStrictEqual(
       coverageOf([{ ...pending, render: 'Text' }]).owned.map(row => row.operation),
-      ['runs.get'],
+      ['triggers.get'],
     )
   })
 })
