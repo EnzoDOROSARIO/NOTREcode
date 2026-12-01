@@ -69,7 +69,7 @@ describe('a notice raised twice at once', () => {
 const stderrOf = (options: { readonly body?: string; readonly args?: ReadonlyArray<string>; readonly notices: ReadonlyArray<Notice> }) =>
   Effect.gen(function* () {
     const buffered = yield* bufferedOutput
-    const layer = Layer.mergeAll(buffered.layer, sinkLayer({ readFileString: () => Effect.succeed(options.body ?? ''), args: options.args }))
+    const layer = Layer.mergeAll(buffered.layer, sinkLayer({ readFileString: () => Effect.succeed(options.body ?? ''), args: options.args ?? [] }))
     yield* Effect.gen(function* () {
       const sink = yield* noticeSink
       yield* Effect.forEach(options.notices, notice => sink.raise(notice), { discard: true })
