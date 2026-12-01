@@ -667,6 +667,75 @@ describe('sign-in state from the last recorded outcome', () => {
   )
 })
 
+describe('an interactive CLI login that did not sign in', () => {
+  /** A CLI that refuses the sign-in the way a declined browser flow or an expired device code does: it exits 1. */
+  const refuses = 'process.exit(1)'
+  /** A CLI that waits for a browser hand-off that never comes: the login's own bound is the only thing that ends it. */
+  const waits = 'setInterval(() => {}, 1000)'
+
+  it.live(
+    'Copilot login exit 1 cannot mint signed-in status',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: { copilot: { binary: process.execPath, args: ['-e', refuses] } }, probeOnSelect: false },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+        const ran = yield* kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' })
+        assert.notStrictEqual(ran.status?.state, 'authenticated', 'an exit that signed nobody in is not a sign-in')
+        assert.strictEqual(ran.status?.state, 'unknown', 'a fresh profile stays unknown')
+        assert.match(ran.instructions, /accounts\.login/, 'the answer names the retry, so the caller is not left at a dead end')
+        const after = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
+        assert.strictEqual(after.state, 'unknown', 'nothing was recorded as authenticated')
+        assert.strictEqual(after.checkedAt, ran.status?.checkedAt, 'the answer reports the verdict it left behind')
+      }),
+    spawns,
+  )
+
+  it.live(
+    'a failed re-login keeps the last good verdict, with the time it was seen',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: { copilot: { binary: process.execPath, args: ['-e', refuses] } }, probeOnSelect: false },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+        // A turn that ran signed in reported a window: the CLI is the authority on a sign-in, and this one worked.
+        yield* kernel.invoke(accountsObserveRateLimits, {
+          account: 'copilot-1',
+          windows: [{ id: 'premium_requests', usedPercent: 20, resetsAt: null, status: 'allowed' }],
+        })
+        const good = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
+        assert.strictEqual(good.state, 'authenticated')
+        const ran = yield* kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' })
+        assert.strictEqual(ran.status?.state, 'authenticated', 'the last known good verdict still stands')
+        assert.strictEqual(ran.status?.checkedAt, good.checkedAt, 'kept with the time it was seen, not the failed attempt')
+        assert.strictEqual(ran.status?.detail, good.detail, 'a failed retry is neither a sign-in nor a recorded sign-out')
+        assert.match(ran.instructions, /accounts\.login/)
+      }),
+    spawns,
+  )
+
+  it.live(
+    'a login that never finished reports the timeout, which is neither a sign-in nor an exit',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({
+          accounts: {
+            cli: { copilot: { binary: process.execPath, args: ['-e', waits] } },
+            loginTimeoutMs: 500,
+            probeOnSelect: false,
+          },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+        const ran = yield* kernel.invoke(accountsLogin, { account: 'copilot-1', mode: 'interactive' })
+        assert.strictEqual(ran.status?.state, 'unknown', 'a sign-in that never finished records nothing')
+        assert.match(ran.instructions, /did not finish in time/)
+      }),
+    spawns,
+  )
+})
+
 describe('a quota probe that cannot start', () => {
   /**
    * Measured on this machine (2026-11-26): `~/.codex/state_5.sqlite-shm` and `-wal` were directories, so SQLite could
