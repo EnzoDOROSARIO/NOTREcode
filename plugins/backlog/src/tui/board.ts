@@ -1,5 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { waitEdges } from '../board.ts'
+import { Link } from '../contracts.ts'
 
 /**
  * The Backlog screen (channel-parity rank 7, the TUI half): the board the web panel draws, read as `backlog.list` answers
@@ -22,8 +24,6 @@ const Column = Schema.Struct({
 
 const Claim = Schema.Struct({ holder: Schema.Struct({ id: Schema.String }), until: Schema.Int })
 
-const Link = Schema.Struct({ type: Schema.String, target: Schema.String, relation: Schema.String })
-
 /** What this screen shows of an item: the list fields, not the body and spend `backlog.get` carries. */
 const Item = Schema.Struct({
   id: Schema.String,
@@ -32,6 +32,7 @@ const Item = Schema.Struct({
   status: Schema.String,
   priority: Schema.String,
   tags: Schema.Array(Schema.String),
+  parent: Schema.NullOr(Schema.String),
   attention: Schema.String,
   attentionNote: Schema.NullOr(Schema.String),
   links: Schema.Array(Link),
@@ -118,11 +119,12 @@ const neighbour = (row: ScreenRow, delta: -1 | 1) => {
 }
 
 /**
- * The items each row waits on, read the way `backlog.ready` reads them: its own `depends-on` links, and every item whose
- * `blocks` link names it — one link written from both ends names the same waiter once, so a set gathers them. A target
- * this board does not hold is left out, so a row never names an item that is gone, and so is a target in a Done-category
- * column: a finished dependency holds nothing back. `Dropped` is not `Done`, so a dropped one still waits. The column's
- * category, not its name, is what decides it.
+ * The items each row waits on, read from the board's own edges (`waitEdges`): its `depends-on` links and every item whose
+ * `blocks` link names it — one link written from both ends names the same waiter once, so a set gathers them. Parent and
+ * child are the board's edge too, but `backlog.ready` holds a parent back for an open child alone, so this screen keeps
+ * that out. A target this board does not hold is left out, so a row never names an item that is gone, and so is a target
+ * in a Done-category column: a finished dependency holds nothing back. `Dropped` is not `Done`, so a dropped one still
+ * waits. The column's category, not its name, is what decides it.
  */
 const blockersOf = (columns: ReadonlyArray<Schema.Schema.Type<typeof Column>>, items: ReadonlyArray<Schema.Schema.Type<typeof Item>>) => {
   const holds = new Set(items.map(item => item.id))
@@ -134,12 +136,7 @@ const blockersOf = (columns: ReadonlyArray<Schema.Schema.Type<typeof Column>>, i
     if (!holds.has(awaited) || status === undefined || done.has(status)) return
     blockers.set(waiter, (blockers.get(waiter) ?? new Set()).add(awaited))
   }
-  for (const item of items)
-    for (const link of item.links) {
-      if (link.type !== 'item') continue
-      if (link.relation === 'depends-on') add(item.id, link.target)
-      if (link.relation === 'blocks') add(link.target, item.id)
-    }
+  for (const edge of waitEdges(items)) if (edge.via === 'link') add(edge.waiter, edge.awaited)
   return blockers
 }
 

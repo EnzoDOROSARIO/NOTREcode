@@ -8,8 +8,14 @@ const byPriority = (left: Item, right: Item) => priorityRank[left.priority] - pr
 /** One "waits on" edge: a parent waits on its child, an item on what it depends on and on what blocks it. */
 type WaitEdge = { readonly waiter: string; readonly awaited: string; readonly via: 'child' | 'link' }
 
+/**
+ * What one edge is read from: the id, the parent and the links, which is all `waitEdges` looks at. A screen that answers
+ * with a subset of an item reads the same edges the board does, instead of rebuilding them from a second copy of the rule.
+ */
+export type WaitNode = Pick<Item, 'id' | 'parent' | 'links'>
+
 /** Every dependency edge, read in one pass: parent → child, `depends-on` links on the item, `blocks` links on others. */
-const waitEdges = (items: ReadonlyArray<Item>): ReadonlyArray<WaitEdge> => {
+export const waitEdges = (items: ReadonlyArray<WaitNode>): ReadonlyArray<WaitEdge> => {
   const edges: Array<WaitEdge> = []
   for (const item of items) {
     if (item.parent !== null) edges.push({ waiter: item.parent, awaited: item.id, via: 'child' })
