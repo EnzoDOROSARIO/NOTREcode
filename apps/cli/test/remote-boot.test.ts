@@ -76,4 +76,35 @@ describe('a --remote-url read boots no local runtime', () => {
       yield* server.stop
     }).pipe(Effect.provide(FetchHttpClient.layer)),
   )
+
+  live('a token kept in <home>/secrets is read the same way, still booting nothing', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      BootTrace.enable()
+      const served = yield* scratch
+      yield* writeConfig(served)
+      const server = yield* startCli({ home: served.home, project: served.project, args: ['serve', '--port', '0'], env })
+      const url = yield* server.nextLine
+
+      const client = yield* scratch
+      yield* writeConfig(client)
+      yield* fs.makeDirectory(path.join(client.home, 'secrets'), { recursive: true })
+      yield* fs.writeFileString(path.join(client.home, 'secrets', tokenAlias), 'boot-token\n')
+      const warm = yield* runCliIn({ home: client.home, project: client.project, args: ['threads', 'list'] })
+      assert.isTrue(warm.success, warm.output)
+
+      const before = rows()
+      const remote = yield* runCliIn({ home: client.home, project: client.project, args: ['threads', 'list', '--remote-url', url] })
+      assert.isTrue(remote.success, remote.output)
+      assert.deepStrictEqual(
+        rows()
+          .slice(before.length)
+          .filter(row => bootPhases.some(phase => row.includes(phase))),
+        [],
+        'the token came from <home>/secrets/BOOT, not from a booted secret store',
+      )
+      yield* server.stop
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
+  )
 })
