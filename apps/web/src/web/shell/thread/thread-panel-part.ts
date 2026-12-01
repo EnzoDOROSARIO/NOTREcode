@@ -6,6 +6,7 @@ import { css } from '../../design/css.ts'
 import { scopedId } from '../../id-scope.ts'
 import type { KernelClient } from '../../kernel-client.ts'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
+import { HoldsMessage, HoldsModel, HoldsPart } from './holds-part.ts'
 import { ReviewCardMessage, ReviewCardModel, ReviewCardPart } from './review-card-part.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from './run-control-part.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
@@ -17,8 +18,8 @@ const ThreadBranches = Component.lazy('ThreadBranches', () => import('../../view
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
 /**
- * One live thread as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): its view, run, review and wake
- * menu, composed in one Model the shell keeps per thread tab (keyed by the layout's panel id), so two tabs on two
+ * One live thread as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): its view, run, review, wake
+ * menu and archive holds, composed in one Model the shell keeps per thread tab (keyed by the layout's panel id), so two tabs on two
  * threads stream, run and keep their drafts independently. The children's cross-talk (a started turn resets the run
  * control) stays inside this part; what the panel asks the shell for lands in `outbox` for one update.
  */
@@ -48,6 +49,7 @@ export const ThreadPanelModel = Schema.Struct({
   runControl: RunControlModel,
   reviewCard: ReviewCardModel,
   wakeMenu: WakeMenuModel,
+  holds: HoldsModel,
   threadView: ThreadViewModel,
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
@@ -58,6 +60,7 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   GotRunControlMessage: { message: RunControlMessage },
   GotReviewCardMessage: { message: ReviewCardMessage },
   GotWakeMenuMessage: { message: WakeMenuMessage },
+  GotHoldsMessage: { message: HoldsMessage },
   GotThreadViewMessage: { message: ThreadViewMessage },
 })
 export type ThreadPanelMessage = typeof ThreadPanelMessage.Type
@@ -82,7 +85,14 @@ const wrapped = <A, R, B>(commands: ReadonlyArray<Command.Command<A, R>>, wrap: 
 const init = (): ThreadPanelStep => {
   const opened = ThreadViewPart.init()
   return {
-    model: { outbox: null, runControl: RunControlPart.init(''), reviewCard: ReviewCardPart.init(''), wakeMenu: WakeMenuPart.initial, threadView: opened.model },
+    model: {
+      outbox: null,
+      runControl: RunControlPart.init(''),
+      reviewCard: ReviewCardPart.init(''),
+      wakeMenu: WakeMenuPart.initial,
+      holds: HoldsPart.initial,
+      threadView: opened.model,
+    },
     commands: wrapped(opened.commands, fromThreadView),
   }
 }
@@ -129,6 +139,8 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       const step = WakeMenuPart.update(model.wakeMenu, message.message)
       return { model: { ...model, wakeMenu: step.model }, commands: wrapped(step.commands, fromWakeMenu) }
     }
+    case 'GotHoldsMessage':
+      return { model: { ...model, holds: HoldsPart.update(message.message) }, commands: [] }
     case 'GotThreadViewMessage':
       return threadViewStepped(model, ThreadViewPart.update(model.threadView, message.message))
   }
@@ -163,6 +175,7 @@ export const showThread = (
   runControl: RunControlPart.init(thread.runId),
   reviewCard: ReviewCardPart.init(thread.threadId),
   wakeMenu: WakeMenuPart.initial,
+  holds: HoldsPart.initial,
 })
 
 /** A finished run says nothing; the rest show in the header. */
@@ -385,6 +398,11 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
             wrap: message => inputs.wrap(fromRunControl(message)),
           }),
           ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
+          HoldsPart.view(h, model.holds, {
+            threadId: model.threadView.threadId,
+            panel: inputs.panel,
+            wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
+          }),
         ),
       ),
       h.div.class(styles.composerColumn).children(
