@@ -99,6 +99,21 @@ describe('mao web requests across processes', () => {
         assert.include(wrongHome.stderr, 'no `mao serve` is running')
         assert.include(wrongHome.stderr, 'MAOCODE_HOME=')
 
+        // An installation that paired a server knows it by name: its own shell runs no `mao serve`, so the empty list
+        // names the flag that reads the paired one instead of leaving the reader to guess (QA remote #5).
+        const link = yield* mao(home, ['web', 'login'])
+        assert.strictEqual(link.exitCode, 0, link.stderr)
+        const minted = /https?:\/\/\S+/u.exec(link.stdout)?.[0] ?? ''
+        assert.notStrictEqual(minted, '', `mao web login prints the link to paste: ${link.stdout}`)
+        const paired = yield* mao(elsewhere, ['servers', 'add', 'scratch', minted])
+        assert.strictEqual(paired.exitCode, 0, paired.stderr)
+
+        const pairedHint = yield* mao(elsewhere, ['web', 'requests'])
+        assert.strictEqual(pairedHint.exitCode, 0, pairedHint.stderr)
+        assert.include(pairedHint.stderr, '`mao web requests --server scratch`', 'the empty list names the paired server')
+        assert.include(pairedHint.stderr, 'names: scratch', 'and the names the pairing holds')
+        assert.include(pairedHint.stderr, '`mao servers list`', 'with the command that lists every pairing')
+
         const asked = yield* post(served, '/web/request', { name: 'Laptop' })
         assert.strictEqual(asked.status, 200, asked.body)
         const request = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(asked.body)
@@ -120,6 +135,13 @@ describe('mao web requests across processes', () => {
         assert.strictEqual(listed.exitCode, 0, listed.stderr)
         assert.include(listed.stdout, request.matchCode)
         assert.include(listed.stdout, 'Laptop')
+
+        // The same request, read from the installation that paired the server: `--server` reaches the server's own list,
+        // which is the whole point of the hint an empty local list prints.
+        const fromPaired = yield* mao(elsewhere, ['web', 'requests', '--server', 'scratch'])
+        assert.strictEqual(fromPaired.exitCode, 0, fromPaired.stderr)
+        assert.include(fromPaired.stdout, request.matchCode)
+        assert.include(fromPaired.stdout, 'Laptop')
 
         const approvedRun = yield* mao(home, ['approve', request.matchCode])
         assert.strictEqual(approvedRun.exitCode, 0, approvedRun.stderr)

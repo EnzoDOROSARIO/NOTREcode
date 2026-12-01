@@ -1,7 +1,10 @@
 import { Host } from '@maocode/host'
 import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
+import { projectPath } from './project.ts'
+import { serversOf } from './servers-config.ts'
 import { sharedServerSlots } from './shared-server/attach.ts'
 
 /**
@@ -128,15 +131,40 @@ const requireOrigin: Effect.Effect<string, CliFailure, FileSystem.FileSystem | P
   )
 })
 
+/** A name printed inside a command: bare when it is a plain word, single-quoted as a shell reads it otherwise. */
+const quoted = (name: string) => (/^[\w.-]+$/u.test(name) ? name : `'${name.replaceAll("'", String.raw`'\''`)}'`)
+
+/**
+ * The servers this installation paired, by name, read from its own files: a shell whose home runs no `mao serve` still
+ * knows which paired server records requests, because the pairing is in this installation's config. An unreadable or
+ * undecodable config names none — the hint then falls back to the home alone, which is always true. Names only: a token
+ * is a reference, and even that never reaches an output.
+ */
+const pairedNames: Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
+  const disk = yield* diskConfig({ project: yield* projectPath })
+  const servers = yield* serversOf(disk.config)
+  return servers.map(server => server.name)
+}).pipe(Effect.catchCause(() => Effect.succeed([] satisfies ReadonlyArray<string>)))
+
 /**
  * What an empty `mao web requests` adds: the home it read and whether that home's `mao serve` is up. A page asks the
  * installation that serves it, so a shell on another home (a systemd unit's `MAOCODE_HOME`) finds nobody waiting.
+ *
+ * A home that runs no server but paired one has the answer one flag away, and a person who just installed on their
+ * laptop does not guess `--server` (QA remote #5): the hint names the flag, the alias and the command listing aliases.
  */
 const whereRequestsWait: Effect.Effect<string, CliFailure, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
   const home = yield* installationHome
   const live = yield* origin(home)
   if (Option.isSome(live)) return `looked in ${home}, whose \`mao serve\` at ${live.value} records every request its page sends.`
-  return `looked in ${home}, where no \`mao serve\` is running: a page asks the installation that serves it. On that machine run \`MAOCODE_HOME=<its home> mao web requests\`, or start one here with \`mao serve\`.`
+  const paired = yield* pairedNames
+  /** The command that reads another installation's requests, which is where a page's requests live. */
+  const theirs = 'MAOCODE_HOME=<its home> mao web requests'
+  if (paired.length === 0)
+    return `looked in ${home}, where no \`mao serve\` is running: a page asks the installation that serves it. On that machine run \`${theirs}\`, or start one here with \`mao serve\`.`
+  const first = quoted(paired[0] ?? '')
+  const names = paired.map(quoted).join(', ')
+  return `looked in ${home}, where no \`mao serve\` is running, but this installation paired ${first}: run \`mao web requests --server ${first}\` to read the requests that server records (names: ${names}; \`mao servers list\` shows them), or on that machine run \`${theirs}\`.`
 })
 
 /** `<home>/servers/serve.lock`: the pid of the one `mao serve` this home runs. Liveness is checked, never a heartbeat. */

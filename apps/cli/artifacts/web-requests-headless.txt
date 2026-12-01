@@ -20,6 +20,22 @@ error: that sign-in request was already approved
 hint: Its browser receives the session on its next poll; a new sign-in needs a new request and a new match code.
 [exit code: 1]
 
+# On a laptop that paired the server (QA remote #5): its own shell runs no `mao serve`, and the empty list names the
+# flag and the alias that reach the one it paired.
+$ mao servers add scratch http://127.0.0.1:<port>/#login=<code>
+paired scratch · http://127.0.0.1:<port>
+token stored as secret:SERVER_SCRATCH in file; use it with `--server scratch`
+
+$ mao web requests
+nobody is waiting to sign in.
+looked in <its home>, where no `mao serve` is running, but this installation paired scratch: run `mao web requests --server scratch` to read the requests that server records (names: scratch; `mao servers list` shows them), or on that machine run `MAOCODE_HOME=<its home> mao web requests`.
+
+# the served page asks: match oven-afford
+
+$ mao web requests --server scratch
+id           who     from       client  match        expires
+HB3CD-JC5AM  Laptop  127.0.0.1  node    oven-afford  2026-12-01T05:35:34.152Z
+
 $ mao serve
 error: `mao serve` (pid <pid>) already serves <home> at http://127.0.0.1:<port>; two servers on one home would run its triggers and schedules twice
 hint: Open it with `MAOCODE_HOME=<home> mao web login`, stop it with `kill <pid>`, or serve another installation with `MAOCODE_HOME=<another directory> mao serve`.
