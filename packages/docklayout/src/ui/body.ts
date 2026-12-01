@@ -1,5 +1,6 @@
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
+import type { UiContribution } from '../contracts.ts'
 import { Params, slotItemKey } from './params.ts'
 
 /**
@@ -35,38 +36,31 @@ export const panelRequestOf = <R>(body: Body<R>, event: Schema.Json): PanelReque
   })
 }
 
-interface PanelKind<R = never> {
-  readonly id: string
-  readonly title: string
-  /** A mask class drawing the kind's icon before its title (the shell's `iconMasks`). */
-  readonly icon?: string
-  /** `false`: at most one instance; opening it again focuses the open one. Default true. */
-  readonly multiple?: boolean
-  /**
-   * `true`: the shell offers the panel a tab in the left sidebar's rail once per device; the person can close or move
-   * it like any tab. Default false.
-   */
-  readonly rail?: boolean
+/**
+ * A contribution as the registry holds it: the `ui.contributions` entry minus the tag saying which one it is and the
+ * `source` saying where its code comes from, so a field added to the contract reaches the layout without a second list
+ * here. `plugin` is the one field the registry relaxes: a first-party kind or item registers without one.
+ */
+type Contributing<Tag extends UiContribution['_tag']> = Omit<Extract<UiContribution, { readonly _tag: Tag }>, '_tag' | 'source' | 'plugin'> & {
+  readonly plugin?: string
+}
+
+/**
+ * A kind the layout draws: the contribution's own fields (`id`, `title`, its icon as a mask class the shell resolves,
+ * `multiple`, `rail`) plus an instance key and the lazy body.
+ */
+export interface PanelKind<R = never> extends Contributing<'PanelKind'> {
   /**
    * Instances with the same key are the same panel (a thread by its id): opening it again focuses the open one.
    * `undefined`: this instance has no key, so opening it always makes a new panel.
    */
   readonly instanceKey?: (params: Params) => string | undefined
-  /** The plugin that contributed the kind; first-party kinds may omit it. */
-  readonly plugin?: string
   /** Opt-in: the layout draws the body as a child component; without it the shell's `panelView` draws it. */
   readonly body?: () => Promise<Body<R>>
 }
 
-interface SlotItem<R = never> {
-  readonly slot: string
-  readonly id: string
-  readonly title?: string
-  readonly icon?: string
-  readonly plugin?: string
-  readonly before?: ReadonlyArray<string>
-  readonly after?: ReadonlyArray<string>
-  readonly rank?: number
+/** An item in a named slot: the contribution's own fields (`slot`, `id`, `title`, its icon and `before`/`after`/`rank`) plus its body. */
+export interface SlotItem<R = never> extends Contributing<'SlotItem'> {
   readonly body: () => Promise<Body<R>>
 }
 

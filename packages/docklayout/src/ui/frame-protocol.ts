@@ -1,0 +1,50 @@
+import { Schema } from 'effect'
+
+/**
+ * What a sandboxed plugin frame and the page exchange over one `postMessage` channel, as Schemas: the frame says it is
+ * ready and calls an operation by id, the page sends its input and the theme it painted and answers each call. Both
+ * halves are described here, next to each other, so the page validates a message it did not write and encodes one it
+ * does: a reply missing a field is a compile error in the page rather than a frame that waits forever, and a message the
+ * frame adds later is refused here until both sides are updated.
+ */
+
+/**
+ * The page's design tokens as they resolve now, for a frame that cannot read the page's stylesheet:
+ * `{ scheme, name, tokens: { '--mao-color-fg': '#171717', … } }`. The scheme and theme are the page's own when it picked
+ * them (`data-scheme`, `data-theme` on `<html>`), else the system's.
+ */
+export const FrameTheme = Schema.Struct({
+  scheme: Schema.String,
+  name: Schema.String,
+  tokens: Schema.Record(Schema.String, Schema.String),
+})
+export type FrameTheme = typeof FrameTheme.Type
+
+/** What a frame sends: it loaded and wants its input, or it calls an operation with encoded JSON. */
+const FrameRequest = Schema.Union([
+  Schema.Struct({ type: Schema.Literal('mao.ready') }),
+  Schema.Struct({ type: Schema.Literal('mao.invoke'), id: Schema.String, operation: Schema.String, input: Schema.Json }),
+])
+
+/**
+ * What the page sends: its input and theme once the frame loads, the theme again whenever the page repaints, or the
+ * answer to one call — the operation's output, or the failure in the words a frame can show and the one step it names.
+ */
+export const FrameReply = Schema.Union([
+  Schema.Struct({ type: Schema.Literal('mao.init'), input: Schema.Record(Schema.String, Schema.String), theme: FrameTheme }),
+  Schema.Struct({ type: Schema.Literal('mao.theme'), theme: FrameTheme }),
+  Schema.Struct({ type: Schema.Literal('mao.result'), id: Schema.String, ok: Schema.Literal(true), output: Schema.Json }),
+  Schema.Struct({
+    type: Schema.Literal('mao.result'),
+    id: Schema.String,
+    ok: Schema.Literal(false),
+    error: Schema.Struct({ message: Schema.String, hint: Schema.optionalKey(Schema.String) }),
+  }),
+])
+export type FrameReply = typeof FrameReply.Type
+
+/** A message a frame sent, when it is one of the two this protocol carries. */
+export const decodeFrameRequest = Schema.decodeUnknownOption(FrameRequest)
+
+/** A reply as the frame reads it: encoded once here, so the page never posts a value its own Schema refuses. */
+export const encodeFrameReply = Schema.encodeSync(FrameReply)

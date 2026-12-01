@@ -8,7 +8,8 @@ import { PluginUrl } from '@maocode/web-plugin/url'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { type UiContribution, uiModule, UiModuleUnavailable } from '../contracts.ts'
 import type { Invoke } from '../store.ts'
-import type { Body, Registry } from './body.ts'
+import type { Body, PanelKind, Registry, SlotItem } from './body.ts'
+import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme } from './frame-protocol.ts'
 
 /**
  * How plugin UI reaches the layout (`plans/work/effect-ui-phase4.md` §6): a `Builtin`
@@ -40,10 +41,6 @@ type PluginUiApi = PluginSharedApi & PluginModuleEffectUi
 export interface PluginEffectUi {
   readonly load: () => Promise<PluginModuleEffectUi>
 }
-
-type Mutable<T> = { -readonly [K in keyof T]: T[K] }
-type PanelKindOf<R> = Parameters<Registry<R>['registerKind']>[0]
-type SlotItemOf<R> = Parameters<Registry<R>['registerSlotItem']>[0]
 
 /** A call by operation id with encoded JSON: what plugin code holding no contract module uses. */
 type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
@@ -148,10 +145,6 @@ const granted = (allowed: ReadonlyArray<string>, operation: string) =>
 const grantTable = (plugins: ReadonlyArray<{ readonly id: string; readonly exposes: ReadonlyArray<string>; readonly calls: ReadonlyArray<string> }>) =>
   Object.fromEntries(plugins.map(plugin => [plugin.id, [...new Set([...plugin.exposes, ...plugin.calls])]]))
 
-const FrameRequest = Schema.Struct({ type: Schema.Literal('mao.invoke'), id: Schema.String, operation: Schema.String, input: Schema.Json })
-const decodeRequest = Schema.decodeUnknownOption(FrameRequest)
-const isReady = Schema.is(Schema.Struct({ type: Schema.Literal('mao.ready') }))
-
 let tokenNames: ReadonlyArray<string> | undefined
 
 /** Every `--mao-*` custom property the page's stylesheets declare (the plugin styling contract), read once. */
@@ -176,12 +169,11 @@ const declaredTokens = (): ReadonlyArray<string> => {
 }
 
 /**
- * The page's design tokens as they resolve now, for a sandboxed frame that cannot read the page's stylesheet:
- * `{ scheme, name, tokens: { '--mao-color-fg': '#171717', … } }`. The scheme and theme are the page's own when it
- * picked them (`data-scheme`, `data-theme` on `<html>`), else the system's. Sent with `mao.init` and again as
+ * The page's design tokens as they resolve now, in the shape `FrameTheme` describes: the scheme and theme are the page's
+ * own when it picked them (`data-scheme`, `data-theme` on `<html>`), else the system's. Sent with `mao.init` and again as
  * `mao.theme` whenever either changes.
  */
-const pageTheme = () => {
+const pageTheme = (): FrameTheme => {
   const root = document.documentElement
   const style = getComputedStyle(root)
   const tokens = Object.fromEntries(declaredTokens().map(name => [name, style.getPropertyValue(name).trim()]))
@@ -203,15 +195,6 @@ const frameSrc = (plugin: string, path: string): string =>
 /** The frame fills its slot like any view; its page draws its own content. */
 const frameClass = css.class({ display: 'block', width: '100%', minHeight: '420px', border: '0', colorScheme: 'normal' })
 
-type PageTheme = ReturnType<typeof pageTheme>
-
-/** What the page posts to a frame: its input and the theme, a theme change, or the answer to one of its calls. */
-type FrameReply =
-  | { readonly type: 'mao.init'; readonly input: Readonly<Record<string, string>>; readonly theme: PageTheme }
-  | { readonly type: 'mao.theme'; readonly theme: PageTheme }
-  | { readonly type: 'mao.result'; readonly id: string; readonly ok: true; readonly output: Schema.Json }
-  | { readonly type: 'mao.result'; readonly id: string; readonly ok: false; readonly error: { readonly message: string; readonly hint?: string } }
-
 const FrameMessage = UiSchema.TaggedEnum({ Bridged: {} })
 const FrameEvents = UiSchema.TaggedEnum({})
 
@@ -232,14 +215,17 @@ const frameBody = (options: {
     Stream.callback<never, never, IslandParams>(() =>
       Effect.gen(function* () {
         const input = yield* IslandParams
-        const reply = (data: FrameReply) => frame.contentWindow?.postMessage(data, '*')
+        // The mount's own services, so a call the frame made runs where the page mounts its views (its tracer, its
+        // clock) rather than on the default runtime a bare `runFork` would use.
+        const services = yield* Effect.context<never>()
+        const reply = (data: FrameReply) => frame.contentWindow?.postMessage(encodeFrameReply(data), '*')
         const onMessage = (event: MessageEvent) => {
           if (event.source !== frame.contentWindow) return
+          const message = decodeFrameRequest(event.data)
+          if (Option.isNone(message)) return
           // A frame that loaded before this listener asks for its input instead of waiting for a load event.
-          if (isReady(event.data)) return reply({ type: 'mao.init', input, theme: pageTheme() })
-          const request = decodeRequest(event.data)
-          if (Option.isNone(request)) return
-          const { id, operation } = request.value
+          if (message.value.type === 'mao.ready') return reply({ type: 'mao.init', input, theme: pageTheme() })
+          const { id, operation } = message.value
           if (!granted(options.allowed, operation)) {
             reply({
               type: 'mao.result',
@@ -252,8 +238,9 @@ const frameBody = (options: {
             })
             return
           }
-          Effect.runFork(
-            call(operation, request.value.input).pipe(
+          // The DOM callback is the boundary: the call leaves Effect here, on the services the mount runs with.
+          Effect.runForkWith(services)(
+            call(operation, message.value.input).pipe(
               Effect.match({
                 onSuccess: output => reply({ type: 'mao.result', id, ok: true, output }),
                 onFailure: error => reply({ type: 'mao.result', id, ok: false, error: { message: describe(error) } }),
@@ -371,27 +358,23 @@ const registerContributions = <R>(options: {
         )
     }
   }
-  /** A kind or item as it is assembled: an optional field is set only when the entry has it. */
-  type KindDraft = Mutable<PanelKindOf<R | IslandParams>>
-  type ItemDraft = Mutable<SlotItemOf<R | IslandParams>>
   const iconOf = (name: string | undefined) => (name === undefined ? undefined : options.icons?.(name))
-  const kindOf = (entry: Extract<UiContribution, { readonly _tag: 'PanelKind' }>) => {
-    const kind: KindDraft = { id: entry.id, title: entry.title, plugin: entry.plugin, body: loader(entry) }
-    const icon = iconOf(entry.icon)
-    if (icon !== undefined) kind.icon = icon
-    if (entry.multiple !== undefined) kind.multiple = entry.multiple
-    if (entry.rail !== undefined) kind.rail = entry.rail
-    return kind
+  /**
+   * A registration is the contribution itself: its tag says which one it is and its `source` says where the body loads
+   * from, so both are replaced by the loader. Every other field is carried as the contract has it, which is why a field
+   * added to `UiContribution` reaches the layout without an edit here.
+   */
+  const kindOf = (entry: Extract<UiContribution, { readonly _tag: 'PanelKind' }>): PanelKind<R | IslandParams> => {
+    const { _tag, source: _source, icon, ...carried } = entry
+    const kind: PanelKind<R | IslandParams> = { ...carried, body: loader(entry) }
+    const mask = iconOf(icon)
+    return mask === undefined ? kind : { ...kind, icon: mask }
   }
-  const itemOf = (entry: Extract<UiContribution, { readonly _tag: 'SlotItem' }>) => {
-    const item: ItemDraft = { slot: entry.slot, id: entry.id, plugin: entry.plugin, body: loader(entry) }
-    const icon = iconOf(entry.icon)
-    if (entry.title !== undefined) item.title = entry.title
-    if (icon !== undefined) item.icon = icon
-    if (entry.before !== undefined) item.before = entry.before
-    if (entry.after !== undefined) item.after = entry.after
-    if (entry.rank !== undefined) item.rank = entry.rank
-    return item
+  const itemOf = (entry: Extract<UiContribution, { readonly _tag: 'SlotItem' }>): SlotItem<R | IslandParams> => {
+    const { _tag, source: _source, icon, ...carried } = entry
+    const item: SlotItem<R | IslandParams> = { ...carried, body: loader(entry) }
+    const mask = iconOf(icon)
+    return mask === undefined ? item : { ...item, icon: mask }
   }
   const disposers = options.entries.map(entry =>
     entry._tag === 'PanelKind' ? options.registry.registerKind(kindOf(entry)) : options.registry.registerSlotItem(itemOf(entry)),
