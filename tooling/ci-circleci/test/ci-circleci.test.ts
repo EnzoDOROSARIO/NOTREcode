@@ -27,6 +27,29 @@ describe('the CircleCI copy of ci.yml', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it('refuses a local action, which CircleCI looks up before checkout', () => {
+    const problems = circleProblems({
+      file: sourceWorkflowFile,
+      text: ['jobs:', '  checks:', '    steps:', '      - name: Install dependencies', '        uses: ./.github/actions/install-deps', ''].join('\n'),
+    })
+    assert.deepStrictEqual(
+      problems.map(problem => problem.slice(problem.indexOf(': ') + 2)),
+      ['local actions are resolved before actions/checkout, so a ./ path is never found; inline its steps'],
+    )
+  })
+
+  it.effect('keeps every workflow step on a public action or a run step, never a local ./ action', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const source = yield* fs.readFileString(`${root}${sourceWorkflowFile}`)
+      assert.deepStrictEqual(
+        circleProblems({ file: sourceWorkflowFile, text: source }).filter(problem => problem.includes('local action')),
+        [],
+        'a local action fails every CircleCI job in its pre-step phase (pipeline #558)',
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it('drops a GitHub-only job and refuses what CircleCI rejects, naming the line', () => {
     const source = [
       'name: ci',

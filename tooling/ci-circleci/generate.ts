@@ -58,7 +58,7 @@ const literalRunsOn = (line: string) => line.replace(/^(\s+runs-on: )\$\{\{.*\}\
 
 const rejectedInputs = /^\s+(overwrite|include-hidden-files|fail-on-cache-miss|lookup-only|enableCrossOsArchive):/u
 
-/** What CircleCI would refuse in a workflow or a local composite action, one line each. */
+/** What CircleCI would refuse in the workflow, one line each. */
 export const circleProblems = (input: { readonly file: string; readonly text: string; readonly jobs?: ReadonlyArray<string> }) =>
   input.text.split('\n').flatMap((line, index) => {
     const at = `${input.file}:${index + 1}`
@@ -69,6 +69,8 @@ export const circleProblems = (input: { readonly file: string; readonly text: st
       problems.push(`${at}: the strategy context is not populated; use matrix.*`)
     if (/^\s+(- )?if: .*\bsecrets\./u.test(line)) problems.push(`${at}: secrets are not available in if: conditions`)
     if (rejectedInputs.test(line)) problems.push(`${at}: CircleCI rejects the ${line.trim().split(':')[0]} input`)
+    if (/^\s+(?:- )?uses: \.\//u.test(line))
+      problems.push(`${at}: local actions are resolved before actions/checkout, so a ./ path is never found; inline its steps`)
     if (/^\s+secrets: inherit\b/u.test(line)) problems.push(`${at}: secrets: inherit is not supported; pass secrets explicitly`)
     if (/^\s+(- )?(background|wait|wait-all|cancel|parallel):/u.test(line)) problems.push(`${at}: ${line.trim()} is not implemented`)
     if (/::(set-env|add-path)\b/u.test(line))

@@ -185,12 +185,58 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Every selected run has a `checks` job, so it alone writes the CircleCI store cache.
-      - name: Install dependencies
-        uses: ./.github/actions/install-deps
+      # Inline, never a local `./` action: CircleCI resolves every `uses:` in a pre-step phase, before
+      # `actions/checkout` puts the repository on disk, so a local action is never found (plans/work/ci-providers.md row 3).
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version
+        uses: actions/setup-node@v4
         with:
-          provider: ${{ needs.changes.outputs.provider }}
-          save-cache: 'true'
+          node-version-file: .node-version
+          # GitHub caches the pnpm store through setup-node; CircleCI has no cache service to back that cache, so it
+          # restores the store through actions/cache below instead.
+          cache: ${{ needs.changes.outputs.provider != 'circleci' && 'pnpm' || '' }}
+
+      - name: Name this week's pnpm store cache
+        id: store
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        run: |
+          echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+          echo "key=pnpm-store-$RUNNER_OS-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this week's pnpm store
+        if: needs.changes.outputs.provider == 'circleci'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: ${{ steps.store.outputs.key }}
+
+      - name: Note whether a store was restored
+        id: restored
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        env:
+          STORE: ${{ steps.store.outputs.path }}
+        run: |
+          if [ -d "$STORE" ] && [ -n "$(ls -A "$STORE")" ]; then
+            echo "store=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "store=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
+
+      # `checks` is the one job that writes the week's store: every other job only restores it.
+      - name: Save this week's pnpm store
+        if: needs.changes.outputs.provider == 'circleci' && steps.restored.outputs.store == 'false'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: ${{ steps.store.outputs.key }}
 
       # The tool compares against the event's base; on a workflow_dispatch or a schedule, where the event names none, it
       # compares against the parent of the tip, so a run never passes without looking at a history.
@@ -277,10 +323,50 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           jj --version
 
-      - name: Install dependencies
-        uses: ./.github/actions/install-deps
+      # Inline, never a local `./` action: CircleCI resolves every `uses:` in a pre-step phase, before
+      # `actions/checkout` puts the repository on disk, so a local action is never found (plans/work/ci-providers.md row 3).
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version
+        uses: actions/setup-node@v4
         with:
-          provider: ${{ needs.changes.outputs.provider }}
+          node-version-file: .node-version
+          # GitHub caches the pnpm store through setup-node; CircleCI has no cache service to back that cache, so it
+          # restores the store through actions/cache below instead.
+          cache: ${{ needs.changes.outputs.provider != 'circleci' && 'pnpm' || '' }}
+
+      - name: Name this week's pnpm store cache
+        id: store
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        run: |
+          echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+          echo "key=pnpm-store-$RUNNER_OS-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this week's pnpm store
+        if: needs.changes.outputs.provider == 'circleci'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: ${{ steps.store.outputs.key }}
+
+      - name: Note whether a store was restored
+        id: restored
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        env:
+          STORE: ${{ steps.store.outputs.path }}
+        run: |
+          if [ -d "$STORE" ] && [ -n "$(ls -A "$STORE")" ]; then
+            echo "store=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "store=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
 
       # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
       # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
@@ -452,10 +538,50 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           jj --version
 
-      - name: Install dependencies
-        uses: ./.github/actions/install-deps
+      # Inline, never a local `./` action: CircleCI resolves every `uses:` in a pre-step phase, before
+      # `actions/checkout` puts the repository on disk, so a local action is never found (plans/work/ci-providers.md row 3).
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version
+        uses: actions/setup-node@v4
         with:
-          provider: ${{ needs.changes.outputs.provider }}
+          node-version-file: .node-version
+          # GitHub caches the pnpm store through setup-node; CircleCI has no cache service to back that cache, so it
+          # restores the store through actions/cache below instead.
+          cache: ${{ needs.changes.outputs.provider != 'circleci' && 'pnpm' || '' }}
+
+      - name: Name this week's pnpm store cache
+        id: store
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        run: |
+          echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+          echo "key=pnpm-store-$RUNNER_OS-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this week's pnpm store
+        if: needs.changes.outputs.provider == 'circleci'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: ${{ steps.store.outputs.key }}
+
+      - name: Note whether a store was restored
+        id: restored
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        env:
+          STORE: ${{ steps.store.outputs.path }}
+        run: |
+          if [ -d "$STORE" ] && [ -n "$(ls -A "$STORE")" ]; then
+            echo "store=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "store=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
 
       - name: Report the quarantine list, and fail on an entry with no owner or past its budget
         run: node tooling/quarantine/main.ts
@@ -486,10 +612,50 @@ jobs:
       - name: Check out the commit
         uses: actions/checkout@v5
 
-      - name: Install dependencies
-        uses: ./.github/actions/install-deps
+      # Inline, never a local `./` action: CircleCI resolves every `uses:` in a pre-step phase, before
+      # `actions/checkout` puts the repository on disk, so a local action is never found (plans/work/ci-providers.md row 3).
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version
+        uses: actions/setup-node@v4
         with:
-          provider: ${{ needs.changes.outputs.provider }}
+          node-version-file: .node-version
+          # GitHub caches the pnpm store through setup-node; CircleCI has no cache service to back that cache, so it
+          # restores the store through actions/cache below instead.
+          cache: ${{ needs.changes.outputs.provider != 'circleci' && 'pnpm' || '' }}
+
+      - name: Name this week's pnpm store cache
+        id: store
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        run: |
+          echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+          echo "key=pnpm-store-$RUNNER_OS-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this week's pnpm store
+        if: needs.changes.outputs.provider == 'circleci'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: ${{ steps.store.outputs.key }}
+
+      - name: Note whether a store was restored
+        id: restored
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        env:
+          STORE: ${{ steps.store.outputs.path }}
+        run: |
+          if [ -d "$STORE" ] && [ -n "$(ls -A "$STORE")" ]; then
+            echo "store=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "store=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
 
       # The Linux keyring backend is a real `secret-tool` against a real Secret Service, and the test provisions that
       # Secret Service itself: a private session bus (`dbus-daemon --print-address`), a `gnome-keyring-daemon` unlocked
@@ -529,10 +695,50 @@ jobs:
       - name: Check out the commit
         uses: actions/checkout@v5
 
-      - name: Install dependencies
-        uses: ./.github/actions/install-deps
+      # Inline, never a local `./` action: CircleCI resolves every `uses:` in a pre-step phase, before
+      # `actions/checkout` puts the repository on disk, so a local action is never found (plans/work/ci-providers.md row 3).
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version
+        uses: actions/setup-node@v4
         with:
-          provider: ${{ needs.changes.outputs.provider }}
+          node-version-file: .node-version
+          # GitHub caches the pnpm store through setup-node; CircleCI has no cache service to back that cache, so it
+          # restores the store through actions/cache below instead.
+          cache: ${{ needs.changes.outputs.provider != 'circleci' && 'pnpm' || '' }}
+
+      - name: Name this week's pnpm store cache
+        id: store
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        run: |
+          echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+          echo "key=pnpm-store-$RUNNER_OS-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this week's pnpm store
+        if: needs.changes.outputs.provider == 'circleci'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: ${{ steps.store.outputs.key }}
+
+      - name: Note whether a store was restored
+        id: restored
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        env:
+          STORE: ${{ steps.store.outputs.path }}
+        run: |
+          if [ -d "$STORE" ] && [ -n "$(ls -A "$STORE")" ]; then
+            echo "store=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "store=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
 
       # Ubuntu 24.04 confines unprivileged user namespaces to installed AppArmor profiles, which `bwrap` never is, so a
       # stock runner refuses every case with `Operation not permitted`. The switch is a kernel setting inside this job's
@@ -628,10 +834,50 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           jj --version
 
-      - name: Install dependencies
-        uses: ./.github/actions/install-deps
+      # Inline, never a local `./` action: CircleCI resolves every `uses:` in a pre-step phase, before
+      # `actions/checkout` puts the repository on disk, so a local action is never found (plans/work/ci-providers.md row 3).
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version
+        uses: actions/setup-node@v4
         with:
-          provider: ${{ needs.changes.outputs.provider }}
+          node-version-file: .node-version
+          # GitHub caches the pnpm store through setup-node; CircleCI has no cache service to back that cache, so it
+          # restores the store through actions/cache below instead.
+          cache: ${{ needs.changes.outputs.provider != 'circleci' && 'pnpm' || '' }}
+
+      - name: Name this week's pnpm store cache
+        id: store
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        run: |
+          echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+          echo "key=pnpm-store-$RUNNER_OS-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this week's pnpm store
+        if: needs.changes.outputs.provider == 'circleci'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: ${{ steps.store.outputs.key }}
+
+      - name: Note whether a store was restored
+        id: restored
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        env:
+          STORE: ${{ steps.store.outputs.path }}
+        run: |
+          if [ -d "$STORE" ] && [ -n "$(ls -A "$STORE")" ]; then
+            echo "store=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "store=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
 
       # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
       # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
@@ -709,10 +955,50 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           jj --version
 
-      - name: Install dependencies
-        uses: ./.github/actions/install-deps
+      # Inline, never a local `./` action: CircleCI resolves every `uses:` in a pre-step phase, before
+      # `actions/checkout` puts the repository on disk, so a local action is never found (plans/work/ci-providers.md row 3).
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version
+        uses: actions/setup-node@v4
         with:
-          provider: ${{ needs.changes.outputs.provider }}
+          node-version-file: .node-version
+          # GitHub caches the pnpm store through setup-node; CircleCI has no cache service to back that cache, so it
+          # restores the store through actions/cache below instead.
+          cache: ${{ needs.changes.outputs.provider != 'circleci' && 'pnpm' || '' }}
+
+      - name: Name this week's pnpm store cache
+        id: store
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        run: |
+          echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+          echo "key=pnpm-store-$RUNNER_OS-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this week's pnpm store
+        if: needs.changes.outputs.provider == 'circleci'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: ${{ steps.store.outputs.key }}
+
+      - name: Note whether a store was restored
+        id: restored
+        if: needs.changes.outputs.provider == 'circleci'
+        shell: bash
+        env:
+          STORE: ${{ steps.store.outputs.path }}
+        run: |
+          if [ -d "$STORE" ] && [ -n "$(ls -A "$STORE")" ]; then
+            echo "store=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "store=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
 
       - name: Give git and jj an identity for the tests that spawn them
         run: |
