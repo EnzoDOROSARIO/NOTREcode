@@ -21,6 +21,16 @@ export interface LeakedProcess extends NamedProcess {
   readonly home: string
 }
 
+/**
+ * What one snapshot attributes: `leaked` is a process this run left behind, `foreign` one a run of another checkout did
+ * and this one only names. Several agents test in their own worktrees on this machine, and each of them starts web dev
+ * servers naming `maocode-web-…` homes of the shape this repo's harnesses make.
+ */
+export interface LeakAttribution {
+  readonly leaked: ReadonlyArray<LeakedProcess>
+  readonly foreign: ReadonlyArray<LeakedProcess>
+}
+
 /** One directory directly under a temporary root that carries a harness prefix: a test home, or a run directory. */
 export interface TestTemporaryHome {
   readonly path: string
@@ -46,6 +56,17 @@ export interface LeakLookup {
    * while the directory still exists, because the run that made it is over and nothing it left should still be running.
    */
   readonly createdByRun?: ReadonlySet<string> | undefined
+  /**
+   * The checkout this run tests, and the one each named command runs (`undefined` when its paths sit in none). This
+   * machine runs several agents at once, each in its own worktree, and another one's web dev servers name temporary
+   * homes of exactly the shape this repo's harnesses make: a process running another checkout is that run's leak.
+   */
+  readonly checkouts?:
+    | {
+        readonly root: string
+        readonly of: (command: string) => string | undefined
+      }
+    | undefined
 }
 
 /** The scan itself failed: the run fails with the reason instead of reporting "nothing leaked" from a partial view. */
@@ -81,6 +102,12 @@ const namedByRun = (created: ReadonlySet<string> | undefined, home: string): boo
   for (const entry of created) if (isBelow(home, entry)) return true
   return false
 }
+
+/**
+ * The absolute paths one command line names, quoted or not: the files a process runs, which is where the checkout it
+ * belongs to shows. A command with none (`/bin/sh -c 'exec daemon'`) names no checkout, and its pid stays unjudged.
+ */
+const commandPaths = (command: string): ReadonlyArray<string> => [...command.matchAll(/(?:^|[\s"'=])(\/[^\s"']*)/gu)].map(match => match[1] ?? '')
 
 const lastSegment = (child: string) => pathSegments(child).at(-1) ?? ''
 
@@ -233,10 +260,15 @@ export class TestLeaks {
       return options.prefixes.some(prefix => created.startsWith(prefix) || leaf.startsWith(prefix))
     })
 
-  /** The leaked processes one snapshot names: known pids skipped, live homes skipped, one row per pid and home. */
-  static readonly leakedOf = (lookup: LeakLookup): ReadonlyArray<LeakedProcess> => {
+  /**
+   * The processes one snapshot names, split by the checkout they run: `leaked` is this run's, `foreign` is another
+   * checkout's — a web dev server of a parallel agent names a temporary home of the same shape, and blaming it here
+   * would fail this run for that one's work. Known pids are skipped, live homes are skipped, one row per pid and home.
+   */
+  static readonly attributedOf = (lookup: LeakLookup): LeakAttribution => {
     const seen = new Set<string>()
     const leaked: Array<LeakedProcess> = []
+    const foreign: Array<LeakedProcess> = []
     for (const named of TestLeaks.namedProcesses(lookup.output)) {
       if (lookup.known?.has(named.pid) === true) continue
       for (const home of TestLeaks.homesNamed(named.command)) {
@@ -246,11 +278,21 @@ export class TestLeaks {
         const key = `${named.pid}:${home}`
         if (seen.has(key)) continue
         seen.add(key)
-        leaked.push({ pid: named.pid, command: named.command, home })
+        // Only a checkout the scan could tell apart from this one moves a pid out of the leak: a command that names no
+        // checkout at all (`/bin/sh -c 'exec daemon'`) stays this run's, because it may well have started here.
+        const runs = lookup.checkouts?.of(named.command)
+        const elsewhere = runs !== undefined && lookup.checkouts !== undefined && runs !== lookup.checkouts.root
+        ;(elsewhere ? foreign : leaked).push({ pid: named.pid, command: named.command, home })
       }
     }
-    return leaked
+    return { leaked, foreign }
   }
+
+  /** The process(es) this run left behind: the ones that run this checkout. */
+  static readonly leakedOf = (lookup: LeakLookup): ReadonlyArray<LeakedProcess> => TestLeaks.attributedOf(lookup).leaked
+
+  /** The process(es) a run of another checkout left behind: named, never this run's failure. */
+  static readonly foreignOf = (lookup: LeakLookup): ReadonlyArray<LeakedProcess> => TestLeaks.attributedOf(lookup).foreign
 
   /** The failure a run ends with: every pid, why it matters, and how to stop exactly what leaked (never a wildcard). */
   static readonly leakReport = (leaked: ReadonlyArray<LeakedProcess>): string =>
@@ -323,19 +365,56 @@ export class TestLeaks {
     })
 
   /**
-   * The processes a snapshot names that this run leaked: a pid in `known` predates the run, and a home that still exists
-   * belongs to a live test unless this run created it (`createdByRun`).
+   * The checkout each command runs, read from the files it names: the nearest ancestor of one of its absolute paths that
+   * holds a `.git` (a worktree's `.git` is a file, a clone's is a directory, and both count). A command whose paths sit
+   * in no checkout, or whose ancestors cannot be read, gets `undefined` and stays unjudged.
+   */
+  static readonly checkoutsOf = (options: { readonly root: string; readonly commands: ReadonlyArray<string> }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      /** How far above a file its checkout can sit: `apps/web/src/dev.ts` is three below the root, a vendored tool deeper. */
+      const depth = 12
+      const rootOf = (file: string) =>
+        Effect.gen(function* () {
+          let current = path.dirname(file)
+          for (let up = 0; up < depth; up += 1) {
+            const found = yield* fs.exists(path.join(current, '.git')).pipe(Effect.orElseSucceed(() => false))
+            if (found) return current
+            const parent = path.dirname(current)
+            if (parent === current) return undefined
+            current = parent
+          }
+          return undefined
+        })
+      const commands = [...new Set(options.commands)]
+      const answers = yield* Effect.forEach(
+        commands,
+        command =>
+          Effect.gen(function* () {
+            for (const candidate of commandPaths(command)) {
+              const found = yield* rootOf(candidate)
+              if (found !== undefined) return [command, found] as const
+            }
+            return [command, undefined] as const
+          }),
+        { concurrency: 8 },
+      )
+      const resolved = new Map(answers.filter(([, found]) => found !== undefined))
+      return { root: options.root, of: (command: string) => resolved.get(command) }
+    })
+
+  /**
+   * The processes a snapshot names, split by the checkout they run: a pid in `known` predates the run, and a home that
+   * still exists belongs to a live test unless this run created it (`createdByRun`).
    */
   static readonly scan = (options: { readonly repoRoot: string; readonly known?: ReadonlySet<number>; readonly createdByRun?: ReadonlySet<string> }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const [prefixes, roots, output] = yield* Effect.all([prefixesOf(options.repoRoot), temporaryRoots, listProcesses], { concurrency: 'unbounded' })
+      const processes = TestLeaks.namedProcesses(output)
       const named = [
-        ...new Set(
-          TestLeaks.namedProcesses(output)
-            .flatMap(entry => TestLeaks.homesNamed(entry.command))
-            .filter(home => TestLeaks.isTestTemporaryHome({ home, roots, prefixes })),
-        ),
+        ...new Set(processes.flatMap(entry => TestLeaks.homesNamed(entry.command)).filter(home => TestLeaks.isTestTemporaryHome({ home, roots, prefixes }))),
       ]
       const existence = yield* Effect.forEach(
         named,
@@ -353,6 +432,10 @@ export class TestLeaks {
         { concurrency: 16 },
       )
       const live = new Set(existence.filter(([, present]) => present).map(([home]) => home))
+      const checkouts = yield* TestLeaks.checkoutsOf({
+        root: options.repoRoot,
+        commands: processes.filter(entry => TestLeaks.homesNamed(entry.command).length > 0).map(entry => entry.command),
+      })
       const lookup: LeakLookup = {
         output,
         roots,
@@ -360,7 +443,8 @@ export class TestLeaks {
         gone: home => !live.has(home),
         known: options.known,
         createdByRun: options.createdByRun,
+        checkouts,
       }
-      return TestLeaks.leakedOf(lookup)
+      return TestLeaks.attributedOf(lookup)
     })
 }

@@ -11,7 +11,10 @@ of leak is named instead of accumulating.
    runs (`global.ts`).
 2. `teardown` reads `ps -A -ww -o pid= -o command=` and keeps the processes whose `--home` names a temporary home this
    repo's test harnesses made. A process that appeared during the run and names one is a leak whether that home was
-   deleted or is still there; one that predates the run is another session's.
+   deleted or is still there; one that predates the run is another session's, and one whose files sit in another checkout
+   (`/home/…/wt/other/apps/web/src/dev.ts`) is that run's — several agents test in their own worktrees on this machine,
+   and their web dev servers name `maocode-web-…` homes of exactly the shape ours make. A command that names no checkout
+   at all stays this run's, because it may well have started here: the scan fails closed, never silent.
 3. It lists the temporary directories that appeared during the run and still exist, and fails on the ones nothing alive
    names that are older than a minute — a parallel run's home is young and has its own processes, so the check never
    blames someone else's work.

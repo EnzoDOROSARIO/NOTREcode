@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Path } from 'effect'
+import { Effect, FileSystem, Path } from 'effect'
 import { TestLeaks } from '../leaks.ts'
 
 const roots = ['/var/folders/x/T', '/tmp']
@@ -164,6 +164,52 @@ describe('test-leak scan', () => {
     assert.deepStrictEqual(TestLeaks.leakedOf({ output: snapshot, roots, prefixes: ['maocode-cli-'], gone: () => false }), [])
   })
 
+  /**
+   * The shape a refused landing recorded (2026-12-01): a run of this checkout and, beside it, another agent's worktree
+   * whose web tests start `dev.ts` servers naming `maocode-web-…` homes. Both homes appeared during the run, so the
+   * scan saw them both; only the process running this checkout's files is this run's leak.
+   */
+  const parallelAgent = {
+    snapshot: [
+      '  701 node /work/ours/plugins/processes/src/supervisor/daemon.ts --home /tmp/maocode-cli-ours/home',
+      '  702 node /work/theirs/apps/web/src/dev.ts --port 0 --home /tmp/maocode-web-theirs/home',
+      '  703 /bin/sh -c DSH=1 node daemon.ts --home /tmp/maocode-cli-shell/home',
+    ].join('\n'),
+    checkouts: {
+      root: '/work/ours',
+      of: (command: string) => (command.includes('/work/theirs') ? '/work/theirs' : command.includes('/work/ours') ? '/work/ours' : undefined),
+    },
+  }
+
+  it('blames the pids running this checkout, and names another checkout’s as foreign', () => {
+    const lookup = {
+      output: parallelAgent.snapshot,
+      roots,
+      prefixes: ['maocode-cli-', 'maocode-web-'],
+      gone: () => true,
+      checkouts: parallelAgent.checkouts,
+    }
+    assert.deepStrictEqual(
+      TestLeaks.leakedOf(lookup).map(named => named.pid),
+      [701, 703],
+      'the command that names no checkout stays this run’s: it may well have started here',
+    )
+    assert.deepStrictEqual(
+      TestLeaks.foreignOf(lookup).map(named => named.pid),
+      [702],
+    )
+    const report = TestLeaks.leakReport(TestLeaks.leakedOf(lookup))
+    assert.notInclude(report, '702', 'another agent’s dev server is not this run’s failure')
+  })
+
+  it('blames every pid until a command can be traced to a checkout', () => {
+    assert.deepStrictEqual(
+      TestLeaks.leakedOf({ output: parallelAgent.snapshot, roots, prefixes: ['maocode-cli-', 'maocode-web-'], gone: () => true }).map(named => named.pid),
+      [701, 702, 703],
+      'a scan that cannot tell the checkouts apart fails closed',
+    )
+  })
+
   it('keeps only the temporary directories whose name carries a harness prefix', () => {
     const homes = TestLeaks.temporaryHomes({
       entries: [
@@ -198,6 +244,35 @@ describe('test-leak scan', () => {
   })
 
   it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'reads the checkout a command’s files sit in, and none for a command that names no checkout',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          // A worktree's `.git` is a file and a clone's is a directory: both mark the root the files below belong to.
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-leaks-checkouts-' })
+          const ours = path.join(scratch, 'ours')
+          const theirs = path.join(scratch, 'theirs')
+          yield* Effect.forEach([ours, theirs], root => fs.makeDirectory(path.join(root, 'apps/web/src'), { recursive: true }), { concurrency: 2 })
+          yield* fs.writeFileString(path.join(ours, '.git'), 'gitdir: /somewhere/.git/worktrees/ours\n')
+          yield* fs.makeDirectory(path.join(theirs, '.git'), { recursive: true })
+          const checkouts = yield* TestLeaks.checkoutsOf({
+            root: ours,
+            commands: [
+              `node ${path.join(ours, 'apps/web/src/dev.ts')} --port 0 --home /tmp/maocode-web-a/home`,
+              `node ${path.join(theirs, 'apps/web/src/dev.ts')} --port 0 --home /tmp/maocode-web-b/home`,
+              '/bin/sh -c DSH=1 exec daemon --home /tmp/maocode-cli-c/home',
+            ],
+          })
+          assert.strictEqual(checkouts.root, ours)
+          assert.strictEqual(checkouts.of(`node ${path.join(ours, 'apps/web/src/dev.ts')} --port 0 --home /tmp/maocode-web-a/home`), ours)
+          assert.strictEqual(checkouts.of(`node ${path.join(theirs, 'apps/web/src/dev.ts')} --port 0 --home /tmp/maocode-web-b/home`), theirs)
+          assert.isUndefined(checkouts.of('/bin/sh -c DSH=1 exec daemon --home /tmp/maocode-cli-c/home'))
+        }),
+      20_000,
+    )
+
     it.effect(
       'reads the prefixes the harnesses really use from their sources',
       () =>

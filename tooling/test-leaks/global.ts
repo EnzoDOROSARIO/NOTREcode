@@ -14,7 +14,9 @@ import { TestLeaks, TestLeakScanFailed } from './leaks.ts'
  *
  * What predates the run is another run's leftover. A directory that appeared during the run is blamed only when nothing
  * alive names it and it is older than the grace period: a parallel test run's home is young and has its own processes, so
- * the check never fails a run on someone else's work. Both are still named, as warnings, so they stay visible.
+ * the check never fails a run on someone else's work. Both are still named, as warnings, so they stay visible. A process
+ * whose own files sit in another checkout is that run's leak for the same reason: several agents run their web tests in
+ * their own worktrees on this machine, and each names a `maocode-web-…` home of the shape ours makes.
  */
 
 /** `tooling/test-leaks/global.ts` → `tooling/test-leaks` → `tooling` → the repository root. */
@@ -72,9 +74,10 @@ export const setup = () => {
         Effect.provide(NodeServices.layer),
       ),
     )
-    const leaked = found.filter(entry => !known.pids.has(entry.pid))
-    const stale = found.filter(entry => known.pids.has(entry.pid))
-    const leftovers = await leftoverHomes(fresh, new Set(found.map(entry => entry.home)))
+    const leaked = found.leaked.filter(entry => !known.pids.has(entry.pid))
+    const stale = found.leaked.filter(entry => known.pids.has(entry.pid))
+    const namedByLive = new Set([...found.leaked, ...found.foreign].map(entry => entry.home))
+    const leftovers = await leftoverHomes(fresh, namedByLive)
     const reports = [...(leftovers.length > 0 ? [TestLeaks.homeReport(leftovers)] : []), ...(leaked.length > 0 ? [TestLeaks.leakReport(leaked)] : [])]
     if (reports.length > 0) throw new Error(reports.join('\n\n'))
     // Old leaks are named so they stay visible, but they are not this run's failure: no test run can clean a process that
@@ -85,6 +88,15 @@ export const setup = () => {
           .slice(0, 5)
           .map(entry => entry.pid)
           .join(', ')}${stale.length > 5 ? ', …' : ''}); this run did not leak one.`,
+      )
+    // A parallel agent's run in another worktree names temp homes of the same shape, and this machine runs several at
+    // once: those pids are that run's to stop, so they are named here and never fail this one.
+    if (found.foreign.length > 0)
+      console.warn(
+        `[test-leaks] ${found.foreign.length} process(es) from another checkout name a test temporary home this run saw appear (pids: ${found.foreign
+          .slice(0, 5)
+          .map(entry => entry.pid)
+          .join(', ')}${found.foreign.length > 5 ? ', …' : ''}); that run leaked them, not this one.`,
       )
   }
 }
