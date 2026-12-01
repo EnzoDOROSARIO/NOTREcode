@@ -29,12 +29,12 @@ const literalDownload = /jj-vcs\/jj\/releases\/download\/v(\d+\.\d+\.\d+)\//gu
 /** The tarball URL reads the pin, so the release the workflow names is the release it downloads. */
 const derivedDownload = /jj-vcs\/jj\/releases\/download\/v\$\{JJ_VERSION\}\//u
 
-/** The release the workflow pins, or `null` when the step that installs jj no longer names one. */
-const pinnedJj = (workflow: string): string | null => {
-  const match = pinPattern.exec(workflow)
-  pinPattern.lastIndex = 0
-  return match?.[1] ?? null
-}
+/**
+ * Every release the workflow pins, one entry per distinct value in the order the file first names it: `ci.yml` installs
+ * jj in four jobs and each step declares its own `JJ_VERSION`, so reading one and stopping would hold the floor to
+ * whichever job happens to come first.
+ */
+const pinnedJj = (workflow: string): ReadonlyArray<string> => Array.from(new Set(Array.from(workflow.matchAll(pinPattern), match => match[1] ?? '')))
 
 const releasesNamedLiterally = (workflow: string): ReadonlyArray<string> => Array.from(workflow.matchAll(literalDownload), match => match[1] ?? '')
 
@@ -59,20 +59,30 @@ export const pinDrift = (input: { readonly workflow: string; readonly requiremen
       fix: `Name a released jj version as the floor in \`Toolchain.requirements\` (packages/runtime/src/toolchain.ts), not ${floor.minimum}.`,
     })
   }
-  const pinned = pinnedJj(input.workflow)
-  if (pinned === null) {
+  const pins = pinnedJj(input.workflow)
+  if (pins.length === 0) {
     drift.push({
       problem: '`.github/workflows/ci.yml` no longer pins jj with `JJ_VERSION`, so nothing compares the release CI installs with the floor',
       fix: 'Keep the `Install jj` step pinning `JJ_VERSION: <release>` in `.github/workflows/ci.yml`; if jj no longer comes from a release tarball, teach `tooling/toolchain-pin/check.ts` the new way instead of deleting the pin.',
     })
     return drift
   }
-  if (!exactRelease.test(pinned)) {
+  if (pins.length > 1) {
     drift.push({
-      problem: `\`.github/workflows/ci.yml\` pins JJ_VERSION ${pinned}, which is not a release tag the tarball URL can name`,
-      fix: 'Pin a released jj version (`0.46.0`, not `0.46` or `latest`) as `JJ_VERSION` in `.github/workflows/ci.yml`.',
+      problem: `\`.github/workflows/ci.yml\` pins jj differently in different \`Install jj\` steps (${pins.join(', ')}), so the release CI installs is whichever job runs`,
+      fix: `Pin the same \`JJ_VERSION\` in every \`Install jj\` step of .github/workflows/ci.yml (${pins.join(', ')} today): the floor is compared against one release, not one release per job.`,
     })
   }
+  for (const pinned of pins) {
+    if (!exactRelease.test(pinned)) {
+      drift.push({
+        problem: `\`.github/workflows/ci.yml\` pins JJ_VERSION ${pinned}, which is not a release tag the tarball URL can name`,
+        fix: `Pin a released jj version (\`0.46.0\`, not \`0.46\` or \`latest\`) as \`JJ_VERSION\` in every \`Install jj\` step of .github/workflows/ci.yml.`,
+      })
+    }
+  }
+  /** The first pin written, which is what the tarball URL wording compares against. */
+  const pinned = pins[0] ?? ''
   const literal = releasesNamedLiterally(input.workflow)
   if (literal.some(version => version !== pinned)) {
     drift.push({
@@ -85,11 +95,13 @@ export const pinDrift = (input: { readonly workflow: string; readonly requiremen
       fix: 'Read the pin in the download URL (`releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-…`), so the two cannot disagree.',
     })
   }
-  if (exactRelease.test(pinned) && Toolchain.compareVersions(pinned, floor.minimum) < 0) {
-    drift.push({
-      problem: `CI installs jj ${pinned}, below the jj floor ${floor.minimum} in \`Toolchain.requirements\`, so the tests CI runs on a release this build does not support`,
-      fix: `Raise \`JJ_VERSION\` in .github/workflows/ci.yml to ${floor.minimum} or newer; lowering the floor instead means editing packages/runtime/src/toolchain.ts and the workspace tests it names, not the pin.`,
-    })
+  for (const pinned of pins) {
+    if (exactRelease.test(pinned) && Toolchain.compareVersions(pinned, floor.minimum) < 0) {
+      drift.push({
+        problem: `CI installs jj ${pinned}, below the jj floor ${floor.minimum} in \`Toolchain.requirements\`, so the tests CI runs on a release this build does not support`,
+        fix: `Raise \`JJ_VERSION\` in .github/workflows/ci.yml to ${floor.minimum} or newer; lowering the floor instead means editing packages/runtime/src/toolchain.ts and the workspace tests it names, not the pin.`,
+      })
+    }
   }
   return drift
 }

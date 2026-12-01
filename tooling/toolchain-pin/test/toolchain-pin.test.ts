@@ -32,6 +32,25 @@ const jjStep = (input: { readonly pinned: string; readonly urlVersion?: string |
   ].join('\n')
 }
 
+/**
+ * The same `Install jj` step, repeated once per job: `ci.yml` runs four jobs and each declares its own `JJ_VERSION`, so
+ * the release CI installs is whichever job's step runs.
+ */
+const jjJobs = (pins: ReadonlyArray<string>): string =>
+  [
+    'jobs:',
+    ...pins.flatMap((pinned, index) => [
+      `  ${index === 0 ? 'unit' : `job-${index + 1}`}:`,
+      '    steps:',
+      '      - name: Install jj',
+      '        env:',
+      `          JJ_VERSION: ${pinned}`,
+      '        run: |',
+      `          curl -fsSL -o "jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v\${JJ_VERSION}/jj-v\${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"`,
+    ]),
+    '',
+  ].join('\n')
+
 /** One manifest row, so a case varies the floor without restating the other tools. */
 const jjFloor = (minimum: string): ToolRequirement => ({
   tool: 'jj',
@@ -74,6 +93,38 @@ describe('toolchain-pin', () => {
     const drift = pinDrift({ workflow: jjStep({ pinned: 'latest' }), requirements: [jjFloor('0.46.0')] })
     assert.lengthOf(drift, 1)
     assert.include(drift[0]?.problem, 'latest')
+  })
+
+  it('passes when every job pins the release the floor names', () => {
+    assert.deepStrictEqual(pinDrift({ workflow: jjJobs(['0.46.0', '0.46.0']), requirements: [jjFloor('0.46.0')] }), [])
+  })
+
+  it('fails when the jobs pin different releases, naming every value and every `Install jj` step', () => {
+    const drift = pinDrift({ workflow: jjJobs(['0.46.0', '0.40.0']), requirements: [jjFloor('0.46.0')] })
+    assert.lengthOf(drift, 2)
+    assert.include(drift[0]?.problem, '0.46.0')
+    assert.include(drift[0]?.problem, '0.40.0')
+    assert.include(drift[0]?.fix, 'Install jj')
+    assert.include(drift[1]?.problem, '0.40.0')
+    assert.include(drift[1]?.problem, '0.46.0')
+  })
+
+  it('checks each distinct pin against the floor, in first-seen order', () => {
+    const drift = pinDrift({ workflow: jjJobs(['0.40.0', '0.42.0']), requirements: [jjFloor('0.46.0')] })
+    assert.lengthOf(drift, 3)
+    assert.include(drift[0]?.problem, '0.40.0')
+    assert.include(drift[0]?.problem, '0.42.0')
+    assert.include(drift[1]?.problem, '0.40.0')
+    assert.include(drift[2]?.problem, '0.42.0')
+  })
+
+  it('fails when one job pins something that is not an exact release, even beside a good pin', () => {
+    const drift = pinDrift({ workflow: jjJobs(['0.46.0', 'latest']), requirements: [jjFloor('0.46.0')] })
+    assert.lengthOf(drift, 2)
+    assert.include(drift[0]?.problem, '0.46.0')
+    assert.include(drift[0]?.problem, 'latest')
+    assert.include(drift[1]?.problem, 'latest')
+    assert.include(drift[1]?.problem, 'not a release tag')
   })
 
   it('fails when the floor is not an exact release, which no tarball URL can name', () => {
