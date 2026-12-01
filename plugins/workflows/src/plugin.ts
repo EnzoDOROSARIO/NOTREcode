@@ -135,7 +135,9 @@ export const workflowsPlugin = (options: WorkflowsOptions = {}) =>
                 }
                 // The workflow reads its steps' answers itself, so delegation's wake report would only start a turn nobody
                 // asked for on the coordinator thread: the trigger it armed is disabled before any child can settle.
-                yield* Effect.ignore(kernel.invoke(triggersDisable, { id: delegated.value.triggerId }))
+                yield* kernel
+                  .invoke(triggersDisable, { id: delegated.value.triggerId })
+                  .pipe(Effect.ignore({ log: 'Warn', message: 'could not disable the delegation trigger, so a child may still wake the coordinator thread' }))
                 yield* Effect.forEach(
                   delegated.value.children,
                   (child, index) =>

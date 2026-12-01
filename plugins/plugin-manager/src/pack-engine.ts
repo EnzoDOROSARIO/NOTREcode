@@ -13,7 +13,7 @@ import {
   triggersUpdate,
   type TriggerSpec,
 } from '@maocode/triggers/contracts'
-import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Cause, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { ClaudeCode } from './claude-code.ts'
@@ -44,6 +44,20 @@ import type { Edit, Known } from './manager.ts'
 import { builtinPacks } from './packs.ts'
 import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
+
+/**
+ * Runs `primary`, and `rollback` when it fails: the reported failure stays `primary`'s, and a rollback that also fails
+ * is attached to it as a second reason of the same cause, so a half-undone change is never reported as one error.
+ */
+export const withRollback = <A, E, R, X, E2, R2>(primary: Effect.Effect<A, E, R>, rollback: Effect.Effect<X, E2, R2>): Effect.Effect<A, E | E2, R | R2> =>
+  primary.pipe(
+    Effect.catchCause(cause =>
+      rollback.pipe(
+        Effect.catchCause(rollbackCause => Effect.failCause(Cause.combine(cause, rollbackCause))),
+        Effect.flatMap(() => Effect.failCause(cause)),
+      ),
+    ),
+  )
 
 /** What the engine needs to see of the manager's collected state. */
 interface PackView {
@@ -1321,12 +1335,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         }
       })
 
-      yield* run.pipe(
-        Effect.onError(() =>
-          // Make-before-break for packs: a failed item puts back every item this call applied, then the error surfaces.
-          Effect.ignore(revertAll(applied, recordScope)),
-        ),
-      )
+      // Make-before-break for packs: a failed item puts back every item this call applied, then the error surfaces. A
+      // revert that fails itself is attached to that error instead of vanishing: the record says what is left applied.
+      yield* withRollback(run, revertAll(applied, recordScope))
 
       // Edited but unchanged plugins still belong to the record: a later update must be able to put them back, and an
       // installation that wrote nothing but its record is still an installation `packs.remove` can undo.

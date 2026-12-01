@@ -37,7 +37,7 @@ import {
 } from './contracts.ts'
 import { Grants } from './grants.ts'
 import { CheckingOnboarding, harnessSteps, Onboarding } from './onboarding.ts'
-import { makePacks } from './pack-engine.ts'
+import { makePacks, withRollback } from './pack-engine.ts'
 import { makePresets } from './preset-engine.ts'
 import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
@@ -556,7 +556,7 @@ export const makeManager = (options: ManagerOptions) =>
         const previous = yield* Effect.forEach([...new Set(options.edits.map(edit => edit.file))], file =>
           Effect.map(Store.snapshot(file), text => ({ file, previous: text })),
         )
-        const rollback = Effect.forEach([...previous, ...(options.extra ?? [])], each => Effect.ignore(Store.restore(each.file, each.previous)), {
+        const rollback = Effect.forEach([...previous, ...(options.extra ?? [])], each => Store.restore(each.file, each.previous), {
           discard: true,
         })
         const written = Effect.gen(function* () {
@@ -566,7 +566,7 @@ export const makeManager = (options: ManagerOptions) =>
           }
           return yield* control.apply.pipe(Effect.mapError(error => Store.failed(error.message, error.hint)))
         })
-        const info = yield* written.pipe(Effect.onError(() => rollback))
+        const info = yield* withRollback(written, rollback)
         yield* Ref.set(exposures, Option.none())
         const files: Array<FileChange> = options.edits.map(edit => Store.describeChange(edit.file, edit.change))
         return { info, files }

@@ -117,9 +117,14 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
       const switchTriggers = (row: StewardRow, on: boolean) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          yield* Effect.forEach(row.trigger_ids, id => Effect.ignore(on ? kernel.invoke(triggersEnable, { id }) : kernel.invoke(triggersDisable, { id })), {
-            discard: true,
-          })
+          yield* Effect.forEach(
+            row.trigger_ids,
+            id =>
+              (on ? kernel.invoke(triggersEnable, { id }) : kernel.invoke(triggersDisable, { id })).pipe(
+                Effect.ignore({ log: 'Warn', message: `steward ${row.id} could not ${on ? 'enable' : 'disable'} the trigger ${id}` }),
+              ),
+            { discard: true },
+          )
         })
 
       const check = (id: string) =>
