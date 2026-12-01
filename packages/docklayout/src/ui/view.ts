@@ -300,6 +300,7 @@ const styles = {
     '&[aria-selected="true"]': { color: 'fg' },
   }),
   switchLead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
+  switchMore: css.class({ position: 'relative' }),
   phoneBody: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
   zen: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
   // Its own bar, in flow: an overlay in a corner would cover the shell's own controls there (the palette button).
@@ -435,6 +436,9 @@ const dockActions = {
 } satisfies Readonly<Record<'left' | 'right', ReadonlyArray<{ readonly action: GroupAction; readonly title: string }>>>
 
 const pathKey = (path: ReadonlyArray<number>) => path.join('.')
+
+/** A phone's "More panels" menu: `tabs:phone` never collides with a group's `tabs:<group>` (group ids are `g<n>`). */
+const phoneTabList = 'tabs:phone'
 
 /** Where a dragged tab would be inserted relative to the tab at `position`: before it, after the last tab, or neither. */
 const insertionAt = (options: { readonly target: DropTarget | null; readonly group: string; readonly position: number; readonly count: number }) => {
@@ -692,6 +696,19 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .on('click', wrap(options.message))
         .children(options.label)
 
+    /** One `menuitem` per panel: a strip's every-tab list and a phone's "More panels" draw the same rows. */
+    const tabItems = (panels: ReadonlyArray<Panel>, current: string): ReadonlyArray<Out> =>
+      panels.map(panel =>
+        h.button
+          .attr('type', 'button')
+          .attr('role', 'menuitem')
+          .class(styles.menuItem)
+          .attr('data-wb-tab-list-item', panel.id)
+          .attr('aria-current', String(panel.id === current))
+          .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
+          .children(titleOf(panel)),
+      )
+
     /** Saved layouts (`docklayout.presets.*`): apply one, save the current arrangement under a name, or go back to the default. */
     const presetItems = (): ReadonlyArray<Out> => [
       h.p.class(styles.menuHeading, styles.menuSeparated).attr('aria-hidden', 'true').children('Layouts'),
@@ -760,20 +777,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               ...presetItems(),
             ]
           : open === tabsKey
-            ? group.panels.flatMap(id => {
-                const panel = model.layout.panels[id]
-                return panel === undefined
-                  ? []
-                  : [
-                      h.button
-                        .attr('type', 'button')
-                        .attr('role', 'menuitem')
-                        .class(styles.menuItem)
-                        .attr('aria-current', group.active === id ? 'true' : 'false')
-                        .on('click', wrap(LayoutMessage.ActivatedTab({ panel: id })))
-                        .children(titleOf(panel)),
-                    ]
-              })
+            ? tabItems(
+                group.panels.flatMap(id => {
+                  const panel = model.layout.panels[id]
+                  return panel === undefined ? [] : [panel]
+                }),
+                group.active,
+              )
             : []
       return [
         h.button
@@ -1182,6 +1192,29 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                             )
                         }),
                       ),
+                    panels.length < 2
+                      ? null
+                      : h.div
+                          .class(styles.switchMore)
+                          .attr('data-wb-phone-more', '')
+                          .children(
+                            h.button
+                              .attr('type', 'button')
+                              .class(styles.iconButton)
+                              .attr('aria-label', `More panels (${panels.length})`)
+                              .attr('aria-haspopup', 'menu')
+                              .attr('aria-expanded', String(model.menu === phoneTabList))
+                              .attr('data-wb-panels-more', '')
+                              .on('click', wrap(LayoutMessage.ToggledMenu({ menu: phoneTabList })))
+                              .children(glyph('tabs')),
+                            model.menu === phoneTabList
+                              ? h.div
+                                  .attr('role', 'menu')
+                                  .class(styles.menu)
+                                  .attr('aria-label', 'More panels')
+                                  .children(tabItems(panels, current?.id ?? ''))
+                              : null,
+                          ),
                   ),
             current === undefined
               ? h.div

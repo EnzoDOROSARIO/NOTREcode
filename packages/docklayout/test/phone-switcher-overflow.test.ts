@@ -8,7 +8,6 @@ import { emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage } from '../src/ui/model.ts'
 import { FocusSelector } from '../src/ui/update.ts'
-import { TabListMenu } from '../src/ui/view.ts'
 import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
 
 /** A phone switcher offers access to every open panel beyond its strip. */
@@ -53,7 +52,7 @@ describe('phone switcher overflow', () => {
         .click(more)
         .expect(more)
         .toHaveAttribute('aria-expanded', 'true')
-        .childEmit(TabListMenu, 'tabs:phone', LayoutMessage.ToggledMenu({ menu: 'tabs:phone' }))
+        .click(more)
         .expect(more)
         .toHaveAttribute('aria-expanded', 'false')
     }),
@@ -64,7 +63,7 @@ describe('phone switcher overflow', () => {
       const { s, ids } = yield* phoneScene()
       const [, second = ''] = ids
       s.click(more)
-        .childEmit(TabListMenu, 'tabs:phone', LayoutMessage.ActivatedTab({ panel: second }))
+        .click(Locator.attr('data-wb-tab-list-item', second))
         .resolve(FocusSelector, LayoutMessage.FocusedElement())
         .expect(switcher(second))
         .toHaveAttribute('aria-selected', 'true')
