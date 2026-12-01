@@ -122,6 +122,47 @@ describe('plugin manager', () => {
   )
 
   it.live(
+    'names onboarding for an already-installed source id',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({ home: dirs.home, use: installFixture(source) })
+        // `mao plugins add greeter` where `greeter` is already installed: a bare id is no source, and the refusal names
+        // the commands that act on what is there instead of the forms an install takes.
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const lockFile = path.join(dirs.home, 'plugins.lock.json')
+            const lock = yield* fs.readFileString(lockFile)
+            const generation = (yield* kernel.generation).id
+            const installed = yield* Effect.flip(kernel.invoke(pluginsInstall, { source: 'greeter', grant: ['trusted'] }))
+            assert.strictEqual(installed._tag, 'PluginOperationFailed')
+            if (installed._tag !== 'PluginOperationFailed') return
+            assert.strictEqual(installed.message, 'greeter is already installed')
+            assert.strictEqual(installed.hint, 'Run mao plugins onboarding greeter to see its setup, or mao plugins update greeter to update it.')
+            assert.strictEqual(yield* fs.readFileString(lockFile), lock, 'the lockfile keeps its bytes')
+            assert.strictEqual((yield* kernel.generation).id, generation, 'nothing reloaded')
+            // A bare word nobody installed keeps the advice about the forms an install takes.
+            const unknown = yield* Effect.flip(kernel.invoke(pluginsInstall, { source: 'nobody', grant: ['trusted'] }))
+            assert.include(unknown.message, 'nobody is neither a directory, a git URL nor an npm package')
+            // The id is read only after the directory check: a directory named `greeter` under the project is the source.
+            const twin = path.join(dirs.project, 'greeter')
+            yield* writeGreeter({ directory: twin })
+            const local = yield* kernel.invoke(pluginsInstall, { source: 'greeter', grant: ['trusted'] })
+            assert.deepStrictEqual(local.lock.source, { _tag: 'Local', path: twin })
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
     'a built-in whose plugin fails to set up reads failed, with the member and the next step in its diagnostics',
     () =>
       Effect.gen(function* () {
