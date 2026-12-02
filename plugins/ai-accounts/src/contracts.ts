@@ -148,7 +148,9 @@ export class NoAccountAvailable extends Schema.TaggedError<NoAccountAvailable>()
 
 export const AccountsError = Schema.Union([AccountNotFound, AccountExists, InvalidAccount, AccountCliFailure, AccountStoreFailure, NoAccountAvailable])
 
-const AccountRef = Schema.Struct({ account: AccountId })
+const AccountRef = Schema.Struct({
+  account: AccountId.annotate({ description: 'The account id, as `mao accounts list` prints it.' }),
+})
 
 export const accountsList = defineOperation({
   id: 'accounts.list',
