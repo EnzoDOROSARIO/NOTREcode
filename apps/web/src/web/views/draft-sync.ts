@@ -116,10 +116,13 @@ export const bindDraft = (options: {
     const applyRemote = (base64: string) => {
       const bytes = decodeBytes(base64)
       if (bytes === undefined) return emit({ _tag: 'Failed', message: 'the server sent a draft update this page cannot read; reload the page' })
-      const anchors = field.value === text.toString() ? caretAnchors() : undefined
+      const shown = field.value
+      const anchors = shown === text.toString() ? caretAnchors() : undefined
       Y.applyUpdate(doc, bytes, remote)
       refreshField(anchors)
-      options.onText?.(field.value)
+      // Only a change is reported: the echo of this tab's own edit reaches the parent after its next keystroke, and the
+      // older text it carries would be drawn back over that keystroke.
+      if (field.value !== shown) options.onText?.(field.value)
       renderCarets()
     }
 

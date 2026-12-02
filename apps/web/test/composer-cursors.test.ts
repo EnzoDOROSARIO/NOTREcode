@@ -175,11 +175,16 @@ describe('the shared composer decides when to bind', () => {
             { id: 'bob', name: 'Bob' },
           ])
 
-          // The page's update, simulated: it records the model draft and rewrites the field as `h.Value` would.
+          // The page's update, simulated: it records the model draft from the field's own input and from the binder, and
+          // rewrites the field as `h.Value` would for the binder's messages.
           const transcript = (): Array<string> => []
           const drafts = { alice: transcript(), bob: transcript() }
-          const mirror = (dom: ComposerDom, recorded: Array<string>) => (message: { readonly value: string }) => {
+          const rewrites = { alice: transcript(), bob: transcript() }
+          alice.field.addEventListener('input', () => drafts.alice.push(alice.field.value))
+          bob.field.addEventListener('input', () => drafts.bob.push(bob.field.value))
+          const mirror = (dom: ComposerDom, recorded: Array<string>, rewritten: Array<string>) => (message: { readonly value: string }) => {
             recorded.push(message.value)
+            rewritten.push(message.value)
             dom.field.value = message.value
           }
           yield* Effect.forkScoped(
@@ -189,7 +194,7 @@ describe('the shared composer decides when to bind', () => {
               field: alice.field,
               container: alice.container,
               updated: H1Message.UpdatedDraft,
-              emit: mirror(alice, drafts.alice),
+              emit: mirror(alice, drafts.alice, rewrites.alice),
               presenceOf: () => Effect.succeed(twoPeople),
             }),
           )
@@ -200,7 +205,7 @@ describe('the shared composer decides when to bind', () => {
               field: bob.field,
               container: bob.container,
               updated: H1Message.UpdatedDraft,
-              emit: mirror(bob, drafts.bob),
+              emit: mirror(bob, drafts.bob, rewrites.bob),
               presenceOf: () => Effect.succeed(twoPeople),
             }),
           )
@@ -240,6 +245,9 @@ describe('the shared composer decides when to bind', () => {
           // The next message starts from the empty shared draft, not from text somebody else still holds.
           typeInto(bob.field, 'second')
           yield* until('Alice sees the next message being typed', () => (alice.field.value === 'second' ? true : undefined))
+          // The binder rewrites Bob's page only with the others' edits: the echo of his own typing reaches the page after
+          // his next keystroke, and would draw the older text back over it (the lost keystroke of a real browser).
+          assert.isFalse(rewrites.bob.includes('hello world'), `Bob's own echo rewrote his field: ${JSON.stringify(rewrites.bob)}`)
         }),
       // Justified: a real kernel over SQLite, two Yjs documents and the page's timers.
       15_000,
