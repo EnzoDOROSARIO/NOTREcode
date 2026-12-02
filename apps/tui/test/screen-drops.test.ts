@@ -90,7 +90,10 @@ const seeded = (options: { readonly connection: ReturnType<typeof localConnectio
 /** The TUI, its terminal and its frames on one scratch home with the drop plugin on (or off for the gated case). */
 const boot = (options: { readonly drop: boolean; readonly columns: number; readonly rows: number }) =>
   Effect.gen(function* () {
-    const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, drop: { enabled: options.drop } } } })
+    // The secrets go to the scratch home's 0600 file, never the host keyring a desktop session exposes: the frames show the store.
+    const home = yield* scratchHome({
+      plugins: { builtin: { inbox: { enabled: false }, drop: { enabled: options.drop }, 'secret-stores': { config: { writeTo: 'file' } } } },
+    })
     const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
     yield* Effect.addFinalizer(() => connection.close)
     const term = yield* makeTestTerminal({ columns: options.columns, rows: options.rows })
