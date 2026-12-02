@@ -86,13 +86,16 @@ describe('a paired terminal answering through its controller', () => {
           // `authority` is not — an agent is never told about an action whose only answer is a refusal.
           const listed = yield* connection.invoke(tuiToolsOp, { pairing: lease.id })
           const names = listed.tools.map(tool => tool.name)
-          for (const command of control.commands().filter(declared => declared.permits(paired)))
+          // `tui.tools` lists the actions `actions.ts` declares. The dialog verbs are the controller's own, reachable
+          // through `tui.call` while a request is open: a question is no row of the action catalogue.
+          const dialogVerbs = ['dialog.answer', 'dialog.choose']
+          for (const command of control.commands().filter(declared => declared.permits(paired) && !dialogVerbs.includes(declared.id)))
             assert.include(names, command.id, `\`${command.id}\` is a command this caller may run`)
           const human = control
             .commands()
             .filter(declared => !declared.permits(paired))
             .map(declared => declared.id)
-          assert.deepStrictEqual(human.sort(), ['tui.approve', 'tui.interrupt'], 'the two human commands')
+          assert.deepStrictEqual(human.sort(), ['dialog.answer', 'tui.approve', 'tui.interrupt'], 'the commands a person answers')
           assert.isFalse(
             names.some(name => human.includes(name)),
             'a human command is never advertised as a tool',

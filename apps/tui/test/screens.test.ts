@@ -5,6 +5,7 @@ import type { Message, MessagePart, Thread } from '@maocode/threads/contracts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { TranscriptViewport } from '../src/app/transcript-viewport.ts'
 import { darkTheme, monoTheme } from '../src/app/theme.ts'
+import { Update } from '../src/app/update.ts'
 import { view } from '../src/app/view.ts'
 import { Paint } from '../src/render/paint.ts'
 import { Canvas } from '../src/render/screen.ts'
@@ -245,8 +246,8 @@ describe('screens', () => {
 
   it('the monochrome theme keeps the same layout', () => snapshot('mono', inThread(80, 24), monoTheme))
 
-  // A release notice is the card as a prompt: one key, and the confirmation it asks for printed under it.
-  it('the inbox shows a release notice with its Update key, and the confirmation once pressed', async () => {
+  // A release notice is the card as a prompt: one key, and the dialog that key asks before it runs anything.
+  it('the inbox shows a release notice with its Update key, and the dialog it asks once pressed', async () => {
     const notice: InboxItem = {
       id: 'n2',
       participant: { id: 'owner', kind: 'human' as const, installation: null },
@@ -287,10 +288,9 @@ describe('screens', () => {
       resolvedAt: null,
       resolution: null,
     }
-    const inboxOf = (confirming?: string) =>
-      ready(80, 24, { inboxItems: [notice], overlay: { _tag: 'Inbox', index: 0, confirming }, inbox: { unread: 1, needsYou: 0, byKind: [] } })
-    await snapshot('inbox-update', inboxOf())
-    await snapshot('inbox-update-confirm', inboxOf('update'))
+    const card = ready(80, 24, { inboxItems: [notice], overlay: { _tag: 'Inbox', index: 0 }, inbox: { unread: 1, needsYou: 0, byKind: [] } })
+    await snapshot('inbox-update', card)
+    await snapshot('inbox-update-confirm', Update.apply(card, { _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text: 'u' } } }).model)
   })
 
   it('the status line and the title that open what they name, with the inbox waiting', async () => {

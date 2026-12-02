@@ -113,17 +113,23 @@ describe('the terminal commands are the actions it declares', () => {
   const dispatchActions = TuiActions.list.filter((action): action is TuiAction & { readonly kind: 'dispatch' } => action.kind === 'dispatch')
   const declared = TuiControl.commands().map(binding => binding.command)
 
+  // The two dialog verbs are the terminal's own, beside the rows `actions.ts` names: a question a plugin asked is no
+  // palette action, and answering one is still a command an agent may reach when the request allows it.
+  const dialogVerbs = ['dialog.choose']
+
   it('offers one command per dispatch action, and no other command an agent may run', () => {
     assert.deepEqual(
       declared.filter(command => command.authority === 'any').map(command => command.id),
-      dispatchActions.map(action => action.name),
+      [...dispatchActions.map(action => action.name), ...dialogVerbs],
     )
   })
 
   it('takes each command label and input from its action, so the tool and the command cannot drift', () => {
     assert.deepEqual(
       JSON.stringify(
-        declared.filter(command => command.authority === 'any').map(command => [command.id, command.label, Schema.toJsonSchemaDocument(command.input).schema]),
+        declared
+          .filter(command => command.authority === 'any' && !dialogVerbs.includes(command.id))
+          .map(command => [command.id, command.label, Schema.toJsonSchemaDocument(command.input).schema]),
       ),
       JSON.stringify(dispatchActions.map(action => [action.name, action.title, action.inputSchema])),
     )
@@ -139,7 +145,7 @@ describe('the terminal commands are the actions it declares', () => {
 
   it('keeps the rows a person answers off the action registry', () => {
     const human = declared.filter(command => command.authority === 'human').map(command => command.id)
-    assert.deepEqual(human, ['tui.interrupt', 'tui.approve'])
+    assert.deepEqual(human, ['tui.interrupt', 'tui.approve', 'dialog.answer'])
     assert.isFalse(
       TuiActions.list.some(action => human.includes(action.name)),
       `a human-only command is also an agent action: ${human.join(', ')}`,

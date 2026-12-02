@@ -100,18 +100,19 @@ const updateNotice = (change: Partial<InboxItem> = {}): InboxItem =>
   })
 
 describe('a release notice', () => {
-  it('asks once and sends the confirmed action only on the second press', () => {
+  it('asks the action s own dialog, and sends the confirmed action only once that dialog is answered', () => {
     const model = inbox(updateNotice())
     const card = Canvas.toPlainText(view(model, darkTheme).screen)
     assert.include(card, 'u Update')
 
     const asked = pressChar(model, 'u')
-    assert.deepStrictEqual(asked.commands, [])
+    assert.deepStrictEqual(asked.commands, [], 'the press asks; it runs nothing')
     const asking = Canvas.toPlainText(view(asked.model, darkTheme).screen)
     assert.include(asking, 'Update this CLI?')
-    assert.include(asking, 'u Update')
+    assert.include(asking, '[ Cancel ] [ Update ]')
 
-    assert.deepStrictEqual(pressChar(asked.model, 'u').commands, [{ _tag: 'DecideInbox', id: 'n2', eventId: 'e2', action: 'update', confirm: true }])
+    // The number key picks the choice the dialog offers; `apps/tui/test/dialog.test.ts` walks the rest of its keys.
+    assert.deepStrictEqual(pressChar(asked.model, '1').commands, [{ _tag: 'DecideInbox', id: 'n2', eventId: 'e2', action: 'update', confirm: true }])
   })
 
   it('keeps the plain actions of another kind in one press', () => {
