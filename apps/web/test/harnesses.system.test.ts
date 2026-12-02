@@ -1,13 +1,19 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import type { Page } from '@playwright/test'
-import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { chromium, type Page } from '@playwright/test'
+import { openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { writeScreenshotReported } from './screenshot-write.ts'
+import { buildBundle, mintOwnerLink, startServe } from './served-app.ts'
 
 /**
- * Settings › Harnesses against the real dev app: a scratch `HOME` and `PATH` whose `claude` is a real npm global package
- * and whose `opencode` is a plain script in its own directory. Neither is a CLI maocode drives on this machine, so the
- * test proves the rule the panel is built on — the row with its installed version and owner, and the step a person runs,
- * never a button that cannot honour it. No registry lookup is made: "Check for updates" is the person's own press.
+ * Settings › Harnesses on a real `mao serve`, signed in as its owner: a scratch `HOME` and `PATH` whose `claude` is a real
+ * npm global package and whose `opencode` is a plain script in its own directory. Neither is a CLI maocode drives on this
+ * machine, so the test proves the rule the panel is built on — the row with its installed version and owner, and the step
+ * a person runs, never a button that cannot honour it. No registry lookup is made: "Check for updates" is the person's
+ * own press.
+ *
+ * The panel's update plan needs a grant on this machine (`harness.updatePlan` sits behind `maintenance.requireGrant`), and
+ * the owner holds it; the dev host's static token is a participant that holds none, so this is the owner's view, served.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -40,6 +46,17 @@ const machine = (root: string) =>
     return { bin }
   })
 
+const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
+
+/** The committed reference screenshots next to the web app's others, refreshed only with `MAOCODE_SCREENSHOTS=1`. */
+const shoot = (page: Page, name: string) =>
+  Effect.gen(function* () {
+    if (!screenshots) return
+    const path = yield* Path.Path
+    const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))
+    yield* writeScreenshotReported({ file: path.resolve(import.meta.dirname, '..', 'artifacts', name), bytes })
+  })
+
 /** Whether a selector matches nothing: an absence assertion cannot wait for what should never appear. */
 const absent = (page: Page, selector: string) =>
   Effect.promise(() =>
@@ -59,23 +76,49 @@ describe('Settings › Harnesses', () => {
           const path = yield* Path.Path
           const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-harnesses-' }))
           const home = path.join(scratch, 'home')
+          // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
+          const outside = path.join(scratch, 'outside')
+          const bundle = path.join(scratch, 'bundle')
           const { bin } = yield* machine(scratch)
-          yield* fs.makeDirectory(home, { recursive: true })
+          for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
+          yield* buildBundle(bundle, outside)
           // Every profile variable is pinned under the scratch home: an inherited one would read the developer's CLIs.
-          const { paths, open, pageErrors } = yield* openSession('[]', {
-            env: {
-              HOME: home,
-              PATH: `${bin}:${process.env.PATH ?? ''}`,
-              CODEX_HOME: path.join(home, '.codex'),
-              CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
-              COPILOT_HOME: path.join(home, '.copilot'),
-              VIBE_HOME: path.join(home, '.vibe'),
-              XDG_DATA_HOME: path.join(home, '.local', 'share'),
-            },
-          })
+          const serve = yield* Effect.acquireRelease(
+            startServe({
+              bundle: path.join(bundle, 'mao.mjs'),
+              home,
+              cwd: outside,
+              env: {
+                PATH: `${bin}:${process.env.PATH ?? ''}`,
+                CODEX_HOME: path.join(home, '.codex'),
+                CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+                COPILOT_HOME: path.join(home, '.copilot'),
+                VIBE_HOME: path.join(home, '.vibe'),
+                XDG_DATA_HOME: path.join(home, '.local', 'share'),
+              },
+            }),
+            ({ child }) => child.kill().pipe(Effect.ignore),
+          )
+          const browser = yield* Effect.acquireRelease(
+            Effect.promise(() => chromium.launch()),
+            instance => Effect.promise(() => instance.close()),
+          )
+          const pageErrors: Array<string> = []
 
           for (const viewport of viewports) {
-            const page = yield* open(viewport)
+            const page = yield* Effect.promise(() =>
+              browser.newPage({
+                viewport: { width: viewport.width, height: viewport.height },
+                reducedMotion: 'reduce',
+                hasTouch: viewport.touch === true,
+                isMobile: viewport.touch === true,
+              }),
+            )
+            page.on('pageerror', error => pageErrors.push(error.message))
+            // The owner opens the one-use link `mao serve` would print, as a fresh document.
+            const link = yield* mintOwnerLink({ url: serve.url, home })
+            yield* Effect.promise(() => page.goto(link))
+            yield* seeAttached(page, '#connection[data-status="connected"]')
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Harnesses')
             // One row per CLI, with the version the executable prints and who installed it — evidence, not a guess.
@@ -92,14 +135,16 @@ describe('Settings › Harnesses', () => {
             yield* seeText(page, '#harnesses-check', 'Check for updates')
             yield* Effect.promise(() => page.locator('#harnesses-check').focus())
             assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => document.activeElement?.id)), 'harnesses-check')
-            yield* paths.shoot(page, `harnesses-${viewport.name}-01-panel.png`)
+            yield* shoot(page, `harnesses-${viewport.name}-01-panel.png`)
             // Drawing the panel is all it does: no update ran, and the CLI still reports the version it had.
             assert.isTrue(yield* absent(page, '#harnesses-done'), 'opening the panel updates nothing')
+            yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
-        }),
-      // Justified: one dev process, Chromium, and two viewports.
-      90_000,
+        }).pipe(Effect.scoped),
+      // Justified: builds the CLI bundle with its web UI (23-60 s on an idle machine, as the served Elsewhere proof
+      // measured), boots a real `mao serve`, signs in and opens the panel at two viewports.
+      420_000,
     )
   })
 })
