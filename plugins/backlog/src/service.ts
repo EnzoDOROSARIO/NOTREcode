@@ -53,14 +53,25 @@ const minute = 60_000
 /** The hosts an item's attempts count against: one per `host` attempt link, or `local` when a start named none. */
 const hostsOf = (item: Item) => item.links.flatMap(link => (link.type === 'host' && link.relation === 'attempt' ? [link.target] : []))
 
-/** The attempts holding a host's slots: doing items with a running attempt counted against that host. */
-const runningOn = (items: ReadonlyArray<Item>, host: string, board: BoardShape) =>
+/**
+ * The attempts holding a host's slots: a doing item with a running attempt counted against that host, or a start that
+ * reserved the host and is still preparing — its claim is live and no attempt thread exists yet. A start reserves before
+ * it creates anything, so a second start sees the first one's slot; a start that failed released its claim, which frees
+ * the slot it reserved.
+ */
+const runningOn = (items: ReadonlyArray<Item>, host: string, board: BoardShape, now: number) =>
   items.filter(item => {
-    if (board.categoryOf(item.status) !== 'doing') return false
-    if (!item.links.some(link => link.type === 'thread' && link.relation === 'attempt')) return false
+    if (board.isClosed(item)) return false
     const hosts = hostsOf(item)
-    return hosts.length === 0 ? host === 'local' : hosts.includes(host)
+    if (hosts.length === 0 ? host !== 'local' : !hosts.includes(host)) return false
+    const started = item.links.some(link => (link.type === 'thread' || link.type === 'run') && link.relation === 'attempt')
+    if (!started && hosts.length > 0 && item.claim !== null && item.claim.until > now) return true
+    return board.categoryOf(item.status) === 'doing' && item.links.some(link => link.type === 'thread' && link.relation === 'attempt')
   })
+
+/** The item with `host` as the only host its attempt holds a slot on: a start reserves one worker, never two. */
+const reserving = (item: Item, host: string, at: number) =>
+  withLink({ ...item, links: item.links.filter(link => link.type !== 'host') }, { type: 'host', target: host, relation: 'attempt', at })
 
 type Integration = NonNullable<Review['integration']>
 
@@ -850,15 +861,21 @@ export const makeBacklog = (options: BacklogOptions) =>
               }
             }
             if (cap !== undefined) {
-              const running = runningOn(yield* store.all(), host, board)
+              const running = runningOn(yield* store.all(), host, board, now)
               if (running.length >= cap)
                 return yield* new TransitionRefused({
                   id: item.id,
                   message: `b:${item.id} waits: ${host} runs ${running.length} of ${cap} attempts (${running.map(each => `b:${each.id}`).join(', ')})`,
-                  hint: `start it when one reaches review (mao backlog list --status doing), on another host with --host <name>, or raise plugins.builtin.backlog.config.slots.${host}`,
+                  hint: `start it when one reaches review (mao backlog list --status doing), on another host with --host <name> (or execution.workerId), or raise plugins.builtin.backlog.config.slots.${host}`,
                 })
             }
-            return yield* commit(yield* claimForStart(item, holder, now), { actor, kind: 'claimed', text: `claimed by ${holder.id} to start work` })
+            // The slot is held from here on, not once the item is doing: a start that is still creating its thread and
+            // workspace already runs on that host, and commit reserves it in the same write that takes the claim.
+            return yield* commit(reserving(yield* claimForStart(item, holder, now), host, now), {
+              actor,
+              kind: 'claimed',
+              text: `claimed by ${holder.id} to start work`,
+            })
           }),
         )
         const releaseOnFailure = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
