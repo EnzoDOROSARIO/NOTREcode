@@ -93,6 +93,76 @@ describe('snapshot packing', () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
+  /**
+   * Containment: the inventory is a list of names, so a name can still reach outside the workspace through a link. The
+   * refusal has to land before any byte exists, and the target's content must never appear in what a server receives.
+   */
+  it.live('refuses a link the inventory names, and packs none of what it points at', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repo = yield* scratchRepo
+      const outside = path.join(path.dirname(repo.project), 'outside.txt')
+      yield* fs.writeFileString(outside, 'outside-never-ship-this\n')
+      yield* fs.symlink(outside, path.join(repo.project, 'link.txt'))
+      const outcome = yield* packSnapshot({ root: repo.project, files: [...repo.tracked, 'link.txt'] }).pipe(Effect.flip)
+      assert.instanceOf(outcome, SnapshotPackFailed)
+      assert.strictEqual(outcome.path, 'link.txt')
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  it.live('refuses a link at any component of an inventory path, not only at its leaf', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repo = yield* scratchRepo
+      const elsewhere = path.join(path.dirname(repo.project), 'elsewhere')
+      yield* fs.makeDirectory(elsewhere, { recursive: true })
+      yield* fs.writeFileString(path.join(elsewhere, 'secret.ts'), 'export const leaked = true\n')
+      yield* fs.symlink(elsewhere, path.join(repo.project, 'linked'))
+      const outcome = yield* packSnapshot({ root: repo.project, files: [...repo.tracked, 'linked/secret.ts'] }).pipe(Effect.flip)
+      assert.instanceOf(outcome, SnapshotPackFailed)
+      assert.strictEqual(outcome.path, 'linked/secret.ts')
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  it.live('refuses an inventory that names the same archive entry twice', () =>
+    Effect.gen(function* () {
+      const repo = yield* scratchRepo
+      const outcome = yield* packSnapshot({ root: repo.project, files: [...repo.tracked, 'README.md'] }).pipe(Effect.flip)
+      assert.instanceOf(outcome, SnapshotPackFailed)
+      assert.strictEqual(outcome.path, 'README.md')
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  it.live('refuses a path that is not already the canonical name the archive would store', () =>
+    Effect.gen(function* () {
+      const repo = yield* scratchRepo
+      const outcome = yield* packSnapshot({ root: repo.project, files: ['./README.md'] }).pipe(Effect.flip)
+      assert.instanceOf(outcome, SnapshotPackFailed)
+      assert.strictEqual(outcome.path, './README.md')
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  /**
+   * The cap is what the wire carries, not what the files hold: one byte of content still costs a header block, a padded
+   * content block and the two closing blocks, so counting content alone lets a tiny snapshot past its limit.
+   */
+  it.live('measures the byte cap over the wire framing, not over content alone', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const repo = yield* scratchRepo
+      yield* fs.writeFileString(path.join(repo.project, 'tiny.txt'), 'x')
+      const outcome = yield* packSnapshot({ root: repo.project, files: ['tiny.txt'], maxBytes: 1536 }).pipe(Effect.flip)
+      assert.instanceOf(outcome, SnapshotPackFailed)
+      // 512 header + 512 padded content + 2 x 512 closing blocks for one byte of content.
+      assert.match(outcome.message, /2048 bytes/)
+      const packed = yield* packSnapshot({ root: repo.project, files: ['tiny.txt'], maxBytes: 2048 })
+      assert.strictEqual(packed.bytes.length, 2048)
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
   it.live('answers the same bytes for the same workspace twice', () =>
     Effect.gen(function* () {
       const repo = yield* scratchRepo
