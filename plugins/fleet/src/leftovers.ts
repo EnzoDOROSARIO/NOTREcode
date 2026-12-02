@@ -41,8 +41,10 @@ const scan = (coordinator: Coordinator) => (criteria: Criteria) =>
 
 /**
  * Re-scans with the same criteria and asks the worker to delete what a fresh scan still lists: `releaseSnapshot` is the
- * frame `tests.run` sends when its shards end, so the worker deletes the directory through the same path, and its next
- * cache report says whether it did.
+ * frame `tests.run` sends when its shards end, so the worker deletes the directory through the same path. That frame is
+ * a request, not a receipt: a worker started with `--keep-run-directories` keeps the directory on purpose, so the send
+ * landing proves nothing about the files. Nothing here can observe a deletion, so the outcome says what happened — the
+ * cleanup was requested — and an id a fresh scan no longer lists reaches no worker at all.
  */
 const reap = (coordinator: Coordinator) => (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
   Effect.gen(function* () {
@@ -59,8 +61,8 @@ const reap = (coordinator: Coordinator) => (input: { readonly ids: ReadonlyArray
         const snapshotId = key.slice(slash + 1)
         return Effect.map(coordinator.releaseSnapshot(workerId, snapshotId), (): Outcome => ({
           id,
-          removed: true,
-          message: `Asked ${workerId} to delete it; its next cache report confirms.`,
+          removed: false,
+          message: `Cleanup requested on ${workerId} for run directory ${snapshotId}: the worker has not confirmed deletion.`,
         }))
       },
       { concurrency: 2 },

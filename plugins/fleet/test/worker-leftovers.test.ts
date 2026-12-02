@@ -47,6 +47,21 @@ const awaitCacheReports = (coordinator: Coordinator, done: (workers: ReadonlyArr
     }),
   )
 
+/** Waits for the next cache report the coordinator publishes: one report is the worker's own word, never a sleep. */
+const awaitNextCacheReport = (coordinator: Coordinator) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const events = yield* PubSub.subscribe(coordinator.events)
+      const settled = Effect.gen(function* () {
+        while (true) {
+          const event = yield* PubSub.take(events)
+          if (event._tag === 'CacheReported') return yield* coordinator.liveWorkers
+        }
+      })
+      return yield* Effect.timeout(settled, '10 seconds')
+    }),
+  )
+
 /** A workspace holding one test file, so the shard that runs here has something to run and its directory to stay in. */
 const makeWorkspaceRoot = Effect.fn('worker leftovers fixture')(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -120,7 +135,10 @@ describe('leftovers kind worker-run', () => {
           )
 
           const removed = yield* kernel.invoke(leftoversRemove, { ids: [id], olderThanDays: 0, confirm: true })
-          assert.deepStrictEqual(removed.outcomes, [{ id, removed: true, message: 'Asked worker-1 to delete it; its next cache report confirms.' }])
+          // Removal asks the worker; only its next report is proof, so the send itself never claims the directory is gone.
+          assert.deepStrictEqual(removed.outcomes, [
+            { id, removed: false, message: `Cleanup requested on worker-1 for run directory ${snapshot.id}: the worker has not confirmed deletion.` },
+          ])
 
           // Removal asks the worker; its next report is the proof that the directory is gone.
           const after = yield* awaitCacheReports(coordinator, live =>
@@ -132,6 +150,99 @@ describe('leftovers kind worker-run', () => {
           )
           assert.isFalse(yield* fs.exists(runDirectory))
           assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['worker-run'], olderThanDays: 0 })).items, [])
+        }),
+      ),
+    15_000,
+  )
+
+  /**
+   * `releaseSnapshot` is a frame, not a receipt: a worker started with `--keep-run-directories` keeps the directory on
+   * purpose, so the send lands and the deletion never happens. The reap may only report what it knows — that it asked —
+   * and an id the fresh scan no longer lists must reach no worker at all.
+   */
+  // 15 s: the same real worker and real shard as the test above, plus one more cache report after the request.
+  it.live(
+    'a retained worker directory is not reported removed',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const setup = yield* Layer.build(Layer.merge(Workspace.layer('/worker-leftovers-retained-installation'), ShellJobs.layer))
+          const kernel = yield* makeKernel([toolsCorePlugin(), leftoversPlugin({ kinds: ['worker-run'] }), fleetPlugin({ coordinator })]).pipe(
+            Effect.provide(setup),
+          )
+          const enrollment = yield* kernel.invoke(fleetEnroll, {})
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-leftovers-retained-' })
+          const home = path.join(homes, 'worker-1')
+          // Every `Release` the worker receives lands here, so "no frame was sent" is observed, not inferred.
+          const released: Array<string> = []
+          yield* Effect.forkScoped(
+            Effect.scoped(
+              runWorker({
+                url: enrollment.url,
+                token: enrollment.token,
+                workerId: 'worker-1',
+                homeDirectory: home,
+                slots: 1,
+                cache: { gcIntervalMs },
+                probe: roomy,
+                keepRunDirectories: true,
+                onMessage: message =>
+                  Effect.sync(() => {
+                    if (message._tag === 'Release') released.push(message.snapshotId)
+                  }),
+              }),
+            ),
+          )
+          yield* coordinator.awaitWorkers(1)
+
+          const root = yield* makeWorkspaceRoot()
+          const snapshot = yield* takeSnapshot(root)
+          yield* coordinator.syncSnapshot('worker-1', snapshot)
+          const results = yield* coordinator.runShard({ workerId: 'worker-1', snapshotId: snapshot.id, shard: 0, attempt: 0, files: ['tests/one.test.mjs'] })
+          assert.deepStrictEqual(
+            results.map(result => result.exitCode),
+            [0],
+          )
+          const runDirectory = path.join(home, 'runs', snapshot.id)
+          assert.isTrue(yield* fs.exists(runDirectory))
+
+          const workers = yield* awaitCacheReports(coordinator, live =>
+            live.some(worker => reportedRuns(worker).some(([id, active]) => id === snapshot.id && !active)),
+          )
+          const idle = workers.find(worker => worker.id === 'worker-1')
+          assert.deepStrictEqual(idle === undefined ? [] : reportedRuns(idle), [[snapshot.id, false]])
+
+          const id = `worker-run:worker-1/${snapshot.id}`
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(leftoversList, { kinds: ['worker-run'], olderThanDays: 0 })).items.map(item => item.id),
+            [id],
+          )
+
+          const requested = yield* kernel.invoke(leftoversRemove, { ids: [id], olderThanDays: 0, confirm: true })
+          // The worker was asked; it has said nothing about having deleted the directory, so nothing says it did.
+          assert.deepStrictEqual(requested.outcomes, [
+            { id, removed: false, message: `Cleanup requested on worker-1 for run directory ${snapshot.id}: the worker has not confirmed deletion.` },
+          ])
+
+          // The report that follows is the worker's own word: the request arrived, and it kept what it was asked to drop.
+          yield* awaitNextCacheReport(coordinator)
+          assert.deepStrictEqual(released, [snapshot.id])
+          assert.isTrue(yield* fs.exists(runDirectory))
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(leftoversList, { kinds: ['worker-run'], olderThanDays: 0 })).items.map(item => item.id),
+            [id],
+          )
+
+          // An id the fresh scan does not list reaches no worker: the refusal is the whole answer.
+          const absent = 'worker-run:worker-1/not-a-run-directory'
+          const refused = yield* kernel.invoke(leftoversRemove, { ids: [absent], olderThanDays: 0, confirm: true })
+          assert.deepStrictEqual(refused.outcomes, [{ id: absent, removed: false, message: 'Not a current leftover: run leftovers.list again.' }])
+          yield* awaitNextCacheReport(coordinator)
+          assert.deepStrictEqual(released, [snapshot.id])
+          assert.isTrue(yield* fs.exists(runDirectory))
         }),
       ),
     15_000,
