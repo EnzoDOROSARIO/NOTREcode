@@ -1,0 +1,112 @@
+u9 — the TUI shows a dialog as an overlay (apps/tui/src/app/model.ts, view.ts, update.ts, ui-control.ts)
+
+A dialog is a request asked as data (`@maocode/ui-control/dialog`): the web panel and this terminal draw the same
+`PendingDialog`, and both answer it. The frame draws it in `tui.overlay` — the one region the frame already names — so a box
+is a part of the frame, not a second drawing path:
+
+  * centred, at most 60 cells wide and never wider than the terminal minus 4 (80 columns gives 60, 40 gives 36);
+  * the request's title on the border, its body wrapped under it, one row of buttons;
+  * `[ Cancel ]` first, then the request's own choices in order; a `danger` choice is drawn in the warning colour and the
+    button holding the keys is inverted, so the safe answer reads as the default until the person moves.
+
+Keys, all of them — no button is mouse-only:
+
+  tab / right     the next button       shift+tab / left  the previous button (both wrap)
+  enter           press the focused one esc               cancel (settles as dismissed)
+  1-3             pick the choice that number names
+
+Commands (`apps/tui/src/app/ui-control.ts`), the same path a paired agent reaches:
+
+  dialog.answer   authority human, input { id, choice }  a person answers the request
+  dialog.choose   authority any,   input { id, choice }  an agent answers one that allows it
+
+  both map the host's own `DialogRefused` onto the call: authority stays authority, invalid-choice becomes invalid-input,
+  and a request the host no longer holds (unknown-dialog) becomes precondition.
+
+Where a request comes from:
+
+  * the host: the controller subscribes to the one `makeDialogHost()` this terminal owns and dispatches `DialogChanged`,
+    so a plugin's question is drawn without a Message of its own; settling it tells the frame to close the box it opened.
+  * the inbox: pressing `u` on an action whose descriptor carries a `confirmation` opens that request
+    (`confirmationDialog` in update.ts), and answering it is what runs the action with `confirm: true`. The press-twice
+    `confirming` field is gone, and the card no longer prints the prompt under itself.
+
+Captures below: the inbox's release notice with its confirmation open, rendered by `view()` directly (no terminal, no
+tokens) at 80x24 and 120x40 in the dark theme. Every drawn cell sits inside a region the frame reported, and the box is
+the whole of `tui.overlay`.
+
+The web panel's own captures belong to U6 (`apps/web/artifacts/u6-{desktop,phone}-{light,dark}.png`); U6 has not landed on
+this base, so there is nothing to link yet — this line is the record that the pair is still owed.
+
+=== the inbox confirmation, 80x24 ===
+overlay: Dialog  focus: 0
+regions: tui.sidebar 24x23 at 0,0; tui.timeline 56x20 at 24,0; tui.composer 56x3 at 24,20; tui.status 80x1 at 0,23; tui.overlay 60x4 at 10,6
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│         ┌─ Update this CLI? ───────────────────────────────────────┐         │
+│         │                                                          │         │
+│         │ [ Cancel ] [ Update ]                                    │         │
+│         └──────────────────────────────────────────────────────────┘         │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ✉ 1     tab next · enter press · 1-3 pick · esc cancel
+
+=== the inbox confirmation, 120x40 ===
+overlay: Dialog  focus: 0
+regions: tui.sidebar 32x39 at 0,0; tui.timeline 88x36 at 32,0; tui.composer 88x3 at 32,36; tui.status 120x1 at 0,39; tui.overlay 60x4 at 30,11
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│ no threads yet               ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                             ┌─ Update this CLI? ───────────────────────────────────────┐                             │
+│                             │                                                          │                             │
+│                             │ [ Cancel ] [ Update ]                                    │                             │
+│                             └──────────────────────────────────────────────────────────┘                             │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  ✉ 1                                             tab next · enter press · 1-3 pick · esc cancel
+
