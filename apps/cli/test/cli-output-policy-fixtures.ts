@@ -183,7 +183,6 @@ export interface PendingReport {
  * deletes it, and lowers `pendingCeiling` in the same change.
  */
 const pendingRows = {
-  'accounts.add': { shows: 'the account added, its kind, and where its isolated profile directory lives' },
   'accounts.adopt': { shows: 'one row per detected CLI login adopted, naming the account it became' },
   'accounts.declare': { shows: 'one row per declared account: created, adopted an existing login, or refused and why' },
   'accounts.detect': { shows: 'one row per official CLI login found on this machine, and whether an account already uses it' },
@@ -262,7 +261,7 @@ export const pendingReports: ReadonlyMap<string, PendingReport> = new Map(Object
  * report deletes its row and lowers this number in the same change; a new verb that needs one pushes the ledger over and
  * fails, so the gap cannot grow by adding a command that prints JSON.
  */
-export const pendingCeiling = 69
+export const pendingCeiling = 68
 
 /** One hand-written command that prints JSON on purpose, with the recording that proves what it prints. */
 export interface HandWrittenRaw {
