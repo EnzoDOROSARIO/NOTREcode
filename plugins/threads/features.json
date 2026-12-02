@@ -117,11 +117,6 @@
           "test": "copies messages up to atSeq into a new thread and records forkedFrom"
         },
         {
-          "kind": "system",
-          "file": "apps/web/test/thread-branches.system.test.ts",
-          "test": "the header opens the branch tree; branch from here, compare with the parent, hand off to a new thread from a brief"
-        },
-        {
           "kind": "cli",
           "recording": "apps/cli/artifacts/threads-tree-handoff.txt"
         },

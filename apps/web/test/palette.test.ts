@@ -50,7 +50,6 @@ describe('command palette rows', () => {
         'action:settings.open',
         'action:approval.approve',
         'action:approval.reject',
-        'action:wake.open',
         'action:run.interrupt',
         'action:thread.holds',
         'action:shortcuts.open',
@@ -124,7 +123,6 @@ describe('command palette rows', () => {
         ['action:review.requestchanges', 'Request changes', { _tag: 'Page', name: 'review.requestchanges', input: {} }],
         ['action:review.reject', 'Reject review', { _tag: 'Page', name: 'review.reject', input: { confirm: true } }],
         ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
-        ['action:wake.open', 'Wake me when…', { _tag: 'Page', name: 'wake.open', input: {} }],
         ['action:thread.holds', 'Archive holds', { _tag: 'Page', name: 'thread.holds', input: {} }],
         ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
         ['action:island.workspaces', 'Open Workspaces', { _tag: 'Page', name: 'island.workspaces', input: {} }],
@@ -141,11 +139,6 @@ describe('command palette rows', () => {
         ['action:island.access-requests', 'Open Access requests', { _tag: 'Page', name: 'island.access-requests', input: {} }],
         ['action:island.discover', 'Open Discover', { _tag: 'Page', name: 'island.discover', input: {} }],
       ],
-    )
-    // No thread, nothing to wake on: the wake row is gone, whatever else the query's fuzzy match reaches.
-    assert.notInclude(
-      rowsOf({ query: 'wake', hits: [], context: { ...context, threadId: '' } }).map(row => row.key),
-      'action:wake.open',
     )
   })
 
@@ -221,7 +214,6 @@ describe('command palette rows', () => {
     const rows = rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
     assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
-    assert.strictEqual(Palette.nextKey(rows, 'action:wake.open', 1), 'action:thread.holds')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.holds', 1), 'action:shortcuts.open')
     assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.workspaces')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.workspaces', 1), 'action:island.processes')

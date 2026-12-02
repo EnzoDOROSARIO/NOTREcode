@@ -22,7 +22,8 @@ export type SlotName = typeof SlotName.Type
 
 export const knownSlots = [
   'thread.header.actions',
-  'thread.composer.accessories',
+  'thread.composer.start',
+  'thread.composer.end',
   'timeline.card:<type>',
   'sidebar.sections',
   'settings.sections',

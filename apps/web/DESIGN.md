@@ -209,8 +209,9 @@ states; a view that needs another variant adds it there, not inline.
 | Four states             | unknown: the word, its `fg-subtle` mark and a Retry, never a blank box or a `0`; loading: `Ui.loadingRows` with `aria-busy`; empty: `Ui.emptyState`; failure: `Ui.errorNotice`                    | unknown, loading, empty, failure                                                                                                                        |
 
 | Tooltip | native `title` for now | — |
-| Readout | the context meter: a 14 px ring filled to the share, the figure in mono `2xs` beside it; no border, a surface only on hover or open | low (accent), high (warning), full (danger) |
-| Model chip | ghost control: chip icon + model name in `sm`, truncates at 240 px (160 on a phone); not a mono pill | hover, open (`bg-active`) |
+| Readout | the context ring beside Send (DSH's): a 16 px ring in a 32 px square, the share in its title; the popover above it reads "N% of context used", ~used / window, a stacked bar and the System prompt / Tool definitions / Messages legend, then when compaction runs | low (fg-muted), high (warning), full (danger) |
+| Model chip | ghost control in the composer row: model name in `sm` + "· effort" + chevron, truncates at 240 px (112 on a phone); opens the picker above the card | hover, open (`bg-active`) |
+| Composer card | DSH's card: attachments, the growing draft, one control row (`thread.composer.start`: attach, Plan, plugins; `thread.composer.end`: model, ring, Send); `xl` radius, one focus ring that follows the draft | idle, busy (Stop / Steer / now), disabled Send |
 
 The four states are four sentences, and only one of them may say "nothing here". Loading is not empty: `Ui.loadingRows`
 draws the shape of the rows that are coming. Failure is not empty either: a failed read is `Ui.errorNotice` in
@@ -227,8 +228,9 @@ same read retried from the palette shows the same sentence, so the surface is ne
 
 1. **The tab names the panel.** On a wide screen a panel's header does not repeat its tab's title (the `h1` stays for
    screen readers); a phone shows one panel and no strip, so the title is drawn there.
-2. **A panel header is a toolbar row**: the model chip and context readout lead, the panel's actions sit at the end,
-   run state last; 44 px tall (52 on a phone), no hairline under it (the tab strip already separates).
+2. **A panel header is a toolbar row**: the panel's actions sit at the end, run state last; 44 px tall (52 on a phone),
+   no hairline under it (the tab strip already separates). A thread's model, effort and context live in its composer
+   card, as in DSH, never in the header.
 3. **Every thread tab is the same view**: what differs between two tabs is their state, never their chrome.
 4. **The sidebars are areas, not chrome.** A rail item is a panel of the dock (icon over a short label, 64 px rail,
    48 px items); the list beside it is the shown panel with a 44 px header (title, its menu, hide). Nothing is pinned to
@@ -258,7 +260,7 @@ rule, truncating each status word to a dot and letting the row menu overlap the 
 5. Hover only where a pointer hovers: `_hover`, `_groupHover` and `_peerHover` are `@media (hover: hover)` in the
    preset, so a tapped row never keeps a tint (plans/17 WB6); write `_hover`, never a raw `:hover` selector
    (`test/styles.test.ts` fails on one). Press feedback is `:active` and works on touch; controls revealed on hover
-   (a tab's close button, "Share as draft") are always shown under `touch` or `phone`.
+   (a tab's close button) are always shown under `touch` or `phone`.
 6. Installed (PWA): theme color per scheme (`#f4f4f5` / `#0f0f10`, the top surfaces), keycap icon, standalone display.
 7. A panel header wraps on a phone: the drawer button and the title on the first row, the panel's controls on the
    second. One row could not hold both, so the title truncated to a stub and the model chip collapsed to a sliver

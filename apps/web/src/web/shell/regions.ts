@@ -55,8 +55,8 @@ const coreItem = (slot: ShellRegionName, id: string, rank: number): ShellSlotIte
 
 /**
  * The shell's own content, as the items it stands in for. `rank` is the order the shell drew them in: the thread list
- * above the plugins' sidebar sections, those above the status row; Settings before the board, the picker, the palette
- * and the `?` sheet.
+ * above the plugins' sidebar sections, those above the status row; Settings before the board, the palette and the `?`
+ * sheet. The model picker opens from the composer card's chip (`thread-regions.ts`).
  */
 export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.drawer, 'core:drawer', 100),
@@ -72,9 +72,8 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.phoneLanding, 'core:thread-list', 100),
   coreItem(ShellRegions.overlays, 'core:settings', 100),
   coreItem(ShellRegions.overlays, 'core:backlog', 200),
-  coreItem(ShellRegions.overlays, 'core:picker', 300),
-  coreItem(ShellRegions.overlays, 'core:palette', 400),
-  coreItem(ShellRegions.overlays, 'core:shortcuts', 500),
+  coreItem(ShellRegions.overlays, 'core:palette', 300),
+  coreItem(ShellRegions.overlays, 'core:shortcuts', 400),
 ]
 
 const styles = {

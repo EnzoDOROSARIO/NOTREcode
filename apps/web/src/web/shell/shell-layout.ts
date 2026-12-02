@@ -30,7 +30,6 @@ export const shellSlots = {
   settings: 'settings.sections',
   sidebar: 'sidebar.sections',
   statusbar: 'statusbar.items',
-  composer: 'thread.composer.accessories',
   palette: 'palette.actions',
 } as const
 

@@ -17,15 +17,7 @@ const pointer: Viewport = { name: 'pointer-desktop', width: 1280, height: 800 }
 const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
 
 /** The chrome the first page draws: the tab strip's own controls, the header's, and the rail's foot. */
-const targets = [
-  '[data-wb-close]',
-  '[data-wb-tabs-menu]',
-  '[data-wb-split]',
-  '[data-wb-menu]',
-  '#open-palette',
-  '#model-chip',
-  '[data-rail-foot] button',
-] as const
+const targets = ['[data-wb-close]', '[data-wb-tabs-menu]', '[data-wb-split]', '[data-wb-menu]', '#attach', '#model-chip', '[data-rail-foot] button'] as const
 
 const sizes = (page: Page, selector: string) =>
   Effect.promise(async () => {
@@ -54,8 +46,8 @@ describe('touch targets in the shell chrome', () => {
           // The same chrome under a hovering pointer keeps the density it has today.
           const pointerPage = yield* open(pointer)
           yield* ready(pointerPage)
-          const dense = yield* sizes(pointerPage, '#open-palette')
-          assert.strictEqual(Math.round(dense.width), 30, 'a hovering pointer keeps the 30 px Commands button')
+          const dense = yield* sizes(pointerPage, '#attach')
+          assert.strictEqual(Math.round(dense.width), 32, 'a hovering pointer keeps the 32 px attach button')
           yield* paths.shoot(pointerPage, 'touch-targets-02-pointer.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => touchPage.close())

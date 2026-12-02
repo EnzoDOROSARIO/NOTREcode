@@ -16,7 +16,7 @@ import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): user bubbles, answers drawn as
  * Markdown, one row per tool call that opens to its input and result, the steering notes, the "Show earlier messages"
- * row, "Share as draft", and the plugin slots under a tool row, beside its head and after a finished turn. The thread
+ * row, and the plugin slots under a tool row, beside its head and after a finished turn. The thread
  * view keeps the messages and the run and publishes the rows on the tab's own channel (`timeline-facts.ts`); this
  * draws them and reports what the person did.
  */
@@ -30,14 +30,12 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   Received: { facts: TimelineFacts },
   ToggledTool: { callId: Schema.String },
   ShowedEarlier: {},
-  SharedAsDraft: { messageId: Schema.String, text: Schema.String },
 })
 
 /** What the timeline asks the thread view to do: the same messages its Foldkit rows sent. */
 export const TimelineEvents = UiSchema.TaggedEnum({
   ToggledTool: { callId: Schema.String },
   ShowedEarlier: {},
-  SharedAsDraft: { messageId: Schema.String, text: Schema.String },
 })
 
 const statusWords = {
@@ -102,29 +100,6 @@ const styles = {
   toolHeadRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
   toolMeta: css.class({ flex: 'none', marginLeft: 'auto', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   turnFooter: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
-  share: css.class({
-    alignSelf: 'flex-start',
-    minHeight: '28px',
-    marginTop: 0.5,
-    paddingInline: 1,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    font: 'inherit',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    opacity: 0,
-    transitionProperty: 'opacity, background-color, color',
-    transitionDuration: 'fast',
-    transitionTimingFunction: 'hover',
-    _groupHover: { opacity: 1 },
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    _focusVisible: { opacity: 1 },
-    '[data-turn="user"] > &': { alignSelf: 'flex-end' },
-    touch: { opacity: 1, minHeight: '44px' },
-    phone: { opacity: 1, minHeight: '44px' },
-  }),
   toolHead: css.class({
     display: 'flex',
     // The trigger is the row's target, not its label's width: a short call still opens from anywhere the row has room,
@@ -247,7 +222,6 @@ export const Timeline = TimelineDef.make({
     Received: ($, { facts }) => $.set(facts),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
-    SharedAsDraft: ($, { messageId, text }) => $.emit(TimelineEvents.SharedAsDraft({ messageId, text })),
   },
   view: (h, facts) => {
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
@@ -259,20 +233,6 @@ export const Timeline = TimelineDef.make({
         .attr('data-state', steer.state)
         .attr('data-mode', steer.mode)
         .children(steerWords[steer.state][steer.mode])
-
-    /** "Share as draft" under a posted message, while the drafts plugin is on: quiet until the message is hovered or focused. */
-    const shareView = (messageId: string, text: string) =>
-      !facts.shareDraft || messageId === '' || text.trim() === ''
-        ? []
-        : [
-            h.button
-              .attr('type', 'button')
-              .class(styles.share)
-              .attr('data-part', 'share-draft')
-              .attr('data-message', messageId)
-              .on('click', TimelineMessage.SharedAsDraft({ messageId, text }))
-              .children('Share as draft'),
-          ]
 
     /** A sent message's files: images as thumbnails once loaded, everything else as a chip with its name and size. */
     const filesView = (files: ReadonlyArray<FileRef>) =>
@@ -372,7 +332,6 @@ export const Timeline = TimelineDef.make({
                 ...(item.files.length === 0 ? [] : [filesView(item.files)]),
                 ...(item.text === '' ? [] : [h.div.class(styles.bubble).children(item.text)]),
                 ...(item.steer === undefined ? [] : [steerView(item.steer)]),
-                ...shareView(item.messageId, item.text),
               ),
           ]
         case 'Prose':
@@ -386,7 +345,6 @@ export const Timeline = TimelineDef.make({
               .children(
                 ...(item.author === undefined ? [] : [h.p.class(styles.author).children(item.author)]),
                 h.div.class(classes(prose, item.live && styles.liveCaret)).children(...markdownNodes(h, item.text)),
-                ...(item.live ? [] : shareView(item.messageId, item.text)),
               ),
           ]
         case 'Tool':

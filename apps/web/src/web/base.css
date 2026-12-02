@@ -22,8 +22,8 @@
 }
 /*
  * Icon targets on touch. The shell's icon-sized controls were pointer density only: 24–30 px for a tab's close, all
- * tabs, split and group buttons, a sidebar's actions, the header's Commands, model chip, context meter, wake and
- * branches, the rail's foot and the onboarding rows. A pointer that cannot hover is a finger: every one of them grows
+ * tabs, split and group buttons, a sidebar's actions, the composer's model chip and context meter, the rail's foot
+ * and the onboarding rows. A pointer that cannot hover is a finger: every one of them grows
  * to the 44 px target the design asks for (QA 2026-11-28 item 8), and a hovering pointer keeps the dense layout.
  */
 @media (hover: none) {
@@ -34,11 +34,8 @@
   [data-rail-foot] button,
   [data-drawer-row],
   #sidebar button,
-  #open-palette,
   #model-chip,
   #context-meter,
-  #wake-button,
-  #open-branches,
   #onboarding button {
     min-width: 44px;
     min-height: 44px;

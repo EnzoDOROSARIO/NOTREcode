@@ -93,11 +93,6 @@
           "test": "expands every `wake … on …` form into one trigger spec"
         },
         {
-          "kind": "system",
-          "file": "apps/web/test/wake-menu.system.test.ts",
-          "test": "the thread header schedules a wake on a timer and on a PR merge, lists them and cancels one"
-        },
-        {
           "kind": "cli",
           "recording": "apps/cli/artifacts/wake.txt"
         },

@@ -115,18 +115,6 @@ describe('shared drafts', () => {
           assert.strictEqual(yield* valueOf(carol), yield* valueOf(alice))
           yield* Effect.promise(() => carol.close())
 
-          // "Share as draft" on an agent message: a new draft from its text opens beside the thread.
-          yield* Effect.promise(async () => {
-            await alice.locator(`[data-wb-tab]:has-text("New thread")`).first().click()
-            await alice.locator('#message-draft').fill('Plan the parser work')
-            await alice.locator('#message-draft').press('Enter')
-            await alice.getByText('Plan: split the parser, then add the tests.').first().waitFor({ timeout: 0 })
-            await alice.locator('[data-turn="agent"] [data-part="share-draft"]').first().click()
-            await alice.locator('[data-draft-status="live"]').waitFor({ timeout: 0 })
-          })
-          yield* converged([alice], ['Plan: split the parser, then add the tests.'])
-          yield* paths.shoot(alice, 'drafts/desktop-light-04-shared-message.png')
-
           // Phone: the same panel, one at a time.
           yield* Effect.promise(() => alice.setViewportSize(phone))
           yield* Effect.promise(() => bob.setViewportSize(phone))

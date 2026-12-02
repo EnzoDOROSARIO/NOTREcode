@@ -38,6 +38,7 @@ const facts = (seed: Partial<PickerFacts['picker']> = {}): PickerFacts => ({
   },
   selectedAgent: 'default',
   selectedModel: 'scripted/default',
+  selectedEffort: '',
 })
 
 describe('the picker draws the shell’s picker state', () => {

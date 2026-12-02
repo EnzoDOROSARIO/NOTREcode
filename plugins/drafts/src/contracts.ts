@@ -28,7 +28,7 @@ export const maxDraftCharacters = 200_000
 export const maxUpdateBytes = 8 * 1024 * 1024
 
 /** Base64 of `maxUpdateBytes`, checked before the bytes are decoded: a channel never hands the plugin a huge string. */
-export const maxUpdateBase64Length = Math.ceil(maxUpdateBytes / 3) * 4 + 4
+const maxUpdateBase64Length = Math.ceil(maxUpdateBytes / 3) * 4 + 4
 
 /** Updates a draft's log keeps before it is compacted into a snapshot. The log is a re-read window, not a history. */
 export const defaultMaxLogUpdates = 64
@@ -40,11 +40,9 @@ const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 const DraftId = Schema.String.check(Schema.isUUID())
-export type DraftId = typeof DraftId.Type
 
 /** A title labels a draft in a list; the CRDT owns the body, not the label. Trimmed at the boundary. */
 const DraftTitle = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
-export type DraftTitle = typeof DraftTitle.Type
 
 /** A reference to something else (a thread, a message): the id only, never a copy of its content. */
 const DraftReference = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))

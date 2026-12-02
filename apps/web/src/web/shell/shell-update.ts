@@ -81,11 +81,6 @@ const PromptInstall = Command.make('PromptInstall', { args: {} }, () => Effect.m
 
 const toPanels = (message: LayoutMessage) => ShellMessage.GotPanelsMessage({ message })
 
-/** Opens a shared draft's panel (the `draft` kind the drafts plugin's UI registers), or focuses it when open. */
-const OpenDraftPanel = Command.make('OpenDraftPanel', { args: { draftId: Schema.String, title: Schema.String } }, ({ draftId, title }) =>
-  Effect.succeed(toPanels(LayoutMessage.OpenedPanel({ kind: 'draft', params: { draftId, title }, title }))),
-)
-
 /** A thread tab to open: the new-thread page or a thread, in the focused tab (`replace`) or a given one (`panel`). */
 interface ThreadPanelOpening {
   kind: string
@@ -225,17 +220,9 @@ const openPalette = (model: ShellModel, from: string): ShellModel => ({
 /** What a thread panel asked the shell for (`main.ts`'s `onOut` for `threads`). */
 const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): ShellModel => {
   switch (out._tag) {
-    case 'OpenDraft':
-      return { ...model, draftPanelRequest: { draftId: out.draftId, title: out.title } }
     case 'PaletteAsked':
       // The composer asked for it: closing goes back to what the person types in.
       return openPalette(model, '')
-    case 'Open':
-      return {
-        ...model,
-        threadPanelRequest: { threadId: out.threadId, title: out.title, newTab: false, panel: key },
-        runFollow: out.runId === '' ? model.runFollow : { ...model.runFollow, [out.threadId]: out.runId },
-      }
     case 'Created': {
       // The panel created its thread: its tab follows, and the new-thread page's model choice moves to the thread.
       const request = { threadId: out.threadId, title: out.title, newTab: false, panel: key }
@@ -460,8 +447,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       case 'SyncedThreadPanels':
         return syncThreads(model)
-      case 'RequestedDraftPanel':
-        return step({ ...model, draftPanelRequest: null }, [OpenDraftPanel.make(message.request)])
       case 'ChangedInstall':
         return step({ ...model, installable: message.event === 'available' })
       case 'PressedInstall':
@@ -495,12 +480,27 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (row === undefined || !row.available) return step(model)
         const item = ShellRead.currentThread(model)
         const picked = Picker.choiceOfRow(row, item?.threadView.agent.id ?? '')
-        const choice = { id: picked.agentId, model: picked.model }
+        const choice = { id: picked.agentId, model: picked.model, effort: item?.threadView.effort ?? '' }
         const threadId = item?.threadView.threadId ?? ''
         const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
         const threads =
-          item === undefined ? model.threads : { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...item.threadView, agent: choice } } }
+          item === undefined
+            ? model.threads
+            : { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...item.threadView, agent: { id: choice.id, model: choice.model } } } }
         return step({ ...model, picker: pickerInitial, threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [focusChip(model)])
+      }
+      // The effort row keeps the picker open: the model is the next thing a person often changes.
+      case 'PickerEffort': {
+        const item = ShellRead.currentThread(model)
+        if (item === undefined) return step(model)
+        const threadId = item.threadView.threadId
+        const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
+        const choice = { id: item.threadView.agent.id, model: item.threadView.agent.model, effort: message.effort }
+        return step({
+          ...model,
+          threads: { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...item.threadView, effort: message.effort } } },
+          agentChoices: { ...model.agentChoices, [choiceKey]: choice },
+        })
       }
       case 'OpenedPalette':
         return step(model.palette.open ? model : openPalette(model, message.from))
@@ -660,7 +660,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       pageRun: null,
       picker: pickerInitial,
       threadPanelRequest: null,
-      draftPanelRequest: null,
       closedThread: null,
       threadSync: {},
       currentPanel: '',

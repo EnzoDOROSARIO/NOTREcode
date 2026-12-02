@@ -219,7 +219,7 @@ pass.
 
 ## Not built
 
-1. **A web editor view.** Built 2026-11-25 in `apps/web` (the `draft` panel kind and "Share as draft" on a message;
+1. **A web editor view.** Built 2026-11-25 in `apps/web` (the `draft` panel kind; "Share as draft" on a message left with the DSH-parity thread, 2026-12-02;
    apps/web README design decision 21, `apps/web/test/drafts.system.test.ts`, plans/17 DR1). The kind is registered by
    the shell while this plugin is on, not declared here with `contributeUi` (a Builtin source would move the
    declaration into this plugin).

@@ -220,9 +220,6 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       // An archived thread's tab closes once: the list asks, the update finds the tab showing it.
       Subscription.make('closed-thread', model.closedThread ?? '', thread => once(thread === '' ? null : ShellMessage.ClosedThreadTab({ thread }))),
-      Subscription.make('draft-panel-request', JSON.stringify(model.draftPanelRequest), () =>
-        once(model.draftPanelRequest === null ? null : ShellMessage.RequestedDraftPanel({ request: model.draftPanelRequest })),
-      ),
       Subscription.make('install', installEvents.pipe(Stream.map(event => ShellMessage.ChangedInstall({ event })))),
       // The layout opened, closed, retargeted or focused a thread tab: the live panels follow it.
       Subscription.make('thread-panels', ShellRead.threadSyncDue(model), due => once(due === '' ? null : ShellMessage.SyncedThreadPanels())),

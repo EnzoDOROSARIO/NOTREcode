@@ -47,7 +47,7 @@ describe('the web surface as a snapshot', () => {
     assert.equal(frame.focus, 'p1')
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}:${String(item.selected)}`),
-      ['tabs:p1:true'],
+      ['tabs:p1:true', 'effort:default:true'],
     )
   })
 
@@ -67,7 +67,7 @@ describe('the web surface as a snapshot', () => {
     await Effect.runPromise(decodeUiSnapshot(frame))
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}`),
-      ['tabs:p1', `attachments:0`, `attachments:1`, 'approvals:a7', 'runs:run-1'],
+      ['tabs:p1', `attachments:0`, `attachments:1`, 'approvals:a7', 'runs:run-1', 'effort:default'],
     )
   })
 
@@ -101,7 +101,7 @@ describe('the web surface as a snapshot', () => {
     )
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}`),
-      ['tabs:p1', `${WebItems.starters}:fix-tests`],
+      ['tabs:p1', `${WebItems.starters}:fix-tests`, 'effort:default'],
     )
     assert.equal(frame.composerLength, 0)
   })
@@ -125,7 +125,7 @@ describe('the web surface as a snapshot', () => {
     const frame = webUiSnapshot({ ...shell, currentPanel: 'p1', threads: { p1: { ...tab, threadView: { ...tab.threadView, draft: 'go' } } } }, place, 1)
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}`),
-      ['tabs:p1'],
+      ['tabs:p1', 'effort:default'],
     )
     assert.equal(frame.composerLength, 2)
   })

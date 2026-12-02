@@ -140,10 +140,10 @@ export const shellStyles = {
     gap: 0.75,
     minWidth: 0,
     maxWidth: '240px',
-    height: '28px',
+    height: '32px',
     paddingInline: 1,
     borderWidth: 0,
-    borderRadius: 'sm',
+    borderRadius: 'md',
     backgroundColor: 'transparent',
     color: 'fg-muted',
     font: 'inherit',
@@ -151,9 +151,12 @@ export const shellStyles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
     '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    phone: { height: '44px', maxWidth: '160px' },
+    phone: { height: '44px', maxWidth: '112px' },
   }),
-  chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  /** The chip's box in the composer row: the picker it opens is positioned on the card, not on this. */
+  chipHost: css.class({ display: 'contents' }),
+  chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
+  chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
   panelPadding: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
 }
 

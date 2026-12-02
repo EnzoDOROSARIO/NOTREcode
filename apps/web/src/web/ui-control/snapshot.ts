@@ -45,10 +45,11 @@ interface WebThreadTab {
     readonly expanded: ReadonlyArray<string>
     /** The seq of the page before the oldest loaded message, or null once the thread's first message is loaded. */
     readonly earlier: number | null
+    /** The reasoning effort picked for this thread (`''` follows the provider): the `effort` row. */
+    readonly effort: string
   }
   readonly reviewCard: { readonly review: { readonly id: string; readonly status: string } | null }
   readonly runControl: { readonly runId: string; readonly pendingApproval: { readonly key: string } | null }
-  readonly wakeMenu: { readonly open: boolean }
   /** The thread's archive holds part; `page.thread.holds` opens it. */
   readonly holds: { readonly open: boolean }
 }
@@ -77,6 +78,8 @@ export class WebItems {
   static readonly webmcp = 'webmcp'
   /** The thread's holds part, one `holds` row while it is open (`page.thread.holds`). */
   static readonly holds = 'holds'
+  /** The composer's effort: one selected row named by the effort (`page.picker.effort`). */
+  static readonly effort = 'effort'
 }
 
 /** The timeline row that reads the page before the loaded ones (`page.timeline.earlier`). */
@@ -92,7 +95,6 @@ export class WebOverlays {
   static readonly settings = 'settings'
   static readonly shortcuts = 'shortcuts'
   static readonly drawer = 'drawer'
-  static readonly wake = 'wake'
 }
 
 /** Which overlays are open now, in the order the page stacks them. A drawer is an overlay only where it is drawn. */
@@ -102,7 +104,6 @@ const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
   ...(model.settings.isOpen ? [{ id: WebOverlays.settings, kind: 'dialog' }] : []),
   ...(model.shortcuts.open ? [{ id: WebOverlays.shortcuts, kind: 'sheet' }] : []),
   ...(model.sidebarOpen && model.panels.phone ? [{ id: WebOverlays.drawer, kind: 'drawer' }] : []),
-  ...(Object.values(model.threads).some(tab => tab.wakeMenu.open) ? [{ id: WebOverlays.wake, kind: 'menu' }] : []),
 ]
 
 /** The rows of one list: an id per row, and which one is selected. */
@@ -140,6 +141,8 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...(threadView.earlier === null ? [] : rows(WebItems.timeline, [earlierRow])),
     // The holds part: one row while it is open, which is what `page.thread.holds` moves.
     ...(holds.open ? rows(WebItems.holds, ['holds']) : []),
+    // The reasoning effort the next turn asks for: one row, `default` while the provider decides.
+    marked(WebItems.effort, threadView.effort === '' ? 'default' : threadView.effort, true),
   ]
 }
 

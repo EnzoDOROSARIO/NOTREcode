@@ -923,9 +923,6 @@ importers:
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
-      '@maocode/handoff':
-        specifier: workspace:*
-        version: link:../../plugins/handoff
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../plugins/inbox

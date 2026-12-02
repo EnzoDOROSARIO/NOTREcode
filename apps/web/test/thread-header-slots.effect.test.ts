@@ -36,7 +36,7 @@ describe('the thread header bodies on Effect UI', () => {
       const select = yield* appeared(shown, 'select[aria-label="Agent preset for the next turn"]:not([disabled])')
       assert.deepStrictEqual(
         [...select.querySelectorAll('option')].map(option => option.textContent),
-        ['Default (careful)', 'No preset', 'Careful'],
+        ['Agent: default (careful)', 'Agent: plain', 'Agent: Careful'],
       )
       assert.isTrue(select instanceof HTMLSelectElement)
       if (!(select instanceof HTMLSelectElement)) return

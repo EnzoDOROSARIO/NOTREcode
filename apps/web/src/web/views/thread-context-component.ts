@@ -16,9 +16,10 @@ import { headerId, ThreadHeaderFacts, threadHeaderChannels } from './thread-head
 
 /**
  * The thread's context as an Effect UI component (`agent.context`, `agent.mode`, `agent.plan.approve`), drawn twice per
- * tab: `header` is the window meter and its breakdown sheet; `composer` is plan mode above the composer, with the meter
- * beside it on a phone (the header is full there). The composer's part reads the context when the thread opens and
- * after every finished turn; each read reaches the other part through the thread's report channel, so a tab reads once.
+ * tab in the composer's control row: `meter` is the context ring beside Send and its popover (DSH's composer meter: the
+ * share used, the window, where the tokens go, when compaction runs); `plan` is the Plan mode toggle and, while planning,
+ * Approve plan. The meter reads the context when the thread opens and after every finished turn; each read reaches the
+ * plan part through the thread's report channel, so a tab reads once.
  */
 
 const Section = Schema.Struct({ section: Schema.String, tokens: Schema.Number, percent: Schema.Number, prefix: Schema.Boolean })
@@ -42,12 +43,12 @@ const Report = Schema.Struct({
     summarizeTokens: Schema.Number,
   }),
 })
-export type Report = typeof Report.Type
+type Report = typeof Report.Type
 
 /** The newest report of each thread, by thread id: what one part read, the other draws. */
 const contextReports = makePanelChannels<Report | null>({ empty: null, same: (left, right) => left === right })
 
-const Part = Schema.Literals(['header', 'composer'])
+const Part = Schema.Literals(['meter', 'plan'])
 
 const ThreadContextProps = Schema.Struct({
   /** The layout's panel id: the channel the thread panel publishes this tab's header facts on. */
@@ -55,7 +56,7 @@ const ThreadContextProps = Schema.Struct({
   part: Part,
 })
 
-export const ThreadContextMessage = UiSchema.TaggedEnum({
+const ThreadContextMessage = UiSchema.TaggedEnum({
   Received: { facts: ThreadHeaderFacts },
   Refresh: {},
   Loaded: { threadId: Schema.String, report: Report },
@@ -70,7 +71,7 @@ export const ThreadContextMessage = UiSchema.TaggedEnum({
 type ThreadContextMessage = typeof ThreadContextMessage.Type
 
 /** What plan mode tells the panel: approving the plan started the build turn, which the header follows. */
-export const ThreadContextEvents = UiSchema.TaggedEnum({ StartedRun: { runId: Schema.String } })
+const ThreadContextEvents = UiSchema.TaggedEnum({ StartedRun: { runId: Schema.String } })
 
 const ThreadContextModel = Schema.Struct({
   facts: ThreadHeaderFacts,
@@ -108,7 +109,7 @@ const load = (client: KernelClient['Service'], threadId: string) =>
     Effect.catch(failed),
   )
 
-export class LoadContext extends Command.Service<LoadContext>()('thread-context/LoadContext', {
+class LoadContext extends Command.Service<LoadContext>()('thread-context/LoadContext', {
   args: { threadId: Schema.String },
   success: ThreadContextMessage,
   mode: 'switch',
@@ -121,7 +122,7 @@ export class LoadContext extends Command.Service<LoadContext>()('thread-context/
   )
 }
 
-export class SetAgentMode extends Command.Service<SetAgentMode>()('thread-context/SetAgentMode', {
+class SetAgentMode extends Command.Service<SetAgentMode>()('thread-context/SetAgentMode', {
   args: { threadId: Schema.String, mode: Schema.Literals(['build', 'plan']) },
   success: ThreadContextMessage,
 }) {
@@ -133,7 +134,7 @@ export class SetAgentMode extends Command.Service<SetAgentMode>()('thread-contex
   )
 }
 
-export class ApprovePlan extends Command.Service<ApprovePlan>()('thread-context/ApprovePlan', {
+class ApprovePlan extends Command.Service<ApprovePlan>()('thread-context/ApprovePlan', {
   args: { threadId: Schema.String },
   success: ThreadContextMessage,
 }) {
@@ -168,109 +169,115 @@ const reportsOf = (threadId: string) =>
 const levelOf = (percent: number, compactAt: number, size: number) =>
   percent >= (compactAt / size) * 100 ? 'full' : percent >= (compactAt / size) * 60 ? 'high' : 'low'
 
-const tokens = (count: number) => (count < 1_000 ? String(count) : `${(count / 1_000).toFixed(count < 10_000 ? 1 : 0)}k`)
+const tokens = (count: number) =>
+  count < 1_000
+    ? String(count)
+    : count < 1_000_000
+      ? `${(count / 1_000).toFixed(count < 10_000 ? 1 : 0)}K`
+      : `${(count / 1_000_000).toFixed(count < 10_000_000 ? 1 : 0).replace(/\.0$/u, '')}M`
 
 const compactionLine = (report: Report) => {
+  const share = report.size === 0 ? 0 : Math.round((report.compactAt / report.size) * 100)
   const parts = [
     ...(report.compaction.pruneResults > 0 ? [`prune ${report.compaction.pruneResults} old tool results (~${tokens(report.compaction.pruneTokens)})`] : []),
     ...(report.compaction.summarizeMessages > 0
       ? [`summarize ${report.compaction.summarizeMessages} messages (~${tokens(report.compaction.summarizeTokens)})`]
       : []),
   ]
-  const when = report.compaction.wouldRun ? 'Compaction runs before the next call' : `Compaction at ${tokens(report.compactAt)}`
+  const when = `Automatic compaction at ~${tokens(report.compactAt)} of ${tokens(report.size)} (${share}%)`
   return parts.length === 0 ? `${when}; nothing to drop yet.` : `${when}: would ${parts.join(', then ')}.`
 }
 
-// An instrument readout, not a pill: a small ring filled to the share of the window, and the figure beside it.
-const meterChip = css.class({
+// DSH's ring beside Send: a 14 px ring filled to the share of the window in a square, quiet button.
+const meterButton = css.class({
+  display: 'inline-flex',
   flex: 'none',
   alignItems: 'center',
-  gap: 0.75,
-  height: '28px',
-  paddingInline: 0.75,
+  justifyContent: 'center',
+  width: '32px',
+  height: '32px',
+  padding: 0,
   borderWidth: 0,
-  borderRadius: 'sm',
+  borderRadius: 'md',
   backgroundColor: 'transparent',
   color: 'fg-muted',
-  fontFamily: 'mono',
-  fontSize: '2xs',
-  fontVariantNumeric: 'tabular-nums',
   cursor: 'pointer',
   _hover: { backgroundColor: 'bg-hover', color: 'fg' },
   '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-  '&[data-level="high"]': { color: 'warning-ink' },
-  '&[data-level="full"]': { color: 'danger-ink' },
-  phone: { height: '44px', paddingInline: 1 },
+  phone: { width: '44px', height: '44px' },
 })
 
 /** The share of the window as a ring: a conic fill to `--context-fill`, hollowed by a radial mask. */
 const ringBase = {
   flex: 'none',
-  width: '14px',
-  height: '14px',
+  width: '16px',
+  height: '16px',
   borderRadius: 'round',
-  maskImage: 'radial-gradient(circle, transparent 4px, black 4.5px)',
+  maskImage: 'radial-gradient(circle, transparent 5px, black 5.5px)',
 } as const
 
 const rings = {
-  low: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--mao-color-accent) var(--context-fill), var(--mao-color-border-strong) 0)' }),
+  low: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--mao-color-fg-muted) var(--context-fill), var(--mao-color-border-strong) 0)' }),
   high: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--mao-color-warning) var(--context-fill), var(--mao-color-border-strong) 0)' }),
   full: css.class(ringBase, { backgroundImage: 'conic-gradient(var(--mao-color-danger) var(--context-fill), var(--mao-color-border-strong) 0)' }),
 }
 
+/** The popover's three groups, in DSH's words: what the agent is told, what it can call, what was said. */
+const groups: ReadonlyArray<{ readonly id: 'system' | 'tools' | 'messages'; readonly label: string; readonly sections: ReadonlyArray<string> }> = [
+  { id: 'system', label: 'System prompt', sections: ['system', 'instructions', 'memory', 'mode'] },
+  { id: 'tools', label: 'Tool definitions', sections: ['tools'] },
+  { id: 'messages', label: 'Messages', sections: ['threads', 'history', 'attachments'] },
+]
+
+const swatchBase = { flex: 'none', width: '10px', height: '10px', borderRadius: 'xs' } as const
+
+const swatches = {
+  system: css.class(swatchBase, { backgroundColor: 'fg-subtle' }),
+  tools: css.class(swatchBase, { backgroundColor: 'fg-muted' }),
+  messages: css.class(swatchBase, { backgroundColor: 'accent' }),
+}
+
 const styles = {
-  headerPart: css.class({ display: 'contents' }),
-  wideOnly: css.class({ display: 'inline-flex', phone: { display: 'none' } }),
-  phoneOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
-  panel: css.class({
-    position: 'fixed',
-    top: '56px',
-    right: '16px',
+  part: css.class({ display: 'contents' }),
+  anchor: css.class({ position: 'relative', display: 'inline-flex' }),
+  dismiss: css.class({ position: 'fixed', inset: 0, zIndex: 19 }),
+  popover: css.class({
+    position: 'absolute',
+    right: 0,
+    bottom: 'calc(100% + 8px)',
     zIndex: 20,
     display: 'grid',
-    gap: 1,
-    width: '320px',
-    padding: 1.5,
+    gap: 1.5,
+    width: '300px',
+    padding: 2,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border-strong',
+    borderColor: 'border',
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
-    boxShadow: 'raised',
-    phone: { $raw: { right: '8px', left: '8px' }, width: 'auto' },
+    boxShadow: 'popover',
+    fontSize: 'sm',
+    phone: { position: 'fixed', right: '8px', left: '8px', bottom: '96px', width: 'auto' },
   }),
-  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
-  heading: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium' }),
-  summary: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
-  meter: css.class({ height: '6px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  fill: css.class({
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, margin: 0 }),
+  share: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums', '& > strong': { color: 'fg', fontWeight: 'medium' } }),
+  window: css.class({ color: 'fg', fontWeight: 'medium', fontVariantNumeric: 'tabular-nums' }),
+  bar: css.class({ display: 'flex', gap: 0.25, height: '6px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
+  barPart: css.class({
     height: '100%',
-    backgroundColor: 'accent',
-    '&[data-level="high"]': { backgroundColor: 'warning' },
-    '&[data-level="full"]': { backgroundColor: 'danger' },
+    '&[data-group="system"]': { backgroundColor: 'fg-subtle' },
+    '&[data-group="tools"]': { backgroundColor: 'fg-muted' },
+    '&[data-group="messages"]': { backgroundColor: 'accent' },
   }),
-  sections: css.class({ display: 'grid', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
-  section: css.class({
-    display: 'grid',
-    gridTemplateColumns: '88px minmax(0, 1fr) 72px',
-    alignItems: 'center',
-    gap: 1,
-    fontSize: 'xs',
-    fontVariantNumeric: 'tabular-nums',
-  }),
-  name: css.class({ color: 'fg' }),
-  tokens: css.class({ color: 'fg-muted', textAlign: 'right' }),
-  bar: css.class({ height: '4px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  barFill: css.class({ height: '100%', backgroundColor: 'fg-muted', '&[data-prefix="true"]': { backgroundColor: 'accent' } }),
+  legend: css.class({ display: 'grid', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
+  row: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted' }),
+  rowTokens: css.class({ marginLeft: 'auto', color: 'fg', fontVariantNumeric: 'tabular-nums' }),
+  compaction: css.class({ display: 'grid', gap: 0.5, paddingTop: 1.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
+  compactionHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, color: 'fg' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
-  modeBar: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 0.5,
-    paddingBottom: 0.5,
-    '&[data-mode="plan"]': { color: 'fg' },
-  }),
-  toggle: css.class({ gap: 0.5 }),
+  toggle: css.class({ gap: 0.5, color: 'fg-muted', '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle', color: 'accent-ink' } }),
+  // A phone's row holds attach, plan, the model, the ring and Send: Plan keeps its glyph, its word is for screen readers.
+  planWord: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
 }
 
 const ThreadContextDef = Html.component({
@@ -283,116 +290,122 @@ const ThreadContextDef = Html.component({
 
 type View = Html.H<ThreadContextMessage>
 
-const sheet = (h: View, model: ThreadContextModel, report: Report) => {
+const approx = (count: number) => `~${tokens(count)}`
+
+const popover = (h: View, model: ThreadContextModel, report: Report) => {
   const id = (base: string) => headerId(model.facts, base)
-  const level = levelOf(report.percent, report.compactAt, report.size)
+  const grouped = groups.map(group => ({
+    ...group,
+    tokens: report.sections.filter(part => group.sections.includes(part.section)).reduce((sum, part) => sum + part.tokens, 0),
+  }))
+  const left = Math.max(0, report.compactAt - report.used)
   return h.div
     .attr('id', id('context-sheet'))
-    .class(classes(styles.panel, phoneTargets))
+    .class(classes(styles.popover, phoneTargets))
     .attr('role', 'dialog')
     .attr('aria-label', 'Context window')
     .on('keydown', ({ key }) => (key === 'Escape' ? ThreadContextMessage.Closed() : undefined), { preventDefault: true })
     .children(
-      h.div.class(styles.head).children(
-        h.h2.class(styles.heading).children(`Context · ${report.mode} mode`),
-        Button(h, { props: { type: 'button' }, onPress: ThreadContextMessage.Closed() })
-          .attr('id', id('context-close'))
-          .attr('aria-label', 'Close')
-          .class(buttonClasses.iconSm)
-          .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
-      ),
       h.p
         .attr('id', id('context-window'))
-        .class(styles.summary)
-        .children(`${tokens(report.used)} of ${tokens(report.size)} tokens · ${report.percent}%`),
-      h.div.class(styles.meter).children(
-        h.div
-          .class(styles.fill)
-          .attr('data-level', level)
-          .style({ width: `${Math.min(100, report.percent)}%` }),
-      ),
+        .class(styles.head)
+        .children(
+          h.span.class(styles.share).children(h.strong.children(`${report.percent}%`), ' of context used'),
+          h.span.class(styles.window).children(`${approx(report.used)} / ${tokens(report.size)}`),
+        ),
+      h.div
+        .class(styles.bar)
+        .attr('aria-hidden', 'true')
+        .children(
+          ...grouped.map(group =>
+            h.div
+              .key(group.id)
+              .class(styles.barPart)
+              .attr('data-group', group.id)
+              .style({ width: `${report.size === 0 ? 0 : Math.min(100, (group.tokens / report.size) * 100)}%` }),
+          ),
+        ),
       h.ul
         .attr('id', id('context-sections'))
-        .class(styles.sections)
+        .class(styles.legend)
         .attr('aria-label', 'Where the tokens go')
         .children(
-          ...report.sections.map(part =>
+          ...grouped.map(group =>
             h.li
-              .key(part.section)
-              .class(styles.section)
-              .attr('data-section', part.section)
+              .key(group.id)
+              .class(styles.row)
+              .attr('data-section', group.id)
               .children(
-                h.span.class(styles.name).children(part.section),
-                h.div.class(styles.bar).children(
-                  h.div
-                    .class(styles.barFill)
-                    .attr('data-prefix', part.prefix ? 'true' : 'false')
-                    .style({ width: `${report.used === 0 ? 0 : Math.min(100, (part.tokens / report.used) * 100)}%` }),
-                ),
-                h.span.class(styles.tokens).children(tokens(part.tokens)),
+                h.span.class(swatches[group.id]).attr('aria-hidden', 'true'),
+                group.label,
+                h.span.class(styles.rowTokens).children(approx(group.tokens)),
               ),
           ),
         ),
-      h.p
-        .attr('id', id('context-cache'))
-        .class(styles.note)
+      h.div
+        .attr('id', id('context-compaction'))
+        .class(styles.compaction)
         .children(
-          report.cache === null
-            ? `Frozen prefix ${tokens(report.prefixTokens)} tokens; no calls recorded yet.`
-            : `Frozen prefix ${tokens(report.prefixTokens)} tokens · cache hit ${report.cache.hitPercent}% over ${report.cache.calls} ${report.cache.calls === 1 ? 'call' : 'calls'}.`,
+          h.p
+            .class(styles.compactionHead)
+            .children(
+              h.span.class(iconMasks.compact).attr('aria-hidden', 'true'),
+              report.compaction.wouldRun ? 'Compacts before the next call' : `Compacts in ${approx(left)}`,
+            ),
+          h.p.class(styles.note).children(compactionLine(report)),
         ),
-      h.p.attr('id', id('context-compaction')).class(styles.note).children(compactionLine(report)),
       model.error === '' ? false : h.p.class(inlineError).attr('role', 'alert').children(model.error),
     )
 }
 
-/** The window meter: in the header on a wide screen, beside Plan above the composer on a phone. */
-const meter = (h: View, model: ThreadContextModel, place: 'header' | 'bar') => {
+/** The context ring beside Send: its title says the share, a click opens the popover above it. */
+const meter = (h: View, model: ThreadContextModel) => {
   const id = (base: string) => headerId(model.facts, base)
   const report = model.report
   const level = report === null ? 'low' : levelOf(report.percent, report.compactAt, report.size)
+  const label = report === null ? 'Context window' : `${report.percent}% of context used`
   return h.button
     .ref(MeterButton)
-    .attr('id', id(place === 'header' ? 'context-meter' : 'context-meter-bar'))
-    .class(classes(meterChip, place === 'header' ? styles.wideOnly : styles.phoneOnly))
+    .attr('id', id('context-meter'))
+    .class(meterButton)
     .attr('type', 'button')
     .attr('data-level', level)
-    .attr('aria-label', 'Context window')
+    .attr('data-percent', report === null ? '' : String(report.percent))
+    .attr('aria-label', label)
     .attr('aria-expanded', model.open ? 'true' : 'false')
     .attr('aria-haspopup', 'dialog')
     .attr('aria-controls', id('context-sheet'))
-    .attr('title', report === null ? 'Context window' : `${report.used} of ${report.size} tokens`)
+    .attr('title', label)
     .on('click', ThreadContextMessage.Toggled())
     .children(
       h.span
         .class(rings[level])
         .style({ '--context-fill': `${Math.min(100, Math.max(report?.percent ?? 0, 1))}%` })
         .attr('aria-hidden', 'true'),
-      report === null ? '…' : `${report.percent}%`,
     )
 }
 
 const loadFor = (threadId: string) => (threadId === '' ? [] : [LoadContext.make({ threadId })])
 
-export const ThreadContextNoDeps = ThreadContextDef.make({
+const ThreadContextNoDeps = ThreadContextDef.make({
   init: $ => {
     const facts = threadHeaderChannels.of($.props.panel).current()
     const started = $.set({ facts, open: false, report: facts.threadId === '' ? null : contextReports.of(facts.threadId).current(), busy: false, error: '' })
-    return $.props.part === 'composer' ? started.run(...loadFor(facts.threadId)) : started
+    return $.props.part === 'meter' ? started.run(...loadFor(facts.threadId)) : started
   },
   subscriptions: $ => {
     const threadId = $.model.facts.threadId
     return [
       Subscription.make('facts', threadHeaderChannels.of($.props.panel).changes.pipe(Stream.map(facts => ThreadContextMessage.Received({ facts })))),
       threadId === '' ? false : Subscription.make('reports', threadId, reportsOf),
-      threadId === '' || $.props.part === 'header' ? false : Subscription.make('turns', threadId, finishedTurns),
+      threadId === '' || $.props.part === 'plan' ? false : Subscription.make('turns', threadId, finishedTurns),
     ]
   },
   update: {
     Received: ($, { facts }) => {
       if (facts.threadId === $.model.facts.threadId) return $.evolve({ facts })
       const next = $.set({ facts, open: false, report: facts.threadId === '' ? null : contextReports.of(facts.threadId).current(), busy: false, error: '' })
-      return $.props.part === 'composer' ? next.run(...loadFor(facts.threadId)) : next
+      return $.props.part === 'meter' ? next.run(...loadFor(facts.threadId)) : next
     },
     Refresh: $ => $.run(...loadFor($.model.facts.threadId)),
     // Loads cross (thread opened, turn finished, sheet opened): an older prompt never replaces a newer one.
@@ -420,16 +433,23 @@ export const ThreadContextNoDeps = ThreadContextDef.make({
   view: (h, model) => {
     if (model.facts.threadId === '') return h.span
     const report = model.report
-    if (h.props.part === 'header')
-      return h.span.class(styles.headerPart).children(meter(h, model, 'header'), model.open && report !== null ? sheet(h, model, report) : false)
+    if (h.props.part === 'meter')
+      return h.span
+        .class(styles.anchor)
+        .on('keydown', ({ key }) => (key === 'Escape' && model.open ? ThreadContextMessage.Closed() : undefined), { preventDefault: true })
+        .children(
+          meter(h, model),
+          // A click anywhere else closes it, as DSH's popover does; the layer is transparent and holds no focus.
+          model.open ? h.div.class(styles.dismiss).attr('aria-hidden', 'true').on('click', ThreadContextMessage.Closed()) : false,
+          model.open && report !== null ? popover(h, model, report) : false,
+        )
     const id = (base: string) => headerId(model.facts, base)
     const planning = report?.mode === 'plan'
-    return h.div
+    return h.span
       .attr('id', id('mode-bar'))
-      .class(classes(styles.modeBar, phoneTargets))
+      .class(styles.part)
       .attr('data-mode', planning ? 'plan' : 'build')
       .children(
-        meter(h, model, 'bar'),
         Button(h, {
           props: { type: 'button', disabled: model.busy || report === null },
           onPress: ThreadContextMessage.SwitchedMode({ mode: planning ? 'build' : 'plan' }),
@@ -437,17 +457,15 @@ export const ThreadContextNoDeps = ThreadContextDef.make({
           .attr('id', id('plan-toggle'))
           .attr('aria-pressed', planning ? 'true' : 'false')
           .attr('title', planning ? 'Leave plan mode' : 'Plan mode: read-only')
-          .class(classes(buttonClasses.ghostSm, styles.toggle))
-          .children(h.span.class(iconMasks.plan).attr('aria-hidden', 'true'), 'Plan'),
+          .class(classes(buttonClasses.ghostSm, styles.toggle, phoneTargets))
+          .children(h.span.class(iconMasks.plan).attr('aria-hidden', 'true'), h.span.class(styles.planWord).children('Plan')),
         planning
           ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.ApprovedPlan() })
               .attr('id', id('plan-approve'))
-              .class(buttonClasses.primarySm)
+              .class(classes(buttonClasses.primarySm, phoneTargets))
               .children('Approve plan')
           : false,
         model.error === '' || model.open ? false : h.span.attr('id', id('mode-error')).class(inlineError).attr('role', 'alert').children(model.error),
-        // One sheet per part, fixed under the header's right edge, so it opens the same from either meter.
-        model.open && report !== null ? sheet(h, model, report) : false,
       )
   },
 })

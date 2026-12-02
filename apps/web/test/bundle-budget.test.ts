@@ -20,9 +20,7 @@ const lazyComponents = [
   'composer-component',
   'review-card-component',
   'run-control-component',
-  'wake-menu-component',
   'goal-chip-component',
-  'thread-branches-component',
   'thread-context-component',
   'thread-holds-component',
 ]
@@ -77,12 +75,11 @@ describe('web bundle budget', () => {
           [],
           'a Foldkit module is in the build',
         )
-        // The thread header draws the wake button before any wake exists, so its contract (`wake.me`, `triggers.list`,
-        // `triggers.disable`) loads with the menu's first call: eager, it was 1 707 B gz of the entry (65 235 → 63 528).
+        // The triggers contract (`wake.me`, `triggers.list`) is Settings › Triggers' own: eager, it was 1 707 B gz of the entry.
         assert.deepStrictEqual(
           initialModules.filter(id => id.endsWith('/plugins/triggers/src/contracts.ts')),
           [],
-          'the wake contract loads with the first call, not with the page',
+          'the triggers contract loads with its view, not with the page',
         )
         // An island's component is a chunk of its own, never part of the page: the registry carries its metadata only
         // (`id`, `label`, `icon`, `place`, `params`) and each `load` is a dynamic `import()`. A component imported

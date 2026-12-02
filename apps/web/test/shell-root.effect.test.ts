@@ -42,12 +42,11 @@ describe('the shell as an Effect UI root', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('opens the palette from its control, with the palette body inside', () =>
+  it.effect('opens the palette from `/` on an empty draft, with the palette body inside', () =>
     Effect.gen(function* () {
       const page = yield* booted
-      const commands = yield* appeared(page.element, '#open-palette')
-      assert.instanceOf(commands, HTMLElement)
-      commands.click()
+      const draft = yield* appeared(page.element, '#message-draft')
+      draft.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }))
       yield* appeared(page.element, '#palette[role="dialog"] #palette-island #palette-input')
       assert.isTrue(page.model().palette.open)
     }).pipe(Effect.scoped),

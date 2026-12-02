@@ -42,15 +42,12 @@ const Host = Html.component({ name: 'ThreadPanelHost', model: ThreadPanelModel, 
           .attr('id', 'show-other')
           .on('click', HostMessage.Showed({ threadId: 't2', title: 'Other' }))
           .children('Other'),
-      chip: () => h.span.attr('id', 'model-chip').children('scripted'),
+      model: () => h.span.attr('id', 'model-chip').children('scripted'),
       budget: () => null,
       headerSlot: () => null,
-      commands: () => h.span.attr('id', 'commands-chip'),
       onboarding: () => null,
       landing: () => null,
-      shareDraft: false,
       showStarters: false,
-      accessories: () => null,
       // The panel's three regions (`thread-regions.ts`), drawn as the shell draws them: each core item in its own wrapper.
       region: (name, core) =>
         h.div.attr('data-ui-region', name).children(Object.entries(core).map(([id, draw]) => h.div.key(id).attr('data-ui-item', id).children(draw()))),
@@ -60,7 +57,7 @@ const Host = Html.component({ name: 'ThreadPanelHost', model: ThreadPanelModel, 
 })
 
 describe('the thread panel part drawn by an Effect UI host', () => {
-  it.effect('draws the header ids, mounts the timeline and composer, and resets the header facts for another thread', () =>
+  it.effect('draws the header ids, mounts the timeline and the composer card, and resets the header facts for another thread', () =>
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({ scene: 'thread-panel-part', fixtures: [] })
       const kernel = Layer.succeed(KernelClient, KernelClient.of(scene.client))
@@ -71,13 +68,15 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       assert.strictEqual((yield* appeared(element, '#thread-title')).textContent, 'Fix login')
       assert.strictEqual((yield* appeared(element, '#run-state')).getAttribute('data-state'), '')
       assert.strictEqual((yield* appeared(element, '#run-state')).getAttribute('aria-live'), 'polite')
-      yield* appeared(element, '#wake-button')
       yield* appeared(element, '[data-thread-panel="t1"][data-thread-empty="false"]')
       yield* appeared(element, '[data-timeline-island] #messages[role="log"]')
-      yield* appeared(element, '[data-composer-island] [data-part="composer"]')
-      for (const host of ['[data-goal-chip-island]', '[data-branches-island]', '[data-context-island="header"]', '[data-context-island="composer"]']) {
-        yield* appeared(element, host)
+      yield* appeared(element, '[data-part="composer-card"] [data-composer-island] [data-part="composer"]')
+      // DSH's control row inside the card: attach and plan at the start; the model, the context ring and Send at the end.
+      for (const control of ['#attach', '[data-context-island="plan"]', '#model-chip', '[data-context-island="meter"]', '#send']) {
+        yield* appeared(element, `[data-part="composer-bar"] ${control}`)
       }
+      yield* appeared(element, '[data-goal-chip-island]')
+      for (const gone of ['#wake-button', '[data-branches-island]', '#open-palette']) assert.isNull(element.querySelector(gone), `${gone} left the header`)
       assert.strictEqual(threadHeaderChannels.of(panel).current().threadId, 't1')
 
       const other = element.querySelector('#show-other')

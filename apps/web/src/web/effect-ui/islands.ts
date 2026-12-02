@@ -248,7 +248,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     plugin: 'triggers',
     label: 'Triggers',
     icon: iconMasks.clock,
-    // Every trigger this installation has, not one thread's: the wake menu in the header is the thread-scoped one.
+    // Every trigger this installation has, not one thread's.
     place: 'settings',
     load: islandLoader('triggers'),
   },

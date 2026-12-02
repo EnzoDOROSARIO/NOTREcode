@@ -99,11 +99,12 @@ describe('thread view messages', () => {
     assert.deepStrictEqual(ThreadViewPart.update(applied, event('queued')).model.steers, applied.steers)
   })
 
-  it('the next run uses the model the picker set for the thread', () => {
+  it('the next run uses the model and the effort the picker set for the thread', () => {
     const model = {
       ...threadViewInitial('t1', 'Fix login'),
       draft: 'Say hi',
       agent: { id: 'reviewer', model: 'scripted/alt' },
+      effort: 'high',
     }
     const next = send(model, { _tag: 'Submitted' })
     assert.strictEqual(next.commands[0]?.name, 'SendMessage')
@@ -112,6 +113,7 @@ describe('thread view messages', () => {
       text: 'Say hi',
       agentId: 'reviewer',
       model: 'scripted/alt',
+      effort: 'high',
       files: [],
       correlationId: '',
     })

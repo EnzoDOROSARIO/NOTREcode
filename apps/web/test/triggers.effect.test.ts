@@ -9,8 +9,7 @@ import { LoadHistory, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps 
 
 /**
  * Settings › Triggers: the one place every trigger is listed, thread-scoped or not, with the history of each and a
- * confirmed switch. The web wake menu (`views/wake-menu-component.ts`) lists only one thread's wakes, so this section is the
- * only view of the installation's automation. Two rows and one switch keeps the case small: the second trigger must
+ * confirmed switch. This section is the only view of the installation's automation. Two rows and one switch keeps the case small: the second trigger must
  * stay exactly as it was.
  */
 
@@ -164,7 +163,7 @@ describe('Settings › Triggers on Effect UI', () => {
       empty
         .resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] }))
         .expect(Locator.attr('id', 'triggers-empty'))
-        .toHaveText('No trigger yet. The thread header’s “Wake me when…” menu, `mao wake <thread> on timer 30m` or a project trigger file creates one.')
+        .toHaveText('No trigger yet. `mao wake <thread> on timer 30m` or a project trigger file creates one.')
 
       // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
       const failed = yield* HtmlScene.make(TriggersNoDeps, {})

@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
 import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { type RunState, runsList, runsWatch } from '@maocode/runs/contracts'
@@ -12,7 +12,8 @@ import {
   threadsCreate,
 } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { Effect, Layer, Schema, Stream } from 'effect'
+import { Effect, Layer, Option, Schema, Stream, type Types } from 'effect'
+import { classes, inlineError } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { describeError } from '../../errors.ts'
 import { Format } from '../../format.ts'
@@ -23,6 +24,7 @@ import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, 
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
 import type { ComposerEvents } from '../../views/composer-component.ts'
 import { composerChannels } from '../../views/composer-facts.ts'
+import { Starters } from '../../views/starters-mount.ts'
 import { RecentThread, remember } from '../../views/recent-threads.ts'
 import type { TimelineEvents } from '../../views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts.ts'
@@ -40,6 +42,9 @@ const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-c
 
 /** File reading and thumbnails load with their own chunk on first use. */
 const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
+
+/** A picked effort the agent loop accepts; anything else (the provider's default, `''`) sends none. */
+const decodeEffort = Schema.decodeUnknownOption(Schema.Literals(['low', 'medium', 'high']))
 
 const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
 
@@ -91,6 +96,8 @@ export const ThreadViewModel = Schema.Struct({
   /** The participant this page is signed in as, and the agent choice for this thread: set by the picker. */
   me: Schema.String,
   agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
+  /** The reasoning effort picked for this thread's turns (`low`, `medium`, `high`); `''` sends none and the provider decides. */
+  effort: Schema.String,
   /** The installation's default agent, which a thread with no picker choice runs with. */
   defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),
   /** Delivery of the steering messages sent from this page, by message id. */
@@ -168,19 +175,15 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String) },
   RemovedFile: { index: Schema.Number },
   LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
-  /** "Share as draft" on a message: a shared draft starts from its text, linked to the thread and the message. */
-  SharedAsDraft: { messageId: Schema.String, text: Schema.String },
-  DraftShared: { draftId: Schema.String, title: Schema.String },
   /** `/` on an empty draft: the command list, the same one the Commands chip and ⌘K open. */
   SlashAsked: {},
 })
 export type ThreadViewMessage = typeof ThreadViewMessage.Type
 
-/** What the thread view tells the thread panel: a new turn started, a thread was created, a draft or the palette asked for. */
+/** What the thread view tells the thread panel: a new turn started, a thread was created, or the palette asked for. */
 export type ThreadViewOut =
   | { readonly _tag: 'StartedRun'; readonly runId: string }
   | { readonly _tag: 'ThreadCreated'; readonly threadId: string }
-  | { readonly _tag: 'OpenDraft'; readonly draftId: string; readonly title: string }
   | { readonly _tag: 'PaletteAsked' }
 
 const idleStep: LiveStep = { runId: '', step: 0, text: '', calls: [] }
@@ -293,6 +296,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     text: Schema.String,
     agentId: Schema.String,
     model: Schema.String,
+    effort: Schema.String,
     files: Schema.Array(Pending),
     correlationId: Schema.String,
   },
@@ -301,19 +305,16 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ threadId, text, agentId, model, files, correlationId }) =>
+      return ({ threadId, text, agentId, model, effort, files, correlationId }) =>
         Effect.gen(function* () {
           const attachments = files.map(file => ({ base64: file.dataUrl, name: file.name }))
           const message: typeof messagesSend.input.Type = { thread: threadId, parts: text === '' ? [] : [{ _tag: 'Text', text }] }
           yield* client.invoke(messagesSend, attachments.length === 0 ? message : { ...message, attachments }, correlated(correlationId))
-          const input =
-            agentId === ''
-              ? model === ''
-                ? { threadId }
-                : { threadId, model }
-              : model === ''
-                ? { threadId, agent: agentId }
-                : { threadId, agent: agentId, model }
+          const input: Types.Mutable<typeof agentRun.input.Type> = { threadId }
+          if (agentId !== '') input.agent = agentId
+          if (model !== '') input.model = model
+          const reasoningEffort = decodeEffort(effort)
+          if (Option.isSome(reasoningEffort)) input.reasoningEffort = reasoningEffort.value
           const run = yield* client.invoke(agentRun, input, correlated(correlationId))
           return ThreadViewMessage.StartedRun({ runId: run.runId })
         }).pipe(Effect.catch(failed))
@@ -353,31 +354,6 @@ class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', { 
   )
 }
 
-/**
- * Starts a shared draft from a message (plugins/drafts): its text, with the thread and the message as references. The
- * drafts contract loads with the first share, not with the page.
- */
-class ShareDraft extends Command.Service<ShareDraft>()('ShareDraft', {
-  args: { threadId: Schema.String, messageId: Schema.String, text: Schema.String },
-  success: ThreadViewMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return args =>
-        loadChunk(() => import('@maocode/drafts/contracts')).pipe(
-          Effect.flatMap(({ draftsCreate, maxDraftCharacters }) => {
-            const text = { text: args.text.slice(0, maxDraftCharacters) }
-            const linked = args.threadId === '' ? text : { ...text, thread: args.threadId }
-            return client.invoke(draftsCreate, args.messageId === '' ? linked : { ...linked, message: args.messageId })
-          }),
-          Effect.map(created => ThreadViewMessage.DraftShared({ draftId: created.draft.id, title: created.draft.title })),
-          Effect.catch(failed),
-        )
-    }),
-  )
-}
-
 /** What the thread view's Commands need: the page's connection. */
 const layer = Layer.mergeAll(
   LoadContext.layer,
@@ -388,10 +364,9 @@ const layer = Layer.mergeAll(
   SendMessage.layer,
   SteerTurn.layer,
   InterruptTurn.layer,
-  ShareDraft.layer,
 )
 
-type ThreadViewServices = LoadContext | ResolveNames | LoadEarlier | LoadThumb | CreateThread | SendMessage | SteerTurn | InterruptTurn | ShareDraft
+type ThreadViewServices = LoadContext | ResolveNames | LoadEarlier | LoadThumb | CreateThread | SendMessage | SteerTurn | InterruptTurn
 
 export interface ThreadViewStep {
   readonly model: ThreadViewModel
@@ -506,7 +481,17 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
     }
   return {
     model: { ...model, draft: '', busy: true, error: '', pending: [] },
-    commands: [SendMessage.make({ threadId: model.threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending, correlationId })],
+    commands: [
+      SendMessage.make({
+        threadId: model.threadId,
+        text,
+        agentId: model.agent.id,
+        model: model.agent.model,
+        effort: model.effort,
+        files: model.pending,
+        correlationId,
+      }),
+    ],
   }
 }
 
@@ -565,6 +550,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             text: message.text,
             agentId: model.agent.id,
             model: model.agent.model,
+            effort: model.effort,
             files: model.pending,
             correlationId: message.correlationId,
           }),
@@ -585,10 +571,6 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       })
     case 'RemovedFile':
       return only({ ...model, pending: model.pending.filter((_, at) => at !== message.index) })
-    case 'SharedAsDraft':
-      return { model: { ...model, error: '' }, commands: [ShareDraft.make({ threadId: model.threadId, messageId: message.messageId, text: message.text })] }
-    case 'DraftShared':
-      return { model, commands: [], out: { _tag: 'OpenDraft', draftId: message.draftId, title: message.title } }
     case 'LoadedThumb':
       return only({ ...model, thumbs: { ...model.thumbs, [message.uri]: message.dataUrl } })
     case 'StartedRun':
@@ -767,6 +749,7 @@ const emptyModel: ThreadViewModel = {
   error: '',
   me: '',
   agent: { id: '', model: '' },
+  effort: '',
   defaultAgent: { id: '', model: '' },
   steers: {},
   names: {},
@@ -788,7 +771,7 @@ export const openThread = (
   current: ThreadViewModel,
   threadId: string,
   title: string,
-  choice: { readonly id: string; readonly model: string } | undefined,
+  choice: { readonly id: string; readonly model: string; readonly effort?: string } | undefined,
 ): ThreadViewModel => {
   const recent = remember({ recent: current.recent, left: { threadId: current.threadId, messages: current.messages, thumbs: current.thumbs } })
   const shown = recent.find(entry => entry.threadId === threadId)
@@ -800,7 +783,8 @@ export const openThread = (
     opened: current.opened + 1,
     me: current.me,
     defaultAgent: current.defaultAgent,
-    agent: choice ?? current.defaultAgent,
+    agent: choice === undefined ? current.defaultAgent : { id: choice.id, model: choice.model },
+    effort: choice?.effort ?? '',
     threadId,
     title,
   }
@@ -823,7 +807,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
 }
 
 /** What the timeline draws for one Model: its rows, windowed. */
-const timelineFactsOf = (model: ThreadViewModel, shareDraft: boolean): TimelineFacts => {
+const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
   const visible = windowItems({ items: rowsOf(model), shown: model.shown })
   return {
     scope: scopedId('').replace(/^--/u, ''),
@@ -832,7 +816,6 @@ const timelineFactsOf = (model: ThreadViewModel, shareDraft: boolean): TimelineF
     earlier: visible.earlier > 0 || model.earlier !== null,
     expanded: model.expanded,
     thumbs: model.thumbs,
-    shareDraft,
   }
 }
 
@@ -843,7 +826,12 @@ const timelineFactsOf = (model: ThreadViewModel, shareDraft: boolean): TimelineF
  */
 export const Recording = {
   /** The opening slice of a recording: a fresh view, marked so its streams are read directly (`kept-streams.ts`). */
-  open: (current: ThreadViewModel, threadId: string, title: string, choice: { readonly id: string; readonly model: string } | undefined): ThreadViewModel => ({
+  open: (
+    current: ThreadViewModel,
+    threadId: string,
+    title: string,
+    choice: { readonly id: string; readonly model: string; readonly effort?: string } | undefined,
+  ): ThreadViewModel => ({
     ...openThread(current, threadId, title, choice),
     replay: true,
   }),
@@ -853,7 +841,7 @@ export const Recording = {
     { operation: runsList.id, stream: model.threadId === '' ? Stream.empty : readLastRun(model.threadId) },
   ],
   /** What the timeline draws at one waypoint: the replay page shows one per recorded input. */
-  timeline: (model: ThreadViewModel): TimelineFacts => timelineFactsOf(model, false),
+  timeline: (model: ThreadViewModel): TimelineFacts => timelineFactsOf(model),
 }
 
 /** The call the run waits on, for the approval card: its tool and a one-line summary of its arguments. */
@@ -869,8 +857,6 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.ToggledTool({ callId: event.callId })
     case 'ShowedEarlier':
       return ThreadViewMessage.ShowedEarlier()
-    case 'SharedAsDraft':
-      return ThreadViewMessage.SharedAsDraft({ messageId: event.messageId, text: event.text })
   }
 }
 
@@ -884,51 +870,62 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.Submitted({})
     case 'SubmittedNow':
       return ThreadViewMessage.SubmittedNow()
-    case 'PickFiles':
-      return ThreadViewMessage.PickFiles()
-    case 'GotFiles':
-      return ThreadViewMessage.GotFiles({ files: event.files })
     case 'RemovedFile':
       return ThreadViewMessage.RemovedFile({ index: event.index })
-    case 'Interrupt':
-      return ThreadViewMessage.Interrupt()
-    case 'ReceivedStarters':
-      return ThreadViewMessage.ReceivedStarters({ tasks: event.tasks })
-    case 'SelectedStarter':
-      return ThreadViewMessage.SelectedStarter({ id: event.id })
   }
 }
 
-const composerHost = css.class({ display: 'flex', alignItems: 'flex-end', gap: 1, minWidth: 0, '& > [data-composer-island]': { flex: 1, minWidth: 0 } })
+const noticeStyles = {
+  starters: css.class({ marginBottom: 1 }),
+  error: css.class({ marginBottom: 1 }),
+}
 
-interface ThreadViewInputs<M, RS = never> {
-  /** The shell draws the timeline in its scroll column and the composer under it, from one Model. */
-  readonly part: 'timeline' | 'composer'
-  /** Plugin controls beside the composer (`thread.composer.accessories`). */
-  readonly accessories?: () => View.Content<M, RS> | null
+interface ThreadViewInputs<M> {
+  /** The shell draws the timeline in its scroll column; above the composer card its notices, then the card's field. */
+  readonly part: 'timeline' | 'notices' | 'composer'
   /** The layout's panel id: the composer's and the timeline's facts channels (`composer-facts.ts`, `timeline-facts.ts`). */
   readonly panel: string
-  /** The drafts plugin is on: each posted message offers "Share as draft". */
-  readonly shareDraft?: boolean
   /** The shell drew no first-run card: an empty thread may offer its starter tasks (one prompt at a time). */
   readonly showStarters?: boolean
   readonly wrap: (message: ThreadViewMessage) => M
 }
 
 /** The timeline: this draw's rows, windowed, published on the tab's channel the component reads. */
-const timelineView = <M, RS>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M, RS>) => {
-  timelineChannels.of(inputs.panel).publish(timelineFactsOf(model, inputs.shareDraft === true))
+const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
+  timelineChannels.of(inputs.panel).publish(timelineFactsOf(model))
   return h.div
     .key(`timeline:${inputs.panel}`)
     .attr('data-timeline-island', '')
     .children(Timeline(h, { key: `timeline:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromTimeline(event)) }))
 }
 
-/**
- * The composer. The thread view's facts are published here, where this draw knows them; plugin accessories
- * (`thread.composer.accessories`) sit beside the composer rather than inside its form.
- */
-const composerView = <M, RS>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M, RS>) => {
+/** Above the card: the empty thread's starter tasks (VISION §2.14) and the last send's error. */
+const noticesView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
+  const starters = inputs.showStarters === true && model.threadId === '' && model.messages.length === 0
+  const errorId = scopedId('thread-error')
+  return h.div.children(
+    ...(starters
+      ? [
+          h.div
+            .key(`starters:${inputs.panel}`)
+            .class(noticeStyles.starters)
+            .onMount(
+              Starters({}).pipe(
+                Mount.map(out =>
+                  inputs.wrap(
+                    out._tag === 'Received' ? ThreadViewMessage.ReceivedStarters({ tasks: out.tasks }) : ThreadViewMessage.SelectedStarter({ id: out.id }),
+                  ),
+                ),
+              ),
+            ),
+        ]
+      : []),
+    ...(model.error === '' ? [] : [h.p.attr('id', errorId).class(classes(inlineError, noticeStyles.error)).attr('role', 'alert').children(model.error)]),
+  )
+}
+
+/** The card's field: the thread view's facts are published here, where this draw knows them. */
+const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
   composerChannels.of(inputs.panel).publish({
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
@@ -936,20 +933,15 @@ const composerView = <M, RS>(h: Html.H<M>, model: ThreadViewModel, inputs: Threa
     busy: model.busy,
     runId: model.runId,
     pending: model.pending,
-    error: model.error,
-    starters: inputs.showStarters === true && model.threadId === '' && model.messages.length === 0,
   })
-  return h.div.class(composerHost).children(
-    inputs.accessories?.() ?? null,
-    h.div
-      .key(`composer:${inputs.panel}`)
-      .attr('data-composer-island', '')
-      .children(Composer(h, { key: `composer:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromComposer(event)) })),
-  )
+  return h.div
+    .key(`composer:${inputs.panel}`)
+    .attr('data-composer-island', '')
+    .children(Composer(h, { key: `composer:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromComposer(event)) }))
 }
 
-const view = <M, RS = never>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M, RS>) =>
-  inputs.part === 'timeline' ? timelineView(h, model, inputs) : composerView(h, model, inputs)
+const view = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) =>
+  inputs.part === 'timeline' ? timelineView(h, model, inputs) : inputs.part === 'notices' ? noticesView(h, model, inputs) : composerView(h, model, inputs)
 
 /** The thread view part: what the thread panel part calls for its thread. */
 export class ThreadViewPart {

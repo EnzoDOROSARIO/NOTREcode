@@ -23,30 +23,20 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
 /** The regions, in the panel's own words: each region's built-in items, in the order they are drawn. */
 const regions = {
-  'thread.header': [
-    'core:lead',
-    'core:title',
-    'core:model',
-    'core:context',
-    'core:budget',
-    'core:goal',
-    'core:actions',
-    'core:branches',
-    'core:wake',
-    'core:commands',
-    'core:run-state',
-  ],
+  'thread.header': ['core:lead', 'core:title', 'core:budget', 'core:goal', 'core:actions', 'core:run-state'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
-  'thread.composer': ['core:plan', 'core:composer'],
+  'thread.composer': ['core:notices', 'core:composer'],
+  'thread.composer.start': ['core:attach', 'core:plan'],
+  'thread.composer.end': ['core:model', 'core:context', 'core:send'],
 } as const
 
 /** One of the panel's regions, as this file names them. */
 type Region = keyof typeof regions
 
-const names: ReadonlyArray<Region> = ['thread.header', 'thread.body', 'thread.composer']
+const names: ReadonlyArray<Region> = ['thread.header', 'thread.body', 'thread.composer', 'thread.composer.start', 'thread.composer.end']
 
-/** The panel's two regions no fixture touches: their items stay the panel's own, in every tab. */
-const untouched: ReadonlyArray<Region> = ['thread.body', 'thread.composer']
+/** The panel's regions no fixture touches: their items stay the panel's own, in every tab. */
+const untouched: ReadonlyArray<Region> = ['thread.body', 'thread.composer', 'thread.composer.start', 'thread.composer.end']
 
 /** The panel a thread tab draws: `''` is the new-thread page. */
 const panelOf = (root: Element, threadId: string): Element | null => root.querySelector(`[data-thread-panel="${threadId}"]`)
@@ -112,19 +102,19 @@ describe('the thread panel’s regions as slots', () => {
 
       // The panel's own elements are its items', drawn where they were and still doing what they did.
       assert.strictEqual(inside(page.element, '', 'thread.header', 'core:title', '#thread-title')?.textContent, '')
-      assert.isNotNull(inside(page.element, '', 'thread.header', 'core:model', '#model-chip'))
-      assert.isNotNull(inside(page.element, '', 'thread.header', 'core:context', '[data-context-island="header"]'))
       assert.isNotNull(inside(page.element, '', 'thread.header', 'core:goal', '[data-goal-chip-island]'))
-      assert.isNotNull(inside(page.element, '', 'thread.header', 'core:branches', '[data-branches-island]'))
-      assert.isNotNull(inside(page.element, '', 'thread.header', 'core:wake', '[data-wake-menu-island]'))
-      assert.isNotNull(inside(page.element, '', 'thread.header', 'core:commands', '#open-palette'))
       assert.isNotNull(inside(page.element, '', 'thread.header', 'core:run-state', '#run-state'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:onboarding', '#onboarding-island'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:timeline', '[data-timeline-island]'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:run-control', '[data-run-control-island]'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:review', '[data-review-card-island]'))
-      assert.isNotNull(inside(page.element, '', 'thread.composer', 'core:plan', '[data-context-island="composer"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer', 'core:composer', '[data-composer-island]'))
+      // The card's control row: two regions inside the card, DSH's start and end groups.
+      assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:attach', '#attach'))
+      assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:plan', '[data-context-island="plan"]'))
+      assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:model', '#model-chip'))
+      assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:context', '[data-context-island="meter"]'))
+      assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:send', '#send'))
 
       // A phone's header draws its lead control through the same region, and keeps its 44 px targets.
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
@@ -151,7 +141,7 @@ describe('the thread panel’s regions as slots', () => {
         for (const name of untouched) assert.deepStrictEqual(itemsOf(page.element, threadId, name), regions[name])
       }
 
-      yield* appeared(page.element, '[data-thread-panel="t2"] [data-ui-item="core:wake"] button')
+      yield* appeared(page.element, '[data-thread-panel="t2"] [data-ui-item="core:send"] button')
 
       // A press in one panel is that panel's instance only: the key names the panel and the thread.
       const first = panelOf(page.element, '')?.querySelector('[data-ui-item="demo"] [data-demo]')
@@ -167,17 +157,17 @@ describe('the thread panel’s regions as slots', () => {
       const registry = shellRegistry()
       const unregister = registry.registerSlotItem({
         slot: 'thread.header',
-        id: 'no-branches',
-        replace: 'core:branches',
+        id: 'no-goal',
+        replace: 'core:goal',
         body: () => Promise.resolve(demoBody()),
       })
       const page = yield* bootShell({ registry })
       yield* appeared(page.element, '#thread-title')
       page.root.send(secondThread('t2'))
-      yield* appeared(page.element, '[data-thread-panel="t2"] [data-ui-region="thread.header"] [data-ui-item="no-branches"] [data-demo]')
+      yield* appeared(page.element, '[data-thread-panel="t2"] [data-ui-region="thread.header"] [data-ui-item="no-goal"] [data-demo]')
       for (const threadId of ['', 't2']) {
-        assert.notInclude(itemsOf(page.element, threadId, 'thread.header'), 'core:branches')
-        assert.isNull(inside(page.element, threadId, 'thread.header', 'core:branches', '[data-branches-island]'), 'the branches island is not drawn')
+        assert.notInclude(itemsOf(page.element, threadId, 'thread.header'), 'core:goal')
+        assert.isNull(inside(page.element, threadId, 'thread.header', 'core:goal', '[data-goal-chip-island]'), 'the goal chip is not drawn')
         const header = regionOf(page.element, threadId, 'thread.header')
         assert.isNotNull(header)
         for (const item of header?.children ?? []) assert.isTrue(item.hasAttribute('data-ui-item'), 'every child of the header is an item')
@@ -185,7 +175,7 @@ describe('the thread panel’s regions as slots', () => {
 
       // Unregistering puts the panel's own item back, in both tabs.
       unregister()
-      yield* until(page.element, () => page.element.querySelectorAll('[data-ui-item="core:branches"] [data-branches-island]').length === 2)
+      yield* until(page.element, () => page.element.querySelectorAll('[data-ui-item="core:goal"] [data-goal-chip-island]').length === 2)
       assert.deepStrictEqual(itemsOf(page.element, '', 'thread.header'), regions['thread.header'])
     }).pipe(Effect.scoped),
   )

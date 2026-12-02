@@ -48,6 +48,7 @@ const specs = {
   // The focused thread's holds part: the frame lists its `holds` row while it is open.
   'thread.holds': { affects: [`items.${WebItems.holds}`], when: focused },
   'picker.open': { affects: [Overlays], when: focused },
+  'picker.effort': { affects: [`items.${WebItems.effort}`], when: focused },
   'settings.open': { affects: [Overlays] },
   'settings.tab': { affects: [Overlays, Tabs] },
   'settings.profiles': { affects: [Overlays] },
@@ -77,7 +78,6 @@ const specs = {
   'budget.resume': { affects: [`items.${WebItems.runs}`] },
   // One held run, and the confirm the island's own Resume or Retry button puts before it: the button is this command's binding.
   'budget.resumerun': { affects: [`items.${WebItems.runs}`] },
-  'wake.open': { affects: [Overlays], when: focused },
   'run.interrupt': { affects: [`items.${WebItems.runs}`], when: listed(WebItems.runs) },
   'theme.choose': { affects: ['theme'] },
   'zen.toggle': { affects: ['layout.zen'] },

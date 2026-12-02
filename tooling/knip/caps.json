@@ -2,7 +2,7 @@
   ". catalog": 2,
   ". exports": 1,
   "apps/tui types": 3,
-  "apps/web exports": 6,
+  "apps/web exports": 5,
   "apps/web types": 1,
   "deploy dependencies": 3,
   "deploy exports": 8,
@@ -25,5 +25,5 @@
   "plugins/models types": 12,
   "plugins/observability exports": 1,
   "plugins/observability types": 3,
-  "plugins/project-checks exports": 4
+  "plugins/project-checks exports": 3
 }

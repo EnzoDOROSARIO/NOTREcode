@@ -42,8 +42,6 @@ import { ThreadPanelMessage, ThreadPanelModel } from './thread/thread-panel-part
  * run, review, picker and palette state from it. Every stateful child is a part whose Model sits under its field.
  */
 
-export const DraftPanelRequest = Schema.Struct({ draftId: Schema.String, title: Schema.String })
-
 const ThreadTitle = Schema.Struct({ threadId: Schema.String, title: Schema.String })
 
 export const ShellModel = Schema.Struct({
@@ -59,7 +57,7 @@ export const ShellModel = Schema.Struct({
   sidebarOpen: Schema.Boolean,
   settingsTab: Schema.String,
   /** The agent and model each thread runs with, chosen in the picker; absent means the installation default. */
-  agentChoices: Schema.Record(Schema.String, Schema.Struct({ id: Schema.String, model: Schema.String })),
+  agentChoices: Schema.Record(Schema.String, Schema.Struct({ id: Schema.String, model: Schema.String, effort: Schema.optionalKey(Schema.String) })),
   palette: PaletteState,
   /** The id of the control the palette was opened from: Cancel and Escape give it the focus back while it is mounted. */
   paletteFocus: Schema.String,
@@ -70,8 +68,6 @@ export const ShellModel = Schema.Struct({
   picker: PickerState,
   /** The thread the panels should show, asked for by the update; a subscription hands it to the layout once. */
   threadPanelRequest: Schema.NullOr(ThreadPanelRequest),
-  /** A shared draft to open in its panel; a subscription hands it to the layout once. */
-  draftPanelRequest: Schema.NullOr(DraftPanelRequest),
   /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
   threadSync: Schema.Record(Schema.String, Schema.String),
   /** The thread tab the shell's chrome (picker, palette, page title) acts on: the focused one, else the last focused. */
@@ -152,6 +148,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PickerTyped: { value: Schema.String },
   PickerMoved: { key: Schema.String },
   PickerRan: { key: Schema.String },
+  /** The effort row: `''` follows the provider's default, else `low`, `medium` or `high`. */
+  PickerEffort: { effort: Schema.String },
   PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo) },
   PickerFailed: { message: Schema.String },
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */
@@ -174,7 +172,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** A link the page was asked to open: an internal one is a URL the page follows. */
   RequestedUrl: { external: Schema.Boolean, search: Schema.String },
   RequestedThreadPanel: { request: ThreadPanelRequest },
-  RequestedDraftPanel: { request: DraftPanelRequest },
   SyncedThreadPanels: {},
   ReceivedThreadTitles: { threads: Schema.Array(ThreadTitle) },
   LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },

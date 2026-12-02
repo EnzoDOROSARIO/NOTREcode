@@ -10,8 +10,8 @@ import { Picker, type PickerRow } from './picker.ts'
 import { PickerFacts, pickerChannel } from './picker-facts.ts'
 
 /**
- * The agent and model picker as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.5), anchored under the
- * header chip. The shell keeps the picker's state, because the chip, the page's `picker.*` commands and the ui-control
+ * The agent, model and effort picker as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.5), opening above
+ * the composer card from its model chip (DSH's model seat beside Send). The shell keeps the picker's state, because the chip, the page's `picker.*` commands and the ui-control
  * snapshot read it, and publishes it on the page's picker channel (`picker-facts.ts`); the panel draws it, focuses its
  * search as it mounts, and reports the query, the keys and the pick.
  */
@@ -21,6 +21,7 @@ export const PickerMessage = UiSchema.TaggedEnum({
   Typed: { value: Schema.String },
   PressedKey: { key: Schema.String },
   Picked: { key: Schema.String },
+  PickedEffort: { effort: Schema.String },
   Dismissed: {},
   Focused: {},
 })
@@ -30,6 +31,7 @@ export const PickerEvents = UiSchema.TaggedEnum({
   Typed: { value: Schema.String },
   Moved: { key: Schema.String },
   Ran: { key: Schema.String },
+  Effort: { effort: Schema.String },
   Closed: {},
 })
 
@@ -39,14 +41,17 @@ type PickerModel = typeof PickerModel.Type
 const labelBase = { fontFamily: 'mono', fontSize: 'sm' } as const
 
 const styles = {
+  // The layer is the page; the panel sits on the composer card (its positioned ancestor), right-aligned above it.
+  layer: css.class({ position: 'fixed', inset: 0, zIndex: 40 }),
   panel: css.class({
     position: 'absolute',
-    top: '60px',
-    right: '16px',
+    right: '8px',
+    bottom: 'calc(100% + 8px)',
+    zIndex: 41,
     display: 'flex',
     flexDirection: 'column',
     width: 'min(360px, calc(100vw - 32px))',
-    maxHeight: 'min(480px, calc(100dvh - 88px))',
+    maxHeight: 'min(480px, calc(100dvh - 160px))',
     padding: 0.75,
     overflow: 'hidden',
     borderWidth: '1px',
@@ -55,7 +60,25 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
-    phone: { right: '8px', left: '8px', width: 'auto', maxHeight: '70dvh' },
+    phone: { right: 0, left: 0, width: 'auto', maxHeight: '60dvh' },
+  }),
+  efforts: css.class({ display: 'flex', gap: 0.5, paddingTop: 0.5, paddingInline: 0.5 }),
+  effort: css.class({
+    flex: 1,
+    minHeight: '30px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-checked="true"]': { borderColor: 'fg-subtle', backgroundColor: 'bg-active', color: 'fg' },
+    phone: { minHeight: '44px' },
   }),
   search: css.class({
     flex: 'none',
@@ -102,6 +125,14 @@ const styles = {
   check: css.class({ color: 'accent' }),
 }
 
+/** The efforts `agent.run` accepts, and the provider's own default (`''` sends none). */
+const efforts = [
+  { value: '', label: 'Default', title: 'The provider decides how long the model thinks' },
+  { value: 'low', label: 'Low', title: 'Cheapest and fastest' },
+  { value: 'medium', label: 'Medium', title: 'Balanced' },
+  { value: 'high', label: 'High', title: 'Spends the most output tokens and time on reasoning' },
+] as const
+
 /** The search field: it takes the focus as the panel appears, from whichever control opened it. */
 const PickerSearch = Html.ref('PickerSearch', 'input')
 
@@ -135,6 +166,7 @@ export const PickerPanel = PickerDef.make({
       return next === '' ? $ : $.emit(PickerEvents.Moved({ key: next }))
     },
     Picked: ($, { key }) => $.emit(PickerEvents.Ran({ key })),
+    PickedEffort: ($, { effort }) => $.emit(PickerEvents.Effort({ effort })),
     Dismissed: $ => $.emit(PickerEvents.Closed()),
     Focused: $ => $,
   },
@@ -174,51 +206,67 @@ export const PickerPanel = PickerDef.make({
               .children(...rowsOfKind.map(rowView)),
           ]
     }
-    return h.div
-      .attr('id', 'model-picker-layer')
-      .class(overlayStyles.layer)
+    const effortRow = h.div
+      .attr('id', 'picker-efforts')
+      .class(styles.efforts)
+      .attr('role', 'radiogroup')
+      .attr('aria-label', 'Reasoning effort')
       .children(
-        h.div.class(overlayStyles.backdrop).attr('aria-hidden', 'true').on('click', PickerMessage.Dismissed()),
-        h.div
-          .attr('id', 'model-picker')
-          .class(styles.panel)
-          .attr('role', 'dialog')
-          .attr('aria-label', 'Agent and model')
-          .on('keydown', ({ key }) => (key === 'Escape' ? PickerMessage.PressedKey({ key }) : undefined), { preventDefault: true })
-          .children(
-            h.input
-              .attr('id', 'picker-search')
-              .class(styles.search)
-              .attr('type', 'text')
-              .attr('aria-label', 'Search agents and models')
-              .attr('placeholder', 'Search')
-              .value(model.query)
-              .on('input', ({ value }) => PickerMessage.Typed({ value }))
-              .on('keydown', ({ key }) => (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter' ? PickerMessage.PressedKey({ key }) : undefined), {
-                preventDefault: true,
-              })
-              .ref(PickerSearch),
-            h.div
-              .attr('id', 'picker-list')
-              .class(styles.list)
-              .attr('role', 'listbox')
-              .attr('aria-label', 'Agents and models')
-              .children(
-                ...group('Agents', 'agent'),
-                ...group('Models', 'model'),
-                ...(rows.length === 0
-                  ? [
-                      h.p
-                        .attr('id', 'picker-empty')
-                        .class(overlayStyles.empty)
-                        .children(picker.loading ? 'Loading…' : 'No agents or models match.'),
-                    ]
-                  : []),
-              ),
-            picker.error === ''
-              ? h.p.attr('id', 'picker-error')
-              : h.p.attr('id', 'picker-error').class(inlineError).attr('role', 'alert').children(picker.error),
-          ),
+        ...efforts.map(effort =>
+          h.button
+            .key(effort.value === '' ? 'default' : effort.value)
+            .attr('type', 'button')
+            .attr('role', 'radio')
+            .attr('data-effort', effort.value === '' ? 'default' : effort.value)
+            .attr('aria-checked', model.facts.selectedEffort === effort.value ? 'true' : 'false')
+            .attr('title', effort.title)
+            .class(styles.effort)
+            .on('click', PickerMessage.PickedEffort({ effort: effort.value }))
+            .children(effort.label),
+        ),
       )
+    return h.div.attr('id', 'model-picker-layer').children(
+      h.div.class(styles.layer).attr('aria-hidden', 'true').on('click', PickerMessage.Dismissed()),
+      h.div
+        .attr('id', 'model-picker')
+        .class(styles.panel)
+        .attr('role', 'dialog')
+        .attr('aria-label', 'Agent and model')
+        .on('keydown', ({ key }) => (key === 'Escape' ? PickerMessage.PressedKey({ key }) : undefined), { preventDefault: true })
+        .children(
+          h.input
+            .attr('id', 'picker-search')
+            .class(styles.search)
+            .attr('type', 'text')
+            .attr('aria-label', 'Search agents and models')
+            .attr('placeholder', 'Search')
+            .value(model.query)
+            .on('input', ({ value }) => PickerMessage.Typed({ value }))
+            .on('keydown', ({ key }) => (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter' ? PickerMessage.PressedKey({ key }) : undefined), {
+              preventDefault: true,
+            })
+            .ref(PickerSearch),
+          h.p.class(overlayStyles.heading).children('Effort'),
+          effortRow,
+          h.div
+            .attr('id', 'picker-list')
+            .class(styles.list)
+            .attr('role', 'listbox')
+            .attr('aria-label', 'Agents and models')
+            .children(
+              ...group('Agents', 'agent'),
+              ...group('Models', 'model'),
+              ...(rows.length === 0
+                ? [
+                    h.p
+                      .attr('id', 'picker-empty')
+                      .class(overlayStyles.empty)
+                      .children(picker.loading ? 'Loading…' : 'No agents or models match.'),
+                  ]
+                : []),
+            ),
+          picker.error === '' ? h.p.attr('id', 'picker-error') : h.p.attr('id', 'picker-error').class(inlineError).attr('role', 'alert').children(picker.error),
+        ),
+    )
   },
 })

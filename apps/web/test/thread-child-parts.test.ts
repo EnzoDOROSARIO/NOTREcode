@@ -2,11 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Review } from '@maocode/reviews/contracts'
 import { ReviewCardPart } from '../src/web/shell/thread/review-card-part.ts'
 import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
-import { WakeMenuMessage, WakeMenuPart } from '../src/web/shell/thread/wake-menu-part.ts'
 
 /**
- * The thread panel's child parts (`plans/work/effect-ui-phase4.md` §6): the run control, the review card and the wake
- * menu as plain functions over their Models, with the same Commands, guards and keys their Foldkit Bundles had.
+ * The thread panel's child parts (`plans/work/effect-ui-phase4.md` §6): the run control and the review card as plain
+ * functions over their Models, with the same Commands, guards and keys their Foldkit Bundles had.
  */
 
 const review: Review = {
@@ -107,30 +106,5 @@ describe('review card part', () => {
       ReviewCardPart.subscriptions(shown, message => message, 'p1/').map(subscription => subscription.key),
       ['p1/cards:"t1"'],
     )
-  })
-})
-
-describe('wake menu part', () => {
-  it('the header button toggles the menu and lists the thread’s wakes on open', () => {
-    const opened = WakeMenuPart.update(WakeMenuPart.initial, WakeMenuMessage.Toggled({ threadId: 't1' }))
-    assert.deepInclude(opened.model, { open: true, threadId: 't1', busy: true })
-    assert.deepStrictEqual(
-      opened.commands.map(command => command.name),
-      ['ListWakes'],
-    )
-    const closed = WakeMenuPart.update(opened.model, WakeMenuMessage.Toggled({ threadId: 't1' }))
-    assert.deepStrictEqual([closed.model.open, closed.commands], [false, []])
-  })
-
-  it('the palette only opens it, and a PR wake clears the PR field', () => {
-    const opened = WakeMenuPart.update(WakeMenuPart.initial, WakeMenuPart.open('t1'))
-    assert.deepStrictEqual(WakeMenuPart.update(opened.model, WakeMenuPart.open('t1')), { model: opened.model, commands: [] })
-    const listed = WakeMenuPart.update({ ...opened.model, pr: '42' }, WakeMenuMessage.Listed({ wakes: [] })).model
-    const chose = WakeMenuPart.update(listed, WakeMenuMessage.Chose({ choice: { on: 'pr', target: '42' } }))
-    assert.deepStrictEqual(
-      chose.commands.map(command => command.name),
-      ['CreateWake'],
-    )
-    assert.strictEqual(chose.model.pr, '')
   })
 })

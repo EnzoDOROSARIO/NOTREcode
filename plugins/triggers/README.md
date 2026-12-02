@@ -181,7 +181,7 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    effect, and a `Wake` step naming a missing thread is refused when the trigger is created.
 3. `wake.test.ts`: `wake.me` on a 30-minute timer survives a restart (new runtime on the same home, `TestClock`), wakes
    the agent with the message and disables itself; every `wake … on …` expansion and its invalid forms.
-4. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact; an open REPL fires a due timer). Web: `apps/web/test/wake-menu.system.test.ts` (header menu, desktop and phone screenshots `apps/web/artifacts/*-wake-*.png`).
+4. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact; an open REPL fires a due timer). Web: Settings › Triggers lists every trigger (`apps/web/test/triggers.effect.test.ts`); the thread's reminders part is planned (plans/work/web-thread-ux.md, slice 5).
 5. `plugin-source.test.ts`: `triggers.sources` lists the `plugin` source with its config JSON Schema, and `triggers.check` refuses an unknown or empty `on` and `plugin` beside `Kept` alone; a `Reverted` outcome fires once and a `Reloaded` one only when watched; an outcome older than the trigger's `createdAt` never fires it; a restart from the cursor skips what it handled while a newer history entry still fires across processes; `plugin` narrows to the outcomes that name it.
 6. `github-pr.test.ts`: `github.pr` driven by a fake `gh` in a temp dir (no real GitHub) — a new head whose checks already finished fires `checks` for that head beside `push`, a legacy `StatusContext` `state` lands in the same aggregate, and a head still running fires only `push` until its checks settle.
 7. `vcs-source.test.ts`: `vcs.ref` driven by a fake `jj`/`git` in a temp dir (no repository, no network) — a revision that
@@ -197,7 +197,7 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
 3. A `run` source without `runIds` starts "from now" on its first start; events between creation and that start are
    missed (runs with `runIds` replay their own journal and miss nothing).
 4. `github.pr` polls `gh`; a GitHub webhook trigger with the `github` preset is the push alternative. No Linear poller.
-5. The web "Wake me when…" menu offers presets only (30 minutes, 2 hours, the current run, a PR merge); other sources go through the CLI, MCP or an agent.
+5. The web thread has no wake menu since the DSH-parity composer (2026-12-02): wakes go through the CLI, MCP or an agent until the thread's reminders part lands.
 6. The `process` source needs the `processes` capability loaded in the supervising process; untested here (the supervisor
    tests in `plugins/processes` cover `processes.follow`).
 7. The `plugin` source judges "old" by `plugins.history`: an outcome that names no history entry (a `Kept` from a reload

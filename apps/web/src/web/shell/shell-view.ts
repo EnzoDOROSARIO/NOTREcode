@@ -217,6 +217,9 @@ export const makeShellView = (options: ShellViewOptions) => {
       )
   }
 
+  /** An effort as the chip says it: `medium` → `Medium`. */
+  const effortLabel = (effort: string) => `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
+
   /** What the shell draws into one thread panel: its chrome and the plugin slots; the rest is the panel's own. */
   const threadInputs = (h: H, model: ShellModel, item: ThreadPanelModel, panel: string) => {
     const threadView = item.threadView
@@ -234,31 +237,28 @@ export const makeShellView = (options: ShellViewOptions) => {
       panel,
       wrap: (message: Parameters<typeof ShellMessage.GotThreadsMessage>[0]['message']) => ShellMessage.GotThreadsMessage({ key: panel, message }),
       lead: (): Content => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }),
-      chip: (): Content =>
-        h.button
-          .attr('id', scopedId('model-chip'))
-          .class(shellStyles.chip)
-          .attr('title', `Agent ${threadView.agent.id === '' ? 'default' : threadView.agent.id}, model ${shownModel === '' ? 'default' : shownModel}`)
-          .attr('aria-expanded', String(model.picker.open))
-          .attr('aria-haspopup', 'dialog')
-          .attr('aria-controls', 'model-picker')
-          .on('click', ShellMessage.ToggledPicker())
-          .children(h.i.class(iconMasks.model).attr('aria-hidden', 'true'), h.span.class(shellStyles.chipLabel).children(chipLabel)),
+      // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, from the focused tab's chip.
+      model: (): Content =>
+        h.span.class(shellStyles.chipHost).children(
+          h.button
+            .attr('id', scopedId('model-chip'))
+            .class(shellStyles.chip)
+            .attr('title', `Agent ${threadView.agent.id === '' ? 'default' : threadView.agent.id}, model ${shownModel === '' ? 'default' : shownModel}`)
+            .attr('aria-expanded', String(model.picker.open && isCurrent))
+            .attr('aria-haspopup', 'dialog')
+            .attr('aria-controls', 'model-picker')
+            .on('click', ShellMessage.ToggledPicker())
+            .children(
+              h.span.class(shellStyles.chipLabel).children(chipLabel),
+              ...(threadView.effort === '' ? [] : [h.span.class(shellStyles.chipEffort).children(`· ${effortLabel(threadView.effort)}`)]),
+              h.i.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
+            ),
+          isCurrent ? picker(h, model) : null,
+        ),
       budget: (): Content => ShellChrome.budgetIndicator(h, model.budgets, threadId),
       // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
       headerSlot: (): Content | null =>
         threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}` }),
-      commands: (): Content => {
-        const id = scopedId('open-palette')
-        // The button names itself as the palette's launcher: Cancel and Escape put the focus back on it (WW6).
-        return ShellChrome.button(h, {
-          label: 'Commands',
-          icon: 'search',
-          variant: 'iconHeader',
-          onClick: ShellMessage.OpenedPalette({ from: id }),
-          id,
-        })
-      },
       // The first-run checklist sits on the empty page of the current New thread tab only; another machine's browser
       // gets the one line naming the command only the host can run, and only while the installation has work left.
       onboarding: (): Content | null => {
@@ -270,12 +270,9 @@ export const makeShellView = (options: ShellViewOptions) => {
         return isCurrent ? onboardingCard(h, model) : h.p.class(settingsNote).children('Type below to start this thread.')
       },
       landing: (): Content | null => (threadId === '' && isCurrent ? landingThreads(h, model) : null),
-      shareDraft: model.enabledPlugins.includes('drafts'),
       // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13),
       // and a remote view keeps neither — the starters are what the card hands over to.
       showStarters: setup !== 'host' && model.onboarding.placed > 0 && !model.onboarding.visible,
-      accessories: (): Content | null =>
-        filled(shellSlots.composer) ? slot(h, model, { name: shellSlots.composer, input: { threadId }, key: `${panel}:${threadId}` }) : null,
       // The panel's three regions: settled by `resolveSlot` over the panel's own items, keyed by tab and thread so two
       // tabs keep their own plugin items' state.
       region: (name: ThreadRegionName, core: Readonly<Record<string, () => Content | null>>): Content =>
@@ -456,7 +453,12 @@ export const makeShellView = (options: ShellViewOptions) => {
   /** The picker: the shell's picker state published for it, on the page only while it is open. */
   const picker = (h: H, model: ShellModel) => {
     const item = ShellRead.currentThread(model)
-    pickerChannel.publish({ picker: model.picker, selectedAgent: item?.threadView.agent.id ?? '', selectedModel: item?.threadView.agent.model ?? '' })
+    pickerChannel.publish({
+      picker: model.picker,
+      selectedAgent: item?.threadView.agent.id ?? '',
+      selectedModel: item?.threadView.agent.model ?? '',
+      selectedEffort: item?.threadView.effort ?? '',
+    })
     if (!model.picker.open) return h.div.key('picker:closed').attr('hidden', '')
     return h.div
       .key('picker:open')
@@ -472,6 +474,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 return ShellMessage.PickerMoved({ key: event.key })
               case 'Ran':
                 return ShellMessage.PickerRan({ key: event.key })
+              case 'Effort':
+                return ShellMessage.PickerEffort({ effort: event.effort })
               case 'Closed':
                 return ShellMessage.ClosedPicker()
             }
@@ -654,7 +658,6 @@ export const makeShellView = (options: ShellViewOptions) => {
                     })
                   : null,
               'core:backlog': () => backlog(h, model),
-              'core:picker': () => picker(h, model),
               'core:palette': () =>
                 paletteFrame(h, {
                   palette: model.palette,

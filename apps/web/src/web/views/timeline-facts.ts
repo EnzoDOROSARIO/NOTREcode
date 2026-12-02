@@ -19,12 +19,10 @@ export const TimelineFacts = Schema.Struct({
   expanded: Schema.Array(Schema.String),
   /** Image thumbnails of sent attachments by `artifact:` URI; `''` while loading or when unavailable. */
   thumbs: Schema.Record(Schema.String, Schema.String),
-  /** The drafts plugin is on: each posted message offers "Share as draft". */
-  shareDraft: Schema.Boolean,
 })
 export type TimelineFacts = typeof TimelineFacts.Type
 
-const emptyFacts: TimelineFacts = { scope: '', threadId: '', items: [], earlier: false, expanded: [], thumbs: {}, shareDraft: false }
+const emptyFacts: TimelineFacts = { scope: '', threadId: '', items: [], earlier: false, expanded: [], thumbs: {} }
 
 const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.scope === right.scope &&
@@ -32,8 +30,7 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.items === right.items &&
   left.earlier === right.earlier &&
   left.expanded === right.expanded &&
-  left.thumbs === right.thumbs &&
-  left.shareDraft === right.shareDraft
+  left.thumbs === right.thumbs
 
 /** One channel per thread tab, by the layout's panel id. */
 export const timelineChannels = makePanelChannels({ empty: emptyFacts, same: sameFacts })

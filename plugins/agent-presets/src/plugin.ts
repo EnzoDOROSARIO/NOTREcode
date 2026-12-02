@@ -312,9 +312,10 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                   {
                     _tag: 'SlotItem',
                     plugin: 'agent-presets',
-                    slot: 'thread.header.actions',
+                    slot: 'thread.composer.start',
                     id: 'agent-presets.picker',
                     title: 'Agent preset',
+                    after: ['core:plan'],
                     source: { _tag: 'Module', path: 'ui/preset-picker.js' },
                   },
                 ],

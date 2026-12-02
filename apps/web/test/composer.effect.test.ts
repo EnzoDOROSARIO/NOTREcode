@@ -3,11 +3,11 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { Composer, ComposerEvents, ComposerMessage, Mentions, receive, SharedDraft, Starters } from '../src/web/views/composer-component.ts'
+import { Composer, ComposerEvents, ComposerMessage, Mentions, receive, SharedDraft } from '../src/web/views/composer-component.ts'
 import { type ComposerFacts, composerChannels } from '../src/web/views/composer-facts.ts'
 
 /**
- * A thread tab's composer as an Effect UI component (`plans/30-effect-ui.md`, phase 3): its keys and controls tell the
+ * A thread tab's composer field as an Effect UI component (`plans/30-effect-ui.md`, phase 3): its keys tell the
  * thread view what to do, and the facts it draws arrive on the tab's own channel. Each case uses a panel id of its own,
  * as two tabs do, so no case reads another's facts.
  */
@@ -19,8 +19,6 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   busy: false,
   runId: '',
   pending: [],
-  error: '',
-  starters: false,
   ...seed,
 })
 
@@ -57,40 +55,33 @@ describe('the composer reports what the person does', () => {
     }),
   )
 
-  it.effect('while a turn runs: Enter steers, Mod+Enter sends now, Stop interrupts', () =>
+  it.effect('while a turn runs: Enter steers and Mod+Enter sends now', () =>
     Effect.gen(function* () {
       const s = yield* opened('p-busy', { busy: true, runId: 'r1', draft: 'more' })
-      s.expect(HtmlLocator.role('button', { name: 'Stop' })).toExist()
-      s.expect(Locator.attr('id', 'send')).toHaveAttribute('aria-label', 'Steer at the next step (Enter)')
+      s.expect(field).toHaveAttribute('placeholder', 'Steer the running turn')
       s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.SubmittedNow())
       s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
-      s.click(HtmlLocator.role('button', { name: 'Stop' })).emitted(ComposerEvents.Interrupt())
     }),
   )
 
-  it.effect('Send waits for text or a file; a file can be removed from the tray', () =>
+  it.effect('a pending file shows in the tray and can be removed', () =>
     Effect.gen(function* () {
       const s = yield* opened('p-files')
-      s.expect(Locator.attr('id', 'send')).toBeDisabled()
       s.subscription(
         'facts',
         ComposerMessage.Received({ facts: facts({ pending: [{ name: 'notes.txt', mediaType: 'text/plain', size: 2048, dataUrl: 'data:,' }] }) }),
       )
-      s.expect(Locator.attr('id', 'send')).toBeDisabled(false)
       s.expect(Locator.attr('data-part', 'pending-file')).toHaveText(/notes\.txt.*2 KB/u)
       s.click(HtmlLocator.role('button', { name: 'Remove notes.txt' })).emitted(ComposerEvents.RemovedFile({ index: 0 }))
-      s.click(HtmlLocator.role('button', { name: 'Attach files' })).emitted(ComposerEvents.PickFiles())
     }),
   )
 
-  it.effect('another tab draws its own ids, and an empty new thread mounts its starter tasks', () =>
+  it.effect('another tab draws its own ids, and a new thread asks for anything', () =>
     Effect.gen(function* () {
-      composerChannels.of('p-other').publish(facts({ scope: 'p-other', threadId: '', starters: true, error: 'Too large to attach' }))
+      composerChannels.of('p-other').publish(facts({ scope: 'p-other', threadId: '' }))
       const s = yield* HtmlScene.make(Composer, { panel: 'p-other' })
       s.expectMount(Mentions({}))
-      s.expectMount(Starters({}))
-      s.expect(Locator.attr('id', 'message-draft--p-other')).toHaveAttribute('placeholder', 'Start a new thread')
-      s.expect(HtmlLocator.role('alert')).toHaveText('Too large to attach')
+      s.expect(Locator.attr('id', 'message-draft--p-other')).toHaveAttribute('placeholder', 'Ask anything')
       s.expect(Locator.attr('id', 'message-draft')).toBeAbsent()
     }),
   )

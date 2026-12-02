@@ -43,8 +43,6 @@ describe('zen mode', () => {
           const tabs = yield* count(page, '[data-wb-tab]')
           const docks = yield* count(page, '[data-wb-dock]')
           assert.isAtLeast(tabs, 2, 'the default layout has tabs')
-          // The way out sits above the panel, not over the shell's own controls in that corner (the palette button).
-          const palette = yield* box(page, '[data-wb-root] #open-palette, #open-palette')
           assert.isAtLeast(docks, 1, 'the default layout has a sidebar')
 
           // Keyboard: the focused panel alone, its composer still there, no sidebars and no tab strips.
@@ -59,14 +57,6 @@ describe('zen mode', () => {
           const exit = yield* box(page, '[data-wb-zen-exit]')
           assert.isAtLeast(Math.round(exit.width), 44, 'the exit is a 44 px target')
           assert.isAtLeast(Math.round(exit.height), 44, 'the exit is a 44 px target')
-          // The exit must not sit over the shell's own control in that corner: the palette button is not under it.
-          const overPalette = yield* Effect.promise(() =>
-            page.evaluate(({ x, y }) => document.elementsFromPoint(x, y)[0]?.closest('[data-wb-zen-exit]') !== null, {
-              x: palette.x + palette.width / 2,
-              y: palette.y + palette.height / 2,
-            }),
-          )
-          assert.isFalse(overPalette, "the exit bar leaves the panel header's palette button clickable")
           yield* Effect.promise(() => page.locator('[data-wb-zen-exit]').click())
           yield* Effect.promise(() => page.locator('[data-wb-zen]').waitFor({ state: 'detached', timeout: 5000 }))
           assert.strictEqual(yield* count(page, '[data-wb-tab]'), tabs, 'the tab strips are back')

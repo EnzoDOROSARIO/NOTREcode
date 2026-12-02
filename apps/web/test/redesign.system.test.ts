@@ -157,8 +157,10 @@ const tabWalk = (page: Page, limit: number) =>
           const own = getComputedStyle(candidate)
           return own.outlineStyle !== 'none' && Number.parseFloat(own.outlineWidth) > 0
         }
-        // A field inside a box (the composer) may hand its ring to the box through :focus-within.
-        const ringed = hasRing(element) || (element.parentElement !== null && hasRing(element.parentElement))
+        // A field inside a box may hand its ring to the box through :focus-within: its parent, or the composer card (DSH's
+        // card holds the draft, its tray and its control row, so the draft sits a few wrappers inside it).
+        const card = element.closest('[data-part="composer-card"]')
+        const ringed = hasRing(element) || (element.parentElement !== null && hasRing(element.parentElement)) || (card !== null && hasRing(card))
         const shown =
           box.width > 0 &&
           box.height > 0 &&
@@ -282,27 +284,12 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* seeText(page, '[data-part="tool-body"]', 'written')
             yield* shoot('05-tool')
 
-            const meter = isPhone(viewport) ? '#context-meter-bar' : '#context-meter'
-            yield* Effect.promise(() => page.locator(meter).click())
+            yield* Effect.promise(() => page.locator('#context-meter').click())
             yield* seeAttached(page, '#context-sheet')
             yield* shoot('06-context')
             yield* checkPhone('context')
-            yield* Effect.promise(() => page.locator('#context-close').click())
+            yield* press(page, '#context-meter', 'Escape')
             yield* seeGone(page, '#context-sheet')
-
-            yield* Effect.promise(() => page.locator('#open-branches').first().click())
-            yield* seeAttached(page, '#branch-tree')
-            yield* shoot('07-branches')
-            yield* checkPhone('branches')
-            yield* Effect.promise(() => page.locator('#branches-close').click())
-            yield* seeGone(page, '#branch-tree')
-
-            yield* Effect.promise(() => page.locator('#wake-button').click())
-            yield* seeAttached(page, '#wake-menu')
-            yield* shoot('08-wake')
-            yield* checkPhone('wake')
-            yield* press(page, '#wake-30m', 'Escape')
-            yield* seeGone(page, '#wake-menu')
 
             yield* pressKey(page, `${modKey}+k`)
             yield* seeAttached(page, '#palette')

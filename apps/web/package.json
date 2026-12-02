@@ -37,7 +37,6 @@
     "@maocode/drafts": "workspace:*",
     "@maocode/drop": "workspace:*",
     "@maocode/goals": "workspace:*",
-    "@maocode/handoff": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/instructions": "workspace:*",
     "@maocode/integration-queue": "workspace:*",

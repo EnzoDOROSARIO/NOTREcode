@@ -3,7 +3,6 @@ import { Schema } from 'effect'
 import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
 import { showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
-import { WakeMenuMessage } from '../src/web/shell/thread/wake-menu-part.ts'
 
 /**
  * The thread panel as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the cross-talk the Foldkit
@@ -43,36 +42,22 @@ describe('thread panel part', () => {
     assert.deepStrictEqual(next.model.runControl, RunControlPart.init('run-3'))
   })
 
-  it('opening another thread resets the run, the review and the wake menu, and follows a handoff’s run', () => {
-    const model = ThreadPanelPart.update(
-      { ...parkedRun(onThread('t1', 'Fix login')), reviewCard: { ...onThread('t1', 'x').reviewCard, changes: 'old' } },
-      ThreadPanelMessage.GotWakeMenuMessage({ message: WakeMenuMessage.Toggled({ threadId: 't1' }) }),
-    ).model
-    assert.isTrue(model.wakeMenu.open)
-    const other = showThread(model, { threadId: 't2', title: 'Other', choice: { id: 'reviewer', model: 'scripted/alt' }, runId: 'run-9' })
+  it('opening another thread resets the run and the review, keeps its model and effort choice, and follows a handoff’s run', () => {
+    const model = { ...parkedRun(onThread('t1', 'Fix login')), reviewCard: { ...onThread('t1', 'x').reviewCard, changes: 'old' } }
+    const other = showThread(model, { threadId: 't2', title: 'Other', choice: { id: 'reviewer', model: 'scripted/alt', effort: 'high' }, runId: 'run-9' })
     assert.deepStrictEqual(other.runControl, RunControlPart.init('run-9'))
     assert.deepInclude(other.reviewCard, { threadId: 't2', review: null, changes: '' })
-    assert.isFalse(other.wakeMenu.open)
-    assert.deepInclude(other.threadView, { threadId: 't2', title: 'Other', agent: { id: 'reviewer', model: 'scripted/alt' } })
+    assert.deepInclude(other.threadView, { threadId: 't2', title: 'Other', agent: { id: 'reviewer', model: 'scripted/alt' }, effort: 'high' })
+    assert.strictEqual(showThread(model, { threadId: 't3', title: 'Plain', choice: undefined, runId: '' }).threadView.effort, '')
   })
 
-  it('Created, Open, OpenDraft and PaletteAsked each reach the outbox once, and the next update clears it', () => {
+  it('Created and PaletteAsked each reach the outbox once, and the next update clears it', () => {
     const fresh = { ...ThreadPanelPart.init().model, threadView: { ...ThreadPanelPart.init().model.threadView, draft: 'New topic' } }
     const asks: ReadonlyArray<readonly [ThreadPanelModel, ThreadPanelMessage, ThreadPanelModel['outbox']]> = [
       [
         fresh,
         toView(ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'New topic', text: 'New topic', correlationId: '' })),
         { _tag: 'Created', threadId: 't9', title: 'New topic' },
-      ],
-      [
-        onThread('t1', 'Fix login'),
-        ThreadPanelMessage.HeaderAsked({ ask: { _tag: 'OpenThread', threadId: 't3', title: 'Branch', runId: null } }),
-        { _tag: 'Open', threadId: 't3', title: 'Branch', runId: '' },
-      ],
-      [
-        onThread('t1', 'Fix login'),
-        toView(ThreadViewMessage.DraftShared({ draftId: 'd1', title: 'Shared' })),
-        { _tag: 'OpenDraft', draftId: 'd1', title: 'Shared' },
       ],
       [onThread('t1', 'Fix login'), toView(ThreadViewMessage.SlashAsked()), { _tag: 'PaletteAsked' }],
     ]
@@ -106,16 +91,14 @@ describe('two thread panels', () => {
     assert.deepStrictEqual(showThread(opened, { threadId: 't2', title: 'Other', choice: undefined, runId: '' }).holds, { open: false })
   })
 
-  it('keep their own draft, wake menu and run, and their subscriptions never share a key', () => {
+  it('keep their own draft and run, and their subscriptions never share a key', () => {
     const left = onThread('t1', 'Fix login')
     const right = onThread('t1', 'Fix login')
     const typed = ThreadPanelPart.update(left, toView(ThreadViewMessage.UpdatedDraft({ value: 'only here' }))).model
-    const opened = ThreadPanelPart.update(typed, ThreadPanelMessage.GotWakeMenuMessage({ message: WakeMenuMessage.Toggled({ threadId: 't1' }) })).model
-    const followed = ThreadPanelPart.update(opened, ThreadPanelMessage.HeaderAsked({ ask: { _tag: 'FollowRun', runId: 'run-1' } })).model
+    const followed = ThreadPanelPart.update(typed, ThreadPanelMessage.HeaderAsked({ ask: { _tag: 'FollowRun', runId: 'run-1' } })).model
     assert.deepInclude(followed.threadView, { draft: 'only here' })
-    assert.isTrue(followed.wakeMenu.open)
     assert.strictEqual(followed.runControl.runId, 'run-1')
-    assert.deepStrictEqual([right.threadView.draft, right.wakeMenu.open, right.runControl.runId], ['', false, ''])
+    assert.deepStrictEqual([right.threadView.draft, right.runControl.runId], ['', ''])
     const keys = [
       ...ThreadPanelPart.subscriptions(followed, message => message, 'p1/'),
       ...ThreadPanelPart.subscriptions({ ...right, runControl: RunControlPart.init('run-1') }, message => message, 'p2/'),

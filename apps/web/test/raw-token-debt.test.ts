@@ -262,21 +262,12 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/views/plugin-manager-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: 'src/web/views/plugins-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   // The phone sheets sit off the dock's own inset: an 8 px gutter each side.
-  { file: 'src/web/views/thread-branches-component.ts', recipe: 'styles.panel.phone', property: 'left', value: '8px', count: 1 },
-  { file: 'src/web/views/thread-branches-component.ts', recipe: 'styles.panel.phone', property: 'right', value: '8px', count: 1 },
-  { file: 'src/web/views/thread-context-component.ts', recipe: 'styles.panel.phone', property: 'left', value: '8px', count: 1 },
-  { file: 'src/web/views/thread-context-component.ts', recipe: 'styles.panel.phone', property: 'right', value: '8px', count: 1 },
   // A thread row is a 44 px floor with the archive affordance inside it, so its text pad is asymmetric.
   { file: 'src/web/views/thread-list-component.ts', recipe: 'styles.hitSelect', property: 'paddingBlock', value: '7px', count: 1 },
   { file: 'src/web/views/thread-list-component.ts', recipe: 'styles.hitSelect', property: 'paddingRight', value: '44px', count: 1 },
   // The tool body's rail: 3 px of hairline offset beside the 8 px indent.
   { file: 'src/web/views/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
   // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.
-  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.field', property: 'padding', value: '4px 8px', count: 1 },
-  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.panel.phone', property: 'left', value: '8px', count: 1 },
-  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.panel.phone', property: 'marginTop', value: '48px', count: 1 },
-  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.panel.phone', property: 'right', value: '8px', count: 1 },
-  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.panel.phone', property: 'top', value: 'auto', count: 1 },
 ]
 
 describe('raw css escapes', () => {

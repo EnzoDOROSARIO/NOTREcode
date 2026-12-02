@@ -12,9 +12,8 @@ import { PageUrl } from '../../url-state.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
- * Settings › Triggers: every trigger this installation has, its history, and a confirmed switch. The thread header's
- * wake menu (`views/wake-menu-component.ts`) lists one thread's wakes only, so a trigger created by `mao wake`, a project
- * trigger file or another thread had no place in the web UI until this section. It lists (`triggers.list`), reads one
+ * Settings › Triggers: every trigger this installation has, its history, and a confirmed switch, whether `mao wake`, a
+ * project trigger file or another thread created it. It lists (`triggers.list`), reads one
  * trigger's fires (`triggers.history`) and switches one (`triggers.enable` / `triggers.disable`); firing, creating and
  * removing stay on the CLI and the agent until they have a surface of their own. An Effect UI island
  * (`effect-ui/island.ts`) opened as a Settings tab; the trigger whose history is open is the URL's `trigger`
@@ -331,7 +330,7 @@ export const TriggersNoDeps = TriggersDef.make({
             : h.p
                 .attr('id', 'triggers-empty')
                 .class(settingsNote)
-                .children('No trigger yet. The thread header’s “Wake me when…” menu, `mao wake <thread> on timer 30m` or a project trigger file creates one.')
+                .children('No trigger yet. `mao wake <thread> on timer 30m` or a project trigger file creates one.')
           : h.ul
               .attr('id', 'triggers-list')
               .class(styles.list)

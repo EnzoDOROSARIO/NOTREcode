@@ -13,7 +13,6 @@ import { HoldsMessage } from './shell/thread/holds-part.ts'
 import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-part.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
-import { WakeMenuMessage } from './shell/thread/wake-menu-part.ts'
 import { themeModes, themeNames } from './theme.ts'
 import type { PaletteContext } from './views/palette.ts'
 
@@ -258,6 +257,21 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Change agent or model', keywords: 'model agent picker switch', input: empty }],
   }),
   action({
+    name: 'picker.effort',
+    title: 'Set the reasoning effort',
+    description:
+      "Sets how long the focused thread's model may think on its next turns: low, medium, high, or default (the provider decides). Run only when the user asked.",
+    input: Schema.Struct({ effort: Schema.Literals(['default', 'low', 'medium', 'high']) }),
+    run: call => [call.m.PickerEffort({ effort: call.input.effort === 'default' ? '' : call.input.effort })],
+    palette: () =>
+      (['low', 'medium', 'high', 'default'] as const).map(effort => ({
+        label: `Effort: ${effort}`,
+        keywords: 'reasoning thinking effort model',
+        input: { effort },
+        onQuery: true,
+      })),
+  }),
+  action({
     name: 'settings.open',
     webmcpLocal: true,
     title: 'Open settings',
@@ -483,24 +497,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         action: { _tag: 'ResumeRun', budgetId: call.input.budgetId, runId: call.input.runId, mode: call.input.mode, ...correlation(call) },
       }),
     ],
-  }),
-  action({
-    name: 'wake.open',
-    title: 'Open the wake menu',
-    description: 'Opens the focused thread’s “Wake me when…” menu (CI, a pull request, a timer); the trigger itself is the user’s choice.',
-    input: noInput,
-    run: call => {
-      const thread = currentThread(call.model)
-      if (typeof thread === 'string') return thread
-      if (thread.threadView.threadId === '') return 'The new-thread page has no thread to wake yet: send a message first.'
-      return [
-        call.m.GotThreadsMessage({
-          key: call.model.currentPanel,
-          message: ThreadPanelMessage.GotWakeMenuMessage({ message: WakeMenuMessage.Opened({ threadId: thread.threadView.threadId }) }),
-        }),
-      ]
-    },
-    palette: query => (query.threadId === '' ? [] : [{ label: 'Wake me when…', keywords: 'notify trigger ci pr timer', input: empty }]),
   }),
   action({
     name: 'run.interrupt',

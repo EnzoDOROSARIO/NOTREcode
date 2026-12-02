@@ -79,12 +79,7 @@ describe('the shell across a dropped connection and around the palette', () => {
             await page.getByText('Done.').first().waitFor({ timeout: 30_000 })
           })
 
-          // The focus the palette came from: the panel's own Commands button, and the composer the person types in.
-          yield* Effect.promise(() => page.locator('#open-palette').first().click())
-          yield* seeVisible(page, '#palette-input')
-          yield* pressKey(page, 'Escape')
-          yield* Effect.promise(() => page.locator('#palette-layer').waitFor({ state: 'detached', timeout: 5_000 }))
-          yield* waitFocused(page, 'open-palette')
+          // The focus the palette came from: the composer the person types in.
           yield* Effect.promise(() => page.locator('#message-draft').first().focus())
           yield* pressKey(page, 'ControlOrMeta+k')
           yield* seeVisible(page, '#palette-input')

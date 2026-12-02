@@ -44,7 +44,6 @@ const facts = (seed: Partial<TimelineFacts> = {}): TimelineFacts => ({
   earlier: false,
   expanded: [],
   thumbs: {},
-  shareDraft: false,
   ...seed,
 })
 
@@ -119,13 +118,12 @@ describe('the timeline draws the rows the thread view publishes', () => {
     }),
   )
 
-  it.effect('"Show earlier messages" and "Share as draft" ask the thread view, under another tab’s own ids', () =>
+  it.effect('"Show earlier messages" asks the thread view, under another tab’s own ids', () =>
     Effect.gen(function* () {
-      const s = yield* opened('t-other', { scope: 't-other', earlier: true, shareDraft: true })
+      const s = yield* opened('t-other', { scope: 't-other', earlier: true })
       s.expect(Locator.attr('id', 'messages--t-other')).toExist()
       s.expect(Locator.attr('id', 'messages')).toBeAbsent()
       s.click(Locator.attr('id', 'timeline-earlier--t-other')).emitted(TimelineEvents.ShowedEarlier())
-      s.click(Locator.attr('data-message', 'm1')).emitted(TimelineEvents.SharedAsDraft({ messageId: 'm1', text: 'Explain add' }))
     }),
   )
 })
