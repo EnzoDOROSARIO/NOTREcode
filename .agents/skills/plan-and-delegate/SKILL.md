@@ -44,6 +44,16 @@ Load them into every executor prompt; a rule the executor cannot read is a rule 
    next independent step. Never improvise a redesign.
 2. One-file fixes are a different model tier than plan chunks: a small model stopped early on 5 of 7 chunks, and was
    fine on single-file work. Do not hand a cheap model a refactor it has already refused.
+3. **Model tiers (owner, 2026-12-02).** Cheap models (DeepSeek V4.1 Flash through Vibe, OpenCode Go or Copilot) execute
+   narrow, fully specified orders: about 73 % landed on the first try. Reconciliation is a stronger tier: a refused
+   landing (conflicts, red gate, rebase onto a moved main) goes to the automatic fixer on Codex Terra, not back to a
+   cheap model; that is where cheap models lost hours.
+4. **UI work gets an Opus review (owner, 2026-12-02).** GPT models (Sol, Luna, Terra) are weak at UI design;
+   DeepSeek V4.1 Flash is somewhat better but still below Claude models. Any plan or
+   order that touches the web UI or the TUI (views, styling, layout, interaction) is reviewed by Opus before dispatch,
+   and the landed result gets an Opus review with desktop and phone screenshots before the batch counts as done.
+5. **Depth over breadth (owner, 2026-12-02).** Run few orders at a time and finish them well; do not open new batches
+   while started ones are still landing or failing.
 
 ## 3. Workspaces (one per agent)
 
