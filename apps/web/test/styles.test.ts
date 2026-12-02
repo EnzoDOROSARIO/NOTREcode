@@ -311,8 +311,10 @@ describe('web styles', () => {
           assert.deepStrictEqual(yield* pushed('.runtime/home/maocode.db'), [])
           assert.deepStrictEqual(yield* pushed('src/web/shell/shell-view.ts'), ['\0yumcss:css.css'])
         }).pipe(Effect.scoped),
-      // Boots a Vite dev server and scans the UI sources once.
-      10_000,
+      // CPU-bound, no timer or watcher to wait on: it boots a Vite dev server, scans every UI source (most of the time)
+      // and SSR-loads the preset on the first hot update. Linux x86-64, 2026-12-02: 3-4 s alone on two idle cores; 19 s
+      // on one core of a box at load 24, of which 10-18 s is the scan. CI's 2-core VM runs two workers and timed out at 10 s.
+      30_000,
     )
   })
 })
