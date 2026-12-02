@@ -307,9 +307,21 @@ const prepare = (dispatch: Dispatch, request: Request, cursor: string | undefine
     Effect.flatMap((operation: AnyOperation) => Effect.map(inputAt(operation, request.input, cursor), input => ({ operation, input }))),
   )
 
-// Provided on the whole stream: the kernel reads the invocation when the stream starts, not when it is built.
-// Each element leaves with the cursor its operation declares (`resume.cursor`), else the one in its own field.
+/**
+ * Elements one subscriber receives, and the authority they are produced under. Provided on the whole stream, because the
+ * kernel reads the invocation and the session when the stream starts, not when it is built.
+ *
+ * The session travels on a `private` source only: a read the transport runs for one subscriber alone belongs to that
+ * socket's credential, so an operation that rechecks its own caller sees the authenticated participant and its ceiling
+ * on the initial read, on every element after it, and on a reconnected stream's fresh credential. A `shared` source is
+ * read once for every subscriber of the fanout key, so it must carry no subscriber's session: it sees the caller's
+ * grant and owner flag (both part of the key) and nothing that would name one subscriber as the caller. Per-subscriber
+ * delivery is guarded separately, by `whileCredentialHolds` on the subscription each subscriber opened.
+ *
+ * Each element leaves with the cursor its operation declares (`resume.cursor`), else the one in its own field.
+ */
 const elementsOf = (
+  mode: 'private' | 'shared',
   dispatch: Dispatch,
   request: Request,
   prepared: { readonly operation: AnyOperation; readonly input: unknown },
@@ -324,11 +336,12 @@ const elementsOf = (
       return { output, cursor, encoded: JSON.stringify(output) ?? 'null' }
     }),
     Stream.provideService(CurrentInvocation, invocationOf(dispatch, request)),
+    stream => (mode === 'private' ? Stream.provideService(stream, CallerSession, dispatch.session) : stream),
     stream => ownerStream(dispatch, grantStream(dispatch, stream)),
   )
 
 const stream = (dispatch: Dispatch, request: Request, cursor: string | undefined) =>
-  Stream.unwrap(Effect.map(prepare(dispatch, request, cursor), prepared => elementsOf(dispatch, request, prepared)))
+  Stream.unwrap(Effect.map(prepare(dispatch, request, cursor), prepared => elementsOf('private', dispatch, request, prepared)))
 
 /**
  * The elements one subscriber receives. Authorization runs per subscriber whatever happens next. A read whose contract
@@ -353,7 +366,8 @@ const sourceOf = (options: {
       const prepared = yield* prepare(options.dispatch, options.request, options.cursor)
       const held = <A, E, R>(source: Stream.Stream<A, E, R>) =>
         whileCredentialHolds(options.dispatch, options.request.operation, options.credentialRecheck, source)
-      if (prepared.operation.fanout !== true || options.request.pin !== undefined) return held(elementsOf(options.dispatch, options.request, prepared))
+      if (prepared.operation.fanout !== true || options.request.pin !== undefined)
+        return held(elementsOf('private', options.dispatch, options.request, prepared))
       const { participant, scope, owner } = options.dispatch.authenticated
       const key = streamKey({
         operation: options.request.operation,
@@ -368,7 +382,7 @@ const sourceOf = (options: {
         options.hub.subscribe({
           key,
           operationId: options.request.operation,
-          source: elementsOf(options.dispatch, options.request, prepared),
+          source: elementsOf('shared', options.dispatch, options.request, prepared),
           delivered: options.delivered,
         }),
       )
