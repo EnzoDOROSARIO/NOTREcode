@@ -37,11 +37,13 @@ type Connection = IncomingMessage['socket']
 const stoppableServer = () => {
   const requested = new WeakSet<Connection>()
   const connections = new Set<Connection>()
-  // Built for every request whose headers arrived, an upgrade included: a WebSocket keeps its close handshake.
+  // Built for every request whose headers arrived, an upgrade included: a WebSocket keeps its close handshake. Every
+  // argument is forwarded and the connection read back from the message: Bun's node:http builds it from a private token
+  // and seven more arguments, not from the socket, and a message built from the first argument alone has no method or URL.
   class RequestedMessage extends IncomingMessage {
-    constructor(connection: Connection) {
-      super(connection)
-      requested.add(connection)
+    constructor(...args: ConstructorParameters<typeof IncomingMessage>) {
+      super(...args)
+      requested.add(this.socket)
     }
   }
   class StoppingResponse<Request extends IncomingMessage = IncomingMessage> extends ServerResponse<Request> {
