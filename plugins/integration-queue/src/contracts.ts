@@ -23,6 +23,32 @@ export const isCancellable = (status: IntegrationStatus) => !isSettled(status)
 
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
+/** The phases a landing spends, in order: queue wait, rebase onto the base, the gates on it, then the landing. */
+export const IntegrationPhase = Schema.Literals(['queued', 'rebase', 'gates', 'push'])
+export type IntegrationPhase = typeof IntegrationPhase.Type
+
+/**
+ * What one entry spent in each phase of its landing, in ms: the answer to "what takes the time from enqueued to
+ * landed". A phase the entry never reached stays absent, so `push: 0` is a fast landing and no `push` at all is a
+ * landing that never got there. Written once, with the entry's own settle.
+ */
+export const IntegrationPhases = Schema.Struct({
+  /** Enqueued to claimed: the queue wait, including the wait after a requeue. */
+  queued: Schema.optionalKey(Millis),
+  /** The stack (or the alone rebase) that put this entry on its base. */
+  rebase: Schema.optionalKey(Millis),
+  /**
+   * Gate runs this entry was part of, keyed by the run's journaled step (`gate:2`): a batch of four shares the gates
+   * that covered it, and a bisected one counts each prefix gate it sat in.
+   */
+  gates: Schema.optionalKey(Schema.Record(Schema.String, Millis)),
+  /** The landing that moved the base, push included. */
+  push: Schema.optionalKey(Millis),
+  /** The phase a parked entry stopped in: the rebase that conflicted, the gate that refused it, the landing that failed. */
+  parkedIn: Schema.optionalKey(IntegrationPhase),
+})
+export type IntegrationPhases = typeof IntegrationPhases.Type
+
 /** One queued integration: the thread, its target (`project#base`), where it stands and what it produced. */
 export const IntegrationEntry = Schema.Struct({
   id: Schema.String,
@@ -59,6 +85,11 @@ export const IntegrationEntry = Schema.Struct({
   failedChecks: Schema.Array(Schema.String),
   /** What happened, or how to recover when the entry parked. */
   note: Schema.NullOr(Schema.String),
+  /**
+   * How long each phase took, and where a parked entry stopped: what the queue spent between the enqueue and the
+   * landing, next to `attempts`. Absent on an entry that settled before any phase was measured.
+   */
+  phases: Schema.optionalKey(IntegrationPhases),
 })
 export type IntegrationEntry = typeof IntegrationEntry.Type
 

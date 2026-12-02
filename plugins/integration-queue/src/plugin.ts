@@ -24,6 +24,8 @@ import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
   type IntegrationEntry,
+  type IntegrationPhase,
+  type IntegrationPhases,
   IntegrationIdInvalid,
   IntegrationNotCancellable,
   IntegrationNotFound,
@@ -281,6 +283,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           readonly conflicts?: ReadonlyArray<string> | undefined
           readonly checkRunId?: string | null | undefined
           readonly failedChecks?: ReadonlyArray<string> | undefined
+          /** What the landing spent per phase: written with this row's settle, never as a call of its own. */
+          readonly phases?: IntegrationPhases | undefined
         },
       ) =>
         Effect.gen(function* () {
@@ -292,6 +296,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             conflicts: outcome.conflicts ?? entry.conflicts,
             checkRunId: outcome.checkRunId ?? entry.checkRunId,
             failedChecks: outcome.failedChecks,
+            phases: outcome.phases,
             now,
           })
           if (settled !== undefined) yield* PubSub.publish(changes, settled)
@@ -879,6 +884,68 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                 return `${kind}:${step}`
               }
 
+              /**
+               * What each entry spent in each phase of its landing, in ms. Held here and written once, with the entry's
+               * own settle: a gate costs no write of its own, which is what keeps the fast path fast.
+               */
+              const spent = new Map<string, { rebase: number | undefined; gates: Record<string, number>; push: number | undefined }>()
+              /** The phase the run is in right now: the one a parked entry says it stopped in. */
+              let phase: Exclude<IntegrationPhase, 'queued'> = 'rebase'
+              /**
+               * Runs one phase's work and books its duration against every entry the phase covered. Measured inside the
+               * activity whose phase it is: a resumed run replays a committed activity without running its body, so a
+               * replayed phase stays absent instead of claiming a wrong 0.
+               */
+              const timed = <A, E, R>(
+                name: Exclude<IntegrationPhase, 'queued'>,
+                book: (took: number) => void,
+                work: Effect.Effect<A, E, R>,
+              ): Effect.Effect<A, E, R> =>
+                Effect.gen(function* () {
+                  phase = name
+                  const beganAt = yield* Clock.currentTimeMillis
+                  const value = yield* work
+                  book((yield* Clock.currentTimeMillis) - beganAt)
+                  return value
+                })
+              /** Books `took` ms of `phase` onto every entry it covered: a stack or a landing that served several. */
+              const bookPhase = (name: 'rebase' | 'push', covers: ReadonlyArray<string>, took: number) => {
+                for (const id of covers) {
+                  const known = spent.get(id) ?? { rebase: undefined, gates: {}, push: undefined }
+                  spent.set(id, { ...known, [name]: (known[name] ?? 0) + took })
+                }
+              }
+              /** Books one gate run onto every entry the gate saw, under the step name the run journaled it as. */
+              const bookGate = (name: string, covers: ReadonlyArray<string>, took: number) => {
+                for (const id of covers) {
+                  const known = spent.get(id) ?? { rebase: undefined, gates: {}, push: undefined }
+                  spent.set(id, { ...known, gates: { ...known.gates, [name]: (known.gates[name] ?? 0) + took } })
+                }
+              }
+              /** One entry's phases, built field by field: a phase the entry never reached is left out, never a wrong 0. */
+              type SpentPhases = {
+                queued?: number
+                rebase?: number
+                gates?: Record<string, number>
+                push?: number
+                parkedIn?: IntegrationPhase
+              }
+              /**
+               * What one entry spent, in the shape the row stores: the queue wait from the enqueue to the claim, each
+               * phase it reached, and — when it parked — the phase it stopped in.
+               */
+              const phasesFor = (entry: IntegrationEntry, status: IntegrationStatus): IntegrationPhases => {
+                const times = spent.get(entry.id)
+                const gates = times?.gates ?? {}
+                const phases: SpentPhases = {}
+                if (entry.startedAt !== null) phases.queued = entry.startedAt - entry.enqueuedAt
+                if (times?.rebase !== undefined) phases.rebase = times.rebase
+                if (Object.keys(gates).length > 0) phases.gates = gates
+                if (times?.push !== undefined) phases.push = times.push
+                if (isParked(status)) phases.parkedIn = phase
+                return phases
+              }
+
               /** Settles one entry once, journals its recovery, and remembers what the run reports for it. */
               const record = (
                 entry: IntegrationEntry,
@@ -891,8 +958,14 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                 },
               ) =>
                 Effect.gen(function* () {
-                  const settled = yield* settle(entry, outcome)
+                  const phases = phasesFor(entry, outcome.status)
+                  const settled = yield* settle(entry, { ...outcome, phases })
                   yield* activity(key('notify'), () => notifyEntry(settled), { output: Schema.Boolean })
+                  // One line per landed entry, counts and durations only: what the landing spent, on the span already here.
+                  if (outcome.status === 'landed')
+                    yield* Effect.annotateCurrentSpan({
+                      [`landed.${entry.id.slice(0, 8)}`]: `${phases.queued ?? 0}ms queued, ${phases.rebase ?? 0}ms rebase, ${Object.keys(phases.gates ?? {}).length} gates, ${phases.push ?? 0}ms push`,
+                    })
                   results.set(entry.id, {
                     entryId: entry.id,
                     status: outcome.status,
@@ -941,38 +1014,47 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                 activity(
                   key('stack'),
                   () =>
-                    Effect.gen(function* () {
-                      const units = members.map(unitOf)
-                      const called = yield* Effect.result(
-                        // The first stack of a batch starts on what the remote has; a restack inside it stays local.
-                        depth === 0 && fetchBase
-                          ? kernel.invoke(workspacesStack, { bookmark, units, fetch: { remote: remoteName } })
-                          : kernel.invoke(workspacesStack, { bookmark, units }),
-                      )
-                      if (called._tag === 'Failure')
+                    timed(
+                      'rebase',
+                      took =>
+                        bookPhase(
+                          'rebase',
+                          members.map(member => member.entryId),
+                          took,
+                        ),
+                      Effect.gen(function* () {
+                        const units = members.map(unitOf)
+                        const called = yield* Effect.result(
+                          // The first stack of a batch starts on what the remote has; a restack inside it stays local.
+                          depth === 0 && fetchBase
+                            ? kernel.invoke(workspacesStack, { bookmark, units, fetch: { remote: remoteName } })
+                            : kernel.invoke(workspacesStack, { bookmark, units }),
+                        )
+                        if (called._tag === 'Failure')
+                          return {
+                            error: describeFailure(called.failure),
+                            unsupported: isStackUnsupported(called.failure),
+                            baseCommit: '',
+                            topCommit: '',
+                            units: [],
+                          } satisfies StackOutput
+                        // A gate over this stack keys its cache lookup on exactly the tree the stack produced.
+                        if (called.success.topCommit !== '') tree = called.success.topCommit
                         return {
-                          error: describeFailure(called.failure),
-                          unsupported: isStackUnsupported(called.failure),
-                          baseCommit: '',
-                          topCommit: '',
-                          units: [],
+                          error: null,
+                          unsupported: false,
+                          baseCommit: called.success.baseCommit,
+                          topCommit: called.success.topCommit,
+                          units: called.success.units.map(unit => ({
+                            entryId: members.find(member => member.thread === unit.thread)?.entryId ?? '',
+                            thread: unit.thread,
+                            changeId: unit.changeId,
+                            conflicts: unit.conflicts.map(conflictLine),
+                            upToDate: unit.upToDate,
+                          })),
                         } satisfies StackOutput
-                      // A gate over this stack keys its cache lookup on exactly the tree the stack produced.
-                      if (called.success.topCommit !== '') tree = called.success.topCommit
-                      return {
-                        error: null,
-                        unsupported: false,
-                        baseCommit: called.success.baseCommit,
-                        topCommit: called.success.topCommit,
-                        units: called.success.units.map(unit => ({
-                          entryId: members.find(member => member.thread === unit.thread)?.entryId ?? '',
-                          thread: unit.thread,
-                          changeId: unit.changeId,
-                          conflicts: unit.conflicts.map(conflictLine),
-                          upToDate: unit.upToDate,
-                        })),
-                      } satisfies StackOutput
-                    }),
+                      }),
+                    ),
                   { output: StackOutput },
                 ).pipe(Effect.withSpan('integration queue stack', { attributes: { batch: members.length, depth } }))
 
@@ -981,57 +1063,72 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                * A gate that accepted a flake for a single entry puts it to a judge when the setting asks, so the answer is
                * journaled with the gate it belongs to and the landing records it.
                */
-              const gate = (batch: ReadonlyArray<Stacked>, last: Stacked, depth: number) =>
-                activity(
-                  key('gate'),
+              const gate = (batch: ReadonlyArray<Stacked>, last: Stacked, depth: number) => {
+                const name = key('gate')
+                return activity(
+                  name,
                   () =>
-                    Effect.gen(function* () {
-                      const result = yield* runChecks(kernel, last.thread, tree, trustedKeys)
-                      if (!FlakeAdvice.due({ advice: flakeAdvice, size: batch.length, flaky: result.flaky })) return result
-                      const advice = yield* FlakeAdvice.ask(kernel, { checks: result.flaky, size: batch.length, firstLine: result.firstLine })
-                      return Option.isSome(advice) ? { ...result, advice: advice.value } : result
-                    }),
+                    timed(
+                      'gates',
+                      took =>
+                        bookGate(
+                          name,
+                          batch.map(unit => unit.entry.id),
+                          took,
+                        ),
+                      Effect.gen(function* () {
+                        const result = yield* runChecks(kernel, last.thread, tree, trustedKeys)
+                        if (!FlakeAdvice.due({ advice: flakeAdvice, size: batch.length, flaky: result.flaky })) return result
+                        const advice = yield* FlakeAdvice.ask(kernel, { checks: result.flaky, size: batch.length, firstLine: result.firstLine })
+                        return Option.isSome(advice) ? { ...result, advice: advice.value } : result
+                      }),
+                    ),
                   { output: ChecksOutput },
                 ).pipe(Effect.withSpan('integration queue gate', { attributes: { batch: batch.length, depth } }))
+              }
 
               /** Advances the target to `tip` when the base is still where the gate saw it. */
-              const land = (tip: Stacked, depth: number) =>
+              const land = (tip: Stacked, covers: ReadonlyArray<string>, depth: number) =>
                 activity(
                   key('land'),
                   () =>
-                    Effect.gen(function* () {
-                      const bounded =
-                        expected === null
-                          ? { thread: tip.thread, revision: tip.changeId }
-                          : { thread: tip.thread, revision: tip.changeId, expectedBaseCommit: expected }
-                      // One push: the base lands only if the commit the gate accepted reaches the remote unchanged. A remote
-                      // that moved sends the entries back to the queue, which stacks and gates them again.
-                      const landInput = pushBase ? { ...bounded, push: { remote: remoteName } } : bounded
-                      const called = yield* Effect.result(kernel.invoke(workspacesStackLand, landInput))
-                      if (called._tag === 'Failure')
+                    timed(
+                      'push',
+                      took => bookPhase('push', covers, took),
+                      Effect.gen(function* () {
+                        const bounded =
+                          expected === null
+                            ? { thread: tip.thread, revision: tip.changeId }
+                            : { thread: tip.thread, revision: tip.changeId, expectedBaseCommit: expected }
+                        // One push: the base lands only if the commit the gate accepted reaches the remote unchanged. A remote
+                        // that moved sends the entries back to the queue, which stacks and gates them again.
+                        const landInput = pushBase ? { ...bounded, push: { remote: remoteName } } : bounded
+                        const called = yield* Effect.result(kernel.invoke(workspacesStackLand, landInput))
+                        if (called._tag === 'Failure')
+                          return {
+                            advanced: false,
+                            baseMoved: false,
+                            landedCommit: '',
+                            note: null,
+                            error: describeFailure(called.failure),
+                          } satisfies LandOutput
+                        const landed = called.success
+                        // A push that published nothing is a failed landing, never a landed one: the tree the gate passed is
+                        // not on the base.
+                        const unpublished = !landed.pushed && !landed.baseMoved && landed.pushNote !== null
                         return {
-                          advanced: false,
-                          baseMoved: false,
-                          landedCommit: '',
-                          note: null,
-                          error: describeFailure(called.failure),
+                          advanced: landed.baseAdvanced,
+                          baseMoved: landed.baseMoved,
+                          landedCommit: landed.landedCommit,
+                          note: landed.baseMoved
+                            ? `\`${tip.entry.base}\` moved since the batch was stacked; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
+                            : unpublished
+                              ? `\`${tip.entry.base}\` was not published: ${landed.pushNote}`
+                              : null,
+                          error: null,
                         } satisfies LandOutput
-                      const landed = called.success
-                      // A push that published nothing is a failed landing, never a landed one: the tree the gate passed is
-                      // not on the base.
-                      const unpublished = !landed.pushed && !landed.baseMoved && landed.pushNote !== null
-                      return {
-                        advanced: landed.baseAdvanced,
-                        baseMoved: landed.baseMoved,
-                        landedCommit: landed.landedCommit,
-                        note: landed.baseMoved
-                          ? `\`${tip.entry.base}\` moved since the batch was stacked; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
-                          : unpublished
-                            ? `\`${tip.entry.base}\` was not published: ${landed.pushNote}`
-                            : null,
-                        error: null,
-                      } satisfies LandOutput
-                    }),
+                      }),
+                    ),
                   { output: LandOutput },
                 ).pipe(Effect.withSpan('integration queue land', { attributes: { depth } }))
 
@@ -1050,21 +1147,25 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                 activity(
                   key('rebase-alone'),
                   () =>
-                    Effect.gen(function* () {
-                      const rebaseInput = { thread: unit.thread, land: false }
-                      const called = yield* Effect.result(
-                        kernel.invoke(workspacesIntegrate, unit.description === undefined ? rebaseInput : { ...rebaseInput, description: unit.description }),
-                      )
-                      if (called._tag === 'Failure')
-                        return { upToDate: false, conflicts: [], baseCommits: {}, note: null, error: describeFailure(called.failure) } satisfies RebaseOutput
-                      return {
-                        upToDate: called.success.upToDate,
-                        conflicts: called.success.conflicts.map(conflictLine),
-                        baseCommits: called.success.baseCommits,
-                        note: called.success.note,
-                        error: null,
-                      } satisfies RebaseOutput
-                    }),
+                    timed(
+                      'rebase',
+                      took => bookPhase('rebase', [unit.entry.id], took),
+                      Effect.gen(function* () {
+                        const rebaseInput = { thread: unit.thread, land: false }
+                        const called = yield* Effect.result(
+                          kernel.invoke(workspacesIntegrate, unit.description === undefined ? rebaseInput : { ...rebaseInput, description: unit.description }),
+                        )
+                        if (called._tag === 'Failure')
+                          return { upToDate: false, conflicts: [], baseCommits: {}, note: null, error: describeFailure(called.failure) } satisfies RebaseOutput
+                        return {
+                          upToDate: called.success.upToDate,
+                          conflicts: called.success.conflicts.map(conflictLine),
+                          baseCommits: called.success.baseCommits,
+                          note: called.success.note,
+                          error: null,
+                        } satisfies RebaseOutput
+                      }),
+                    ),
                   { output: RebaseOutput },
                 ).pipe(Effect.withSpan('integration queue rebase alone', { attributes: { depth } }))
 
@@ -1073,29 +1174,33 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                 activity(
                   key('land-alone'),
                   () =>
-                    Effect.gen(function* () {
-                      const landInput = { thread: unit.thread, expectedBaseCommits: baseCommits }
-                      const called = yield* Effect.result(
-                        kernel.invoke(workspacesIntegrate, unit.description === undefined ? landInput : { ...landInput, description: unit.description }),
-                      )
-                      if (called._tag === 'Failure')
+                    timed(
+                      'push',
+                      took => bookPhase('push', [unit.entry.id], took),
+                      Effect.gen(function* () {
+                        const landInput = { thread: unit.thread, expectedBaseCommits: baseCommits }
+                        const called = yield* Effect.result(
+                          kernel.invoke(workspacesIntegrate, unit.description === undefined ? landInput : { ...landInput, description: unit.description }),
+                        )
+                        if (called._tag === 'Failure')
+                          return {
+                            advanced: false,
+                            baseMoved: false,
+                            landedCommit: '',
+                            note: null,
+                            error: describeFailure(called.failure),
+                          } satisfies LandOutput
                         return {
-                          advanced: false,
-                          baseMoved: false,
+                          advanced: called.success.baseAdvanced,
+                          baseMoved: called.success.baseMoved,
                           landedCommit: '',
-                          note: null,
-                          error: describeFailure(called.failure),
+                          note: called.success.baseMoved
+                            ? `\`${unit.entry.base}\` moved since the entry was rebased; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
+                            : called.success.note,
+                          error: null,
                         } satisfies LandOutput
-                      return {
-                        advanced: called.success.baseAdvanced,
-                        baseMoved: called.success.baseMoved,
-                        landedCommit: '',
-                        note: called.success.baseMoved
-                          ? `\`${unit.entry.base}\` moved since the entry was rebased; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
-                          : called.success.note,
-                        error: null,
-                      } satisfies LandOutput
-                    }),
+                      }),
+                    ),
                   { output: LandOutput },
                 ).pipe(Effect.withSpan('integration queue land alone', { attributes: { depth } }))
 
@@ -1132,7 +1237,11 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               /** Lands the tip of `passed` after a passing gate, and settles those entries landed. */
               const landPassed = (passed: ReadonlyArray<Stacked>, tip: Stacked, gateResult: ChecksOutput, depth: number) =>
                 Effect.gen(function* () {
-                  const landed = yield* land(tip, depth)
+                  const landed = yield* land(
+                    tip,
+                    passed.map(unit => unit.entry.id),
+                    depth,
+                  )
                   if (landed.error !== null) {
                     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
                     for (const unit of passed) yield* record(unit.entry, { status: 'failed', note: `the landing failed: ${landed.error}` })

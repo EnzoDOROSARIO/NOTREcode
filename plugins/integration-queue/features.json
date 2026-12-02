@@ -166,6 +166,30 @@
           "test": "a batch of one behaves like a single landing: one gate run per entry, one at a time"
         }
       ]
+    },
+    {
+      "id": "phase-times",
+      "title": "Each entry records how long every phase of its landing took",
+      "summary": "A settled entry carries `phases`: the queue wait from the enqueue to the claim, the stack that put it on its base, each gate run it sat in (keyed by the step the run journaled) and the landing with its push, all in ms, plus the phase a parked entry stopped in. The sums are held in the run and written once, with the entry's own settle, so a gate costs no write of its own; a landed entry adds one line of counts to the run's span.",
+      "surfaces": ["agent", "server"],
+      "operations": ["integrations.list", "integrations.watch"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/phase-times.system.test.ts",
+          "test": "a landed entry records how long it waited, rebased, gated and pushed"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/phase-times.system.test.ts",
+          "test": "an entry that conflicts in its rebase records that it parked there"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/phase-times.system.test.ts",
+          "test": "an entry a failing check refuses records that it parked in the gate"
+        }
+      ]
     }
   ]
 }

@@ -2,7 +2,7 @@ import type { Migration } from '@maocode/storage'
 import { ParticipantRef } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { IntegrationEntry, IntegrationStatus, IntegrationStorageFailure } from './contracts.ts'
+import { IntegrationEntry, IntegrationPhases, IntegrationStatus, IntegrationStorageFailure } from './contracts.ts'
 
 /**
  * One row per entry, plus the invariant the queue exists for: **one running batch per target**, enforced by SQLite so it
@@ -64,6 +64,13 @@ export const migrations: ReadonlyArray<Migration> = [
       ).pipe(Effect.andThen(sql`CREATE INDEX integration_entries_by_run ON integration_entries (run_id)`), Effect.asVoid),
     ),
   },
+  {
+    id: '005-integration-phases',
+    // What each phase of a landing took, so "what takes the time from zero to landed" has an answer on the row itself.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`ALTER TABLE integration_entries ADD COLUMN phases TEXT NOT NULL DEFAULT '{}'`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -90,17 +97,19 @@ const Row = Schema.Struct({
   conflicts: Schema.String,
   failed_checks: Schema.String,
   note: Schema.NullOr(Schema.String),
+  phases: Schema.String,
 })
 type Row = typeof Row.Type
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
-/** `requested_by`, `conflicts` and `failed_checks` are JSON text so a row stays readable; all decode through their Schemas. */
+/** `requested_by`, `conflicts`, `failed_checks` and `phases` are JSON text so a row stays readable; all decode through their Schemas. */
 const toEntry = (row: Row) =>
   Effect.gen(function* () {
     const requestedBy = yield* decodeJson(row.requested_by).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ParticipantRef)))
     const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
     const failedChecks = yield* decodeJson(row.failed_checks).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
+    const phases = yield* decodeJson(row.phases).pipe(Effect.flatMap(Schema.decodeUnknownEffect(IntegrationPhases)))
     return {
       id: row.id,
       thread: row.thread,
@@ -119,6 +128,7 @@ const toEntry = (row: Row) =>
       conflicts: [...conflicts],
       failedChecks: [...failedChecks],
       note: row.note,
+      phases,
     } satisfies IntegrationEntry
   })
 
@@ -138,13 +148,11 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
 
   const insert = (entry: IntegrationEntry) =>
     sql`INSERT INTO integration_entries (id, thread, project, base, target, status, attempts, run_id, description, requested_by, enqueued_at,
-        started_at, settled_at, check_run_id, conflicts, failed_checks, note)
+        started_at, settled_at, check_run_id, conflicts, failed_checks, note, phases)
       VALUES (${entry.id}, ${entry.thread}, ${entry.project}, ${entry.base}, ${entry.target}, ${entry.status}, ${entry.attempts}, ${entry.runId},
         ${entry.description}, ${JSON.stringify(entry.requestedBy)}, ${entry.enqueuedAt}, ${entry.startedAt}, ${entry.settledAt},
-        ${entry.checkRunId}, ${JSON.stringify(entry.conflicts)}, ${JSON.stringify(entry.failedChecks)}, ${entry.note})`.pipe(
-      Effect.asVoid,
-      Effect.mapError(storageFailure),
-    )
+        ${entry.checkRunId}, ${JSON.stringify(entry.conflicts)}, ${JSON.stringify(entry.failedChecks)}, ${entry.note},
+        ${JSON.stringify(entry.phases ?? {})})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   const get = (id: string) => Effect.map(read(sql`SELECT * FROM integration_entries WHERE id = ${id}`), rows => rows[0])
 
@@ -245,12 +253,15 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
     readonly conflicts: ReadonlyArray<string>
     readonly checkRunId: string | null
     readonly failedChecks?: ReadonlyArray<string> | undefined
+    /** What the landing spent per phase: the one write this settle already does carries it, no other. */
+    readonly phases?: IntegrationPhases | undefined
     readonly now: number
   }) =>
     read(
       sql`UPDATE integration_entries SET status = ${input.status}, note = ${input.note}, conflicts = ${JSON.stringify([...input.conflicts])},
         failed_checks = COALESCE(${input.failedChecks === undefined ? null : JSON.stringify([...input.failedChecks])}, failed_checks),
-        check_run_id = ${input.checkRunId}, settled_at = ${input.now}
+        check_run_id = ${input.checkRunId}, settled_at = ${input.now},
+        phases = COALESCE(${input.phases === undefined ? null : JSON.stringify(input.phases)}, phases)
         WHERE id = ${input.id} AND status IN ('queued', 'running')
         RETURNING *`,
     ).pipe(Effect.map(rows => rows[0]))
