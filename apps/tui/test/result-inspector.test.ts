@@ -126,7 +126,13 @@ const snapshot = (name: string, seen: Seen) =>
 
 const settled = (seen: Seen) => seen.model.connection === 'ready'
 const inResult = (seen: Seen, operation: string) => seen.model.overlay._tag === 'OpResult' && seen.model.overlay.operation === operation && settled(seen)
-const inScreen = (seen: Seen, id: string) => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === id && settled(seen)
+/** The screen with its rows read: a key pressed while it still loads has no row to act on, so the test waits for one. */
+const inScreen = (seen: Seen, id: string) =>
+  seen.model.overlay._tag === 'Screen' &&
+  seen.model.overlay.id === id &&
+  seen.model.overlay.loading === false &&
+  seen.model.overlay.rows.length > 0 &&
+  settled(seen)
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
