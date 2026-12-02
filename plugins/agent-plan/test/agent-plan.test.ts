@@ -135,7 +135,7 @@ describe('todos operations', () => {
 })
 
 describe('pinned step (Effect UI island in the thread header, drawn in apps/web/test/agent-plan-chip.effect.test.ts)', () => {
-  it.live('is contributed to thread.header.actions as an Effect UI island, and not at all when the setting is off', () =>
+  it.live('is contributed to thread.composer.dock as an Effect UI island, and not at all when the setting is off', () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       const entries = yield* Effect.gen(function* () {
@@ -148,7 +148,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
         entries.find(entry => entry.id === 'agent-plan.pinned-step'),
         {
           plugin: 'agent-plan',
-          slot: 'thread.header.actions',
+          slot: 'thread.composer.dock',
           'source._tag': 'Island',
           'source.module': '@maocode/agent-plan/ui/plan',
         },

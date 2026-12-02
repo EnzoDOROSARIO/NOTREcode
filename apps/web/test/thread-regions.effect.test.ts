@@ -23,11 +23,12 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
 /** The regions, in the panel's own words: each region's built-in items, in the order they are drawn. */
 const regions = {
-  'thread.header': ['core:lead', 'core:title', 'core:budget', 'core:goal', 'core:actions', 'core:run-state'],
+  'thread.header': ['core:lead', 'core:title', 'core:budget', 'core:actions', 'core:run-state'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
   'thread.composer': ['core:notices', 'core:composer'],
   'thread.composer.start': ['core:attach', 'core:plan'],
   'thread.composer.end': ['core:model', 'core:context', 'core:send'],
+  'thread.composer.dock': ['core:goal', 'core:live', 'core:reminders'],
   'thread.composer.meter': ['core:meter'],
   'thread.rail': ['core:rail'],
 } as const
@@ -35,25 +36,11 @@ const regions = {
 /** One of the panel's regions, as this file names them. */
 type Region = keyof typeof regions
 
-const names: ReadonlyArray<Region> = [
-  'thread.header',
-  'thread.body',
-  'thread.composer',
-  'thread.composer.start',
-  'thread.composer.end',
-  'thread.composer.meter',
-  'thread.rail',
-]
+// SAFETY: the keys of `regions` are its `Region`s by construction.
+const names = Object.keys(regions) as ReadonlyArray<Region>
 
 /** The panel's regions no fixture touches: their items stay the panel's own, in every tab. */
-const untouched: ReadonlyArray<Region> = [
-  'thread.body',
-  'thread.composer',
-  'thread.composer.start',
-  'thread.composer.end',
-  'thread.composer.meter',
-  'thread.rail',
-]
+const untouched: ReadonlyArray<Region> = names.filter(name => name !== 'thread.header')
 
 /** The panel a thread tab draws: `''` is the new-thread page. */
 const panelOf = (root: Element, threadId: string): Element | null => root.querySelector(`[data-thread-panel="${threadId}"]`)
@@ -119,7 +106,6 @@ describe('the thread panel’s regions as slots', () => {
 
       // The panel's own elements are its items', drawn where they were and still doing what they did.
       assert.strictEqual(inside(page.element, '', 'thread.header', 'core:title', '#thread-title')?.textContent, '')
-      assert.isNotNull(inside(page.element, '', 'thread.header', 'core:goal', '[data-goal-chip-island]'))
       assert.isNotNull(inside(page.element, '', 'thread.header', 'core:run-state', '#run-state'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:onboarding', '#onboarding-island'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:timeline', '[data-timeline-island]'))
@@ -174,17 +160,17 @@ describe('the thread panel’s regions as slots', () => {
       const registry = shellRegistry()
       const unregister = registry.registerSlotItem({
         slot: 'thread.header',
-        id: 'no-goal',
-        replace: 'core:goal',
+        id: 'no-run-state',
+        replace: 'core:run-state',
         body: () => Promise.resolve(demoBody()),
       })
       const page = yield* bootShell({ registry })
       yield* appeared(page.element, '#thread-title')
       page.root.send(secondThread('t2'))
-      yield* appeared(page.element, '[data-thread-panel="t2"] [data-ui-region="thread.header"] [data-ui-item="no-goal"] [data-demo]')
+      yield* appeared(page.element, '[data-thread-panel="t2"] [data-ui-region="thread.header"] [data-ui-item="no-run-state"] [data-demo]')
       for (const threadId of ['', 't2']) {
-        assert.notInclude(itemsOf(page.element, threadId, 'thread.header'), 'core:goal')
-        assert.isNull(inside(page.element, threadId, 'thread.header', 'core:goal', '[data-goal-chip-island]'), 'the goal chip is not drawn')
+        assert.notInclude(itemsOf(page.element, threadId, 'thread.header'), 'core:run-state')
+        assert.isNull(inside(page.element, threadId, 'thread.header', 'core:run-state', '#run-state'), 'the run state is not drawn')
         const header = regionOf(page.element, threadId, 'thread.header')
         assert.isNotNull(header)
         for (const item of header?.children ?? []) assert.isTrue(item.hasAttribute('data-ui-item'), 'every child of the header is an item')
@@ -192,7 +178,7 @@ describe('the thread panel’s regions as slots', () => {
 
       // Unregistering puts the panel's own item back, in both tabs.
       unregister()
-      yield* until(page.element, () => page.element.querySelectorAll('[data-ui-item="core:goal"] [data-goal-chip-island]').length === 2)
+      yield* until(page.element, () => page.element.querySelectorAll('[data-ui-item="core:run-state"] [data-state]').length === 2)
       assert.deepStrictEqual(itemsOf(page.element, '', 'thread.header'), regions['thread.header'])
     }).pipe(Effect.scoped),
   )

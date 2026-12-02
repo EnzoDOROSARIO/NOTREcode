@@ -40,3 +40,10 @@ Slice 4 (meter line): the same thread.
 | ------------------- | -------- | ------------- | ------- |
 | `meter-desktop.png` | 1280×800 | `--at` thread | `turns` |
 | `meter-phone.png`   | 390×844  | same          | `turns` |
+
+Slice 5 (dock above the card): the same thread after `mao wake <thread id> on timer 2h`.
+
+| File               | Viewport | Actions       | Expect   |
+| ------------------ | -------- | ------------- | -------- |
+| `dock-desktop.png` | 1280×800 | `--at` thread | `Cancel` |
+| `dock-phone.png`   | 390×844  | same          | `Cancel` |

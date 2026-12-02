@@ -76,4 +76,6 @@ Tests deleted in slice 1 (they tested removed surfaces): `thread-branches.{effec
 
 | 4     | ◐     | `web-ux-4-meter` | Meter line under the card (`thread.composer.meter` region, lazy `MeterLine`): "In the project · <name>" or "Own workspace <name> · N ahead of <base>" from `workspaces.status`/`threads.get`, then turns (`runs.list`), steps, tokens, cache hit and cost (`usage.report`), re-read after each finished turn; a phone keeps the figures and drops the place. Missing: tokens per second, the session-stats dialog, "N behind". |
 
-Resume here: slice 5 (dock above the card: todos, goal, queue, jobs, subagents; the reminders part).
+| 5     | ◐     | `web-ux-5-dock` | `thread.composer.dock` region above the card: the plan's pinned step (agent-plan moved its slot there, before the goal), the goal (out of the header), live work ("1 job running", "2 subagents working", each opening its panel, from `processes.list` and `agent.children`), and the reminders part (armed wakes from `triggers.list` with Cancel; set with `page.thread.remind`, "Remind me in 30 minutes"). Missing: a queue of messages waiting for the turn (maocode posts a steer at once), and setting a reminder from the part itself. Found: `mao wake <prefix>` stores the prefix, not the thread id, so the web never lists it. |
+
+Resume here: slice 6 (the specific setup state).

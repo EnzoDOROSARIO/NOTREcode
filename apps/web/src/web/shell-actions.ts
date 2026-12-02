@@ -499,6 +499,27 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     ],
   }),
   action({
+    name: 'thread.remind',
+    title: 'Remind me about this thread',
+    description:
+      "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's reminders part above the composer. Run only when the user asked.",
+    input: Schema.Struct({ after: Schema.Literals(['30m', '2h', '1d']) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId === '') return 'The new-thread page has no thread to remind you about yet: send a message first.'
+      return [call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.Remind({ after: call.input.after }) })]
+    },
+    palette: query =>
+      query.threadId === ''
+        ? []
+        : [
+            { label: 'Remind me in 30 minutes', keywords: 'wake reminder timer later', input: { after: '30m' as const }, onQuery: true },
+            { label: 'Remind me in 2 hours', keywords: 'wake reminder timer later', input: { after: '2h' as const }, onQuery: true },
+            { label: 'Remind me tomorrow', keywords: 'wake reminder timer later day', input: { after: '1d' as const }, onQuery: true },
+          ],
+  }),
+  action({
     name: 'run.interrupt',
     title: 'Interrupt the turn',
     description: "Stops the focused thread's running turn, as Stop does. Run only when the user asked.",

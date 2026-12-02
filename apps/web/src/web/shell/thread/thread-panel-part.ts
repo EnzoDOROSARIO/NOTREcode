@@ -5,7 +5,8 @@ import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { iconMasks } from '../../icons.ts'
 import { scopedId } from '../../id-scope.ts'
-import type { KernelClient } from '../../kernel-client.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { describeError } from '../../errors.ts'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
 import { ComposerBar } from './composer-bar.ts'
 import { HoldsMessage, HoldsModel, HoldsPart } from './holds-part.ts'
@@ -15,6 +16,8 @@ import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
+const Reminders = Component.lazy('Reminders', () => import('../../views/reminders-component.ts').then(module => module.Reminders))
+const LiveWork = Component.lazy('LiveWork', () => import('../../views/live-work-component.ts').then(module => module.LiveWork))
 const MeterLine = Component.lazy('MeterLine', () => import('../../views/meter-line-component.ts').then(module => module.MeterLine))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
 const GoalChip = Component.lazy('GoalChip', () => import('../../views/goal-chip-component.ts').then(module => module.GoalChip))
@@ -31,10 +34,14 @@ const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/
 const ThreadHeaderAsk = Schema.Union([Schema.TaggedStruct('FollowRun', { runId: Schema.String })])
 type ThreadHeaderAsk = typeof ThreadHeaderAsk.Type
 
-/** What a thread panel asks the shell for: show the thread this panel just created (its tab follows), or the palette. */
+/**
+ * What a thread panel asks the shell for: show the thread this panel just created (its tab follows), the palette, or
+ * another panel a dock row names (the thread's processes, its subagents).
+ */
 export const ThreadPanelOut = Schema.Union([
   Schema.TaggedStruct('Created', { threadId: Schema.String, title: Schema.String }),
   Schema.TaggedStruct('PaletteAsked', {}),
+  Schema.TaggedStruct('OpenPanel', { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) }),
 ])
 export type ThreadPanelOut = typeof ThreadPanelOut.Type
 
@@ -47,6 +54,8 @@ export const ThreadPanelModel = Schema.Struct({
   threadView: ThreadViewModel,
   /** The reader is at the newest message: false once they scroll up, which shows DSH's back-to-bottom button. */
   following: Schema.Boolean,
+  /** Reminders this panel set: each one reads the thread's reminders part again. */
+  reminders: Schema.Number,
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -65,12 +74,36 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   Followed: { following: Schema.Boolean },
   /** The back-to-bottom button: scroll to the newest message. */
   PressedBottom: {},
+  /** "Remind me in 30 minutes" (`page.thread.remind`): wake this thread after `after`. */
+  Remind: { after: Schema.Literals(['30m', '2h', '1d']) },
+  /** The reminder was set, or why not. */
+  Reminded: { error: Schema.String },
+  /** A dock row opens the panel it summarises. */
+  OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
 })
 
 /**
  * Scrolls one of the timeline's messages into view: the rail's binding. The message's element id is the timeline's own
  * (`msg-<id>`, scoped per tab), so the command needs nothing but that id.
  */
+/** Arms a wake-up for the thread (`wake.me` on a timer): the reminders part reads it back. */
+class SetReminder extends Command.Service<SetReminder>()('SetReminder', {
+  args: { threadId: Schema.String, after: Schema.Literals(['30m', '2h', '1d']) },
+  success: ThreadPanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, after }) =>
+        Effect.promise(() => import('@maocode/triggers/contracts')).pipe(
+          Effect.flatMap(({ wakeMe }) => client.invoke(wakeMe, { threadId, on: 'timer', target: after })),
+          Effect.map(() => ThreadPanelMessage.Reminded({ error: '' })),
+          Effect.catch(error => Effect.succeed(ThreadPanelMessage.Reminded({ error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 /** Back to the newest message: the column is reversed, so its bottom is scroll offset 0. */
 const ScrollToBottom = Command.make('ScrollToBottom', { args: { elementId: Schema.String } }, ({ elementId }) =>
   Effect.sync(() => {
@@ -96,7 +129,7 @@ const ScrollToTurn = Command.make('ScrollToTurn', { args: { elementId: Schema.St
 export type ThreadPanelMessage = typeof ThreadPanelMessage.Type
 
 /** What every thread panel's Commands need: the page's connection. */
-const layer = Layer.mergeAll(ThreadViewPart.layer, RunControlPart.layer, ReviewCardPart.layer)
+const layer = Layer.mergeAll(ThreadViewPart.layer, RunControlPart.layer, ReviewCardPart.layer, SetReminder.layer)
 
 interface ThreadPanelStep {
   readonly model: ThreadPanelModel
@@ -121,6 +154,7 @@ const init = (): ThreadPanelStep => {
       holds: HoldsPart.initial,
       threadView: opened.model,
       following: true,
+      reminders: 0,
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -165,6 +199,17 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model, commands: [] }
     case 'Followed':
       return { model: model.following === message.following ? model : { ...model, following: message.following }, commands: [] }
+    case 'Remind':
+      return model.threadView.threadId === ''
+        ? { model, commands: [] }
+        : { model, commands: [SetReminder.make({ threadId: model.threadView.threadId, after: message.after })] }
+    // A refused reminder says why where the composer says a failed send's reason, with its recovery in the words.
+    case 'Reminded':
+      return message.error === ''
+        ? { model: { ...model, reminders: model.reminders + 1 }, commands: [] }
+        : { model: { ...model, threadView: { ...model.threadView, error: `The reminder was not set: ${message.error}` } }, commands: [] }
+    case 'OpenedPanel':
+      return { model: { ...model, outbox: { _tag: 'OpenPanel', kind: message.kind, params: message.params } }, commands: [] }
     case 'PressedBottom':
       return { model, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') })] }
     case 'GotThreadViewMessage':
@@ -202,6 +247,7 @@ export const showThread = (
   reviewCard: ReviewCardPart.init(thread.threadId),
   holds: HoldsPart.initial,
   following: true,
+  reminders: 0,
 })
 
 /** A finished run says nothing; the rest show in the header. */
@@ -354,6 +400,15 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg' },
   }),
+  // DSH's input dock: the plan, the goal and live work stacked above the card, flush with its edges.
+  dock: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 0.5,
+    marginBottom: 1,
+    '&:not(:has([data-ui-item] > *))': { display: 'none' },
+  }),
   barStart: css.class({
     display: 'flex',
     flex: '1 1 auto',
@@ -424,12 +479,6 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
           .class(classes(styles.title, truncate))
           .children(threadView.threadId === '' ? '' : threadView.title),
       'core:budget': () => inputs.budget(),
-      'core:goal': () =>
-        h.span
-          .key(`goal-chip:${inputs.panel}`)
-          .class(styles.host)
-          .attr('data-goal-chip-island', '')
-          .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
       'core:actions': () => inputs.headerSlot(),
       'core:run-state': () =>
         h.span
@@ -482,6 +531,39 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
           ),
         ),
       h.div.class(styles.composerColumn).children(
+        h.div
+          .class(styles.dock)
+          .attr('data-part', 'composer-dock')
+          .children(
+            inputs.region(ThreadRegions.composerDock, {
+              'core:goal': () =>
+                model.threadView.threadId === ''
+                  ? null
+                  : h.div
+                      .key(`goal-chip:${inputs.panel}`)
+                      .attr('data-goal-chip-island', '')
+                      .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
+              'core:reminders': () =>
+                model.threadView.threadId === ''
+                  ? null
+                  : h.div.key(`reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`).children(
+                      Reminders(h, {
+                        key: `reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`,
+                        props: { threadId: model.threadView.threadId, version: model.reminders },
+                      }),
+                    ),
+              'core:live': () =>
+                model.threadView.threadId === ''
+                  ? null
+                  : h.div.key(`live:${inputs.panel}:${model.threadView.threadId}`).children(
+                      LiveWork(h, {
+                        key: `live:${inputs.panel}:${model.threadView.threadId}`,
+                        props: { threadId: model.threadView.threadId },
+                        onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
+                      }),
+                    ),
+            }),
+          ),
         model.following
           ? null
           : h.button

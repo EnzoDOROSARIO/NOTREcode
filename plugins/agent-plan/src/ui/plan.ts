@@ -9,7 +9,7 @@ import { Effect, Schema } from 'effect'
 import { PlanView, todosGet } from '../contracts.ts'
 
 /**
- * The plan's pinned step in the thread header (`thread.header.actions`): "Step 2 of 5 · Fix the rounding bug · 12s",
+ * The plan's pinned step in the composer's dock (`thread.composer.dock`): "Step 2 of 5 · Fix the rounding bug · 12s",
  * opening the whole plan with a glyph and how long each step took. It replaces `ui/pinned-step.js`, a v1 module loaded
  * from the plugin's `ui/` folder on the deprecation host (plans/17 DC5): the chip is an Effect UI island now, so it is
  * part of the page's own tree, styled by YumCSS and drawn from the plugin's `./ui/plan` export.

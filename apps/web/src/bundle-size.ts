@@ -142,8 +142,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 332 400 → 332 500 the same day for the meter line under the composer (slice 4): 332 252 → 332 456 B gz. The
  * line itself is a lazy component (`views/meter-line-component.ts`, its reads and formatting in its own chunk); what
  * the page pays is its lazy host and the `thread.composer.meter` region in the thread panel.
+ *
+ * Initial 332 500 → 333 100 the same day for the dock above the composer (slice 5): 332 454 → 333 052 B gz, all of it
+ * the thread panel's chunk (+537): the `thread.composer.dock` region, the goal moved into it, the lazy hosts of live work
+ * and reminders (both their own chunks), the reminder command and the panel's open-a-panel request.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 332_500 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 333_100 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -75,7 +75,7 @@
         {
           "kind": "unit",
           "file": "plugins/agent-plan/test/agent-plan.test.ts",
-          "test": "is contributed to thread.header.actions as an Effect UI island, and not at all when the setting is off"
+          "test": "is contributed to thread.composer.dock as an Effect UI island, and not at all when the setting is off"
         },
         {
           "kind": "screenshot",

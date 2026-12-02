@@ -20,6 +20,11 @@ export const ThreadRegions = {
   composerStart: 'thread.composer.start',
   /** The composer card's control row, end group: the model and effort picker, the context ring, Send. */
   composerEnd: 'thread.composer.end',
+  /**
+   * DSH's input dock above the composer card, stacked in order: the plan's steps (a plugin's item), the goal, the jobs
+   * and subagents still working, the thread's reminders.
+   */
+  composerDock: 'thread.composer.dock',
   /** DSH's meter line under the composer card: where the thread runs and what it has cost so far. */
   composerMeter: 'thread.composer.meter',
   /** The turn rail on the panel's right edge (DSH's minimap): one mark per message a person sent. */
@@ -52,9 +57,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.header, 'core:lead', 100),
   coreItem(ThreadRegions.header, 'core:title', 200),
   coreItem(ThreadRegions.header, 'core:budget', 300),
-  coreItem(ThreadRegions.header, 'core:goal', 400),
-  coreItem(ThreadRegions.header, 'core:actions', 500),
-  coreItem(ThreadRegions.header, 'core:run-state', 600),
+  coreItem(ThreadRegions.header, 'core:actions', 400),
+  coreItem(ThreadRegions.header, 'core:run-state', 500),
   coreItem(ThreadRegions.body, 'core:landing', 100),
   coreItem(ThreadRegions.body, 'core:onboarding', 200),
   coreItem(ThreadRegions.body, 'core:timeline', 300),
@@ -68,6 +72,9 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerEnd, 'core:model', 100),
   coreItem(ThreadRegions.composerEnd, 'core:context', 200),
   coreItem(ThreadRegions.composerEnd, 'core:send', 300),
+  coreItem(ThreadRegions.composerDock, 'core:goal', 100),
+  coreItem(ThreadRegions.composerDock, 'core:live', 200),
+  coreItem(ThreadRegions.composerDock, 'core:reminders', 300),
   coreItem(ThreadRegions.composerMeter, 'core:meter', 100),
   coreItem(ThreadRegions.rail, 'core:rail', 100),
 ]

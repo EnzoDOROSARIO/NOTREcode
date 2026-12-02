@@ -223,6 +223,8 @@ const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): 
     case 'PaletteAsked':
       // The composer asked for it: closing goes back to what the person types in.
       return openPalette(model, '')
+    case 'OpenPanel':
+      return model
     case 'Created': {
       // The panel created its thread: its tab follows, and the new-thread page's model choice moves to the thread.
       const request = { threadId: out.threadId, title: out.title, newTab: false, panel: key }
@@ -541,7 +543,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const next = ThreadPanelPart.update(item, message.message)
         const threads = { ...model.threads, [message.key]: next.model }
         const asked = next.model.outbox === null ? { ...model, threads } : threadPanelAsked({ ...model, threads }, next.model.outbox, message.key)
-        return step(asked, lifted(next.commands, toThreads(message.key)))
+        // A dock row asked for another panel (the thread's processes, its subagents): only the shell knows the layout.
+        const opening =
+          next.model.outbox?._tag === 'OpenPanel' ? [OpenedIslandPanel.make({ kind: next.model.outbox.kind, params: next.model.outbox.params })] : []
+        return step(asked, [...lifted(next.commands, toThreads(message.key)), ...opening])
       }
       case 'GotThreadListMessage':
         return step(threadListAsked(model, message.message))

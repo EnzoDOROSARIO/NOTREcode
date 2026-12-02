@@ -78,6 +78,7 @@ const specs = {
   'budget.resume': { affects: [`items.${WebItems.runs}`] },
   // One held run, and the confirm the island's own Resume or Retry button puts before it: the button is this command's binding.
   'budget.resumerun': { affects: [`items.${WebItems.runs}`] },
+  'thread.remind': { affects: ['thread.reminders'], when: focused },
   'run.interrupt': { affects: [`items.${WebItems.runs}`], when: listed(WebItems.runs) },
   'theme.choose': { affects: ['theme'] },
   'zen.toggle': { affects: ['layout.zen'] },
