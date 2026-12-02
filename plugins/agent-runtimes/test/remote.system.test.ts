@@ -7,7 +7,7 @@ import { fleetEnroll, hostedFleetPlugin, runWorker } from '@maocode/fleet'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
 import type { Runtime } from '@maocode/runtime'
-import { runsGet, runsWatch } from '@maocode/runs'
+import { runsGet, runsList, runsWatch } from '@maocode/runs'
 import { messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
 import { agentExternalAccount, vibeDefaultModel } from '../src/index.ts'
@@ -215,6 +215,69 @@ describe.concurrent('turns on the worker that holds the account', () => {
             }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
           }),
         { remoteTurnTimeoutMs: 1_000 },
+      ),
+    deadline,
+  )
+
+  live(
+    'a held remote turn joins only a binding it recorded: a matching execution joins it, another worker, account or model is refused without a second process',
+    () =>
+      withWorker('hang', dirs =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const path = yield* Path.Path
+          const worker = yield* joinWorker(dirs.home)
+          yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.writeFileString(`${dirs.workspace}/README.md`, '# fixture\n')))
+          yield* Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'remote claim' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'work forever' }] })
+            const execution = { workerId: 'w1', account: 'claude-w1' }
+            const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', execution })
+            const working = yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.filter(event => event._tag === 'Delta' && event.message.parts.some(part => part._tag === 'Text' && part.text.includes('working'))),
+              Stream.runHead,
+              Effect.timeout('10 seconds'),
+            )
+            assert.isTrue(working._tag === 'Some', 'the worker runs the bound turn')
+            // The same binding joins the turn that already runs: one lease, one CLI, one prompt.
+            const joined = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', execution })
+            assert.deepStrictEqual(joined, { runId: started.runId, started: false, state: joined.state })
+            // A different executor for the same prompt is refused before any second run exists.
+            const elsewhere = yield* Effect.flip(
+              kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', execution: { workerId: 'w2', account: 'claude-w1' } }),
+            )
+            assert.strictEqual(elsewhere._tag, 'AgentLoopFailure')
+            assert.include(elsewhere.hint, 'runs.get')
+            const otherAccount = yield* Effect.flip(
+              kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', execution: { workerId: 'w1', account: 'claude-w2' } }),
+            )
+            assert.strictEqual(otherAccount._tag, 'AgentLoopFailure')
+            const otherModel = yield* Effect.flip(
+              kernel.invoke(agentRun, {
+                threadId: thread.id,
+                agent: 'claude-code',
+                execution: { workerId: 'w1', account: 'claude-w1', model: 'claude-opus-4-1' },
+              }),
+            )
+            assert.strictEqual(otherModel._tag, 'AgentLoopFailure')
+            // No second run was claimed and the worker materialized one snapshot: the refusals started nothing.
+            const runs = yield* kernel.invoke(runsList, { threadId: thread.id, kind: 'agent.external.claude-code', limit: 10 })
+            assert.deepStrictEqual(
+              runs.map(run => run.runId),
+              [started.runId],
+            )
+            const snapshots = yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.readDirectory(path.join(worker.workerHome, 'runs'))))
+            assert.strictEqual(snapshots.length, 1, 'one worker snapshot, so one CLI process')
+            // The original turn is still the thread's: it finishes as its own run.
+            yield* kernel.invoke(agentInterrupt, { runId: started.runId })
+            const cancelled = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'cancelled'),
+              Stream.runHead,
+              Effect.timeout('10 seconds'),
+            )
+            assert.isTrue(cancelled._tag === 'Some', 'the joined run ends cancelled as the one turn it is')
+          }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
+        }),
       ),
     deadline,
   )

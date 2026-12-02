@@ -1,13 +1,63 @@
 import { assert, describe } from '@effect/vitest'
 import { agentInterrupt, agentRun, agentsGet, agentSteer, agentsList } from '@maocode/agent-loop'
-import { Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { inboxList } from '@maocode/inbox/contracts'
 import { usageReport } from '@maocode/observability'
-import { runsGet, runsWatch } from '@maocode/runs'
+import { JournalError, runsGet, runsList, runsStart, runsWatch } from '@maocode/runs'
 import { messagesSend, messagesWatch, type Message, threadsModel } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
 import { agentOscKind } from '../src/notification.ts'
 import { findPart, live, messagesOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+
+const claudeTurnKind = 'agent.external.claude-code'
+
+/**
+ * Holds the first `runs.start` of one agent kind before the journal records the row, so a second caller can arrive while
+ * the turn is claimed and its run does not exist yet. The rest of the runs of that kind start normally.
+ */
+const heldFirstStart = (options: { readonly kind: string; readonly entered: Deferred.Deferred<string>; readonly release: Deferred.Deferred<void> }) => {
+  let held = false
+  return definePlugin({
+    id: 'test-held-first-start',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(runsStart).around({
+        name: 'hold-first-start',
+        wrap: next => input => {
+          if (input.kind !== options.kind || held) return next(input)
+          held = true
+          return Effect.gen(function* () {
+            yield* Deferred.succeed(options.entered, input.runId ?? 'unnamed')
+            yield* Deferred.await(options.release)
+            return yield* next(input)
+          })
+        },
+      }),
+    ]),
+  })
+}
+
+/** Refuses the first `runs.start` of one agent kind with a typed journal error, before any row exists. */
+const refusedFirstStart = (kind: string) => {
+  let refused = false
+  return definePlugin({
+    id: 'test-refused-first-start',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(runsStart).around({
+        name: 'refuse-first-start',
+        wrap: next => input => {
+          if (input.kind !== kind || refused) return next(input)
+          refused = true
+          return Effect.fail(new JournalError({ operation: 'runs.start', message: 'the journal is closed', hint: 'Retry once it is writable.' }))
+        },
+      }),
+    ]),
+  })
+}
+
+/** How many times the thread's text sent a prompt to a CLI: one per turn that actually spawned one. */
+const promptsIn = (text: string) => text.split('prompt:').length - 1
 
 describe.concurrent('external agent runtimes', () => {
   live(
@@ -262,5 +312,66 @@ describe.concurrent('external agent runtimes', () => {
         }),
       ),
     spawns(1) + 5_000,
+  )
+
+  live(
+    'concurrent requests cannot consume the same prompt twice: a call that arrives before the journal holds the row joins the claim',
+    () => {
+      const entered = Deferred.makeUnsafe<string>()
+      const release = Deferred.makeUnsafe<void>()
+      return withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('only once')
+            const first = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', runId: 'run-external-claim' })
+            assert.deepStrictEqual(first, { runId: 'run-external-claim', started: true, state: 'queued' })
+            // The turn is claimed and its runs.start is held: no row exists for the journal to find.
+            assert.strictEqual(yield* Deferred.await(entered), 'run-external-claim')
+            // Reading the journal alone would claim a second turn here and spend the prompt on a second CLI.
+            const joined = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            assert.deepStrictEqual(joined, { runId: 'run-external-claim', started: false, state: 'queued' })
+            yield* Deferred.succeed(release, undefined)
+            const completed = yield* kernel.stream(runsWatch, { runId: first.runId }).pipe(
+              Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+              Stream.runHead,
+              Effect.timeout('10 seconds'),
+            )
+            assert.isTrue(completed._tag === 'Some', 'the claimed run started once released')
+            const runs = yield* kernel.invoke(runsList, { threadId, kind: claudeTurnKind, limit: 10 })
+            assert.deepStrictEqual(
+              runs.map(run => run.runId),
+              ['run-external-claim'],
+            )
+            assert.strictEqual(promptsIn(textOf(yield* messagesOf(threadId))), 1, 'exactly one CLI read the prompt')
+          }),
+        { plugins: [heldFirstStart({ kind: claudeTurnKind, entered, release })] },
+      )
+    },
+    spawns(1),
+  )
+
+  live(
+    'a start refused before the journal holds it leaves no claim: an explicit retry claims a new turn and runs it',
+    () =>
+      withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('retry me')
+            const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'claude-code', runId: 'run-refused', wait: true }))
+            assert.strictEqual(refused._tag, 'AgentLoopFailure')
+            assert.include(refused.hint, 'runs.get')
+            const retried = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            assert.isTrue(retried.started, 'the retry starts a new turn instead of joining the refused claim')
+            assert.notStrictEqual(retried.runId, 'run-refused')
+            assert.strictEqual(retried.state, 'completed')
+            assert.strictEqual(promptsIn(textOf(yield* messagesOf(threadId))), 1)
+          }),
+        { plugins: [refusedFirstStart(claudeTurnKind)] },
+      ),
+    spawns(1),
   )
 })
