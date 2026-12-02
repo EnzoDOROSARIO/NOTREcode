@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, openSettings, platform, settingsTab, type Viewport } from './dev-session.ts'
+import { servedBundle } from './served-app.ts'
 
 /**
  * Two proofs on the real app (plans/17 MB1 and NF3).
@@ -13,17 +14,13 @@ import { openSession, openSettings, platform, settingsTab, type Viewport } from 
  * minted and the member removed, at 1280 and 390 px with the phone's controls measured at the 44 px touch target.
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/members-{desktop,phone}-0{1-empty,2-roster,3-invited}.png`.
  *
- * NF3: a viewer invitation's browser session. One real `mao serve` (a scratch home, the page this checkout built) is
+ * NF3: a viewer invitation's browser session. One real `mao serve` (a scratch home, the run's shared bundle) is
  * invited twice as `role: viewer`, so two browser contexts — desktop and phone — hold read-only guest credentials. Each
  * one lists the thread, reads its timeline and the run parked on its approval, and each is refused where a viewer must
  * be: its Send answers `has no queue grant` in the page's own error line, and its Approve answers `has no approve
  * grant` in the run control's, both drawn on the page rather than inferred from a status code.
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/members-viewer-{desktop,phone}-0{1-reading,2-refused-send,3-refused-approve}.png`.
  */
-
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
-const webBuild = `${import.meta.dirname}/../src/build.ts`
-const repoRoot = `${import.meta.dirname}/../../..`
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -195,25 +192,17 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** The page this checkout serves: `mao serve` answers `apps/web/dist` when the checkout has one. */
-const buildPage = (outside: string) =>
+/**
+ * `mao serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory. A source `mao serve`
+ * reads `apps/web/dist` once, on the first request, and other system files rebuild that directory in parallel
+ * (`emptyOutDir`): a read that met an emptied or half-written dist kept a page with no `index.html` or no scripts for the
+ * server's whole life, and the viewer's browser drew nothing. It binds the config's port, so the invitation's origin is
+ * the address it answers on; stdout carries its address, and stderr is drained so it never blocks on a pipe.
+ */
+const startServe = (options: { readonly bundle: string; readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
-      args: [webBuild],
-      cwd: repoRoot,
-      env: { HOME: outside, MAOCODE_HOME: outside, MAOCODE_OPEN: '0', PATH: globalThis.process.env['PATH'] ?? '' },
-    })
-    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
-    const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`the web build exited ${code}: ${stderr}`))
-  })
-
-/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
-const startServe = (options: { readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
-  Effect.gen(function* () {
-    const child = yield* spawn({
-      args: [cliMain, 'serve'],
+      args: [options.bundle, 'serve'],
       cwd: options.outside,
       env: {
         ...options.env,
@@ -334,9 +323,9 @@ describe('web: a viewer session', () => {
             )}\n`,
           )
 
-          yield* buildPage(outside)
+          const bundle = path.join(yield* servedBundle, 'mao.mjs')
           const serve = yield* Effect.acquireRelease(
-            startServe({ home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SCRIPTED_MODEL: scriptFile } }),
+            startServe({ bundle, home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SCRIPTED_MODEL: scriptFile } }),
             ({ child }) => child.kill().pipe(Effect.ignore),
           )
           const browser = yield* Effect.acquireRelease(
