@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defineProvider, modelsInvoke, modelsList, modelsPlugin } from '@maocode/models'
+import { definePlugin, type KernelShape, type Plugin } from '@maocode/kernel'
+import { defineProvider, ModelsConfig, type ModelsSettings, modelsAccount, modelsInvoke, modelsList, modelsPlugin } from '@maocode/models'
 import { Effect, Redacted, Stream, Tracer } from 'effect'
 import { AiError, LanguageModel, type Response } from 'effect/ai'
 import { accountsAdd, accountsList, accountsMarkRefused } from '../src/contracts.ts'
@@ -41,6 +42,15 @@ const keyed = (hits: Array<string> = []) =>
 const keyedProvider = keyed()
 
 const env = { KEY_A: exhaustedKey, KEY_B: `${sentinel}-ok` }
+
+/** The models plugin reads `models.accounts` in its own setup, so a test that configures a local key provides the settings there. */
+const withModelsSettings = <R>(settings: ModelsSettings, plugin: Plugin<R | ModelsConfig>): Plugin<R> =>
+  definePlugin({
+    id: plugin.id,
+    version: plugin.version,
+    operations: plugin.operations ?? [],
+    setup: Effect.provideService(plugin.setup, ModelsConfig, settings),
+  })
 
 describe('models.invoke through API-key accounts', () => {
   it.effect('a quota refusal before any output falls back to the next account and records the exhaustion', () =>
@@ -172,6 +182,85 @@ describe('models.invoke through API-key accounts', () => {
       const healthy = Array.from(yield* pinned('key-up'))
       assert.strictEqual(healthy.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join(''), 'paid by key-up')
       assert.deepStrictEqual(hits, ['key-up'])
+    }),
+  )
+})
+
+/**
+ * A row on a fleet worker holds a key that lives on that worker: nothing on this installation can resolve it. Routing is
+ * host-local, so a remote row bills neither a local alias nor a configured `models.accounts` key.
+ */
+describe('native account routing stays on this installation', () => {
+  const settings: ModelsSettings = { accounts: [{ id: 'settings-key', provider: 'keyed', apiKey: 'secret:KEY_B' }] }
+  const routed = (hits: Array<string>) =>
+    accountsKernel({ plugins: [withModelsSettings(settings, modelsPlugin({ usage: false })), keyed(hits), aiAccountsModelsPlugin()] })
+  const paid = (kernel: KernelShape, input: { readonly account?: string }) =>
+    Stream.runCollect(kernel.stream(modelsInvoke, { model: 'keyed/m', ...input, messages: [{ role: 'user', content: 'hi' }] })).pipe(
+      Effect.map(parts => parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')),
+      withEnv(env),
+    )
+
+  it.effect('a remote API row cannot bill a local alias, and resolves to no account', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* routed(hits)
+      // The alias the configured local key resolves: a wrong route would pay for it and look like a success.
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-linux-key', kind: 'api', host: 'vibe-linux', provider: 'keyed', secret: 'secret:KEY_B' })
+      const error = yield* Effect.flip(paid(kernel, { account: 'vibe-linux-key' }))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'missing-account')
+      assert.match(error.message, /vibe-linux/)
+      assert.match(error.hint, /local account/)
+      // Neither the provider nor the resolver ran: no key was read and nothing was billed.
+      assert.deepStrictEqual(hits, [])
+      assert.notInclude(`${error.message} ${error.hint}`, sentinel)
+      assert.notInclude(`${error.message} ${error.hint}`, 'secret:KEY_B')
+      // A pinned id known on another host answers null, as any other refused pin: never the configured key.
+      assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'keyed', model: 'keyed/m', account: 'vibe-linux-key' }))
+    }),
+  )
+
+  it.effect('a remote pin is refused before its secret is resolved', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* routed(hits)
+      // This alias is set nowhere: resolving it would report the variable, not the host.
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-linux-unset', kind: 'api', host: 'vibe-linux', provider: 'keyed', secret: 'secret:KEY_UNSET' })
+      const error = yield* Effect.flip(paid(kernel, { account: 'vibe-linux-unset' }))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'missing-account')
+      assert.match(error.message, /vibe-linux/)
+      assert.notInclude(error.message, 'KEY_UNSET')
+      assert.notInclude(error.hint, 'KEY_UNSET')
+      assert.deepStrictEqual(hits, [])
+    }),
+  )
+
+  it.effect('a remote-only provider adds no locally available model and keeps the configured local fallback', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* routed(hits)
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-linux-key', kind: 'api', host: 'vibe-linux', provider: 'keyed', secret: 'secret:KEY_B' })
+      const listed = yield* kernel.invoke(modelsList, { provider: 'keyed' })
+      assert.isFalse(listed[0]?.available)
+      // No local row exists, so the configured local account still pays: a remote row never stands in for one.
+      assert.strictEqual(yield* paid(kernel, {}), 'paid by settings-key')
+      assert.deepStrictEqual(hits, ['settings-key'])
+    }),
+  )
+
+  it.effect('a local managed or configured account still pays, never the remote row ahead of it', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const { kernel } = yield* routed(hits)
+      // Lower priority runs first: were the remote row routable here, it would always win.
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-linux-key', kind: 'api', host: 'vibe-linux', provider: 'keyed', secret: 'secret:KEY_B', priority: 0 })
+      yield* kernel.invoke(accountsAdd, { id: 'local-key', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B', priority: 5 })
+      assert.strictEqual(yield* paid(kernel, {}), 'paid by local-key')
+      assert.strictEqual(yield* paid(kernel, { account: 'local-key' }), 'paid by local-key')
+      // A pin on an id ai-accounts does not manage keeps the settings behaviour.
+      assert.strictEqual(yield* paid(kernel, { account: 'settings-key' }), 'paid by settings-key')
+      assert.deepStrictEqual(hits, ['local-key', 'local-key', 'settings-key'])
     }),
   )
 })
