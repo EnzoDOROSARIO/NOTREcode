@@ -432,7 +432,14 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
         yield* Effect.forEach(batch, applyMessage, { discard: true })
         const asked = signal._tag === 'Ask' ? [signal.ask, ...(yield* ready(asks))] : yield* ready(asks)
         for (const ask of asked) yield* answerAsk(ask)
-        if (model.quit) break
+        if (model.quit) {
+          // A fork starts on the scheduler, after the loop suspends: a command a message asked for since the loop last
+          // waited has not run yet, and closing the scope now would interrupt it before it made its call -- a recording
+          // would then hold the message without the call a replay folds from it. One yield lets every such fork reach
+          // its first call, since the scheduler runs them before this fiber resumes.
+          yield* Effect.yieldNow
+          break
+        }
         yield* reconcile(subscriptionStream)
         yield* reconcilePairing()
         yield* draw()
