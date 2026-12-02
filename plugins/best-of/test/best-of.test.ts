@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { diffstatOf } from '@maocode/best-of'
-import { bestofCancel, bestofCompare, bestofDiscard, bestofStart } from '@maocode/best-of/contracts'
+import { bestofCancel, bestofCompare, bestofDiscard, bestofGet, bestofStart } from '@maocode/best-of/contracts'
 import { CurrentInvocation, type KernelShape, Kernel as KernelTag } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { renderOutput } from '@maocode/runtime-contracts/render'
@@ -31,6 +31,13 @@ const whenTerminal = (kernel: KernelShape, runId: string, states: ReadonlyArray<
     Stream.runHead,
     Effect.map(Option.getOrThrow),
   )
+
+/** The typed error an invocation failed with, for the refusal a guard answers instead of acting. */
+const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
+  if (Exit.isSuccess(exit)) return assert.fail('expected a failure')
+  const error = exit.cause.reasons.find(reason => reason._tag === 'Fail')
+  return error?._tag === 'Fail' ? error.error : assert.fail('expected a typed failure')
+}
 
 /** The states a driver still holds: a cancelled fan-out must leave only settled runs behind. */
 const drivingStates: ReadonlyArray<string> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
@@ -141,6 +148,53 @@ describe('best-of-N', () => {
             assert.include(held?.reason ?? '', 'workspaces.integrate', 'the refusal names how to land the change it keeps')
             assert.include(held?.reason ?? '', 'force', 'the refusal names the explicit opt-out')
             assert.isTrue(yield* fs.exists(first?.workspace ?? ''), 'its directory is still on disk')
+          }),
+        ).pipe(Effect.provideService(CurrentInvocation, alice))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime, creates two JJ workspaces, runs two scripted turns and removes one workspace.
+    30_000,
+  )
+
+  it.live(
+    'unknown keeps leave the whole batch untouched',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* scratch
+        yield* initRepo(root.project)
+        yield* session(
+          { home: root.home, project: root.project, turns },
+          Effect.gen(function* () {
+            const kernel = yield* KernelTag
+            const batch = yield* startBatch(root.project)
+            const [first, second] = batch.candidates
+            yield* whenTerminal(kernel, first?.runId ?? '')
+            yield* whenTerminal(kernel, second?.runId ?? '')
+
+            // An index no candidate row carries names no attempt: taking it as "keep nothing covered by it" would
+            // discard the whole batch, so the call is refused before any loser is derived or removed.
+            for (const keep of [[99], [0, 99]]) {
+              const refused = failureOf(yield* Effect.exit(kernel.invoke(bestofDiscard, { batch: batch.id, keep, confirm: true })))
+              assert.strictEqual(refused._tag, 'BestOfRefused')
+              assert.include(refused._tag === 'BestOfRefused' ? refused.message : '', '99', 'the refusal names the index the batch does not have')
+              assert.include(refused._tag === 'BestOfRefused' ? refused.hint : '', 'best-of.compare', 'the refusal names how to read the valid indices')
+              // Nothing was derived from the unknown index: both workspaces and both candidate rows stay.
+              assert.isTrue(yield* fs.exists(first?.workspace ?? ''), 'candidate 0 keeps its workspace directory')
+              assert.isTrue(yield* fs.exists(second?.workspace ?? ''), 'candidate 1 keeps its workspace directory')
+              const after = yield* kernel.invoke(bestofGet, { batch: batch.id })
+              assert.deepStrictEqual(
+                after.candidates.map(candidate => candidate.index),
+                [0, 1],
+                'both attempts are still recorded',
+              )
+            }
+
+            // The control: a keep naming real candidates follows the existing path, zero indexed.
+            const clean = yield* kernel.invoke(bestofDiscard, { batch: batch.id, keep: [0], confirm: true })
+            const loser = clean.discarded[0]
+            assert.deepStrictEqual(clean.kept, [0])
+            assert.strictEqual(loser?.index, 1, 'keeping candidate 0 discards candidate 1')
+            assert.isTrue(loser?.removed, 'and only candidate 1’s workspace goes')
           }),
         ).pipe(Effect.provideService(CurrentInvocation, alice))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
