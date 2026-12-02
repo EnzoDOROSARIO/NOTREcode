@@ -6,14 +6,12 @@ import type { Account } from './contracts.ts'
  * enrolled machine, per provider, and how. It is data with a Schema, and it denies by default: a provider or a kind no
  * row names may not be sent at all, so a new CLI or models provider is refused until someone writes the row and says why.
  *
- * Two transfers exist. `copy` moves the credential itself (a provider API key the person pasted, including a key bound
- * to a subscription such as Vibe's `MISTRAL_API_KEY`). `relay` sends no credential at all: the target runs the
- * provider's own CLI and signs in there with a device code (AGENTS.md golden rule 7 — a subscription is used only
- * through its official CLI, whose terms forbid moving its login).
+ * `copy` moves an explicit API key or an owner-specific per-device token. `relay` sends no credential: the target
+ * signs in independently through the provider's CLI. Rotating login state must not be shared between machines.
  */
 
-/** What a machine could hold: a pasted provider key, or a CLI's own OAuth login. */
-const credentialKinds = ['api-key', 'cli-oauth-login'] as const
+/** What a machine could hold: a pasted API key, a minted token, or a CLI's own OAuth login. */
+const credentialKinds = ['api-key', 'cli-oauth-login', 'cli-long-lived-token'] as const
 export const CredentialKind = Schema.Literals(credentialKinds)
 export type CredentialKind = typeof CredentialKind.Type
 
@@ -41,9 +39,8 @@ export const ProvisionPolicy = Schema.Array(ProvisionPolicyRow)
 export type ProvisionPolicy = typeof ProvisionPolicy.Type
 
 /**
- * The policy this build ships. API keys the person owns may be copied; every subscription CLI signs in again on the
- * target instead of having its login moved, because its terms forbid copying the login and maocode never reads it
- * (golden rule 7).
+ * The policy this build ships. Explicit API keys and named owner-specific per-device tokens may be copied. CLI
+ * logins are relayed so each machine signs in independently and does not share rotating refresh state.
  */
 export const provisionPolicy: ProvisionPolicy = Schema.decodeUnknownSync(ProvisionPolicy)([
   {
@@ -77,40 +74,58 @@ export const provisionPolicy: ProvisionPolicy = Schema.decodeUnknownSync(Provisi
     note: 'an OpenCode Go API key the person pasted is theirs to copy to another machine of theirs',
   },
   {
+    provider: 'opencode-zen',
+    credentialKind: 'api-key',
+    transfer: 'copy',
+    note: 'an OpenCode Zen API key the person pasted is theirs to copy to another machine of theirs',
+  },
+  {
     provider: 'mistral',
     credentialKind: 'api-key',
     transfer: 'copy',
-    note: "a Mistral API key, the one a Vibe subscription uses, may be copied: it is a key bound to the person's plan, not a CLI login",
+    note: 'an explicit Mistral API key the person pasted may be copied to another machine of theirs',
+  },
+  {
+    provider: 'claude',
+    credentialKind: 'cli-long-lived-token',
+    transfer: 'copy',
+    note: 'an owner-specific Claude token minted for one device may be copied to that device',
+  },
+  {
+    provider: 'copilot',
+    credentialKind: 'cli-long-lived-token',
+    transfer: 'copy',
+    note: 'an owner-specific Copilot token minted for one device may be copied to that device',
   },
   {
     provider: 'claude',
     credentialKind: 'cli-oauth-login',
     transfer: 'relay',
-    note: "Claude Code's login is used through the official CLI only; the target signs in there instead of having it copied",
+    note: "Claude Code's login is used through the official CLI only; it may rotate, so the target signs in independently",
   },
   {
     provider: 'codex',
     credentialKind: 'cli-oauth-login',
     transfer: 'relay',
-    note: "Codex's login is used through the official CLI only; the target signs in there instead of having it copied",
+    note: "Codex's login is used through the official CLI only; it may rotate, so the target signs in independently",
   },
   {
     provider: 'opencode',
     credentialKind: 'cli-oauth-login',
     transfer: 'relay',
-    note: "OpenCode's login is used through the official CLI only; the target signs in there instead of having it copied",
+    note: "OpenCode's login is used through the official CLI only; it may rotate, so the target signs in independently",
   },
   {
     provider: 'copilot',
     credentialKind: 'cli-oauth-login',
     transfer: 'relay',
-    note: "Copilot's login is used through the official CLI only; the target signs in there instead of having it copied",
+    note: "Copilot's login is used through the official CLI only; it may rotate, so the target signs in independently",
   },
   {
     provider: 'vibe',
     credentialKind: 'cli-oauth-login',
     transfer: 'relay',
-    note: "Mistral Vibe's login is used through the official CLI only; the target signs in there instead of having it copied",
+    note: "Mistral Vibe's login is used through the official CLI only; it may rotate, so the target signs in independently",
   },
 ])
 
