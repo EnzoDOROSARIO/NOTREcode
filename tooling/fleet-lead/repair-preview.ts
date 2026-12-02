@@ -39,7 +39,7 @@ import { workspacesRevision } from '../../plugins/workspace-jj/src/contracts.ts'
  * owns, the thread and landing bookmark it was dispatched onto, the commit the review allowed and the person who
  * reviewed it. `verdict` is `allowed` because `order-handoff review` prints nothing else as a hand-back to repair.
  */
-const ReviewedHandback = Schema.Struct({
+export const ReviewedHandback = Schema.Struct({
   key: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/u)),
   thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
   landing: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/u)),
@@ -50,7 +50,7 @@ const ReviewedHandback = Schema.Struct({
   reviewedBy: ParticipantRef,
   verdict: Schema.Literal('allowed'),
 })
-type ReviewedHandback = typeof ReviewedHandback.Type
+export type ReviewedHandback = typeof ReviewedHandback.Type
 
 /**
  * What the tool accepts: the reviewed hand-back, the three projections the operator read, and the two bounds a person
@@ -80,7 +80,7 @@ export const RepairProposal = Schema.Struct({
 })
 export type RepairProposal = typeof RepairProposal.Type
 
-class RepairRefused extends Schema.TaggedError<RepairRefused>()('RepairRefused', {
+export class RepairRefused extends Schema.TaggedError<RepairRefused>()('RepairRefused', {
   code: Schema.Int,
   message: Schema.String,
   hint: Schema.String,
@@ -270,7 +270,7 @@ const provedPlan = Effect.fn('repair plan prove')(function* (plan: PlanDefinitio
 })
 
 /** The proposal, or the refusal that says which input is not the reviewed one. */
-const proposalOf = Effect.fn('repair proposal build')(function* (request: RepairRequest) {
+export const proposalOf = Effect.fn('repair proposal build')(function* (request: RepairRequest) {
   const refusal = requiredRefusals(request)
   if (refusal !== null) return yield* refusal
   const instruction = instructionOf(request)
