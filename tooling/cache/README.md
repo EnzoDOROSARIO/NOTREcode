@@ -34,10 +34,19 @@ node tooling/cache/main.ts audit --since 24h                # rerun what the sto
 2. A task key hashes the task, its argv, the Node version, the platform, the installed dependency tree
    (`node_modules/.pnpm/lock.yaml`), its environment allowlist and every file under its roots plus every top-level file.
 3. A test file has a manifest (keyed by the file, its project and the global test inputs) listing the repository files
-   its last passing run imported, from Vite's module graph; the result key hashes those files' current content.
-4. Only passes are stored, and only when the inputs did not change while the task ran, no test was retried or flaky and
-   the run had no unhandled error. Only the `unit` project is cached: `system` tests spawn processes the module graph
-   cannot see.
+   its last passing run imported, from Vite's module graph; the result key hashes those files' current content. The
+   global inputs are the toolchain, the `MAOCODE_*`/Node environment allowlist, and the tree outside the module graph:
+   every file git tracks that is not module-shaped, plus every top-level file, every `package.json` and the harness
+   roots (`tooling/test-leaks`, `patches`). A lane reads its fixtures through the FileSystem, and the graph holds
+   imports only, so no import edge would make its pass miss when a fixture changed.
+4. Only passes are stored, and only when the inputs did not change while the task ran — including the global inputs,
+   which are recomputed after the run, so a lane that rewrote a fixture stores nothing and the report says
+   `global inputs changed` — no test was retried or flaky and the run had no unhandled error. Only the `unit` project
+   is cached: `system` tests spawn processes the module graph cannot see.
+
+Two limits of that key, neither of them claimed as covered: an edit to any tracked non-module file (a doc, a JSON, a
+fixture) misses every test file, which costs a rerun and never a wrong hit; and a module-shaped file a lane loads as
+data (a `.ts` fixture read through the FileSystem), or any path outside the tree, is still not an input.
 
 ## Worker
 

@@ -175,7 +175,39 @@ export const vitestOk = (outcome: VitestOutcome) => outcome.failed.length === 0 
  * Per-file test results. A file is looked up in two steps, the way ccache's direct mode does: its manifest (keyed by the
  * file itself and the global inputs) names the files its last passing run imported, and the result key hashes those
  * files' current content. A file whose imports changed misses and runs; a pass records its new imports.
+ *
+ * The global inputs are what every file of the run shares: the toolchain, the environment, and the tree outside the
+ * module graph — every VCS-visible file that is not module-shaped, because a lane reads its fixtures through the
+ * FileSystem and the graph only holds imports. They are recomputed after the run: a lane that rewrote one of them earned
+ * a verdict about bytes that are gone, so nothing from that run is stored.
  */
+/** Whether a path is source a module graph can reach, by extension: a data file is read, never imported, so it is never listed. */
+const moduleShaped = /\.(?:[cm]?[jt]sx?)$/u
+
+/**
+ * The inputs every test file shares: the toolchain, the environment allowlist, and the whole tree outside the module
+ * graph — every file git tracks that is not module-shaped, plus every top-level file, every `package.json` and the
+ * harness roots. A lane that reads a fixture through the FileSystem reads a file no import edge names, so the plain
+ * module graph cannot make its pass miss when that fixture changes.
+ */
+const globalKey = Effect.fn('cache vitest global key')(function* (input: {
+  readonly tree: Tree
+  readonly cwd: string
+  readonly environment: CacheContext['environment']
+}) {
+  return yield* digest([
+    // v2 hashes the data files too; a v1 manifest was keyed without them and must miss rather than be read back.
+    'vitest v2',
+    ...(yield* toolchain(input.cwd)),
+    ...envParts(vitestEnv(input.environment), input.environment),
+    ...fileParts(
+      [...input.tree]
+        .filter(([file]) => !file.includes('/') || isManifest(file) || !moduleShaped.test(file) || vitestGlobalRoots.some(root => file.startsWith(`${root}/`)))
+        .sort(),
+    ),
+  ])
+})
+
 export const runVitest = Effect.fn('cache vitest run')(function* (input: {
   readonly context: CacheContext
   readonly projects: ReadonlyArray<string>
@@ -185,15 +217,10 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
   const started = yield* Clock.currentTimeMillis
   const cwd = input.context.cwd
   const tree = yield* readTree(cwd)
-  const global = yield* digest([
-    'vitest v1',
-    ...(yield* toolchain(cwd)),
-    ...envParts(vitestEnv(input.context.environment), input.context.environment),
-    ...fileParts([...tree].filter(([file]) => !file.includes('/') || isManifest(file) || vitestGlobalRoots.some(root => file.startsWith(`${root}/`))).sort()),
-  ])
+  const global = yield* globalKey({ tree, cwd, environment: input.context.environment })
   const vitest = yield* vitestCall(
     'starting vitest',
-    () => createVitest('test', { run: true, watch: false, project: [...input.projects], passWithNoTests: true, reporters: ['dot'] }),
+    () => createVitest('test', { root: cwd, run: true, watch: false, project: [...input.projects], passWithNoTests: true, reporters: ['dot'] }),
     'Check vitest.config.ts: every --project name must be a project it declares, and the file must load on its own.',
   )
   return yield* Effect.gen(function* () {
@@ -241,13 +268,15 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
     const notes: Array<string> = []
     let stored = 0
     const after = yield* readTree(cwd)
+    const globalMoved = (yield* globalKey({ tree: after, cwd, environment: input.context.environment })) !== global
+    if (globalMoved) notes.push('global inputs changed while the tests ran: nothing from this run was cached')
     for (const module of run.testModules) {
       const file = relative(module.moduleId)
       if (module.state() !== 'passed') {
         if (module.state() === 'failed') failed.push(file)
         continue
       }
-      if (unhandled > 0 || !input.cacheable.includes(module.project.name)) continue
+      if (unhandled > 0 || globalMoved || !input.cacheable.includes(module.project.name)) continue
       if (flaky(module)) {
         notes.push(`${file}: passed after a retry, not cached`)
         continue
