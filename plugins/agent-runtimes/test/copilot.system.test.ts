@@ -115,7 +115,7 @@ describe.concurrent('copilot -p --output-format json', () => {
   )
 
   live(
-    'refuses a turn that needs a tool while the mode asks, and the reason names the approval-mode switch',
+    'refuses a turn that needs a tool while the mode asks, and the reason names the native agent, not a wider mode',
     () =>
       withSession('copilot', () =>
         Effect.gen(function* () {
@@ -125,8 +125,11 @@ describe.concurrent('copilot -p --output-format json', () => {
           assert.strictEqual(started.state, 'failed')
           const reason = (yield* detailOf(started.runId)).reason ?? ''
           assert.include(reason, 'permission: Permission denied')
-          assert.include(reason, 'not in full-access mode')
-          assert.include(reason, 'approvals.setMode')
+          // A CLI turn cannot park a guarded action, so the hint routes it to the native agent's approval card and never
+          // suggests widening the mode (1c4c75f52).
+          assert.include(reason, 'the thread runs read-only and a guarded write is refused instead of parked')
+          assert.include(reason, 'Run that action with the native agent on the same thread')
+          assert.notInclude(reason, 'approvals.setMode')
         }),
       ),
     spawns(1),

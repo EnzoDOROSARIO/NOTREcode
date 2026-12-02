@@ -75,7 +75,7 @@
         {
           "kind": "system",
           "file": "plugins/agent-runtimes/test/copilot.system.test.ts",
-          "test": "refuses a turn that needs a tool while the mode asks, and the reason names the approval-mode switch"
+          "test": "refuses a turn that needs a tool while the mode asks, and the reason names the native agent, not a wider mode"
         },
         {
           "kind": "unit",

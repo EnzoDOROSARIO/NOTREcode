@@ -88,17 +88,19 @@ describe.concurrent('vibe -p --output streaming', () => {
             const kernel = yield* Kernel
             const fs = yield* FileSystem.FileSystem
             const threadId = yield* threadWith('read the readme')
-            const warnings: Array<string> = []
-            const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-              if (logLevel === 'Warn') warnings.push(String(message))
-            })
-            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true }).pipe(Effect.provide(Logger.layer([logger])))
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
             assert.isTrue(started.started)
             assert.strictEqual(started.state, 'completed')
-            const restrictedWarnings = warnings.filter(message => message.includes('External CLI runs in'))
-            assert.lengthOf(restrictedWarnings, 1)
-            assert.include(restrictedWarnings[0], '--permission-mode full-access')
-            assert.include(restrictedWarnings[0], `mao config set approvals.mode full-access --thread ${threadId}`)
+            // The restricted policy is journaled once, before the CLI's first tool, rather than logged as a warning
+            // (1c4c75f52).
+            const journal = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.takeUntil(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+              Stream.runCollect,
+            )
+            const policy = [...journal]
+              .flatMap(event => (event.event._tag === 'Progress' ? [event.event] : []))
+              .flatMap((event, index) => (event.key === 'external-approval-policy' ? [[index, event.label, event.phase] as const] : []))
+            assert.deepStrictEqual(policy, [[0, 'read-only', 'started']], 'one policy entry, first in the journal')
             assert.strictEqual((yield* detailOf(started.runId)).kind, 'agent.external.vibe')
 
             const messages = yield* messagesOf(threadId)
@@ -272,17 +274,19 @@ describe.concurrent('vibe -p --output streaming', () => {
           yield* Deferred.await(working)
           const progress = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
             Stream.filter(event => String(event.event._tag) === 'Progress'),
-            Stream.take(2),
+            Stream.take(3),
             Stream.runCollect,
             Effect.timeoutOption('5 seconds'),
           )
           assert.strictEqual(progress._tag, 'Some', 'tool progress is journaled before the run settles')
           if (progress._tag === 'Some') {
             const events = Array.from(progress.value)
-            assert.lengthOf(events, 2)
+            assert.lengthOf(events, 3)
             assert.deepStrictEqual(
               events.map(event => event.event),
               [
+                // The restricted thread's policy, journaled before the CLI starts (1c4c75f52).
+                { _tag: 'Progress', key: 'external-approval-policy', label: 'read-only', phase: 'started' },
                 { _tag: 'Progress', key: 'call-1', label: 'bash', phase: 'started' },
                 { _tag: 'Progress', key: 'call-1', label: null, phase: 'succeeded' },
               ],
@@ -290,13 +294,13 @@ describe.concurrent('vibe -p --output streaming', () => {
             assert.notInclude(JSON.stringify(events), 'README.md')
             assert.notInclude(JSON.stringify(events), 'command')
             assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'running')
-            const resumed = yield* kernel.stream(runsWatch, { runId: started.runId, after: events[0]!.cursor }).pipe(
+            const resumed = yield* kernel.stream(runsWatch, { runId: started.runId, after: events[1]!.cursor }).pipe(
               Stream.filter(event => String(event.event._tag) === 'Progress'),
               Stream.runHead,
               Effect.timeout('5 seconds'),
             )
             assert.strictEqual(resumed._tag, 'Some')
-            if (resumed._tag === 'Some') assert.deepStrictEqual(resumed.value.event, events[1]!.event)
+            if (resumed._tag === 'Some') assert.deepStrictEqual(resumed.value.event, events[2]!.event)
           }
           yield* Fiber.interrupt(watch)
           yield* kernel.invoke(agentInterrupt, { runId: started.runId })
