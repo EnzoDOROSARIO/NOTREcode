@@ -7,12 +7,13 @@ import { checksDone, checksList, checksRun, DeclaredCheck } from '@maocode/proje
 import { runsPlugin } from '@maocode/runs'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { workspacesGet, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
-import { Effect, Fiber, FileSystem, Layer, Path } from 'effect'
+import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path } from 'effect'
+import { TestClock } from 'effect/testing'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { Stores } from '../../../tooling/cache/store.ts'
-import { cachePut } from '../../cache/src/contracts.ts'
+import { cacheGet, cachePut } from '../../cache/src/contracts.ts'
 import { cachePlugin } from '../../cache/src/index.ts'
-import { passKey } from '../src/cache-consult.ts'
+import { consultChecks, passKey } from '../src/cache-consult.ts'
 import { integrationsEnqueue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { collect } from './harness.ts'
@@ -218,6 +219,32 @@ const projectWith = (keys: ReadonlyArray<Machine>) =>
 const crypto = Layer.mergeAll(Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)), Digest.layerWebCrypto)
 
 /**
+ * A cache that accepts a request and never answers: its `cache.get` says it was reached, then parks on a Deferred nothing
+ * completes. A real contribution to the real operation, not a stubbed gate — what a shared store whose process is stuck
+ * or unreachable looks like from the gate's side.
+ */
+const stalledCache = (input: { readonly reached: Deferred.Deferred<void>; readonly answer: Deferred.Deferred<never> }) =>
+  definePlugin({
+    id: 'fixture-stalled-cache',
+    version: '1.0.0',
+    operations: [cacheGet],
+    setup: Effect.succeed([
+      contribute(cacheGet).impl({
+        name: 'stalled',
+        run: () => Deferred.succeed(input.reached, void 0).pipe(Effect.andThen(Deferred.await(input.answer))),
+      }),
+    ]),
+  })
+
+/** The consulting side of one stalled lookup: one kernel whose only cache answers nothing, and the keys it may trust. */
+const stalled = Effect.gen(function* () {
+  const reached = yield* Deferred.make<void>()
+  const answer = yield* Deferred.make<never>()
+  const kernel = yield* makeKernel([stalledCache({ reached, answer })])
+  return { kernel, reached }
+})
+
+/**
  * Queues the fixture thread through `integrations.enqueue` and waits for the one entry to settle: the collector starts
  * first, so an entry that settles before it subscribes is still reported.
  */
@@ -297,5 +324,40 @@ describe('the integration queue consults the shared cache before a gate', () => 
         assert.strictEqual(entry?.status, 'landed', entry?.note ?? 'the batch landed')
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename }), crypto))),
     ),
+  )
+
+  it.effect('a cache that accepts a request and never answers returns every check to run after one bounded wait', () =>
+    Effect.gen(function* () {
+      const { kernel, reached } = yield* stalled
+      const m1 = yield* machine('m1')
+      const checks = ['typecheck', 'lint', 'test']
+      const fiber = yield* consultChecks({ kernel, treeHash: stackedTree, checks, trusted: [{ name: m1.name, publicKey: m1.publicKey }] }).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      )
+      yield* Deferred.await(reached)
+      yield* TestClock.adjust('2 seconds')
+      const consulted = yield* Fiber.join(fiber)
+      assert.deepStrictEqual(consulted.run, checks, 'a cache nobody heard from never skips a check')
+      assert.deepStrictEqual(consulted.cached, [], 'a lookup that never answered proves no pass')
+      assert.isNull(consulted.note, 'nothing came from the cache, so there is no note to carry')
+      assert.match(consulted.trouble ?? '', /did not answer within/u, 'the one reason the queue logs names the wait, not each check')
+    }).pipe(Effect.provide(crypto)),
+  )
+
+  it.effect('an interruption of the consultation is not reported as a cache lookup timeout', () =>
+    Effect.gen(function* () {
+      const { kernel, reached } = yield* stalled
+      const m1 = yield* machine('m1')
+      const fiber = yield* consultChecks({ kernel, treeHash: stackedTree, checks: ['typecheck'], trusted: [{ name: m1.name, publicKey: m1.publicKey }] }).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      )
+      yield* Deferred.await(reached)
+      yield* Fiber.interrupt(fiber)
+      const exit = yield* Fiber.await(fiber)
+      assert.isTrue(Exit.hasInterrupts(exit), 'a cancelled gate stops: a stuck cache never turns a cancel into an answer')
+      yield* TestClock.adjust('2 seconds')
+      const interrupted = yield* Fiber.await(fiber)
+      assert.isTrue(Exit.hasInterrupts(interrupted), 'the budget expiring after the cancel changes nothing')
+    }).pipe(Effect.provide(crypto)),
   )
 })
