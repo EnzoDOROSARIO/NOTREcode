@@ -40,14 +40,13 @@ const MAX_WAIT_HOURS = 3
 const FREE_CREDITS_PER_MONTH = 30_000
 
 /**
- * What one triggered run costs, from CircleCI's Insights API (`GET /insights/<slug>/workflows/ci`, `credits_used`):
- * pipeline #565, the first API run in which every job started (`checks` ran to the end, the others stopped at their
- * install steps), used 137 credits; #558 used 32 because every job died in the pre-step phase, so it prices no run.
- * The old default divided the 8,342 credits since 2026-11-29 by every pipeline in that window, most of them pushes
- * that skip every job after `changes` for about 22 credits, which priced a triggered run near 30 and let the budget
- * allow a run every hour. Re-measure from the first green triggered run, which runs every test.
+ * What one triggered run costs, from CircleCI's Insights API (`GET /insights/<slug>/workflows/ci`, `credits_used`).
+ * #558 (32) and #565 (137) priced no real run: every job there died in its setup steps. Once the jobs ran their suites
+ * the same workflow cost 544 (#626), 578 (#636) and 647 (#645, 2026-12-02, every job past install, the shards still
+ * stopping at their first red file), so the default is the highest of those. At 137 the budget allowed about seven runs
+ * a day, about 4,500 credits, which spends the Free plan's 30,000 in a week. Re-measure from the first green run.
  */
-const CREDITS_PER_FULL_RUN = 137
+const CREDITS_PER_FULL_RUN = 647
 
 /**
  * This repository is a CircleCI GitHub App project, so its API slug is `circleci/<org id>/<project id>`, never
@@ -67,7 +66,7 @@ Starts at most one CircleCI pipeline for main, at most once an hour, after a bur
 
   --once                        decide, and start the pipeline when the rules say yes
   --credits-left <n>            credits this month's plan has left (default ${FREE_CREDITS_PER_MONTH}, the Free plan; read it on Plan → Plan Usage)
-  --credits-per-run <n>         credits one pipeline costs (default ${CREDITS_PER_FULL_RUN}, what CircleCI's Insights API measured for pipeline #565)
+  --credits-per-run <n>         credits one pipeline costs (default ${CREDITS_PER_FULL_RUN}, what CircleCI's Insights API measured for pipeline #645)
   --min-interval-minutes <n>    the shortest gap between two runs (default ${MIN_INTERVAL_MINUTES})
   --debounce-minutes <n>        a tip younger than this waits for the landings after it (default ${DEBOUNCE_MINUTES})
   --max-wait-hours <n>          the longest a change waits for the next run (default ${MAX_WAIT_HOURS})

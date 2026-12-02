@@ -216,7 +216,11 @@ describe('the throttle flags', () => {
     })
     assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--help'] }), { tag: 'help' })
     const plain = parseArgs({ ...defaults, args: ['--once'] })
-    assert.strictEqual(plain.tag === 'options' ? plain.options.creditsPerRun : undefined, 137, 'pipeline #565 cost 137 credits (Insights)')
+    assert.strictEqual(
+      plain.tag === 'options' ? plain.options.creditsPerRun : undefined,
+      647,
+      'pipeline #645, whose every job ran its suite, cost 647 credits (Insights)',
+    )
     assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--once', '--wat'] }), { tag: 'problem', problem: "unknown argument '--wat'" })
     assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--once', '--credits-left'] }), {
       tag: 'problem',
