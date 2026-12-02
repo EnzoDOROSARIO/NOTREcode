@@ -114,9 +114,11 @@ const unknown = (detail: string, method: string | null = null) => reading('unkno
 /** The read could not use the answer it got: the exchange stops instead of guessing, and the caller reports `unknown`. */
 class VibeProbeUnsupported extends Schema.TaggedError<VibeProbeUnsupported>()('VibeProbeUnsupported', {
   detail: Schema.String,
+  hint: Schema.String,
 }) {}
 
-const unsupported = (detail: string) => Effect.fail(new VibeProbeUnsupported({ detail }))
+const unsupported = (detail: string) =>
+  Effect.fail(new VibeProbeUnsupported({ detail, hint: 'Upgrade or install the Vibe CLI (`vibe --setup`), then run `mao accounts status` again.' }))
 
 const signInHint = 'run accounts.login (vibe --setup) and choose the browser sign-in.'
 
@@ -253,7 +255,15 @@ const exchange = (options: VibeAccountProbeOptions) =>
           forceKillAfter: '1 second',
         }),
       )
-      .pipe(Effect.mapError(() => new VibeProbeUnsupported({ detail: absent(options.binary) })))
+      .pipe(
+        Effect.mapError(
+          () =>
+            new VibeProbeUnsupported({
+              detail: absent(options.binary),
+              hint: 'Upgrade or install the Vibe CLI (`vibe --setup`), then run `mao accounts status` again.',
+            }),
+        ),
+      )
     // The process goes with the exchange: a deadline, an interruption and a clean answer all close it the same way.
     yield* Effect.addFinalizer(() => Effect.ignore(handle.kill()))
 
