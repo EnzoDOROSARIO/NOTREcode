@@ -18,6 +18,10 @@ fingerprint=$(
 archive=$cache/modules-${fingerprint%% *}.tar
 exec 9>"$cache/dependencies.lock"
 flock 9
+# A build killed before its `mv` leaves the temporary archive behind, and nothing else ever collects it. Prune the stale
+# ones under this lock, and only them: a direct regular file named exactly `install.` plus the eight characters `mktemp`
+# writes, older than twelve hours so a live build keeps its own, never through a symlink, and never outside this cache.
+find "$cache" -maxdepth 1 -type f -name 'install.????????' -mmin +720 -delete
 if [[ -f "$archive" ]]; then
   printf '[remote] node_modules cache hit (%s)\n' "${lock_hash:0:12}"
   tar -xf "$archive"
