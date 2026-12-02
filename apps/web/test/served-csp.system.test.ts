@@ -211,10 +211,13 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
             yield* connected(page)
             // The thread the diagram is drawn in, named by the page's own URL state (`?thread=`).
             yield* Effect.promise(() => page.goto(`${serve.url}/?thread=${encodeURIComponent(thread.id)}`))
-            yield* seeAttached(page, '#message-draft')
+            // The page first draws its new-thread composer, then applies `?thread=`: only the composer inside that thread's
+            // panel sends to it, so a draft typed earlier went to a panel the URL was about to replace.
+            const draft = `[data-thread-panel="${thread.id}"] #message-draft`
+            yield* seeAttached(page, draft)
 
-            yield* Effect.promise(() => page.fill('#message-draft', 'Draw the flowchart'))
-            yield* Effect.promise(() => page.press('#message-draft', 'Enter'))
+            yield* Effect.promise(() => page.fill(draft, 'Draw the flowchart'))
+            yield* Effect.promise(() => page.press(draft, 'Enter'))
             // The fence mounts its frame at once and fills it when Pele's chunk arrives: the label proves the SVG drew.
             const frame = page.locator('#messages [data-turn="agent"] iframe[data-mermaid]').first()
             yield* Effect.promise(() => frame.waitFor({ state: 'attached', timeout: 30_000 }))
