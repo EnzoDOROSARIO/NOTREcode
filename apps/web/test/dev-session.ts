@@ -46,6 +46,13 @@ const layout = Effect.map(Path.Path, path => {
 })
 type Layout = Effect.Success<typeof layout>
 
+/**
+ * Each Vitest worker's own prebundled dependencies: test files running in parallel start their dev servers together, and
+ * on a cold cache two servers sharing `node_modules/.vite` would each optimize it and swap the directory under the other.
+ * The files of one worker run one after another, so they share theirs and only the first one optimizes.
+ */
+const viteCacheDir = `node_modules/.vite-worker-${globalThis.process?.env.VITEST_POOL_ID ?? '0'}`
+
 /** The real dev entry in a child process, so Vite and the runtime run exactly as `pnpm run dev` runs them. */
 const startDev = (options: {
   readonly paths: Layout
@@ -58,7 +65,7 @@ const startDev = (options: {
   Effect.gen(function* () {
     const child = yield* ChildProcess.make(process.execPath, [options.paths.dev, '--port', '0', '--home', options.home, ...options.args], {
       cwd: options.paths.root,
-      env: { ...options.env, MAOCODE_SCRIPTED_MODEL: options.scriptFile, MAOCODE_OPEN: '0' },
+      env: { ...options.env, MAOCODE_SCRIPTED_MODEL: options.scriptFile, MAOCODE_OPEN: '0', MAOCODE_WEB_VITE_CACHE_DIR: viteCacheDir },
       extendEnv: true,
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runForEach(Console.error), Effect.forkScoped)

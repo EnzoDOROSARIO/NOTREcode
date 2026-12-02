@@ -108,12 +108,22 @@ const effectUiDevtools = (env: Readonly<Record<string, string | undefined>>): De
 }
 
 /**
+ * Set to a directory (relative to the web root) in the dev server's environment to keep its prebundled dependencies
+ * there instead of the shared `node_modules/.vite`. Two dev servers that share one directory both optimize a cold cache
+ * at once, and the second commits its result by moving the first one's directory away while that server is still
+ * serving from it; the browser tests give each Vitest worker its own (`test/dev-session.ts`).
+ */
+const cacheDirEnv = 'MAOCODE_WEB_VITE_CACHE_DIR'
+
+/**
  * `env` is the dev server's environment: only `vite dev` can turn the islands' devtools on (`effectUiDevtools`), and
  * `buildWeb` passes none, so the production build never carries them.
  */
 export const webViteConfig = (options: { readonly root: string; readonly env?: Readonly<Record<string, string | undefined>> }): InlineConfig => {
-  const devtools = effectUiDevtools(options.env ?? {})
-  return {
+  const env = options.env ?? {}
+  const devtools = effectUiDevtools(env)
+  const cacheDir = env[cacheDirEnv]
+  const config: InlineConfig = {
     root: options.root,
     configFile: false,
     logLevel: 'warn',
@@ -133,4 +143,6 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       },
     },
   }
+  if (cacheDir !== undefined && cacheDir !== '') config.cacheDir = cacheDir
+  return config
 }
