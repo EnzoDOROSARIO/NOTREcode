@@ -3,7 +3,8 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, Option, Schema } from 'effect'
-import { IslandParams, ThreadId, islandParams } from '@maocode/web-plugin'
+import { IslandParams } from '@maocode/web-plugin'
+import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
 import { LoadThreadDiff, ReviewMessage, ReviewNoDeps } from '../src/web/views/islands/review-component.ts'
 
 /**
