@@ -817,6 +817,12 @@ const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threa
 /** Puts the caret back on the row's own control; a row that left the list answers `found: false` and nothing moves. */
 const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
 
+/**
+ * The purge question's Cancel. `autofocus` would not do: a document honours it once, so the second question asked in
+ * the same page would leave the caret on the body.
+ */
+const purgeCancelRef = Html.ref('purge-cancel', 'button')
+
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
 const rowClass = classes('group')
 
@@ -1013,7 +1019,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
     Unarchived: ($, { threadId }) =>
       $.evolve({ toast: $.model.toast?.unarchive === threadId ? null : $.model.toast }).run(LoadThreadsPage.make(pageRequest($.model.filter))),
     // The archived row's own Purge: it opens a question about that row, and closes the menu that asked it.
-    BeganPurge: ($, { threadId, title }) => $.evolve({ menu: '', renaming: null, purging: { threadId, title } }),
+    BeganPurge: ($, { threadId, title }) =>
+      $.evolve({ menu: '', renaming: null, purging: { threadId, title } }).run(HtmlCommand.Focus.make({ ref: purgeCancelRef }).pipe(Command.asNoop)),
     CancelledPurge: $ => ($.model.purging === null ? $.evolve({}) : $.evolve({ purging: null }).run(returnFocus($.model.purging.threadId))),
     // One question, one run: the confirmation goes with the answer, so a second click has nothing left to press.
     ConfirmedPurge: ($, { threadId }) =>
@@ -1568,7 +1575,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
             h.div.class(styles.purgeActions).children(
               Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.CancelledPurge() })
                 .attr('id', 'purge-cancel')
-                .attr('autofocus', '')
+                .ref(purgeCancelRef)
                 .class(buttonClasses.ghostSm)
                 .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.CancelledPurge() : undefined), { preventDefault: true })
                 .children('Cancel'),

@@ -54,6 +54,15 @@ const runItem = (page: Page, title: string, name: string) =>
 const focusOn = (page: Page, threadId: string) =>
   Effect.promise(() => page.waitForFunction(id => document.activeElement?.getAttribute('data-row-actions') === id, threadId, { timeout: 5_000 }))
 
+/** Waits, the same way, until the purge question's Cancel holds the caret; the message names what failed. */
+const focusOnCancel = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .waitForFunction(() => document.activeElement?.id === 'purge-cancel', undefined, { timeout: 5_000 })
+      .then(() => 'purge-cancel')
+      .catch(() => page.evaluate(() => document.activeElement?.getAttribute('id') ?? '')),
+  )
+
 describe('purge from an archived row', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -109,11 +118,7 @@ describe('purge from an archived row', () => {
           assert.match(confirmText, /Archived thread/u, 'the confirmation names the row')
           assert.match(confirmText, /messages/u, 'it says what is deleted with the thread')
           assert.match(confirmText, /cannot be undone/u, 'it says there is no Undo')
-          assert.strictEqual(
-            yield* Effect.promise(() => page.evaluate(() => document.activeElement?.getAttribute('id') ?? '')),
-            'purge-cancel',
-            'the caret starts on Cancel, not on the destructive control',
-          )
+          assert.strictEqual(yield* focusOnCancel(page), 'purge-cancel', 'the caret starts on Cancel, not on the destructive control')
           yield* paths.shoot(page, 'g2-thread-purge-phone-02-confirm.png')
 
           // Cancel leaves both rows, and hands focus back to the row that asked.
@@ -127,6 +132,7 @@ describe('purge from an archived row', () => {
           yield* openMenuOf(page, 'Archived thread')
           yield* Effect.promise(() => menuItem(page, 'Purge').click())
           yield* seeVisible(page, '#purge-confirm')
+          assert.strictEqual(yield* focusOnCancel(page), 'purge-cancel', 'asked again in the same page, the caret starts on Cancel again')
           yield* Effect.promise(() => page.locator('#purge-confirm-purge').click())
           yield* gone(page, 'Archived thread')
           yield* seeText(page, '#threads [data-thread]', 'Skipped thread')
