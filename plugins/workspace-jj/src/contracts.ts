@@ -276,10 +276,12 @@ export const workspacesCreate = defineOperation({
   description: `Creates the thread workspace beside its project (\`<project>/../<project name>-threads/thread-<id>\` unless \`directory\` says otherwise), branched from \`base\`, and records it. One project, one workspace: a folder of repositories, a .code-workspace file or a git repository with submodules gets one worktree (a JJ workspace or a git worktree) per member repository under the thread workspace root, on the thread's branch. Two threads never share one workspace. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
-    project: Schema.String.annotate({
-      description:
-        'Absolute path of the project: a jj or git repository (its root or any workspace inside it), a folder of repositories, or a .code-workspace file.',
-    }),
+    project: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          'Absolute path of the project on the machine that runs this call: a jj or git repository (its root or any workspace inside it), a folder of repositories, or a .code-workspace file. Omit it for the project the thread records, else the installation’s own workspace root; a caller that cannot name this machine’s paths omits it.',
+      }),
+    ),
     base: Schema.optionalKey(RevisionName).annotate({ description: "Revision the workspace starts from. Defaults to the plugin's configured base (`main`)." }),
     directory: Schema.optionalKey(Schema.String).annotate({
       description: 'Explicit workspace directory. Defaults to `<project>/../<project name>-threads/thread-<id>`.',
@@ -645,11 +647,16 @@ export const workspacesRecipe = defineOperation({
   id: 'workspaces.recipe',
   kind: 'query',
   description:
-    "The effective workspace recipe of a thread: the project's `.maocode/workspace.json` (plus `.worktreeinclude` copy patterns), the workspace's port slot with resolved ports, the environment to export to setup commands and to `processes.start`, the untracked files the recipe copies and the matches a secret deny-list withholds (``.env`` with values in it, private keys), which only `allowSecrets` in the recipe lifts. Works before the workspace exists when `project` is given, so a caller can inspect what creation will do. Read-only.",
+    "The effective workspace recipe of a thread: the project's `.maocode/workspace.json` (plus `.worktreeinclude` copy patterns), the workspace's port slot with resolved ports, the environment to export to setup commands and to `processes.start`, the untracked files the recipe copies and the matches a secret deny-list withholds (``.env`` with values in it, private keys), which only `allowSecrets` in the recipe lifts. Works before the workspace exists, so a caller can inspect what creation will do: the project is the one it names, else the one the thread records, else the installation's own workspace root. Read-only.",
   input: Schema.Struct({
     thread: ThreadId,
-    /** Project repository, needed only when the thread has no workspace yet. */
-    project: Schema.optionalKey(Schema.String).annotate({ description: 'Absolute path of the project repository, for a preview before workspaces.create.' }),
+    /** Project repository: the one to preview, when the thread has no workspace yet and the caller names one. */
+    project: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          'Absolute path of the project on the machine that runs this call, for a preview before `workspaces.create`. Omit it for the project the thread records, else the installation’s own workspace root.',
+      }),
+    ),
   }),
   output: WorkspaceRecipeView,
   error: RecipeError,

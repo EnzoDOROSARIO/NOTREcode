@@ -1,7 +1,7 @@
-import { contribute, CurrentInvocation, type Contribution, type EachContribution, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
-import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { contribute, CurrentInvocation, type Contribution, type EachContribution, type InvokeError, Kernel, whenLoaded, withInvocation } from '@maocode/kernel'
+import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, threadsGet, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Clock, Config, Effect, type FileSystem, Option, type Path, Schema } from 'effect'
+import { Clock, Config, Effect, Exit, type FileSystem, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -63,6 +63,15 @@ class WorkspaceRootMissing extends Schema.TaggedError<WorkspaceRootMissing>()('W
     Schema.withConstructorDefault(Effect.succeed('Create a workspace for this thread (`workspace.create`), or register an installation default workspace.')),
   ),
 }) {}
+
+/**
+ * Which project a `workspaces.create` or `workspaces.recipe` call acts on, and where that answer came from: a refusal
+ * names the way out only when the caller did not name the path, because only the caller can point at this machine.
+ */
+type TargetProject =
+  | { readonly source: 'explicit'; readonly project: string }
+  | { readonly source: 'thread'; readonly project: string; readonly thread: string }
+  | { readonly source: 'default'; readonly project: string }
 
 /** A storage error's own one line, for a message that names what could not be read. */
 const reasonOfStorage = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -179,6 +188,69 @@ export const workspaceContributions = ({
     Effect.flatMap(directoryExists(workspace.path), exists => (exists ? Effect.void : Effect.fail(missingDirectory(workspace))))
 
   const resolve = (project: string): Effect.Effect<ResolvedProject, WorkspaceProjectNotFound> => resolveProject({ fs, path }, project)
+
+  /**
+   * Which project a call acts on, read on the installation that runs it:
+   *
+   * 1. the path the caller named, which has to exist here;
+   * 2. the project the thread recorded when it was created — an absolute path only, since a relative one is a label;
+   * 3. this installation's own workspace root, asked with the thread scope removed so `workspace.root` answers its
+   *    installation default instead of the thread workspace the contribution above would return.
+   *
+   * Nothing comes from the caller's directory: a paired client's paths mean nothing here, and substituting them created
+   * workspaces beside a checkout this installation cannot even see.
+   */
+  const targetProject = (
+    thread: string,
+    project: string | undefined,
+  ): Effect.Effect<TargetProject, WorkspaceProjectNotFound | WorkspaceStorageFailure | InvokeError, Kernel> =>
+    Effect.gen(function* () {
+      if (project !== undefined) return { project: path.resolve(project), source: 'explicit' }
+      const kernel = yield* Kernel
+      const recorded = yield* kernel.invoke(threadsGet, { thread }).pipe(
+        Effect.map(threadRecord => threadRecord.project),
+        // A thread that is not recorded yet (or `preview`, which names no thread) records no project.
+        Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)),
+        // A storage failure is not "no project recorded": creating a workspace somewhere else would hide it.
+        Effect.catchTag('ThreadsStorageFailure', error =>
+          Effect.fail(
+            new WorkspaceStorageFailure({
+              message: `thread ${thread} could not be read for the project it records: ${reasonOfStorage(error)}`,
+              hint: 'Check that MAOCODE_HOME is writable and that `mao doctor` reports no storage problem, then pass `--project <path>` naming the project.',
+            }),
+          ),
+        ),
+      )
+      if (recorded !== null && path.isAbsolute(recorded)) return { project: recorded, source: 'thread', thread }
+      const invocation = yield* CurrentInvocation
+      const { thread: _scoped, ...scope } = invocation.scope
+      const answer = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope }), Effect.exit)
+      if (Exit.isSuccess(answer)) return { project: answer.value.root, source: 'default' }
+      return yield* Effect.fail(
+        new WorkspaceProjectNotFound({
+          project: '(none)',
+          hint: 'This installation registers no default workspace root. Pass `--project <path>` naming a repository, a folder of repositories or a .code-workspace file on this machine.',
+        }),
+      )
+    })
+
+  /**
+   * The project a create or a preview runs in. A path the caller named is reported as it is; one this call worked out is
+   * reported with the way out of it, because only the caller can name a project on this machine.
+   */
+  const targetOf = (target: TargetProject, command: string) =>
+    Effect.mapError(resolve(target.project), error =>
+      target.source === 'explicit'
+        ? error
+        : new WorkspaceProjectNotFound({
+            project: error.project,
+            hint: `${error.hint} Or run \`${command} --project <path>\` naming a project on the machine that runs the call${
+              target.source === 'thread'
+                ? `, instead of the project thread ${target.thread} records`
+                : ', instead of this installation’s default workspace root'
+            }.`,
+          }),
+    )
 
   /** A recorded workspace with its member repositories: the single-repo case still pays no extra query. */
   const load = (thread: string): Effect.Effect<Workspace, WorkspaceNotFound | WorkspaceStorageFailure> =>
@@ -726,7 +798,6 @@ export const workspaceContributions = ({
       strength: 'default',
       run: (input): Effect.Effect<WorkspaceCreated, WorkspaceCreateError | InvokeError, Kernel> =>
         Effect.gen(function* () {
-          const requested = path.resolve(input.project)
           const name = workspaceName(input.thread)
           const existing = yield* store.find(input.thread)
           if (Option.isSome(existing))
@@ -735,8 +806,11 @@ export const workspaceContributions = ({
               path: existing.value.path,
               hint: 'This thread already has a workspace; `workspaces.get` shows it. Remove it with `workspaces.remove` before creating another.',
             })
+          // Which project this runs in is decided here, on the machine that creates the directory: the caller names one,
+          // else the thread's own record decides, else this installation's workspace root.
+          const target = yield* targetProject(input.thread, input.project)
           // Resolved before anything is created, so a folder with no repository fails without leaving a directory.
-          const project = yield* resolve(requested)
+          const project = yield* targetOf(target, 'mao workspaces create')
           const root = directoryOf(project.root, name, input.directory)
           const requestedBase = input.base ?? base
           const plan = yield* planRecipe(project)
@@ -745,7 +819,7 @@ export const workspaceContributions = ({
           const made = yield* createRepos(input.thread, root, planned, multi)
           const workspace = yield* store.insert({
             thread: input.thread,
-            project: multi ? project.root : requested,
+            project: multi ? project.root : target.project,
             name,
             path: multi ? root : (made.created[0]?.path ?? root),
             base: made.created[0]?.base ?? requestedBase,
@@ -1386,14 +1460,11 @@ export const workspaceContributions = ({
         Effect.gen(function* () {
           const existing = yield* store.find(input.thread)
           const recorded = yield* recipes.find(input.thread)
-          const project = Option.isSome(existing) ? existing.value.project : input.project === undefined ? undefined : path.resolve(input.project)
-          if (project === undefined)
-            return yield* Effect.fail(
-              new WorkspaceProjectNotFound({
-                project: '(none)',
-                hint: 'This thread has no workspace yet, so pass `project` (a repository, a folder of repositories, or a .code-workspace file) to see the recipe that creating one would apply.',
-              }),
-            )
+          // A workspace that exists reports its own project; otherwise the same order creation uses decides, on this
+          // machine: the project the caller named, the one the thread records, this installation's workspace root.
+          const project = Option.isSome(existing)
+            ? existing.value.project
+            : (yield* targetOf(yield* targetProject(input.thread, input.project), 'mao workspaces recipe')).root
           // A recorded workspace reports what creation really did; a preview reports what it would do.
           if (Option.isSome(recorded) && Option.isSome(existing)) {
             const stored = recorded.value

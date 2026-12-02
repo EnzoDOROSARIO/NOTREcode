@@ -92,7 +92,10 @@ describe('workspace records', () => {
       const kernel = yield* workspaceKernel()
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.remove', { thread: 't1' })))._tag, 'InvalidInput')
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.snapshot', { thread: 't1', message: '   ' })))._tag, 'InvalidInput')
-      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.create', { thread: 't1' })))._tag, 'InvalidInput')
+      // An omitted `project` is no longer an input error: the installation that runs the call resolves it from the
+      // project the thread records, else its own `workspace.root`. This kernel registers no `threads.get` to read that
+      // record, and a missing operation is reported instead of being read as "no project recorded".
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.create', { thread: 't1' })))._tag, 'ResolutionError')
     }).pipe(Effect.provide(services)),
   )
 })
