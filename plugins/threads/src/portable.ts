@@ -2,7 +2,7 @@ import { contribute, CurrentInvocation, delegationChain, definePlugin, Kernel, K
 import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage'
-import { Clock, Effect, Option, Semaphore, Stream } from 'effect'
+import { Clock, Context, Effect, Option, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   Message,
@@ -37,7 +37,7 @@ import {
   threadsSearch,
   threadsUnarchive,
   threadsWatch,
-  type ThreadsStorageFailure,
+  ThreadsStorageFailure,
 } from './contracts.ts'
 import { ThreadLineage } from './lineage.ts'
 import { ThreadModels } from './thread-model.ts'
@@ -70,6 +70,21 @@ const toRef = (participant: Participant): ParticipantRef => ({
 
 /** A fork keeps the source title but must stay inside the 200-character contract. */
 const forkTitle = (title: string): string => `${title.slice(0, 190)} (fork)`
+
+/** The child a fork must land on, and the request it answers: supplied in process, never read from an operation input. */
+export interface ForkIdentityShape {
+  readonly requestId: string
+  readonly threadId: string
+}
+
+/**
+ * The mark a checked host route installs around `threads.fork` so the child gets the stable id that route computed
+ * from the request it authorized. Absent for a local caller, where the fork names its own child; a remote caller cannot
+ * pass an id as JSON, so it can never choose where the row lands.
+ */
+export const ForkIdentity = Context.Reference<ForkIdentityShape | undefined>('maocode/threads/ForkIdentity', {
+  defaultValue: () => undefined,
+})
 
 /** The change feeds on the event bus: every process sharing the bus backend sees them. */
 const threadsTopic = EventTopic.make({ name: 'threads.threads', schema: Thread })
@@ -293,14 +308,32 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
+              const identity = yield* ForkIdentity
               const source = yield* store.getThread(input.threadId)
               const all = yield* store.listMessages({ thread: source.id, cursor: undefined, order: 'asc', limit: -1 })
               const atSeq = input.atSeq
               const kept = atSeq === undefined ? all : all.filter(message => message.seq <= atSeq)
               const forkedAt = kept.at(-1)?.seq ?? 0
+              const id = identity?.threadId ?? crypto.randomUUID()
+              // A second delivery of the same authorized request lands on the child the first one made: no second copy
+              // of the messages, no second change on the feed. Only a child of this exact source cut is reused.
+              if (identity !== undefined) {
+                const known = yield* store.getThread(id).pipe(
+                  Effect.map(Option.some),
+                  Effect.catchTag('ThreadNotFound', () => Effect.succeed(Option.none())),
+                )
+                if (Option.isSome(known)) {
+                  const forked = known.value.forkedFrom
+                  if (forked !== null && forked.threadId === source.id && forked.seq === forkedAt) return known.value
+                  return yield* new ThreadsStorageFailure({
+                    message: `thread ${id} already exists and is not the fork of ${source.id} at seq ${forkedAt}`,
+                    hint: 'retry the fork with a new requestId; a child is reused only for the exact same source cut',
+                  })
+                }
+              }
               const at = yield* Clock.currentTimeMillis
               const thread: Thread = {
-                id: crypto.randomUUID(),
+                id,
                 title: forkTitle(source.title),
                 project: source.project,
                 createdBy: toRef(invocation.participant),

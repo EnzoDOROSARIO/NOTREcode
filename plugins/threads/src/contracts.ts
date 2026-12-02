@@ -259,12 +259,20 @@ export const threadsImport = defineOperation({
   error: ThreadsStorageFailure,
 })
 
+/**
+ * One fork request, so asking twice for the same cut answers one child instead of two. A peer contract requires the
+ * caller to send it; a local caller may omit it and the host generates one.
+ */
+const RequestId = Schema.String.check(Schema.isPattern(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/)).annotate({
+  description: 'Identifies one fork request; the same value is answered with the same child. Omitted, one is generated.',
+})
+
 export const threadsFork = defineOperation({
   id: 'threads.fork',
   kind: 'mutation',
   description:
-    'Fork a thread: a new thread holding the messages up to `atSeq` (all of them when omitted), recording `forkedFrom { threadId, seq }`. Runs only when the user asked.',
-  input: Schema.Struct({ threadId: Schema.String, atSeq: Schema.optionalKey(Seq) }),
+    'Fork a thread: a new thread holding the messages up to `atSeq` (all of them when omitted), recording `forkedFrom { threadId, seq }`. `requestId` names the request, so a retry of the same cut is answered with the child it already made. Runs only when the user asked.',
+  input: Schema.Struct({ threadId: Schema.String, atSeq: Schema.optionalKey(Seq), requestId: Schema.optionalKey(RequestId) }),
   output: Thread,
   error: ReadError,
 })
