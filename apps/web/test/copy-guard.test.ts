@@ -68,31 +68,46 @@ const staticText = (node: Argument | ArrayExpressionElement | undefined): string
 }
 
 /**
- * The positions a static label sits in, and only those: the text handed to `children`, a label or hint attribute, a
- * one-element array (an element's whole text), and the value half of a `[state, words]` pair (the status words a header
- * and a thread row share). Anything else — a `key`, an `Id`, a `DataAttribute`, a value read off the model, a builder
- * chain a comment only mentions — is an id, an authored string or protocol text, and carries no label.
+ * What one module renders, read from its parsed tree: the static labels it shows, and the expression each `children`
+ * call was handed.
  *
- * The chain is read from the parsed module rather than from its characters, so a label is the label it renders however
- * it is spelled: double quotes, a template without a substitution and a spread of lines across a call all read the same.
+ * The labels sit in the positions a label sits in, and only those: the text handed to `children`, a label or hint
+ * attribute, a one-element array (an element's whole text), and the value half of a `[state, words]` pair (the status
+ * words a header and a thread row share). Anything else — a `key`, an `Id`, a `DataAttribute`, a value read off the
+ * model, a builder chain a comment only mentions — is an id, an authored string or protocol text, and carries no label.
+ *
+ * Reading the tree is what makes a label the label it renders however it is spelled: double quotes, a template without
+ * a substitution and a call spread across lines all read the same, and a comment reads as nothing at all.
  */
-const labelsOf = (text: string): ReadonlyArray<string> => {
+const copyOf = (text: string) => {
   const labels: Array<string> = []
+  const rendered: Array<string> = []
   new Visitor({
     CallExpression(node) {
       const builder = builderName(node.callee)
+      const first = node.arguments[0]
+      const last = node.arguments[node.arguments.length - 1]
+      if (builder === 'children' && first !== undefined && last !== undefined) rendered.push(text.slice(first.start, last.end))
       if (builder === 'children' && node.arguments.length === 1) {
-        const label = staticText(node.arguments[0])
+        const label = staticText(first)
         if (label !== undefined) labels.push(label)
       }
-      if (builder === 'attr' && labelAttributes.has(staticText(node.arguments[0]) ?? '')) {
+      if (builder === 'attr' && labelAttributes.has(staticText(first) ?? '')) {
         const label = staticText(node.arguments[1])
         if (label !== undefined) labels.push(label)
       }
     },
+    ArrayExpression(node) {
+      const pair = node.elements.length === 2 ? staticText(node.elements[1]) : undefined
+      const label = node.elements.length === 1 ? staticText(node.elements[0]) : pair
+      if (label !== undefined) labels.push(label)
+    },
   }).visit(parseSync('copy-guard.ts', text).program)
-  return labels
+  return { labels, rendered }
 }
+
+/** The static labels one module shows. */
+const labelsOf = (text: string): ReadonlyArray<string> => copyOf(text).labels
 
 /** A label that calls the machine a Host: the person's word for it is the server, and `host.id` is the contract's. */
 const callsItAHost = /\bHosts?\b/u
@@ -123,23 +138,6 @@ const isShouted = (label: string): boolean => {
 /** A rendered expression interpolating the caught error itself, instead of what `describeError` says about it. */
 const rawError = /\$\{[^}]*(?:String\(|[eE]rror\b)[^}]*\}|String\(\s*\w*[eE]rror\b|\w*[eE]rror\s*\.\s*message\b/u
 
-/** Every text a module renders, as the expression it renders: the arguments of its `children` calls. */
-const renderedExpressions = (text: string): ReadonlyArray<string> => {
-  const rendered: Array<string> = []
-  for (const match of text.matchAll(/\.children\(/gu)) {
-    const start = match.index + match[0].length
-    let depth = 1
-    let index = start
-    for (; index < text.length; index += 1) {
-      if (text[index] === '(') depth += 1
-      if (text[index] === ')') depth -= 1
-      if (depth === 0) break
-    }
-    rendered.push(text.slice(start, index))
-  }
-  return rendered
-}
-
 /** What one label breaks, in rule order: the recovery is to say it in the person's words. */
 const rulesForLabel = (label: string): ReadonlyArray<CopyRule> => {
   const broken: Array<CopyRule> = []
@@ -153,9 +151,10 @@ const rulesForLabel = (label: string): ReadonlyArray<CopyRule> => {
 const noDebt = () => ({ 'host-server': 0, 'internal-scaffolding': 0, 'all-caps': 0, 'raw-error': 0 })
 
 const copyDebtOfText = (text: string) => {
+  const { labels, rendered } = copyOf(text)
   const debt = noDebt()
-  for (const label of labelsOf(text)) for (const rule of rulesForLabel(label)) debt[rule] += 1
-  for (const rendered of renderedExpressions(text)) if (rawError.test(rendered)) debt['raw-error'] += 1
+  for (const label of labels) for (const rule of rulesForLabel(label)) debt[rule] += 1
+  for (const expression of rendered) if (rawError.test(expression)) debt['raw-error'] += 1
   return debt
 }
 
@@ -241,6 +240,19 @@ describe('the copy a pane shows the person', () => {
     // The rule a label breaks is the rule, not the spelling's.
     assert.deepStrictEqual(copyDebtOfText(`h.p.children("Host not found")`), copyDebtOfText(`h.p.children('Host not found')`))
     assert.deepStrictEqual(copyDebtOfText('h.span.attr(`title`, `thread-panel`)'), copyDebtOfText(`h.span.attr('title', 'thread-panel')`))
+  })
+
+  it('parses the static builders, and leaves comments, ids, command keys and authored values uncounted', () => {
+    // A builder chain inside a comment renders nothing: the person never reads it.
+    assert.deepStrictEqual(labelsOf(`// h.p.children('Host not found')\nh.p.children('Notifications')`), ['Notifications'])
+    // An id, a class, a command key and an authored value are not copy, whatever they say.
+    assert.deepStrictEqual(labelsOf(`h.li.key(item.id).attr('id', scopedId('thread-title')).attr('data-command', 'thread-panel').children(item.title)`), [])
+    assert.deepStrictEqual(labelsOf('h.p.children(`Could not save: ${model.error}`)'), [])
+    // A status pair keeps the words a person reads in its second half, and a one-element array holds a label, in every
+    // spelling: both are read from the array the code builds, not from a quote the regex expects.
+    assert.deepStrictEqual(labelsOf(`const status = ['connected', "Host not connected"]`), ['Host not connected'])
+    assert.deepStrictEqual(labelsOf('const only = ["Host not found"]'), ['Host not found'])
+    assert.deepStrictEqual(labelsOf(`const dynamic = [kind, \`\${item.title}\`]`), [])
   })
 
   it('counts a raw caught error where a described one belongs, and not a formatted model field', () => {
