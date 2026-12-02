@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
 
 /**
  * `mao integrations` on a scratch installation with a real project repository: two thread workspaces land one after
@@ -146,20 +146,15 @@ const entriesOf = (dirs: Scratch): Effect.Effect<ReadonlyArray<Entry>> =>
 const settled = (entry: Entry) => ['landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled'].includes(entry.status)
 
 /**
- * Re-reads the queue until both entries settled: every CLI boot keeps working the queue, so a read is also the pump's
- * next chance to run. Bounded, so a stuck landing fails the test instead of hanging it.
+ * Re-reads the queue until `count` entries settled. This installation's running `mao serve` owns the pump, so a read only
+ * observes it: a one-shot command records an entry and never lands it (842b18ed5). Each read is a CLI boot, and the
+ * test's own timeout bounds a stuck landing.
  */
 const settledEntries = (dirs: Scratch, count: number): Effect.Effect<ReadonlyArray<Entry>> =>
   Effect.gen(function* () {
-    const attempts = { remaining: 8 }
-    const attempt: Effect.Effect<ReadonlyArray<Entry>> = Effect.gen(function* () {
-      const entries = yield* entriesOf(dirs)
-      if (entries.length >= count && entries.every(settled)) return entries
-      if (attempts.remaining <= 0) return entries
-      attempts.remaining -= 1
-      return yield* attempt
-    })
-    return yield* attempt
+    const entries = yield* entriesOf(dirs)
+    if (entries.length >= count && entries.every(settled)) return entries
+    return yield* settledEntries(dirs, count)
   })
 
 describe('mao integrations: one landing at a time, and queue control', () => {
@@ -174,13 +169,15 @@ describe('mao integrations: one landing at a time, and queue control', () => {
         const first = yield* preparedThread(dirs, transcript, { title: 'first lands a.txt', file: 'a.txt', message: 'first lands a.txt' })
         const second = yield* preparedThread(dirs, transcript, { title: 'second adds b.txt', file: 'b.txt', message: 'second adds b.txt' })
 
+        // This installation's `mao serve` owns the pump: the enqueues below reach it, and it lands them one at a time.
+        const serving = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'] })
+        assert.match(yield* serving.nextLine, /^http:\/\//u)
         const queuedFirst = yield* transcript.run(['integrations', 'enqueue', first.thread])
         assert.include(queuedFirst.stdout, 'queued')
         assert.include(queuedFirst.stdout, '#main')
         const queuedSecond = yield* transcript.run(['integrations', 'enqueue', second.thread])
         assert.include(queuedSecond.stdout, 'queued')
 
-        // The reads below drive the queue forward; only the settled list is recorded.
         const entries = yield* settledEntries(dirs, 2)
         assert.lengthOf(entries, 2)
         const one = entries.find(entry => entry.thread === first.thread)
