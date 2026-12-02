@@ -104,7 +104,7 @@ const withHint = (output: ShellRunResult, refusal: RegExp, hint: string): ShellR
 }
 
 /** What `systemd-run` says when it cannot reach the user manager: no scope was created and the command never started. */
-const busRefusal = /Failed to (?:connect|talk) to bus/u
+const busRefusal = /Failed to (?:connect|talk) to (?:user scope )?bus/u
 
 /**
  * `killed: memory cap <n> MB`, plus the setting that raises it: what a command the cgroup cap stopped reads as. Exported
