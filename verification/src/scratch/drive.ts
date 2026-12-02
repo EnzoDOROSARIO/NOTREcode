@@ -434,7 +434,7 @@ export const shoot = Effect.fn('scratch shot')(function* (
           const expected = options.expect
           if (expected !== undefined) {
             const timeout = 30_000
-            const shown = yield* Effect.result(attempt(() => page.getByText(expected).first().waitFor({ state: 'visible', timeout })))
+            const shown = yield* Effect.result(attempt(() => page.getByText(expected).filter({ visible: true }).first().waitFor({ timeout })))
             if (Result.isFailure(shown)) {
               // Playwright's own timeout names its API, not what was asked of this page: name the viewport, the route
               // and the quoted text instead, and say what the page showed, so a connected page with the wrong view is
