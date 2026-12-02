@@ -119,4 +119,12 @@ export const modelsCaller: Effect.Effect<Verdict, never, Kernel> = Effect.gen(fu
 })
 
 /** The tool an agent, the MCP server and the palette see; `accounts.models` stays out of @default and @guest. */
-export const accountModelsExposures: ReadonlyArray<Exposure> = [{ _tag: 'Tool', operation: accountsModels.id, title: 'An account’s models' }]
+export const accountModelsExposures: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: accountsModels.id,
+    title: 'An account’s models',
+    // One identifier per line, as the official CLI spells it, so a person copies it into `--model` as is.
+    render: { _tag: 'Text', lines: [{ each: '', lines: ['{id}\t{agent}'] }] },
+  },
+]
