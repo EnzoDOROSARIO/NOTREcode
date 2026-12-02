@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { Column, type ColumnCategory, TrackerSource } from './contracts.ts'
+import { DispatchLane } from './executor-dispatch.ts'
 
 export const defaultColumns: ReadonlyArray<Column> = [
   { id: 'inbox', name: 'Inbox', category: 'backlog' },
@@ -73,6 +74,16 @@ export const BacklogSettings = Schema.Struct({
    * stays startable whatever the verdict: no blocker, child, claim or lease is waived. Default `off`, because it spends
    * model tokens on every item revision inspected.
    */
+  /**
+   * Reviewed executor lanes (`backlog.dispatchOrder`): each one is a `plans.previewOrders` request, the digest and base
+   * the owner approved, the project its attempts live in, and one exact execution binding per order. Off by default:
+   * nothing is dispatched until a lane is configured. `tickMinutes` adds a timer that invokes the dispatch; without it a
+   * person or a granted route calls the operation.
+   */
+  dispatch: Schema.optionalKey(Schema.Array(DispatchLane).check(Schema.isMaxLength(4))).annotate({
+    description:
+      'Reviewed executor lanes (`backlog.dispatchOrder`): each one is a `plans.previewOrders` request, the digest and base the owner approved, the project its attempts live in, and one exact execution binding per order. Off by default; `tickMinutes` adds a timer that invokes the dispatch.',
+  }),
   readinessAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide'])).annotate({
     description:
       'Ask a judge (`decide.ask`) whether an item the rules already call ready is specified enough to start: `decide` adds an `advisor:` line to the attempt’s prompt when the judge reads it as underspecified, `off` never asks. The item stays startable whatever the verdict: no blocker, child, claim or lease is waived. Default `off`, because it spends model tokens on every item revision inspected.',

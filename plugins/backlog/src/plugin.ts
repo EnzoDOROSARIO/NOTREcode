@@ -33,6 +33,7 @@ import {
 } from './contracts.ts'
 import { makeBacklog } from './service.ts'
 import { BacklogSettings } from './settings.ts'
+import { backlogDispatchOrder, executorDispatchContributions } from './executor-dispatch.ts'
 import { makeStore, migrations } from './store.ts'
 import { syncSource } from './sync.ts'
 import { makeGithubTracker } from './trackers/github.ts'
@@ -67,6 +68,14 @@ const exposures = exposeTools({
     ].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
     { _tag: 'Tool' as const, operation: backlogRemove.id, destructive: true },
     {
+      _tag: 'Tool' as const,
+      operation: backlogDispatchOrder.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: ['{lane} {orderKey|default:-}: {state} ({starts} start(s))', 'reason: {reason|default:none}'],
+      },
+    },
+    {
       _tag: 'Internal' as const,
       operation: backlogDone.id,
       reason:
@@ -78,6 +87,9 @@ const exposures = exposeTools({
 const textOf = (parts: ReadonlyArray<{ readonly _tag: string }>) =>
   parts.flatMap(part => (part._tag === 'Text' && 'text' in part && typeof part.text === 'string' ? [part.text] : [])).join('\n')
 
+/** The operations this plugin provides: the board and item seams plus the reviewed-order dispatch. */
+const backlogOperations = [...operations, backlogDispatchOrder] as const
+
 /**
  * The backlog: items on a configurable board, claims so two agents never take the same item, item → thread + workspace
  * + agent run → review gate → done, `b:<id>` references, receipts, and two-way tracker sync (GitHub via `gh`, Linear).
@@ -87,7 +99,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
   definePlugin({
     id: 'backlog',
     version: '0.1.0',
-    operations,
+    operations: backlogOperations,
     setup: Effect.gen(function* () {
       const { resolveSecret, http, ...rest } = options
       const settings = yield* Schema.decodeUnknownEffect(BacklogSettings)(rest)
@@ -128,6 +140,28 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           poll.pipe(
             Effect.catchCause(cause => Effect.logWarning('backlog: a scheduled reconcile failed; the next one retries', { cause: String(cause) })),
             Effect.repeat(Schedule.spaced(`${settings.pollMinutes} minutes`)),
+          ),
+        )
+      }
+
+      // Each configured lane with a timer invokes the dispatch through the kernel, as an automation: guards, observers
+      // and the journal see the tick like any call, and no process polls on the side.
+      for (const lane of settings.dispatch ?? []) {
+        if (lane.tickMinutes === undefined) continue
+        const handle = yield* KernelHandle
+        const tick = Effect.flatMap(handle.ready, kernel =>
+          kernel.invoke(backlogDispatchOrder, { lane: lane.lane }).pipe(
+            withInvocation({
+              participant: { id: `automation:backlog-dispatch:${lane.lane}`, kind: 'automation' },
+              scope: {},
+              correlationId: `backlog-dispatch-${lane.lane}`,
+            }),
+          ),
+        )
+        yield* Effect.forkScoped(
+          tick.pipe(
+            Effect.catchCause(cause => Effect.logWarning(`backlog: the ${lane.lane} dispatch tick failed; the next one retries`, { cause: String(cause) })),
+            Effect.repeat(Schedule.spaced(`${lane.tickMinutes} minutes`)),
           ),
         )
       }
@@ -256,6 +290,8 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           }),
         ),
         whenLoaded(exposures),
+        // One reviewed packet per configured lane: the operation and the durable run its intents are journaled as.
+        ...executorDispatchContributions({ lanes: settings.dispatch ?? [] }),
         // A dockable panel (an Effect UI island from `./ui-metadata.ts`): it reads readiness through the same operation,
         // nothing else.
         contributeUi({ plugin: 'backlog', entries: [readyPanel] }),

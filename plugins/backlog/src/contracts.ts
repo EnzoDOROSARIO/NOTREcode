@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 const userAsked = 'Runs only when the user asked.'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -631,6 +631,51 @@ export const backlogWatch = defineOperation({
   error: BacklogFailure,
 })
 
+/** Where one reviewed dispatch tick's order stands: the receipt, the refusal, or the honest intent a person must resolve. */
+export const DispatchState = Schema.Literals(['started', 'already-started', 'held', 'in-flight', 'idle'])
+export type DispatchState = typeof DispatchState.Type
+
+/** What `backlog.dispatchOrder` answers: the receipt of one tick, or the check that held it. */
+export const DispatchReport = Schema.Struct({
+  lane: Schema.String,
+  digest: Schema.NullOr(Schema.String),
+  orderKey: Schema.NullOr(Schema.String),
+  itemId: Schema.NullOr(Schema.String),
+  state: DispatchState,
+  /** What a held or in-flight tick is waiting for, in the words of the check that stopped it. */
+  reason: Schema.NullOr(Schema.String),
+  threadId: Schema.NullOr(Schema.String),
+  /** The attempt's own run, the receipt `backlog.start` answered. */
+  attemptRunId: Schema.NullOr(Schema.String),
+  /** The durable run this intent is journaled as; the same key on every tick for one lane/digest/order. */
+  intentRunId: Schema.NullOr(Schema.String),
+  /** Attempts this tick started: 0 or 1, never more, and 0 for a refusal or a reconciliation. */
+  starts: Schema.Number,
+})
+export type DispatchReport = typeof DispatchReport.Type
+
+export class DispatchFailure extends Schema.TaggedError<DispatchFailure>()('DispatchFailure', {
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Read the fleet and runs state (`mao fleet workers`, `mao runs list`), then retry the dispatch.')),
+  ),
+}) {}
+
+export const backlogDispatchOrder = defineOperation({
+  id: 'backlog.dispatchOrder',
+  kind: 'mutation',
+  description:
+    'Dispatches at most one order of a named, owner-approved executor lane: validates the packet through the plans contract against the approved digest and base, checks the exact bound worker’s free disk, slots and drain state, then starts the order through `backlog.start` without a readiness bypass. Default starts the first ready order in packet order; `orderKey` uses the same checks for one order. The intent is journaled in a durable run keyed by lane, digest and order before the start, so a crash reconciles the item’s attempt link or parks for a person instead of starting twice. Runs only when the user asked, an approved lane, or the lane’s own timer.',
+  input: Schema.Struct({
+    lane: Schema.String.annotate({ description: 'The configured lane to dispatch from.' }),
+    orderKey: Schema.optionalKey(Schema.String).annotate({
+      description: 'Dispatch this exact packet order instead of the first ready one; the checks are identical.',
+    }),
+  }),
+  output: DispatchReport,
+  error: DispatchFailure,
+})
+
 export const operations = [
   backlogList,
   backlogGet,
@@ -651,4 +696,5 @@ export const operations = [
   backlogWatch,
   backlogTrackerFetch,
   backlogTrackerPush,
+  backlogDispatchOrder,
 ]

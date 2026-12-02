@@ -2716,6 +2716,9 @@ importers:
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout
+      '@maocode/fleet':
+        specifier: workspace:*
+        version: link:../fleet
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -2725,6 +2728,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../observability
+      '@maocode/plans':
+        specifier: workspace:*
+        version: link:../plans
       '@maocode/reviews':
         specifier: workspace:*
         version: link:../reviews
@@ -2762,6 +2768,9 @@ importers:
       '@maocode/backlog':
         specifier: workspace:*
         version: link:..
+      '@maocode/fleet':
+        specifier: workspace:*
+        version: link:../../fleet
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../../instructions
@@ -2771,9 +2780,18 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
+      '@maocode/plans':
+        specifier: workspace:*
+        version: link:../../plans
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../../runs
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
