@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@maocode/host'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -75,7 +76,10 @@ const shell = (command: string) =>
   })
 
 /** The address this machine answers on, so the CLI's call reaches the server from a non-loopback one: the point. */
-const localAddress = shell('ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | cut -d" " -f1')
+const localAddress = Effect.gen(function* () {
+  const host = yield* Host
+  return (yield* host.networkAddresses).find(entry => entry.family === 'IPv4' && !entry.internal)?.address ?? ''
+})
 
 /** A watcher stream from another installation: a real remote client that stays in flight until it is stopped. */
 const watchServer = (options: { readonly home: string; readonly url: string; readonly env: Readonly<Record<string, string>> }) =>
