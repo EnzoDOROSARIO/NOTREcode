@@ -1,8 +1,8 @@
 import { defineCliCommand, failure, Output } from '@maocode/cli-plugin'
 import { Host, titleProcess } from '@maocode/host'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { homeFor, joinWorker, workerPidFile, workerPlatformLayer } from '../worker-main.ts'
+import { WorkerHomeLease, WorkerHomeLeaseError } from '../worker-home-lease.ts'
 
 /** A boolean flag that is off unless passed, as `--no-keep-awake` is: the daemon holds unless it is told not to. */
 const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
@@ -160,24 +160,6 @@ const bytesUnder = (directory: string) =>
     return sizes.reduce((total, size) => total + size, 0)
   })
 
-/**
- * Whether `pid` still runs, by asking `kill -0` through the platform's process service: no signal is sent, so the
- * answer is the operating system's own. `None` when the question cannot be asked at all (no `kill` on this machine).
- */
-const pidRuns = (pid: number) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const answer = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(
-          ChildProcess.make('kill', ['-0', String(pid)], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', forceKillAfter: '2 seconds' }),
-        )
-        return Number(yield* handle.exitCode)
-      }),
-    ).pipe(Effect.option)
-    return Option.map(answer, code => code === 0)
-  })
-
 /** What `mao worker cache clear` was asked for: the worker id or the home itself, and the confirmation. */
 interface CacheClearOptions {
   readonly id: string | undefined
@@ -191,8 +173,11 @@ interface CacheClearOptions {
  * a worker home outliving the worker that filled it (the 2026-11-30 dogfood found one at 126 MB) is one command away from
  * being gone.
  *
- * It refuses a live worker, because a shard is reading those blobs: the pid a joined daemon records in its home is what
- * says so. The home itself stays — the next join writes there — and nothing outside `blobs/` and `runs/` is removed.
+ * It refuses a live worker, because a shard is reading those blobs: the lease a joined daemon holds in its home says so,
+ * and the pid it records says where. The home is leased for this whole call too, so a clear and a launch cannot both
+ * believe they own one directory; a lease this process cannot inspect parks instead of deleting. The home itself stays —
+ * the next join writes there — and nothing outside `blobs/` and `runs/` is removed: a credential, a checkpoint or a report
+ * beside them is not a cache.
  */
 const clearWorkerCache = Effect.fn('fleet worker cache clear')(function* (options: CacheClearOptions) {
   const out = yield* Output
@@ -211,24 +196,35 @@ const clearWorkerCache = Effect.fn('fleet worker cache clear')(function* (option
   if (options.id === undefined && options.home === undefined) return yield* missingHome
   // A home this machine served by hand (`--home`) wins: a worker home is not always under the installation home.
   const resolved = options.id === undefined ? missingHome : homeFor(options.id)
-  const home = options.home ?? (yield* resolved)
-  const recorded = yield* fs.readFileString(workerPidFile(path, home)).pipe(Effect.option)
-  const pid = Option.isSome(recorded) ? Number.parseInt(recorded.value.trim(), 10) : Number.NaN
-  if (Number.isInteger(pid) && pid > 0) {
-    const running = yield* pidRuns(pid)
-    if (Option.isSome(running) && running.value)
-      return yield* failure(
-        `worker ${options.id ?? home} is running (pid ${pid})`,
-        `Stop it first (\`mao fleet drain ${options.id ?? '<id>'}\`, or kill ${pid}), then run this again: a blob a shard is reading cannot be removed.`,
-      )
-    // No `kill` to ask, so nothing says the worker is gone: clear the cache and say so, rather than refuse to ever.
-    if (Option.isNone(running)) yield* out.status(`could not probe pid ${pid}; clearing ${home} anyway`)
-  }
-  const directories = [path.join(home, 'blobs'), path.join(home, 'runs')]
-  let bytes = 0
-  for (const directory of directories) bytes += yield* bytesUnder(directory)
-  yield* Effect.forEach(directories, directory => fs.remove(directory, { recursive: true, force: true }), { discard: true })
-  yield* out.line(`cleared ${sizeLabel(bytes)} from ${home}`)
+  const named = options.home ?? (yield* resolved)
+  const target = yield* fs.stat(named).pipe(
+    Effect.match({
+      onSuccess: (info: { readonly type: string }) => (info.type === 'Directory' ? ('directory' as const) : ('other' as const)),
+      onFailure: () => 'missing' as const,
+    }),
+  )
+  // Nothing to delete is the answer, not a new home: the next join creates the directory it serves from.
+  if (target !== 'directory') return yield* out.line(`cleared 0 B from ${named}`)
+  const attempt = Effect.gen(function* () {
+    const home = yield* WorkerHomeLease.canonicalHome(named)
+    const lease = yield* WorkerHomeLease.acquire({ home, role: 'cache-clear', subject: options.id ?? home, drainTarget: options.id ?? '<id>' })
+    return yield* Effect.gen(function* () {
+      // A worker built before the lease wrote only `worker.pid`: a live or unreadable one still holds this home.
+      yield* WorkerHomeLease.refusePidMarker({
+        pidFile: workerPidFile(path, home),
+        home,
+        subject: options.id ?? home,
+        action: 'cache-clear',
+        drainTarget: options.id ?? '<id>',
+      })
+      const directories = yield* WorkerHomeLease.deletableCacheRoots(home)
+      let bytes = 0
+      for (const directory of directories) bytes += yield* bytesUnder(directory)
+      yield* Effect.forEach(directories, directory => fs.remove(directory, { recursive: true, force: true }), { discard: true })
+      yield* out.line(`cleared ${sizeLabel(bytes)} from ${named}`)
+    }).pipe(Effect.ensuring(lease.release))
+  })
+  return yield* attempt.pipe(Effect.catchTag('WorkerHomeLeaseError', (error: WorkerHomeLeaseError) => Effect.fail(failure(error.message, error.hint))))
 })
 
 /**

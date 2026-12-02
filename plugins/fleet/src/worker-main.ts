@@ -10,6 +10,7 @@ import type { CleanupReport } from './move-cleanup.ts'
 import type { CoordinatorMessage } from './protocol.ts'
 import { CoordinatorUnreachable, EnrollmentDenied, runWorker, WorkerError, type WorkerSessionEnd } from './worker.ts'
 import { WorkerJoinCredential } from './worker-join-credential.ts'
+import { WorkerHomeLease } from './worker-home-lease.ts'
 
 export interface JoinWorkerInput {
   /** Coordinator URL, as `fleet.enroll` returned it. */
@@ -229,16 +230,34 @@ const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string)
  * Run the daemon and record the pid serving `home` while it runs, so `mao worker cache clear` refuses a home a live
  * worker is reading blobs from instead of deleting them under a running shard. The file leaves with the daemon, however
  * the daemon ends: a drain, a lost coordinator or Ctrl-C.
+ *
+ * The home is also leased for the whole call (`worker-home-lease.ts`): two joins that name the same directory meet on one
+ * lease, and a join may resume a home whose recorded owner is provably gone, which is what a rebooted machine needs.
+ * Everything after the lease writes or serves out of the canonical home, so an alias the person typed and the real path
+ * a clear resolves cannot end up on two leases.
  */
 export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = input.home ?? (yield* homeFor(input.workerId))
+    const named = input.home ?? (yield* homeFor(input.workerId))
+    yield* fs.makeDirectory(named, { recursive: true })
+    const home = yield* WorkerHomeLease.canonicalHome(named)
+    const lease = yield* WorkerHomeLease.acquire({ home, role: 'join', subject: input.workerId })
     const pidFile = workerPidFile(path, home)
-    yield* fs.makeDirectory(home, { recursive: true })
-    yield* fs.writeFileString(pidFile, `${(yield* Host).pid}\n`)
-    return yield* serve(input, options, home).pipe(Effect.ensuring(fs.remove(pidFile, { force: true }).pipe(Effect.ignore)))
+    return yield* Effect.gen(function* () {
+      // A worker from before the home lease wrote only this file: a live or unreadable one still holds the home.
+      yield* WorkerHomeLease.refusePidMarker({ pidFile, home, subject: input.workerId, action: 'join' })
+      yield* fs.writeFileString(pidFile, `${(yield* Host).pid}\n`)
+      return yield* serve(input, options, home)
+    }).pipe(
+      Effect.ensuring(
+        Effect.gen(function* () {
+          yield* fs.remove(pidFile, { force: true }).pipe(Effect.ignore)
+          yield* lease.release
+        }),
+      ),
+    )
   })
 
 /**
