@@ -1,4 +1,4 @@
-import { Cause, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
+import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { inject } from 'vitest'
 
@@ -10,7 +10,16 @@ import { inject } from 'vitest'
 
 const cliBuild = `${import.meta.dirname}/../../cli/build.ts`
 
-const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
+/** The checkout whose `node_modules` a launcher subprocess imports `effect` from (a `--input-type=module` script resolves from its cwd). */
+const repoRoot = `${import.meta.dirname}/../../..`
+
+const spawn = (options: {
+  readonly args: ReadonlyArray<string>
+  readonly cwd: string
+  readonly env: Readonly<Record<string, string>>
+  /** A private stdin pipe the caller keeps the writer of, or `ignore` for the ordinary closed stdin. */
+  readonly stdin?: 'ignore' | { readonly stream: Stream.Stream<Uint8Array>; readonly endOnDone?: boolean }
+}) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return yield* spawner.spawn(
@@ -18,11 +27,28 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
         cwd: options.cwd,
         env: { ...options.env },
         extendEnv: false,
-        stdin: 'ignore',
+        stdin: options.stdin ?? 'ignore',
         stdout: 'pipe',
         stderr: 'pipe',
       }),
     )
+  })
+
+/**
+ * The first line a child prints that starts with `prefix` — its address, its `READY` line — with its outputs drained for
+ * as long as it runs: a child nobody reads blocks on its own pipe once the buffer fills, so a fixture that took the first
+ * line and stopped reading would hang the process it launched instead of the assertion that follows.
+ */
+const announced = (child: ChildProcessSpawner.ChildProcessHandle, prefix: string) =>
+  Effect.gen(function* () {
+    const line = yield* Deferred.make<string>()
+    yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.runForEach(candidate => (candidate.startsWith(prefix) ? Deferred.succeed(line, candidate).pipe(Effect.asVoid) : Effect.void)),
+      Effect.forkScoped,
+    )
+    return yield* Effect.raceFirst(Deferred.await(line).pipe(Effect.map(Option.some)), child.exitCode.pipe(Effect.map(() => Option.none<string>())))
   })
 
 class BundleStillBuilding extends Schema.TaggedError<BundleStillBuilding>()('BundleStillBuilding', { directory: Schema.String }) {}
@@ -94,23 +120,106 @@ export const servedBundle = Effect.gen(function* () {
   return bundle
 })
 
-/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
-export const startServe = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
+/**
+ * `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe.
+ *
+ * `ownerPipe` asks for the test-only owner pipe (`MAOCODE_TEST_OWNER_PIPE=1`, `apps/cli/src/commands/serve.ts`): this
+ * fixture then hands the server a private stdin pipe whose writer it keeps, and `closeOwnerPipe` closes it the way the
+ * dying test worker's file descriptor would. Without it the server gets the ordinary closed stdin, unchanged.
+ */
+export const startServe = (options: {
+  readonly bundle: string
+  readonly home: string
+  readonly cwd: string
+  readonly env: Readonly<Record<string, string>>
+  readonly ownerPipe?: boolean
+}) =>
   Effect.gen(function* () {
+    // The queue the pipe reads from: ending it is what a dying launcher's file descriptor does to the server's stdin.
+    const owner =
+      options.ownerPipe === true
+        ? yield* Effect.map(Queue.unbounded<Uint8Array, Cause.Done>(), queue => ({ queue, close: Queue.end(queue).pipe(Effect.asVoid) }))
+        : undefined
+    const base = { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0' }
+    const env = owner === undefined ? base : { ...base, MAOCODE_TEST_OWNER_PIPE: '1' }
     const child = yield* spawn({
       args: [options.bundle, 'serve', '--port', '0'],
       cwd: options.cwd,
-      env: { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0' },
+      env,
+      stdin: owner === undefined ? 'ignore' : { stream: Stream.fromQueue(owner.queue), endOnDone: true },
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const line = yield* child.stdout.pipe(
-      Stream.decodeText,
-      Stream.splitLines,
-      Stream.filter(candidate => candidate.startsWith('http://')),
-      Stream.runHead,
-    )
+    const line = yield* announced(child, 'http://')
     if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
-    return { child, url: line.value }
+    return { child, url: line.value, closeOwnerPipe: owner?.close ?? Effect.void }
+  })
+
+/**
+ * The launcher a bundle proof spawns so it can die on its own: a subprocess that holds the server's stdin pipe and
+ * prints `READY <url> <pid>`. Its environment is passed down to the server unchanged, so the caller sets
+ * `MAOCODE_TEST_OWNER_PIPE=1` and the fixture's own home there. Killing it closes the write end of that pipe, exactly as
+ * a dying test worker would, while the server keeps its own pid (nothing here matches processes or guesses ports).
+ */
+const launcherProgram = `
+import { Deferred, Effect, Queue, Stream } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { ChildProcess } from 'effect/process'
+
+const [bundle, serverCwd] = process.argv.slice(1)
+const program = Effect.gen(function* () {
+  const pipe = yield* Queue.unbounded()
+  const child = yield* ChildProcess.make(process.execPath, [bundle, 'serve', '--port', '0'], {
+    cwd: serverCwd,
+    env: { ...process.env },
+    extendEnv: false,
+    stdin: { stream: Stream.fromQueue(pipe), endOnDone: true },
+    stdout: 'pipe',
+    stderr: 'inherit',
+  })
+  const endpoint = yield* Deferred.make()
+  yield* child.stdout.pipe(
+    Stream.decodeText,
+    Stream.splitLines,
+    Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(endpoint, line).pipe(Effect.asVoid) : Effect.void)),
+    Effect.forkScoped,
+  )
+  const first = yield* Effect.raceFirst(
+    Deferred.await(endpoint).pipe(Effect.map(line => ({ line, exited: false }))),
+    child.exitCode.pipe(Effect.map(code => ({ line: 'the server exited ' + String(code), exited: true }))),
+  )
+  if (first.exited) {
+    console.error(first.line)
+    process.exit(1)
+  }
+  console.log('READY ' + first.line + ' ' + String(child.pid))
+  yield* Effect.never
+})
+
+Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(NodeServices.layer))).catch(error => {
+  console.error(error)
+  process.exit(1)
+})
+`
+
+/** Starts the launcher above: the returned `child` is the launcher itself, the process that holds the pipe. */
+export const startServeThroughLauncher = (options: {
+  readonly bundle: string
+  readonly home: string
+  readonly cwd: string
+  readonly env: Readonly<Record<string, string>>
+}) =>
+  Effect.gen(function* () {
+    const child = yield* spawn({
+      args: ['--input-type=module', '-e', launcherProgram, options.bundle, options.cwd],
+      cwd: repoRoot,
+      env: { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_TEST_OWNER_PIPE: '1' },
+    })
+    yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+    const ready = yield* announced(child, 'READY ')
+    if (Option.isNone(ready)) return yield* Effect.die(new Error(`the launcher exited ${yield* child.exitCode} before READY`))
+    const [, url = '', pid = ''] = ready.value.split(' ')
+    if (url === '' || !Number.isInteger(Number(pid))) return yield* Effect.die(new Error(`the launcher said neither an address nor a pid: ${ready.value}`))
+    return { launcher: child, url, serverPid: Number(pid) }
   })
 
 /**
