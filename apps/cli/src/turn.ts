@@ -281,7 +281,9 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const currentRun = yield* Ref.make<string | null>(null)
     const steps = yield* Ref.make(0)
     const turnFinished = yield* Deferred.make<void>()
-    const approvalSeen = yield* Deferred.make<void>()
+    /** One entry per `approval` line rendered, taken by the park it announced. */
+    const approvalsRendered = yield* Queue.unbounded<void>()
+    const parkRendered = yield* Deferred.make<void>()
     const subscribed = yield* Deferred.make<void>()
     const restingSeen = yield* Queue.unbounded<RunState>()
     const followerDone = yield* Deferred.make<void>()
@@ -307,7 +309,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
           if (mapped.type === 'step_finish') yield* Ref.update(steps, count => count + 1)
           yield* options.emit({ runId: event.runId, event: mapped })
           if (mapped.type === 'turn_finish') yield* Deferred.succeed(turnFinished, undefined)
-          if (mapped.type === 'approval') yield* Deferred.succeed(approvalSeen, undefined)
+          if (mapped.type === 'approval') yield* Queue.offer(approvalsRendered, undefined)
         }),
       ),
       Effect.catchCause(follower.record('the live event stream')),
@@ -343,9 +345,15 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
       Stream.runForEach(entry =>
         Effect.gen(function* () {
           const event = fromRunEvent(entry)
+          // The approval line and the park come from two streams (the agent bus, the run's journal) that race to this
+          // renderer. A run this turn started publishes `ApprovalNeeded` before it parks, so the park waits (bounded) for
+          // that line: the transcript reads tool, approval, park in that order on every machine.
+          if (launched && entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval')
+            yield* Queue.take(approvalsRendered).pipe(Effect.timeoutOption('5 seconds'))
           if (event !== undefined) yield* emit(event)
           // Offered after the line is rendered, so the driver can tell its renderer caught up with the journal.
           if (entry.event._tag === 'Lifecycle') yield* Queue.offer(restingSeen, entry.event.state)
+          if (entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval') yield* Deferred.succeed(parkRendered, undefined)
         }),
       ),
       Effect.catchCause(follower.record("the run's journal")),
@@ -358,10 +366,12 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
       if (start._tag === 'answer') yield* answer(calls, { runId, answer: start.answer, reason: start.reason })
       else {
         const resting = yield* untilResting(calls, runId)
-        // A run this turn started publishes `ApprovalNeeded` before it parks, so that line is already on its way when the
-        // journal reports the park: wait for it (bounded) instead of letting the interrupt below drop it, which would
-        // strand the caller's `result` line as the only account of the approval.
-        if (launched && isParkedOnApproval(resting)) yield* Deferred.await(approvalSeen).pipe(Effect.timeoutOption('5 seconds'))
+        // A run this turn started publishes `ApprovalNeeded` before it parks, so that line and the park are already on
+        // their way when the journal reports the park: wait (bounded) until the follower rendered both instead of letting
+        // the interrupt below drop them — `decide` may fail at once (a pipe), which skips the drain after the join and
+        // would strand the caller's `result` line as the only account of the approval.
+        if (launched && isParkedOnApproval(resting))
+          yield* Deferred.await(parkRendered).pipe(Effect.raceFirst(Deferred.await(followerDone)), Effect.timeoutOption('5 seconds'))
       }
       const run = yield* settle(calls, runId, options.decide)
       // The native loop publishes TurnFinished before its run settles, so waiting for it flushes queued deltas. An
