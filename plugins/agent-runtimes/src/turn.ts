@@ -28,7 +28,7 @@ import { runExternalProcess } from './process.ts'
 import { cliModel } from './protocols.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
-import { runRemoteExternalProcess } from './remote-process.ts'
+import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-process.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
@@ -70,6 +70,9 @@ const refusalOf = (text: string): 'quota' | 'auth' | null => {
 }
 
 const noAccount: ExternalAccountLease = { account: null, environment: {} }
+
+/** What one account attempt did: an outcome, or the refusal that proves the worker never started it. */
+type AttemptOutcome = { readonly _tag: 'Ran'; readonly result: ExternalProcessResult } | { readonly _tag: 'Absent'; readonly refusal: RemoteTurnNotDispatched }
 
 export interface TurnDeps {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -407,8 +410,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /** One CLI process per account, until one is not refused or the attempts run out. */
     const attempts = Effect.gen(function* () {
       const failed: Array<string> = []
+      /**
+       * The absent-worker refusal this turn already hit, kept so a turn with no survivor names the missing worker: without
+       * it, the next lease's own "no account available" would hide what really went wrong.
+       */
+      let notDispatched: RemoteTurnNotDispatched | null = null
       while (true) {
-        const leased = yield* lease(failed)
+        // Re-leased through the same request, so a caller's pinned account, the model and the quota rule stay as asked.
+        const leased = yield* lease(failed).pipe(
+          Effect.mapError(error =>
+            notDispatched === null
+              ? error
+              : new ExternalAgentFailure({
+                  message: notDispatched.message,
+                  hint: `${notDispatched.hint} The next account could not take the turn either: ${error.message}`,
+                }),
+          ),
+        )
         // A CLI session lives in the profile that created it: another account starts fresh.
         const resumable = leased.account === (input.sessionAccount ?? null) ? input.sessionId : null
         yield* Ref.set(currentAccount, leased.account)
@@ -457,7 +475,21 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               yield* readReport(exportDir, report, outcome.signal !== null)
             return outcome
           })
-        const result = yield* withReportDir(attempt)
+        const ran = yield* withReportDir(attempt).pipe(
+          Effect.map((result): AttemptOutcome => ({ _tag: 'Ran', result })),
+          // Only the one positively classified refusal may re-lease: nothing ran, so nothing repeats.
+          Effect.catchTag('RemoteTurnNotDispatched', refusal => Effect.succeed<AttemptOutcome>({ _tag: 'Absent', refusal })),
+        )
+        if (ran._tag === 'Absent') {
+          const absent = leased.account
+          if (absent === null || failed.length + 1 >= deps.accountAttempts)
+            return yield* new ExternalAgentFailure({ message: ran.refusal.message, hint: ran.refusal.hint })
+          failed.push(absent)
+          notDispatched = ran.refusal
+          yield* Effect.annotateCurrentSpan({ 'account.fallback.from': absent, 'account.fallback.reason': 'worker-absent' })
+          continue
+        }
+        const result = ran.result
         const reported = yield* Ref.get(failure)
         const silent = (yield* Ref.get(produced)) === producedBefore
         const refusal =

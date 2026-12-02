@@ -1,6 +1,6 @@
 import { Kernel, type WireError } from '@maocode/kernel'
 import { makeOscScanner } from '@maocode/inbox/osc'
-import { Cause, Effect, Exit, Fiber, Ref, Schema, Stream } from 'effect'
+import { Cause, Effect, Exit, Fiber, Option, Ref, Schema, Stream } from 'effect'
 import { type ExternalProcessResult, ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import type { ProcessRequest } from './process.ts'
 
@@ -49,16 +49,42 @@ const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.option
 const decodeInner = Schema.decodeUnknownOption(InnerFailure)
 
 /**
+ * `fleet.exec` refused because no worker with that id is connected. `fleet.exec` emits it before it snapshots the
+ * workspace or dispatches anything, so a turn that hits it started nothing on the worker and may run as another account.
+ * Nothing else carries that proof: a lost connection after dispatch, a timeout or a refused frame says nothing about what
+ * already ran, so those stay failures. Private to this package: the turn is the only caller that can act on it.
+ */
+export class RemoteTurnNotDispatched extends Schema.TaggedError<RemoteTurnNotDispatched>()('RemoteTurnNotDispatched', {
+  workerId: Schema.String,
+  /** The workers connected when the call was refused, so the reason can name what is. */
+  live: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** fleet's own `NoSuchWorker`, as it crosses the wire: the worker asked for and the ones connected instead. */
+const NotDispatched = Schema.Struct({ _tag: Schema.Literal('NoSuchWorker'), workerId: Schema.String, live: Schema.Array(Schema.String) })
+const decodeNotDispatched = Schema.decodeUnknownOption(NotDispatched)
+
+/**
  * A by-id call fails with `OperationFailed` wrapping the operation's own error (`FleetFailure`, …): its message and hint
  * are the ones a user can act on, so the run's reason carries them instead of the wire wrapper.
  */
-const failureOf = (wire: WireError): ExternalAgentFailure => {
+const failureOf = (wire: WireError): ExternalAgentFailure | RemoteTurnNotDispatched => {
   if (wire._tag === 'ResolutionError')
     return new ExternalAgentFailure({
       message: 'fleet.exec is not registered in this installation',
       hint: 'Load the fleet plugin (fleet.enabled) so turns can run on the worker that holds the account, or move the account to this machine.',
     })
   if (wire._tag === 'OperationFailed') {
+    const absent = decodeNotDispatched(wire.error)
+    if (Option.isSome(absent))
+      return new RemoteTurnNotDispatched({
+        workerId: absent.value.workerId,
+        live: [...absent.value.live],
+        message: `the account this turn runs as lives on worker ${absent.value.workerId}, which is not connected: the turn never started there`,
+        hint: `Connect that worker (\`mao worker join <url> --token <token>\` on the machine; fleet.workers lists the ones connected${absent.value.live.length === 0 ? ', and none is now' : `: ${absent.value.live.join(', ')}`}), or let the turn run as an account that lives elsewhere (accounts.list shows where each profile is). The turn started nothing, so retrying it repeats no work.`,
+      })
     const inner = decodeInner(wire.error)
     if (inner._tag === 'Some')
       return new ExternalAgentFailure({
@@ -84,7 +110,9 @@ const decodeEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetExecEvent
  * stderr here, so event parsing, messages, usage and the OSC escapes are the same code as a local turn. Interrupting the
  * fiber sends the op's cancel, which kills the CLI's process group on the worker.
  */
-export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>): Effect.Effect<ExternalProcessResult, E | ExternalAgentFailure, Kernel> =>
+export const runRemoteExternalProcess = <E>(
+  request: RemoteProcessRequest<E>,
+): Effect.Effect<ExternalProcessResult, E | ExternalAgentFailure | RemoteTurnNotDispatched, Kernel> =>
   Effect.scoped(
     Effect.gen(function* () {
       const kernel = yield* Kernel
