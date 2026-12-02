@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { servedBundle } from './served-app.ts'
 import { platform } from './dev-session.ts'
 
 /**
@@ -23,8 +24,6 @@ const viewports = [
 /** The scripted reply: one closed Mermaid fence, so the timeline mounts the fence and Pele's chunk. */
 const turns = JSON.stringify([{ text: ['```mermaid\nflowchart LR\n  Receive[Receive task] --> Render[Render the diagram]\n```'] }])
 
-const cliBuild = `${import.meta.dirname}/../../cli/build.ts`
-
 const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -38,20 +37,6 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
         stderr: 'pipe',
       }),
     )
-  })
-
-/** The artifact the proof serves: `--no-web` would drop the UI, so a passing serve proves the assets rode along. */
-const buildBundle = (options: { readonly outDir: string; readonly cwd: string }) =>
-  Effect.gen(function* () {
-    const child = yield* spawn({
-      args: [cliBuild, '--no-binaries', '--out-dir', options.outDir],
-      cwd: options.cwd,
-      env: { HOME: options.cwd, MAOCODE_HOME: options.cwd, MAOCODE_OPEN: '0' },
-    })
-    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
-    const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`the CLI bundle build exited ${code}: ${stderr}`))
   })
 
 /** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
@@ -136,7 +121,6 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-served-csp-' })
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
-          const bundle = path.join(scratch, 'bundle')
           const scriptFile = path.join(scratch, 'turns.json')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* fs.writeFileString(scriptFile, turns)
@@ -158,7 +142,7 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
             )}\n`,
           )
 
-          yield* buildBundle({ outDir: bundle, cwd: outside })
+          const bundle = yield* servedBundle
           const serve = yield* Effect.acquireRelease(
             startServe({
               bundle: path.join(bundle, 'mao.mjs'),

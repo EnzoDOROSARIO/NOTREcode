@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { platform } from './dev-session.ts'
-import { buildBundle, mintOwnerLink, startServe } from './served-app.ts'
+import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
 /**
@@ -126,10 +126,9 @@ describe('web: the Elsewhere panel on `mao serve`', () => {
           const home = path.join(scratch, 'home')
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')
-          const bundle = path.join(scratch, 'bundle')
           for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
 
-          yield* buildBundle(bundle, outside)
+          const bundle = yield* servedBundle
           const serve = yield* Effect.acquireRelease(startServe({ bundle: path.join(bundle, 'mao.mjs'), home, cwd: outside, env: {} }), ({ child }) =>
             child.kill().pipe(Effect.ignore),
           )

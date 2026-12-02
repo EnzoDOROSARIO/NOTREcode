@@ -3,7 +3,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { chromium, type Page } from '@playwright/test'
 import { openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
-import { buildBundle, mintOwnerLink, startServe } from './served-app.ts'
+import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
 
 /**
  * Settings › Harnesses on a real `mao serve`, signed in as its owner: a scratch `HOME` and `PATH` whose `claude` is a real
@@ -78,10 +78,9 @@ describe('Settings › Harnesses', () => {
           const home = path.join(scratch, 'home')
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')
-          const bundle = path.join(scratch, 'bundle')
           const { bin } = yield* machine(scratch)
           for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
-          yield* buildBundle(bundle, outside)
+          const bundle = yield* servedBundle
           // Every profile variable is pinned under the scratch home and `PATH` holds the fixture alone: an inherited one
           // would read the developer's CLIs, and a machine where another installer owns one of them (`nix` does, here)
           // earns it a `ready` row with nothing to do with this fixture — hence an "Update all" the panel is right to draw.

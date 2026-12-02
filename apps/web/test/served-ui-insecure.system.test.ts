@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { servedBundle } from './served-app.ts'
 import { platform } from './dev-session.ts'
 
 /**
@@ -16,7 +17,6 @@ import { platform } from './dev-session.ts'
  * with the reason when there is none, because a loopback origin would be a secure context and prove nothing.
  */
 
-const cliBuild = `${import.meta.dirname}/../../cli/build.ts`
 const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 const repoRoot = `${import.meta.dirname}/../../..`
 
@@ -33,16 +33,6 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
         stderr: 'pipe',
       }),
     )
-  })
-
-/** The bundle the proof serves: `--no-web` would drop the UI, so a passing sign-in proves the assets rode along. */
-const buildBundle = (outDir: string, cwd: string) =>
-  Effect.gen(function* () {
-    const child = yield* spawn({ args: [cliBuild, '--no-binaries', '--out-dir', outDir], cwd, env: { HOME: cwd, MAOCODE_HOME: cwd, MAOCODE_OPEN: '0' } })
-    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
-    const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`the CLI bundle build exited ${code}: ${stderr}`))
   })
 
 /** `mao serve --host <ip>` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
@@ -148,7 +138,6 @@ describe('web: the served UI from an insecure origin', () => {
           const remoteHome = path.join(scratch, 'remote-home')
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')
-          const bundle = path.join(scratch, 'bundle')
           for (const directory of [serveHome, remoteHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           const ownerToken = `owner-${crypto.randomUUID()}`
           const macToken = `mac-${crypto.randomUUID()}`
@@ -182,7 +171,7 @@ describe('web: the served UI from an insecure origin', () => {
             `${JSON.stringify({ server: { tokens: [{ token: 'secret:MAC', participant: { id: 'mac', kind: 'human' } }] } }, null, 2)}\n`,
           )
 
-          yield* buildBundle(bundle, outside)
+          const bundle = yield* servedBundle
           const serve = yield* Effect.acquireRelease(
             startServe({
               bundle: path.join(bundle, 'mao.mjs'),

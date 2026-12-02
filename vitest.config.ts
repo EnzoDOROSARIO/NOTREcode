@@ -87,7 +87,8 @@ export default defineConfig({
           ...shared,
           name: 'system',
           hookTimeout: processHookTimeout,
-          globalSetup: [leakTeardown],
+          // The served web proofs share one `mao` bundle per run (`apps/web/test/served-app.ts`): this gives it a home.
+          globalSetup: [leakTeardown, './apps/web/test/served-bundle-global.ts'],
           include: [
             ...system,
             'packages/*/test/**/*.system.test.ts',
