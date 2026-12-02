@@ -28,16 +28,32 @@ const regions = {
   'thread.composer': ['core:notices', 'core:composer'],
   'thread.composer.start': ['core:attach', 'core:plan'],
   'thread.composer.end': ['core:model', 'core:context', 'core:send'],
+  'thread.composer.meter': ['core:meter'],
   'thread.rail': ['core:rail'],
 } as const
 
 /** One of the panel's regions, as this file names them. */
 type Region = keyof typeof regions
 
-const names: ReadonlyArray<Region> = ['thread.header', 'thread.body', 'thread.composer', 'thread.composer.start', 'thread.composer.end', 'thread.rail']
+const names: ReadonlyArray<Region> = [
+  'thread.header',
+  'thread.body',
+  'thread.composer',
+  'thread.composer.start',
+  'thread.composer.end',
+  'thread.composer.meter',
+  'thread.rail',
+]
 
 /** The panel's regions no fixture touches: their items stay the panel's own, in every tab. */
-const untouched: ReadonlyArray<Region> = ['thread.body', 'thread.composer', 'thread.composer.start', 'thread.composer.end', 'thread.rail']
+const untouched: ReadonlyArray<Region> = [
+  'thread.body',
+  'thread.composer',
+  'thread.composer.start',
+  'thread.composer.end',
+  'thread.composer.meter',
+  'thread.rail',
+]
 
 /** The panel a thread tab draws: `''` is the new-thread page. */
 const panelOf = (root: Element, threadId: string): Element | null => root.querySelector(`[data-thread-panel="${threadId}"]`)

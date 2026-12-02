@@ -74,4 +74,6 @@ Tests deleted in slice 1 (they tested removed surfaces): `thread-branches.{effec
 
 | 3     | ◐     | `web-ux-3-chrome` | Time dividers (first message, a new day, 30 quiet minutes) that pages do not count, a message's time and Copy (typed `CopyMessage` command) on hover and always on the newest answer and on touch, the turn rail (`thread.rail` region, lazy `TurnRail`, hidden in a narrow pane), back-to-bottom while scrolled up. Missing: "since you left" needs a durable last-seen read per person (an operation), and per-message Fork. |
 
-Resume here: slice 4 (meter line).
+| 4     | ◐     | `web-ux-4-meter` | Meter line under the card (`thread.composer.meter` region, lazy `MeterLine`): "In the project · <name>" or "Own workspace <name> · N ahead of <base>" from `workspaces.status`/`threads.get`, then turns (`runs.list`), steps, tokens, cache hit and cost (`usage.report`), re-read after each finished turn; a phone keeps the figures and drops the place. Missing: tokens per second, the session-stats dialog, "N behind". |
+
+Resume here: slice 5 (dock above the card: todos, goal, queue, jobs, subagents; the reminders part).

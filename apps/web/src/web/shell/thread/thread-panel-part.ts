@@ -15,6 +15,7 @@ import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
+const MeterLine = Component.lazy('MeterLine', () => import('../../views/meter-line-component.ts').then(module => module.MeterLine))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
 const GoalChip = Component.lazy('GoalChip', () => import('../../views/goal-chip-component.ts').then(module => module.GoalChip))
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
@@ -521,6 +522,14 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     ),
                   ),
               ),
+        }),
+        inputs.region(ThreadRegions.composerMeter, {
+          'core:meter': () =>
+            model.threadView.threadId === ''
+              ? null
+              : h.div
+                  .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
+                  .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
         }),
       ),
     )

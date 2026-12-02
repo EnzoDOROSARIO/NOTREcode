@@ -40,6 +40,7 @@ const roundBase = {
 } as const
 
 const styles = {
+  seat: css.class({ display: 'inline-flex', flex: 'none' }),
   plus: css.class(roundBase, { _hover: { backgroundColor: 'bg-hover', color: 'fg' }, '&:disabled': { opacity: 0.5 } }),
   ghost: css.class(roundBase, { borderColor: 'border-strong', color: 'fg', _hover: { backgroundColor: 'bg-hover' }, '&:disabled': { opacity: 0.5 } }),
   send: css.class(roundBase, {
@@ -93,30 +94,25 @@ const attach = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadV
 const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadViewMessage) => M) => {
   const empty = model.draft.trim() === ''
   const noRun = model.runId === ''
-  const stop: ButtonSpec = {
-    id: 'interrupt',
-    label: 'Stop',
-    icon: iconMasks.stop,
-    tone: styles.ghost,
-    disabled: noRun,
-    message: ThreadViewMessage.Interrupt(),
-  }
+  const stop: ButtonSpec = { id: 'interrupt', label: 'Stop', icon: iconMasks.stop, tone: styles.ghost, disabled: noRun, message: ThreadViewMessage.Interrupt() }
+  // The one right seat (W10): a real box whose right edge never moves, holding the control the draft asks for now.
+  const seat = (spec: ButtonSpec) =>
+    h.span
+      .class(styles.seat)
+      .attr('data-part', 'composer-seat')
+      .children(iconButton(h, spec, wrap))
   if (!model.busy)
     return [
-      iconButton(
-        h,
-        {
-          id: 'send',
-          label: 'Send',
-          icon: iconMasks.send,
-          tone: styles.send,
-          disabled: empty && model.pending.length === 0,
-          message: ThreadViewMessage.Submitted({}),
-        },
-        wrap,
-      ),
+      seat({
+        id: 'send',
+        label: 'Send',
+        icon: iconMasks.send,
+        tone: styles.send,
+        disabled: empty && model.pending.length === 0,
+        message: ThreadViewMessage.Submitted({}),
+      }),
     ]
-  if (empty) return [iconButton(h, stop, wrap)]
+  if (empty) return [seat(stop)]
   return [
     iconButton(h, stop, wrap),
     iconButton(
@@ -131,18 +127,14 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
       },
       wrap,
     ),
-    iconButton(
-      h,
-      {
-        id: 'send',
-        label: 'Steer at the next step (Enter)',
-        icon: iconMasks.steer,
-        tone: styles.send,
-        disabled: noRun,
-        message: ThreadViewMessage.Submitted({}),
-      },
-      wrap,
-    ),
+    seat({
+      id: 'send',
+      label: 'Steer at the next step (Enter)',
+      icon: iconMasks.steer,
+      tone: styles.send,
+      disabled: noRun,
+      message: ThreadViewMessage.Submitted({}),
+    }),
   ]
 }
 

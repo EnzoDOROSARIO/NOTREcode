@@ -24,6 +24,7 @@ const lazyComponents = [
   'thread-context-component',
   'thread-holds-component',
   'turn-rail-component',
+  'meter-line-component',
 ]
 
 describe('web bundle budget', () => {

@@ -5,7 +5,7 @@ import { openSession, platform, type Viewport, waitStep } from './dev-session.ts
 
 /**
  * A phone's thread header keeps its title and its model chip readable, and a failed turn's line keeps its own space
- * above the composer's mode bar (QA 2026-11-28 item 4): the title truncated to a stub, the chip collapsed to a sliver.
+ * above the composer card (QA 2026-11-28 item 4): the title truncated to a stub, the chip collapsed to a sliver.
  *
  * Red-first, measured on main at 390 px: the title was 96 px wide, the chip 44 px with a 6 px label inside it, and the
  * controls sat above the title rather than under it (chip y 57, title y 140). After the fix the title spans the first
@@ -70,8 +70,8 @@ describe('the thread header on a phone', () => {
           yield* type(page, 'A second message')
           yield* Effect.promise(() => page.locator('#run-reason').waitFor({ timeout: 30_000 }))
           const reason = yield* box(page, '#run-reason')
-          const modeBar = yield* box(page, '#mode-bar')
-          assert.isAtLeast(Math.round(modeBar.y - (reason.y + reason.height)), 12, 'the failure line has its own row above the mode bar')
+          const card = yield* box(page, '[data-part="composer-card"]')
+          assert.isAtLeast(Math.round(card.y - (reason.y + reason.height)), 12, 'the failure line has its own row above the composer card')
           yield* paths.shoot(page, 'thread-header-03-phone-failed.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())

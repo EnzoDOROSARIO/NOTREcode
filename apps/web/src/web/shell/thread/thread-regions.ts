@@ -20,6 +20,8 @@ export const ThreadRegions = {
   composerStart: 'thread.composer.start',
   /** The composer card's control row, end group: the model and effort picker, the context ring, Send. */
   composerEnd: 'thread.composer.end',
+  /** DSH's meter line under the composer card: where the thread runs and what it has cost so far. */
+  composerMeter: 'thread.composer.meter',
   /** The turn rail on the panel's right edge (DSH's minimap): one mark per message a person sent. */
   rail: 'thread.rail',
 } as const
@@ -66,5 +68,6 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerEnd, 'core:model', 100),
   coreItem(ThreadRegions.composerEnd, 'core:context', 200),
   coreItem(ThreadRegions.composerEnd, 'core:send', 300),
+  coreItem(ThreadRegions.composerMeter, 'core:meter', 100),
   coreItem(ThreadRegions.rail, 'core:rail', 100),
 ]

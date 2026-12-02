@@ -33,3 +33,10 @@ Slice 3 (message chrome): the same thread after three more `mao -p … -r <threa
 | -------------------- | -------- | ------------- | ------------------- |
 | `chrome-desktop.png` | 1280×800 | `--at` thread | `One more question` |
 | `chrome-phone.png`   | 390×844  | same          | `One more question` |
+
+Slice 4 (meter line): the same thread.
+
+| File                | Viewport | Actions       | Expect  |
+| ------------------- | -------- | ------------- | ------- |
+| `meter-desktop.png` | 1280×800 | `--at` thread | `turns` |
+| `meter-phone.png`   | 390×844  | same          | `turns` |

@@ -26,21 +26,13 @@ const looks: ReadonlyArray<{ readonly id: string; readonly viewport: Viewport; r
 const script = JSON.stringify(looks.map(look => ({ text: [`Answered (${look.id}).`] })))
 
 const regions = {
-  'thread.header': [
-    'core:lead',
-    'core:title',
-    'core:model',
-    'core:context',
-    'core:budget',
-    'core:goal',
-    'core:actions',
-    'core:branches',
-    'core:wake',
-    'core:commands',
-    'core:run-state',
-  ],
+  'thread.header': ['core:lead', 'core:title', 'core:budget', 'core:goal', 'core:actions', 'core:run-state'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
-  'thread.composer': ['core:plan', 'core:composer'],
+  'thread.composer': ['core:notices', 'core:composer'],
+  'thread.composer.start': ['core:attach', 'core:plan'],
+  'thread.composer.end': ['core:model', 'core:context', 'core:send'],
+  'thread.composer.meter': ['core:meter'],
+  'thread.rail': ['core:rail'],
 } as const
 
 /** Every region drawn in the thread panel, its items in order, and the two wrappers the shell added. */
@@ -60,15 +52,21 @@ const conform = (page: Page) =>
         wrapperless: [...panel.querySelectorAll('[data-ui-region] > *')].every(item => item.hasAttribute('data-ui-item')),
         header: panel.querySelector('header')?.getBoundingClientRect() ?? null,
         panelHeight: panel.getBoundingClientRect().height,
-        chip: panel.querySelector('[data-ui-item="core:model"] button')?.getBoundingClientRect() ?? null,
+        chip: panel.querySelector('[data-part="composer-card"] [data-ui-item="core:model"] button')?.getBoundingClientRect() ?? null,
         runState: panel.querySelector('[data-ui-item="core:run-state"] > *')?.getBoundingClientRect() ?? null,
         composer: panel.querySelector('[data-ui-region="thread.composer"] [data-composer-island]')?.getBoundingClientRect() ?? null,
       }
     })
     assert.isNotNull(state, 'a thread tab is open')
     if (state === null) return state
-    assert.deepStrictEqual(state.drawn.toSorted(), Object.values(ThreadRegions).toSorted(), 'the panel draws its three regions')
-    for (const [name, ids] of Object.entries(regions)) assert.deepStrictEqual(state.items[name], ids, `${name} draws its core items in order`)
+    assert.deepStrictEqual(state.drawn.toSorted(), Object.values(ThreadRegions).toSorted(), 'the panel draws each of its regions')
+    // Plugin items (the agent preset in the start group) register as their plugin's UI arrives: the core items are the panel's.
+    for (const [name, ids] of Object.entries(regions))
+      assert.deepStrictEqual(
+        (state.items[name] ?? []).filter((id: string | null) => id?.startsWith('core:') === true),
+        ids,
+        `${name} draws its core items in order`,
+      )
     assert.isTrue(state.wrapperless, 'every child of a region is an item')
     return state
   })
@@ -112,15 +110,13 @@ describe('the thread panel’s regions on the real page', () => {
             assert.isAtLeast(Math.round(state.panelHeight), look.phone ? 640 : 700, 'the panel fills its area')
             assert.isNotNull(state.header, 'the header drew')
             assert.isNotNull(state.composer, 'the composer is inside its region')
-            assert.isNotNull(state.chip, 'the model chip drew')
+            assert.isNotNull(state.chip, 'the model chip drew inside the composer card')
             assert.isNotNull(state.runState, 'the run state drew')
             if (state.header === null || state.chip === null || state.runState === null) continue
             assert.isAtLeast(Math.round(state.header.height), look.phone ? 52 : 44, 'the header keeps its height')
-            // The model chip still leads the row and the run state still ends it: the panel's own elements are the
-            // header's flex items now, and the meter's auto margin is what holds the controls at the row's end.
-            assert.isBelow(Math.round(state.chip.left), Math.round(state.header.left + 64), 'the chip leads the header row')
-            if (look.phone) assert.isAtLeast(Math.round(state.runState.top - state.header.top), 24, 'a phone header keeps its second row')
-            else assert.isBelow(Math.round(state.header.right - state.runState.right), 24, 'the run state ends the header row')
+            // DSH's layout: the model chip sits in the composer card under the header, and the run state ends the header row.
+            assert.isAbove(Math.round(state.chip.top), Math.round(state.header.bottom), 'the chip is below the header, in the composer')
+            if (!look.phone) assert.isBelow(Math.round(state.header.right - state.runState.right), 24, 'the run state ends the header row')
             yield* paths.shoot(page, `${look.id}.png`)
             yield* Effect.promise(() => page.close())
           }

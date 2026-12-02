@@ -138,8 +138,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * the replay page imports the timeline statically) and the thread panel's back-to-bottom button with its follow mount and
  * scroll commands (+791). Tried first: the turn rail moved to its own lazy component (`views/turn-rail-component.ts`,
  * −85 B gz) and the back-to-bottom glyph reuses the chevron (no new icon); the rest is the feature.
+ *
+ * Initial 332 400 → 332 500 the same day for the meter line under the composer (slice 4): 332 252 → 332 456 B gz. The
+ * line itself is a lazy component (`views/meter-line-component.ts`, its reads and formatting in its own chunk); what
+ * the page pays is its lazy host and the `thread.composer.meter` region in the thread panel.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 332_400 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 332_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
