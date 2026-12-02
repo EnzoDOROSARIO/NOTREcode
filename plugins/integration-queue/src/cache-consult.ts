@@ -1,5 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
-import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 
 /**
@@ -185,6 +185,16 @@ const describeFailure = (error: unknown) =>
     },
   })
 
+/**
+ * How long the whole consultation may wait on the shared cache, however many checks the gate selected: one budget, not
+ * one per check, so a store that accepts a request and never answers costs a landing this wait and not a multiple of it.
+ * It is a bound on an optional optimisation — the checks run either way — so it stays short.
+ */
+const consultBudget = Duration.seconds(2)
+
+/** What the caller logs when the cache never answered inside `consultBudget`: one line, whatever the check count. */
+const silentCache = 'the shared cache did not answer within 2s'
+
 const consult = Effect.fn('integration queue cache consult')(function* (input: CacheConsultInput) {
   const treeHash = input.treeHash.trim()
   if (treeHash.length === 0)
@@ -196,21 +206,27 @@ const consult = Effect.fn('integration queue cache consult')(function* (input: C
   if (Option.isNone(yield* Effect.option(input.kernel.operation('cache.get'))))
     return { cached: [], run: everyCheck, note: null, trouble: null } satisfies CacheConsulted
 
-  const consulted = yield* Effect.forEach(
-    input.checks,
-    checkId =>
-      Effect.gen(function* () {
-        const key = yield* passKey({ treeHash, checkId })
-        const read = yield* Effect.result(input.kernel.invokeEncoded('cache.get', { key }))
-        if (read._tag === 'Failure')
-          return { checkId, pass: Option.none<CachedPass>(), trouble: `the shared cache did not answer: ${describeFailure(read.failure)}` }
-        const stored = Schema.decodeUnknownOption(StoredEntry)(read.success)
-        if (Option.isNone(stored)) return { checkId, pass: Option.none<CachedPass>(), trouble: null }
-        const pass = yield* cachedPass({ body: stored.value.body, key, checkId, trusted: input.trusted })
-        return { checkId, pass, trouble: null }
-      }),
-    { concurrency: 'unbounded' },
+  const read = yield* Effect.option(
+    Effect.forEach(
+      input.checks,
+      checkId =>
+        Effect.gen(function* () {
+          const key = yield* passKey({ treeHash, checkId })
+          const answer = yield* Effect.result(input.kernel.invokeEncoded('cache.get', { key }))
+          if (answer._tag === 'Failure')
+            return { checkId, pass: Option.none<CachedPass>(), trouble: `the shared cache did not answer: ${describeFailure(answer.failure)}` }
+          const stored = Schema.decodeUnknownOption(StoredEntry)(answer.success)
+          if (Option.isNone(stored)) return { checkId, pass: Option.none<CachedPass>(), trouble: null }
+          const pass = yield* cachedPass({ body: stored.value.body, key, checkId, trusted: input.trusted })
+          return { checkId, pass, trouble: null }
+        }),
+      { concurrency: 'unbounded' },
+    ).pipe(Effect.timeout(consultBudget)),
   )
+  // A cache that never answered proves nothing about any check, so every one of them runs. An interruption of the gate
+  // is not this: it propagates, and a cancelled landing never reads as a lookup that timed out.
+  if (Option.isNone(read)) return { cached: [], run: everyCheck, note: null, trouble: silentCache } satisfies CacheConsulted
+  const consulted = read.value
 
   const cached = consulted.flatMap(entry => (Option.isSome(entry.pass) ? [entry.pass.value] : []))
   const run = consulted.filter(entry => Option.isNone(entry.pass)).map(entry => entry.checkId)
@@ -225,9 +241,9 @@ const consult = Effect.fn('integration queue cache consult')(function* (input: C
 /**
  * The checks a trusted machine already proved for this stacked tree, and the ones the gate still runs. Every check the
  * cache cannot answer for runs: a miss, a cache plugin nobody loaded and a store that cannot be read all mean "run it",
- * so a broken or absent cache costs time and never a landing. `trouble` names the first read that failed, so the caller
- * logs it once instead of hiding a misconfigured cache behind a slow gate, and `note` is the line the entry's park or
- * landing report says.
+ * so a broken or absent cache costs time and never a landing. `trouble` names the first read that failed, or the one
+ * budget (`consultBudget`) the whole consultation spent on a cache that never answered, so the caller logs it once
+ * instead of hiding a misconfigured cache behind a slow gate; `note` is the line the entry's park or landing report says.
  *
  * The WebCrypto layers the key and the signature need are provided here: one build per call, and a call happens once per
  * batch gate.
