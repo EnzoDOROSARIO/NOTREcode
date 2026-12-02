@@ -213,6 +213,9 @@ describe('touch pointers on the dock', () => {
           const page = yield* open(tablet)
           yield* ready(page)
           yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item]').first())
+          // The sidebar's thread list mounts after the rail: a press that lands while it mounts never becomes a drag
+          // (measured 2026-12-02: no ghost, the tab stays), so the finger waits for it like the other cases here.
+          yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
           assert.strictEqual(yield* count(page, '[data-wb-center] [data-wb-tab]'), 1, 'one tab in the main area')
 
           // A second tab, so the main area keeps one while the finger docks the other.
