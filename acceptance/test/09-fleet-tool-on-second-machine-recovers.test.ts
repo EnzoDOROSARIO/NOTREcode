@@ -72,7 +72,8 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         assert.include(listed.stdout, 'worker-2')
 
         // A tool on the second machine: `--remote` forces worker placement, so the snapshot ships and the files run there.
-        const runArgs = ['tests', 'run', ...testFiles.map(file => file.path), '--remote', '--workspace', workspace, '--remote-url', url]
+        // `--json`: `mao tests run` renders a line per file for a person; the object below is its --json answer.
+        const runArgs = ['tests', 'run', ...testFiles.map(file => file.path), '--remote', '--workspace', workspace, '--remote-url', url, '--json']
         const first = yield* maoOk(cli, where, runArgs, secret)
         const firstRun = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunOutput))(first.stdout.trim())
         assert.strictEqual(firstRun.placement.chosen, 'remote')
