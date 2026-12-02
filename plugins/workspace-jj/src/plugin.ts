@@ -26,6 +26,12 @@ export interface WorkspaceJjOptions {
   /** Parent directory for `thread-<id>` workspace folders. Default `<project>/../<project name>-threads`. */
   readonly workspacesDirectory?: string
   /**
+   * Parent directory for each generation's shell trailer configs, for example under the installation home, so a process
+   * that dies without running its finalizers leaves them where its owner's cleanup removes them. Default the host's
+   * temporary directory.
+   */
+  readonly trailerDirectory?: string
+  /**
    * Extra environment for the `jj` and `git` child processes, for example `JJ_USER` / `JJ_EMAIL` or `GIT_AUTHOR_NAME`.
    * Merged over the host's.
    */
@@ -95,8 +101,14 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
       // The jj config files that tag a commit made in an agent's own shell: one directory per generation, removed with it,
       // and never inside a workspace, where a commit would snapshot it. A machine that cannot make one keeps every other
       // workspace operation: only the trailer is off.
+      const trailerParent = options.trailerDirectory
       const trailerConfigs = yield* Effect.acquireRelease(
-        fs.makeTempDirectory({ prefix: 'maocode-shell-trailers-' }).pipe(Effect.orElseSucceed(() => undefined)),
+        (trailerParent === undefined
+          ? fs.makeTempDirectory({ prefix: 'maocode-shell-trailers-' })
+          : fs
+              .makeDirectory(trailerParent, { recursive: true })
+              .pipe(Effect.andThen(fs.makeTempDirectory({ directory: trailerParent, prefix: 'shell-trailers-' })))
+        ).pipe(Effect.orElseSucceed(() => undefined)),
         directory => (directory === undefined ? Effect.void : fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore)),
       )
       const pullRequests =

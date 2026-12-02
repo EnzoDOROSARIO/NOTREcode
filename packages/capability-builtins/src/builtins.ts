@@ -213,27 +213,37 @@ const workspaceEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       const project = options.project
       if (project === null) return []
       const { workspaceJjPlugin } = await import('@maocode/workspace-jj')
-      return [
-        withSetupServices<SqlClient.SqlClient, PlatformServices>(
-          workspaceJjPlugin({
-            pullRequests: config.pullRequests,
-            autoWorkspace: {
-              projectRoot: project,
-              // `--workspace` forces it for this command; otherwise the config decides, per thread when it has its own value.
-              when: scope =>
-                options.autoWorkspace === true
-                  ? Effect.succeed(true)
-                  : scope.thread === undefined
-                    ? Effect.succeed(config.autoWorkspace ?? false)
-                    : Effect.map(
-                        resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
-                        Option.getOrElse(() => false),
-                      ),
-            },
-          }),
-          options.platform,
-        ),
-      ]
+      const { workspaceOperations } = await import('@maocode/workspace-jj/contracts')
+      const workspacePlugin = (trailerDirectory: string) =>
+        workspaceJjPlugin({
+          pullRequests: config.pullRequests,
+          trailerDirectory,
+          autoWorkspace: {
+            projectRoot: project,
+            // `--workspace` forces it for this command; otherwise the config decides, per thread when it has its own value.
+            when: scope =>
+              options.autoWorkspace === true
+                ? Effect.succeed(true)
+                : scope.thread === undefined
+                  ? Effect.succeed(config.autoWorkspace ?? false)
+                  : Effect.map(
+                      resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
+                      Option.getOrElse(() => false),
+                    ),
+          },
+        })
+      // The shell trailer configs live under the installation home the runtime resolved: a server killed before its
+      // finalizers run leaves them where removing the home removes them, not in the host's temporary directory.
+      const plugin = definePlugin({
+        id: 'workspace-jj',
+        version: '0.1.0',
+        operations: workspaceOperations,
+        setup: Effect.gen(function* () {
+          const runtimeConfig = yield* RuntimeConfig
+          return yield* workspacePlugin(`${runtimeConfig.home}/shell-trailers`).setup
+        }),
+      })
+      return [withSetupServices<RuntimeConfig | SqlClient.SqlClient, PlatformServices>(plugin, options.platform)]
     },
   })
 
