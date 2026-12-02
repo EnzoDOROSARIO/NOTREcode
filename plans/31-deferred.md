@@ -372,6 +372,12 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 | --------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ---------- |
 | A profile or project carries `cli.barePrompt` | DEFERRED | The setting is landed and switchable per installation, but `ProfileConfig` holds plugin switches and approvals only, and the refusal is decided from `<home>/config.json` before any parser or runtime exists. A profile deciding it needs a second, pre-boot resolver (the `select` chain plus each document's `use`/`extends` chain) on the typo path, which is the boot the guard exists to avoid; the alternative — reading it after a boot — makes the same command line mean two things. Installation scope serves the intent meanwhile: `mao config set cli.barePrompt chat`. | [13-cli §3.2](13-cli.md#32-entry-points-and-global-flags) | 2026-12-01 |
 
+## Web thread UX (DSH parity)
+
+| Item                                       | Status   | Why                                                                                                                                              | Source                                           | Date       |
+| ------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | ---------- |
+| Per-message Fork (branching in the thread) | DEFERRED | The header Branches popover mixed runtimes and threads and left with the composer slice; Fork returns per message once the message chrome lands. | [web-thread-ux](work/web-thread-ux.md#decisions) | 2026-12-02 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |

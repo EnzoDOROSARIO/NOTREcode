@@ -1,0 +1,70 @@
+# Web thread UX: DSH parity (2026-12-02)
+
+Owner ask (2026-12-02, verbatim intent in the thread brief): the web thread looks and works like DSH's (dshfiles) thread,
+same style, layout and placement, on maocode's golden rules (every region a slot, every action a typed command readable
+as data, thin view, phone 390 px). One owner (the `agent-web-ux` workspace), one design, landed in vertical slices that
+each make the thread visibly better. Frontend UI tests that block the refactor may be deleted (named in the commit
+body); golden-rule checks that are not UI snapshots (no node imports, budgets, lint, tokens) still apply.
+
+Reference: DSH core `@deepseek-ai/dsh-client-ui-{conversation,chat,model-selection,attachment,input-trigger,reference,
+jobs,plan,goal,schedule}` 0.2.2-rc.2 and the dshfiles forks `rich-composer`, `chat`, `jujutsu`, `ai-accounts`,
+`frame-layout` (read for layout and feature lists, not copied). Owner screenshots: DSH composer, context ring + popover;
+maocode's chip/context top-left, preset select, Branches popover, "Wake me when…" popover.
+
+## Feature map
+
+Status: `✓` done here, `◐` partial, `○` not started. Slice = the vertical slice that delivers it (§Slices).
+
+| DSH feature (placement)                                                                 | maocode before this plan                                              | Plan                                                                                                   | Slice |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----- |
+| Composer card: attachment rail → growing editor → one control row inside the card        | one-row pill: attach · textarea · send                                | card anatomy, region `thread.composer.bar` (start/end items) inside the card                            | 1     |
+| `+` (attach / commands) at the row's start                                               | paperclip button left of the field                                    | `+` opens the file picker (commands menu later)                                                        | 1     |
+| Model seat "model · effort ⌄" beside Send, two-level menu (Model ›, Effort ›)              | model chip top-left of the header; picker anchored to the header       | chip in the bar, picker anchored to the composer, effort row (low/medium/high/provider default)        | 1     |
+| Context ring beside Send, popover "N% of context used", ~used / window, legend, compacts in | `5.9%` readout top-left; sheet under the header                       | ring only in the bar; popover above it with the bar, sections and "Compacts in ~N"                     | 1     |
+| Header: title/breadcrumbs · actions slot · utilities · ⋯                                   | chip, context, budget, goal, preset select, Branches, Wake, search icon | drop chip, context, Branches, Wake, search icon; preset select moves into the bar's agent menu        | 1     |
+| Plan mode chip in the bar                                                                | "Plan" ghost button above the composer                                | Plan toggle in the bar's start group                                                                   | 1     |
+| Primary button modes send / steer / queue / stop                                         | Send / Steer / Stop seat + lightning "now"                             | kept; one round seat                                                                                   | 1     |
+| "Share as draft" on every message                                                        | hover action on each message                                          | removed from messages (drafts plugin keeps its own panel)                                              | 1     |
+| Working placeholder "Working for 12s" with shimmer while waiting                         | nothing until the first token                                         | live row under the last message from send to first event, ticking clock                                | 2     |
+| Thinking row collapsed, step titles                                                      | reasoning not drawn                                                   | collapsed reasoning row with shimmer preview                                                           | 2     |
+| Finished turn folds its tool rows under "Worked for 1m 12s"                               | every tool row drawn open-able, one per call                          | fold by default (setting `web.thread.toolCalls`: folded or open); failures stay outside                 | 2     |
+| Message actions: copy, clock, fork on hover (always on the last turn)                     | none (Share as draft only)                                            | copy + time on hover, fork later                                                                       | 3     |
+| Time dividers (new day, >30 min quiet), "Since you left" divider + recap                  | "Model x" divider only                                                | dividers from message timestamps; since-you-left from the last-seen seq                                 | 3     |
+| Turn rail / minimap on the right edge, back-to-bottom                                     | none                                                                  | rail of marks per user turn, hidden under 900 px pane width; back-to-bottom button                     | 3     |
+| Meter line under the card: In the project · N ahead of base · turns · steps · tokens · cache hit · cost | usage only in the Usage panel                               | `thread.composer.dock` region: location (workspaces), activity, usage, cost items                      | 4     |
+| Input dock above the card: todos (0), goal (10), queue (20), live jobs, subagents          | goal chip in header, plan chip in header actions, steers inline        | `thread.composer.dock-above` region; todos, goal, queued steers, processes, delegations as items        | 5     |
+| Reminders per thread (header utilities, task card)                                        | "Wake me when…" popover in the header                                 | a Reminders item in the thread menu opening a reminders part (list, add, cancel)                       | 5     |
+| Empty state: hero composer; missing config = one specific state + one action               | "Finish setup on the host: mao setup" or a 15-step card               | one line naming what is missing (from `onboarding.status`) and its one action, inside the hero         | 6     |
+| Branch / fork from a message                                                             | Branches popover mixing runtimes and threads                          | removed in 1; per-message Fork later (deferred)                                                         | —     |
+
+## Slices
+
+Each slice lands as `web-ux-<n>-<slug>`, with desktop + phone screenshots in `apps/web/artifacts/web-thread-ux/`.
+
+1. **Composer** (`web-ux-1-composer`): the card; region `thread.composer.bar` with core items `core:attach`,
+   `core:plan`, `core:agent` (preset), `core:model`, `core:context`, `core:send`; the picker anchors to the composer and
+   gains an effort row (`agent.run { reasoningEffort }`, per thread choice like the model); header loses chip, context,
+   branches, wake, commands; messages lose Share as draft. Commands: existing `page.picker.*`, `page.composer.*`.
+2. **Working state** (`web-ux-2-working`): placeholder row, reasoning row, folded tool calls.
+3. **Message chrome** (`web-ux-3-chrome`): copy, time, dividers, since-you-left, rail, back-to-bottom.
+4. **Meter line** (`web-ux-4-meter`): region `thread.composer.dock`; location from `workspaces.*`, stats from
+   `usage.report`.
+5. **Dock above** (`web-ux-5-dock`): todos, goal, queue, jobs, subagents; the reminders part.
+6. **Setup state** (`web-ux-6-setup`): the specific missing-thing line.
+
+## Decisions
+
+| #   | Decision                                                                                                                      | Status    |
+| --- | ----------------------------------------------------------------------------------------------------------------------------- | --------- |
+| 1   | The composer's control row is a slot region drawn by the thread panel, not inside the Composer component: plugins fill it.    | `DECIDED` |
+| 2   | Effort is a per-thread client choice sent as `agent.run { reasoningEffort }`, beside the model choice; unset sends none.       | `DECIDED` |
+| 3   | Branches popover and per-thread wake popover leave the header; branching returns as a per-message Fork (deferred, plans/31). | `DECIDED` |
+| 4   | The search icon in the header goes: ⌘K and `/` in the composer open the palette.                                              | `DECIDED` |
+
+## Progress
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| 1     | ○     |        |       |
+
+Resume here: slice 1.
