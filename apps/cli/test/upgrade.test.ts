@@ -44,6 +44,23 @@ describe('mao upgrade: install kind', () => {
       builds: false,
     },
     {
+      name: 'a global npm install run by a node from the nix store',
+      facts: {
+        script: '/home/me/.npm-global/lib/node_modules/@maocode/cli/dist/mao.mjs',
+        execPath: '/nix/store/def-nodejs-24/bin/node',
+        moduleUrl: 'file:///home/me/.npm-global/lib/node_modules/@maocode/cli/dist/chunks/upgrade.mjs',
+        checkout: undefined,
+      },
+      kind: 'npm',
+      builds: false,
+    },
+    {
+      name: 'a nix-packaged compiled binary',
+      facts: { script: undefined, execPath: '/nix/store/abc-maocode-0.1.0/bin/mao', moduleUrl: 'file:///$bunfs/root/mao', checkout: undefined },
+      kind: 'nix',
+      builds: false,
+    },
+    {
       name: 'a Bun-compiled binary',
       facts: { script: undefined, execPath: '/home/me/.local/bin/mao', moduleUrl: 'file:///$bunfs/root/mao', checkout: undefined },
       kind: 'bun-binary',

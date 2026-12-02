@@ -40,7 +40,9 @@ const binaryRun = (options: { readonly checkout: string; readonly execPath: stri
 const inNixStore = (value: string | undefined) => value?.startsWith('/nix/store/') === true
 
 export const detectInstallation = (facts: InstallFacts): Installation => {
-  const nix = [facts.script, facts.execPath, facts.moduleUrl.replace(/^file:\/\//u, '')].find(inNixStore)
+  // A node interpreter from the nix store runs any install: only a compiled binary, which has no script, is its own execPath.
+  const executable = facts.script === undefined ? facts.execPath : undefined
+  const nix = [facts.script, executable, facts.moduleUrl.replace(/^file:\/\//u, '')].find(inNixStore)
   if (nix !== undefined)
     return {
       kind: 'nix',
