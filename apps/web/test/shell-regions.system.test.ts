@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { ShellRegions } from '../src/web/shell/regions.ts'
+import { ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
 import { openSession, platform, seeText, type Viewport, waitStep } from './dev-session.ts'
 
 /**
@@ -20,7 +21,8 @@ const looks: ReadonlyArray<{ readonly id: string; readonly viewport: Viewport; r
   { id: 'u4-phone-dark', viewport: { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark', touch: true }, phone: true },
 ]
 
-const regions = Object.values(ShellRegions).sort()
+// The thread panel draws its own regions inside the shell's work area: both lists are the page's names.
+const regions = [...Object.values(ShellRegions), ...Object.values(ThreadRegions)].sort()
 
 const ready = (page: Page) => waitStep({ page, step: 'the thread layout loaded', locator: page.locator('#thread-view [data-wb-root]:not([data-wb-loading])') })
 

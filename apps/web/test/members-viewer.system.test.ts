@@ -17,7 +17,7 @@ import { servedBundle } from './served-app.ts'
  * NF3: a viewer invitation's browser session. One real `mao serve` (a scratch home, the run's shared bundle) is
  * invited twice as `role: viewer`, so two browser contexts — desktop and phone — hold read-only guest credentials. Each
  * one lists the thread, reads its timeline and the run parked on its approval, and each is refused where a viewer must
- * be: its Send answers `has no queue grant` in the page's own error line, and its Approve answers `has no approve
+ * be: its Send (a steer, as the run parked on its approval is still working) answers `has no steer grant` in the page's own error line, and its Approve answers `has no approve
  * grant` in the run control's, both drawn on the page rather than inferred from a status code.
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/members-viewer-{desktop,phone}-0{1-reading,2-refused-send,3-refused-approve}.png`.
  */
@@ -442,7 +442,7 @@ describe('web: a viewer session', () => {
             yield* fill(page, '#message-draft', 'let me speak')
             yield* Effect.promise(() => page.press('#message-draft', 'Enter'))
             const sendRefusal = yield* errorText(page, '#thread-error')
-            assert.include(sendRefusal, 'has no queue grant', `a viewer's Send is refused on the page: ${sendRefusal}`)
+            assert.include(sendRefusal, 'has no steer grant', `a viewer's Send is refused on the page: ${sendRefusal}`)
             assert.include(sendRefusal, 'invitation', `the refusal names its recovery path: ${sendRefusal}`)
             yield* shoot(page, `members-viewer-${viewport.name}-02-refused-send.png`)
 
