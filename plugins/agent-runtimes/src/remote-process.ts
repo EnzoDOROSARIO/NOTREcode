@@ -18,7 +18,8 @@ const FleetExecEvent = Schema.Union([
   Schema.TaggedStruct('Collected', { files: Schema.Array(Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.String) })) }),
   /**
    * The files the turn changed, applied into this workspace by `fleet.exec` before the exit. `conflicts` names the paths
-   * left as they were because this side had changed them during the turn.
+   * left as they were because this side had changed them during the turn, and `truncated` says the patch was cut at the
+   * worker's cap: either one means the turn's edits are only partly here, which no turn may report as a success.
    */
   Schema.TaggedStruct('Applied', { changed: Schema.Number, conflicts: Schema.Array(Schema.String), truncated: Schema.Boolean }),
   Schema.TaggedStruct('Exited', {
@@ -113,6 +114,37 @@ const frameUnderstood = new ExternalAgentFailure({
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetExecEvent))
 
+/** What this workspace has to work with once a partial hand-back is refused: its own bytes, and nothing to recover from. */
+const handBackHint =
+  "Read what did land here first (`git status` and `git diff` in the workspace): the paths named above hold this side's content, and the worker's run directory went with the turn, so it is not a copy to fetch back. Re-run the turn on a workspace where those paths are untouched, or apply the worker's version of them by hand."
+
+/**
+ * A turn whose edits did not all land here is not a completed turn. An executor reads the workspace it is handed, so a
+ * path this side kept — or a patch the worker cut at its cap — leaves the turn's work half applied while every file says
+ * it succeeded. The refusal is final: the apply already wrote the safe paths, and re-running it here would overwrite what
+ * this side kept, so the run stops before review instead.
+ */
+const partialHandBack = (input: {
+  readonly workerId: string
+  readonly edits: { readonly changed: number; readonly conflicts: ReadonlyArray<string>; readonly truncated: boolean }
+}): ExternalAgentFailure | null => {
+  const { conflicts, truncated, changed } = input.edits
+  if (conflicts.length > 0) {
+    const named = conflicts.slice(0, 10).join(', ')
+    const rest = conflicts.length > 10 ? `, and ${conflicts.length - 10} more` : ''
+    return new ExternalAgentFailure({
+      message: `the turn changed ${conflicts.length === 1 ? 'a path' : `${conflicts.length} paths`} on ${input.workerId} that changed here while it ran, so this workspace kept its own content for ${named}${rest}: its edits are only partly here`,
+      hint: handBackHint,
+    })
+  }
+  if (truncated)
+    return new ExternalAgentFailure({
+      message: `${input.workerId} cut the turn's edit manifest at its size cap: ${changed} path${changed === 1 ? '' : 's'} arrived here and the rest stayed on the worker, so its edits are only partly here`,
+      hint: handBackHint,
+    })
+  return null
+}
+
 /**
  * Runs one CLI turn on the fleet worker that holds the leased account: `fleet.exec` streams the worker's stdout and
  * stderr here, so event parsing, messages, usage and the OSC escapes are the same code as a local turn. Interrupting the
@@ -199,14 +231,9 @@ export const runRemoteExternalProcess = <E>(
             return
           }
           if (frame._tag === 'Applied') {
-            // The turn's edits are already in the workspace here; a conflict is one this side changed meanwhile.
+            // The turn's edits are already in the workspace here; a conflict is one this side changed meanwhile. What the
+            // frame says about them decides the turn's outcome once the stream is drained, not here.
             yield* Ref.set(applied, { changed: frame.changed, conflicts: [...frame.conflicts], truncated: frame.truncated })
-            if (frame.conflicts.length > 0)
-              yield* Effect.logWarning('this turn edited files that changed here while it ran; their content here was kept', {
-                worker: request.workerId,
-                conflicts: frame.conflicts.join(', '),
-                hint: 'Open those paths in the workspace and merge what the turn did on the worker by hand, or re-run the turn in full-access mode on a clean copy.',
-              })
             return
           }
           const text = yield* scan(frame.text)
@@ -268,6 +295,14 @@ export const runRemoteExternalProcess = <E>(
       }
       const ended = { exitCode: outcome?.exitCode ?? null, signal: outcome?.signal ?? null, ...withEdits }
       // A timed-out turn is an outcome the run reports as such: it names the limit its process group hit.
-      return outcome?.timedOut === true ? { ...ended, timedOutAfterMs: request.timeoutMs } : ended
+      if (outcome?.timedOut === true) return { ...ended, timedOutAfterMs: request.timeoutMs }
+      // A worker sends `Applied` only when its snapshot comparison found changed files, so an absent frame is a turn that
+      // changed nothing here — the same silence a worker too old to report its patch leaves, which no field tells apart.
+      // A turn that only read therefore still completes; a turn that edited anything arrives with a frame to judge.
+      const incomplete = edits === null ? null : partialHandBack({ workerId: request.workerId, edits })
+      // A partial hand-back ends the run here, before review: the safe paths it already applied stay, and nothing spawns a
+      // second turn over them.
+      if (incomplete !== null) return yield* Effect.fail(incomplete)
+      return ended
     }),
   ).pipe(Effect.withSpan('agent remote turn', { attributes: { binary: request.binary, worker: request.workerId } }))
