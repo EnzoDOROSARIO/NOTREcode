@@ -319,7 +319,7 @@ const sessionsOf = (target: DaemonTarget): Effect.Effect<number | undefined> =>
  * The daemon a dwelling sample attaches to: started here, adopted only once it answers `server.info`, and killed by the
  * scope of the sample that started it. Nothing here ever reads the owner's daemon: the home is the caller's scratch one.
  */
-const startDaemon = (options: { readonly plan: BenchPlan; readonly project: string; readonly home: string }) =>
+const startDaemon = (options: { readonly plan: BenchPlan; readonly project: string; readonly home: string; readonly temp: string }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const fs = yield* FileSystem.FileSystem
@@ -330,6 +330,9 @@ const startDaemon = (options: { readonly plan: BenchPlan; readonly project: stri
         // Long idle windows: the sample's own teardown ends the daemon, never a timer inside it.
         env: {
           MAOCODE_HOME: options.home,
+          // Under the caller's home, as the whole bench is: a daemon the sample ends with SIGKILL cannot run its own
+          // finalizers, so whatever it wrote to the temp dir has to go with the scratch home it was given.
+          TMPDIR: options.temp,
           MAOCODE_SHARED_SERVER_IDLE_MS: '600000',
           MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '600000',
           MAOCODE_SHARED_SERVER_GRACE_MS: '200',
@@ -397,6 +400,8 @@ export interface Sample {
 interface SampleOptions {
   readonly plan: BenchPlan
   readonly home: string
+  /** The temp dir its children inherit: a process the bench ends with SIGKILL cannot remove its own. */
+  readonly temp: string
   readonly mode: Mode
   readonly timeout?: Duration.Input
 }
@@ -417,7 +422,7 @@ const sampleOf = (
         Effect.gen(function* () {
           // A `ready` sample's daemon is up and answering before this terminal starts: attaching to a ready daemon is a
           // different claim from starting one, and the two must never be reported as one column.
-          const daemon = options.mode === 'ready' ? yield* startDaemon({ plan: options.plan, project, home: options.home }) : undefined
+          const daemon = options.mode === 'ready' ? yield* startDaemon({ plan: options.plan, project, home: options.home, temp: options.temp }) : undefined
           if (daemon !== undefined) yield* Effect.addFinalizer(() => stop(daemon.handle))
           // The `PATH` the terminal needs to find `node` comes from this process: `Host` is the one service that lists
           // the environment, because Effect has none.
@@ -432,6 +437,7 @@ const sampleOf = (
               MAOCODE_HOME: options.home,
               MAOCODE_SHARED_SERVER: options.mode === 'ready' ? 'attach' : 'off',
               PATH: inherited['PATH'] ?? '/usr/bin:/bin',
+              TMPDIR: options.temp,
             },
           })
           yield* Effect.addFinalizer(() => stop(terminal.handle))
@@ -523,9 +529,15 @@ export const measure = (options: {
 }): Effect.Effect<ReadonlyArray<Sample>, Refusal, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path | Scope.Scope> =>
   Effect.gen(function* () {
     yield* seedMarker(options)
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    // The children write their temp files under the home the caller named, never the machine's: a sample's own teardown
+    // kills its daemon and terminal, so the directories they opened are only ever removed with the caller's scratch home.
+    const temp = path.join(options.home, 'tmp')
+    yield* fs.makeDirectory(temp, { recursive: true }).pipe(Effect.mapError(() => refused(`the temp dir ${temp} for this bench's children cannot be created`)))
     const samples: Array<Sample> = []
     for (const mode of options.plan.modes)
-      for (let run = 0; run < options.plan.runs; run++) samples.push(yield* sampleOf({ plan: options.plan, home: options.home, mode }))
+      for (let run = 0; run < options.plan.runs; run++) samples.push(yield* sampleOf({ plan: options.plan, home: options.home, temp, mode }))
     return samples
   })
 
