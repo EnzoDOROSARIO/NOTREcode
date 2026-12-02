@@ -5,6 +5,7 @@ import {
   contributeEach,
   CurrentInvocation,
   definePlugin,
+  type Invocation,
   Kernel,
   minIdPrefix,
   resolveIdPrefix,
@@ -144,6 +145,15 @@ const ThreadField = Schema.Struct({ threadId: Schema.optionalKey(Schema.String),
 const decodeThreadField = Schema.decodeUnknownOption(ThreadField)
 
 /**
+ * Who the integration queue is when its gate calls `checks.run` itself: the participant and correlation prefix its
+ * service invocation carries. A receipt is labelled `integration-queue` for exactly that in-process caller — the id, the
+ * participant kind and a correlation id the queue minted, all read from `CurrentInvocation`, never from input, so a
+ * person, another service or a JSON payload cannot choose the label.
+ */
+const integrationQueueId = 'service:integrations'
+const integrationCorrelationPrefix = 'integration:'
+
+/**
  * Declared project checks with receipts over SQLite. Setup needs the entry point's `SqlClient`, `Path` and
  * `ChildProcessSpawner`; it uses `workspace.root` (tools-core) for where checks run and `workspaces.revision`
  * (workspace-jj) when loaded, to say whether a receipt is still current.
@@ -219,6 +229,18 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           hint: 'Declare them, e.g. `mao config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'` (a trusted project declares its own with `mao config set project-checks.checks … --scope project`).',
         })
 
+      /**
+       * The trigger a receipt records: `integration-queue` when the trusted queue service is the caller, `requested`
+       * (what the path that called `run` is) otherwise. A queue landing, a refusal and a bisection all reach here the
+       * same way, so every gate attempt is labelled, and a cache-only pass never gets a receipt to label.
+       */
+      const triggerOf = (invocation: Invocation, requested: CheckRun['trigger']): CheckRun['trigger'] =>
+        invocation.participant.kind === 'service' &&
+        invocation.participant.id === integrationQueueId &&
+        invocation.correlationId.startsWith(integrationCorrelationPrefix)
+          ? 'integration-queue'
+          : requested
+
       const run = (
         input: {
           readonly threadId?: string | undefined
@@ -257,6 +279,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           const root = yield* rootOf(threadId)
           const revision = yield* revisionOf(threadId)
           const invocation = yield* CurrentInvocation
+          const recorded = triggerOf(invocation, trigger)
           const startedAt = yield* Clock.currentTimeMillis
           const results = yield* Effect.forEach(selected, check => {
             const cwd = path.resolve(root, check.cwd ?? '.')
@@ -273,7 +296,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
             threadId,
             root,
             revision,
-            trigger,
+            trigger: recorded,
             by: invocation.participant.id,
             startedAt,
             durationMs: Math.max(0, (yield* Clock.currentTimeMillis) - startedAt),
@@ -283,8 +306,9 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
             results,
           }
           yield* store.save(receipt)
+          yield* Effect.annotateCurrentSpan({ trigger: recorded })
           return receipt
-        }).pipe(Effect.withSpan('checks run', { attributes: { trigger, checks: input.checks?.length ?? declared.length } }))
+        }).pipe(Effect.withSpan('checks run', { attributes: { checks: input.checks?.length ?? declared.length } }))
 
       const latest = (threadId: string | null) => Effect.map(store.list(threadId, 1), runs => Option.fromUndefinedOr(runs[0]))
 

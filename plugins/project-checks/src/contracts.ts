@@ -177,7 +177,12 @@ export const CheckResult = Schema.Struct({
 })
 export type CheckResult = typeof CheckResult.Type
 
-export const RunTrigger = Schema.Literals(['manual', 'after-turn'])
+/**
+ * What asked for a run: a person or an agent calling `checks.run` (`manual`), the agent loop's after-turn verification
+ * (`after-turn`), or the integration queue's gate, which runs the checks itself to land, refuse or bisect a batch
+ * (`integration-queue`). Read from the trusted in-process caller, never from `checks.run`'s input.
+ */
+export const RunTrigger = Schema.Literals(['manual', 'after-turn', 'integration-queue'])
 
 /** A receipt: which checks ran, on which revision, and how each ended. */
 export const CheckRun = Schema.Struct({
