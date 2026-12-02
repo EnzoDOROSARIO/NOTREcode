@@ -1,0 +1,99 @@
+u3 — the TUI frame names the regions it paints (apps/tui/src/app/regions.ts)
+
+The one list of region names, each with the item its built-in content is known by:
+  tui.too-small -> core:too-small
+  tui.sidebar -> core:sidebar
+  tui.timeline -> core:timeline
+  tui.starters -> core:starters
+  tui.composer -> core:composer
+  tui.slash -> core:slash
+  tui.mentions -> core:mentions
+  tui.status -> core:status
+  tui.overlay -> core:overlay
+
+Every state (empty thread, sidebar focused, slash menu, mention list, palette, help, 20x5)
+is covered by apps/tui/test/regions.test.ts: no drawn cell falls outside a named region.
+The captures below are the empty-thread draft, unchanged from before the change.
+
+=== empty thread, 80x24 ===
+regions:
+  tui.sidebar core:sidebar {"x":0,"y":0,"width":24,"height":23}
+  tui.timeline core:timeline {"x":24,"y":0,"width":56,"height":15}
+  tui.starters core:starters {"x":24,"y":15,"width":56,"height":5}
+  tui.composer core:composer {"x":24,"y":20,"width":56,"height":3}
+  tui.status core:status {"x":0,"y":23,"width":80,"height":1}
+
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ starter tasks ──────────────────────────────────────┐
+│                      ││ ctrl+1 Read the README                               │
+│                      ││ ctrl+2 Run the test suite                            │
+│                      ││ ctrl+3 Pick the next TODO                            │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default        enter send · ctrl+j newline · tab focus · ? keys
+
+=== empty thread, 120x40 ===
+regions:
+  tui.sidebar core:sidebar {"x":0,"y":0,"width":32,"height":39}
+  tui.timeline core:timeline {"x":32,"y":0,"width":88,"height":31}
+  tui.starters core:starters {"x":32,"y":31,"width":88,"height":5}
+  tui.composer core:composer {"x":32,"y":36,"width":88,"height":3}
+  tui.status core:status {"x":0,"y":39,"width":120,"height":1}
+
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│ no threads yet               ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ starter tasks ──────────────────────────────────────────────────────────────────────┐
+│                              ││ ctrl+1 Read the README                                                               │
+│                              ││ ctrl+2 Run the test suite                                                            │
+│                              ││ ctrl+3 Pick the next TODO                                                            │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default                                                enter send · ctrl+j newline · tab focus · ? keys
+
