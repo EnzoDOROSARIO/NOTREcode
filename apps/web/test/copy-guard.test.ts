@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
+import { type Argument, type ArrayExpressionElement, type CallExpression, parseSync, Visitor } from 'oxc-parser'
 
 /**
  * The copy ratchet (the web design port, WW3): what a ported pane says to the person reading it, in words that belong
@@ -48,22 +49,48 @@ const acronyms = new Set([
   'YAML',
 ])
 
+/** The attributes that carry a label: the words a person reads about the thing next to them. */
+const labelAttributes = new Set(['aria-label', 'title', 'placeholder', 'alt'])
+
+/** The builder a call continues, `children` in `h.p.children`: nothing for a computed access. */
+const builderName = (node: CallExpression['callee']): string | undefined =>
+  node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier' ? node.property.name : undefined
+
+/**
+ * The text of a static expression: a string whatever its quotes, or a template with no substitution. What a module
+ * computes — a model field, an id, a title a person authored — is not a label, and is read as none.
+ */
+const staticText = (node: Argument | ArrayExpressionElement | undefined): string | undefined => {
+  if (node === undefined || node === null) return undefined
+  if (node.type === 'Literal') return typeof node.value === 'string' ? node.value : undefined
+  if (node.type !== 'TemplateLiteral' || node.expressions.length > 0) return undefined
+  return node.quasis.map(quasi => quasi.value.cooked ?? quasi.value.raw).join('')
+}
+
 /**
  * The positions a static label sits in, and only those: the text handed to `children`, a label or hint attribute, a
- * one-element children array (an element's whole text), and the value half of a `[state, words]` pair (the status
- * words a header and a thread row share). Anything else — a `key`, an `Id`, a `DataAttribute`, a value read off the
- * model — is an id, an authored string or protocol text, and carries no label.
+ * one-element array (an element's whole text), and the value half of a `[state, words]` pair (the status words a header
+ * and a thread row share). Anything else — a `key`, an `Id`, a `DataAttribute`, a value read off the model, a builder
+ * chain a comment only mentions — is an id, an authored string or protocol text, and carries no label.
+ *
+ * The chain is read from the parsed module rather than from its characters, so a label is the label it renders however
+ * it is spelled: double quotes, a template without a substitution and a spread of lines across a call all read the same.
  */
-const labelShapes: ReadonlyArray<RegExp> = [
-  /\.children\(\s*'((?:[^'\\\n]|\\.)*)'/gu,
-  /\.attr\(\s*'(?:aria-label|title|placeholder|alt)'\s*,\s*'((?:[^'\\\n]|\\.)*)'/gu,
-  /\[\s*'((?:[^'\\\n]|\\.)*)'\s*\]/gu,
-  /\[\s*'[^'\n]*'\s*,\s*'((?:[^'\\\n]|\\.)*)'\s*\]/gu,
-]
-
 const labelsOf = (text: string): ReadonlyArray<string> => {
   const labels: Array<string> = []
-  for (const shape of labelShapes) for (const match of text.matchAll(shape)) if (match[1] !== undefined) labels.push(match[1])
+  new Visitor({
+    CallExpression(node) {
+      const builder = builderName(node.callee)
+      if (builder === 'children' && node.arguments.length === 1) {
+        const label = staticText(node.arguments[0])
+        if (label !== undefined) labels.push(label)
+      }
+      if (builder === 'attr' && labelAttributes.has(staticText(node.arguments[0]) ?? '')) {
+        const label = staticText(node.arguments[1])
+        if (label !== undefined) labels.push(label)
+      }
+    },
+  }).visit(parseSync('copy-guard.ts', text).program)
   return labels
 }
 
@@ -196,6 +223,24 @@ describe('the copy a pane shows the person', () => {
         h.span.attr('aria-label', 'Needs approval').children(item.body),
       )`
     assert.deepStrictEqual(labelsOf(module), ['No unread notifications.', 'Needs approval'])
+  })
+
+  it('reads a label in double quotes or in a template without a substitution, as it reads one in single quotes', () => {
+    // One label, three spellings: the guard reads the text a module renders, never the quotes around it.
+    const children = [`h.p.children('Host not found')`, `h.p.children("Host not found")`, 'h.p.children(`Host not found`)']
+    for (const module of children) assert.deepStrictEqual(labelsOf(module), ['Host not found'])
+    // A label attribute is the same label whichever way its value is quoted, and an apostrophe in a double-quoted
+    // label is the person's text rather than an escape.
+    const attributes = [
+      `h.span.attr('aria-label', 'notification-inbox/Load')`,
+      `h.span.attr('aria-label', "notification-inbox/Load")`,
+      'h.span.attr("aria-label", `notification-inbox/Load`)',
+    ]
+    for (const module of attributes) assert.deepStrictEqual(labelsOf(module), ['notification-inbox/Load'])
+    assert.deepStrictEqual(labelsOf(`h.img.attr('alt', "The workspace's first thread")`), ["The workspace's first thread"])
+    // The rule a label breaks is the rule, not the spelling's.
+    assert.deepStrictEqual(copyDebtOfText(`h.p.children("Host not found")`), copyDebtOfText(`h.p.children('Host not found')`))
+    assert.deepStrictEqual(copyDebtOfText('h.span.attr(`title`, `thread-panel`)'), copyDebtOfText(`h.span.attr('title', 'thread-panel')`))
   })
 
   it('counts a raw caught error where a described one belongs, and not a formatted model field', () => {
