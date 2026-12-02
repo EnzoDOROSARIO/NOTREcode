@@ -371,6 +371,37 @@ describe('order hand-off: review the changed-path inventory', () => {
       }),
     60_000,
   )
+
+  live(
+    'judges only the attempt’s own conflicts, not another head’s in the same repository',
+    () =>
+      Effect.gen(function* () {
+        const workspace = yield* scratchWorkspace({ files: { 'README.md': 'base\n' } })
+        const packet = yield* packetFor({ base: workspace.baseline, landing: workspace.landing, orders: [order(['tooling/fleet-lead/order-handoff.ts'])] })
+        const file = yield* packetFile(packet)
+
+        // A conflicted commit on another lineage: the same JJ repository, not the attempt's ancestry.
+        yield* jj(['new', 'main'], workspace.root)
+        yield* write(workspace.root, 'README.md', 'one\n')
+        yield* jj(['describe', '-m', 'one'], workspace.root)
+        const one = yield* jj(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], workspace.root)
+        yield* jj(['new', 'main'], workspace.root)
+        yield* write(workspace.root, 'README.md', 'two\n')
+        yield* jj(['describe', '-m', 'two'], workspace.root)
+        yield* jj(['rebase', '-s', '@', '-d', one], workspace.root)
+        yield* jj(['new', 'main'], workspace.root)
+        yield* write(workspace.root, 'tooling/fleet-lead/order-handoff.ts', 'owned\n')
+
+        assert.isNotEmpty(
+          yield* jj(['log', '--no-graph', '-r', 'conflicts()', '-T', 'commit_id'], workspace.root),
+          'the repository really has a conflicted head',
+        )
+        const ran = yield* runTool([file, 'handoff', workspace.root, 'review'], workspace.root)
+        assert.strictEqual(ran.exitCode, 0, `an unrelated conflicted head refused the attempt: ${ran.stderr}`)
+        assert.strictEqual(ran.stdout.split('\n')[0], 'ALLOWED handoff 1')
+      }),
+    60_000,
+  )
 })
 
 /** One command, its streams and its exit code: setup, the product CLI and the tool all run through it. */

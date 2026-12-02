@@ -292,7 +292,8 @@ const parentIdsOf = Effect.fn('working copy parents')(function* (workspace: stri
 })
 
 const conflictedCommits = Effect.fn('workspace conflicts')(function* (workspace: string) {
-  const answer = yield* runJj(['log', '--no-graph', '-r', 'conflicts()', '-T', 'commit_id ++ "\\n"'], workspace)
+  // Only the attempt's own ancestry counts: another workspace's conflicted head in the same repo proves nothing here.
+  const answer = yield* runJj(['log', '--no-graph', '-r', 'conflicts() & ::@', '-T', 'commit_id ++ "\\n"'], workspace)
   return (yield* answerOf(answer, `Cannot read the conflicts of ${workspace}`, 'Resolve the workspace’s conflicts, then run the hand-off again.'))
     .split('\n')
     .filter(line => line !== '')
