@@ -103,6 +103,34 @@ export const createRegistry = <R = never>(): Registry<R> => {
     bodies.delete(key)
     stale.delete(key)
   }
+  const load = (key: string): Promise<Body<R> | undefined> => {
+    const ready = bodies.get(key)
+    if (ready !== undefined && !stale.has(key)) return Promise.resolve(ready)
+    const loader = loaderOf(key)
+    if (loader === undefined) return Promise.resolve(undefined)
+    const running = pending.get(key)
+    if (running?.loader === loader) return running.loading
+    const settle = () => {
+      if (pending.get(key)?.loader === loader) pending.delete(key)
+    }
+    const loading = loader().then(
+      body => {
+        settle()
+        // Registered again while this body loaded: the body to keep is the current registration's, or the layout
+        // would count the key as loaded with nothing stored under it and draw its placeholder for good.
+        if (loaderOf(key) !== loader) return load(key)
+        bodies.set(key, body)
+        stale.delete(key)
+        return body
+      },
+      (error: unknown) => {
+        settle()
+        throw error
+      },
+    )
+    pending.set(key, { loader, loading })
+    return loading
+  }
   return {
     registerKind: kind => {
       kinds.set(kind.id, kind)
@@ -130,32 +158,7 @@ export const createRegistry = <R = never>(): Registry<R> => {
     kinds: () => [...kinds.values()],
     kind: id => kinds.get(id),
     slotItems: slot => [...items.values()].filter(item => item.slot === slot),
-    load: key => {
-      const ready = bodies.get(key)
-      if (ready !== undefined && !stale.has(key)) return Promise.resolve(ready)
-      const loader = loaderOf(key)
-      if (loader === undefined) return Promise.resolve(undefined)
-      const running = pending.get(key)
-      if (running?.loader === loader) return running.loading
-      const settle = () => {
-        if (pending.get(key)?.loader === loader) pending.delete(key)
-      }
-      const loading = loader().then(
-        body => {
-          settle()
-          if (loaderOf(key) !== loader) return body
-          bodies.set(key, body)
-          stale.delete(key)
-          return body
-        },
-        (error: unknown) => {
-          settle()
-          throw error
-        },
-      )
-      pending.set(key, { loader, loading })
-      return loading
-    },
+    load,
     loaded: key => bodies.get(key),
     stale: key => stale.has(key),
     version: () => version,

@@ -51,6 +51,19 @@ describe('registry', () => {
     expect(await registry.load('notes')).toBeUndefined()
   })
 
+  it('keeps the body of a registration that replaced the kind while its previous body was loading', async () => {
+    const registry = createRegistry<IslandParams>()
+    const before = labelBody('before')
+    const after = labelBody('after')
+    const firstLoad = Promise.withResolvers<typeof before>()
+    registry.registerKind({ id: 'notes', title: 'Notes', body: () => firstLoad.promise })
+    const loading = registry.load('notes')
+    registry.registerKind({ id: 'notes', title: 'Notes', body: () => Promise.resolve(after) })
+    firstLoad.resolve(before)
+    expect(await loading).toBe(after)
+    expect(registry.loaded('notes')).toBe(after)
+  })
+
   it('lists a slot in declared order, and keeps slot keys apart from kind ids', () => {
     const registry = createRegistry<IslandParams>()
     const body = () => Promise.resolve(labelBody('item'))
