@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
-import type { CheckDefinition } from '@maocode/project-checks/contracts'
+import { type CheckDefinition, checksGet } from '@maocode/project-checks/contracts'
 import { Effect, Fiber, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { integrationsEnqueue } from '../src/contracts.ts'
@@ -49,6 +49,31 @@ const repoWithRemote = Effect.gen(function* () {
 /** The commit `main` points at in the project repository. */
 const localBase = (command: string, root: string) => jj(command, ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], root)
 
+/** Every ref the bare remote carries, as `refname` to the commit it points at: what a landing may and may not move. */
+const remoteRefs = (remote: string, root: string) =>
+  Effect.gen(function* () {
+    const listed = yield* git(['--git-dir', remote, 'for-each-ref', '--format=%(refname) %(objectname)'], root)
+    const refs = new Map<string, string>()
+    for (const line of listed.split('\n')) {
+      const [name, commit] = line.trim().split(' ')
+      if (name !== undefined && name.length > 0 && commit !== undefined) refs.set(name, commit)
+    }
+    return refs
+  })
+
+/** The commit the bare remote's `main` carries. */
+const remoteBase = (remote: string, root: string) => git(['--git-dir', remote, 'rev-parse', 'main'], root)
+
+/**
+ * The `phases.push` field is a landing attempt's duration, not a receipt: it is recorded whether or not the landing was
+ * configured to publish, so its presence never stands in for a push. A released landing records a finite, nonnegative
+ * number of ms, and a `0` is a fast landing, not a missing one.
+ */
+const assertTimedLanding = (took: number | undefined) => {
+  assert.isDefined(took, 'the landing phase is recorded, publication or no publication')
+  assert.isTrue(Number.isFinite(took) && (took ?? -1) >= 0, `the landing phase is a finite, nonnegative duration, not ${String(took)}`)
+}
+
 /**
  * A declared check that passes the tree it is given, then advances the remote base once from a second checkout, so the
  * base the gate accepted is no longer the base a landing would publish onto. It rejects any tree that already carries
@@ -90,6 +115,79 @@ describe('integration queue (remote base)', () => {
         const entry = [...outcome.latest.values()][0]
         assert.strictEqual(entry?.status, 'landed', 'the entry landed')
         assert.strictEqual(yield* git(['--git-dir', remote, 'rev-parse', 'main'], root), yield* localBase(command, root), 'the remote base carries the landing')
+      }).pipe(Effect.provide(platform)),
+    60_000,
+  )
+
+  it.live(
+    'a landing that publishes is timed over the tip the remote received',
+    () =>
+      Effect.gen(function* () {
+        const { root, command, remote } = yield* repoWithRemote
+        const baseline = yield* localBase(command, root)
+        const refsBefore = yield* remoteRefs(remote, root)
+        const kernel = yield* boot({
+          filename: yield* database,
+          remote: { name: 'origin', push: true },
+          declared: [{ id: 'has-r', command: '/bin/sh', args: ['-c', 'test -f r.txt'] }],
+        })
+        const thread = yield* preparedThread(kernel, { root, title: 'adds r', file: 'r.txt', content: 'r\n', message: 'adds r.txt' })
+
+        const watched = yield* collect(kernel, 1)
+        yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
+        const outcome = yield* Fiber.join(watched)
+
+        const entry = [...outcome.latest.values()][0]
+        assert.strictEqual(entry?.status, 'landed', 'the entry landed')
+        assertTimedLanding(entry?.phases?.push)
+        const landed = yield* localBase(command, root)
+        assert.notStrictEqual(landed, baseline, 'the landing moved the local base')
+        // The landing phase covers the publication: the commit the landing moved the base to is the commit the remote has.
+        assert.strictEqual(yield* remoteBase(remote, root), landed, 'the remote base carries the exact commit the landing moved the local base to')
+        assert.strictEqual(
+          yield* git(['--git-dir', remote, 'show', 'main:r.txt'], root),
+          'r',
+          'the remote carries the file the landing added, not just a moved ref',
+        )
+        // The gate that allowed that publication was a real receipt over the stack, not a landing taken on trust.
+        const receipt =
+          entry?.checkRunId === null || entry?.checkRunId === undefined
+            ? undefined
+            : yield* kernel.invoke(checksGet, { threadId: thread.id, runId: entry.checkRunId })
+        assert.strictEqual(receipt?.status, 'passed', 'the landing was decided on a receipt that passed')
+        assert.include(receipt?.results.map(result => result.checkId) ?? [], 'has-r', 'that receipt ran the check that looked for the landed file')
+        const refsAfter = yield* remoteRefs(remote, root)
+        assert.deepEqual([...refsAfter.keys()].sort(), [...refsBefore.keys()].sort(), 'the landing added and removed no ref')
+        for (const [name, commit] of refsAfter) {
+          if (name === 'refs/heads/main') continue
+          assert.strictEqual(commit, refsBefore.get(name), `${name} still points where it did before the landing`)
+        }
+      }).pipe(Effect.provide(platform)),
+    60_000,
+  )
+
+  it.live(
+    'a landing without publication is timed and leaves the remote where it was',
+    () =>
+      Effect.gen(function* () {
+        const { root, command, remote } = yield* repoWithRemote
+        const baseline = yield* localBase(command, root)
+        const refsBefore = yield* remoteRefs(remote, root)
+        // The negative control: the same landing, configured not to publish. `phases.push` is recorded either way, so the
+        // field never reads as a push, and the remote is left exactly where it was.
+        const kernel = yield* boot({ filename: yield* database, remote: { name: 'origin', push: false } })
+        const thread = yield* preparedThread(kernel, { root, title: 'adds r', file: 'r.txt', content: 'r\n', message: 'adds r.txt' })
+
+        const watched = yield* collect(kernel, 1)
+        yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
+        const outcome = yield* Fiber.join(watched)
+
+        const entry = [...outcome.latest.values()][0]
+        assert.strictEqual(entry?.status, 'landed', 'the local landing landed')
+        assertTimedLanding(entry?.phases?.push)
+        assert.notStrictEqual(yield* localBase(command, root), baseline, 'the landing moved the local base')
+        assert.strictEqual(yield* remoteBase(remote, root), baseline, 'nothing published, so the remote base still carries the baseline')
+        assert.deepEqual(yield* remoteRefs(remote, root), refsBefore, 'a landing without publication moves no ref of the remote')
       }).pipe(Effect.provide(platform)),
     60_000,
   )

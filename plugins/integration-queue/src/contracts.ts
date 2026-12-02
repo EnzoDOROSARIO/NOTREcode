@@ -30,7 +30,9 @@ export type IntegrationPhase = typeof IntegrationPhase.Type
 /**
  * What one entry spent in each phase of its landing, in ms: the answer to "what takes the time from enqueued to
  * landed". A phase the entry never reached stays absent, so `push: 0` is a fast landing and no `push` at all is a
- * landing that never got there. Written once, with the entry's own settle.
+ * landing that never got there. Written once, with the entry's own settle. Durations measure work, never evidence of it:
+ * `push` times the landing attempt and says nothing about a remote, which is why a landing that publishes and one that
+ * does not both record it (see the README's “what `phases.push` measures”).
  */
 export const IntegrationPhases = Schema.Struct({
   /** Enqueued to claimed: the queue wait, including the wait after a requeue. */
@@ -42,7 +44,12 @@ export const IntegrationPhases = Schema.Struct({
    * that covered it, and a bisected one counts each prefix gate it sat in.
    */
   gates: Schema.optionalKey(Schema.Record(Schema.String, Millis)),
-  /** The landing that moved the base, push included. */
+  /**
+   * The landing attempt that advanced the base, any configured publication included: the `workspaces.stackLand` or
+   * `workspaces.integrate` call that moves the base, with the push it makes when `remote.push` is on. A duration, not a
+   * receipt: it is recorded whether or not anything was configured to publish, and a published landing is proven by the
+   * remote's tip, never by this field.
+   */
   push: Schema.optionalKey(Millis),
   /** The phase a parked entry stopped in: the rebase that conflicted, the gate that refused it, the landing that failed. */
   parkedIn: Schema.optionalKey(IntegrationPhase),

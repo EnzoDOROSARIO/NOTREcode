@@ -44,8 +44,28 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 | `notify`        | `true`  | Post the recovery to the thread and notify the person who asked.                                                                                                                                                      |
 | `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                                                                                                                         |
 | `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.                                                                                                                  |
-| `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced.                                                                                                      |
+| `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced. Off (the default) is a local-only landing: nothing is fetched and nothing is published.              |
 | `hostLockPath`  | off     | An absolute path on this host's local disk that every landing holds under an exclusive `flock`, across targets and installations. Operator-provisioned: one same path per host, never inside a workspace or `TMPDIR`. |
+
+## What the recorded landing phase measures
+
+Every settled entry carries `phases`: what it spent in each phase of its landing, in ms. `phases.push` is the **landing
+attempt** — the `workspaces.stackLand` (or `workspaces.integrate`, for a target no stack holds) call that advances the
+base, publication included when it is configured. It is a duration, not a receipt:
+
+- **Nothing is published unless `integration-queue.remote` is set**, which is the default. A landing then moves the local
+  base only, and `phases.push` still records the landing it spent doing that. Both shapes settle `landed`, so the field
+  never says whether a remote moved.
+- **The setting that turns publication on** is `plugins.builtin.integration-queue.config: { remote: { name: "origin" } }`:
+  once `remote` exists, `fetch` and `push` default to true, and `{ name: "origin", fetch: true, push: true }` is the
+  explicit form. `{ name: "origin", fetch: true, push: false }` keeps the fetch and publishes nothing.
+- **`phases.push: 0` is a fast landing, not a missing phase.** A phase the entry never reached is absent from `phases`
+  altogether; a `0` is a measured instant. A resumed run replays the committed activity without running its body, so a
+  replayed landing phase stays absent instead of claiming a wrong `0`.
+- **A published landing is proven by the remote, not by this field.** `test/remote.system.test.ts` pins both shapes with a
+  real bare origin: with publication on, the remote's base moves to the exact commit the local base moved to, carries the
+  landed file and leaves every other ref alone; with publication off, the same timed landing leaves every remote ref
+  where it was.
 
 ## Design
 
@@ -142,7 +162,7 @@ I fix", and the full check output stays in the thread and `mao checks get <id>`.
 
 ## Tests
 
-`pnpm exec vitest run plugins/integration-queue` (64): the exposure test pins all four tool ids; the system tests drive a
+`pnpm exec vitest run plugins/integration-queue` (77): the exposure test pins all four tool ids; the system tests drive a
 real `jj` repository and the real runs engine — two threads land in order with `batchSize: 1` (the second's check sees the
 first's file, and `startedAt` of the second follows `settledAt` of the first), a conflicted thread parks with
 `mao integrations enqueue` in its thread while a clean sibling lands, a failing check refuses the landing with a `failed`
@@ -163,11 +183,17 @@ a rerun that is red too and a rerun on another revision all refuse — the last 
 batch of four whose red no receipt proves is still bisected with no rerun recorded. The remote suite (`test/remote.system.test.ts`) drives a real bare
 origin: a landed batch reaches it, a base that moved before the stack is fetched and landed on top of, a base that moved
 while the gate ran keeps the competing tip because the stack is re-stacked and re-gated instead of published, and a push
-the remote refuses withholds the landing and names the `jj git push` that publishes it.
+the remote refuses withholds the landing and names the `jj git push` that publishes it. Two cases pair publication on and
+off on the same timed landing: with `remote.push` on, the remote's base moves to the exact commit the local base moved to,
+carries the landed file and touches no other ref, and the receipt the landing was decided on passed the check that looked
+for that file; with `push: false`, the entry still settles `landed` with a recorded landing phase and every remote ref
+stays where it was.
 
 The guards were broken once each to prove the tests bite: dropping the unique index and the `NOT EXISTS` makes the second
 thread refuse (two claims of one target), skipping the rebase makes its check find no `a.txt` (refused), and returning
-`passed` from `checks` lets the failing check land.
+`passed` from `checks` lets the failing check land. The landing-phase proof was broken too: publishing the same landing
+with `remote.push` off leaves the local base moved and `phases.push` recorded while the remote-tip assertion goes red,
+which is the difference between a timed landing and a published one.
 
 ## Limits
 
