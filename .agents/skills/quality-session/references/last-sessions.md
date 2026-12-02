@@ -17,6 +17,7 @@ adds a row and moves the "next session starts at" line.
 | 2026-12-01 | CLI        | macOS              | `plans/work/quality-plugins-2026-12-01.md`               | plugin management end to end: `plugins revert <n>` restored a version recorded before a second plugin existed and deleted that plugin's file (blocker); a `--project` disable was written to the project's config yet not listed, not shown by `info` and not honoured; `plugin files were not loaded` rejected a correct installed plugin on the boots that lack `mcp`; `config export` carries no plugin `config`/`grant` and its import hint named a refused command | `gd4-dogfood-plugins`: `e8c0e41ec`, `32fda8f9d`, `0a9d4cf6b` (not on `main` yet) |
 | 2026-12-01 | CLI        | Linux         | `plans/work/quality-setup-2026-12-01.md`                 | `mao status` called a completed setup incomplete (`! needs setup — run mao setup to pick a model` while the model was picked and `mao -p` answered); the walk answered an empty adopt with `did not take effect (accounts.detect adopted is 0)`; `accounts.*` is missing from `mao ops list`, so the `mao ops describe accounts.adopt` its own `--help` prints errors; the walk's prose wraps mid-word at 100 columns | `gd4-dogfood-setup`: `81ea98ff4` (not on `main` yet; findings 2, 3, 4 and 6 landed there from the parallel CLI session) |
 | 2026-12-01 | MCP + ops  | Linux              | `plans/work/quality-mcp-2026-12-01.md`                   | a refused MCP write named two recoveries that do not exist (`runs.approve` on a run that is never parked, "an approval grant" no channel mints); invalid input pointed at `tools.list` (no client is served it); approval prompts read `full-access`.. Approve this call?                                               | `22cf09d45ad1` (on `main`)                                                  |
+| 2026-12-02 | web | macOS | `plans/work/quality-web-real-2026-12-02.md`, `.tmp/quality-web-real-2026-12-02/` | one real Codex subscription account, five turns and a real local landing at `a64ec0eb50d2`: a landing whose owner dies holds its target hostage (the row stays `running`, `integrations cancel` changes nothing, only the next boot settles it — blocker); `reviews.mode=human` gates nothing on a subscription runtime (`reviews.open` is only called by the native loop); the app's approval mode is not enforced through an external CLI either way; the `phases` of a landed entry record a `push` that pushed nothing, and `#model-chip` offers no runtime model id | none — QA only, no product patch |
 
 
 Ranges are anchors, not boundaries: the four sessions ran in parallel and merged interleaved, so a range also holds
@@ -25,10 +26,12 @@ in this span".
 
 Earlier sessions predate this skill and record no range: `.tmp/qa-cli-2026-11-26.md`, `.tmp/qa-web-2026-11-26.md`.
 
-Next session starts at `5c6f6e96cda1` (2026-11-28 08:04): the latest landing on `main@origin` across the four 2026-11-28
-sessions, i.e. `jj log -r '5c6f6e96cda1..main@origin'` (21 commits at the time of writing). It is the web range's end, not
-the last report written — 11 commits from those sessions landed after `04a71bb7ed20` — so anchoring on the last report
-re-counts work already reported. Read the reports' "open" rows first: they are the cheapest findings left.
+Next session starts at `a64ec0eb50d2` (2026-12-02): the revision the 2026-12-02 web session drove, the newest
+`main@origin` landing any session has examined — it produced no fix, so the anchor is that revision, not a commit of
+its own. `main@origin` has moved past it (45 commits when this line was written), and none of the 2026-11-29..12-01
+fixes are in it either: their branches are still unlanded, so the anchor moves to whichever of them lands last, or to
+the newest `main@origin` landing a later session actually drove. Read the reports' "open" rows first: they are the
+cheapest findings left.
 
 The 2026-11-29 web session's fixes (`40c731e3..f19ea1cd`) sit on branch `f5-web-quality-session`, not yet on
 `main@origin`, so they are not in that range yet: move this line to the newest of those commits once they land.
