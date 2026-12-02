@@ -123,18 +123,57 @@ const boot = (
     ]).pipe(Effect.provideContext(services))
   })
 
-/** A path outside every repository the suite creates: the flaky check marks it, so it fails exactly once. */
+/**
+ * The report Vitest 5.1.1 prints when its own per-test watchdog killed the only failing test: the gate reruns a red
+ * only when the receipt proves this shape (`tests.timeoutOnly`), and this file stands in for the runner's reporter.
+ */
+const timeoutOnlyReport = [
+  '',
+  ' RUN  v5.1.1 /repo/app',
+  '',
+  ' ❯ |unit| src/hang.test.ts (2 tests | 1 failed) 1.2s',
+  '   × waits for a promise that never settles 1.2s',
+  '   ✓ settles 1ms',
+  '',
+  '⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯',
+  '',
+  ' FAIL  |unit| src/hang.test.ts > waits for a promise that never settles',
+  'TestTimeoutError: Test timed out in 200ms.',
+  'If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".',
+  ' ❯ src/hang.test.ts:2:1',
+  "      1| import { it } from 'vitest'",
+  "      2| it('waits for a promise that never settles', async () => { await new Promise(() => {}) })",
+  '       | ^',
+  '      3|',
+  '',
+  '⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯',
+  '',
+  '',
+  ' Test Files  1 failed (1)',
+  '      Tests  1 failed | 1 passed (2)',
+  '',
+  '',
+].join('\n')
+
+/** A marker and the timeout report, both outside every repository the suite creates: the flaky check fails once. */
 const marker = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-flake-advice-' }), 'marker')
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-flake-advice-' })
+  const report = path.join(directory, 'timeout-report.txt')
+  yield* fs.writeFileString(report, timeoutOnlyReport)
+  return { marker: path.join(directory, 'marker'), report }
 })
 
-/** A declared check that fails its first run and passes every later one: the gate reruns it alone and it goes green. */
-const failsOnce = (path: string): CheckDefinition => ({
+/**
+ * A declared check that fails its first run with `timeoutOnlyReport` and passes every later one: the gate reruns it
+ * alone, on its `timeoutRerunArgs`, and it goes green.
+ */
+const failsOnce = (files: { readonly marker: string; readonly report: string }): CheckDefinition => ({
   id: 'flaky',
   command: '/bin/sh',
-  args: ['-c', 'test -f "$1" && exit 0; touch "$1"; exit 1', 'flaky', path],
+  args: ['-c', 'test -f "$1" && exit 0; touch "$1"; cat "$2"; exit 1', 'flaky', files.marker, files.report],
+  timeoutRerunArgs: ['-c', 'test -f "$1" && exit 0; touch "$1"; exit 1', 'flaky', files.marker, files.report],
 })
 
 /** One thread enqueued, watched until its entry settled: the entry, the questions the judge read and its kernel. */
