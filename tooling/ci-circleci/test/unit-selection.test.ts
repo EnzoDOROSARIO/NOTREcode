@@ -96,6 +96,14 @@ type Run = { readonly code: number; readonly stdout: string; readonly stderr: st
  */
 const homeOf = (dir: string) => `${dir}-home`
 
+/**
+ * The `TMPDIR` of every process the fixture spawns, beside the checkout like `homeOf`. The script's `mktemp` holds the
+ * selector's answer and the selector writes `vitest list --json` to a temporary file: with no `TMPDIR` they would land
+ * in the host's `/tmp`, and a full `/tmp` (a small tmpfs shared by a whole test run) turns the answer into "could not
+ * answer", so a shard runs whole for a reason that belongs to the machine, not to the change.
+ */
+const tmpOf = (dir: string) => `${dir}-tmp`
+
 /** One real process in the fixture: git, a Vitest run, the fixture's selector, or the script under test. */
 const exec = (input: { readonly dir: string; readonly command: string; readonly args: ReadonlyArray<string> }) =>
   // `spawn` hands out a handle tied to a scope: the child is waited on and reaped inside it.
@@ -107,7 +115,7 @@ const exec = (input: { readonly dir: string; readonly command: string; readonly 
           cwd: input.dir,
           stdin: 'ignore',
           extendEnv: false,
-          env: { PATH: process.env['PATH'] ?? '', HOME: homeOf(input.dir), GIT_TERMINAL_PROMPT: '0' },
+          env: { PATH: process.env['PATH'] ?? '', HOME: homeOf(input.dir), TMPDIR: tmpOf(input.dir), GIT_TERMINAL_PROMPT: '0' },
         }),
       )
       const [code, stdout, stderr] = yield* Effect.all(
@@ -134,6 +142,7 @@ const build = Effect.gen(function* () {
   const modules = path.join(dir, 'node_modules')
   yield* fs.makeDirectory(modules, { recursive: true })
   yield* fs.makeDirectory(homeOf(dir), { recursive: true })
+  yield* fs.makeDirectory(tmpOf(dir), { recursive: true })
   // The real dependency tree, linked one entry at a time so the fixture gets its own `node_modules/.vitest`: a real
   // Vitest run in the fixture must record into the fixture, never into this checkout's cache.
   const repoModules = path.join(repoRoot, 'node_modules')
@@ -194,6 +203,7 @@ afterAll(() =>
       yield* Effect.ignore(fs.remove(fixture.dir, { recursive: true, force: true }))
       yield* Effect.ignore(fs.remove(fixture.baseline, { recursive: true, force: true }))
       yield* Effect.ignore(fs.remove(homeOf(fixture.dir), { recursive: true, force: true }))
+      yield* Effect.ignore(fs.remove(tmpOf(fixture.dir), { recursive: true, force: true }))
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 )
