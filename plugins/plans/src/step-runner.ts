@@ -1,6 +1,6 @@
-import { agentRun } from '@maocode/agent-loop/contracts'
-import { type InvokeError, type KernelShape, Kernel, type OperationDef, type WireError } from '@maocode/kernel'
-import { runsSignal, runsStart } from '@maocode/runs'
+import { agentRun, turnRunKind } from '@maocode/agent-loop/contracts'
+import { CurrentInvocation, type InvokeError, type KernelShape, Kernel, type OperationDef, type WireError, withInvocation } from '@maocode/kernel'
+import { runsGet, runsSignal, runsStart } from '@maocode/runs'
 import { activity, awaitEvent, StepRecords } from '@maocode/runs/authoring'
 import { messagesList, messagesSend } from '@maocode/threads/contracts'
 import type { TriggerAction } from '@maocode/triggers/contracts'
@@ -51,6 +51,103 @@ export interface PlanSettings {
 }
 
 /**
+ * The durable identity of one round: its journal key flattened into the correlation its instruction is posted under and the
+ * run id its turn starts with. A retry of the same round derives the same pair; another round, or the same round of another
+ * step, derives another. Flattened because both end up in a CLI argument and a URL, and neither may carry the `/` and `:`
+ * the journal key is written with.
+ */
+const roundIdentityOf = (idempotencyKey: string) => {
+  const flat = idempotencyKey.replaceAll('/', '-').replaceAll(':', '-')
+  return { correlationId: `${flat}-instruction`, runId: `${flat}-turn` }
+}
+
+/**
+ * The instruction, posted once per round. Its correlation is the round's own durable key, so a retry after a crash between
+ * the post and the round's commit finds what it already posted instead of posting it again (the `postOnce` semantics the
+ * agent loop uses for its own steps). The lookup runs first and on the caller's authority: a round never posts, and never
+ * claims a message, as anybody else.
+ */
+const postInstruction = Effect.fn('plan post instruction')(function* (input: {
+  readonly plan: PlanRunInput
+  readonly step: Step
+  readonly round: number
+  readonly instruction: string
+  readonly via: 'do' | 'repair'
+  readonly correlationId: string
+}) {
+  const kernel = yield* Kernel
+  const caller = yield* CurrentInvocation
+  const read = yield* Effect.option(kernel.invoke(messagesList, { thread: input.plan.threadId, correlationId: input.correlationId, order: 'desc', limit: 1 }))
+  if (Option.isNone(read))
+    return {
+      error: `thread ${input.plan.threadId} could not be read, so this round cannot tell whether its instruction was already posted`,
+    }
+  if (read.value.messages.length > 0) return { error: null }
+  const posted = yield* Effect.option(
+    kernel
+      .invoke(messagesSend, {
+        thread: input.plan.threadId,
+        parts: [
+          { _tag: 'Text', text: input.instruction },
+          {
+            _tag: 'Extension',
+            kind: 'plan.step',
+            data: { planId: input.plan.planId, step: input.step.key, round: input.round, via: input.via },
+          },
+        ],
+      })
+      .pipe(withInvocation({ ...caller, correlationId: input.correlationId })),
+  )
+  return Option.isSome(posted) ? { error: null } : { error: `the instruction could not be posted to thread ${input.plan.threadId}` }
+})
+
+/** What a round's turn is: the run this round started or adopted, or why it has none. */
+interface TurnOutcome {
+  readonly turnRunId: string | null
+  readonly turnState: string | null
+  readonly error: string | null
+}
+
+/**
+ * One turn per round, started on the run id the round derives. The turn is looked up first, under the caller's own
+ * authority: `RunNotFound` is the only answer that permits starting one. A turn that already exists is adopted with the
+ * state it settled or parked in — a live one is reported as it is and left to the recovery that already drives it, never
+ * joined by a second start. A turn of another kind or of another thread, a lookup this caller may not make, and a start
+ * that answers with a different id are all refused instead of being claimed as this round's turn.
+ */
+const turnOnce = Effect.fn('plan round turn')(function* (input: { readonly plan: PlanRunInput; readonly runId: string }) {
+  const kernel = yield* Kernel
+  const known = yield* Effect.result(kernel.invoke(runsGet, { runId: input.runId }))
+  if (known._tag === 'Failure' && known.failure._tag !== 'RunNotFound')
+    return { turnRunId: null, turnState: null, error: `run ${input.runId} could not be read: ${PlanConditions.describe(known.failure)}` }
+  if (known._tag === 'Success') {
+    if (known.success.kind !== turnRunKind || known.success.threadId !== input.plan.threadId)
+      return {
+        turnRunId: null,
+        turnState: null,
+        error: `run ${input.runId} is a ${known.success.kind} run of ${known.success.threadId ?? 'no thread'}, not this round's turn in thread ${input.plan.threadId}`,
+      }
+    return { turnRunId: known.success.runId, turnState: known.success.state, error: null }
+  }
+  const started = yield* Effect.option(kernel.invoke(agentRun, { threadId: input.plan.threadId, runId: input.runId, wait: true }))
+  return Option.match(started, {
+    onNone: (): TurnOutcome => ({
+      turnRunId: null,
+      turnState: null,
+      error: 'no agent loop answered: load the agent-loop plugin, or write this step without `do`',
+    }),
+    onSome: turn =>
+      turn.runId === input.runId
+        ? { turnRunId: turn.runId, turnState: turn.state, error: null }
+        : ({
+            turnRunId: null,
+            turnState: null,
+            error: `agent.run answered with run ${turn.runId}, not the run ${input.runId} this round asked for: the round joined the thread's turn instead of starting its own, so this round claims no turn`,
+          } satisfies TurnOutcome),
+  })
+})
+
+/**
  * One round: the change the step makes. Declarative `run` actions first (they are the step's own work, the same action
  * union a trigger fires), then its instruction posted to the plan's thread and one agent turn run to completion. A turn
  * that parks (a tool needs a person) is journaled as it is; the step then parks instead of waiting on a fiber.
@@ -64,52 +161,30 @@ const roundOf = (input: { readonly plan: PlanRunInput; readonly step: Step; read
       : { output: RoundOutput }
   return activity(
     PlanKeys.roundActivityOf(input.step.key, input.round),
-    () =>
+    ({ idempotencyKey }) =>
       Effect.gen(function* () {
-        const kernel = yield* Kernel
         const declared = input.step.run === undefined ? { ran: 0, error: null } : yield* runActions({ plan: input.plan, actions: input.step.run })
         if (input.instruction === null)
           return { via: 'gate', actions: declared.ran, turnRunId: null, turnState: null, error: declared.error } satisfies RoundOutput
-        const posted = yield* Effect.option(
-          kernel.invoke(messagesSend, {
-            thread: input.plan.threadId,
-            parts: [
-              { _tag: 'Text', text: input.instruction },
-              {
-                _tag: 'Extension',
-                kind: 'plan.step',
-                data: { planId: input.plan.planId, step: input.step.key, round: input.round, via: declared.error === null ? 'do' : 'repair' },
-              },
-            ],
-          }),
-        )
-        if (Option.isNone(posted))
-          return {
-            via: 'do',
-            actions: declared.ran,
-            turnRunId: null,
-            turnState: null,
-            error: `the instruction could not be posted to thread ${input.plan.threadId}`,
-          } satisfies RoundOutput
-        const turn = yield* Effect.option(kernel.invoke(agentRun, { threadId: input.plan.threadId, wait: true }))
-        return Option.match(turn, {
-          onNone: () =>
-            ({
-              via: 'do',
-              actions: declared.ran,
-              turnRunId: null,
-              turnState: null,
-              error: 'no agent loop answered: load the agent-loop plugin, or write this step without `do`',
-            }) satisfies RoundOutput,
-          onSome: started =>
-            ({
-              via: 'do',
-              actions: declared.ran,
-              turnRunId: started.runId,
-              turnState: started.state,
-              error: declared.error,
-            }) satisfies RoundOutput,
+        // The round's own journal key is the identity both of its effects are derived from, so a retry repeats neither.
+        const identity = roundIdentityOf(idempotencyKey)
+        const posted = yield* postInstruction({
+          plan: input.plan,
+          step: input.step,
+          round: input.round,
+          instruction: input.instruction,
+          via: declared.error === null ? 'do' : 'repair',
+          correlationId: identity.correlationId,
         })
+        if (posted.error !== null) return { via: 'do', actions: declared.ran, turnRunId: null, turnState: null, error: posted.error } satisfies RoundOutput
+        const turn = yield* turnOnce({ plan: input.plan, runId: identity.runId })
+        return {
+          via: 'do',
+          actions: declared.ran,
+          turnRunId: turn.turnRunId,
+          turnState: turn.turnState,
+          error: turn.error ?? declared.error,
+        } satisfies RoundOutput
       }),
     options,
   )
