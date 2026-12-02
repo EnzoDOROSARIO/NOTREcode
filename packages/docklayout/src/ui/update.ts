@@ -254,39 +254,39 @@ const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: b
     }),
   )
 
-/** Pointer events while a gesture runs; the drop-target reading loads with the first gesture. */
+/**
+ * Pointer events while a gesture runs; the drop-target reading loads with the first gesture. The listeners attach
+ * before it loads, so a first drag's moves wait for it, in order with the release, instead of landing before anything
+ * listens.
+ */
 const pointerMessages = (dependencies: { readonly value: GestureState; readonly path: string }): Stream.Stream<LayoutMessage> => {
   if (dependencies.value === 'idle') return Stream.empty
   const path = dependencies.path === '' ? [] : dependencies.path.split('.').map(Number)
   const tracking = dependencies.value === 'pressed' || dependencies.value === 'dragging'
-  return Stream.unwrap(
+  const moved = (event: PointerEvent) =>
     Effect.promise(() => import('../dom.ts')).pipe(
       Effect.map(dom => {
-        const moves = Stream.fromEventListener<PointerEvent>(document, 'pointermove').pipe(
-          Stream.map(event => {
-            const size = dom.LayoutDom.rootSize()
-            return LayoutMessage.PointerMoved({
-              x: event.clientX,
-              y: event.clientY,
-              target: tracking ? dom.LayoutDom.dropTargetAt(event.clientX, event.clientY) : null,
-              extent: dependencies.value === 'resizing' ? dom.LayoutDom.branchExtent(path) : 0,
-              width: size.width,
-              height: size.height,
-            })
-          }),
-        )
-        const releases = Stream.merge(Stream.fromEventListener(document, 'pointerup'), Stream.fromEventListener(window, 'blur')).pipe(
-          Stream.map(() => LayoutMessage.PointerReleased()),
-        )
-        const cancels = Stream.merge(
-          Stream.fromEventListener(document, 'pointercancel'),
-          Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(Stream.filter(event => event.key === 'Escape')),
-        ).pipe(Stream.map(() => LayoutMessage.GestureCancelled()))
-        const streams: ReadonlyArray<Stream.Stream<LayoutMessage>> = [moves, releases, cancels]
-        return Stream.mergeAll(streams, { concurrency: streams.length })
+        const size = dom.LayoutDom.rootSize()
+        return LayoutMessage.PointerMoved({
+          x: event.clientX,
+          y: event.clientY,
+          target: tracking ? dom.LayoutDom.dropTargetAt(event.clientX, event.clientY) : null,
+          extent: dependencies.value === 'resizing' ? dom.LayoutDom.branchExtent(path) : 0,
+          width: size.width,
+          height: size.height,
+        })
       }),
-    ),
+    )
+  const moves = Stream.fromEventListener<PointerEvent>(document, 'pointermove').pipe(Stream.map(moved))
+  const releases = Stream.merge(Stream.fromEventListener(document, 'pointerup'), Stream.fromEventListener(window, 'blur')).pipe(
+    Stream.map(() => Effect.succeed(LayoutMessage.PointerReleased())),
   )
+  const cancels = Stream.merge(
+    Stream.fromEventListener(document, 'pointercancel'),
+    Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(Stream.filter(event => event.key === 'Escape')),
+  ).pipe(Stream.map(() => Effect.succeed(LayoutMessage.GestureCancelled())))
+  const streams: ReadonlyArray<Stream.Stream<Effect.Effect<LayoutMessage>>> = [moves, releases, cancels]
+  return Stream.mergeAll(streams, { concurrency: streams.length }).pipe(Stream.mapEffect(message => message))
 }
 
 /**
@@ -790,8 +790,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         ),
       ),
       Subscription.make('docklayout-keys', keyCommands(keyState).pipe(Stream.map(wrap))),
-      Subscription.make('docklayout-gesture', [model.gesture.value, model.gesture.context.path.join('.')], ([value, path]) =>
-        pointerMessages({ value, path }).pipe(Stream.map(wrap)),
+      // A press that becomes a drag keeps its listeners: a restart would drop the moves still waiting on the first load.
+      Subscription.make(
+        'docklayout-gesture',
+        [model.gesture.value === 'dragging' ? 'pressed' : model.gesture.value, model.gesture.context.path.join('.')],
+        ([value, path]) => pointerMessages({ value, path }).pipe(Stream.map(wrap)),
       ),
       Subscription.make('docklayout-save', [model.revision, model.restored && model.revision > model.saved], ([revision, due]) =>
         due ? Stream.fromEffect(Effect.as(Effect.sleep(saveDelay), wrap(LayoutMessage.SaveDue({ revision })))) : Stream.empty,

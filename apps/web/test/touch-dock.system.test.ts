@@ -110,12 +110,17 @@ const pointIn = (page: Page, selector: string, fx = 0.5, fy = 0.5, nth = 0) =>
     return { x: box.x + box.width * fx, y: box.y + box.height * fy }
   })
 
-/** Whether the gesture is a drag right now: the ghost follows the finger and the group draws its drop target. */
+/**
+ * Whether the gesture is a drag: the ghost follows the finger and the group draws its drop target. The moves are drawn
+ * once the layout's first gesture has loaded its drop-target reading, so the read waits for the target the last move
+ * points at.
+ */
 const dragging = (page: Page) =>
-  Effect.promise(async () => ({
-    ghost: (await page.locator('[data-wb-ghost]').count()) > 0,
-    overlay: await page.locator('[data-wb-center] [data-wb-overlay="right"]').count(),
-  }))
+  Effect.gen(function* () {
+    const overlay = '[data-wb-center] [data-wb-overlay="right"]'
+    yield* attachedWithin(page, overlay)
+    return { ghost: (yield* count(page, '[data-wb-ghost]')) > 0, overlay: yield* count(page, overlay) }
+  })
 
 describe('touch pointers on the dock', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
