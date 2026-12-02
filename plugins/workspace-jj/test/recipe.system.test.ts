@@ -59,6 +59,8 @@ const largeListingGitRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-large-listing-' })
+  // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
+  yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   const { git } = yield* initGitRepo(root)
   yield* Effect.forEach(longTrackedPaths, file => fs.writeFileString(path.join(root, file), `${file}\n`), { concurrency: 8, discard: true })
   yield* fs.makeDirectory(path.join(root, '.maocode'), { recursive: true })

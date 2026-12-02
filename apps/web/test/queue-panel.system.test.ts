@@ -53,6 +53,8 @@ const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-queue-' })
+  // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
+  yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   const jj = (args: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const child = yield* ChildProcess.make('jj', ['--no-pager', '--color', 'never', ...args], { cwd: root, env: jjIdentity, extendEnv: true })

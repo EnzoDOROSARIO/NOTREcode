@@ -68,6 +68,8 @@ const jjRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-best-of-web-' })
+  // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
+  yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj(['git', 'init'], root)
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
   yield* jj(['describe', '-m', 'base'], root)
