@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { chromium, firefox, type Page, webkit } from '@playwright/test'
+import { chromium, firefox, type Locator, type Page, webkit } from '@playwright/test'
 import { Console, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { writeScreenshotReported } from './screenshot-write.ts'
@@ -133,10 +133,17 @@ export const openSession = (
         page.on('console', message => {
           if (message.type() === 'error') pageErrors.push(message.text())
         })
+        const failures: Array<string> = []
+        page.on('requestfailed', request => failures.push(`${request.failure()?.errorText ?? 'failed'} ${request.url()}`))
+        page.on('response', response => {
+          if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`)
+        })
+        pageLogs.set(page, { errors: pageErrors, failures })
         await page.goto(options.as === undefined ? ready.url : `${ready.url}/?as=${encodeURIComponent(options.as)}`)
-        await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 })
         return page
-      })
+      }).pipe(
+        Effect.tap(page => waitStep({ page, step: 'the page connects', locator: page.locator('#connection[data-status="connected"]'), state: 'attached' })),
+      )
     /** A page at a viewport on any path of the dev server, not waiting for a connection (the pairing page has none). */
     const openAt = (viewport: Viewport, path: string) =>
       Effect.promise(async () => {
@@ -160,11 +167,71 @@ export const openSession = (
  */
 export const webmcpBrowser = ['--enable-blink-features=WebMCP'] as const
 
-/** Waits on a DOM signal (no timeout of its own); the test's deadline bounds a hung run. */
-export const seeText = (page: Page, selector: string, text: string) => Effect.promise(() => page.locator(selector, { hasText: text }).waitFor({ timeout: 0 }))
+const pageLogs = new WeakMap<Page, { readonly errors: ReadonlyArray<string>; readonly failures: ReadonlyArray<string> }>()
+
+/**
+ * What the page shows when a step gives up: its address, open dialogs, panels still loading and the drawn element ids,
+ * with the session's last page errors and the page's failed requests, so a failed wait says where the page stood
+ * instead of only which selector never came.
+ */
+const pageState = (page: Page) =>
+  page
+    .evaluate(() => ({
+      url: location.href,
+      dialogs: [...document.querySelectorAll('dialog[open], [role="dialog"]')].map(element => element.id || element.tagName.toLowerCase()),
+      loading: document.querySelectorAll('[data-wb-loading]').length,
+      drawn: [...document.querySelectorAll('[id]')]
+        .filter(element => element.getClientRects().length > 0)
+        .map(element => element.id)
+        .slice(0, 80),
+    }))
+    .then(
+      state =>
+        JSON.stringify({
+          url: state.url,
+          dialogs: state.dialogs,
+          loading: state.loading,
+          drawn: state.drawn,
+          errors: pageLogs.get(page)?.errors.slice(-10),
+          failures: pageLogs.get(page)?.failures.slice(-10),
+        }),
+      (error: unknown) => `unreadable (${String(error)})`,
+    )
+
+/**
+ * The longest one step of a browser test waits for its DOM signal. A signal that never comes then fails that step, by
+ * name and with the page's state, instead of spending the whole test's budget on a wait nobody can attribute.
+ */
+const stepTimeout = 45_000
+
+/** Waits for `locator` to reach `state`; past `timeout` it fails naming `step` and dumping the page. */
+export const waitStep = (options: {
+  readonly page: Page
+  readonly step: string
+  readonly locator: Locator
+  readonly state?: 'attached' | 'detached' | 'visible' | 'hidden'
+  readonly timeout?: number
+}) =>
+  Effect.promise(async () => {
+    const state = options.state ?? 'visible'
+    const timeout = options.timeout ?? stepTimeout
+    try {
+      await options.locator.waitFor({ state, timeout })
+    } catch (error) {
+      throw new Error(`${options.step}: not ${state} after ${timeout} ms; page ${await pageState(options.page)}`, { cause: error })
+    }
+  })
+
+/** Waits for an element holding `text` to be drawn. */
+export const seeText = (page: Page, selector: string, text: string) =>
+  waitStep({ page, step: `see "${text}" in ${selector}`, locator: page.locator(selector, { hasText: text }) })
 
 /** Waits for an element to exist, drawn or not (a state carried only by an attribute and screen-reader text). */
-export const seeAttached = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'attached', timeout: 0 }))
+export const seeAttached = (page: Page, selector: string) =>
+  waitStep({ page, step: `see ${selector} attached`, locator: page.locator(selector), state: 'attached' })
+
+/** Waits for every element `selector` matches to leave the page. */
+export const seeGone = (page: Page, selector: string) => waitStep({ page, step: `see ${selector} gone`, locator: page.locator(selector), state: 'detached' })
 
 /**
  * Waits for an element to be drawn, visible to the person: an island's host left `hidden` keeps its whole view out of
@@ -172,7 +239,9 @@ export const seeAttached = (page: Page, selector: string) => Effect.promise(() =
  */
 export const seeVisible = (page: Page, selector: string, timeout = 5_000) => Effect.promise(() => page.locator(selector).waitFor({ state: 'visible', timeout }))
 
-export const fill = (page: Page, selector: string, value: string) => Effect.promise(() => page.fill(selector, value))
+/** Fills a field once it is drawn; a field that never comes fails naming it, with the page's state. */
+export const fill = (page: Page, selector: string, value: string) =>
+  waitStep({ page, step: `fill ${selector}`, locator: page.locator(selector) }).pipe(Effect.andThen(Effect.promise(() => page.fill(selector, value))))
 
 export const click = (page: Page, role: 'button' | 'tab', name: string) => Effect.promise(() => page.getByRole(role, { name, exact: true }).click())
 

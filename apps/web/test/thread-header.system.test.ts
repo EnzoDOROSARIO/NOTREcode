@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport } from './dev-session.ts'
+import { openSession, platform, type Viewport, waitStep } from './dev-session.ts'
 
 /**
  * A phone's thread header keeps its title and its model chip readable, and a failed turn's line keeps its own space
@@ -15,7 +15,7 @@ import { openSession, platform, type Viewport } from './dev-session.ts'
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
 const phone = { width: 390, height: 844 }
 
-const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
+const ready = (page: Page) => waitStep({ page, step: 'the thread layout loaded', locator: page.locator('#thread-view [data-wb-root]:not([data-wb-loading])') })
 
 const box = (page: Page, selector: string) =>
   Effect.promise(async () => {

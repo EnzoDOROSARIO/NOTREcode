@@ -2,7 +2,20 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { invokeOperation, jj } from '@maocode/kernel-test/child'
-import { fill, openSession, openSettings, openThreads, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import {
+  fill,
+  openSession,
+  openSettings,
+  openThreads,
+  platform,
+  pressKey,
+  seeAttached,
+  seeGone,
+  seeText,
+  settingsTab,
+  type Viewport,
+  waitStep,
+} from './dev-session.ts'
 
 /**
  * The registry islands on the real app, on real data: the dev profile composes the same capability built-ins as the CLI
@@ -84,11 +97,9 @@ const openFromPalette = (page: Page, query: string) =>
     yield* pressKey(page, `${modKey}+k`)
     yield* seeAttached(page, '#palette-input')
     yield* fill(page, '#palette-input', query)
-    yield* Effect.promise(async () => {
-      const row = page.locator('#palette-list [role="option"]', { hasText: query }).first()
-      await row.waitFor({ timeout: 0 })
-      await row.click()
-    })
+    const row = page.locator('#palette-list [role="option"]', { hasText: query }).first()
+    yield* waitStep({ page, step: `palette row "${query}"`, locator: row })
+    yield* Effect.promise(() => row.click())
   })
 
 /** Opens the fixture's thread from the list: a phone shows the list from the switcher's Threads tab first. */
@@ -96,14 +107,12 @@ const openThread = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     yield* openThreads(page, viewport)
     // The row's own title, not the project group holding it: their texts both contain it.
-    yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: title }).first().waitFor({ timeout: 0 }))
+    yield* waitStep({ page, step: 'the fixture thread in the list', locator: page.locator('#threads li[data-thread]', { hasText: title }).first() })
     yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: title }).first().click())
     yield* seeText(page, '#thread-title', title)
   })
 
 const clickSelector = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
-
-const seeGone = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'detached', timeout: 0 }))
 
 /** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
 const seeTouchTarget = (page: Page, selector: string) =>
@@ -307,7 +316,7 @@ describe('web: registry islands', () => {
             // bar (window, level, kinds) draws chips that wrap on a phone instead of scrolling sideways.
             yield* openFromPalette(page, 'Open Activity')
             yield* seeAttached(page, '[data-activity-filters]')
-            yield* Effect.promise(() => page.locator('[data-activity], [data-kind-report]').first().waitFor({ timeout: 0 }))
+            yield* waitStep({ page, step: 'an Activity row or kind report', locator: page.locator('[data-activity], [data-kind-report]').first() })
             yield* seeAttached(page, '[data-filter-since="7d"]')
             if (phone(viewport)) {
               yield* Effect.forEach(activityChips, selector => seeTouchTarget(page, selector), { discard: true })

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { click, fill, openMenu, openSession, platform, press, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { click, fill, openMenu, openSession, platform, press, pressKey, seeAttached, seeGone, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * The redesign proof: every main view at desktop and phone, light and dark. One test per viewport, each with its own
@@ -28,8 +28,6 @@ const script = JSON.stringify(turns)
 const phase = globalThis.process?.env.MAOCODE_REDESIGN_PHASE ?? 'after'
 const isPhone = (viewport: Viewport) => viewport.width < 768
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-
-const waitGone = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'detached', timeout: 0 }))
 
 /** Visible buttons, links, inputs and selects smaller than 44 px on either side, as `id or text (w×h)`. */
 const smallTargets = (page: Page) =>
@@ -253,7 +251,7 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
               )
               assert.strictEqual(inside, 'inside', 'focus moves into the settings dialog')
               yield* pressKey(page, 'Escape')
-              yield* waitGone(page, '#config')
+              yield* seeGone(page, '#config')
               const back = yield* Effect.promise(() => page.evaluate(() => document.activeElement?.id))
               assert.strictEqual(back, 'open-settings', 'focus returns to the Settings button')
             }
@@ -269,7 +267,7 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* shoot('03-picker')
             yield* checkPhone('picker')
             yield* press(page, '#picker-search', 'Escape')
-            yield* waitGone(page, '#model-picker')
+            yield* seeGone(page, '#model-picker')
 
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
@@ -290,21 +288,21 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* shoot('06-context')
             yield* checkPhone('context')
             yield* Effect.promise(() => page.locator('#context-close').click())
-            yield* waitGone(page, '#context-sheet')
+            yield* seeGone(page, '#context-sheet')
 
             yield* Effect.promise(() => page.locator('#open-branches').first().click())
             yield* seeAttached(page, '#branch-tree')
             yield* shoot('07-branches')
             yield* checkPhone('branches')
             yield* Effect.promise(() => page.locator('#branches-close').click())
-            yield* waitGone(page, '#branch-tree')
+            yield* seeGone(page, '#branch-tree')
 
             yield* Effect.promise(() => page.locator('#wake-button').click())
             yield* seeAttached(page, '#wake-menu')
             yield* shoot('08-wake')
             yield* checkPhone('wake')
             yield* press(page, '#wake-30m', 'Escape')
-            yield* waitGone(page, '#wake-menu')
+            yield* seeGone(page, '#wake-menu')
 
             yield* pressKey(page, `${modKey}+k`)
             yield* seeAttached(page, '#palette')
@@ -312,7 +310,7 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* shoot('09-palette')
             yield* checkPhone('palette')
             yield* press(page, '#palette-input', 'Escape')
-            yield* waitGone(page, '#palette')
+            yield* seeGone(page, '#palette')
 
             yield* openSidebar
             if (isPhone(viewport)) {
@@ -337,7 +335,7 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
               yield* shoot(name)
             }
             yield* pressKey(page, 'Escape')
-            yield* waitGone(page, '#budgets')
+            yield* seeGone(page, '#budgets')
 
             yield* openSidebar
             yield* click(page, 'button', 'Board')
