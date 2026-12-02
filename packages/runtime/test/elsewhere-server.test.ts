@@ -1,32 +1,27 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, Kernel, makeKernel, type KernelShape } from '@maocode/kernel'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { ConfigProvider, Deferred, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ConfigStore } from '../src/config-store.ts'
 import { sqliteConfigStore } from '../src/config-store-sqlite.ts'
-import { pairedServerProbe } from '../src/elsewhere-server.ts'
+import { elsewhereProbeJobs, normalizeEndpoint } from '../src/elsewhere-server.ts'
 import { Secrets, layerEnvSecrets } from '../src/secrets.ts'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { type ElsewhereProbe, type ElsewhereProbeJob } from '@maocode/runs/contracts'
 
 /**
- * One paired server, as a real socket: what it answered, and what the probe sent it. A server that never answers before
- * the budget is the case a status screen must survive, so one of them holds its handler open far longer than any budget.
+ * One endpoint, as a real socket: what it answered and what reached it. A redirect destination is its own server here,
+ * so "the probe never followed" is the destination's own request log staying empty.
  */
-interface Peer {
-  readonly name: string
+interface EndpointPeer {
   readonly url: string
   readonly seen: Array<string>
   readonly bodies: Array<string>
 }
 
-/** The one input a probe sends, decoded here so the test can prove the call carries nothing a caller chose. */
-const StatusInput = Schema.Struct({
-  states: Schema.Array(Schema.String),
-  limit: Schema.Int,
-})
-
-const serving = (options: { readonly status?: number; readonly body?: unknown; readonly gate?: Deferred.Deferred<void> }) =>
+const serving = (options: { readonly status?: number; readonly body?: unknown; readonly location?: string; readonly gate?: Deferred.Deferred<void> }) =>
   Effect.gen(function* () {
     const seen: Array<string> = []
     const bodies: Array<string> = []
@@ -35,27 +30,61 @@ const serving = (options: { readonly status?: number; readonly body?: unknown; r
       const body = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
       seen.push(`${request.method} ${request.url} ${request.headers['authorization'] ?? ''}`)
       bodies.push(body)
-      // A server that answers only when this test lets it: the probe's own budget must give up on it long before, and
-      // nothing here waits on a clock to make that happen.
       if (options.gate !== undefined) {
         yield* Deferred.await(options.gate)
         return HttpServerResponse.jsonUnsafe('', { status: 200 })
       }
+      if (options.location !== undefined) return HttpServerResponse.redirect(options.location, { status: options.status ?? 307 })
       return HttpServerResponse.jsonUnsafe(options.body ?? [], { status: options.status ?? 200 })
     })
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
     yield* server.serve(app)
-    return { url: HttpServer.formatAddress(server.address), seen, bodies }
+    return { url: HttpServer.formatAddress(server.address), seen, bodies } satisfies EndpointPeer
   })
 
-/** The same socket, on its own scope: the peer that answers late closes as soon as the check gave up on it. */
-const servingIn = (scope: Scope.Scope, options: { readonly status?: number; readonly body?: unknown; readonly gate?: Deferred.Deferred<void> }) =>
-  serving(options).pipe(Effect.provideService(Scope.Scope, scope))
+const servingIn = (scope: Scope.Scope, options: Parameters<typeof serving>[0]) => serving(options).pipe(Effect.provideService(Scope.Scope, scope))
 
-/** The four servers a check covers, plus one the project scope names and one whose token this machine cannot resolve. */
-const scenario = (body: (peers: Readonly<Record<string, Peer>>) => Effect.Effect<void, unknown>) =>
+/** The `harness.peers` operation, answered by one fixture: the enrolled machines a runtime probe composes jobs for. */
+const harnessPeers = defineOperation({
+  id: 'harness.peers',
+  kind: 'query',
+  description: 'The machines this installation may coordinate, as the harness plugin answers them.',
+  input: Schema.Struct({}),
+  output: Schema.Unknown,
+})
+
+/** One derived probe result: what a job answered before a test's own bound cut it short. */
+const answerOf = (job: ElsewhereProbeJob): Effect.Effect<ElsewhereProbe, never, Kernel> =>
+  job.check.pipe(
+    // The scheduler owns the real window; here a short bound proves a hung endpoint answers `pending` rather than hanging.
+    Effect.timeoutOption('300 millis'),
+    Effect.map(answer => (Option.isSome(answer) ? answer.value : ({ state: 'pending' } satisfies ElsewhereProbe))),
+  )
+
+/** The status body a probe sends, decoded here so the test proves it carries nothing a caller chose. */
+const StatusInput = Schema.Struct({ states: Schema.Array(Schema.String), limit: Schema.Int })
+
+const probeJobs = (
+  options: { readonly store: Parameters<typeof elsewhereProbeJobs>[0]['store']; readonly secrets: Parameters<typeof elsewhereProbeJobs>[0]['secrets'] },
+  peers: ReadonlyArray<unknown>,
+) =>
+  Effect.gen(function* () {
+    const kernel = yield* makeKernel([
+      definePlugin({
+        id: 'harness-peers-fixture',
+        version: '1.0.0',
+        operations: [harnessPeers],
+        setup: Effect.succeed([contribute(harnessPeers).impl({ name: 'fixture', run: () => Effect.succeed(peers) })]),
+      }),
+    ])
+    const jobs = yield* elsewhereProbeJobs(options).pipe(Effect.provideService(Kernel, kernel))
+    return { jobs, kernel }
+  })
+
+/** The four paired servers and enrolled machines a check covers, plus what must never be dialled or reached. */
+const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: ReadonlyArray<ElsewhereProbeJob>) => Effect.Effect<void, unknown>) =>
   it.live(
-    'the paired servers, probed with their own stored tokens and nothing else',
+    'the recorded endpoints, probed with their own credentials and nothing else',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -64,15 +93,21 @@ const scenario = (body: (peers: Readonly<Record<string, Peer>>) => Effect.Effect
         const idle = yield* serving({ body: [] })
         const busy = yield* serving({ body: [{ runId: 'run-1', kind: 'agent.turn', threadId: 'th-1', state: 'running' }] })
         const refused = yield* serving({ status: 401, body: { _tag: 'Unauthenticated', reason: 'no' } })
+        const forbidden = yield* serving({ status: 403, body: { _tag: 'OperationDenied', reason: 'no read' } })
+        const destination = yield* serving({ body: [{ runId: 'run-9', state: 'running' }] })
+        const redirected = yield* serving({ location: `${destination.url}/invoke/runs.list` })
         const slowScope = yield* Scope.make()
         const gate = yield* Deferred.make<void>()
         const slow = yield* servingIn(slowScope, { gate })
-        // A server the project scope names: nothing may dial it, because a project never spends the installation's token.
+        // A project scope names this one: nothing may dial it, because a project never spends the installation's token.
         const projectOnly = yield* serving({ body: 'redirected' })
         const peers = {
           idle: { ...idle, name: 'idle' },
           busy: { ...busy, name: 'busy' },
           refused: { ...refused, name: 'refused' },
+          forbidden: { ...forbidden, name: 'forbidden' },
+          redirected: { ...redirected, name: 'redirected' },
+          destination: { ...destination, name: 'destination' },
           slow: { ...slow, name: 'slow' },
           projectOnly: { ...projectOnly, name: 'project-only' },
         }
@@ -89,9 +124,15 @@ const scenario = (body: (peers: Readonly<Record<string, Peer>>) => Effect.Effect
                         { name: 'idle', url: peers.idle.url, token: 'secret:IDLE' },
                         { name: 'busy', url: peers.busy.url, token: 'secret:BUSY' },
                         { name: 'refused', url: peers.refused.url, token: 'secret:BUSY' },
+                        { name: 'forbidden', url: peers.forbidden.url, token: 'secret:BUSY' },
+                        { name: 'redirected', url: peers.redirected.url, token: 'secret:IDLE' },
+                        // The same origin and port, another path: one host group, one window, two rows.
+                        { name: 'redirected-path', url: `${peers.redirected.url}/mao`, token: 'secret:IDLE' },
                         { name: 'slow', url: peers.slow.url, token: 'secret:IDLE' },
                         // Nothing sets this alias on this machine: the row must say so instead of dialling it.
                         { name: 'unset', url: peers.idle.url, token: 'secret:UNSET' },
+                        // A destination smuggled in userinfo is refused, never resolved.
+                        { name: 'userinfo', url: `http://user:pass@127.0.0.1:1/invoke/runs.list`, token: 'secret:IDLE' },
                       ],
                     },
                   },
@@ -111,28 +152,68 @@ const scenario = (body: (peers: Readonly<Record<string, Peer>>) => Effect.Effect
             },
           )
           const secrets = yield* Secrets
-          const answered = yield* pairedServerProbe({ store, secrets, timeout: '300 millis' })
-          // The peer that never answered stops holding this test open: the check already gave up on it.
+          const { jobs, kernel: probeKernel } = yield* probeJobs({ store, secrets }, [
+            // An enrolled machine with its own recorded endpoint and token: dialled like a paired server.
+            { peerId: 'builder', kind: 'worker', machineId: 'm-builder', url: peers.busy.url, tokenRef: 'secret:BUSY' },
+            // One enrolled with no endpoint: it answers `unknown` with what records one, and dials nothing.
+            { peerId: 'ghost', kind: 'worker', machineId: 'm-ghost' },
+            // One enrolled the way `mao serve` prints it: ws:// maps to http, and the machine is dialled like a server.
+            { peerId: 'wsbox', kind: 'worker', machineId: 'm-wsbox', url: peers.idle.url.replace('http://', 'ws://'), tokenRef: 'secret:IDLE' },
+          ])
+          // Composition dials nothing: every server's log is empty until a check runs.
+          assert.deepStrictEqual(
+            Object.values(peers).map(peer => peer.seen.length),
+            Object.values(peers).map(() => 0),
+          )
+          // Two handed addresses that resolve to one origin are one host group; another origin is another.
+          const groupOf = (name: string) => jobs.find(job => job.rowId === `server:${name}`)?.group
+          assert.strictEqual(groupOf('redirected'), groupOf('redirected-path'), 'one origin and port is one host group')
+          assert.notStrictEqual(groupOf('redirected'), groupOf('idle'), 'another origin is another host group')
+          assert.strictEqual(jobs.find(job => job.rowId === 'machine:builder')?.group, `http:${new URL(peers.busy.url).origin}`)
+          assert.strictEqual(jobs.find(job => job.rowId === 'machine:wsbox')?.group, groupOf('idle'), 'a ws:// machine resolves to its http origin')
+
+          const answers = new Map<string, ElsewhereProbe>()
+          for (const job of jobs) answers.set(job.rowId, yield* answerOf(job).pipe(Effect.provideService(Kernel, probeKernel)))
           yield* Deferred.succeed(gate, undefined)
           yield* Scope.close(slowScope, Exit.void)
-          assert.deepStrictEqual(answered, {
-            'server:idle': { state: 'idle' },
-            'server:busy': { state: 'running' },
-            'server:refused': {
-              state: 'refused',
-              hint: 'the server refused the token this installation keeps for it: pair it again with `mao servers add <name> <url> --code <code>`',
-            },
 
-            'server:slow': {
-              state: 'unreachable',
-              hint: 'the server did not answer: check that `mao serve` is running there, then run Check now again',
-            },
-            'server:unset': {
-              state: 'refused',
-              hint: 'its stored token is not set on this machine: `mao secrets list` shows which, then `mao secrets set <ALIAS>`',
-            },
+          assert.deepStrictEqual(answers.get('server:idle'), { state: 'idle' })
+          assert.deepStrictEqual(answers.get('server:busy'), { state: 'running' })
+          assert.strictEqual(answers.get('server:refused')?.state, 'refused')
+          assert.include(answers.get('server:refused')?.hint ?? '', '--replace', 'a 401 says how to re-pair the paired server')
+          assert.strictEqual(answers.get('server:forbidden')?.state, 'refused')
+          assert.include(answers.get('server:forbidden')?.hint ?? '', 'permission', 'a 403 names the missing read permission')
+          assert.strictEqual(answers.get('server:redirected')?.state, 'unknown')
+          assert.include(answers.get('server:redirected')?.hint ?? '', 'never follows one', 'a 3xx is a repair hint, not a follow')
+          assert.deepStrictEqual(peers.destination.seen, [], 'the redirect destination was never asked')
+          assert.deepStrictEqual(answers.get('machine:builder'), { state: 'running' }, 'an enrolled endpoint answers like a paired server')
+          const ghost = answers.get('machine:ghost')
+          assert.strictEqual(ghost?.state, 'unknown')
+          assert.include(ghost?.hint ?? '', 'mao harness peer-enroll ghost', 'a machine with no endpoint says how to record one')
+          assert.deepStrictEqual(answers.get('machine:wsbox'), { state: 'idle' }, 'a ws:// enrolled address is probed over http')
+          assert.deepStrictEqual(answers.get('server:unset'), {
+            state: 'refused',
+            hint: 'its stored token is not set on this machine: `mao secrets list` shows which, then `mao secrets set <ALIAS>`',
           })
-          yield* body(peers)
+          assert.deepStrictEqual(
+            peers.idle.seen.filter(line => line.includes('/invoke/runs.list')).length,
+            2,
+            'the two server rows that share the token dialed once each',
+          )
+          const userinfo = answers.get('server:userinfo')
+          assert.strictEqual(userinfo?.state, 'unknown')
+          assert.include(userinfo?.hint ?? '', 'carries userinfo')
+          assert.deepStrictEqual(peers.projectOnly.seen, [], 'a project document cannot redirect a stored credential')
+
+          // One POST per dialled endpoint to the transport's own unary channel, with the token this machine keeps for it.
+          assert.include(peers.idle.seen[0] ?? '', 'POST /invoke/runs.list Bearer token-idle')
+          assert.include(peers.busy.seen[0] ?? '', 'POST /invoke/runs.list Bearer token-busy')
+          const sent = Schema.decodeUnknownOption(StatusInput)(JSON.parse(peers.busy.bodies[0] ?? 'null'))
+          assert.isTrue(Option.isSome(sent), 'the body is the status input')
+          if (Option.isSome(sent)) assert.deepStrictEqual(sent.value, { states: ['queued', 'running', 'waitingApproval', 'waiting'], limit: 1 })
+          assert.notInclude(peers.busy.bodies[0] ?? '', 'threadId')
+
+          yield* body(peers, jobs)
         }).pipe(
           Effect.provide(
             Layer.mergeAll(
@@ -148,23 +229,22 @@ const scenario = (body: (peers: Readonly<Record<string, Peer>>) => Effect.Effect
     20_000,
   )
 
-describe('the paired-server status probe', () => {
-  scenario(peers =>
-    Effect.sync(() => {
-      // The transport's own unary channel, at the address the pairing recorded, with the token this machine keeps.
-      assert.deepStrictEqual(peers.idle?.seen, ['POST /invoke/runs.list Bearer token-idle'])
-      assert.deepStrictEqual(peers.busy?.seen, ['POST /invoke/runs.list Bearer token-busy'])
-      assert.deepStrictEqual(peers.refused?.seen, ['POST /invoke/runs.list Bearer token-busy'])
-      // One request each: a check never fans out again, and a refused token is not retried with another.
-      assert.strictEqual(peers.slow?.seen.length, 1)
-      // The body is the fixed status ask, bounded to one run: no thread id and no title, so an installation-wide check
-      // learns whether something runs there and nothing else.
-      const sent = Schema.decodeUnknownOption(StatusInput)(JSON.parse(peers.busy?.bodies[0] ?? 'null'))
-      assert.isTrue(Option.isSome(sent), 'the body is the status input')
-      if (Option.isSome(sent)) assert.deepStrictEqual(sent.value, { states: ['queued', 'running', 'waitingApproval', 'waiting'], limit: 1 })
-      assert.notInclude(peers.busy?.bodies[0] ?? '', 'threadId')
-      // The project scope's server was never dialled, so a project document cannot redirect a stored credential.
-      assert.deepStrictEqual(peers.projectOnly?.seen, [])
-    }),
-  )
+describe('the runtime Elsewhere probe jobs', () => {
+  scenario(() => Effect.void)
+})
+
+describe('endpoint normalization', () => {
+  it('maps ws(s) to http(s) and keeps one exact origin per endpoint', () => {
+    assert.deepStrictEqual(normalizeEndpoint('ws://box:3000/'), { ok: true, endpoint: { origin: 'http://box:3000', url: 'http://box:3000' } })
+    assert.deepStrictEqual(normalizeEndpoint('wss://box/mao'), { ok: true, endpoint: { origin: 'https://box', url: 'https://box/mao' } })
+    assert.deepStrictEqual(normalizeEndpoint('https://box:8443/base/'), { ok: true, endpoint: { origin: 'https://box:8443', url: 'https://box:8443/base' } })
+  })
+
+  it('refuses a destination or a credential smuggled in the address', () => {
+    assert.isFalse(normalizeEndpoint('http://user:pass@box:3000').ok)
+    assert.isFalse(normalizeEndpoint('http://box:3000/?redirect=http://evil').ok)
+    assert.isFalse(normalizeEndpoint('http://box:3000/#frag').ok)
+    assert.isFalse(normalizeEndpoint('ftp://box:3000').ok)
+    assert.isFalse(normalizeEndpoint('not a url').ok)
+  })
 })

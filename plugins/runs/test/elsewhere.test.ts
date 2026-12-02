@@ -1,10 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, defineOperation, definePlugin, InvalidInput, makeKernel, OperationDenied, Verdict } from '@maocode/kernel'
+import { CallerGrant, contribute, defineOperation, definePlugin, InvalidInput, Kernel, makeKernel, OperationDenied, Verdict } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { Effect, Layer, Ref, Schema } from 'effect'
+import { Clock, Effect, Fiber, Layer, Ref, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
 import { HttpClient, HttpClientResponse } from 'effect/http'
-import { elsewherePlaces, elsewhereProbed, runsElsewhere } from '../src/contracts.ts'
+import { type ElsewhereProbeJob, elsewherePlaces, elsewhereProbed, runsElsewhere } from '../src/contracts.ts'
+import { scheduleElsewhereProbes, shareProbeJob } from '../src/elsewhere-probe.ts'
 import { runsPlugin } from '../src/index.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes: the runs plugin journals through it. */
@@ -51,6 +53,24 @@ const cacheRows = [
   { resource: hungShare, owner: 'did:key:z6dhung', title: 'the hung one', fetchedAt: 6_000, run: null, team: null },
 ]
 
+/**
+ * The threads a check may dial (D16's signed targets): the five shared rows, two of them behind one signed host DID so a
+ * scan's host window and serialization are what this fixture exercises, plus one granted thread the cache never listed.
+ */
+const probeHost = 'did:key:z6dhost'
+const targets = [
+  ...cacheRows.filter(row => row.team === null).map(row => (row.resource === activeShare || row.resource === hungShare ? { ...row, host: probeHost } : row)),
+  {
+    resource: 'mao://z6duncached/thread/uncached',
+    owner: 'did:key:z6duncached',
+    title: 'never cached',
+    fetchedAt: 7_000,
+    run: { id: 'run-7', status: 'running' },
+    team: null,
+    host: 'did:key:z6dotherhost',
+  },
+]
+
 const configGet = defineOperation({
   id: 'config.get',
   kind: 'query',
@@ -79,7 +99,7 @@ const remoteThreadsCached = defineOperation({
   id: 'federation.remoteThreads.cached',
   kind: 'query',
   description: 'The threads this installation already holds, as the federation cache answers them.',
-  input: Schema.Struct({ team: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({ team: Schema.optionalKey(Schema.String), probeTargets: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Unknown,
 })
 
@@ -90,6 +110,11 @@ const peersCall = defineOperation({
   input: Schema.Struct({ resource: Schema.String, operation: Schema.String, input: Schema.Json }),
   output: Schema.Unknown,
 })
+
+/** The uncached target's resource, and the two resources the schedule test gives a host window to. */
+const uncachedShare = 'mao://z6duncached/thread/uncached'
+const slowShare = 'mao://z6dslow/thread/slow'
+const fastShare = 'mao://z6dfast/thread/fast'
 
 /** One `peers.call` a probe made, as the fixture saw it. */
 interface PeerCall {
@@ -114,8 +139,15 @@ const answerOf = (resource: string): Effect.Effect<unknown, OperationDenied | In
       // A host that did not answer is a failed call, never a refusal: the two must not read the same on a status screen.
       return Effect.fail(new InvalidInput({ operationId: 'peers.thread.read', by: 'transport', message: 'the host did not answer' }))
     case hungShare:
-      // A peer that never answers: the check's own deadline is what must cut the wait short.
+      // A peer that never answers: the schedule's own window is what must cut the wait short.
       return Effect.never
+    case uncachedShare:
+      return Effect.succeed([{ runId: 'run-7', kind: 'fixture', threadId: resource, state: 'running' }])
+    case slowShare:
+      // A share on a host whose window runs out before it answers.
+      return Effect.andThen(Effect.sleep('10 seconds'), Effect.succeed([]))
+    case fastShare:
+      return Effect.succeed([])
     default:
       return Effect.succeed([])
   }
@@ -127,7 +159,10 @@ const answerOf = (resource: string): Effect.Effect<unknown, OperationDenied | In
  * the peers the probe dials would. Its setup requires an `HttpClient`, so the kernel this test builds has one: nothing
  * in a local read may use it.
  */
-const peerPlugins = (reports: { readonly calls: Ref.Ref<ReadonlyArray<PeerCall>>; readonly cache: Ref.Ref<number> }) =>
+const peerPlugins = (
+  reports: { readonly calls: Ref.Ref<ReadonlyArray<PeerCall>>; readonly cache: Ref.Ref<number> },
+  options: { readonly targets?: ReadonlyArray<Schema.Json> } = {},
+) =>
   definePlugin({
     id: 'peer-fixture',
     version: '1.0.0',
@@ -144,10 +179,11 @@ const peerPlugins = (reports: { readonly calls: Ref.Ref<ReadonlyArray<PeerCall>>
       // One read of the cache, counted: a gated caller must not even look at it.
       contribute(remoteThreadsCached).impl({
         name: 'cache',
-        run: () =>
+        run: input =>
           Effect.andThen(
             Ref.update(reports.cache, seen => seen + 1),
-            Effect.succeed(cacheRows),
+            // The same tables answer either question: what is held, or what a check may dial (D16's signed targets).
+            Effect.succeed(input.probeTargets === true ? (options.targets ?? targets) : cacheRows),
           ),
       }),
       contribute(peersCall).impl({
@@ -173,6 +209,14 @@ const withRecordingClient = <A, E, R>(use: (requests: Ref.Ref<ReadonlyArray<stri
     )
     return yield* Effect.provideService(use(requests), HttpClient.HttpClient, client)
   })
+
+/** A client that dies on any request: a local read must never reach one, and these tests drive the checks themselves. */
+const withOfflineClient = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(
+    effect,
+    HttpClient.HttpClient,
+    HttpClient.make(request => Effect.die(new Error(`a local read dialed ${request.url}`))),
+  )
 
 describe('runs.elsewhere', () => {
   it.effect(
@@ -315,33 +359,44 @@ describe('runs.elsewhere', () => {
     15_000,
   )
 
-  // Live clock: the check's budget is time, and a peer that answers too late must be cut short by it, not by a rule.
+  // Live clock: a host's window is time, and a peer that answers too late must be cut short by it, not by a rule.
   it.live(
-    'a check dials each held share once with a fixed runs.list, and never the redirected fallback',
+    'a check dials each signed target once with a fixed runs.list, and hosts share one window',
     () =>
       withRecordingClient(requests =>
         Effect.gen(function* () {
           const calls = yield* Ref.make<ReadonlyArray<PeerCall>>([])
           const cache = yield* Ref.make(0)
-          const kernel = yield* makeKernel([runsPlugin({ timerPollInterval: '1 day', elsewhereProbe: { total: '300 millis' } }), peerPlugins({ calls, cache })])
+          const kernel = yield* makeKernel([
+            runsPlugin({ timerPollInterval: '1 day', elsewhereProbe: { hostWindow: '300 millis', scan: '2 seconds' } }),
+            peerPlugins({ calls, cache }),
+          ])
           const report = yield* kernel.invoke(runsElsewhere, { probe: true })
 
           assert.isTrue(elsewhereProbed(report), 'a check is not a local read')
-          // One call per held share, each to the peer read with a fixed `runs.list`: no thread id, no state filter the
-          // caller chose, and never this installation's own `runs.list` (whose around contribution redirects).
+          // One call per signed target, each to the peer read with a fixed `runs.list`: no thread id, no state filter the
+          // caller chose, and never this installation's own `runs.list` (whose around contribution redirects). The two
+          // shares behind one host DID are two calls, never one combined grant.
           const seen = yield* Ref.get(calls)
+          // Hosts run at once, so the calls arrive in any order: the set is what is fixed.
+          const ordered = (rows: ReadonlyArray<readonly [string, string, unknown]>) => rows.toSorted((left, right) => left[0].localeCompare(right[0]))
           assert.deepStrictEqual(
-            seen.map(call => [call.resource, call.operation, call.input]),
-            [activeShare, idleShare, refusedShare, unreachableShare, hungShare].map(resource => [
-              resource,
-              'peers.thread.read',
-              { thread: resource, operation: 'runs.list', input: { states: ['queued', 'running', 'waitingApproval', 'waiting'], limit: 1 } },
-            ]),
+            ordered(seen.map(call => [call.resource, call.operation, call.input] as const)),
+            ordered(
+              [activeShare, idleShare, refusedShare, unreachableShare, hungShare, uncachedShare].map(
+                resource =>
+                  [
+                    resource,
+                    'peers.thread.read',
+                    { thread: resource, operation: 'runs.list', input: { states: ['queued', 'running', 'waitingApproval', 'waiting'], limit: 1 } },
+                  ] as const,
+              ),
+            ),
           )
           assert.deepStrictEqual(yield* Ref.get(requests), [], 'the peer transport is the federation one, not a bare fetch')
 
-          // Every checked share reports what it found. A refusal and a host that did not answer are not idle, and an
-          // answer that never came is pending, not quiet.
+          // Every checked target reports what it found. A refusal and a host that did not answer are not idle, an answer
+          // the host's own window cut short is pending, and the target the cache never listed is a row all the same.
           assert.deepStrictEqual(report.probes, {
             [`shared:did:key:z6drunning:${activeShare}`]: { state: 'running' },
             [`shared:did:key:z6drdle:${idleShare}`]: { state: 'idle' },
@@ -355,12 +410,15 @@ describe('runs.elsewhere', () => {
             },
             [`shared:did:key:z6dhung:${hungShare}`]: {
               state: 'pending',
-              hint: 'the check stopped before this peer answered: run Check now again',
+              hint: 'the check stopped before this place answered: run Check now again',
             },
+            [`shared:did:key:z6duncached:${uncachedShare}`]: { state: 'running' },
           })
-          // The rows a probe found running are the `runs` list; the cache rows stay under `shared`, one row per thread.
+          // The rows a check found running are the `runs` list, probe-only targets included; the cache rows stay under
+          // `shared`, and a thread both lists appears once as a place.
           assert.deepStrictEqual(report.runs, [
-            { owner: 'did:key:z6drunning', threadId: activeShare, title: 'the active one', state: 'running', updatedAt: report.runs?.[0]?.updatedAt ?? 0 },
+            { owner: 'did:key:z6drunning', threadId: activeShare, title: 'the active one', state: 'running', updatedAt: 1_000 },
+            { owner: 'did:key:z6duncached', threadId: uncachedShare, title: 'never cached', state: 'running', updatedAt: 7_000 },
           ])
           assert.deepStrictEqual(
             elsewherePlaces(report)
@@ -372,8 +430,219 @@ describe('runs.elsewhere', () => {
               [`shared:did:key:z6drefused:${refusedShare}`, 'unreachable'],
               [`shared:did:key:z6dunreachable:${unreachableShare}`, 'unreachable'],
               [`shared:did:key:z6dhung:${hungShare}`, 'unknown'],
+              [`run:did:key:z6duncached:${uncachedShare}`, 'running'],
             ],
           )
+        }),
+      ).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
+    20_000,
+  )
+})
+
+/**
+ * One job whose check records that it started, when, and how many ran at once: the four-at-once cap and the one-job-per-
+ * host serialization are claims about this record, not about a duration a clock measured.
+ */
+const trackedJob = (
+  state: { readonly inflight: Ref.Ref<number>; readonly max: Ref.Ref<number>; readonly starts: Ref.Ref<ReadonlyArray<string>> },
+  name: string,
+  group: string,
+  delay: Parameters<typeof Effect.sleep>[0],
+): ElsewhereProbeJob => ({
+  rowId: `server:${name}`,
+  group,
+  check: Effect.gen(function* () {
+    yield* Ref.update(state.starts, rows => [...rows, name])
+    const running = yield* Ref.modify(state.inflight, seen => [seen + 1, seen + 1] as const)
+    yield* Ref.update(state.max, highest => Math.max(highest, running))
+    yield* Effect.sleep(delay)
+    return { state: 'idle' as const }
+  }).pipe(Effect.ensuring(Ref.update(state.inflight, seen => seen - 1))),
+})
+
+describe('one bounded host schedule', () => {
+  it.effect('asks four hosts at once, serializes one host, and keeps the fast answers while the rest is pending', () =>
+    withOfflineClient(
+      Effect.gen(function* () {
+        const calls = yield* Ref.make<ReadonlyArray<PeerCall>>([])
+        const cache = yield* Ref.make(0)
+        const kernel = yield* makeKernel([peerPlugins({ calls, cache })])
+        const inflight = yield* Ref.make(0)
+        const max = yield* Ref.make(0)
+        const starts = yield* Ref.make<ReadonlyArray<string>>([])
+        const state = { inflight, max, starts }
+        // Two shares behind one signed host DID, then six runtime jobs in six host groups: seven groups, four at once.
+        const shareRows = [
+          { resource: fastShare, owner: 'did:key:z6dfast', title: 'fast', fetchedAt: 1, run: null, team: null, host: 'did:key:z6dhost' },
+          { resource: slowShare, owner: 'did:key:z6dslow', title: 'slow', fetchedAt: 2, run: null, team: null, host: 'did:key:z6dhost' },
+        ]
+        // The runtime jobs lead so the four-at-once cap is visible on tracked checks; the share host runs after them.
+        const jobs = [
+          ...['g1', 'g2', 'g3', 'g4', 'g5'].map(name => trackedJob(state, name, `http://${name}`, '1 second')),
+          trackedJob(state, 'g6', 'http://g6', '10 seconds'),
+          ...shareRows.map(shareProbeJob),
+        ]
+        const startedAt = yield* Clock.currentTimeMillis
+        const fiber = yield* Effect.forkChild(
+          scheduleElsewhereProbes({ jobs, startedAt, budgets: { hosts: 4, hostWindow: '2 seconds', scan: '5 seconds' } }).pipe(
+            Effect.provideService(Kernel, kernel),
+          ),
+        )
+        yield* Effect.yieldNow
+        yield* TestClock.adjust('1 second')
+        yield* TestClock.adjust('1 second')
+        yield* TestClock.adjust('5 seconds')
+        const probes = yield* Fiber.join(fiber)
+
+        // Four host groups at once, never five: the cap is about hosts, not about jobs.
+        assert.strictEqual(yield* Ref.get(max), 4)
+        // One host's two jobs run one at a time: the fast share answered, the slow one was cut by the same window.
+        assert.deepStrictEqual(probes[`shared:did:key:z6dfast:${fastShare}`], { state: 'idle' })
+        assert.deepStrictEqual(probes[`shared:did:key:z6dslow:${slowShare}`], {
+          state: 'pending',
+          hint: 'the check stopped before this place answered: run Check now again',
+        })
+        const order = (yield* Ref.get(calls)).map(call => call.resource)
+        assert.isBelow(order.indexOf(fastShare), order.indexOf(slowShare), 'two jobs of one host never overlap')
+        // Whatever answered keeps its answer; every unfinished row says pending at the cutoff.
+        assert.deepStrictEqual(
+          ['g1', 'g2', 'g3', 'g4', 'g5'].map(name => probes[`server:${name}`]?.state),
+          ['idle', 'idle', 'idle', 'idle', 'idle'],
+        )
+        assert.strictEqual(probes['server:g6']?.state, 'pending')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('stops the whole scan at its cutoff and keeps what already answered', () =>
+    withOfflineClient(
+      Effect.gen(function* () {
+        const calls = yield* Ref.make<ReadonlyArray<PeerCall>>([])
+        const cache = yield* Ref.make(0)
+        const kernel = yield* makeKernel([peerPlugins({ calls, cache })])
+        const inflight = yield* Ref.make(0)
+        const max = yield* Ref.make(0)
+        const starts = yield* Ref.make<ReadonlyArray<string>>([])
+        const state = { inflight, max, starts }
+        const jobs = [trackedJob(state, 'fast', 'http://fast', '100 millis'), trackedJob(state, 'slow', 'http://slow', '10 seconds')]
+        const startedAt = yield* Clock.currentTimeMillis
+        const fiber = yield* Effect.forkChild(
+          scheduleElsewhereProbes({ jobs, startedAt, budgets: { hosts: 4, hostWindow: '10 seconds', scan: '500 millis' } }).pipe(
+            Effect.provideService(Kernel, kernel),
+          ),
+        )
+        yield* Effect.yieldNow
+        yield* TestClock.adjust('600 millis')
+        const probes = yield* Fiber.join(fiber)
+        assert.deepStrictEqual(probes['server:fast'], { state: 'idle' })
+        assert.deepStrictEqual(probes['server:slow'], {
+          state: 'pending',
+          hint: 'the check stopped before this place answered: run Check now again',
+        })
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('one report from every source', () => {
+  /** The runtime's own jobs, as the composition builds them: a paired server and an enrolled machine, deferred. */
+  const runtimeJobs = (options: { readonly spent: Ref.Ref<number> }) => ({
+    jobs: Effect.succeed([
+      { rowId: 'server:linux', group: 'http:http://linux', check: Effect.succeed({ state: 'running' as const }) },
+      { rowId: 'machine:ghost', group: 'http:missing:ghost', check: Effect.succeed({ state: 'unknown' as const, hint: 'record one' }) },
+      {
+        rowId: 'machine:box',
+        group: 'http:http://box',
+        check: Effect.andThen(
+          Ref.update(options.spent, seen => seen + 1),
+          Effect.succeed({ state: 'idle' as const }),
+        ),
+      },
+    ]),
+  })
+
+  it.effect(
+    'joins the signed targets and the runtime jobs into one report, one row per place',
+    () =>
+      withRecordingClient(_requests =>
+        Effect.gen(function* () {
+          const calls = yield* Ref.make<ReadonlyArray<PeerCall>>([])
+          const cache = yield* Ref.make(0)
+          const spent = yield* Ref.make(0)
+          const kernel = yield* makeKernel([runsPlugin({ timerPollInterval: '1 day', probes: runtimeJobs({ spent }) }), peerPlugins({ calls, cache })])
+          // Nothing is spent without a check: the jobs exist, and no check runs.
+          const local = yield* kernel.invoke(runsElsewhere, {})
+          assert.isNull(local.runs)
+          assert.isUndefined(local.probes)
+          assert.strictEqual(yield* Ref.get(spent), 0)
+          assert.deepStrictEqual(yield* Ref.get(calls), [])
+
+          // The live clock: a real host window is what ends the hung target, not an adjustment this test would have to make.
+          const report = yield* TestClock.withLive(kernel.invoke(runsElsewhere, { probe: true }))
+          // Every target the grants name is a row, the uncached one included; the runtime's two endpoints answer too.
+          assert.deepStrictEqual(
+            Object.keys(report.probes ?? {}).toSorted(),
+            [
+              `shared:did:key:z6drdle:${idleShare}`,
+              `shared:did:key:z6drefused:${refusedShare}`,
+              `shared:did:key:z6dhung:${hungShare}`,
+              `shared:did:key:z6drunning:${activeShare}`,
+              `shared:did:key:z6duncached:${uncachedShare}`,
+              `shared:did:key:z6dunreachable:${unreachableShare}`,
+              'machine:box',
+              'machine:ghost',
+              'server:linux',
+            ].toSorted(),
+          )
+          assert.strictEqual(yield* Ref.get(spent), 1, 'the runtime check ran for the owner’s own probe')
+          // A runtime job answers for an existing place: the paired server a client already draws turns running.
+          const places = elsewherePlaces(report)
+          assert.deepStrictEqual(
+            places.find(place => place.id === 'server:linux'),
+            {
+              id: 'server:linux',
+              kind: 'server',
+              label: 'linux',
+              detail: 'paired server · mao servers list',
+              state: 'running',
+              hint: null,
+              thread: null,
+              runs: 1,
+            },
+          )
+          // Edges: one row per thread even when both the cache and the check name it, plus the probe-only target.
+          assert.deepStrictEqual(
+            places.filter(place => place.kind === 'thread').map(place => place.id),
+            [
+              `shared:did:key:z6drunning:${activeShare}`,
+              `shared:did:key:z6drdle:${idleShare}`,
+              `shared:did:key:z6drefused:${refusedShare}`,
+              `shared:did:key:z6dunreachable:${unreachableShare}`,
+              `shared:did:key:z6dhung:${hungShare}`,
+              `run:did:key:z6duncached:${uncachedShare}`,
+            ],
+          )
+        }),
+      ).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
+    20_000,
+  )
+
+  it.effect(
+    'a caller that is not the owner runs no runtime job either',
+    () =>
+      withRecordingClient(_requests =>
+        Effect.gen(function* () {
+          const calls = yield* Ref.make<ReadonlyArray<PeerCall>>([])
+          const cache = yield* Ref.make(0)
+          const spent = yield* Ref.make(0)
+          const kernel = yield* makeKernel([runsPlugin({ timerPollInterval: '1 day', probes: runtimeJobs({ spent }) }), peerPlugins({ calls, cache })])
+          const report = yield* kernel
+            .invoke(runsElsewhere, { probe: true })
+            .pipe(Effect.provideService(CallerGrant, new Set(['runs.elsewhere', 'harness.peers', 'peers.call'])))
+          assert.isNull(report.runs)
+          assert.isUndefined(report.probes)
+          assert.strictEqual(yield* Ref.get(spent), 0, 'a restricted caller spends no runtime credential')
+          assert.deepStrictEqual(yield* Ref.get(calls), [])
         }),
       ).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
     20_000,
