@@ -63,6 +63,26 @@
           "test": "navigates and snapshots a real page through the generated commands, and archiving the thread leaves no browser"
         }
       ]
+    },
+    {
+      "id": "browser-panel",
+      "title": "The thread's browser, drawn beside the thread it belongs to",
+      "summary": "The Thread browser panel shows the page that thread's browser is on: its URL and title, the frame the last capture took, who holds the input, and the one control that ends it. Take over pauses the captures and hands a person the link to drive the page themselves; Give it back captures what the agent inherits; Close asks twice and then leaves no Chromium and no profile. Open it from the palette (⌘K, \"Open Thread browser\"), or beside a thread through the layout's own open action so it shows that thread.",
+      "surfaces": ["web"],
+      "operations": ["browser.snapshot", "browser.screenshot", "browser.close"],
+      "vision": ["3.18", "16.12"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/thread-browser-panel.system.test.ts",
+          "test": "shows the frame a real loopback browser captured in all four light and dark cells, and leaves no sidecar behind"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/thread-browser-desktop.png",
+          "phone": "apps/web/artifacts/thread-browser-phone.png"
+        }
+      ]
     }
   ]
 }
