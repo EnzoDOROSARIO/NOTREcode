@@ -26,6 +26,13 @@ const promptLine = (message: Message) =>
   })
 
 /**
+ * A message the agent wrote only to record its CLI session. It says which session a later turn resumes; it is not an
+ * answer to the thread, so it neither consumes the prompt before it nor marks where this runtime's own writing began.
+ */
+const isSessionMarkerOnly = (message: Message): boolean =>
+  message.parts.length > 0 && message.parts.every(part => part._tag === 'Extension' && part.kind === sessionMarkerKind)
+
+/**
  * The thread as the external runtime reads it: the CLI's own session marker, the seq its last turn answered, the
  * pending prompt and the highest seq this turn may read. Separated from the run body so both the start path (which
  * decides whether there is anything to run) and the journaled body apply the same rules.
@@ -44,12 +51,17 @@ export class ExternalThreadHistory {
       }
     })
 
-  /** Highest seq the agent itself wrote: everything after it is input this turn has not answered. */
+  /**
+   * Highest seq of a message the agent actually wrote: everything after it is input this turn has not answered. A turn
+   * that failed on its CLI's report alone posts the session marker and no answer, so a marker-only message leaves the
+   * frontier where it was and the prompt it never answered stays pending.
+   */
   static readonly lastOwnSeq = (messages: ReadonlyArray<Message>, agent: string): number =>
-    messages.reduce(
-      (highest, message) => (message.author.kind === 'agent' && message.author.id === participantIdOf(agent) ? Math.max(highest, message.seq) : highest),
-      0,
-    )
+    messages.reduce((highest, message) => {
+      if (message.author.kind !== 'agent' || message.author.id !== participantIdOf(agent)) return highest
+      if (isSessionMarkerOnly(message)) return highest
+      return Math.max(highest, message.seq)
+    }, 0)
 
   /**
    * The CLI session stored by an earlier turn of the same agent: the account it ran as, and the model it was opened with
