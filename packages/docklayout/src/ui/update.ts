@@ -578,8 +578,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       case 'Restored': {
         // A change made before the saved layout arrived wins: it is newer than what was stored.
         if (model.revision > 0) return step({ ...model, restored: true, notice: message.notice })
-        const restored = message.document ?? defaultDocument()
-        return step({ ...model, layout: singleInstances(upgrade(restored.layout)), restored: true, notice: message.notice, zen: null })
+        const layout = singleInstances(upgrade((message.document ?? defaultDocument()).layout))
+        // Zen entered before the saved layout arrived (it bumps no revision) stays while its panel is still there.
+        const zen = model.zen !== null && layout.panels[model.zen] !== undefined ? model.zen : null
+        return step({ ...model, layout, restored: true, notice: message.notice, zen })
       }
       case 'SaveDue':
         return message.revision === model.revision && model.restored

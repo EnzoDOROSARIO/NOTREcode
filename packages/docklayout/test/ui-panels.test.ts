@@ -290,6 +290,18 @@ describe('layout update', () => {
     expect(current().layout).toBe(before)
   })
 
+  it('keeps zen entered before the saved layout arrived while the restored layout still has its panel', async () => {
+    const defaultDocument = (): LayoutDocument => ({ version: documentVersion, layout: Layouts.openPanel(emptyLayout, { kind: 'notes' }), states: {} })
+    const { part } = await setup(defaultDocument)
+    const fresh = part.layoutInit().model
+    const zen = part.layoutUpdate(fresh, LayoutMessage.Pressed({ command: 'zen' })).model
+    expect(zen.zen, 'the default panel').toBe('p0')
+    expect(part.layoutUpdate(zen, LayoutMessage.Restored({ document: null, notice: '' })).model.zen, 'the same panel came back').toBe('p0')
+    const elsewhere = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'counter' }), { kind: 'notes' })
+    const without: LayoutDocument = { version: documentVersion, layout: Layouts.closePanel(elsewhere, { panel: 'p0' }), states: {} }
+    expect(part.layoutUpdate(zen, LayoutMessage.Restored({ document: without, notice: '' })).model.zen, 'its panel is gone').toBeNull()
+  })
+
   it('leaves zen when its panel closes or another panel shows, and opens it on a chosen group', async () => {
     const { send, current } = await setup()
     send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
