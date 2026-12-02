@@ -298,6 +298,35 @@ describe('raw css escapes', () => {
       }),
     )
 
+    // The scan is proven over a real tree, not over a list of module names: a scratch repository has the same shape as
+    // this one, so a collector that reads only the app's `src` misses the island and fails here before it misses a real
+    // one. The island's finding carries the repository path a plugin author can act on, the tokenized island beside it
+    // and the plugin's process-side module stay clean, and the app module keeps the identity it had without the plugin.
+    it.effect('the scan reaches a plugin-owned island, named by its path from the web root', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-raw-token-' })
+        const root = path.join(repository, 'apps', 'web')
+        const write = (file: string, text: string) =>
+          Effect.gen(function* () {
+            const full = path.join(repository, file)
+            yield* fs.makeDirectory(path.dirname(full), { recursive: true })
+            yield* fs.writeFileString(full, text)
+          })
+        yield* write('apps/web/src/web/views/demo.ts', `const styles = { row: css.class({ $raw: { paddingInline: '7px' } }) }`)
+        yield* write('apps/web/src/web/views/clean.ts', `const styles = { row: css.class({ paddingInline: 1 }) }`)
+        yield* write('plugins/agent-browser/src/ui/island.ts', `const styles = {\n  frame: css.class({ display: 'flex', $raw: { paddingInline: '7px' } }),\n}`)
+        yield* write('plugins/agent-browser/src/ui/tokenized.ts', `const styles = { frame: css.class({ paddingInline: 1 }) }`)
+        yield* write('plugins/agent-browser/src/driver.ts', `const styles = { window: css.class({ $raw: { paddingInline: '7px' } }) }`)
+        const { files, escapes } = yield* collectRawEscapes(fs, path, root, sourceDirectories)
+        assert.isBelow(files.length, 100, 'the fixture is a scratch repository, not this one')
+        assert.deepStrictEqual(rawTokenDiff([], tally(escapes)), [
+          'new ../../plugins/agent-browser/src/ui/island.ts styles.frame $raw.paddingInline "7px"',
+          'new src/web/views/demo.ts styles.row $raw.paddingInline "7px"',
+        ])
+      }),
+    )
   })
 
   // The rule, proven on fixtures first so a guard that stopped matching cannot pass as "no debt": a tokenized recipe is
