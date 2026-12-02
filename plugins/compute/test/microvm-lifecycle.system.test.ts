@@ -77,8 +77,9 @@ describe('microvm provider: a real Firecracker microVM', () => {
         if (env.enabled !== '1') return
         const fleet = yield* makeCoordinator({ host: '0.0.0.0', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
         const coordinator = { ...fleet, url: fleet.url.replace('0.0.0.0', env.callbackHost) }
+        const dir = yield* scratch
         const kernel = yield* boot({
-          dir: yield* scratch,
+          dir,
           coordinator,
           compute: { enrollTimeoutMs: 120_000 },
           extra: [consoleTail({ ssh: env.ssh, target: env.target, dir: env.dir })],
@@ -109,11 +110,17 @@ describe('microvm provider: a real Firecracker microVM', () => {
           spec: { cpu: 1, memoryMb: 512, labels: ['firecracker'] },
         })
         assert.deepStrictEqual([machine.state, machine.isolation?.via], ['ready', 'firecracker (rootless)'])
+        // The scratch workspace, named explicitly: a `fleet.run` that names none ships the empty snapshot, so the guest
+        // would read a directory holding no `hello.txt` and print `||1` instead of the file's line.
         const ran = yield* kernel.invoke(fleetRun, {
           command: 'IFS= read -r line < hello.txt; printf "%s|%s|%s\\n" "$line" "$(uname -r)" "$(cat /proc/cpuinfo | grep -c ^processor)"',
           labels: ['firecracker'],
+          workspace: dir.workspace,
         })
         assert.match(ran.result.stdout, /^hello from the workspace\|6\.1\.\d+\+?\|1\n$/)
+        // The guest answers, not this machine: the placement and the exit both name the worker the VM enrolled as.
+        assert.deepStrictEqual([ran.placement.chosen, ran.placement.workerId, ran.result.ranOn], ['remote', 'fc-real', 'fc-real'])
+        assert.strictEqual(ran.result.stdout.split('|')[0] ?? '', 'hello from the workspace')
         // Printed so the periodic report records what the guest was.
         yield* Effect.log(`fc-real ran in guest kernel ${ran.result.stdout.trim().split('|')[1] ?? ''} on ${ran.result.ranOn}`)
 
@@ -134,7 +141,7 @@ describe('microvm provider: a real Firecracker microVM', () => {
         }
 
         const released = yield* kernel.invoke(computeRelease, { machineId: 'fc-real', confirm: true })
-        assert.strictEqual(released.state, 'released')
+        assert.deepStrictEqual([released.id, released.state], ['fc-real', 'released'])
         assert.isFalse((yield* kernel.invoke(fleetWorkers, {})).some(worker => worker.id.startsWith('fc-real')))
       }).pipe(Effect.scoped, Effect.provide(platformLayer)),
     // 400 s: ssh round trips, rootfs copies (and with the fork a memory snapshot) on an SD card, microVM boots and Node
