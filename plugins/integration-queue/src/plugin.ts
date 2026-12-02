@@ -217,6 +217,13 @@ const refusedText = (entry: IntegrationEntry, reason: string) =>
 const failedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: ${note ?? 'the landing did not say why'}. Enqueue again.`
 
+/**
+ * A target no stack can hold on a queue configured to publish: its only landing is local, and reporting that as a
+ * landing would claim the base moved while the remote never heard of it.
+ */
+const localOnlyPushText = (entry: IntegrationEntry) =>
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: ${entry.project} has no scratch bookmark to stack on (a git base or a multi-repo project), so the queue can only land it locally, and \`integration-queue.remote.push\` is on: a local landing would never reach the remote. Land it with \`mao workspaces integrate ${entry.thread}\` and push ${entry.base} yourself, or turn the queue’s \`remote.push\` off.`
+
 /** The command that puts a thread back in line: every stranded row's recovery names it, in the user's own words. */
 const enqueueCommand = (thread: string) => `\`mao integrations enqueue ${thread}\``
 
@@ -1647,10 +1654,19 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                 )
                 if (built.error !== null) {
                   // A target with nowhere to stack is not a failure: it lands its entries one at a time, in queue order.
-                  if (built.unsupported) return yield* landOneAtATime(units, 0)
-                  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
-                  for (const unit of units) yield* record(unit.entry, { status: 'failed', note: `the rebase failed: ${built.error}` })
-                  return
+                  if (!built.unsupported) {
+                    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                    for (const unit of units) yield* record(unit.entry, { status: 'failed', note: `the rebase failed: ${built.error}` })
+                    return
+                  }
+                  // Under `remote.push` the local-only fallback is not a landing: it would report a base the remote never
+                  // received. Refuse before anything moves, and leave the queue's local-only behavior to a queue without one.
+                  if (pushBase) {
+                    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                    for (const unit of units) yield* record(unit.entry, { status: 'refused', note: localOnlyPushText(unit.entry) })
+                    return
+                  }
+                  return yield* landOneAtATime(units, 0)
                 }
                 expected = built.baseCommit
                 const stacked = toStacked(built)
