@@ -18,6 +18,7 @@ import { Cause, Clock, Config, Context, Effect, FileSystem, Layer, Option, Path,
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
+import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import {
@@ -232,12 +233,40 @@ export interface ProfileOptions {
    */
   readonly watchConfig?: boolean
   /**
+   * The default for `HostLifetime.submitOnly` when the process provides no opinion: a host that builds these options
+   * directly (an embedded kernel in a script) says here that it lives for one call. The CLI provides the service instead,
+   * because one CLI process composes several boots.
+   */
+  readonly submitOnly?: boolean
+  /**
    * The live-event backend when the installation's `events.backend` is unset. Default `sqlite` for a file-backed home
    * (the `mao` CLI, the web dev server, the SDK's `connectLocal`), so every process on the home sees each other's
    * changes live. A `:memory:` database always stays in-process: no other process can read it.
    */
   readonly eventsBackend?: 'in-process' | 'sqlite'
 }
+
+/** What the hosting process says about its own lifetime: `submitOnly` boots record durably and pump nothing. */
+interface HostLifetimeShape {
+  readonly submitOnly?: boolean
+}
+
+/**
+ * Who owns the fibers a boot starts, as a property of the host process: a one-shot `mao` command exits after its call, so
+ * a pump forked into it would die and leave its target claimed, while a server, daemon or embedded kernel pumps and
+ * recovers. Default: long-lived, which is every runtime that outlives one call.
+ */
+const HostLifetime = Context.Reference<HostLifetimeShape>('maocode/runtime/HostLifetime', {
+  defaultValue: (): HostLifetimeShape => ({ submitOnly: false }),
+})
+
+/**
+ * The built-in list a boot composes. A one-shot process keeps the integration queue's declaration but asks it to submit
+ * only: a pump forked into a process that exits leaves its target claimed, which is what a landing nobody finished looks
+ * like. Every other entry is untouched, so the catalog stays the same data on every host.
+ */
+const hostLifetimeCatalog = (catalog: ReadonlyArray<BuiltinPlugin>, submitOnly: boolean): ReadonlyArray<BuiltinPlugin> =>
+  submitOnly ? catalog.map(entry => (entry.id === 'integration-queue' ? integrationQueueBuiltin({ submitOnly: true }) : entry)) : catalog
 
 /** The bus settings a runtime starts with: the installation's, else the profile's default, never SQLite for `:memory:`. */
 const eventSettings = (config: MaocodeConfig, fallback: 'in-process' | 'sqlite'): EventBusSettings => {
@@ -351,7 +380,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         plugins: { ...file.plugins, load, sources: load === 'off' ? [] : sources },
       })
       const config = withOverrides(loaded, activeSources)
-      const catalog = options.builtins ?? builtinPlugins
+      const lifetime = yield* HostLifetime
+      const catalog = hostLifetimeCatalog(options.builtins ?? builtinPlugins, lifetime.submitOnly ?? options.submitOnly ?? false)
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
       // (`onlyBuiltins`): a plugin file may target any built-in's operations — the guide's `exposeTools` targets mcp's
       // `tools.exposed` — so a narrowed base rejects the whole file with `contributions target unknown operation`.

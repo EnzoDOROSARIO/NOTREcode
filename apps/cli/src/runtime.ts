@@ -85,11 +85,22 @@ const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: 
     return options.withPluginHost || holdsPlugins.some(Boolean) ? ('once' as const) : ('off' as const)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
+/**
+ * Who owns the fibers a boot starts, which the runtime's profile reads when it composes its built-ins
+ * (`packages/runtime/src/profiles.ts` declares `HostLifetime`; the key string is the identity, so a boot names it without
+ * importing the whole runtime). A one-shot `mao` command lives for one call: a pump forked into it would die with the
+ * process and leave its target claimed, so such a boot records durably and starts none.
+ */
+const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean }>('maocode/runtime/HostLifetime', {
+  defaultValue: () => ({}),
+})
+
 /** Runs `use` inside `layer`, under the configured participant, and renders an expected failure as `CliFailure`. */
 const boot = <A, E>(
   layer: ProfileLayer,
   project: string,
   use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>,
+  lifetime: { readonly submitOnly?: boolean } = {},
 ): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
   Effect.gen(function* () {
     const program = Effect.gen(function* () {
@@ -107,6 +118,9 @@ const boot = <A, E>(
     const notices = yield* noticeSink
     return yield* program.pipe(
       Effect.provide(layer),
+      // Provided before the layer, like the notices: the profile composes its built-ins with this, so a one-shot boot
+      // never forks a pump into a process that is about to exit.
+      Effect.provideService(HostLifetime, lifetime),
       Effect.provideService(Notices, notices),
       Effect.catch(error => Effect.fail(cliErrors.renderError(error))),
     )
@@ -205,6 +219,11 @@ export interface CliRuntimeOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   readonly mode?: 'local' | 'server'
+  /**
+   * This boot lives for one call: a built-in whose pump must outlive the process (the integration queue) records durably
+   * and starts no fiber. Omitted means long-lived, which is `mao serve`, the daemon, the TUI and an embedded kernel.
+   */
+  readonly submitOnly?: boolean
   /** New threads get their JJ workspace in `threads.create` (`mao chat new --workspace`). */
   readonly autoWorkspace?: boolean
   /** `server.host` / `server.port` override for the transport the server profile binds (`mao serve --port`). */
@@ -287,6 +306,7 @@ export const withCliRuntime = <A, E>(
       )
     // A generated query passes its own boot set; a hand-written one derives it from its command-table row.
     const derived = pluginLoad === 'off' && options.onlyBuiltins === undefined ? yield* commandOnlyBuiltins : Option.none()
-    if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use)
+    const lifetime = { submitOnly: options.submitOnly ?? false }
+    if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use, lifetime)
     return yield* bootNarrowed({ only: derived.value, narrowed: layerOf(derived.value), full: layerOf(undefined), project, use })
   })

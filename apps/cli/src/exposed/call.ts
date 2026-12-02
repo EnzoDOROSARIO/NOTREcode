@@ -9,7 +9,7 @@ import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import type { ServerTarget } from '../remote.ts'
-import type { CliEnvironment, CliRequirements } from '../runtime.ts'
+import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
 import { version } from '../version.ts'
@@ -146,6 +146,9 @@ const waitByDefault = (command: GeneratedCommand, input: InputObject, remote: bo
 
 const RunIdOutput = Schema.Struct({ runId: Schema.String })
 
+/** What a queue mutation answers: the entry it recorded, and the note that says who will land it. */
+const QueuedEntry = Schema.Struct({ status: Schema.String, note: Schema.NullOr(Schema.String) })
+
 const decodeRequestList = Schema.decodeUnknownOption(Schema.Struct({ requests: Schema.Array(Schema.Unknown) }))
 
 /** The line a `--remote` call that did not wait prints, so the caller can follow what the server keeps running. */
@@ -214,12 +217,39 @@ const locally = <A>(options: {
   Effect.gen(function* () {
     const wanted = options.command.exposed.cli?.capabilities
     const selected = wanted === undefined ? undefined : capabilities.filter(known => wanted.includes(known))
-    const runtimeOptions = selected === undefined ? {} : { capabilities: selected, readOnly: options.command.exposed.kind === 'query' }
+    // A generated call is one process that exits when it answers: the queue records what it was asked to do and leaves the
+    // pumping to the installation's long-lived runtime (`ownerTarget` sends it there when one is live).
+    const runtimeOptions: CliRuntimeOptions =
+      selected === undefined ? { submitOnly: true } : { capabilities: selected, readOnly: options.command.exposed.kind === 'query', submitOnly: true }
     const only = narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.MAO_BUILD_ID !== undefined })
     if (Option.isSome(only)) return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, use: options.use })
     const runtime = yield* Effect.promise(() => import('../runtime.ts'))
     return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
   })
+
+/**
+ * The two queue mutations an installation's own pump must receive. A landing is a durable run plus a claimed target: forked
+ * into a one-shot `mao` it dies with the process, and the entry it claimed waits for a restart that may never come.
+ */
+const ownedByTheInstallation: ReadonlySet<string> = new Set(['integrations.enqueue', 'integrations.cancel'])
+
+/**
+ * Where a queue mutation runs. This installation's `mao serve` owns the pump, so when one answers for this home the call
+ * goes there through the path `--remote` already uses: the same authenticated target, the same address resolution, the
+ * same refusals. An explicit target always wins, and an uncertain call is never retried in this process — a landing the
+ * served installation started is reported, never duplicated here. With no owner the call runs locally, where the queue
+ * records the entry durably and starts no pump (`submitOnly`).
+ */
+const ownerTarget = Effect.fn('call owner target')(function* (options: { readonly target: CallTarget; readonly operationId: string }) {
+  if (options.target._tag !== 'Local' || !ownedByTheInstallation.has(options.operationId)) return options.target
+  // `requireOrigin` answers the live `mao serve` of this home, or refuses with the command that starts one: here that
+  // refusal is simply "no owner", and the local queue takes the call instead.
+  const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
+  return Option.match(live, {
+    onNone: (): CallTarget => options.target,
+    onSome: (url): CallTarget => ({ _tag: 'Remote', url }),
+  })
+})
 
 /** The terminal's width in columns, or the `80` a pipe has: a table is laid out even where nothing can report a width. */
 const terminalWidth = Effect.gen(function* () {
@@ -246,7 +276,8 @@ export const callGenerated = (options: {
     const command = options.command
     const operationId = command.exposed.operation
     const usage = `mao ${command.path.join(' ')}`
-    const target = options.target ?? { _tag: 'Local' }
+    const target = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, operationId })
+    // A one-shot boot submits queue mutations and pumps nothing: the queue's pump belongs to the installation's server.
     const input = waitByDefault(command, yield* generatedInput(options), target._tag === 'Remote')
     // The call did not wait only when the input sent says so: then the server owns the run and the caller is told how to follow it.
     const returnsAtOnce = target._tag === 'Remote' && waitIsDefaulted(command, input)
@@ -363,6 +394,15 @@ export const callGenerated = (options: {
     )
     const hint = returnsAtOnce ? watchHint(output) : undefined
     if (hint !== undefined) yield* out.status(hint)
+    // A queue mutation that recorded an entry instead of starting it says so: its note names `mao serve`, the command that
+    // owns the pump. A landing that started needs no line — `watchHint` covers a run a server keeps.
+    const queued =
+      hint !== undefined || settings.json || settings.quiet
+        ? Option.none<string>()
+        : Option.flatMap(Schema.decodeUnknownOption(QueuedEntry)(output), entry =>
+            entry.status === 'queued' && entry.note !== null && entry.note.includes('mao serve') ? Option.some(entry.note) : Option.none<string>(),
+          )
+    if (Option.isSome(queued)) yield* out.status(queued.value)
     // A command whose output is a verdict exits non-zero on the failing value: the report is already on stdout, so a
     // script or a CI step that ran `mao doctor` fails with the installation instead of passing on it.
     const verdict = command.verdict
