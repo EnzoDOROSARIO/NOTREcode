@@ -9,6 +9,7 @@ import {
   contribute,
   defineOperation,
 } from '@maocode/kernel'
+import { ContentHash } from '@maocode/kernel/hash'
 import { Thread, ThreadNotFound, ThreadsStorageFailure, threadsFork } from '@maocode/threads/contracts'
 import { ForkIdentity } from '@maocode/threads/portable'
 import { Clock, Effect, Option, Schema, Semaphore } from 'effect'
@@ -68,14 +69,7 @@ const decodeAnswer = <A>(codec: Schema.Codec<A, unknown>, json: Json): Effect.Ef
 const encodeThread = (thread: Thread): Json => Schema.encodeSync(Schema.toCodecJson(Thread))(thread)
 
 /** FNV-1a in base36: short, stable across processes, and inside the id alphabet a thread id allows. */
-const tupleHash = (value: string): string => {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193) >>> 0
-  }
-  return hash.toString(36)
-}
+const tupleHash = (value: string): string => ContentHash.of(value).toString(36)
 
 /**
  * The child a fork request names: derived from the authenticated grantee, the exact source resource, the cut and the
