@@ -37,7 +37,7 @@ import { ExternalThreadHistory } from './history.ts'
 import { cliModel, Protocols } from './protocols.ts'
 import { externalTurnBody } from './turn.ts'
 
-const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
+const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
 const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
 
 const runsFailure = (error: { readonly _tag: string }) =>
@@ -51,7 +51,23 @@ const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
  */
 const externalQuotaHolds = 'MAOCODE_EXTERNAL_QUOTA_HOLDS'
 
-/** After this agent started a run for the thread, a later call joins it instead of spawning a second CLI. */
+/** The executor a turn runs as: the worker that holds `account`, that account, and the model it was asked for. */
+type TurnExecution = (typeof ExternalTurnInput.Type)['execution']
+
+/** This process's claim on one thread's turn, taken before the journal has the row. */
+interface TurnClaim {
+  readonly runId: string
+  readonly execution: TurnExecution
+}
+
+/** What a call may join: a turn this process claimed but has not recorded yet, or one the journal already holds. */
+interface JoinedTurn {
+  readonly runId: string
+  readonly state: RunSummary['state']
+  readonly execution: TurnExecution
+}
+
+/** After this agent claimed or started a run for the thread, a later call joins it instead of spawning a second CLI. */
 const activeRun = (threadId: string, agent: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -61,10 +77,22 @@ const activeRun = (threadId: string, agent: string) =>
     for (const run of runs) {
       const detail = yield* kernel.invoke(runsGet, { runId: run.runId }).pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
       const input = decodeTurnInput(detail.input)
-      if (input._tag === 'Some' && input.value.agent === agent) return run
+      if (input._tag === 'Some' && input.value.agent === agent)
+        return { runId: run.runId, state: run.state, execution: input.value.execution } satisfies JoinedTurn
     }
     return null
   })
+
+/** The state of a claimed turn: the journal's once it recorded the row, `queued` while it has not. */
+const claimedState = (runId: string) =>
+  Effect.fn('claimed turn read')(function* () {
+    const kernel = yield* Kernel
+    return yield* kernel.invoke(runsGet, { runId }).pipe(
+      Effect.map(run => run.state),
+      Effect.catchTag('RunNotFound', () => Effect.succeed<RunSummary['state']>('queued')),
+      Effect.catchTag(['UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'], error => Effect.fail(runsFailure(error))),
+    )
+  })()
 
 const infoOf = (definition: ExternalAgentDefinition): AgentInfo => ({
   id: definition.id,
@@ -147,6 +175,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         locks.set(threadId, lock)
         return lock
       }
+      /**
+       * The thread's turn as this process claimed it: taken under the thread lock before `runs.start` records the row, so
+       * two callers that arrive together join one claim instead of consuming the same prompt twice.
+       */
+      const claims = new Map<string, TurnClaim>()
+      /** Drops a thread's claim only when it is still that claim's run: the journal owns it once the row exists. */
+      const releaseClaim = (threadId: string, runId: string) => {
+        if (claims.get(threadId)?.runId === runId) claims.delete(threadId)
+      }
       const info = infoOf(definition)
       const kind = externalTurnKindOf(definition.id)
       const body = externalTurnBody({
@@ -190,10 +227,22 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
           if (thread.archivedAt !== null)
             return yield* new ThreadArchived({ thread: thread.id, hint: 'Unarchive the thread with threads.unarchive, then retry.' })
+          // Strict quota is an installation's choice and is frozen here, before the claim: a replay after a restart keeps
+          // the mode the turn was claimed in, whatever the environment says by then.
+          const strictQuota = yield* Config.Boolean(externalQuotaHolds).pipe(
+            Config.withDefault(false),
+            Effect.orElseSucceed(() => false),
+          )
           const claimed = yield* lockFor(thread.id).withPermit(
             Effect.gen(function* () {
-              const running = yield* activeRun(thread.id, definition.id)
-              if (running !== null) return { _tag: 'Joined' as const, run: running }
+              // The claim under this lock is read before the journal: a caller that arrives while the first one is waiting
+              // for `runs.start` to record its row finds no run yet, and must join that claim instead of claiming again.
+              const pending = claims.get(thread.id)
+              const running: JoinedTurn | null =
+                pending === undefined
+                  ? yield* activeRun(thread.id, definition.id)
+                  : { runId: pending.runId, state: yield* claimedState(pending.runId), execution: pending.execution }
+              if (running !== null) return { _tag: 'Joined' as const, ...running }
               const messages = yield* ExternalThreadHistory.messages(thread.id)
               const after = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const through = ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id })
@@ -212,9 +261,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const asked = input.model ?? selectedModel
               const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(definition.id, asked))
               const session = stored !== null && definition.protocol === vibeProtocolId && requested !== undefined && stored.model !== requested ? null : stored
+              const runId = input.runId ?? crypto.randomUUID()
+              // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
+              // this run id and this executor rather than the empty journal.
+              claims.set(thread.id, { runId, execution: input.execution })
               return {
                 _tag: 'Claimed' as const,
-                runId: input.runId ?? crypto.randomUUID(),
+                runId,
                 after,
                 through,
                 session,
@@ -222,7 +275,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               }
             }),
           )
-          if (claimed._tag === 'Joined') return { runId: claimed.run.runId, started: false, state: claimed.run.state }
+          if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state }
           /** The model choice the turn froze: it rides along only when one was made, so an unselected model stays unset. */
           const choice = choiceOf(input.model, claimed.selectedModel)
           const unbound: typeof ExternalTurnInput.Type = {
@@ -241,18 +294,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const session = claimed.session?.model
           const based = session === null || session === undefined ? opened : { ...opened, sessionModel: session }
           const plainTurn: typeof ExternalTurnInput.Type = { ...based, ...choice }
-          // Strict quota is an installation's choice and is frozen here, on the turn it was claimed for: a replay after a
-          // restart keeps the mode the turn was claimed in, whatever the environment says by then.
-          const strictQuota = yield* Config.Boolean(externalQuotaHolds).pipe(
-            Config.withDefault(false),
-            Effect.orElseSucceed(() => false),
-          )
           // The thread's project rides along so the usage it records is grouped under it.
           const basedTurn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
           const turn: typeof ExternalTurnInput.Type = strictQuota ? { ...basedTurn, strictQuota: true } : basedTurn
-          const startRun = kernel
-            .invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId })
-            .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+          const startRun = kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId }).pipe(
+            Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
+            // The claim lives until the journal owns the turn: recorded, this run needs no claim (activeRun finds it), and a
+            // refusal or an interrupt before that clears it so the next caller claims a new turn instead of joining nothing.
+            Effect.ensuring(Effect.sync(() => releaseClaim(thread.id, claimed.runId))),
+          )
           if (input.wait !== true) {
             yield* Effect.forkIn(
               startRun.pipe(Effect.catchCause(cause => Effect.logWarning('external agent turn failed outside its run; inspect it with runs.get', cause))),
