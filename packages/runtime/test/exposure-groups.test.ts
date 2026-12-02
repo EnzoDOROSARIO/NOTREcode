@@ -192,6 +192,7 @@ const workspaceSources = Effect.gen(function* () {
       '**/node_modules',
       '**/dist',
       'plugins/*/artifacts',
+      'packages/*/artifacts',
       'docs/artifacts',
       'docs/guide/artifacts',
       'deploy/artifacts',
