@@ -93,7 +93,11 @@ export interface WorkerOptions {
   readonly labels?: ReadonlyArray<string> | undefined
   /** Node executable for test files; defaults to this process's. */
   readonly execPath?: string | undefined
-  /** Runs once the coordinator accepted the worker: a caller's ready signal (`mao worker join` prints it). */
+  /**
+   * Runs once the coordinator accepted the worker and this epoch's cleanup pass answered `drained`: a caller's ready
+   * signal (`mao worker join` prints it). A home still holding what the epoch before it left ends the session before
+   * this runs, because a ready worker is a worker someone can send work to.
+   */
   readonly onJoined?: Effect.Effect<void> | undefined
   /**
    * Receives the `Welcome` that opened this session, before any frame is served: `mao worker join` keeps the rejoin
@@ -250,15 +254,29 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       hint: 'Upgrade maocode on this machine (mao upgrade), or on the coordinator, so both speak a common version, then run mao worker join again.',
     })
   if (options.onWelcome !== undefined) yield* options.onWelcome(welcome)
-  if (options.onJoined !== undefined) yield* options.onJoined
   /**
-   * The reap runs once enrollment answered and before the first frame is served: what the last epoch left on this
+   * The reap runs once enrollment answered and before this session is ready for work: what the last epoch left on this
    * machine is gone before this one executes anything. The pass is bounded (50 records) and holds the machine awake for
    * its length, because stopping processes and deleting roots is real work. A pass that could not finish says so and
    * leaves the record; it never reports a machine clean that a person still has to look at.
    */
   const report = yield* WorkerHold.hold(keepAwake, WorkerHold.reapWork(options.workerId))(cleanup.reconcile()).pipe(Effect.mapError(toWorkerError))
   if (options.onReconcile !== undefined) yield* options.onReconcile(report)
+  /**
+   * Only a drained pass admits a frame. `pending` means visits are left or an unreachable source never acknowledged,
+   * and `blocked` means a record could not be proven: either way this machine still holds something the epoch before it
+   * acquired, so the session ends here — before `onJoined`, before the heartbeat and dispatch fibers, before the first
+   * frame is served — with the report and the step that clears it. A coordinator that queued a request on this
+   * connection finds it closed, which fails it; executing it would run work on a machine nobody proved clean.
+   */
+  if (report.state !== 'drained') {
+    const unresolved = report.receipts.filter(receipt => receipt.state === 'pending' || receipt.state === 'refused')
+    return yield* new WorkerError({
+      message: `the cleanup pass that opens epoch ${report.epoch} on ${options.homeDirectory} is ${report.state}, so this worker serves nothing until what the last epoch left is proven gone: ${unresolved.map(receipt => `${receipt.id} (${receipt.message})`).join(' ')}`,
+      hint: `Clear what the report names in ${options.homeDirectory}/cleanup/ledger.json (stop the pid it names, or move the path it could not prove aside), then run mao worker join again: a worker only serves a home it proved drained.`,
+    })
+  }
+  if (options.onJoined !== undefined) yield* options.onJoined
   yield* Effect.forkScoped(
     Effect.flatMap(reported, current => send({ _tag: 'Heartbeat', ...(current === undefined ? undefined : { reading: current }) })).pipe(
       Effect.ignore,
