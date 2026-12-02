@@ -124,7 +124,11 @@ describe('the palette and the keys through the page’s controller', () => {
   })
 
   it('runs a row by its command id, and shows a refusal with its next step', () => {
-    const settings = shell.update(initial(), ShellMessage.PaletteCommandRan({ command: { id: WebCommands.id('settings.open'), input: {} } })).model
+    const mounted = shell.update(initial(), ShellMessage.PaletteCommandRan({ command: { id: WebCommands.id('settings.open'), input: {} } })).model
+    // The first open mounts the Settings frame closed and asks it to open once it is in the page; a second run is the
+    // later-open path, the one a frame already in the page takes.
+    assert.isTrue(mounted.settingsShown)
+    const settings = shell.update(mounted, ShellMessage.PaletteCommandRan({ command: { id: WebCommands.id('settings.open'), input: {} } })).model
     assert.isTrue(settings.settings.isOpen)
     const refused = shell.update(initial(), ShellMessage.PaletteCommandRan({ command: { id: 'page.not-a-command', input: {} } })).model
     assert.isTrue(refused.palette.open)
