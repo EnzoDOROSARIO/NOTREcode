@@ -93,6 +93,8 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   readonly heartbeatMs?: number
   readonly costModel?: CostModel | undefined
   readonly workspaceRoot?: string
+  /** Slots each in-process worker advertises. Default 1: most cases want a fleet that saturates at once. */
+  readonly slots?: number | undefined
   /** Debug-only worker setting: keep each run's materialized snapshot directory after it ends. */
   readonly keepRunDirectories?: boolean | undefined
 }) {
@@ -113,7 +115,8 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   )
   yield* Effect.forEach(
     Array.from({ length: input.workers }, (_, index) => `worker-${index + 1}`),
-    workerId => Effect.forkScoped(Effect.scoped(runWorker({ ...join(workerId), slots: 1, keepRunDirectories: input.keepRunDirectories ?? false }))),
+    workerId =>
+      Effect.forkScoped(Effect.scoped(runWorker({ ...join(workerId), slots: input.slots ?? 1, keepRunDirectories: input.keepRunDirectories ?? false }))),
     { discard: true },
   )
   yield* coordinator.awaitWorkers(input.workers + processCount)

@@ -24,7 +24,9 @@ describe('fleet stream isolation', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const cluster = yield* startCluster({ workers: 1 })
+          // Two slots: the streamed turn and the second run are concurrent, which is the isolation this case proves. A
+          // one-slot worker would now refuse the second call at admission instead of running it.
+          const cluster = yield* startCluster({ workers: 1, slots: 2 })
           const workspace = yield* makeWorkspace([])
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path

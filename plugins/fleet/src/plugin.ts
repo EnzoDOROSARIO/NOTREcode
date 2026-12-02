@@ -33,10 +33,11 @@ import {
 } from './contracts.ts'
 import { defaultCostModel, defaultDrainTimeoutMs } from './contracts.ts'
 import {
+  type Admission,
+  type AdmissionRefusal,
   type Coordinator,
   defaultBlobBatchBytes,
   DiskFloor,
-  hasLabels,
   type LeaseExpired,
   makeCoordinator,
   streamsUnsupported,
@@ -157,6 +158,94 @@ const diskFloorRefusal = (worker: WorkerInfo, floorBytes: number) =>
     message: `${worker.id} has ${gigabytes(worker.reading?.freeDiskBytes ?? 0)} GB free disk, under the ${gigabytes(floorBytes)} GB floor (fleet.minFreeDiskMb)`,
     hint: `Free space on ${worker.id} (mao leftovers list shows worker run directories), or lower fleet.minFreeDiskMb.`,
   })
+
+/** A placement that already holds its slot, or a local run that needs none: decided before any workspace is hashed. */
+type CommandDecision =
+  | { readonly _tag: 'local'; readonly reason: CommandPlacement['reason']; readonly summary: string }
+  | { readonly _tag: 'remote'; readonly admission: Admission; readonly reason: CommandPlacement['reason']; readonly summary: string }
+
+const localDecision = (reason: CommandPlacement['reason'], summary: string): CommandDecision => ({ _tag: 'local', reason, summary })
+
+const remoteDecision = (admission: Admission, reason: CommandPlacement['reason'], summary: string): CommandDecision => ({
+  _tag: 'remote',
+  admission,
+  reason,
+  summary,
+})
+
+/**
+ * How an admission refusal reads on the channel that asked for a worker. A missing id stays `NoSuchWorker` (the caller
+ * proved it absent); a full, draining, tool-less, label-less or disk-short worker is a placement failure, never a signal
+ * that a dispatched turn may be replayed elsewhere.
+ */
+const admissionError = (
+  refusal: AdmissionRefusal,
+  input: { readonly floorBytes: number; readonly wanted: string; readonly live: ReadonlyArray<string>; readonly acquired?: string | undefined },
+): NoSuchWorker | PlacementFailed => {
+  const suffix = input.acquired === undefined ? '' : `; ${input.acquired}`
+  if (refusal._tag === 'not-connected')
+    return new NoSuchWorker({
+      workerId: refusal.workerId,
+      live: [...input.live],
+      hint: 'List connected workers with fleet.workers, then pass a connected id or omit workerId to auto-pick one.',
+    })
+  if (refusal._tag === 'draining')
+    return new PlacementFailed({
+      message: `worker ${refusal.worker.id} is draining, so it takes no new work${suffix}`,
+      hint: 'Pick a worker that is not draining (`fleet.drainPlan` lists who is eligible), wait for the drain to finish, or omit workerId to pick another.',
+    })
+  if (refusal._tag === 'full')
+    return new PlacementFailed({
+      message: `worker ${refusal.worker.id} is at its slot cap (${refusal.worker.outstanding}/${refusal.worker.capabilities.slots} in flight)${suffix}`,
+      hint: 'Wait for one to finish (`mao fleet workers` shows busy), join another worker, or start this worker with more --slots.',
+    })
+  if (refusal._tag === 'disk') return diskFloorRefusal(refusal.worker, input.floorBytes)
+  if (refusal._tag === 'tool')
+    return new PlacementFailed({
+      message: `worker ${refusal.worker.id} does not advertise ${refusal.tool}${suffix}`,
+      hint: `Start it with --tools ${refusal.tool}, or join a worker that advertises it.`,
+    })
+  if (refusal._tag === 'labels')
+    return new PlacementFailed({
+      message: `worker ${refusal.worker.id} does not advertise labels ${refusal.labels.join(', ')}${suffix}`,
+      hint: 'Omit workerId to pick a worker carrying the labels, or drop the labels you do not need.',
+    })
+  if (refusal.reason === 'disk') {
+    const short = refusal.blocked.find(worker => worker.reading !== undefined && worker.reading.freeDiskBytes < input.floorBytes)
+    if (short !== undefined) return diskFloorRefusal(short, input.floorBytes)
+  }
+  if (refusal.reason === 'full') {
+    const full = refusal.blocked
+      .filter(worker => worker.outstanding >= worker.capabilities.slots)
+      .map(worker => `${worker.id} ${worker.outstanding}/${worker.capabilities.slots}`)
+      .join(', ')
+    return new PlacementFailed({
+      message: `every worker advertising ${input.wanted} is at its slot cap (${full})${suffix}`,
+      hint: 'Wait for one to finish (`mao fleet workers` shows busy), join another worker, or start this worker with more --slots.',
+    })
+  }
+  if (refusal.reason === 'draining')
+    return new PlacementFailed({
+      message: `every worker advertising ${input.wanted} is draining${suffix}`,
+      hint: 'Wait for the drain to finish or join another worker; a draining worker takes no new work.',
+    })
+  return new PlacementFailed({
+    message: `no connected worker advertises ${input.wanted}${suffix}`,
+    hint: 'Join a worker with those labels (`mao worker join <url> --token <token> --labels …`), turn on on-demand provisioning (fleet.compute.onDemand.enabled), or drop the labels.',
+  })
+}
+
+/** What an ordinary generic call says when it runs here instead of waiting: the denied placement's own reason. */
+const localSummary = (refusal: AdmissionRefusal, wanted: string): string => {
+  if (refusal._tag === 'no-worker' && refusal.reason === 'full') {
+    const full = refusal.blocked
+      .filter(worker => worker.outstanding >= worker.capabilities.slots)
+      .map(worker => `${worker.id} ${worker.outstanding}/${worker.capabilities.slots}`)
+      .join(', ')
+    if (full !== '') return `every worker advertising ${wanted} is at its slot cap (${full}); running here`
+  }
+  return `no connected worker advertises ${wanted}; running here`
+}
 
 /**
  * Every channel: agent tool, MCP tool, `mao` command and palette action, each with a text rendering. The await/drain/
@@ -424,94 +513,51 @@ export const fleetPlugin = (options: FleetOptions) =>
           })
         const timeoutMs = input.timeoutMs ?? commandTimeoutMs
         const labels = input.labels ?? []
-        const live = yield* coordinator.liveWorkers
-        const picked = Option.getOrUndefined(yield* coordinator.pickWorker({ tool: requiredTool, labels }))
         const wanted = labels.length === 0 ? requiredTool : `${requiredTool} and labels ${labels.join(', ')}`
-        // A worker that matches but holds no free slot is why nothing was picked: name it and how full it is, so the
-        // person sees a saturated fleet instead of a fleet that does not exist.
-        const capped = live
-          .filter(
-            worker =>
-              !worker.draining &&
-              worker.capabilities.tools.includes(requiredTool) &&
-              worker.capabilities.slots > 0 &&
-              worker.outstanding >= worker.capabilities.slots &&
-              hasLabels(worker.capabilities.labels, labels),
-          )
-          .map(worker => `${worker.id} ${worker.outstanding}/${worker.capabilities.slots}`)
-          .join(', ')
-
-        const placement = yield* Effect.gen(function* () {
-          if (mode === 'local') return { chosen: 'local', reason: 'forced', summary: 'caller asked for local placement' } satisfies CommandPlacement
+        // Placement and the slot it needs are decided together, synchronously on the coordinator before this call hashes
+        // any workspace: two calls cannot both take the last free slot while neither has dispatched a frame yet.
+        const decided: CommandDecision = yield* Effect.gen(function* () {
+          if (mode === 'local') return localDecision('forced', 'caller asked for local placement')
           if (input.workerId !== undefined) {
-            const worker = live.find(candidate => candidate.id === input.workerId)
-            if (worker === undefined)
-              return yield* new NoSuchWorker({
-                workerId: input.workerId,
-                live: live.map(candidate => candidate.id),
-                hint: 'List connected workers with fleet.workers, then pass a connected id or omit workerId to auto-pick one.',
-              })
-            if (!hasLabels(worker.capabilities.labels, labels))
-              return yield* new PlacementFailed({
-                message: `worker ${worker.id} does not advertise labels ${labels.join(', ')}`,
-                hint: 'Omit workerId to pick a worker carrying the labels, or drop the labels you do not need.',
-              })
-            return {
-              chosen: 'remote',
-              reason: 'chosen-worker',
-              summary: `caller asked for worker ${worker.id}`,
-              workerId: worker.id,
-            } satisfies CommandPlacement
+            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool, labels }))
+            if (admitted._tag === 'Success') return remoteDecision(admitted.success, 'chosen-worker', `caller asked for worker ${input.workerId}`)
+            const live = yield* coordinator.liveWorkers
+            return yield* admissionError(admitted.failure, {
+              floorBytes: coordinator.minFreeDiskBytes,
+              wanted,
+              live: live.map(worker => worker.id),
+            })
           }
-          if (picked === undefined) {
-            // Labels are a requirement, never satisfied by running here: ask the on-demand seam, then fail with its reason.
-            if (mode === 'remote' || labels.length > 0) {
-              const short = live.find(
-                worker =>
-                  !worker.draining &&
-                  worker.capabilities.tools.includes(requiredTool) &&
-                  worker.capabilities.slots > 0 &&
-                  hasLabels(worker.capabilities.labels, labels) &&
-                  !DiskFloor.clears(worker, coordinator.minFreeDiskBytes),
-              )
-              if (short !== undefined) return yield* diskFloorRefusal(short, coordinator.minFreeDiskBytes)
-              const acquired = yield* kernel.invoke(fleetAcquire, { labels, tool: requiredTool, reason: input.command })
-              if (acquired.workerId !== null)
-                return {
-                  chosen: 'remote',
-                  reason: 'provisioned-worker',
-                  summary: `no connected worker advertised ${wanted}; ${acquired.summary}`,
-                  workerId: acquired.workerId,
-                } satisfies CommandPlacement
-              return yield* new PlacementFailed({
-                message:
-                  capped === ''
-                    ? `no connected worker advertises ${wanted}; ${acquired.summary}`
-                    : `every worker advertising ${wanted} is at its slot cap (${capped}); ${acquired.summary}`,
-                hint:
-                  capped === ''
-                    ? 'Join a worker with those labels (`mao worker join <url> --token <token> --labels …`), turn on on-demand provisioning (fleet.compute.onDemand.enabled), or drop the labels.'
-                    : 'Wait for one to finish (`mao fleet workers` shows busy), join another worker, or start this worker with more --slots.',
+          const admitted = yield* Effect.result(coordinator.admit({ tool: requiredTool, labels }))
+          if (admitted._tag === 'Success') {
+            const live = yield* coordinator.liveWorkers
+            return remoteDecision(
+              admitted.success,
+              'auto-picked-worker',
+              `picked ${admitted.success.workerId} of ${live.length} connected workers (fewest requests in flight first)`,
+            )
+          }
+          // Labels and remote placement never fall back: ask the on-demand seam once, then fail with its reason.
+          if (mode === 'remote' || labels.length > 0) {
+            const acquired = yield* kernel.invoke(fleetAcquire, { labels, tool: requiredTool, reason: input.command })
+            if (acquired.workerId !== null) {
+              const provisioned = yield* Effect.result(coordinator.admit({ workerId: acquired.workerId, tool: requiredTool, labels }))
+              if (provisioned._tag === 'Success')
+                return remoteDecision(provisioned.success, 'provisioned-worker', `no connected worker advertised ${wanted}; ${acquired.summary}`)
+              return yield* admissionError(provisioned.failure, {
+                floorBytes: coordinator.minFreeDiskBytes,
+                wanted,
+                live: [],
+                acquired: acquired.summary,
               })
             }
-            return {
-              chosen: 'local',
-              reason: 'no-eligible-workers',
-              summary:
-                capped === ''
-                  ? `no connected worker advertises ${requiredTool}; running here`
-                  : `every worker advertising ${wanted} is at its slot cap (${capped}); running here`,
-            } satisfies CommandPlacement
+            return yield* admissionError(admitted.failure, { floorBytes: coordinator.minFreeDiskBytes, wanted, live: [], acquired: acquired.summary })
           }
-          return {
-            chosen: 'remote',
-            reason: 'auto-picked-worker',
-            summary: `picked ${picked.id} of ${live.length} connected workers (fewest requests in flight first)`,
-            workerId: picked.id,
-          } satisfies CommandPlacement
+          return localDecision('no-eligible-workers', localSummary(admitted.failure, wanted))
         })
 
-        if (placement.chosen === 'local') {
+        if (decided._tag === 'local') {
+          const placement: CommandPlacement = { chosen: 'local', reason: decided.reason, summary: decided.summary }
           const root = yield* rootOf(input)
           const outcome = yield* runProcess({
             command: input.command,
@@ -532,17 +578,28 @@ export const fleetPlugin = (options: FleetOptions) =>
           }
           return { placement, result }
         }
-        if (placement.workerId === undefined) return yield* new FleetFailure({ message: 'chosen a worker without an id', hint: 'Retry the call.' })
-        const workerId = placement.workerId
-        const snapshot = yield* commandSnapshot(input)
-        yield* coordinator.syncSnapshot(workerId, snapshot).pipe(Effect.mapError(workerFailure))
-        const result = yield* coordinator
-          .runCommand({ workerId, snapshotId: snapshot.id, command: input.command, cwd, timeoutMs })
-          .pipe(Effect.mapError(workerFailure))
-        return { placement, result }
+        const { admission } = decided
+        const workerId = admission.workerId
+        const placement: CommandPlacement = { chosen: 'remote', reason: decided.reason, summary: decided.summary, workerId }
+        return yield* Effect.gen(function* () {
+          const snapshot = yield* commandSnapshot(input)
+          yield* coordinator.syncSnapshot(workerId, snapshot, admission).pipe(Effect.mapError(workerFailure))
+          const result = yield* coordinator
+            .runCommand({ workerId, snapshotId: snapshot.id, command: input.command, cwd, timeoutMs, admission })
+            .pipe(Effect.mapError(workerFailure))
+          return { placement, result }
+        }).pipe(
+          // Every terminal path gives the slot back: a settled command, a failed sync, an interrupted call. The ticket the
+          // command itself used is already covered by this one, so it is never counted twice.
+          Effect.ensuring(coordinator.releaseAdmission(admission.ticket)),
+        )
       })
 
-      /** One program on a named worker, streamed: the same snapshot and cwd rules as `fleet.run`, no shell. */
+      /**
+       * One program on a named worker, streamed: the same snapshot and cwd rules as `fleet.run`, no shell. The worker is
+       * admitted before anything is snapshotted, and the ticket is held until the stream ends, fails or is interrupted,
+       * so a second turn cannot borrow the slot of one still preparing.
+       */
       const runExec = (input: FleetExecInput): Stream.Stream<FleetExecEvent, FleetFailure | NoSuchWorker | PlacementFailed | InvokeError, Kernel> =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -552,23 +609,36 @@ export const fleetPlugin = (options: FleetOptions) =>
                 message: `cwd ${String(input.cwd)} must be a relative path inside the workspace`,
                 hint: 'Pass a path like `packages/app`, or omit `cwd` to run at the workspace root.',
               })
-            const live = yield* coordinator.liveWorkers
-            const worker = live.find(candidate => candidate.id === input.workerId)
-            if (worker === undefined)
-              return yield* new NoSuchWorker({
-                workerId: input.workerId,
-                live: live.map(candidate => candidate.id),
-                hint: 'List connected workers with fleet.workers, then pass a connected id: a turn runs only on the worker that holds its account.',
+            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool }))
+            if (admitted._tag === 'Failure') {
+              const live = yield* coordinator.liveWorkers
+              return yield* admissionError(admitted.failure, {
+                floorBytes: coordinator.minFreeDiskBytes,
+                wanted: requiredTool,
+                live: live.map(worker => worker.id),
               })
+            }
+            const admission = admitted.success
             // Before the sync: an old worker would drop `Prepare`/`RunStream` silently and the stream would hang.
-            const unsupported = streamsUnsupported(input.workerId, worker.capabilities)
-            if (unsupported !== undefined) return yield* workerFailure(unsupported)
-            const snapshot = yield* commandSnapshot(input)
-            yield* coordinator.syncSnapshot(input.workerId, snapshot).pipe(Effect.mapError(workerFailure))
+            const unsupported = streamsUnsupported(input.workerId, admission.capabilities)
+            if (unsupported !== undefined) {
+              yield* coordinator.releaseAdmission(admission.ticket)
+              return yield* Effect.fail(workerFailure(unsupported))
+            }
+            const snapshot = yield* Effect.gen(function* () {
+              const current = yield* commandSnapshot(input)
+              yield* coordinator.syncSnapshot(input.workerId, current, admission).pipe(Effect.mapError(workerFailure))
+              return current
+            }).pipe(
+              // A snapshot or a sync that fails before the stream exists gives the slot back here: once the stream is
+              // returned, its own finalizer owns the release.
+              Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : coordinator.releaseAdmission(admission.ticket))),
+            )
             return coordinator
               .runStream({
                 workerId: input.workerId,
                 snapshotId: snapshot.id,
+                admission,
                 binary: input.binary,
                 args: input.args,
                 // Absent stays absent: a worker from before `setup` would ignore it, and a null array is not a program.
@@ -614,6 +684,8 @@ export const fleetPlugin = (options: FleetOptions) =>
                   })
                 }),
                 Stream.mapError((error): FleetFailure => (error._tag === 'FleetFailure' ? error : workerFailure(error))),
+                // The stream's finalizer owns the ticket: ended by itself, failed, or cancelled by the caller.
+                Stream.ensuring(coordinator.releaseAdmission(admission.ticket)),
               )
           }),
         )

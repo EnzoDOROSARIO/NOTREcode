@@ -61,6 +61,45 @@ export type CoordinatorEvent =
       readonly removedBlobs: number
       readonly runs: number
     }
+  /** A slot was taken for work that is still preparing: the snapshot is being taken, and nothing was dispatched yet. */
+  | { readonly _tag: 'SlotReserved'; readonly workerId: string; readonly ticket: string }
+  /** A drain started: the worker takes no new work, and waits for what it holds. */
+  | { readonly _tag: 'WorkerDraining'; readonly workerId: string }
+  /** A reserved slot is free again: the work settled, was interrupted or failed before it was dispatched. */
+  | { readonly _tag: 'SlotReleased'; readonly workerId: string; readonly ticket: string }
+
+/**
+ * A slot a caller holds before it dispatches: the first snapshot await comes after this, so two callers cannot both take
+ * the last slot while neither has sent a frame yet.
+ */
+export interface Admission {
+  readonly workerId: string
+  readonly ticket: string
+  /** The session incarnation the slot was taken on: a rejoin under the same worker id is a different epoch. */
+  readonly epoch: number
+  /** What the session advertised at admission, so a caller can refuse an old worker before it syncs anything. */
+  readonly capabilities: WorkerCapabilities
+}
+
+/**
+ * Why no slot was taken. A named worker says exactly which check refused it; an automatic pick says why every worker
+ * advertising the tool and labels was unavailable, so a caller can report a saturated fleet instead of a missing one.
+ */
+export type AdmissionRefusal =
+  | { readonly _tag: 'not-connected'; readonly workerId: string }
+  | { readonly _tag: 'draining'; readonly worker: WorkerInfo }
+  | { readonly _tag: 'full'; readonly worker: WorkerInfo }
+  | { readonly _tag: 'disk'; readonly worker: WorkerInfo }
+  | { readonly _tag: 'tool'; readonly worker: WorkerInfo; readonly tool: string }
+  | { readonly _tag: 'labels'; readonly worker: WorkerInfo; readonly labels: ReadonlyArray<string> }
+  | {
+      readonly _tag: 'no-worker'
+      readonly tool: string
+      readonly labels: ReadonlyArray<string>
+      /** Every live worker that advertises the tool and labels, and why none of them could take the work. */
+      readonly blocked: ReadonlyArray<WorkerInfo>
+      readonly reason: 'none' | 'full' | 'disk' | 'draining'
+    }
 
 /** A live worker as callers see it, read at one instant. */
 export interface WorkerInfo {
@@ -108,6 +147,15 @@ interface WorkerSession {
   readonly pending: Map<string, Deferred.Deferred<WorkerMessage, WorkerUnavailable>>
   /** In-flight `RunStream` requests, by request id: their frame queues until the program exits or the stream is cancelled. */
   readonly streams: Map<string, Queue.Queue<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>>
+  /**
+   * Admission tickets this session holds for work that is still preparing. A ticket counts as one slot, and the frames
+   * the work sends while it holds the ticket are counted by it: `covered` names those request ids, so a sync's own
+   * `Prepare`/`Blobs` exchange never reads as a second slot on the same work.
+   */
+  readonly tickets: Set<string>
+  readonly covered: Set<string>
+  /** One more than the last epoch: a rejoin under this worker id is a new session, and old admissions do not follow it. */
+  readonly epoch: number
   /** What the worker's last cache report listed as still on disk: the worker's own view, never guessed on this side. */
   runs: ReadonlyArray<CachedRun>
   lastHeardAt: number
@@ -151,8 +199,7 @@ interface KeptToken {
 const tokenEncoder = new TextEncoder()
 
 /** True when `labels` carries every requested label. */
-export const hasLabels = (labels: ReadonlyArray<string> | undefined, requested: ReadonlyArray<string>) =>
-  requested.every(label => labels?.includes(label) === true)
+const hasLabels = (labels: ReadonlyArray<string> | undefined, requested: ReadonlyArray<string>) => requested.every(label => labels?.includes(label) === true)
 
 export interface SyncStats {
   readonly workerId: string
@@ -227,10 +274,12 @@ const encodeOutbound = Schema.encodeSync(CoordinatorMessageJson)
 const decodeInbound = Schema.decodeUnknownExit(WorkerMessageJson)
 
 /**
- * What a worker still holds: requests it has not answered, plus streams that are still producing frames. A streamed
- * command is its own request id and never enters `pending`, so counting only `pending` would call a streaming worker idle.
+ * What a worker still holds: requests it has not answered, plus streams that are still producing frames, plus the slots
+ * callers reserved before their first snapshot await. A reserved ticket already counts the frames its own work sends
+ * (`covered`), so one unit of work is never counted twice. A streamed command is its own request id and never enters
+ * `pending`, so counting only `pending` would call a streaming worker idle.
  */
-const inFlight = (session: WorkerSession) => session.pending.size + session.streams.size
+const inFlight = (session: WorkerSession) => session.pending.size + session.streams.size + session.tickets.size - session.covered.size
 
 const infoOf = (session: WorkerSession): WorkerInfo => ({
   id: session.id,
@@ -317,6 +366,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   // Observers (logs, UI) keep the newest 1024 events when they lag; scheduling never reads this hub.
   const events = yield* PubSub.sliding<CoordinatorEvent>(1_024)
   const sessions = new Map<string, WorkerSession>()
+  /** Tickets a caller holds, and the session incarnation they were taken on. */
+  const admissions = new Map<string, { readonly session: WorkerSession; readonly epoch: number }>()
+  let sessionEpoch = 0
+  let nextTicket = 0
   const tokens = new Map<string, IssuedToken>()
   /** The rejoin tokens earlier processes handed out, by hash: what a restart would otherwise have to refuse. */
   const kept = new Map<string, KeptToken>()
@@ -418,6 +471,9 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       session.pending.clear()
       for (const stream of session.streams.values()) Queue.failCauseUnsafe(stream, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.streams.clear()
+      session.covered.clear()
+      for (const ticket of session.tickets) admissions.delete(ticket)
+      session.tickets.clear()
       publish({ _tag: 'WorkerLost', workerId: session.id, reason })
       return session.connection.close(closeCode, reason)
     })
@@ -456,6 +512,9 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         cachedBlobs: new Set(message.cachedBlobs),
         pending: new Map(),
         streams: new Map(),
+        tickets: new Set(),
+        covered: new Set(),
+        epoch: ++sessionEpoch,
         runs: [],
         lastHeardAt: Date.now(),
         reading: message.reading,
@@ -614,14 +673,40 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       )
     }).pipe(Effect.repeat(Schedule.spaced(Math.max(10, Math.floor(options.leaseTtlMs / 5)))), Effect.andThen(Effect.never))
 
+  /**
+   * Whether an admission still names the live session it was taken on. A session that was replaced, lost or drained does
+   * not carry its tickets over: the work fails before it spawns anything there instead of running on a machine nobody
+   * reserved.
+   */
+  const admissionHeld = (session: WorkerSession, admission: Admission): WorkerUnavailable | undefined => {
+    const held = admissions.get(admission.ticket)
+    if (held === undefined) return new WorkerUnavailable({ workerId: session.id, message: 'this work no longer holds the slot it was admitted with; retry it' })
+    if (held.session !== session || held.epoch !== session.epoch || session.status !== 'live')
+      return new WorkerUnavailable({
+        workerId: session.id,
+        message: 'the worker reconnected after this work was admitted; retry it so it runs on the session that joined',
+        hint: 'Retry the call: the worker was admitted again under its id, and an admitted slot is never transferred to it.',
+      })
+    return undefined
+  }
+
   /** One request to a worker, valid only while its lease holds. A reply that arrives after expiry finds no pending entry and is rejected. */
-  const request = (session: WorkerSession, build: (requestId: string) => CoordinatorMessage) =>
+  const request = (session: WorkerSession, build: (requestId: string) => CoordinatorMessage, admission?: Admission) =>
     Effect.gen(function* () {
       const requestId = yield* random.uuidV4()
       const reply = yield* Deferred.make<WorkerMessage, WorkerUnavailable>()
       session.pending.set(requestId, reply)
+      // The ticket already counts this work's frames: recording the id keeps one unit of work one slot on every reply.
+      if (admission !== undefined) session.covered.add(requestId)
       yield* session.connection.send(build(requestId))
-      return yield* Effect.raceFirst(Deferred.await(reply), watchLease(session)).pipe(Effect.ensuring(Effect.sync(() => session.pending.delete(requestId))))
+      return yield* Effect.raceFirst(Deferred.await(reply), watchLease(session)).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            session.pending.delete(requestId)
+            session.covered.delete(requestId)
+          }),
+        ),
+      )
     })
 
   const unexpectedReply = (session: WorkerSession, reply: WorkerMessage) => {
@@ -629,10 +714,14 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     return Effect.andThen(markLost(session, message), Effect.fail(new WorkerUnavailable({ workerId: session.id, message })))
   }
 
-  const syncSnapshot = Effect.fn('worker sync-snapshot')(function* (workerId: string, snapshot: Snapshot) {
+  const syncSnapshot = Effect.fn('worker sync-snapshot')(function* (workerId: string, snapshot: Snapshot, admission?: Admission) {
     yield* Effect.annotateCurrentSpan({ workerId, snapshotId: snapshot.id, files: snapshot.manifest.length })
     const session = yield* liveSession(workerId)
-    const need = yield* request(session, requestId => ({ _tag: 'Prepare', requestId, snapshotId: snapshot.id, manifest: snapshot.manifest }))
+    if (admission !== undefined) {
+      const lost = admissionHeld(session, admission)
+      if (lost !== undefined) return yield* lost
+    }
+    const need = yield* request(session, requestId => ({ _tag: 'Prepare', requestId, snapshotId: snapshot.id, manifest: snapshot.manifest }), admission)
     if (need._tag !== 'Need') return yield* unexpectedReply(session, need)
     const sizes = new Map(snapshot.manifest.map(entry => [entry.hash, entry.size]))
     const planned = blobBatches(need.missing, sizes, options.blobBatchBytes ?? defaultBlobBatchBytes)
@@ -644,10 +733,14 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       // Read only this batch, then wait for its Ready before the next: the reply is the backpressure, so the encoder
       // never holds the event loop — nor the lease watcher — for the whole workspace.
       const sent = yield* Effect.forEach(batch, hash => Effect.map(snapshot.readBlob(hash), content => ({ hash, content })), { concurrency: 4 })
-      const ready = yield* request(session, requestId => {
-        const frame: Extract<CoordinatorMessage, { _tag: 'Blobs' }> = { _tag: 'Blobs', requestId, snapshotId: snapshot.id, blobs: sent }
-        return index === batches.length - 1 ? frame : { ...frame, final: false }
-      })
+      const ready = yield* request(
+        session,
+        requestId => {
+          const frame: Extract<CoordinatorMessage, { _tag: 'Blobs' }> = { _tag: 'Blobs', requestId, snapshotId: snapshot.id, blobs: sent }
+          return index === batches.length - 1 ? frame : { ...frame, final: false }
+        },
+        admission,
+      )
       if (ready._tag !== 'Ready') return yield* unexpectedReply(session, ready)
       blobs += sent.length
       bytes += sent.reduce((total, blob) => total + blob.content.byteLength, 0)
@@ -696,17 +789,27 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readonly command: string
     readonly cwd: string
     readonly timeoutMs: number | undefined
+    /** The slot this work was admitted with: verified here, before the frame is sent to whatever session holds the id. */
+    readonly admission?: Admission | undefined
   }) {
     yield* Effect.annotateCurrentSpan({ workerId: input.workerId, snapshotId: input.snapshotId })
     const session = yield* liveSession(input.workerId)
-    const done = yield* request(session, requestId => ({
-      _tag: 'RunCommand',
-      requestId,
-      snapshotId: input.snapshotId,
-      command: input.command,
-      cwd: input.cwd,
-      timeoutMs: input.timeoutMs,
-    }))
+    if (input.admission !== undefined) {
+      const lost = admissionHeld(session, input.admission)
+      if (lost !== undefined) return yield* lost
+    }
+    const done = yield* request(
+      session,
+      requestId => ({
+        _tag: 'RunCommand',
+        requestId,
+        snapshotId: input.snapshotId,
+        command: input.command,
+        cwd: input.cwd,
+        timeoutMs: input.timeoutMs,
+      }),
+      input.admission,
+    )
     if (done._tag !== 'CommandDone') return yield* unexpectedReply(session, done)
     return done.result
   })
@@ -727,15 +830,23 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readonly cwd: string
     readonly timeoutMs: number | undefined
     readonly collect?: ReadonlyArray<string> | undefined
+    /** The slot this stream was admitted with: verified before the `RunStream` frame is sent. */
+    readonly admission?: Admission | undefined
   }) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const session = yield* liveSession(input.workerId)
+        if (input.admission !== undefined) {
+          const lost = admissionHeld(session, input.admission)
+          if (lost !== undefined) return yield* lost
+        }
         const unsupported = streamsUnsupported(input.workerId, session.capabilities)
         if (unsupported !== undefined) return yield* unsupported
         const requestId = yield* random.uuidV4()
         const queue = yield* Queue.unbounded<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>()
         session.streams.set(requestId, queue)
+        // A stream admitted with a ticket is covered by it, exactly as a command's pending entry is.
+        if (input.admission !== undefined) session.covered.add(requestId)
         let frame: Extract<CoordinatorMessage, { _tag: 'RunStream' }> = {
           _tag: 'RunStream',
           requestId,
@@ -761,6 +872,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
               if (yield* Ref.get(finished)) return
               yield* session.connection.send({ _tag: 'Cancel', requestId })
               session.streams.delete(requestId)
+              session.covered.delete(requestId)
             }),
           ),
         )
@@ -993,6 +1105,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const session = sessions.get(workerId)
         if (session === undefined || session.status === 'lost') return 0
         session.draining = true
+        publish({ _tag: 'WorkerDraining', workerId })
         const settled = Effect.scoped(
           Effect.gen(function* () {
             const updates = yield* PubSub.subscribe(events)
@@ -1011,6 +1124,79 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         if (session.rejoinToken !== undefined) yield* revokeToken(session.rejoinToken)
         yield* markLost(session, 'drained', workerDrainedCloseCode)
         return left
+      }),
+    /**
+     * Takes one worker slot for work that is about to prepare, synchronously: the checks and the reservation happen in
+     * one step, before the caller's first snapshot await, so two callers cannot both take the last free slot while
+     * neither has sent a frame yet. An explicit `workerId` is checked as strictly as an automatic pick: a draining,
+     * full, tool-less, label-less or disk-short worker is refused by name instead of accepting work it cannot run. A
+     * worker that reported no disk reading is admitted, as everywhere else.
+     *
+     * The caller releases the ticket on every terminal path (settled, failed, interrupted); a lost session drops its own.
+     */
+    admit: (input: {
+      readonly workerId?: string | undefined
+      readonly tool: string
+      readonly labels?: ReadonlyArray<string> | undefined
+    }): Effect.Effect<Admission, AdmissionRefusal> =>
+      Effect.suspend((): Effect.Effect<Admission, AdmissionRefusal> => {
+        const hold = (session: WorkerSession): Admission => {
+          const ticket = `slot-${++nextTicket}`
+          session.tickets.add(ticket)
+          admissions.set(ticket, { session, epoch: session.epoch })
+          publish({ _tag: 'SlotReserved', workerId: session.id, ticket })
+          return { workerId: session.id, ticket, epoch: session.epoch, capabilities: session.capabilities }
+        }
+        const labels = input.labels ?? []
+        const refusalOf = (session: WorkerSession, info: WorkerInfo): AdmissionRefusal | undefined => {
+          if (session.draining) return { _tag: 'draining', worker: info }
+          if (!session.capabilities.tools.includes(input.tool)) return { _tag: 'tool', worker: info, tool: input.tool }
+          if (!hasLabels(session.capabilities.labels, labels)) return { _tag: 'labels', worker: info, labels }
+          if (inFlight(session) >= session.capabilities.slots) return { _tag: 'full', worker: info }
+          if (!DiskFloor.clears(session, minFreeDiskBytes)) return { _tag: 'disk', worker: info }
+          return undefined
+        }
+        if (input.workerId !== undefined) {
+          const session = sessions.get(input.workerId)
+          if (session === undefined || session.status !== 'live') return Effect.fail({ _tag: 'not-connected', workerId: input.workerId })
+          const info = infoOf(session)
+          const refusal = refusalOf(session, info)
+          return refusal === undefined ? Effect.succeed(hold(session)) : Effect.fail(refusal)
+        }
+        const advertising = liveSessions()
+          .filter(session => session.capabilities.tools.includes(input.tool) && hasLabels(session.capabilities.labels, labels))
+          .map(infoOf)
+        // The same order `pickWorker` uses: fewest requests in flight, then most slots, then lowest id.
+        const ranked = [...advertising].sort(
+          (left, right) => left.outstanding - right.outstanding || right.capabilities.slots - left.capabilities.slots || left.id.localeCompare(right.id),
+        )
+        const available = ranked.find(
+          worker => !worker.draining && worker.outstanding < worker.capabilities.slots && DiskFloor.clears(worker, minFreeDiskBytes),
+        )
+        const chosen = available === undefined ? undefined : sessions.get(available.id)
+        if (chosen !== undefined) return Effect.succeed(hold(chosen))
+        const full = advertising.find(worker => !worker.draining && worker.outstanding >= worker.capabilities.slots)
+        const short = advertising.find(
+          worker => !worker.draining && worker.outstanding < worker.capabilities.slots && !DiskFloor.clears(worker, minFreeDiskBytes),
+        )
+        const draining = advertising.find(worker => worker.draining)
+        const reason = (): 'none' | 'full' | 'disk' | 'draining' => {
+          if (full !== undefined) return 'full'
+          if (short !== undefined) return 'disk'
+          if (draining !== undefined) return 'draining'
+          return 'none'
+        }
+        return Effect.fail({ _tag: 'no-worker', tool: input.tool, labels, blocked: advertising, reason: reason() })
+      }),
+    /** Frees a ticket and wakes every drain waiter: the slot is back, so a drain that was waiting on it can decide. */
+    releaseAdmission: (ticket: string) =>
+      Effect.suspend(() => {
+        const held = admissions.get(ticket)
+        if (held === undefined) return Effect.void
+        admissions.delete(ticket)
+        held.session.tickets.delete(ticket)
+        publish({ _tag: 'SlotReleased', workerId: held.session.id, ticket })
+        return Effect.void
       }),
     /**
      * The least loaded live worker advertising `tool` (and every label in `labels`) that still has a free slot and room
