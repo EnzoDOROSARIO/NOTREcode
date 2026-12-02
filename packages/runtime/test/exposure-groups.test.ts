@@ -188,7 +188,17 @@ const workspaceSources = Effect.gen(function* () {
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
   const files = (yield* fs.glob('**/*', {
     root,
-    exclude: ['**/node_modules', '**/dist', '**/artifacts', 'poc/*/.venv', '.tmp'],
+    exclude: [
+      '**/node_modules',
+      '**/dist',
+      'plugins/*/artifacts',
+      'docs/artifacts',
+      'docs/guide/artifacts',
+      'deploy/artifacts',
+      'verification/artifacts',
+      'poc/*/.venv',
+      '.tmp',
+    ],
   })).filter(file => sourceFile.test(file))
   const read = (file: string) => fs.readFileString(path.join(root, file))
   return { files, read }
