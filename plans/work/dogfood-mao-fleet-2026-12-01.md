@@ -529,3 +529,22 @@ queue and remote push stayed off.
    do not qualify a real queued gate run. Still unverified: one- then six-entry landing with real green gates in the
    served path, the isolated production writer window, and a published canary SHA. Resume only after those prerequisites
    are met and M21 can be proved with legacy intake live.
+
+### Writer follow-up: separate UID, shared privilege
+
+1. The owner approved and provisioned `mao-writer` (UID 1001, home mode `0700`) and confirmed a repository-scoped deploy
+   key could read origin under that identity. The worker launcher still runs as UID 1000 (`astahmer`), which has
+   `(ALL) NOPASSWD: ALL`. From that context, a non-interactive `id -u` invoked as `mao-writer` returned `1001`.
+   No key was opened, printed or transferred. The mode bits separate direct access, but not access through sudo. A
+   narrow wrapper cannot constrain an existing unrestricted sudo grant; do not activate it from this worker context.
+2. The native queue currently selects a remote and fetch/push flags. Its `workspaces.stackLand` implementation runs
+   `jj git push` under the runtime UID; no configured publish-only identity or command exists. Added M22
+   (`gm12-22-isolated-publisher`) for the exact checked-commit publisher, and M23 (`gm12-23-fleet-writer-setup`) for
+   convergent setup of the writer and unprivileged worker/agent identities with an effective isolation check. The
+   operator's administrative login need not change. An approved one-entry docs canary can use a fast-forward-only push
+   while legacy intake runs: if main moves, re-stack and gate once. Reconcile an unknown push outcome against origin
+   first. This exception is not a replacement for M21's multi-entry rollout fence.
+3. Stopped before dispatching `m12-canary-02`: `en20` was still in `inbox` with zero attempts, both legacy queues lacked
+   the canary, and origin had no canary ref. No writer wrapper, queue/config update or push was attempted. The coordinator
+   still returned HTTP 200 and the M4 LaunchAgent stayed active. The real eight-gate profile and published canary SHA are
+   still unverified.
