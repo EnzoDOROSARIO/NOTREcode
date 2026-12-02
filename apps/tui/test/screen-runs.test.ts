@@ -264,7 +264,13 @@ describe('the runs screen', () => {
         yield* term.type('x')
         yield* frameMatching(frames, seen => seen.text.includes('any key cancels'), 'the cancel confirmation')
         yield* term.type('x')
-        const cancelled = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('✗ fixture.hold · cancelled'), 'the cancelled run')
+        // The row turns cancelled on the run's event first; the re-read list then moves it to the top, as the most recently
+        // updated run. Waiting for both keeps the wide frame below from catching the list before its re-read.
+        const cancelled = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.text.includes('✗ fixture.hold · cancelled') && (rowsOf(seen)[0]?.label.includes('fixture.hold') ?? false),
+          'the cancelled run, re-read to the top of the list',
+        )
         const cancelledRow = rowsOf(cancelled).find(row => row.label.includes('fixture.hold'))
         assert.include(cancelledRow?.detail ?? '', 'run-held', 'the row still names the run it settled')
 
