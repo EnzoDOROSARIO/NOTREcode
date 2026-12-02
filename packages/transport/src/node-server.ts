@@ -1,7 +1,7 @@
 // The transport's node:http server factory (the host package holds the other node:* import, node:os). Every Node HTTP
 // server (transport, runtime mounts, federation) binds through `makeNodeHttpServer`, so code elsewhere stays on effect/http.
 // oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make/layer/layerConfig all take a node:http server factory; @effect/platform-node 4.1.5 exports no factory-free variant
-import { createServer } from 'node:http'
+import { IncomingMessage, type OutgoingHttpHeader, type OutgoingHttpHeaders, Server, ServerResponse } from 'node:http'
 import type * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { Effect } from 'effect'
 import { HttpServer } from 'effect/http'
@@ -22,8 +22,54 @@ export interface RunningServer {
 export const makeNodeHttpServer = (options: NodeHttpServer.Options) =>
   Effect.flatMap(
     Effect.promise(() => import('@effect/platform-node/NodeHttpServer')),
-    module => module.make(createServer, options),
+    module => module.make(stoppableServer, options),
   )
+
+type Connection = IncomingMessage['socket']
+
+/**
+ * A server whose stop waits only on the requests it is answering. Node's `close` ends the connections idle at that
+ * moment and waits on every other one, so a client interrupted mid-call held an in-process `mao serve` for the 4 s undici
+ * keeps a socket: the connections it had dialed but never sent a request on, and the keep-alive one an answer in flight
+ * leaves behind. On stop, a connection that never carried a request is dropped, and an answer written once the server
+ * stopped listening says `Connection: close`, so Node ends its connection as soon as it is sent.
+ */
+const stoppableServer = () => {
+  const requested = new WeakSet<Connection>()
+  const connections = new Set<Connection>()
+  // Built for every request whose headers arrived, an upgrade included: a WebSocket keeps its close handshake.
+  class RequestedMessage extends IncomingMessage {
+    constructor(connection: Connection) {
+      super(connection)
+      requested.add(connection)
+    }
+  }
+  class StoppingResponse<Request extends IncomingMessage = IncomingMessage> extends ServerResponse<Request> {
+    override writeHead(statusCode: number, statusMessage?: string, headers?: OutgoingHttpHeaders | OutgoingHttpHeader[]): this
+    override writeHead(statusCode: number, headers?: OutgoingHttpHeaders | OutgoingHttpHeader[]): this
+    override writeHead(
+      statusCode: number,
+      messageOrHeaders?: string | OutgoingHttpHeaders | OutgoingHttpHeader[],
+      headers?: OutgoingHttpHeaders | OutgoingHttpHeader[],
+    ): this {
+      if (!server.listening) this.shouldKeepAlive = false
+      return typeof messageOrHeaders === 'object' ? super.writeHead(statusCode, messageOrHeaders) : super.writeHead(statusCode, messageOrHeaders, headers)
+    }
+  }
+  class StoppableServer extends Server {
+    override close(callback?: (error?: Error) => void): this {
+      super.close(callback)
+      for (const connection of connections) if (!requested.has(connection)) connection.destroy()
+      return this
+    }
+  }
+  const server = new StoppableServer({ IncomingMessage: RequestedMessage, ServerResponse: StoppingResponse })
+  server.on('connection', connection => {
+    connections.add(connection)
+    connection.once('close', () => connections.delete(connection))
+  })
+  return server
+}
 
 /** Binds the transport on Node. Listens on 127.0.0.1 and a free port unless told otherwise; closing the scope stops it. */
 export const serve = Effect.fn('transport serve')(function* (
