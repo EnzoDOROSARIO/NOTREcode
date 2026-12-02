@@ -4,7 +4,8 @@ Mistral bills one organization out of two monthly buckets, and maocode can burn 
 credential a `vibe` turn resolves. [plans/work/mistral-quota.v2026-11-27.md](../../plans/work/mistral-quota.v2026-11-27.md)
 (§5.2, §6.6) left the answer **inferred from a documented credential precedence, not measured on a turn**: one consented
 Vibe turn plus a second `/v1/billing/budget` read settles it. This directory holds that measurement — what is now
-measured, what is not, and the one command that finishes it.
+measured, what is not, and the procedure (§5) that finishes it, whose receipt
+`verification/src/vibe-subscription-billing.ts` judges.
 
 **Answer so far: a live Vibe turn bills `vibe_budget` (Vibe & Studio), and `api_budget` did not move at all.** Read
 below for what that does and does not cover: the turns measured ran under this harness' own session credential, not
@@ -106,3 +107,94 @@ can show both numbers without any new credential. Two consequences worth keeping
   `2026-12-01T00:00:00Z`; the account's own quota reading names that date, which is what
   [plans/work/mistral-quota.v2026-11-27.md](../../plans/work/mistral-quota.v2026-11-27.md) §5.4 asks the refusal hint to
   do.
+
+## 5. The one consented turn: procedure and receipt
+
+The measurement §3.1 asks for is one turn maocode spawns, bracketed by two billing reads. It is **the owner's step**: it
+spends money and needs an already signed-in Vibe profile, so nothing here runs at build time (no sign-in, no model call,
+no poll), and a run without the owner's spend approval is refused by the checker rather than measured.
+
+`verification/src/vibe-subscription-billing.ts` is the checker; `verification/test/vibe-subscription-billing.test.ts`
+holds it to the ways a receipt can look like evidence while proving nothing (a coarse API meter, a reset between the
+reads, a concurrent spend, a move rounded to zero, a missing bucket).
+
+Read-only billing access is a separate, explicit `api` account: the Vibe process never inherits that key (`vibe` runs with
+`VIBE_CLI_OIDC_ENABLED=1` and no `MISTRAL_API_KEY`, [protocol-vibe.ts](../../plugins/agent-runtimes/src/protocol-vibe.ts)),
+and the read prints percentages, never the key.
+
+### The steps
+
+```sh
+# A scratch installation, never ~/.maocode, and a clean throwaway repository: the turn is one text-only prompt.
+export MAOCODE_HOME=$(mktemp -d)
+WORK=$(mktemp -d)/turn && mkdir -p "$WORK" && cd "$WORK" && git init -q .
+mao setup --yes                                        # a model account, then the isolated Vibe profile below
+mao accounts add --id vibe-me --kind vibe              # adopts an already signed-in VIBE_HOME
+mao accounts add --id api-read --kind api --provider mistral --secret secret:MISTRAL_API_KEY   # reads only
+mao models list --agent vibe                            # the alias must be deepseek-v4-1-flash-1017 (the vibe default)
+
+# 1. Read both buckets before the turn. Percentages, precision and reset dates only.
+mao accounts quota --account api-read --json > /tmp/before.json      # read 1
+
+# 2. The one consented text-only turn, no tools.
+mao -p 'Reply only OK; do not use tools' --agent vibe
+
+# 3. Read both buckets again, within the deadline you are willing to wait for billing to catch up.
+mao accounts quota --account api-read --json > /tmp/after.json       # read 2
+
+# 4. Fill the receipt from the two reads (no account id, no balance, no key) and let the checker judge it.
+node verification/src/vibe-subscription-billing.ts > /tmp/vibe-billing.json     # prints the template
+node verification/src/vibe-subscription-billing.ts /tmp/vibe-billing.json       # one line, exits 0 only on a pass
+```
+
+### The receipt
+
+| field | what it records |
+| --- | --- |
+| `cli.version` | `vibe --version`, so the measurement names the build it holds for. |
+| `alias` | The model alias the profile selected: only `deepseek-v4-1-flash-1017` counts, or the turn spent a different price. |
+| `consent.ownerApproved`, `consent.textOnly` | The owner approved this one turn's spend, and the prompt could not call tools. |
+| `turn.ran`, `turn.completed`, `turn.fresh` | A turn ran between the reads, finished, and started after the first read. |
+| `source.sameAccount` | Both reads came from one account and organization: two counters cannot be subtracted. |
+| `source.quiet` | Nothing else could have spent in the window. |
+| `source.measuredVia` | `accounts.quota` (the CLI's own reading) or `console`, when the CLI's figure is rounded or absent. |
+| `source.deadlineSeconds`, `source.lagSeconds` | How long billing may lag before a still counter is lag rather than evidence, and how long the second read actually waited. |
+| `precision.apiCreditPercent`, `precision.vibeStudioPercent` | The observed resolution of each bucket in percentage points. |
+| `before`/`after` | One sample per bucket each: `available`, `usedPercent`, and the `resetAt` identifier both reads must agree on. `after` never lower than `before` inside one window. |
+
+Amounts stay deltas: `after − before` and the two resolutions. An account id, an organization id, a balance, a limit or a
+token is refused outright (`failed`), not redacted.
+
+### What the checker accepts
+
+A pass needs all four at once: **API credit unchanged at a resolution finer than the move** (`apiCreditPercent ≤ the
+Vibe & Studio delta`), **Vibe & Studio grew**, **the same reset identifier on both reads of both buckets**, and **one
+quiet account and organization**. Everything else is `inconclusive` — a bucket the read did not offer, a move rounded to
+zero, another spend in the window, a second read past `deadlineSeconds`, a reset, a missing reset date. Only a
+contradiction is `failed`: a paid turn nobody approved, a turn that was not text-only, two different accounts, a counter
+going backwards, a moved API credit, or an alias other than the measured one.
+
+### When the CLI's reading is rounded or unavailable
+
+`accounts.quota` reports both buckets only for a Mistral `api` account, and the raw figure it carries
+(`usage_percentage`) is rounded to eleven significant digits. If API credit moves by less than that step, or the bucket
+is missing (`available: false`, `reason` naming it), compare the two counters on console.mistral.ai instead: the console
+shows the same two bars, and its own step is what goes in `precision`. Record `measuredVia: "console"`, both samples, and
+the reset dates the console shows. A console reading that cannot be taken twice inside one window is not a measurement —
+record `turn: { "ran": false }` and leave the claim where it was.
+
+## 6. Status: unverified
+
+The live gate is **not** satisfied on this branch, and no synthetic receipt counts as one:
+
+1. **Consent.** No turn was run: a paid Vibe turn needs the owner's separate spend approval for this measurement, which
+   this change did not have.
+2. **The counter that must stay still.** API credit is exhausted at 100.000000 % of 25.50 EUR with pay-as-you-go off
+   (§2), so it cannot move in either direction before the 2026-12-01 reset — a turn that did bill it would be refused
+   rather than billed. That makes the leading indicator unreadable for the duration: the measurement needs a window where
+   API credit is below its limit and a `api`-kind account's key can read both buckets.
+3. **The maocode-spawned half.** The deltas in §2 came from the owner's own session turns, not from
+   `mao -p … --agent vibe` under `VIBE_CLI_OIDC_ENABLED=1`.
+
+So §3.1 stays open, and the checker is what a future receipt is judged by
+(`node verification/src/vibe-subscription-billing.ts <receipt.json>` exits 1 until it passes).
