@@ -250,9 +250,10 @@ export const triggersDisable = defineOperation({
 export const triggersRemove = defineOperation({
   id: 'triggers.remove',
   kind: 'mutation',
-  description: 'Deletes a trigger; its history stays. Requires `confirm: true`. Create it again to undo. Runs only when the user asked.',
+  description:
+    'Deletes a trigger (`mao triggers remove <id> --yes`); its history stays, and creating it again undoes it. An unknown id refuses with the list command. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
-  output: Schema.Struct({ removed: Schema.Boolean, trigger: Schema.NullOr(Trigger) }),
+  output: Trigger,
   error: TriggerError,
 })
 

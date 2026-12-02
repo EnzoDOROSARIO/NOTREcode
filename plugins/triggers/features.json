@@ -41,6 +41,11 @@
           "test": "run source: a batched \"all done\" event once every listed run settled"
         },
         {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "delete: the trigger leaves the list, `confirm` has no default and an unknown id names the list command"
+        },
+        {
           "kind": "cli",
           "recording": "apps/cli/artifacts/wake.txt"
         },

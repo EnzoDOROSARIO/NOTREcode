@@ -602,11 +602,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           name: 'store',
           run: input =>
             Effect.gen(function* () {
-              const existing = yield* store.get(input.id)
-              if (Option.isNone(existing)) return { removed: false, trigger: null }
+              const existing = yield* load(input.id)
               yield* store.remove(input.id)
               yield* notify
-              return { removed: true, trigger: existing.value.trigger }
+              return existing.trigger
             }),
         }),
         contribute(triggersFire).impl({

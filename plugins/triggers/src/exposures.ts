@@ -25,7 +25,7 @@ const fireLine = '{outcome} · {triggerId} · {reason}'
 /**
  * The triggers offered as tools, with how `mao triggers …` (and the TUI and web palette) show them. `wake.me` is
  * `mao wake <thread> on …` (hand-written: its source word and target are positional); `triggers.remove` is the generated
- * `mao triggers remove <id> --yes`.
+ * `mao triggers remove <id> --yes`, with `mao triggers delete` as its unlisted alias (the word a person reaches for).
  *
  * The lists are `Table` specs: the CLI pads the columns to the terminal it has, the palette draws the same rows as a
  * table, and an id or a trigger's type is never the column a narrow terminal shortens. Ages stay out of these templates
@@ -88,13 +88,10 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: triggersRemove.id,
     destructive: true,
-    cli: { capabilities: [], path: ['triggers', 'remove'] },
+    cli: { capabilities: [], path: ['triggers', 'remove'], aliases: [['triggers', 'delete']] },
     render: {
       _tag: 'Text',
-      lines: [
-        { when: '{removed|yes:1}', lines: ['removed {@input.id}; its history stays (mao triggers history {@input.id}).'] },
-        { when: '{removed|no:1}', lines: ['no trigger {@input.id}.'] },
-      ],
+      lines: ['removed {id} · {source.type} · {summary}; its history stays (mao triggers history {id}).'],
     },
   },
 ]

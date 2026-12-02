@@ -9,10 +9,12 @@ import {
   triggersGet,
   triggersHistory,
   triggersList,
+  triggersRemove,
   triggersSource,
   triggersWebhook,
   type SourceEvent,
 } from '../src/index.ts'
+import { triggerExposures } from '../src/exposures.ts'
 import { as, boot, type Recorded, scratch, secretValue, status, supervise } from './harness.ts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 
@@ -276,6 +278,39 @@ describe('triggers', () => {
         listed.map(entry => [entry.id, entry.fires]),
         [[trigger.id, 2]],
       )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('delete: the trigger leaves the list, `confirm` has no default and an unknown id names the list command', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      const trigger = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'the wrong one',
+          source: { type: 'timer', config: { every: '1h' } },
+          action: recordAction(),
+        }),
+      )
+      const removed = yield* as(kernel.invoke(triggersRemove, { id: trigger.id, confirm: true }))
+      assert.strictEqual(removed.id, trigger.id, 'delete answers with the trigger it removed')
+      assert.deepStrictEqual(yield* as(kernel.invoke(triggersList, {})), [], 'triggers.list no longer has it')
+
+      // `confirm: true` is an opt-in with no default: the field is required and nothing else decodes.
+      const withoutConfirm = yield* Effect.flip(as(kernel.invokeEncoded('triggers.remove', { id: trigger.id })))
+      assert.strictEqual(withoutConfirm._tag, 'InvalidInput', 'the boundary refuses a delete with no confirm')
+      const withFalse = yield* Effect.flip(as(kernel.invokeEncoded('triggers.remove', { id: trigger.id, confirm: false })))
+      assert.strictEqual(withFalse._tag, 'InvalidInput')
+
+      const unknown = yield* Effect.flip(as(kernel.invoke(triggersRemove, { id: 'trg_missing', confirm: true })))
+      assert.strictEqual(unknown._tag, 'TriggerNotFound', 'an unknown id refuses instead of answering "not removed"')
+      assert.match(unknown._tag === 'TriggerNotFound' ? unknown.hint : '', /triggers\.list/, 'the next step is the list command')
+
+      // `mao triggers remove <id> --yes` is the generated command; `mao triggers delete` is the alias a person types.
+      const exposure = triggerExposures.find(entry => entry._tag === 'Tool' && entry.operation === triggersRemove.id)
+      const spellings = exposure?._tag === 'Tool' ? [exposure.cli?.path ?? [], ...(exposure.cli?.aliases ?? [])] : []
+      assert.deepInclude(spellings, ['triggers', 'delete'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
