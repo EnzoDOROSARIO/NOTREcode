@@ -12,7 +12,7 @@ import {
 } from '@maocode/kernel'
 import { invoke } from '@maocode/kernel'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@maocode/runs/authoring'
-import { type Finish, ReasoningEffort } from '@maocode/models/contracts'
+import { type Finish, ReasoningEffort, routeAttemptSink } from '@maocode/models/contracts'
 import { modelsLimits } from '@maocode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@maocode/threads/contracts'
 import { Deferred, Effect, Ref, Schema } from 'effect'
@@ -422,15 +422,33 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
         const compactedSince = previousSeq >= 0 && assembled.messages.some(message => message.seq > previousSeq && Conversation.markerOf(message) !== undefined)
         const section = CacheBreak.sectionOf({ previous: previousPrefix, request: stepRequest, compactedSince })
-        const answer = yield* callModel({
+        // What the route did is evidence, not state: a run that records nothing (records off, or a replay) samples no
+        // route and writes no receipt.
+        const routes = (yield* StepRecords.recording) ? routeAttemptSink() : undefined
+        /**
+         * The receipt: every attempted call the resilience wrappers reported to `routes`, in ordinal order, with the count
+         * of the ones past the cap. It is written once the call settles, so a failure or an interruption is recorded too:
+         * what a route did is the step's evidence even when it never answered. The name is stable, so a retried attempt
+         * replaces its own receipt instead of appending a misleading second one.
+         */
+        const recordRoutes = () => {
+          if (routes === undefined) return Effect.void
+          const attempts = routes.attempts()
+          if (attempts.length === 0) return Effect.void
+          return Effect.provideService(StepRecords.record(`step:${step}:routes`, { attempts, dropped: routes.dropped() }), RunScope, scope)
+        }
+        const call = {
           // An effort nothing set sends no field at all, so the provider keeps its own default.
           request: reasoningEffort === undefined ? stepRequest : { ...stepRequest, reasoningEffort },
           as,
-          onText: delta => deps.publish({ _tag: 'TextDelta', ...base, step, delta }),
-          onReasoning: delta => deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta }),
+          onText: (delta: string) => deps.publish({ _tag: 'TextDelta', ...base, step, delta }),
+          onReasoning: (delta: string) => deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta }),
           abort,
           cut,
-        }).pipe(Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })))
+        }
+        const answer = yield* callModel(routes === undefined ? call : { ...call, audit: routes.sink, onSettled: Effect.suspend(recordRoutes) }).pipe(
+          Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })),
+        )
         if (!answer.interrupted && !answer.steered) yield* deps.steering.applied({ ...base, step })
         // A cut step keeps its partial text; its tool calls were never complete, so none of them runs.
         const toolCalls: Array<ToolCallRecord> =

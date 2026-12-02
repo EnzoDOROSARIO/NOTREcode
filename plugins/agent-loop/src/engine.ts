@@ -1,5 +1,5 @@
 import { type Invocation, Kernel, type ResolutionError, withInvocation } from '@maocode/kernel'
-import { type Finish, ModelError, type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
+import { type Finish, ModelError, ModelRouteAudit, type ModelRequest, modelsInvoke, type RouteAttemptSink } from '@maocode/models/contracts'
 import { type MessagePart, messagesList, messagesSend } from '@maocode/threads/contracts'
 import { Deferred, Effect, type Schema, Stream } from 'effect'
 
@@ -44,6 +44,16 @@ export const callModel = (input: {
   readonly abort?: Deferred.Deferred<void>
   /** Ends the stream like `abort`, without ending the turn. */
   readonly cut?: Deferred.Deferred<void>
+  /**
+   * Where the resilience wrappers report every attempted call on this route, in order. Absent, the stream carries no
+   * sink and the wrappers skip reporting.
+   */
+  readonly audit?: RouteAttemptSink
+  /**
+   * Runs once the stream settles, answered or failed or interrupted, as its own finalizer: the wrappers report inside
+   * it, where a reader outside the stream could still see an incomplete list.
+   */
+  readonly onSettled?: Effect.Effect<void>
 }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -52,7 +62,9 @@ export const callModel = (input: {
     let finishReason: string | undefined
     let finish: Finish | undefined
     const toolCalls: Array<ModelAnswer['toolCalls'][number]> = []
-    const parts = kernel.stream(modelsInvoke, input.request)
+    const streamed = kernel.stream(modelsInvoke, input.request)
+    const audited = input.audit === undefined ? streamed : streamed.pipe(Stream.provideService(ModelRouteAudit, input.audit))
+    const parts = input.onSettled === undefined ? audited : audited.pipe(Stream.ensuring(input.onSettled))
     const abort = input.abort
     const cut = input.cut
     const stops = [abort, cut].flatMap(deferred => (deferred === undefined ? [] : [Deferred.await(deferred)]))
