@@ -1,7 +1,7 @@
 import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@maocode/kernel'
 import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
-import { Context, Duration, Effect, ExecutionPlan, Stream } from 'effect'
+import { Cause, Context, Duration, Effect, ExecutionPlan, Exit, Stream } from 'effect'
 import { HttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { ModelCatalog } from './catalog.ts'
@@ -13,6 +13,7 @@ import {
   type ModelPart,
   type ModelRecommendation,
   type ModelRequest,
+  ModelRouteAudit,
   modelsAccount,
   modelsCatalogRefresh,
   modelsInvoke,
@@ -20,10 +21,14 @@ import {
   modelsList,
   modelsRecommend,
   providerOf,
+  type RouteAttempt,
 } from './contracts.ts'
 
 /** Set on the nested calls a fallback chain makes, so a later model's own chain does not expand again. */
 const InsideFallback = Context.Reference<boolean>('maocode/models/InsideFallback', { defaultValue: () => false })
+
+/** Which fallback step the running call belongs to: the chain supplies it, so every wrapper reports the same rung. */
+const CurrentRung = Context.Reference<number>('maocode/models/CurrentRung', { defaultValue: () => 0 })
 
 const isRetryable = (error: unknown): boolean => error instanceof ModelError && error.retryable
 
@@ -121,16 +126,19 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         name: 'fallback',
         band: 'resilience',
         wrap: next => request => {
-          const chain = chains.get(request.model)
+          // A pinned account pays for one route: retrying it is fine, spending another model's money is not.
+          const chain = request.account === undefined ? chains.get(request.model) : undefined
           if (!chain) return next(request)
           return Stream.unwrap(
             Effect.gen(function* () {
               if (yield* InsideFallback) return next(request)
               const kernel = yield* Kernel
               let failure: { readonly model: string; readonly reason: string } | undefined
-              const attempt = (model: string): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> => {
+              const attempt = (model: string, rung: number): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> => {
                 const input: ModelRequest = { ...request, model }
-                const parts = model === request.model ? next(input) : kernel.stream(modelsInvoke, input).pipe(Stream.provideService(InsideFallback, true))
+                const nest = Stream.provideService(CurrentRung, rung)
+                const parts =
+                  model === request.model ? next(input).pipe(nest) : kernel.stream(modelsInvoke, input).pipe(Stream.provideService(InsideFallback, true), nest)
                 return parts.pipe(
                   Stream.tapError(error =>
                     Effect.sync(() => {
@@ -147,7 +155,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   const model = chain[metadata.stepIndex] ?? request.model
                   if (failure) yield* Effect.annotateCurrentSpan({ 'fallback.from': failure.model, 'fallback.reason': failure.reason })
                   yield* Effect.annotateCurrentSpan({ 'model.id': model })
-                  return attempt(model)
+                  return attempt(model, metadata.stepIndex)
                 }),
               )
               return attempted.pipe(
@@ -167,42 +175,80 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         },
       })
 
+      /** The wait this attempt schedules, or `undefined` when nothing follows it on the same route. */
+      const nextDelay = (error: ModelError, number: number): number | undefined => {
+        if (!error.retryable || number >= retry.retries) return undefined
+        const delay = error.retryAfterMillis ?? retry.baseDelayMillis * 2 ** number
+        return delay > retry.maxDelayMillis ? undefined : delay
+      }
+
       /**
        * Waits out a rate limit or an overload before giving up: the delay the provider asked for, else exponential
        * backoff. Never replays a stream that already emitted a part (two answers would mix), never waits longer than
        * `maxDelayMillis` (the fallback chain moves on instead), and runs inside `fallback` so each chain step retries
        * first. `Stream.retry` cannot do this: it would restart a partial stream.
+       *
+       * It is also where one attempted call becomes one `RouteAttempt`: it is the only wrapper that sees a single call
+       * end and the wait it leaves behind, so a caller providing a `ModelRouteAudit` sink learns the whole route.
        */
       // Inside `fallback` when a chain is configured, so each chain step retries before the next model runs. Ordered
       // against a contribution that is only registered with a chain: naming it without one is a resolution error.
-      const ordering: { readonly after?: ReadonlyArray<string> } = chains.size > 0 ? { after: ['fallback'] } : {}
+      const ordering: { readonly after?: ReadonlyArray<string> } = chains.size > 0 ? { after: ['models/fallback'] } : {}
       const retryAround = contribute(modelsInvoke).around({
         name: 'retry',
         band: 'resilience',
         ...ordering,
-        wrap: next => request => {
-          const attempt = (number: number): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =>
-            Stream.suspend(() => {
-              let emitted = false
-              return next(request).pipe(
-                Stream.tap(() => Effect.sync(() => (emitted = true))),
-                Stream.catchIf(
-                  (error): error is ModelError => error instanceof ModelError,
-                  error => {
-                    const delay = error.retryAfterMillis ?? retry.baseDelayMillis * 2 ** number
-                    if (!error.retryable || emitted || number >= retry.retries || delay > retry.maxDelayMillis) return Stream.fail(error)
-                    return Stream.fromEffect(
-                      Effect.andThen(
-                        Effect.annotateCurrentSpan({ 'retry.attempt': number + 1, 'retry.delay_ms': delay }),
-                        Effect.sleep(Duration.millis(delay)),
-                      ),
-                    ).pipe(Stream.drain, Stream.concat(attempt(number + 1)))
-                  },
-                ),
-              )
-            })
-          return attempt(0)
-        },
+        wrap: next => request =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              const audit = yield* ModelRouteAudit
+              const rung = yield* CurrentRung
+              const attempt = (number: number): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =>
+                Stream.suspend(() => {
+                  let emitted = false
+                  let failure: ModelError | undefined
+                  /** One terminal fact per attempted call: what this call was, how it ended, and what follows it. */
+                  const report = (exit: Exit.Exit<unknown, ModelError | InvokeError>): Effect.Effect<void> => {
+                    if (audit === undefined) return Effect.void
+                    const outcome: RouteAttempt['outcome'] = Exit.isSuccess(exit) ? 'finished' : Cause.hasInterruptsOnly(exit.cause) ? 'interrupted' : 'failed'
+                    return audit.record({
+                      attempt: number,
+                      rung,
+                      model: request.model,
+                      outcome,
+                      reason: failure?.reason ?? null,
+                      status: failure?.status ?? null,
+                      // A wait is only planned when the retry will actually happen: not after a partial stream.
+                      nextDelayMillis: failure === undefined || emitted ? null : (nextDelay(failure, number) ?? null),
+                    })
+                  }
+                  const parts = next(request).pipe(
+                    Stream.tap(() => Effect.sync(() => (emitted = true))),
+                    Stream.tapError(error =>
+                      Effect.sync(() => {
+                        if (error instanceof ModelError) failure = error
+                      }),
+                    ),
+                  )
+                  return (audit === undefined ? parts : parts.pipe(Stream.onExit(report))).pipe(
+                    Stream.catchIf(
+                      (error): error is ModelError => error instanceof ModelError,
+                      error => {
+                        const delay = nextDelay(error, number)
+                        if (emitted || delay === undefined) return Stream.fail(error)
+                        return Stream.fromEffect(
+                          Effect.andThen(
+                            Effect.annotateCurrentSpan({ 'retry.attempt': number + 1, 'retry.delay_ms': delay }),
+                            Effect.sleep(Duration.millis(delay)),
+                          ),
+                        ).pipe(Stream.drain, Stream.concat(attempt(number + 1)))
+                      },
+                    ),
+                  )
+                })
+              return attempt(0)
+            }),
+          ),
       })
 
       const usage = contribute(modelsInvoke).around({

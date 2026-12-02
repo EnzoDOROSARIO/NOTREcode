@@ -1,6 +1,6 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the models contract seam: every consumer (the agent loop, budgets, codemode, the SDK) reads the operation contracts and the pure `providerOf`/`modelNameOf`/`toTurn` mappers from it, and a boot must read the settings Schema and the scripted-turn format from here rather than from the plugin package whose root carries the whole runtime. */
 import { defineOperation } from '@maocode/kernel'
-import { Schema } from 'effect'
+import { Context, Effect, Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
@@ -176,6 +176,64 @@ export class ModelError extends Schema.TaggedError<ModelError>()('ModelError', {
   get retryable(): boolean {
     return retryableReasons.has(this.reason)
   }
+}
+
+/** How one call on a model route ended: it answered, it failed with a typed `ModelError`, or the caller gave up on it. */
+const RouteOutcome = Schema.Literals(['finished', 'failed', 'interrupted'])
+
+/**
+ * One attempted model call, as the resilience wrappers saw it: which retry it was, which fallback step it ran on, which
+ * model it reached, and how it ended. Identities, typed reasons and the planned wait only: no prompt, no response text,
+ * no profile path, no secret, no usage event.
+ */
+export const RouteAttempt = Schema.Struct({
+  /** 0-based ordinal within its rung: 0 is the first call, 1 the first retry. */
+  attempt: Count,
+  /** 0-based ordinal of the fallback step: 0 is the model the caller asked for. */
+  rung: Count,
+  /** The model this attempt called, which differs from the requested one after a fallback. */
+  model: ModelId,
+  outcome: RouteOutcome,
+  /** The typed reason when the attempt failed; `null` when it finished or was interrupted. */
+  reason: Schema.NullOr(ModelErrorReason),
+  /** The HTTP status the provider answered with, when it sent one. */
+  status: Schema.NullOr(Schema.Int),
+  /** How long the next attempt on this rung waits; `null` when nothing follows (no retry left, a partial stream, a wait past the cap). */
+  nextDelayMillis: Schema.NullOr(Count),
+})
+export type RouteAttempt = typeof RouteAttempt.Type
+
+/** How many attempts one sink keeps: a route that keeps retrying must not grow the record without bound. */
+const maxRouteAttempts = 32
+
+/** Where the resilience wrappers report each attempted call. A caller provides one; absent, they record nothing. */
+export interface RouteAttemptSink {
+  readonly record: (attempt: RouteAttempt) => Effect.Effect<void>
+}
+
+/**
+ * The sink a caller opts into by providing it around a `models.invoke` call. A `Context.Reference` because the wrappers
+ * read it on the stream's fast path: without one they skip every hook instead of running it against an empty sink.
+ */
+export const ModelRouteAudit = Context.Reference<RouteAttemptSink | undefined>('maocode/models/ModelRouteAudit', {
+  defaultValue: () => undefined,
+})
+
+/**
+ * A sink a caller or a test can read back: it keeps the first `maxRouteAttempts` attempts it is given and counts the
+ * rest as dropped, so a retry loop that never settles cannot grow the record.
+ */
+export const routeAttemptSink = () => {
+  const kept: Array<RouteAttempt> = []
+  let dropped = 0
+  const sink: RouteAttemptSink = {
+    record: attempt =>
+      Effect.sync(() => {
+        if (kept.length < maxRouteAttempts) kept.push(attempt)
+        else dropped += 1
+      }),
+  }
+  return { sink, attempts: (): ReadonlyArray<RouteAttempt> => [...kept], dropped: (): number => dropped }
 }
 
 export const Price = Schema.Struct({
