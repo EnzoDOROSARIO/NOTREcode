@@ -82,14 +82,16 @@ describe('Settings › Harnesses', () => {
           const { bin } = yield* machine(scratch)
           for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* buildBundle(bundle, outside)
-          // Every profile variable is pinned under the scratch home: an inherited one would read the developer's CLIs.
+          // Every profile variable is pinned under the scratch home and `PATH` holds the fixture alone: an inherited one
+          // would read the developer's CLIs, and a machine where another installer owns one of them (`nix` does, here)
+          // earns it a `ready` row with nothing to do with this fixture — hence an "Update all" the panel is right to draw.
           const serve = yield* Effect.acquireRelease(
             startServe({
               bundle: path.join(bundle, 'mao.mjs'),
               home,
               cwd: outside,
               env: {
-                PATH: `${bin}:${process.env.PATH ?? ''}`,
+                PATH: bin,
                 CODEX_HOME: path.join(home, '.codex'),
                 CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
                 COPILOT_HOME: path.join(home, '.copilot'),
