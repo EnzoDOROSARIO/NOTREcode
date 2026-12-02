@@ -297,16 +297,63 @@ on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` 
    disabled, wrong-provider or remote account, an account plugin that answers no list, and an archived thread each launch
    nothing (the runtime's binary is `cmd`, which is not on PATH: a spawn would have said so). A text stream and a stream
    that stops before the result line fail typed, and an `error` result fails the turn with the CLI's own words.
+7. `test/switch-smoke.system.test.ts` (system, real processes): the combined smoke mode, run the way a person runs it,
+   against `fake-cli.mjs` behind two executable shims named `claude` and `codex`. It proves the mode refuses before it
+   boots anything without both provider opt-ins and an explicit `MAOCODE_SMOKE_WORKSPACE`, and that the round trip
+   reports one thread with three completed runs in order (Claude Code, Codex, Claude Code), the handoff token posted
+   before the Codex turn and answered by it, and each adapter's single session marker — Claude Code's own, never
+   Codex's. That a model reads the context it was handed is the live run's claim; a recorded CLI only echoes it.
 
-Opt-in smoke test, never run by vitest:
+Opt-in smoke tests, never run by vitest:
 
 ```sh
+# one provider, one turn
 MAOCODE_SMOKE_CLAUDE=1 node plugins/agent-runtimes/test/smoke.ts
 # optional: MAOCODE_SMOKE_WORKSPACE=/path MAOCODE_CLAUDE_BIN=/path/to/claude
+
+# both providers on one thread: Claude Code, then Codex, then Claude Code
+MAOCODE_SMOKE_SWITCH=1 MAOCODE_SMOKE_CLAUDE=1 MAOCODE_SMOKE_CODEX=1 \
+  MAOCODE_SMOKE_WORKSPACE=/path/to/scratch-repo node plugins/agent-runtimes/test/smoke.ts
 ```
 
-It creates a temporary installation home, posts one prompt, runs `claude-code` with `wait: true` and prints the run
-state and the thread's text.
+The single-provider mode creates a temporary installation home, posts one prompt, runs `claude-code` with `wait: true`
+and prints the run state and the thread's text.
+
+`MAOCODE_SMOKE_SWITCH=1` is the combined round trip, mutually exclusive with the two single turns above. It loads both
+runtimes into one boot, creates one thread and runs three fixed text-only turns on it: Claude Code leaves a handoff
+token, Codex must answer with that token from the thread, and Claude Code again must resume its own session. It refuses
+before starting a runtime without both opt-ins and an explicit `MAOCODE_SMOKE_WORKSPACE` (a scratch repository: the
+round trip writes no project files but a coding CLI still runs in it), removes provider API key and endpoint overrides
+from this process's environment so the two official logins pay — never API credits — and checks `claude --help` /
+`codex exec --help` first, naming the official sign-in step when one CLI is missing. It prints one JSON line: one
+boolean per check, the two public CLI versions and the three run states, never the conversation, a profile or a home,
+and exits non-zero when a check fails:
+
+```json
+{
+  "mode": "switch",
+  "thread": "…",
+  "versions": { "claude-code": "2.1.5", "codex": "0.44.0" },
+  "runs": [
+    { "agent": "claude-code", "state": "completed" },
+    { "agent": "codex", "state": "completed" },
+    { "agent": "claude-code", "state": "completed" }
+  ],
+  "checks": {
+    "scratchWorkspace": true,
+    "oneThread": true,
+    "threeCompletedRuns": true,
+    "handoffMarkerPosted": true,
+    "codexAnsweredMarker": true,
+    "claudeResumedOwnSession": true
+  },
+  "failed": [],
+  "ok": true
+}
+```
+
+A session marker records a _change_ of CLI session, so one marker per adapter across the three turns is the resume: a
+turn that had opened a new session would have posted a second marker with another id.
 
 ## Open
 
