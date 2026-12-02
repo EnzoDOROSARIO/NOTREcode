@@ -498,7 +498,7 @@ export const teamPeerFeed = defineOperation({
   id: 'team.peer.join',
   kind: 'mutation',
   description:
-    'Answers a peer joining a team this installation owns: checks the invite code (valid, unexpired, single use) or, without one, that the named team is open, then adds the member, bumps the roster version and answers with the signed roster. Internal: people join with team.join, which calls this.',
+    'Answers a peer joining a team this installation owns: checks the invite code (valid, unexpired, single use) or, without one, that the named team is open, then adds the member, bumps the roster version and answers with the signed roster. Internal: people join with team.join, which calls this, so it runs only when a person asked to join.',
   input: Schema.Struct({
     team: Schema.optionalKey(team).annotate({ description: 'The team a link named; required when no code is presented.' }),
     code: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The invite code the joiner presents; it also names the team.' }),
@@ -542,7 +542,7 @@ export const teamPeerAdmin = defineOperation({
   id: 'team.peer.admin',
   kind: 'mutation',
   description:
-    'Applies one roster action for an admin of a team this installation owns: checks the caller installation’s role in the current roster, applies `invite`, `remove`, `promote` or `demote` with the same rules the local operations use, and answers the re-signed roster or the invite code. Internal: people call team.invite and friends on a joined installation, which forwards here; a caller that is not an admin gets `forbidden`.',
+    'Applies one roster action for an admin of a team this installation owns: checks the caller installation’s role in the current roster, applies `invite`, `remove`, `promote` or `demote` with the same rules the local operations use, and answers the re-signed roster or the invite code. Internal: people call team.invite and friends on a joined installation, which forwards here; a caller that is not an admin gets `forbidden`. Runs only when an admin asked for the action.',
   input: Schema.Struct({
     team,
     action: TeamAdminAction.annotate({ description: '`invite` mints a code, the other three change the roster in place.' }),

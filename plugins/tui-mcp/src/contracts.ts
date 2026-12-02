@@ -63,7 +63,7 @@ export const tuiPairOp = defineOperation({
   id: 'tui.pair',
   kind: 'mutation',
   description:
-    'Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open, poll, claim, finish or revoke its pairing, and only a person’s own terminal pairs.',
+    'Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open, poll, claim, finish or revoke its pairing, and only a person’s own terminal pairs. Runs only when the user pairs a terminal.',
   input: Schema.Union([
     Schema.TaggedStruct('Open', {}),
     Schema.TaggedStruct('Close', { pairing: PairingId }),

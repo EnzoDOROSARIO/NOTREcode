@@ -232,7 +232,7 @@ export const webmcpTab = defineOperation({
   id: 'webmcp.tab',
   kind: 'mutation',
   description:
-    'Manages a short-lived WebMCP pairing on the authenticated browser connection. Only that exact connection can listen, claim, finish or revoke its pairing.',
+    'Manages a short-lived WebMCP pairing on the authenticated browser connection. Only that exact connection can listen, claim, finish or revoke its pairing. Runs only when the user pairs a browser tab.',
   input: Schema.Union([
     Schema.TaggedStruct('Open', { origin: Schema.String.check(Schema.isMaxLength(512)) }),
     Schema.TaggedStruct('Close', { pairing: PairingId }),

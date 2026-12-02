@@ -31,7 +31,7 @@ const BrowserScreenshot = Schema.Struct({ base64: Schema.String })
 export const browserNavigate = defineOperation({
   id: 'browser.navigate',
   kind: 'mutation',
-  description: 'Open a URL in the thread worker browser, only when the user asked.',
+  description: 'Open a URL in the thread worker browser. Runs only when the user asked.',
   input: BrowserNavigateInput,
   output: BrowserDone,
   error: BrowserRefused,
@@ -47,7 +47,7 @@ export const browserSnapshot = defineOperation({
 export const browserClick = defineOperation({
   id: 'browser.click',
   kind: 'mutation',
-  description: 'Click an element of the latest snapshot, only when the user asked.',
+  description: 'Click an element of the latest snapshot. Runs only when the user asked.',
   input: BrowserReferenceInput,
   output: BrowserDone,
   error: BrowserRefused,
@@ -55,7 +55,7 @@ export const browserClick = defineOperation({
 export const browserFill = defineOperation({
   id: 'browser.fill',
   kind: 'mutation',
-  description: 'Fill an element of the latest snapshot, only when the user asked.',
+  description: 'Fill an element of the latest snapshot. Runs only when the user asked.',
   input: BrowserFillInput,
   output: BrowserDone,
   error: BrowserRefused,
@@ -87,7 +87,7 @@ export const browserNetwork = defineOperation({
 export const browserClose = defineOperation({
   id: 'browser.close',
   kind: 'mutation',
-  description: 'Close the thread browser and its isolated profile, only when the user asked.',
+  description: 'Close the thread browser and its isolated profile. Runs only when the user asked.',
   input: BrowserThread,
   output: BrowserDone,
   error: BrowserRefused,

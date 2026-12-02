@@ -201,7 +201,7 @@ export const accountsProvisionReceive = defineOperation({
   id: 'accounts.provision.receive',
   kind: 'mutation',
   description:
-    "The target machine's side of a provisioning: opens the sealed delivery a transport carried here, writes the credential to this machine's secret store under the alias the plan named, records the arrival and answers only the receipt — never a secret value. A delivery that was sealed for another machine, or that is past its lifetime, is refused and nothing is written. Called by a provisioning transport (`ProvisionTransport`) on the machine the delivery is for.",
+    "The target machine's side of a provisioning: opens the sealed delivery a transport carried here, writes the credential to this machine's secret store under the alias the plan named, records the arrival and answers only the receipt — never a secret value. A delivery that was sealed for another machine, or that is past its lifetime, is refused and nothing is written. Called by a provisioning transport (`ProvisionTransport`) on the machine the delivery is for, so it runs only when the user started that provisioning.",
   input: Schema.Struct({
     receipt: ProvisionReceiptId,
     /** The envelope the transport carried: absent, nothing has arrived on this machine yet. */

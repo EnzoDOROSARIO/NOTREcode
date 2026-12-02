@@ -95,7 +95,7 @@ export const webRequestAccess = defineOperation({
   id: 'web.requestAccess',
   kind: 'mutation',
   description:
-    'Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a two-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool.',
+    'Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a two-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool. Runs only when a visitor asked to sign in.',
   input: Schema.Struct({
     /** What the visitor calls themselves; shown to the owner. */
     name: Schema.optionalKey(AccessRequesterName),
@@ -232,7 +232,7 @@ export const webRedeem = defineOperation({
   id: 'web.redeem',
   kind: 'mutation',
   description:
-    'Exchange a one-time login code for a browser session token. The /web/login route calls it; a code works once, expires in ten minutes and is rate limited per address.',
+    'Exchange a one-time login code for a browser session token. The /web/login route calls it; a code works once, expires in ten minutes and is rate limited per address. Runs only when the user submits a login code.',
   input: Schema.Struct({
     code: Bounded(100),
     userAgent: Schema.optionalKey(Bounded(200)),
