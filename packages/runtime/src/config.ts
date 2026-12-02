@@ -595,7 +595,11 @@ const decodeDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
     return decoded
   })
 
-/** Where this process keeps its installation data and which project it acts on. The home is `MAOCODE_HOME`, else `$HOME/.maocode`. */
+/**
+ * Where this process keeps its installation data and which project it acts on. The home is `MAOCODE_HOME`, else
+ * `$HOME/.maocode`. A directory whose `.maocode/` is the installation home is not a project (`isInstallationHome`): the
+ * project layer would add nothing, so discovery stops and the command runs with no project.
+ */
 export const runtimePaths = Effect.fn('runtime paths')(function* (options: { readonly project?: string | null | undefined } = {}) {
   const path = yield* Path.Path
   const explicit = yield* Config.option(Config.String('MAOCODE_HOME'))
@@ -609,7 +613,9 @@ export const runtimePaths = Effect.fn('runtime paths')(function* (options: { rea
           problem: 'neither MAOCODE_HOME nor HOME is set',
           hint: 'Set MAOCODE_HOME to the directory maocode should keep its data in.',
         })
-  return { home, project: options.project === null ? null : path.resolve(options.project ?? '.') }
+  if (options.project === null) return { home, project: null }
+  const project = path.resolve(options.project ?? '.')
+  return { home, project: (yield* isInstallationHome({ home, project })) ? null : project }
 })
 
 const shellWord = (word: string) => (/^[\w./:@%+=-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
@@ -629,7 +635,7 @@ export const maoCommandFor = Effect.fn('runtime mao command')(function* (options
 /**
  * Whether the project's `.maocode/` is the installation home itself (`mao` run in `$HOME`): its config, profiles and
  * plugins already load as the installation's, and the rest is data (the database, caches, CLI profiles), so the project
- * layer adds nothing and trust reads none of it.
+ * layer adds nothing and trust reads none of it. `runtimePaths` never returns such a directory as the project.
  */
 export const isInstallationHome = Effect.fn('runtime project is home')(function* (options: { readonly home: string; readonly project: string }) {
   const fs = yield* FileSystem.FileSystem
@@ -839,8 +845,7 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
   const paths = yield* runtimePaths({ project: options.project })
   const store = options.store ?? (yield* defaultStore(paths.home))
   const installation = options.installation ?? (yield* loadInstallation({ home: paths.home, store }))
-  const projectIsHome = paths.project !== null && (yield* isInstallationHome({ home: paths.home, project: paths.project }))
-  const includeProject = (options.includeProject ?? true) && options.safe !== true && !projectIsHome
+  const includeProject = (options.includeProject ?? true) && options.safe !== true
   const projectTarget: ConfigTarget | null = paths.project === null || !includeProject ? null : { scope: 'project', project: paths.project }
   const projectDocument =
     projectTarget === null
@@ -863,7 +868,7 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
           projectFile,
           requested: options.profile,
           strict: paths.project !== null,
-          untrustedProject: includeProject || projectIsHome ? null : paths.project,
+          untrustedProject: includeProject ? null : paths.project,
         })
   const merged = {
     ...mergeConfig({

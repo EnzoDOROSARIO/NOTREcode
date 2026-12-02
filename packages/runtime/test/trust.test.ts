@@ -274,32 +274,43 @@ describe('project trust', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  // `mao` run in `$HOME`: the project's `.maocode/` is the installation home, with its database, caches and CLI
-  // profiles. Reading all of it to fingerprint it exhausted the heap (6 symlinks to a 240 MB codex binary, 2026-11-26).
-  it.live('a project whose .maocode/ is the installation home loads nothing as a project and reads none of its files', () =>
+  // `mao` run in `$HOME`: `~/.maocode` is the installation home, with its database, caches and CLI profiles, and is not a
+  // project. Reading all of it to fingerprint it exhausted the heap (6 symlinks to a 240 MB codex binary, 2026-11-26);
+  // and on 2026-12-02 `ssh cachyos '~/fleet/bin/mao-live web login --remote-url …'` ran from `~` and died on the
+  // 513-file trust limit, for a command that needs no project at all. Discovery stops at the installation home.
+  it.live('a .maocode/ that is the installation home is never the project, so a command run from HOME has none', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const dirs = yield* fixture
-      const home = path.join(dirs.project, '.maocode')
+      const userHome = path.join(dirs.project, 'astahmer')
+      const home = path.join(userHome, '.maocode')
+      const cache = path.join(home, 'cache')
+      yield* fs.makeDirectory(cache, { recursive: true })
       yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ server: { port: 0 } }))
-      yield* fs.makeDirectory(path.join(home, 'cache'), { recursive: true })
-      yield* fs.writeFileString(path.join(home, 'cache', 'state.json'), '{}')
-      yield* session({
-        home,
-        profile: { project: dirs.project, pluginLoad: 'once' },
-        use: Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const status = yield* kernel.invoke(trustStatus, {})
-          assert.deepInclude(status, { status: 'trusted', source: 'nothing-to-load' })
-          assert.deepStrictEqual(status.loads, { config: null, files: [], large: [], plugins: [], directories: [], hooks: [] })
-          assert.notInclude(
-            (yield* kernel.invoke(runtimeInfo, {})).plugins.sources.map(source => source.name),
-            'project',
-            'the installation config is not read again as a project config',
-          )
-        }),
-      })
+      yield* Effect.forEach(
+        Array.from({ length: 513 }, (_, index) => index),
+        index => fs.writeFileString(path.join(cache, `state-${index}.json`), '{}'),
+        { concurrency: 1 },
+      )
+      // `HOME` alone, no `MAOCODE_HOME`: the default installation home, as the failed command had it.
+      yield* Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const info = yield* kernel.invoke(runtimeInfo, {})
+        assert.strictEqual(info.project, null, 'the installation home is not a project')
+        assert.strictEqual(info.trust, null)
+        assert.notInclude(
+          info.plugins.sources.map(source => source.name),
+          'project',
+          'the installation config is not read again as a project config',
+        )
+        // What needs a project refuses with the existing hint, never with the home's file count.
+        const refused = yield* kernel.invoke(trustStatus, {}).pipe(
+          Effect.flip,
+          Effect.flatMap(error => (error._tag === 'TrustError' ? Effect.succeed(error) : Effect.die(error))),
+        )
+        assert.match(refused.reason, /no project/u)
+      }).pipe(Effect.provide(local({ project: userHome, pluginLoad: 'once' }).pipe(Layer.provide(environment({ HOME: userHome })))))
     }).pipe(Effect.provide(platform)),
   )
 
