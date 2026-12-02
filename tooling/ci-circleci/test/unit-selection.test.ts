@@ -237,6 +237,7 @@ const selection = () =>
 const threeShards = Effect.gen(function* () {
   for (const shardNumber of [1, 2, 3]) {
     const result = yield* shard(['--shard', String(shardNumber), '--base', fixture.head, '--baseline', fixture.baseline, '--unit', 'node recorder.ts'])
+    console.log('DBG', shardNumber, JSON.stringify(result.stdout.slice(0, 800)), JSON.stringify(result.stderr.slice(0, 800)))
     assert.strictEqual(result.code, 0, `shard ${String(shardNumber)} must finish: ${result.stdout}${result.stderr}`)
   }
   return yield* Effect.forEach([1, 2, 3], named)

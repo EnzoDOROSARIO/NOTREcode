@@ -1,14 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin, Verdict } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { triggersPlugin } from '@maocode/triggers'
 import { human } from '@maocode/kernel-test/invocation'
-import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Ref, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Ref, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
 import { agentDelegate, agentChildren } from '../src/index.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
@@ -31,24 +31,59 @@ const slowFirstResponse = (delay: '500 millis' | '10 seconds') =>
     ]),
   })
 
-/** Records the instant of each `agent.run` start, on the clock the test provides. */
-const startRecorder = (starts: Ref.Ref<ReadonlyArray<number>>) =>
+/** The child runs whose `agent.run` call was admitted and has not returned yet: real storage work the clock must wait for. */
+type InFlight = SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
+
+/**
+ * Records the instant of each `agent.run` start, on the clock the test provides, and which child starts are still in
+ * flight: from admission, before the first storage write, until the call returns. A start reads and writes SQLite, which
+ * no scheduler hop accounts for, so the clock only moves while this set is empty.
+ */
+const startRecorder = (starts: Ref.Ref<ReadonlyArray<number>>, inFlight: InFlight) =>
   definePlugin({
     id: 'fixture-start-recorder',
     version: '1.0.0',
     setup: Effect.succeed([
+      contribute(agentRun).admit({
+        name: 'in-flight',
+        guard: input => {
+          const runId = input.runId
+          return runId === undefined
+            ? Effect.succeed(Verdict.allow)
+            : Effect.as(
+                SubscriptionRef.update(inFlight, runs => new Set(runs).add(runId)),
+                Verdict.allow,
+              )
+        },
+      }),
       contribute(agentRun).observe({
         name: 'starts',
-        tap: event =>
-          event._tag === 'Started' && event.input.runId !== undefined
-            ? Effect.flatMap(
-                Effect.clockWith(clock => clock.currentTimeMillis),
-                now => Ref.update(starts, times => [...times, now]),
-              )
-            : Effect.void,
+        tap: event => {
+          const runId = event.input.runId
+          if (runId === undefined) return Effect.void
+          if (event._tag === 'Started')
+            return Effect.flatMap(
+              Effect.clockWith(clock => clock.currentTimeMillis),
+              now => Ref.update(starts, times => [...times, now]),
+            )
+          if (event._tag === 'Succeeded' || event._tag === 'Failed')
+            return SubscriptionRef.update(inFlight, runs => {
+              const rest = new Set(runs)
+              rest.delete(runId)
+              return rest
+            })
+          return Effect.void
+        },
       }),
     ]),
   })
+
+/** Waits, on the signal the recorder publishes and never on the clock, until no child start is in flight. */
+const startsSettled = (inFlight: InFlight) =>
+  SubscriptionRef.changes(inFlight).pipe(
+    Stream.filter(runs => runs.size === 0),
+    Stream.runHead,
+  )
 
 interface SessionOptions {
   readonly home: string
@@ -133,11 +168,13 @@ const delegate = (threadId: string, batch: Batch = tasks) =>
 /**
  * Steps the virtual clock until `done` holds. A batch reaches its wait a few scheduler steps after its previous start,
  * so one big jump can land before the sleep is registered; small steps never skip it, and each start's instant is read
- * from the clock, so the spacing is still asserted exactly.
+ * from the clock, so the spacing is still asserted exactly. The clock never moves while a child start is in flight: its
+ * storage work is real I/O, and a step taken meanwhile would register the batch's wait (or date the next start) late.
  */
-const stepUntil = <A>(read: Effect.Effect<A>, done: (value: A) => boolean, step: Duration.Duration = Duration.millis(100), steps = 60) =>
+const stepUntil = <A>(read: Effect.Effect<A>, done: (value: A) => boolean, inFlight: InFlight, step: Duration.Duration = Duration.millis(100), steps = 60) =>
   Effect.gen(function* () {
     for (let attempt = 0; attempt <= steps; attempt++) {
+      yield* startsSettled(inFlight)
       // A resumed sleep wakes the batch a scheduler hop later, so each step is settled before the clock moves on.
       for (let settle = 0; settle < 50; settle++) {
         if (done(yield* read)) return
@@ -165,8 +202,9 @@ describe('a batch of children is staggered on their model responses', () => {
       Effect.gen(function* () {
         const home = yield* scratchHome
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, plugins: [startRecorder(starts), slowFirstResponse('500 millis')] },
+          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('500 millis')] },
           Effect.gen(function* () {
             const parent = yield* startedThread('parent')
             const fiber = yield* Effect.forkChild(delegate(parent).pipe(Effect.asVoid))
@@ -175,10 +213,10 @@ describe('a batch of children is staggered on their model responses', () => {
             const [first] = yield* Ref.get(starts)
             assert.isDefined(first)
             // Stepping in tenths of a second, the second child becomes due only once the first one's 500 ms answer is in.
-            yield* stepUntil(Ref.get(starts), times => times.length === 2)
+            yield* stepUntil(Ref.get(starts), times => times.length === 2, inFlight)
             const [second] = (yield* Ref.get(starts)).slice(1)
             assert.strictEqual((second ?? 0) - (first ?? 0), 500, 'the second child waits for the first one to answer')
-            yield* stepUntil(Ref.get(starts), times => times.length === 3)
+            yield* stepUntil(Ref.get(starts), times => times.length === 3, inFlight)
             yield* Fiber.join(fiber)
             const times = yield* Ref.get(starts)
             assert.deepStrictEqual(
@@ -198,17 +236,18 @@ describe('a batch of children is staggered on their model responses', () => {
       Effect.gen(function* () {
         const home = yield* scratchHome
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, plugins: [startRecorder(starts), slowFirstResponse('10 seconds')] },
+          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds')] },
           Effect.gen(function* () {
             const parent = yield* startedThread('parent')
             const fiber = yield* Effect.forkChild(delegate(parent).pipe(Effect.asVoid))
             yield* eventually(Ref.get(starts), times => times.length === 1)
             const [first] = yield* Ref.get(starts)
-            yield* stepUntil(Ref.get(starts), times => times.length === 2)
+            yield* stepUntil(Ref.get(starts), times => times.length === 2, inFlight)
             const times = yield* Ref.get(starts)
             assert.strictEqual((times[1] ?? 0) - (first ?? 0), 3_000, 'the window caps the wait at three seconds')
-            yield* stepUntil(Ref.get(starts), times => times.length === 3)
+            yield* stepUntil(Ref.get(starts), times => times.length === 3, inFlight)
             yield* Fiber.join(fiber)
           }),
         )
@@ -222,8 +261,9 @@ describe('a batch of children is staggered on their model responses', () => {
       Effect.gen(function* () {
         const home = yield* scratchHome
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, delegation: { stagger: { enabled: false } }, plugins: [startRecorder(starts), slowFirstResponse('10 seconds')] },
+          { home, delegation: { stagger: { enabled: false } }, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds')] },
           Effect.gen(function* () {
             const parent = yield* startedThread('parent')
             yield* delegate(parent)
@@ -242,8 +282,9 @@ describe('a batch of children is staggered on their model responses', () => {
       Effect.gen(function* () {
         const home = yield* scratchHome
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, delegation: { stagger: { maxWaitMs: 60_000 } }, plugins: [startRecorder(starts), slowFirstResponse('10 seconds')] },
+          { home, delegation: { stagger: { maxWaitMs: 60_000 } }, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds')] },
           Effect.gen(function* () {
             const parent = yield* startedThread('parent')
             const delegated = yield* delegate(parent, oneTask)
@@ -262,8 +303,9 @@ describe('a batch of children is staggered on their model responses', () => {
       Effect.gen(function* () {
         const home = yield* scratchHome
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, plugins: [startRecorder(starts), slowFirstResponse('10 seconds')] },
+          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds')] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const parent = yield* startedThread('parent')
