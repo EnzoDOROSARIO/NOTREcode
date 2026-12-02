@@ -176,7 +176,7 @@ export interface LayoutStep {
 }
 
 /** The persisted document: a body keeps its own state, so the layout writes none. */
-const documentOf = (model: LayoutModel): LayoutDocument => ({ version: documentVersion, layout: model.layout, states: {} })
+const documentOf = (model: { readonly layout: Layout }): LayoutDocument => ({ version: documentVersion, layout: model.layout, states: {} })
 
 /**
  * The control that shows a panel: a strip's tab, or a phone's switcher item (a phone draws no tabs at all, so focusing
@@ -212,11 +212,6 @@ const editable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)
 
-/** The lazily loaded key map, set once it arrives. */
-interface KeyTable {
-  commandFor?: typeof import('../keys.ts').commandFor
-}
-
 /**
  * The layout's keyboard commands, from the document: never while typing in a field (the composer keeps Enter,
  * ⌘Enter and Escape), never on ⌘ (⌘K stays the shell's). Escape closes an open layout menu. The listener is on from
@@ -226,7 +221,7 @@ const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: b
   Stream.callback<LayoutMessage>(queue =>
     Effect.gen(function* () {
       const early: Array<KeyboardEvent> = []
-      const table: KeyTable = {}
+      let commandFor: typeof import('../keys.ts').commandFor | undefined
       const emit = (message: LayoutMessage) => Queue.offerUnsafe(queue, message)
       const listener = (event: KeyboardEvent) => {
         if (event.defaultPrevented || editable(event.target)) return
@@ -240,11 +235,11 @@ const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: b
           emit(LayoutMessage.ToggledMenu({ menu: null }))
           return
         }
-        if (table.commandFor === undefined) {
+        if (commandFor === undefined) {
           early.push(event)
           return
         }
-        const command = table.commandFor(event.code, event)
+        const command = commandFor(event.code, event)
         if (command === undefined) return
         event.preventDefault()
         emit(LayoutMessage.Pressed({ command }))
@@ -253,8 +248,8 @@ const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: b
         Effect.sync(() => document.addEventListener('keydown', listener)),
         () => Effect.sync(() => document.removeEventListener('keydown', listener)),
       )
-      table.commandFor = (yield* Effect.promise(() => import('../keys.ts'))).commandFor
-      for (const event of early.splice(0)) listener(event)
+      commandFor = (yield* Effect.promise(() => import('../keys.ts'))).commandFor
+      for (const event of early) listener(event)
       return yield* Effect.never
     }),
   )
@@ -338,7 +333,7 @@ type Moved = Extract<LayoutMessage, { readonly _tag: 'PointerMoved' }>
  */
 export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const registry = options.registry
-  const defaultDocument = options.defaultDocument ?? (() => ({ version: documentVersion, layout: emptyLayout, states: {} }))
+  const defaultDocument = options.defaultDocument ?? (() => documentOf({ layout: emptyLayout }))
   const upgrade = options.upgrade ?? ((layout: Layout) => layout)
   const saveDelay = Duration.millis(options.saveDelay ?? 400)
 
@@ -409,7 +404,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   }
 
   /** Which open panel this one duplicates: its kind when single-instance, else its kind and instance key. */
-  const identity = (panel: Panel): string | undefined => {
+  const identity = (panel: Pick<Panel, 'kind' | 'params'>): string | undefined => {
     const kind = registry.kind(panel.kind)
     if (kind?.multiple === false) return panel.kind
     const key = kind?.instanceKey?.(panel.params)
@@ -498,11 +493,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const open = (opened: LayoutModel, message: Opened): LayoutStep => {
     // Chosen from a group's menu: the menu closes like after any of its actions.
     const model = opened.menu === null ? opened : { ...opened, menu: null }
-    const kind = registry.kind(message.kind)
-    const key = kind?.instanceKey?.(message.params)
-    const existing = Object.values(model.layout.panels).find(
-      panel => panel.kind === message.kind && (kind?.multiple === false || (key !== undefined && kind?.instanceKey?.(panel.params) === key)),
-    )
+    const key = identity(message)
+    const existing = key === undefined ? undefined : Object.values(model.layout.panels).find(panel => identity(panel) === key)
     if (existing !== undefined)
       return commit(model, Layouts.activatePanel(model.layout, { panel: existing.id }), [
         FocusSelector.make({ selector: tabSelector(existing.id, model.phone) }),
@@ -756,7 +748,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return request === undefined ? step(model) : open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params }))
       }
       case 'ResetLayout':
-        return step({ ...model, layout: defaultDocument().layout, menu: null, zen: null, revision: model.revision + 1 })
+        return step(applied(model, defaultDocument()))
       case 'AppliedDocument':
         return step(applied(model, message.document))
       case 'FocusedElement':

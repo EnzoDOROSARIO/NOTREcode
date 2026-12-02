@@ -95,13 +95,18 @@ export const createRegistry = <R = never>(): Registry<R> => {
     for (const listener of listeners) listener()
   }
   const loaderOf = (key: string) => (key.startsWith('slot:') ? items.get(key)?.body : kinds.get(key)?.body)
-  /** A registration replaced: the body drawn now stays until the next one loaded (make-before-break). */
-  const replaced = (key: string) => {
+  const register = <T>(registered: Map<string, T>, key: string, value: T) => {
+    registered.set(key, value)
+    // A registration replaced: the body drawn now stays until the next one loaded (make-before-break).
     if (bodies.has(key)) stale.add(key)
-  }
-  const removed = (key: string) => {
-    bodies.delete(key)
-    stale.delete(key)
+    changed()
+    return () => {
+      if (registered.get(key) !== value) return
+      registered.delete(key)
+      bodies.delete(key)
+      stale.delete(key)
+      changed()
+    }
   }
   const load = (key: string): Promise<Body<R> | undefined> => {
     const ready = bodies.get(key)
@@ -113,48 +118,22 @@ export const createRegistry = <R = never>(): Registry<R> => {
     const settle = () => {
       if (pending.get(key)?.loader === loader) pending.delete(key)
     }
-    const loading = loader().then(
-      body => {
-        settle()
+    const loading = loader()
+      .finally(settle)
+      .then(body => {
         // Registered again while this body loaded: the body to keep is the current registration's, or the layout
         // would count the key as loaded with nothing stored under it and draw its placeholder for good.
         if (loaderOf(key) !== loader) return load(key)
         bodies.set(key, body)
         stale.delete(key)
         return body
-      },
-      (error: unknown) => {
-        settle()
-        throw error
-      },
-    )
+      })
     pending.set(key, { loader, loading })
     return loading
   }
   return {
-    registerKind: kind => {
-      kinds.set(kind.id, kind)
-      replaced(kind.id)
-      changed()
-      return () => {
-        if (kinds.get(kind.id) !== kind) return
-        kinds.delete(kind.id)
-        removed(kind.id)
-        changed()
-      }
-    },
-    registerSlotItem: item => {
-      const key = slotItemKey(item)
-      items.set(key, item)
-      replaced(key)
-      changed()
-      return () => {
-        if (items.get(key) !== item) return
-        items.delete(key)
-        removed(key)
-        changed()
-      }
-    },
+    registerKind: kind => register(kinds, kind.id, kind),
+    registerSlotItem: item => register(items, slotItemKey(item), item),
     kinds: () => [...kinds.values()],
     kind: id => kinds.get(id),
     slotItems: slot => [...items.values()].filter(item => item.slot === slot),
