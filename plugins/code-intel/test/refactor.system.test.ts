@@ -87,6 +87,9 @@ describe('rename and code actions through the fake language server', () => {
           preview.preview.files.map(file => file.path),
           ['src/a.ts', 'src/b.ts'],
         )
+        // didOpen is a notification with no answer; the server handles messages in order, so a later request answered
+        // means it logged the open first.
+        yield* workspace.kernel.invoke(codeRenamePreview, { path: 'src/a.ts', line: 1, col: 12, newName: 'hello' })
         const logged = yield* read(workspace, workspace.root, 'opens.log')
         assert.include(logged, '/src/b.ts')
       }),
