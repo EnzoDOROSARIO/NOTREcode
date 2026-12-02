@@ -5,7 +5,7 @@ import { usageReport } from '@maocode/observability'
 import { runsGet, runsWatch } from '@maocode/runs'
 import { messagesSend, messagesWatch, type Message } from '@maocode/threads/contracts'
 import { approvalsPlugin } from '@maocode/tools-core'
-import { Deferred, Effect, Fiber, FileSystem, Logger, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
 import { agentExternalAccountFailed, vibeDefaultModel } from '../src/index.ts'
 import { accountIn, detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, type Scratch, withSession } from './harness.ts'
 
@@ -185,15 +185,17 @@ describe.concurrent('vibe -p --output streaming', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('needs-a-tool please')
-            const warnings: Array<string> = []
-            const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
-              if (logLevel === 'Warn') warnings.push(String(message))
-            })
-            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true }).pipe(Effect.provide(Logger.layer([logger])))
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
             assert.strictEqual(started.state, 'completed')
-            assert.lengthOf(
-              warnings.filter(message => message.includes('External CLI runs in')),
-              0,
+            // Full access restricts nothing, so no read-only policy is journaled (the restricted turn above writes one).
+            const journal = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.takeUntil(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+              Stream.runCollect,
+            )
+            assert.deepStrictEqual(
+              [...journal].filter(event => event.event._tag === 'Progress' && event.event.key === 'external-approval-policy'),
+              [],
+              'a full-access turn journals no approval policy',
             )
             assert.include(textOf(yield* messagesOf(threadId)), 'autoApprove:true')
           }),
