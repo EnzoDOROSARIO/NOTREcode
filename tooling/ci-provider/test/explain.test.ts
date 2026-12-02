@@ -65,9 +65,10 @@ const run = (input: { readonly program: string; readonly args: ReadonlyArray<str
       ChildProcess.make(input.program, [...input.args], {
         cwd: input.cwd,
         stdin: 'ignore',
-        // A clean environment: a run on CircleCI itself must not leak its own `CIRCLECI` into the GitHub cases.
+        // A clean environment: a run on CircleCI itself must not leak its own `CIRCLECI` into the GitHub cases. TMPDIR
+        // still passes: the explainer writes its switch file to a temp directory, which must stay where the run's are.
         extendEnv: false,
-        env: input.env,
+        env: process.env.TMPDIR === undefined ? input.env : { TMPDIR: process.env.TMPDIR, ...input.env },
       }),
     )
     const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], {
