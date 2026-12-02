@@ -5,7 +5,7 @@ import { Deferred, type Duration, Effect, Exit, Fiber, Layer, Queue, Ref, Schedu
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { connect } from '../src/client.ts'
-import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
+import { type Authenticated, type Exposure, layerStaticTokens, type RunningServer, serve } from '../src/index.ts'
 import { decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
 import { extraPlugin, hang, itemsGet, logAppend, logWatch, makeFixtures, NotFound, secretRead, seqAppend, seqWatch, ticks, whoami } from './fixtures.ts'
 
@@ -23,11 +23,10 @@ const fast = Schedule.spaced('10 millis')
 const serveKernel = (options: {
   readonly kernel: KernelShape
   readonly expose?: Exposure
-  readonly port?: number
   readonly helloTimeout?: Duration.Input
   readonly health?: boolean
 }) =>
-  serve({ expose: options.expose ?? exposed, port: options.port, helloTimeout: options.helloTimeout, health: options.health }).pipe(
+  serve({ expose: options.expose ?? exposed, helloTimeout: options.helloTimeout, health: options.health }).pipe(
     Effect.provideService(Kernel, options.kernel),
     Effect.provide(layerStaticTokens(tokens)),
   )
@@ -60,6 +59,21 @@ const getStatus = (url: string) =>
   }).pipe(Effect.orDie)
 
 const firstOf = <A, E>(stream: Stream.Stream<A, E>, predicate: (value: A) => boolean) => Stream.runDrain(Stream.take(Stream.filter(stream, predicate), 1))
+
+/**
+ * A client that dials whichever server is current. A restarted server binds a fresh free port instead of the one its
+ * predecessor freed: once freed, that ephemeral port can become any outbound socket's local port (the reconnecting
+ * client's own included), and listening on it again fails with EADDRINUSE.
+ */
+const connectFollowing = (initial: RunningServer, options: Parameters<typeof connect>[1]) =>
+  Effect.gen(function* () {
+    const dial = yield* Socket.WebSocketConstructor
+    const target = { url: initial.wsUrl }
+    const client = yield* connect(initial.wsUrl, options).pipe(
+      Effect.provideService(Socket.WebSocketConstructor, (_url: string, protocols?: Socket.WebSocketConstructorOptions) => dial(target.url, protocols)),
+    )
+    return { client, moveTo: (server: RunningServer) => Effect.sync(() => (target.url = server.wsUrl)) }
+  })
 
 describe('transport over a loopback socket', () => {
   it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer), { excludeTestServices: true })(it => {
@@ -178,8 +192,7 @@ describe('transport over a loopback socket', () => {
         const kernel = yield* makeKernel([fixtures.plugin])
         const firstServerScope = yield* Scope.make()
         const firstServer = yield* serveKernel({ kernel }).pipe(Scope.provide(firstServerScope))
-        const port = Number(new URL(firstServer.url).port)
-        const client = yield* connect(firstServer.wsUrl, { token: 'alice-token', reconnect: fast })
+        const { client, moveTo } = yield* connectFollowing(firstServer, { token: 'alice-token', reconnect: fast })
         const received = yield* Queue.unbounded<typeof logAppend.output.Type>()
         yield* client.stream(logWatch, {}).pipe(
           Stream.runForEach(item => Queue.offer(received, item)),
@@ -196,7 +209,7 @@ describe('transport over a loopback socket', () => {
         yield* firstOf(client.status, status => status === 'reconnecting')
         yield* append('c')
         yield* append('d')
-        yield* serveKernel({ kernel, port })
+        yield* moveTo(yield* serveKernel({ kernel }))
         yield* firstOf(client.status, status => status === 'connected')
         yield* append('e')
         assert.deepStrictEqual(yield* next(3), ['3:c', '4:d', '5:e'])
@@ -212,8 +225,7 @@ describe('transport over a loopback socket', () => {
         const kernel = yield* makeKernel([fixtures.plugin])
         const firstServerScope = yield* Scope.make()
         const firstServer = yield* serveKernel({ kernel }).pipe(Scope.provide(firstServerScope))
-        const port = Number(new URL(firstServer.url).port)
-        const client = yield* connect(firstServer.wsUrl, { token: 'alice-token', reconnect: fast })
+        const { client, moveTo } = yield* connectFollowing(firstServer, { token: 'alice-token', reconnect: fast })
         const received = yield* Queue.unbounded<typeof seqWatch.output.Type>()
         yield* client.stream(seqWatch, {}).pipe(
           Stream.runForEach(item => Queue.offer(received, item)),
@@ -230,7 +242,7 @@ describe('transport over a loopback socket', () => {
         yield* firstOf(client.status, status => status === 'reconnecting')
         yield* append('c')
         yield* append('d')
-        yield* serveKernel({ kernel, port })
+        yield* moveTo(yield* serveKernel({ kernel }))
         yield* firstOf(client.status, status => status === 'connected')
         // The client's cursor is the string "2"; the operation's `resume.from` turns it back into the numeric input cursor.
         yield* append('e')
