@@ -105,3 +105,41 @@ export const MicrovmComputeOptions = Schema.Struct({
   workerBundle: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\//))),
 })
 export type MicrovmComputeOptions = typeof MicrovmComputeOptions.Type
+
+/**
+ * `fleet.compute.microvmCloud`: provider `microvm-cloud`, libkrun microVMs on Microsandbox's managed cloud, driven through
+ * its pinned CLI. Off unless `enabled`. It spends money on someone else's hardware and holds a credential, so every value
+ * is explicit: no image, binary, key or coordinator URL is ever guessed, and nothing falls back to a local sandbox.
+ *
+ * The shapes below are plain strings on purpose: an installation that gets one wrong is told which setting to fix by the
+ * plugin (`compute.providers` shows the hint), instead of by a Schema error it cannot act on.
+ */
+export const MicrovmCloudOptions = Schema.Struct({
+  /** Absolute path of the pinned `msb` (microsandbox) 0.8.x binary. A bare name is refused: no PATH lookup, no install. */
+  msb: Schema.optionalKey(Schema.String.annotate({ description: 'Absolute path of the pinned `msb` 0.8.x binary.' })),
+  /** The immutable OCI image the sandbox boots, as `repository@sha256:<64 hex>`; it must carry `mao` at `/usr/local/bin/mao`. */
+  image: Schema.optionalKey(Schema.String.annotate({ description: 'An OCI image by digest: `repository@sha256:` and 64 lowercase hex characters.' })),
+  /**
+   * `secret:ALIAS` of the cloud API key, resolved per operation into the CLI child's `MSB_API_KEY` and nowhere else.
+   * Default `secret:MSB_API_KEY`.
+   */
+  apiKey: Schema.optionalKey(Schema.String),
+  /**
+   * The URL the worker inside the sandbox dials, as this installation reaches it (`wss://` or `https://`). Required: the
+   * enrollment URL is the coordinator's own view (often loopback) and would make the guest dial itself.
+   */
+  coordinatorUrl: Schema.optionalKey(Schema.String),
+  /** Where this adapter keeps its own `msb` home, so no global profile, `MSB_PROFILE` or maintainer config is read. */
+  homeRoot: Schema.optionalKey(Schema.String),
+  /** Micro-dollars per hour one sandbox is billed at, for `usage.record` and budgets. Default 0 (unknown). */
+  costMicrosPerHour: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** The worker's directory inside the sandbox. Default `/tmp/maocode-worker`. */
+  workerHome: Schema.optionalKey(Schema.String),
+  /** Tools the worker advertises. Default `node`. */
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** How long `destroy` lets a graceful remote stop run before it fails the teardown. Default 30. */
+  stopTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))),
+  /** How long one lifecycle CLI call (create, inspect, stop, rm) may take. Default 300000 (5 minutes). */
+  callTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 3_600_000 }))),
+})
+export type MicrovmCloudOptions = typeof MicrovmCloudOptions.Type

@@ -1,5 +1,6 @@
+export { cloudIsolation, type MicrovmCloudPluginOptions, microvmCloudPlugin, microvmCloudProvider, MicrovmCloudCli, type ResolveSecret } from './cloud.ts'
 export { EngineReport, HostProbe, ImageBuilt, ImageFile, ImageRecipe, microvmImageBuild, microvmProbe } from './contracts.ts'
 export { microvmExposures } from './exposures.ts'
-export { EngineId, engineIds, MicrovmComputeOptions, MicrovmHost } from './options.ts'
+export { EngineId, engineIds, MicrovmCloudOptions, MicrovmComputeOptions, MicrovmHost } from './options.ts'
 export { microvmComputePlugin } from './plugin.ts'
 export { MicrovmScripts } from './scripts.ts'
