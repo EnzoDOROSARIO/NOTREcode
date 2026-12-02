@@ -9,6 +9,7 @@ import { css } from '../design/css.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
+import { threadCoreItems, type ThreadRegionName } from './thread/thread-regions.ts'
 
 /**
  * The shell's regions as slots (golden rule 1, VISION 1.30 and 10.56): every place the shell draws for itself is a
@@ -36,6 +37,9 @@ export type ShellRegions = typeof ShellRegions
 
 /** One region's name: what `data-ui-region` carries and what a plugin fills. */
 type ShellRegionName = ShellRegions[keyof ShellRegions]
+
+/** A region this view draws: one of the shell's, or one of the thread panel's (`thread/thread-regions.ts`). */
+type RegionName = ShellRegionName | ThreadRegionName
 
 type ShellSlotItem = Extract<UiContribution, { readonly _tag: 'SlotItem' }>
 
@@ -95,7 +99,7 @@ const settled = (item: SlotItem<ShellBodyRequirements>): SlotItem<ShellBodyRequi
 
 export interface RegionOptions {
   /** The region's slot name, its `data-ui-region`. */
-  readonly name: ShellRegionName
+  readonly name: RegionName
   /** What a plugin's item receives as its `IslandParams` (the focused thread, for the threads list). */
   readonly input: Panel['params']
   /** The instance key: two regions of one slot draw two instances. */
@@ -115,7 +119,7 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
   const { registry } = options
   const itemView = makeLayoutView<ShellBodyRequirements>({ ...registry, slotItems: name => registry.slotItems(name).map(settled) })
   const region = (h: H, model: ShellModel, input: RegionOptions) => {
-    const core = coreRegionItems.filter(item => item.slot === input.name)
+    const core = [...coreRegionItems, ...threadCoreItems].filter(item => item.slot === input.name)
     const { ordered } = resolveSlot([...core, ...registry.slotItems(input.name)])
     return h.div
       .class(styles.contents)

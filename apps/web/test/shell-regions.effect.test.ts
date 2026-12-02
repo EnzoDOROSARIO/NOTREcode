@@ -8,6 +8,7 @@ import type { Body } from '@maocode/docklayout/ui/body'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { coreRegionItems, ShellRegions } from '../src/web/shell/regions.ts'
+import { ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
@@ -38,6 +39,9 @@ const regions = {
 
 const names = Object.keys(regions)
 
+/** Every region the page names: the shell's, then the thread tab's own (the panel's three, `thread-regions.ts`). */
+const pageNames = [...names, ...Object.values(ThreadRegions)]
+
 const items = (root: Element, name: string): ReadonlyArray<string | null> =>
   [...root.querySelectorAll(`[data-ui-region="${name}"] > [data-ui-item]`)].map(item => item.getAttribute('data-ui-item'))
 
@@ -61,7 +65,7 @@ const conform = (root: Element) => {
   }
   for (const region of root.querySelectorAll('[data-ui-region]')) {
     const name = region.getAttribute('data-ui-region')
-    assert.include(names, name, `${String(name)} is a region the shell names`)
+    assert.include(pageNames, name, `${String(name)} is a region the shell or a thread panel names`)
     assert.isAtLeast(region.children.length, 1, `the region ${String(name)} draws an item`)
     for (const item of region.children) {
       assert.isTrue(item.hasAttribute('data-ui-item'), `every child of ${String(name)} is an item: <${item.tagName.toLowerCase()}> is not`)

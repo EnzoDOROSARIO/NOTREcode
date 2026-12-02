@@ -61,6 +61,7 @@ import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 import { sidebarView } from './sidebar.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
+import type { ThreadRegionName } from './thread/thread-regions.ts'
 
 /**
  * The Effect UI shell root's view (`main.ts`'s `view`): the phone's drawer, the WebMCP strip, the layout with the
@@ -275,6 +276,10 @@ export const makeShellView = (options: ShellViewOptions) => {
       showStarters: setup !== 'host' && model.onboarding.placed > 0 && !model.onboarding.visible,
       accessories: (): Content | null =>
         filled(shellSlots.composer) ? slot(h, model, { name: shellSlots.composer, input: { threadId }, key: `${panel}:${threadId}` }) : null,
+      // The panel's three regions: settled by `resolveSlot` over the panel's own items, keyed by tab and thread so two
+      // tabs keep their own plugin items' state.
+      region: (name: ThreadRegionName, core: Readonly<Record<string, () => Content | null>>): Content =>
+        region(h, model, { name, input: { threadId }, key: `${panel}:${threadId}`, core }),
     }
   }
 

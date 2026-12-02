@@ -9,6 +9,7 @@ import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
 import { HoldsMessage, HoldsModel, HoldsPart } from './holds-part.ts'
 import { ReviewCardMessage, ReviewCardModel, ReviewCardPart } from './review-card-part.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from './run-control-part.ts'
+import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 import { WakeMenuMessage, WakeMenuModel, WakeMenuPart } from './wake-menu-part.ts'
 
@@ -232,7 +233,21 @@ const styles = {
     minHeight: '44px',
     paddingBlock: 0,
     paddingInline: 2,
-    phone: { minHeight: '52px', paddingInline: 1, flexWrap: 'wrap', rowGap: 0.5 },
+    // The header's items are its own flex children (`thread-regions.ts`), and a wrapper with no box takes no margin: the
+    // auto margin that holds a row's end where the design puts it sits on the box that ends the row's first group. On a
+    // wide screen the chip group does (its host and the meter's root are `display: contents`, the meter is the box); on a
+    // phone the controls do, and the commands control carries it.
+    wide: {
+      '& > [data-ui-region] > [data-ui-item="core:context"] > * > *': { marginRight: 'auto' },
+      '& > [data-ui-region] > [data-ui-item="core:context"] [aria-label="Context window"]': { marginRight: 'auto' },
+    },
+    phone: {
+      minHeight: '52px',
+      paddingInline: 1,
+      flexWrap: 'wrap',
+      rowGap: 0.5,
+      '& > [data-ui-region] > [data-ui-item="core:commands"] > *': { marginLeft: 'auto' },
+    },
   }),
   // The tab names the thread on a wide screen; a phone shows one panel and no strip, so the title is drawn there only.
   title: css.class({
@@ -242,20 +257,10 @@ const styles = {
     fontSize: 'base',
     fontWeight: 'semibold',
     wide: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
-    phone: { minWidth: '96px' },
+    // A phone's first row is the lead control and the title: the title's basis keeps the panel's controls off it, so they
+    // start the second row even when a short title would leave room for the model chip (QA 2026-11-28 item 4).
+    phone: { minWidth: '96px', flexBasis: '60%' },
   }),
-  // On a phone the controls take the whole second row, so they never compete with the title for width.
-  meta: css.class({
-    display: 'flex',
-    flex: '1 1 auto',
-    minWidth: 0,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 0.5,
-    phone: { flex: '1 0 100%' },
-  }),
-  // On a wide screen the model chip and the context meter lead the row; the panel's actions sit at its end.
-  chips: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, wide: { marginRight: 'auto' }, phone: { marginRight: 'auto' } }),
   runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   // A phone header has no room for the words: the dot carries the state, the words stay for screen readers.
   runWords: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
@@ -300,6 +305,14 @@ interface ThreadPanelInputs<M, RS = never> {
   /** No first-run card on screen: the empty thread's starter tasks may show (VISION §2.13 and §2.14). */
   readonly showStarters: boolean
   readonly accessories: () => View.Content<M, RS> | null
+  /**
+   * One of the panel's regions (`thread-regions.ts`), filled with the panel's own content as core items: the shell
+   * settles the slot, so a plugin reorders, extends or replaces any of the three from `ui.contributions`.
+   */
+  readonly region: (
+    name: ThreadRegionName,
+    core: Readonly<Record<string, () => View.Content<M, RS | KernelClient> | null>>,
+  ) => View.Content<M, RS | KernelClient>
   /** The layout's panel id: every child's facts travel on this tab's own channels. */
   readonly panel: string
   readonly wrap: (message: ThreadPanelMessage) => M
@@ -332,50 +345,56 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
     runActive: runActive(model),
   })
   return h.header.class(classes(styles.header, phoneTargets)).children(
-    inputs.lead(),
-    h.h1
-      .attr('id', scopedId('thread-title'))
-      .class(classes(styles.title, truncate))
-      .children(threadView.threadId === '' ? '' : threadView.title),
-    h.div.class(styles.meta).children(
-      h.div.class(styles.chips).children(inputs.chip(), contextView(h, { panel: inputs.panel, part: 'header', wrap: inputs.wrap })),
-      inputs.budget(),
-      h.span
-        .key(`goal-chip:${inputs.panel}`)
-        .class(styles.host)
-        .attr('data-goal-chip-island', '')
-        .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
-      inputs.headerSlot(),
-      h.span
-        .key(`branches:${inputs.panel}`)
-        .class(styles.host)
-        .attr('data-branches-island', '')
-        .children(
-          ThreadBranches(h, {
-            key: `branches:${inputs.panel}`,
-            props: { panel: inputs.panel },
-            onEmit: event => inputs.wrap(headerAsked({ _tag: 'OpenThread', threadId: event.threadId, title: event.title, runId: event.runId })),
-          }),
-        ),
-      WakeMenuPart.view(h, model.wakeMenu, {
-        threadId: threadView.threadId,
-        runId: runControl.runId,
-        runActive: runActive(model),
-        panel: inputs.panel,
-        wrap: message => inputs.wrap(fromWakeMenu(message)),
-      }),
-      inputs.commands(),
-      h.span
-        .attr('id', scopedId('run-state'))
-        .class(styles.runState)
-        .attr('data-state', runControl.state)
-        .attr('aria-live', 'polite')
-        .children(
-          ...(words === undefined
-            ? [h.span.class(srOnly).children(runControl.state)]
-            : [h.span.class(runDot(runControl.state)), h.span.class(styles.runWords).children(words)]),
-        ),
-    ),
+    inputs.region(ThreadRegions.header, {
+      'core:lead': () => inputs.lead(),
+      'core:title': () =>
+        h.h1
+          .attr('id', scopedId('thread-title'))
+          .class(classes(styles.title, truncate))
+          .children(threadView.threadId === '' ? '' : threadView.title),
+      'core:model': () => inputs.chip(),
+      'core:context': () => contextView(h, { panel: inputs.panel, part: 'header', wrap: inputs.wrap }),
+      'core:budget': () => inputs.budget(),
+      'core:goal': () =>
+        h.span
+          .key(`goal-chip:${inputs.panel}`)
+          .class(styles.host)
+          .attr('data-goal-chip-island', '')
+          .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
+      'core:actions': () => inputs.headerSlot(),
+      'core:branches': () =>
+        h.span
+          .key(`branches:${inputs.panel}`)
+          .class(styles.host)
+          .attr('data-branches-island', '')
+          .children(
+            ThreadBranches(h, {
+              key: `branches:${inputs.panel}`,
+              props: { panel: inputs.panel },
+              onEmit: event => inputs.wrap(headerAsked({ _tag: 'OpenThread', threadId: event.threadId, title: event.title, runId: event.runId })),
+            }),
+          ),
+      'core:wake': () =>
+        WakeMenuPart.view(h, model.wakeMenu, {
+          threadId: threadView.threadId,
+          runId: runControl.runId,
+          runActive: runActive(model),
+          panel: inputs.panel,
+          wrap: message => inputs.wrap(fromWakeMenu(message)),
+        }),
+      'core:commands': () => inputs.commands(),
+      'core:run-state': () =>
+        h.span
+          .attr('id', scopedId('run-state'))
+          .class(styles.runState)
+          .attr('data-state', runControl.state)
+          .attr('aria-live', 'polite')
+          .children(
+            ...(words === undefined
+              ? [h.span.class(srOnly).children(runControl.state)]
+              : [h.span.class(runDot(runControl.state)), h.span.class(styles.runWords).children(words)]),
+          ),
+    }),
   )
 }
 
@@ -389,30 +408,38 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
       headerView(h, model, inputs),
       h.div.class(styles.scroll).children(
         h.div.class(styles.timelineColumn).children(
-          inputs.landing(),
-          inputs.onboarding(),
-          ThreadViewPart.view(h, model.threadView, { part: 'timeline', shareDraft: inputs.shareDraft, panel: inputs.panel, wrap: toThreadView }),
-          RunControlPart.view(h, model.runControl, {
-            call: pendingCall(model.threadView),
-            panel: inputs.panel,
-            wrap: message => inputs.wrap(fromRunControl(message)),
-          }),
-          ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
-          HoldsPart.view(h, model.holds, {
-            threadId: model.threadView.threadId,
-            panel: inputs.panel,
-            wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
+          inputs.region(ThreadRegions.body, {
+            'core:landing': () => inputs.landing(),
+            'core:onboarding': () => inputs.onboarding(),
+            'core:timeline': () =>
+              ThreadViewPart.view(h, model.threadView, { part: 'timeline', shareDraft: inputs.shareDraft, panel: inputs.panel, wrap: toThreadView }),
+            'core:run-control': () =>
+              RunControlPart.view(h, model.runControl, {
+                call: pendingCall(model.threadView),
+                panel: inputs.panel,
+                wrap: message => inputs.wrap(fromRunControl(message)),
+              }),
+            'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
+            'core:holds': () =>
+              HoldsPart.view(h, model.holds, {
+                threadId: model.threadView.threadId,
+                panel: inputs.panel,
+                wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
+              }),
           }),
         ),
       ),
       h.div.class(styles.composerColumn).children(
-        contextView(h, { panel: inputs.panel, part: 'composer', wrap: inputs.wrap }),
-        ThreadViewPart.view(h, model.threadView, {
-          part: 'composer',
-          accessories: inputs.accessories,
-          showStarters: inputs.showStarters,
-          panel: inputs.panel,
-          wrap: toThreadView,
+        inputs.region(ThreadRegions.composer, {
+          'core:plan': () => contextView(h, { panel: inputs.panel, part: 'composer', wrap: inputs.wrap }),
+          'core:composer': () =>
+            ThreadViewPart.view(h, model.threadView, {
+              part: 'composer',
+              accessories: inputs.accessories,
+              showStarters: inputs.showStarters,
+              panel: inputs.panel,
+              wrap: toThreadView,
+            }),
         }),
       ),
     )

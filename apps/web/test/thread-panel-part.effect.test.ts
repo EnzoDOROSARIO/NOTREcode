@@ -51,6 +51,9 @@ const Host = Html.component({ name: 'ThreadPanelHost', model: ThreadPanelModel, 
       shareDraft: false,
       showStarters: false,
       accessories: () => null,
+      // The panel's three regions (`thread-regions.ts`), drawn as the shell draws them: each core item in its own wrapper.
+      region: (name, core) =>
+        h.div.attr('data-ui-region', name).children(Object.entries(core).map(([id, draw]) => h.div.key(id).attr('data-ui-item', id).children(draw()))),
       panel,
       wrap: message => HostMessage.Panel({ message }),
     }),
