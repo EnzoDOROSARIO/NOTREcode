@@ -34,6 +34,20 @@ describe('backlog', () => {
 })
 `
 
+/**
+ * A real 1x1 PNG: the 8-byte signature, a 13-byte IHDR, then the IDAT and IEND that make it open as an image. The check
+ * reads only the header, so a fixture that is a header alone would prove less than a capture does.
+ */
+const png = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
+  0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60, 0x00, 0x02, 0x00, 0x00, 0x05, 0x00, 0x01,
+  0x7a, 0x5e, 0xab, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+])
+
+/** The same PNG with its IHDR width zeroed: the bytes are a signature, but nothing could ever have been captured. */
+const zeroWidth = png.slice()
+zeroWidth.set([0, 0, 0, 0], 16)
+
 const feature = (overrides: Partial<Feature> = {}) => ({
   plugin: 'backlog',
   features: [
@@ -54,7 +68,7 @@ const feature = (overrides: Partial<Feature> = {}) => ({
 })
 
 /** A repository laid out for one check: catalog page, feature map, VISION.md, and the files a proof names. */
-const repository = (options: { readonly features: string; readonly files?: Readonly<Record<string, string>>; readonly caps?: string }) =>
+const repository = (options: { readonly features: string; readonly files?: Readonly<Record<string, string | Uint8Array>>; readonly caps?: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -64,15 +78,16 @@ const repository = (options: { readonly features: string; readonly files?: Reado
       'plugins/backlog/README.md': '# backlog\n',
       'plugins/backlog/features.json': options.features,
       'plugins/backlog/test/backlog.test.ts': testFile,
-      'apps/web/artifacts/board-desktop.png': 'png',
-      'apps/web/artifacts/board-phone.png': 'png',
+      'apps/web/artifacts/board-desktop.png': png,
+      'apps/web/artifacts/board-phone.png': png,
       '.agents/skills/verify-maocode/references/feature-map.md': map,
       'VISION.md': vision,
       ...options.files,
-    } satisfies Record<string, string>
+    } satisfies Record<string, string | Uint8Array>
     for (const [file, content] of Object.entries(files)) {
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
-      yield* fs.writeFileString(path.join(root, file), content)
+      if (typeof content === 'string') yield* fs.writeFileString(path.join(root, file), content)
+      else yield* fs.writeFile(path.join(root, file), content)
     }
     if (options.caps !== undefined) {
       yield* fs.makeDirectory(path.join(root, 'verification', 'features'), { recursive: true })
@@ -313,6 +328,104 @@ describe('features:check', () => {
         ['broken', 'apps/web/artifacts/gone-phone.png does not exist'],
       ])
       expect(Features.exitWorthy(absentReport)).toBe(true)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a capture must be a real PNG file inside the checkout, and two captures must be two files', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'features-outside-' })
+      const root = yield* repository({
+        features: JSON.stringify({
+          plugin: 'backlog',
+          features: [
+            {
+              ...feature().features[0],
+              evidenceVersion: 1,
+              evidence: {
+                web: {
+                  scenes: ['board-populated'],
+                  screenshots: [
+                    'apps/web/artifacts/board-desktop.png',
+                    'apps/web/artifacts/folder.png',
+                    'apps/web/artifacts/text.png',
+                    'apps/web/artifacts/link.png',
+                    'apps/web/artifacts/zero.png',
+                  ],
+                  recordings: [],
+                },
+              },
+            },
+            {
+              ...feature().features[0],
+              id: 'aliases',
+              proof: [
+                { kind: 'unit', file: 'plugins/backlog/test/backlog.test.ts', test: 'lists the items of a board' },
+                { kind: 'screenshot', desktop: 'apps/web/artifacts/board-desktop.png', phone: 'apps/web/artifacts/./board-desktop.png' },
+              ],
+            },
+          ],
+        }),
+        files: {
+          'tooling/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]),
+          'apps/web/artifacts/text.png': 'png',
+          'apps/web/artifacts/zero.png': zeroWidth,
+        },
+      })
+      // A folder named like a capture, and a symlink to a file outside the checkout: both resolve, neither is a capture.
+      yield* fs.makeDirectory(path.join(root, 'apps/web/artifacts/folder.png'), { recursive: true })
+      yield* fs.writeFile(path.join(outside, 'shot.png'), png)
+      yield* fs.symlink(path.join(outside, 'shot.png'), path.join(root, 'apps/web/artifacts/link.png'))
+
+      const report = yield* Features.run({ repoRoot: root })
+      expect(report.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)).toEqual([
+        'apps/web/artifacts/folder.png does not exist in the repository',
+        'apps/web/artifacts/text.png is not a PNG image',
+        'apps/web/artifacts/link.png resolves outside the repository',
+        'apps/web/artifacts/zero.png is not a PNG image',
+        'apps/web/artifacts/./board-desktop.png and apps/web/artifacts/board-desktop.png are the same file',
+      ])
+      // Every refusal says what to do next, never just that the file is wrong.
+      expect(report.findings.filter(finding => finding.kind === 'broken').map(finding => finding.fix)).toEqual([
+        'Capture the evidence and use its repository-relative file path, never a folder or a path outside the repository.',
+        'Re-capture it as a PNG (`shot --feature`, or a system test with MAOCODE_SCREENSHOTS=1) and name the file it writes.',
+        'Commit the capture in the checkout and name that path, never a symlink to a file outside the repository.',
+        'Re-capture it as a PNG (`shot --feature`, or a system test with MAOCODE_SCREENSHOTS=1) and name the file it writes.',
+        'Capture two distinct screenshots: the desktop and the phone are two pictures, never one file named twice.',
+      ])
+      expect(Features.exitWorthy(report)).toBe(true)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('TUI snapshots and CLI recordings stay text: the capture rule is the web surface', () =>
+    Effect.gen(function* () {
+      const manifest = feature({ surfaces: ['tui', 'cli'] })
+      manifest.features[0] = {
+        ...manifest.features[0],
+        evidenceVersion: 1,
+        proof: [{ kind: 'unit', file: 'plugins/backlog/test/backlog.test.ts', test: 'lists the items of a board' }],
+        evidence: {
+          tui: {
+            scenes: ['board-tui'],
+            screenshots: ['apps/tui/test/__screens__/board-80x24.txt', 'apps/tui/test/__screens__/board-120x40.txt'],
+            recordings: [],
+          },
+          cli: { scenes: [], screenshots: [], recordings: ['apps/cli/artifacts/board.txt'] },
+        },
+      }
+      const root = yield* repository({
+        features: JSON.stringify(manifest),
+        files: {
+          'tooling/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-tui' }] }]),
+          'apps/tui/test/__screens__/board-80x24.txt': '┌─ board\n',
+          'apps/tui/test/__screens__/board-120x40.txt': '┌── board\n',
+          'apps/cli/artifacts/board.txt': 'board',
+        },
+      })
+      const report = yield* Features.run({ repoRoot: root })
+      expect(report.findings.filter(finding => finding.kind === 'broken')).toEqual([])
+      expect(Features.exitWorthy(report)).toBe(false)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
