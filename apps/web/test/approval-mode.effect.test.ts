@@ -130,6 +130,19 @@ describe('Approval mode on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: the panel states its scope, so no reader takes it for a promise a subscription CLI cannot keep', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ApprovalModeNoDeps, {})
+      s.resolve(LoadMode, loaded('ask', 'default'))
+        // The mode governs the native agent's guarded tools; a runtime that cannot park a call for a person runs read-only
+        // and refuses the write, and the note names the native agent as the route instead of widening anything.
+        .expect(Locator.attr('data-approval-mode-scope', ''))
+        .toHaveText(
+          'This mode governs the native agent’s guarded tools. A subscription CLI runtime (Codex, Claude Code, Vibe…) does not park an action for approval: it runs read-only and refuses the write, so ask the native agent to run it instead.',
+        )
+    }),
+  )
+
   it.effect('story: a write in flight is busy until its own read comes back, and the older name reads as the mode it means', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ApprovalModeNoDeps, {})

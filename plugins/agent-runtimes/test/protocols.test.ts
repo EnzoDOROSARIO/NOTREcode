@@ -164,12 +164,13 @@ describe('codex exec --json', () => {
   })
 
   it('recommends its protocol arguments', () => {
+    // Read-only: this CLI cannot park a guarded write, so only a full-access thread gets a writable sandbox.
     assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), [
       'exec',
       '--json',
       '--skip-git-repo-check',
       '--sandbox',
-      'workspace-write',
+      'read-only',
       'hi',
     ])
     assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: 'thr-1', fullAccess: false }).slice(-3), ['resume', 'thr-1', 'hi'])

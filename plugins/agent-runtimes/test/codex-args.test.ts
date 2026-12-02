@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
 import { Kernel, type Plugin } from '@maocode/kernel'
+import { runsWatch } from '@maocode/runs'
 import type { RuntimeServices } from '@maocode/runtime'
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
 import { codexProtocol, codexProtocolId } from '../src/index.ts'
 import { type Scratch, accountIn, live, messagesOf, scratch, session, spawns, textOf, threadWith } from './harness.ts'
 
@@ -46,14 +47,37 @@ const codexTurn = (dirs: Scratch, plugins: ReadonlyArray<Plugin<RuntimeServices>
     }),
   )
 
+/**
+ * One codex turn plus its run journal: the thread's text, and the `Progress` events the turn recorded in order. The run
+ * has settled before the stream reads it, so `runs.watch` replays the journal and ends on the run's own completion.
+ */
+const codexTurnWith = (dirs: Scratch) =>
+  session(
+    { ...dirs, mode: 'protocols', providers: [codexProvider(dirs.fakeCli)] },
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const threadId = yield* threadWith('ping')
+      const run = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
+      assert.strictEqual(run.state, 'completed')
+      const events = yield* kernel.stream(runsWatch, { runId: run.runId }).pipe(
+        Stream.takeUntil(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+        Stream.runCollect,
+      )
+      return {
+        text: textOf(yield* messagesOf(threadId)),
+        progress: [...events].flatMap(event => (event.event._tag === 'Progress' ? [event.event] : [])),
+      }
+    }),
+  )
+
 describe('the codex protocol argv', () => {
-  it('asks for the JSON stream, skips the git-repo check and names the sandbox before the prompt', () => {
+  it('asks for the JSON stream, skips the git-repo check and names a read-only sandbox before the prompt', () => {
     assert.deepStrictEqual(codexProtocol.args({ prompt: 'ping', sessionId: null, fullAccess: false }), [
       'exec',
       '--json',
       '--skip-git-repo-check',
       '--sandbox',
-      'workspace-write',
+      'read-only',
       'ping',
     ])
   })
@@ -64,7 +88,7 @@ describe('the codex protocol argv', () => {
       '--json',
       '--skip-git-repo-check',
       '--sandbox',
-      'workspace-write',
+      'read-only',
       '--model',
       'gpt-5-codex',
       'ping',
@@ -78,9 +102,22 @@ describe('the codex protocol argv', () => {
       '--json',
       '--skip-git-repo-check',
       '--sandbox',
-      'workspace-write',
+      'read-only',
       'resume',
       'thr-1',
+      'ping',
+    ])
+  })
+
+  it('gives the writable sandbox only to an explicit full-access thread, as it always did', () => {
+    // `codex exec` cannot park a guarded write for a person, so a writable sandbox is the one mode that opted out of asking.
+    assert.deepInclude(codexProtocol.args({ prompt: 'ping', sessionId: null, fullAccess: true }), 'workspace-write')
+    assert.deepStrictEqual(codexProtocol.args({ prompt: 'ping', sessionId: null, fullAccess: true }), [
+      'exec',
+      '--json',
+      '--skip-git-repo-check',
+      '--sandbox',
+      'workspace-write',
       'ping',
     ])
   })
@@ -97,9 +134,30 @@ describe.concurrent('a codex turn on the CLI', () => {
           accountIn({ runtime: 'codex', account: 'codex-work', profileDir, environment: profile => ({ CODEX_HOME: profile }) }),
         ])
         // The protocol's own flags follow the fake CLI's own: `exec`, the JSON stream, the flag that makes a workspace
-        // without a repository usable, the sandbox, and the prompt last.
-        assert.include(text, 'argv:[--fake-codex --fake-echo-argv exec --json --skip-git-repo-check --sandbox workspace-write ping]')
+        // without a repository usable, the sandbox the turn can write nothing under, and the prompt last.
+        assert.include(text, 'argv:[--fake-codex --fake-echo-argv exec --json --skip-git-repo-check --sandbox read-only ping]')
         assert.strictEqual(codexHomeIn(text), profileDir, 'the account profile is the CLI config home, nothing else')
+      }),
+    spawns(1),
+  )
+
+  /**
+   * The floor a subscription turn owes the app (quality-web-real finding 3): `codex exec` cannot park a guarded write for
+   * a person, so a non-full-access thread must not hand it a writable sandbox. The policy is journaled once, before the
+   * process exists, so a run card or a reader of the journal names where a guarded action has to go instead.
+   */
+  live(
+    'runs the CLI read-only and records the approval policy once before it starts',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const seen = yield* codexTurnWith(dirs)
+        assert.include(seen.text, 'argv:[--fake-codex --fake-echo-argv exec --json --skip-git-repo-check --sandbox read-only ping]')
+        assert.notInclude(seen.text, 'workspace-write', 'a thread that never opted out of asking gets no writable sandbox')
+        // One entry, keyed so a reader finds it, and it comes before the first tool the CLI ran: the policy was settled
+        // before the process started, not inferred from what the CLI said afterwards.
+        const policy = seen.progress.flatMap((event, index) => (event.key === 'external-approval-policy' ? [[index, event.label, event.phase] as const] : []))
+        assert.deepStrictEqual(policy, [[0, 'read-only', 'started']], 'one policy entry, first in the journal')
       }),
     spawns(1),
   )

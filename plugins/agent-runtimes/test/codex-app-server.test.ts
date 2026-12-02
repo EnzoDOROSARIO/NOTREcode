@@ -19,7 +19,7 @@ const fixtureOf = (path: Path.Path) => path.fromFileUrl(new URL('./fixtures/code
  * One app-server on a scratch workspace: the fixture as the CLI, one process for the whole session, still alive when
  * the test's scope closes so a second turn reuses it.
  */
-const serverOf = (options: { readonly mode?: ReadonlyArray<string>; readonly threadId?: string | null } = {}) =>
+const serverOf = (options: { readonly mode?: ReadonlyArray<string>; readonly threadId?: string | null; readonly fullAccess?: boolean } = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -31,6 +31,7 @@ const serverOf = (options: { readonly mode?: ReadonlyArray<string>; readonly thr
       extraArgs: [yield* fixtureOf(path), ...(options.mode ?? [])],
       cwd,
       threadId: options.threadId ?? null,
+      fullAccess: options.fullAccess ?? false,
     })
   })
 
@@ -90,12 +91,14 @@ describe('codex app-server: one process per thread', () => {
     }),
   )
 
-  live("opens the thread with an approval policy that never asks and the thread's sandbox", () =>
+  live('opens the thread read-only under an approval policy that never asks', () =>
     Effect.gen(function* () {
       const session = yield* serverOf()
       const started = yield* eventsOfTurn(session, 'first')
       // The server reports the policy it was opened with: under Codex's own default the first command asks.
-      assert.match(textsOf(started).join('\n'), /approval:never sandbox:workspace-write/)
+      // Read-only, because this transport answers an approval ask with a decline: a thread it cannot park a write on is
+      // opened where the write is denied instead.
+      assert.match(textsOf(started).join('\n'), /approval:never sandbox:read-only/)
       const resumed = yield* Effect.scoped(
         Effect.gen(function* () {
           const again = yield* serverOf({ threadId: 'thr_stored' })
@@ -103,6 +106,21 @@ describe('codex app-server: one process per thread', () => {
         }),
       )
       // A resumed thread carries the same policy: the server would ask on this process too.
+      assert.match(textsOf(resumed).join('\n'), /approval:never sandbox:read-only/)
+    }),
+  )
+
+  live('opens a full-access thread with the writable sandbox it opted into, on start and on resume', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf({ fullAccess: true })
+      assert.match(textsOf(yield* eventsOfTurn(session, 'first')).join('\n'), /approval:never sandbox:workspace-write/)
+      const resumed = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const again = yield* serverOf({ threadId: 'thr_stored', fullAccess: true })
+          return yield* eventsOfTurn(again, 'again')
+        }),
+      )
+      // The explicit opt-out is unchanged: a thread whose mode lets every tool run unasked keeps its writable sandbox.
       assert.match(textsOf(resumed).join('\n'), /approval:never sandbox:workspace-write/)
     }),
   )
