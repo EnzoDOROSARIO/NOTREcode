@@ -212,38 +212,52 @@ const editable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)
 
+/** The lazily loaded key map, set once it arrives. */
+interface KeyTable {
+  commandFor?: typeof import('../keys.ts').commandFor
+}
+
 /**
  * The layout's keyboard commands, from the document: never while typing in a field (the composer keeps Enter,
- * ⌘Enter and Escape), never on ⌘ (⌘K stays the shell's). Escape closes an open layout menu.
+ * ⌘Enter and Escape), never on ⌘ (⌘K stays the shell's). Escape closes an open layout menu. The listener is on from
+ * the start while the key table loads lazily: a press made before the table arrives waits for it instead of being lost.
  */
-const keyStream = (
-  dependencies: { readonly menuOpen: boolean; readonly zen: boolean },
-  commandFor: typeof import('../keys.ts').commandFor,
-): Stream.Stream<LayoutMessage> =>
-  callbackStream<LayoutMessage>(emit => {
-    const listener = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || editable(event.target)) return
-      if (event.key === 'Escape' && dependencies.zen && !dependencies.menuOpen) {
-        event.preventDefault()
-        emit(LayoutMessage.Pressed({ command: 'zen' }))
-        return
-      }
-      if (event.key === 'Escape' && dependencies.menuOpen) {
-        event.preventDefault()
-        emit(LayoutMessage.ToggledMenu({ menu: null }))
-        return
-      }
-      const command = commandFor(event.code, event)
-      if (command === undefined) return
-      event.preventDefault()
-      emit(LayoutMessage.Pressed({ command }))
-    }
-    document.addEventListener('keydown', listener)
-    return () => document.removeEventListener('keydown', listener)
-  })
-
 const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: boolean }): Stream.Stream<LayoutMessage> =>
-  Stream.unwrap(Effect.promise(() => import('../keys.ts')).pipe(Effect.map(keys => keyStream(dependencies, keys.commandFor))))
+  Stream.callback<LayoutMessage>(queue =>
+    Effect.gen(function* () {
+      const early: Array<KeyboardEvent> = []
+      const table: KeyTable = {}
+      const emit = (message: LayoutMessage) => Queue.offerUnsafe(queue, message)
+      const listener = (event: KeyboardEvent) => {
+        if (event.defaultPrevented || editable(event.target)) return
+        if (event.key === 'Escape' && dependencies.zen && !dependencies.menuOpen) {
+          event.preventDefault()
+          emit(LayoutMessage.Pressed({ command: 'zen' }))
+          return
+        }
+        if (event.key === 'Escape' && dependencies.menuOpen) {
+          event.preventDefault()
+          emit(LayoutMessage.ToggledMenu({ menu: null }))
+          return
+        }
+        if (table.commandFor === undefined) {
+          early.push(event)
+          return
+        }
+        const command = table.commandFor(event.code, event)
+        if (command === undefined) return
+        event.preventDefault()
+        emit(LayoutMessage.Pressed({ command }))
+      }
+      yield* Effect.acquireRelease(
+        Effect.sync(() => document.addEventListener('keydown', listener)),
+        () => Effect.sync(() => document.removeEventListener('keydown', listener)),
+      )
+      table.commandFor = (yield* Effect.promise(() => import('../keys.ts'))).commandFor
+      for (const event of early.splice(0)) listener(event)
+      return yield* Effect.never
+    }),
+  )
 
 /** Pointer events while a gesture runs; the drop-target reading loads with the first gesture. */
 const pointerMessages = (dependencies: { readonly value: GestureState; readonly path: string }): Stream.Stream<LayoutMessage> => {
