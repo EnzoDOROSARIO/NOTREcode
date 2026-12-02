@@ -344,8 +344,9 @@
           "test": "names the model in the header chip, then draws the failover as a timeline notice at 1280 and 390 px"
         },
         {
-          "kind": "debt",
-          "id": "MV1"
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/model-change-desktop-02-failover.png",
+          "phone": "apps/web/artifacts/model-change-phone-02-failover.png"
         }
       ]
     }
