@@ -121,6 +121,10 @@ WantedBy=default.target
 - **Start limit**: without one, a coordinator that cannot start (a bad profile, a taken port) restarts forever and hides
   the error. `StartLimitBurst`/`StartLimitIntervalSec` above leave it failed and named, and
   `systemctl --user status <unit>` says why.
+- **Ports before a second coordinator**: separate homes do **not** isolate TCP ports, so before starting another
+  coordinator on the same machine, check that both of its `host:port` pairs are unused — the HTTP listener and the
+  worker listener, not just the one in `ExecStart`. On Linux: `ss -ltn`. If either pair is already in use, stop the setup
+  there and leave the running service alone: the second home would collide on the socket, not start a second fleet.
 - **The worker's first join needs an enrollment token** a person mints on the coordinator:
   `mao fleet enroll --worker-id cachyos` prints the url and a token valid for one minute. Put it in an environment file
   the unit reads (`EnvironmentFile=%h/.config/maocode/worker.env`, mode 0600, `MAOCODE_ENROLLMENT_TOKEN=…`), never on the
