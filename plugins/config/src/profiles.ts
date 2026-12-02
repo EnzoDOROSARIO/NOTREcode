@@ -5,6 +5,7 @@ import {
   distributionProfile,
   type JsonObject,
   type ProfileConfig,
+  ProfileName,
   type ResolvedProfile,
   UserProfileFile,
   UserProfiles,
@@ -43,6 +44,16 @@ export interface ProfileServiceOptions {
 
 const sharePrefix = 'maoprofile1.'
 
+/** How large one embedded snapshot may be, in JSON bytes: a pinned profile is settings, not a payload. */
+const maxImportBytes = 256 * 1024
+
+/** The fields a snapshot keeps from an export: the flattened envelope, and nothing that could compose further. */
+const snapshotFields: ReadonlySet<string> = new Set(['format', 'version', 'name', 'description', 'config', 'accounts'])
+
+/** A JSON object as a share string carries it, narrowed from the decoded JSON so its fields can be read. */
+const isJsonObject = (value: Schema.Json): value is { readonly [key: string]: Schema.Json } =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 const JsonRecord = Schema.Record(Schema.String, Schema.Json)
 const toJson = (value: unknown) => Effect.orDie(Schema.decodeUnknownEffect(JsonRecord)(value))
 
@@ -65,7 +76,8 @@ type SharedProblem = NonNullable<ReturnType<typeof UserProfiles.sharedProblem>>
 const sharedRefusalMessage = (problem: SharedProblem) => {
   switch (problem.kind) {
     case 'accounts':
-      return 'a profile shared in the project cannot carry accounts'
+      // An embedded snapshot names the entry it inherits from (`imports.team/team-default.accounts`).
+      return `a profile shared in the project cannot carry accounts${problem.path === 'accounts' ? '' : ` (${problem.path})`}`
     case 'secret':
       return `a profile shared in the project cannot carry a secret reference (${problem.path})`
     case 'model':
@@ -74,6 +86,12 @@ const sharedRefusalMessage = (problem: SharedProblem) => {
       return `a profile shared in the project cannot name a machine path (${problem.path}: ${problem.value ?? ''})`
   }
 }
+
+const importInvalid = (message: string) =>
+  new ConfigImportInvalid({
+    message,
+    hint: 'Pass the JSON `mao profiles export` printed (a maocode.profile document), or its whole maoprofile1. share string.',
+  })
 
 /**
  * What `profiles.import` says next, for every kind: a committed profile holds settings only, and the home profile of the
@@ -367,12 +385,60 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           ),
     )
 
+  /**
+   * One `--imports <origin>=<share>` entry: a resolved export of another installation's profile, unpacked and reduced
+   * to the snapshot envelope — its settings, its account references, nothing that could compose further. The origin is a
+   * local alias this installation chooses; it is never an identity, a path or a URL.
+   */
+  const importSnapshot = (input: { readonly name: string; readonly entry: string }) =>
+    Effect.gen(function* () {
+      const separator = input.entry.indexOf('=')
+      const origin = separator < 0 ? '' : input.entry.slice(0, separator).trim()
+      const share = separator < 0 ? '' : input.entry.slice(separator + 1).trim()
+      if (origin === '' || share === '')
+        return yield* new ProfileRefused({
+          name: input.name,
+          message: `${input.entry} is not <origin>=<share>`,
+          hint: `Pass --imports team=<the share string \`mao profiles export --resolved <name>\` printed there>, once per installation.`,
+        })
+      if (!Schema.is(ProfileName)(origin))
+        return yield* new ProfileRefused({
+          name: input.name,
+          message: `${JSON.stringify(origin)} is not an origin name`,
+          hint: 'An origin is a local alias for where the snapshot came from: lower-case letters, digits and dashes, such as `team`.',
+        })
+      const raw = yield* ConfigShare.unpack(sharePrefix, share).pipe(Effect.mapError(error => importInvalid(error.message)))
+      const decoded = yield* decodeProfile(raw, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a maocode.profile document: ${error.message}`)))
+      // A snapshot is flattened data: a share that still composes has parents this installation cannot look up.
+      if (decoded.extends !== undefined || decoded.use !== undefined || decoded.imports !== undefined)
+        return yield* new ProfileRefused({
+          name: input.name,
+          message: `${decoded.name} is not a resolved export: it still composes ${decoded.extends ?? decoded.use?.join(', ') ?? 'other snapshots'}`,
+          hint: `Export it resolved there (\`mao profiles export --resolved ${decoded.name}\`), and pass that share.`,
+        })
+      // Only what a snapshot is made of travels: no parents, no imports, no appearance — pinned settings and references.
+      if (!isJsonObject(raw)) return yield* importInvalid('a share string holds a JSON object and this one does not')
+      const snapshot = Object.fromEntries(Object.entries(raw).filter(([key]) => snapshotFields.has(key)))
+      const bytes = JSON.stringify(snapshot).length
+      if (bytes > maxImportBytes)
+        return yield* new ProfileRefused({
+          name: input.name,
+          message: `the snapshot of ${decoded.name} is ${bytes} bytes, over the ${maxImportBytes} a profile embeds`,
+          hint: 'Embed the settings a profile needs, not everything an installation has: export a smaller profile, or keep this one on its own installation.',
+        })
+      // Its settings are checked exactly as the document's own are: they apply through the same registry.
+      yield* validateConfig(decoded.config ?? {})
+      return { key: `${origin}/${decoded.name}`, snapshot }
+    })
+
   const create = Effect.fn('profiles create')(function* (input: {
     readonly name: string
     readonly description?: string | undefined
     readonly place?: ProfilePlace | undefined
     readonly extends?: string | undefined
     readonly use?: ReadonlyArray<string> | undefined
+    /** `<origin>=<share>`: a resolved export of another installation's profile, embedded under a local alias. */
+    readonly imports?: ReadonlyArray<string> | undefined
     readonly fromCurrent?: boolean | undefined
     readonly enable?: ReadonlyArray<string> | undefined
     readonly disable?: ReadonlyArray<string> | undefined
@@ -400,10 +466,44 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         message: `a profile named ${input.name} already exists at ${store.location(target)}`,
         hint: 'Pass --overwrite to replace it, or pick another name.',
       })
-    if (input.extends !== undefined) yield* resolveNamed(input.extends, project)
+    if (input.extends !== undefined && !input.extends.includes('/')) yield* resolveNamed(input.extends, project)
+    // Every snapshot arrives before an entry is checked, since a qualified entry resolves against this document's own
+    // map: the pinned data is unpacked, flattened and validated first, and an unusable one writes nothing.
+    const pinned = yield* Effect.forEach(input.imports ?? [], entry => importSnapshot({ name: input.name, entry }))
+    let embedded: JsonObject = {}
+    for (const each of pinned) {
+      if (each.key in embedded)
+        return yield* new ProfileRefused({
+          name: input.name,
+          message: `two imports pin ${each.key}`,
+          hint: 'Name each installation once: `--imports team=… --imports other=…`.',
+        })
+      embedded = ConfigDocument.setAt(embedded, [each.key], each.snapshot)
+    }
+    const entries = [...(input.extends === undefined ? [] : [input.extends]), ...(input.use ?? [])]
+    for (const entry of entries) {
+      const parsed = UserProfiles.parseExtendsEntry(entry)
+      if (!parsed.name.includes('/')) continue
+      if (embedded[parsed.name] !== undefined) continue
+      const origin = parsed.name.slice(0, parsed.name.indexOf('/'))
+      return yield* new ProfileRefused({
+        name: input.name,
+        message: `${entry} names a snapshot this profile does not embed`,
+        hint: `Pass --imports ${origin}=<the share \`mao profiles export --resolved ${parsed.name.slice(parsed.name.indexOf('/') + 1)}\` printed there>, and re-run.`,
+      })
+    }
+    const unused = Object.keys(embedded).filter(key => !entries.some(entry => UserProfiles.parseExtendsEntry(entry).name === key))
+    if (unused.length > 0)
+      return yield* new ProfileRefused({
+        name: input.name,
+        message: `${unused.join(', ')} is embedded but no entry composes it`,
+        hint: `Add \`${unused[0] ?? ''}\` to --use, or drop its --imports entry: a pinned snapshot nothing composes is dead weight in the file.`,
+      })
     // Every entry, and every part it names, is checked before the document is written: a typo, a loop or a part the
     // parent never sets fails here, so a refused `create` leaves no half-made profile behind.
     for (const entry of input.use ?? []) {
+      // A qualified entry resolves against the snapshot map, which cannot be missing: it was checked just above.
+      if (UserProfiles.parseExtendsEntry(entry).name.includes('/')) continue
       const parent = yield* resolveNamed(UserProfiles.parseExtendsEntry(entry).name, project)
       yield* UserProfiles.partsFor({ profile: input.name, entry, document: parent.document })
     }
@@ -450,9 +550,24 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       ...(input.theme === undefined ? {} : { theme: input.theme }),
       ...(packed.outside.length === 0 ? {} : { notes: [`Not built in, install with \`mao packs install\`: ${packed.outside.join(', ')}`] }),
     }
-    const document: UserProfileFile = use === undefined ? withoutUse : { ...withoutUse, use }
+    const composed = (document: JsonObject) => {
+      const withUse = use === undefined ? document : ConfigDocument.setAt(document, ['use'], [...use])
+      return Object.keys(embedded).length === 0 ? withUse : ConfigDocument.setAt(withUse, ['imports'], embedded)
+    }
+    const document = yield* Schema.decodeUnknownEffect(UserProfileFile)(yield* toJson(composed(yield* toJson(withoutUse))), decodeOptions).pipe(
+      Effect.mapError(error => importInvalid(`not a maocode.profile document: ${error.message}`)),
+    )
+    // The whole candidate is resolved before the file exists: its entries, the parts they narrow to and the snapshots
+    // they pin all apply here, so a refused `create` writes nothing.
+    const candidate = { where: place, name: input.name, document, file: store.location(target) }
+    const resolved = yield* resolveNamed(input.name, project, candidate)
+    // Saving an approval mode a snapshot carries changes what agents may do: a person decides, like any other write of it.
+    if (resolved.contributions.some(each => each.profile.includes('/') && each.parts.includes('approvals')))
+      yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
+    // A committed profile is shared with every collaborator, snapshots included: one person's accounts and secrets stay home.
+    const shared = place === 'project' ? UserProfiles.sharedProblem({ document, project }) : undefined
+    if (shared !== undefined) return yield* new ProfileRefused({ name: input.name, message: sharedRefusalMessage(shared), hint: sharedRefusalHint })
     yield* store.write(target, yield* toJson(document))
-    const resolved = yield* resolveNamed(input.name, project)
     const result: ProfileWritten = {
       name: input.name,
       place,
@@ -534,6 +649,9 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const project = yield* loadedProject(projectOf(input))
     const resolved = yield* resolveNamed(input.name, project)
     const own = resolved.document
+    // A resolved export carries what the composition declares, not just the leaf's own: the accounts a snapshot inherits
+    // are references too, and they are what a resolved share is for.
+    const accounts = input.resolved === true ? resolved.accounts : (own.accounts ?? [])
     const flattened: UserProfileFile = {
       format: own.format,
       version: own.version,
@@ -543,19 +661,13 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       ...(own.packs === undefined ? {} : { packs: own.packs }),
       ...(own.layout === undefined ? {} : { layout: own.layout }),
       ...(own.theme === undefined ? {} : { theme: own.theme }),
-      ...(own.accounts === undefined ? {} : { accounts: own.accounts }),
+      ...(accounts.length === 0 ? {} : { accounts: [...accounts] }),
       ...(own.notes === undefined ? {} : { notes: own.notes }),
     }
     const document = input.resolved === true ? flattened : own
     const result: ProfileExport = { document, share: yield* ConfigShare.pack(sharePrefix, document), references: references(document) }
     return result
   })
-
-  const importInvalid = (message: string) =>
-    new ConfigImportInvalid({
-      message,
-      hint: 'Pass the JSON `mao profiles export` printed (a maocode.profile document), or its whole maoprofile1. share string.',
-    })
 
   const importProfile = Effect.fn('profiles import')(function* (input: {
     readonly document?: Schema.Json | undefined
@@ -590,6 +702,8 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         : { plugins: { ...decoded.config.plugins, builtin: Object.fromEntries(Object.entries(builtin).filter(([id]) => known.has(id))) } }),
     }
     yield* validateConfig(checked)
+    // A snapshot's settings apply through the same registry as the leaf's: validate them like the leaf's own.
+    for (const snapshot of Object.values(decoded.imports ?? {})) yield* validateConfig(snapshot.config ?? {})
     const project = yield* loadedProject(projectOf(input))
     const place = yield* placeOf(input.place, project)
     // A committed profile is shared: it never carries one person's accounts, secrets, models or machine paths.
@@ -610,6 +724,9 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const rows = yield* diffRows(resolved.config, null)
     if (input.apply === true) {
       if (decoded.config?.approvals?.mode !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
+      // An approval mode an embedded snapshot carries is the same decision, and only a person makes it.
+      if (Object.values(decoded.imports ?? {}).some(snapshot => snapshot.config?.approvals?.mode !== undefined))
+        yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
       yield* store.write(target, yield* toJson(document))
     }
     return {

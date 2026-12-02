@@ -212,6 +212,49 @@ export const ProfileAccount = Schema.Struct({
 export type ProfileAccount = typeof ProfileAccount.Type
 
 /**
+ * The key one embedded snapshot is stored under: `<origin>/<name>`, two profile names. The origin is a local alias this
+ * installation chose for where the snapshot came from (`team`, `phone`), never an attested identity, and the name is
+ * the profile the other installation exported. A qualified `use` entry resolves against the declaring document's own
+ * `imports` only, so a name here never becomes a path, a URL or a store lookup.
+ */
+const SnapshotKey = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}\/[a-z0-9][a-z0-9-]{0,39}$/, {
+    message: 'expected "<origin>/<name>", two profile names separated by a slash, such as "team/team-default"',
+  }),
+)
+/** How many snapshots one document may embed: a composition of more parents than this is a pack, not a profile. */
+const maxImports = 16
+
+/**
+ * One profile of another installation, pinned as data: the flattened version 1 envelope `mao profiles export --resolved`
+ * writes (its own settings, with every parent already applied), so booting it needs no peer, no network and no code.
+ * A snapshot has no parents and no imports of its own — pins, never references — and its `name` is the key's suffix.
+ */
+export const ProfileSnapshot = Schema.Struct({
+  format: Schema.Literal('maocode.profile'),
+  version: Schema.Literal(1),
+  name: ProfileName,
+  description: Schema.optionalKey(Schema.String),
+  config: Schema.optionalKey(ProfileConfig),
+  /** References only, exactly as a profile declares them: an account name and its provider, never a credential. */
+  accounts: Schema.optionalKey(Schema.Array(ProfileAccount)),
+})
+export type ProfileSnapshot = typeof ProfileSnapshot.Type
+
+/** Every snapshot one document embeds, refused when it is not a `"<origin>/<name>"` key or holds too many. */
+const ProfileImports = Schema.Record(SnapshotKey, ProfileSnapshot).check(
+  Schema.makeFilter((imports: { readonly [key: string]: ProfileSnapshot }) => {
+    const entries = Object.entries(imports)
+    if (entries.length > maxImports)
+      return `at most ${maxImports} snapshots may be embedded, and this document embeds ${entries.length}: keep one profile per document`
+    const mismatched = entries.filter(([key, snapshot]) => key.slice(key.indexOf('/') + 1) !== snapshot.name)
+    if (mismatched.length > 0)
+      return `${mismatched.map(([key, snapshot]) => `${key} holds a snapshot named ${snapshot.name}`).join(', ')}: an import key is "<origin>/<name>", so its name is the key's suffix`
+    return undefined
+  }),
+)
+
+/**
  * `<project>/.maocode/profiles/<name>.json` (committed: each collaborator adds theirs) or `<home>/profiles/<name>.json`:
  * one person's settings and plugin switches, layered between the installation and the project.
  */
@@ -231,6 +274,12 @@ export const UserProfileFile = Schema.Struct({
    * `extends` and `use` is refused (one parent, or a composition, never both).
    */
   use: Schema.optionalKey(Schema.Array(ProfileExtendsEntry)),
+  /**
+   * The profiles of another installation this one starts from, pinned by value: `mao profiles export --resolved` of a
+   * profile there, embedded under a local alias. A `use` entry `"team/team-default"` names one of them and resolves
+   * against this document's map alone, so the boot works offline and never activates a peer's later change.
+   */
+  imports: Schema.optionalKey(ProfileImports),
   config: Schema.optionalKey(ProfileConfig),
   /** The plugin-manager packs it was built from (their plugins are already in `config`). */
   packs: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
@@ -680,7 +729,7 @@ const profileNames = (options: { readonly store: ConfigStoreShape; readonly proj
 const sharedProfileProblemText = (problem: SharedProfileProblem) => {
   switch (problem.kind) {
     case 'accounts':
-      return 'a profile committed in a project carries accounts'
+      return `a profile committed in a project carries accounts${problem.path === 'accounts' ? '' : ` (${problem.path})`}`
     case 'secret':
       return `a profile committed in a project carries a secret reference at ${problem.path}`
     case 'model':

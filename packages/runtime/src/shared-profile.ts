@@ -16,10 +16,10 @@ export type SharedProfileProblem = {
 }
 
 /** The `config` subtree that is wholly a model choice: accounts, the default model, routes and prices. */
-const MODELS_CONFIG = 'config.plugins.builtin.models.config'
+const MODELS_CONFIG = 'plugins.builtin.models.config'
 
 /** The `config` subtree where a key named `model` or `defaultModel` chooses a model. */
-const AGENT_LOOP_CONFIG = 'config.plugins.builtin.agent-loop.config'
+const AGENT_LOOP_CONFIG = 'plugins.builtin.agent-loop.config'
 
 /** The object keys that choose a model, anywhere under `AGENT_LOOP_CONFIG`. */
 const MODEL_KEYS: ReadonlySet<string> = new Set(['model', 'defaultModel'])
@@ -52,13 +52,14 @@ const firstLeafPath = (node: Walked): string => {
   return first === undefined ? node.at : firstLeafPath(first.node)
 }
 
-const modelChoiceIn = (node: Walked): string | undefined => {
+const modelChoiceIn = (node: Walked, prefix: string): string | undefined => {
   // The whole models config chooses a model, whichever of its settings comes first.
-  if (node.at === MODELS_CONFIG) return firstLeafPath(node)
-  const inAgentLoop = node.at === AGENT_LOOP_CONFIG || node.at.startsWith(`${AGENT_LOOP_CONFIG}.`)
+  if (node.at === `${prefix}.${MODELS_CONFIG}`) return firstLeafPath(node)
+  const agentLoop = `${prefix}.${AGENT_LOOP_CONFIG}`
+  const inAgentLoop = node.at === agentLoop || node.at.startsWith(`${agentLoop}.`)
   for (const child of childrenOf(node)) {
     if (inAgentLoop && MODEL_KEYS.has(child.key)) return child.node.at
-    const found = modelChoiceIn(child.node)
+    const found = modelChoiceIn(child.node, prefix)
     if (found !== undefined) return found
   }
   return undefined
@@ -80,21 +81,38 @@ const machinePathIn = (node: Walked, root: string | null): { readonly path: stri
 }
 
 /**
+ * The first personal value under one `config` object: a `secret:ALIAS` reference, then a model choice, then a machine
+ * path, each depth-first in document order. `at` is the path the object sits at (`config`, `imports.team/team-default.config`),
+ * so a problem names the setting a collaborator would see.
+ */
+const personalValueIn = (options: { readonly at: string; readonly config: Schema.Json | undefined; readonly project: string | null }) => {
+  const root: Walked = { value: options.config ?? {}, at: options.at }
+  const secret = secretReferencesIn(root)[0]
+  if (secret !== undefined) return { kind: 'secret', path: secret, value: null } as const
+  const model = modelChoiceIn(root, options.at)
+  if (model !== undefined) return { kind: 'model', path: model, value: null } as const
+  const machine = machinePathIn(root, options.project)
+  if (machine !== undefined) return { kind: 'machine-path', path: machine.path, value: machine.value } as const
+  return undefined
+}
+
+/**
  * The first reason this profile may not be committed in a project: accounts, then a secret reference, then a model
- * choice, then a machine path, each depth-first in document order. `project` is the project root a machine path is
- * allowed to name (a path inside the repository is shared by everyone who has it), or `null` when there is none.
- * `undefined` means the document is shippable as a shared profile.
+ * choice, then a machine path, each depth-first in document order, the document's own settings before the snapshots it
+ * embeds (an inherited account or approval is as personal as a written one). `project` is the project root a machine
+ * path is allowed to name (a path inside the repository is shared by everyone who has it), or `null` when there is
+ * none. `undefined` means the document is shippable as a shared profile.
  */
 export const sharedProfileProblem = (input: { readonly document: UserProfileFile; readonly project: string | null }): SharedProfileProblem | undefined => {
   const document = input.document
   if ((document.accounts?.length ?? 0) > 0) return { kind: 'accounts', path: 'accounts', value: null }
-  const root: Walked = { value: document.config ?? {}, at: 'config' }
-  const secret = secretReferencesIn(root)[0]
-  if (secret !== undefined) return { kind: 'secret', path: secret, value: null }
-  const model = modelChoiceIn(root)
-  if (model !== undefined) return { kind: 'model', path: model, value: null }
   const project = input.project === null ? null : input.project.replace(/\/+$/, '')
-  const machine = machinePathIn(root, project)
-  if (machine !== undefined) return { kind: 'machine-path', path: machine.path, value: machine.value }
+  const own = personalValueIn({ at: 'config', config: document.config, project })
+  if (own !== undefined) return own
+  for (const [key, snapshot] of Object.entries(document.imports ?? {})) {
+    if ((snapshot.accounts?.length ?? 0) > 0) return { kind: 'accounts', path: `imports.${key}.accounts`, value: null }
+    const embedded = personalValueIn({ at: `imports.${key}.config`, config: snapshot.config, project })
+    if (embedded !== undefined) return embedded
+  }
   return undefined
 }

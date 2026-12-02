@@ -9,6 +9,7 @@ import type {
   ProfileConfig,
   ProfilePart,
   ProfileSelectedBy,
+  ProfileSnapshot,
   ProjectConfigFile,
   UserProfileFile,
 } from './config.ts'
@@ -104,6 +105,32 @@ export interface ProfileDocument {
   readonly source: 'builtin' | 'home' | 'project'
   /** The file (or store key) it was read from; `null` for a built-in. */
   readonly file: string | null
+  /**
+   * The `use` key that named it, when that is not its own name: `team/team-default` for a snapshot another document
+   * embedded (the key names the declaring file's alias, so `home/team-default` and `project/team-default` stay apart).
+   */
+  readonly key?: string
+}
+
+/** The name a document answers to in a composition, for dedup and for what a reader sees: its key, else its own name. */
+const keyOf = (document: ProfileDocument) => document.key ?? document.document.name
+
+/** Whether a `use` entry names an embedded snapshot (`team/team-default`) instead of a profile a store may hold. */
+const isQualifiedEntry = (name: string) => name.includes('/')
+
+/** A profile document's fields, writable while a document is being assembled (`optionalKey` fields are omitted, not undefined). */
+type BuiltProfileDocument = { -readonly [K in keyof UserProfileFile]: UserProfileFile[K] }
+
+/**
+ * An embedded snapshot as the document a composition applies: the flattened envelope, with no parents and no imports
+ * of its own, so it contributes exactly the settings it pinned and nothing else can be resolved through it.
+ */
+const snapshotDocument = (snapshot: ProfileSnapshot): UserProfileFile => {
+  const document: BuiltProfileDocument = { format: 'maocode.profile', version: 1, name: snapshot.name }
+  if (snapshot.description !== undefined) document.description = snapshot.description
+  if (snapshot.config !== undefined) document.config = snapshot.config
+  if (snapshot.accounts !== undefined) document.accounts = snapshot.accounts
+  return document
 }
 
 /** One document that went into the effective settings: a same-named home profile lays over the project's copy. */
@@ -346,6 +373,24 @@ const resolve = <E, R>(options: {
     const compositionOf = (top: ProfileDocument, forbidden: ReadonlySet<string>) =>
       Effect.gen(function* () {
         /**
+         * One entry's document. A qualified key (`team/team-default`) is a snapshot embedded in the document that names
+         * it, so it resolves against that map alone — never a path, a URL or a store lookup. An unqualified name reads
+         * the home, the project, then the built-ins, as it always has.
+         */
+        const findEntry = (input: { readonly declaring: ProfileDocument; readonly name: string }) =>
+          Effect.gen(function* () {
+            if (!isQualifiedEntry(input.name)) return yield* find(input.name)
+            const snapshot = input.declaring.document.imports?.[input.name]
+            return snapshot === undefined
+              ? Option.none<ProfileDocument>()
+              : Option.some<ProfileDocument>({
+                  document: snapshotDocument(snapshot),
+                  source: input.declaring.source,
+                  file: input.declaring.file,
+                  key: input.name,
+                })
+          })
+        /**
          * Depth-first, entries left to right, so a parent applies before the entry that asked for it (and later entries
          * win). A name already applied is not applied twice; the parts of its second mention would be a surprise, so a
          * repeat keeps the first. Returns the documents in application order.
@@ -385,15 +430,20 @@ const resolve = <E, R>(options: {
                   message: `${options.name} composes a cycle or a chain deeper than ${maxDepth}: ${[...input.path, parsed.name].join(' → ')}`,
                   hint: `Remove the \`use\` entry that closes the loop in ${input.document.file ?? parsed.name}: ${parsed.name} is already being composed.`,
                 })
-              const parent = yield* find(parsed.name)
+              const parent = yield* findEntry({ declaring: input.document, name: parsed.name })
               if (Option.isNone(parent)) {
                 const names = yield* options.available
+                // A qualified key never falls back to a lookup: a snapshot this document does not embed is a pin that
+                // has to be taken again, not a profile to create here.
+                const qualified = isQualifiedEntry(parsed.name)
                 return yield* new ProfileMissing({
                   profile: options.name,
                   missing: parsed.name,
                   available: [...names],
-                  message: `${input.document.document.name} composes ${parsed.name}, which does not exist`,
-                  hint: `Create it (\`mao profiles create ${parsed.name}\`), or use one of ${names.join(', ')} (\`mao profiles list\`).`,
+                  message: `${input.document.document.name} composes ${parsed.name}, which does not exist${qualified ? ' in it' : ''}`,
+                  hint: qualified
+                    ? `${parsed.name} is a snapshot of another installation's profile, and ${input.document.file ?? input.document.document.name} embeds nothing under that key: take \`mao profiles export --resolved ${parsed.name.slice(parsed.name.indexOf('/') + 1)}\` there and re-create this profile with \`--imports ${parsed.name.slice(0, parsed.name.indexOf('/'))}=<that share>\`.`
+                    : `Create it (\`mao profiles create ${parsed.name}\`), or use one of ${names.join(', ')} (\`mao profiles list\`).`,
                 })
               }
               // A narrowed entry narrows what it composes too: taking `plugins` from a profile takes only `plugins`
@@ -405,7 +455,7 @@ const resolve = <E, R>(options: {
                   ? parsed.parts.filter(isPart)
                   : input.parts.filter(part => parsed.parts === null || parsed.parts.includes(part))
               const document = parent.value
-              if (gathered.some(each => each.document.document.name === parsed.name) || input.applied.some(each => each.document.name === parsed.name)) continue
+              if (gathered.some(each => keyOf(each.document) === parsed.name) || input.applied.some(each => keyOf(each) === parsed.name)) continue
               const direct = input.path.length === 1
               const parts = direct
                 ? yield* partsFor({ profile: options.name, entry, document: document.document })
@@ -461,11 +511,15 @@ const resolve = <E, R>(options: {
       { document: top.value, parts: allParts, via: top.value.document.name },
     ].filter(
       (each, index, all) =>
-        all.findIndex(other => other.document.source === each.document.source && other.document.document.name === each.document.document.name) === index,
+        all.findIndex(
+          other =>
+            other.document.source === each.document.source && other.document.file === each.document.file && keyOf(other.document) === keyOf(each.document),
+        ) === index,
     )
     const config = applied.reduce<ProfileConfig>((acc, each) => layer(acc, contribute({ document: each.document.document, parts: each.parts })), {})
     const contributions: ReadonlyArray<ProfileContribution> = applied.map((each, index) => ({
-      profile: each.document.document.name,
+      // A snapshot answers to the key that pins it (`team/team-default`), which is what `via` and the reader show.
+      profile: keyOf(each.document),
       source: each.document.source,
       file: each.document.file,
       parts: each.parts,

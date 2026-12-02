@@ -143,7 +143,7 @@ export const profilesCreate = defineOperation({
   id: 'profiles.create',
   kind: 'mutation',
   description:
-    'Create a user profile in the project (`.maocode/profiles/<name>.json`, the shared base committed for every collaborator; accounts stay in a same-named home profile) or the home: empty, from the current installation and project settings (`fromCurrent`), from another profile (`extends`), or composed from several (`use`: `"full"`, `"web"`, or `"strict[plugins]"` for parts of one), with built-ins to enable or disable and packs whose plugins it turns on. Refuses an existing name unless `overwrite`. Runs only when the user asked.',
+    'Create a user profile in the project (`.maocode/profiles/<name>.json`, the shared base committed for every collaborator; accounts stay in a same-named home profile) or the home: empty, from the current installation and project settings (`fromCurrent`), from another profile (`extends`), or composed from several (`use`: `"full"`, `"web"`, or `"strict[plugins]"` for parts of one), with built-ins to enable or disable and packs whose plugins it turns on. `imports` embeds a profile of another installation by value — `"<origin>=<share>"`, the share `profiles.export` prints with `resolved` — and a `use` entry `"<origin>/<name>"` composes that pinned snapshot, so the boot needs no peer and no network. Refuses an existing name unless `overwrite`. Runs only when the user asked.',
   input: Schema.Struct({
     name: ProfileName,
     description: Schema.optionalKey(Schema.String),
@@ -151,6 +151,12 @@ export const profilesCreate = defineOperation({
     place: Schema.optionalKey(ProfilePlace),
     extends: Schema.optionalKey(ProfileName),
     use: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    /**
+     * Snapshots of another installation's profiles to embed, one `"<origin>=<share>"` each: `origin` is your own alias
+     * for where it came from, `share` the string `profiles.export` prints with `resolved`. A `use` entry
+     * `"<origin>/<name>"` then composes that pinned copy; nothing is fetched, now or at boot.
+     */
+    imports: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
     /** Start from the plugin switches and approval mode the installation and project files set now. */
     fromCurrent: Schema.optionalKey(Schema.Boolean),
     enable: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -164,7 +170,15 @@ export const profilesCreate = defineOperation({
     project: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   output: ProfileWritten,
-  error: Schema.Union([ProfileUnknown, ProfileRefused, ProfileOverlayIncomplete, ConfigValueInvalid, ConfigStoreFailure, ConfigScopeRefused]),
+  error: Schema.Union([
+    ProfileUnknown,
+    ProfileRefused,
+    ProfileOverlayIncomplete,
+    ConfigImportInvalid,
+    ConfigValueInvalid,
+    ConfigStoreFailure,
+    ConfigScopeRefused,
+  ]),
 })
 
 export const profilesUse = defineOperation({
